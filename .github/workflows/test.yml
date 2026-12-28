@@ -211,6 +211,12 @@ jobs:
           bun test
           ./packages/opencorvus/test/wave58-module-topology-guard.test.ts
           ./script/verify-release-identity.test.ts
+          ./script/release-asset-contract.test.ts
+          ./script/release-dispatch.test.ts
+          ./script/release-mutation-topology.test.ts
+          ./script/sync-version.test.ts
+          ./script/artifact-read-contract.test.ts
+          ./script/racknerd-recovery.test.ts
           ./script/secret-scan.test.ts
           ./script/git-index-transaction.test.ts
           ./script/package-native-binary.test.ts
@@ -268,8 +274,8 @@ jobs:
         if: runner.os == 'Windows' && startsWith(matrix.shard, '1/')
         run: bun run check:process-package-publication
 
-      - name: Test Windows project index
-        if: runner.os == 'Windows' && startsWith(matrix.shard, '1/')
+      - name: Test Windows and macOS project index
+        if: (runner.os == 'Windows' || runner.os == 'macOS') && startsWith(matrix.shard, '1/')
         shell: bash
         run: |
           cargo clippy --locked --manifest-path packages/opencorvus/native/project-index/Cargo.toml --all-targets -- -D warnings
@@ -298,6 +304,14 @@ jobs:
         env:
           OPENCORVUS_HOME: ${{ runner.temp }}/native-tests
         run: cargo test --locked --manifest-path packages/overlay/src-tauri/Cargo.toml --features tauri/custom-protocol macos_webview_keyboard
+
+      - name: Test macOS native ownership, shutdown and recovery
+        if: runner.os == 'macOS' && startsWith(matrix.shard, '1/')
+        env:
+          OPENCORVUS_HOME: ${{ runner.temp }}/native-tests
+        shell: bash
+        run: |
+          cargo test --locked --manifest-path packages/overlay/src-tauri/Cargo.toml --features tauri/custom-protocol -- platform::tests:: supervisor::tests::shutdown:: supervisor::tests::readiness:: occurrence::tests:: recover
 
       - name: Test Windows Overlay native ownership and recovery
         if: runner.os == 'Windows' && startsWith(matrix.shard, '1/')

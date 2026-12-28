@@ -115,25 +115,26 @@ pub(super) fn wait_for_job_active_process_zero(
     cancel_file: &str,
     owner: Option<HANDLE>,
     cancellation_applied: &mut bool,
-) -> Result<(), String> {
+) -> Result<Option<&'static str>, String> {
+    let mut reason = None;
     loop {
         if job_active_process_count(job)? == 0 {
-            return Ok(());
+            return Ok(reason);
         }
         if *cancellation_applied {
             budget.check(cancel_file)?;
         }
-        let owner_dead = match owner.map(|handle| unsafe { WaitForSingleObject(handle, 0) }) {
-            None | Some(WAIT_TIMEOUT) => false,
-            Some(WAIT_OBJECT_0) => true,
-            Some(status) => {
-                return Err(format!(
-                    "Runtime owner observation failed during job cleanup (wait={status})"
-                ))
+        if !*cancellation_applied {
+            reason = match owner {
+                Some(handle) => cancellation_reason(handle, cancel_file)?,
+                None if !cancel_file.is_empty() && cancellation_requested(cancel_file)? => {
+                    Some("cancel_requested")
+                }
+                None => None,
+            };
+            if reason.is_some() {
+                terminate_job_once(job, cancellation_applied)?;
             }
-        };
-        if owner_dead || (!cancel_file.is_empty() && cancellation_requested(cancel_file)?) {
-            terminate_job_once(job, cancellation_applied)?;
         }
         unsafe { Sleep(10) };
     }
@@ -186,7 +187,7 @@ pub(super) fn settle_target_after_failure(
                 &mut cancelled,
             )
         })
-        .and_then(|()| {
+        .and_then(|_| {
             publish_settlement_marker(
                 request,
                 target.pid,

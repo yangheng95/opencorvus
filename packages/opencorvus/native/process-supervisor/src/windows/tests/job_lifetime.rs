@@ -41,13 +41,19 @@ fn dropping_job_terminates_detached_target_before_resume() {
 
 #[test]
 fn managed_job_settles_only_after_every_assigned_process_exits() {
+    for expected in [None, Some("cancel_requested"), Some("owner_exited")] {
+        settle_after_root_exit(expected);
+    }
+}
+
+fn settle_after_root_exit(expected: Option<&str>) {
     let job = create_job(None).expect("create managed test job");
     let command = env::var("COMSPEC").expect("resolve Windows command interpreter");
     let root_request = LaunchRequest {
         application: command.clone(),
         terminate_children_on_root_exit: false,
         sandbox_profile: None,
-        command_line: format!("{} /d /s /c exit 7", quote_arg(&command)),
+        command_line: format!("{} /d /s /c exit 0", quote_arg(&command)),
         cwd: None,
         cancel_file: String::new(),
         ready_file: String::new(),
@@ -93,16 +99,35 @@ fn managed_job_settles_only_after_every_assigned_process_exits() {
         "managed descendant {descendant_pid} must retain the Job after root exit; active={active_after_root}"
     );
     let mut cancellation_applied = false;
-    wait_for_job_active_process_zero(
+    let cancel = env::temp_dir().join(format!("oc-job-cancel-{root_pid}"));
+    if expected == Some("cancel_requested") {
+        let deadline = std::time::SystemTime::now() + Duration::from_secs(5);
+        let ms = deadline
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis();
+        fs::write(&cancel, ms.to_string()).unwrap();
+    }
+    // A signalled process handle is the native owner-exit observation.
+    let reason = wait_for_job_active_process_zero(
         &super::super::settlement::SettlementBudget::new(5000),
         job.0,
-        "",
-        None,
+        cancel.to_str().unwrap(),
+        (expected == Some("owner_exited")).then_some(root.0),
         &mut cancellation_applied,
     )
     .expect("wait for managed Job active-process-zero");
+    if expected == Some("cancel_requested") {
+        fs::remove_file(cancel).unwrap();
+    }
+    let mut code = u32::MAX;
+    assert_eq!(unsafe { GetExitCodeProcess(root.0, &mut code) }, 1);
     assert_eq!(
-        unsafe { WaitForSingleObject(descendant.0, 0) },
+        (code, reason, job_active_process_count(job.0).unwrap()),
+        (0, expected, 0)
+    );
+    assert_eq!(
+        unsafe { WaitForSingleObject(descendant.0, 2_000) },
         WAIT_OBJECT_0
     );
 }

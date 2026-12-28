@@ -9,7 +9,15 @@ import {
   WebsiteRegistryCounterError,
   WebsiteRegistryIntegrityError,
 } from "../../../../../../../../../lib/website-registry-contract"
-export const GET = async ({ params, request }: Pick<APIContext, "params" | "request">) => {
+type ArchiveContext = Pick<APIContext, "params" | "request">
+
+export const GET = (context: ArchiveContext) => respond(context, "GET")
+export const HEAD = async (context: ArchiveContext) => {
+  const response = await respond(context, "HEAD")
+  return new Response(null, { status: response.status, headers: response.headers })
+}
+
+async function respond({ params, request }: ArchiveContext, method: "GET" | "HEAD") {
   const identity = archiveParams.safeParse(params)
   if (!identity.success)
     return apiError(request, 400, "registry_invalid_revision", "Invalid archive identity.", "归档版本标识无效。")
@@ -25,7 +33,7 @@ export const GET = async ({ params, request }: Pick<APIContext, "params" | "requ
         "This revision is outside the active publication.",
         "当前发布中没有此版本。",
       )
-    return await registry.archiveResponse(descriptor)
+    return await registry.archiveResponse(descriptor, method)
   } catch (error) {
     if (error instanceof WebsiteRegistryCounterError)
       return apiError(

@@ -185,6 +185,9 @@ fn field_mutations_commit_the_locked_document_and_merge_project_keys() {
     for directory in [
         "C:/repo",
         "D:/other",
+        r"\\?\UNC\server\one\..\repo",
+        r"\\?\UNC\server\two\..\repo",
+        "//?/unc/SERVER/one/sub/../REPO",
         "C:/repo\u{85}",
         "c:/one/../REPO/\u{feff}",
     ] {
@@ -210,7 +213,13 @@ fn field_mutations_commit_the_locked_document_and_merge_project_keys() {
             .iter()
             .map(|e| e.directory.as_str())
             .collect::<Vec<_>>(),
-        ["D:/other", "C:/repo\u{85}", "c:/one/../REPO/\u{feff}"]
+        [
+            "D:/other",
+            r"\\?\UNC\server\two\..\repo",
+            "//?/unc/SERVER/one/sub/../REPO",
+            "C:/repo\u{85}",
+            "c:/one/../REPO/\u{feff}"
+        ]
     );
     assert_eq!(latest.locale, NativeLocale::EnUs);
     assert_eq!(load_overlay_settings(&path), Ok(Some(latest)));

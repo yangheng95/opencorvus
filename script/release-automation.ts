@@ -15,16 +15,29 @@ export class ReleaseAutomationError extends Error {
 }
 
 class ReleaseApiResponseError extends ReleaseAutomationError {
-  constructor(readonly status: number, method: string, route: string) {
+  constructor(readonly status: number, method: string, route: string, readonly headers: Headers) {
     super("RELEASE_API_ERROR", `${method} ${route} returned HTTP ${status}`)
   }
 }
 
-function observePollReadError(error: unknown, awaitingFirstVisibility = false): void {
-  if (!(error instanceof ReleaseApiResponseError)) throw error
-  // A dispatch receipt can precede the first readable representation of its run.
-  if (![500, 502, 503, 504].includes(error.status) && !(awaitingFirstVisibility && error.status === 404)) throw error
+function pollDelay(error: unknown, now: number, awaitingFirstVisibility = false): number {
+  if (!(error instanceof ReleaseApiResponseError)) {
+    if (error instanceof Error && (error.name === "TimeoutError" ||
+      ("code" in error && ["ETIMEDOUT", "ECONNRESET", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT"].includes(String(error.code))))) {
+      return 10_000
+    }
+    throw error
+  }
+  const { status, headers } = error
+  const retry = headers.get("retry-after")?.trim()
+  const depleted = headers.get("x-ratelimit-remaining") === "0"
+  const limited = status === 429 || (status === 403 && (depleted || retry))
+  if (!limited && ![408, 500, 502, 503, 504].includes(status) && !(awaitingFirstVisibility && status === 404)) throw error
+  const retryMs = retry ? (/^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - now) : NaN
+  const resetMs = depleted ? Number(headers.get("x-ratelimit-reset")) * 1000 - now : NaN
+  const delay = Math.max(Number.isFinite(retryMs) ? retryMs : 0, Number.isFinite(resetMs) ? resetMs : 0)
   console.warn(`${error.message}. Waiting for the next release observation.`)
+  return delay > 0 ? delay : limited ? 60_000 : 10_000
 }
 
 export type ActionsRun = {
@@ -59,7 +72,7 @@ export function githubActionsClient(repository: string, token: string, transport
         signal: AbortSignal.timeout(15_000),
       })
       if (!response.ok) {
-        throw new ReleaseApiResponseError(response.status, method, route)
+        throw new ReleaseApiResponseError(response.status, method, route, response.headers)
       }
       return (response.status === 204 || response.status === 202 ? undefined : await response.json()) as T
     },
@@ -139,6 +152,7 @@ export async function waitForReleaseWebsite(
   let websiteObserved = false
   for (;;) {
     assertReleaseBudget(deadline, clock.now())
+    let delay = 10_000
     try {
       const run = await readReleaseRun(client, input.websiteRunID)
       websiteObserved = true
@@ -153,9 +167,9 @@ export async function waitForReleaseWebsite(
         return run
       }
     } catch (error) {
-      observePollReadError(error, !websiteObserved)
+      delay = pollDelay(error, clock.now(), !websiteObserved)
     }
-    await clock.sleep(Math.min(10_000, assertReleaseBudget(deadline, clock.now())))
+    await clock.sleep(Math.min(delay, assertReleaseBudget(deadline, clock.now())))
   }
 }
 
@@ -170,6 +184,7 @@ export async function watchReleaseDeadline(
       await client.request("POST", `actions/runs/${input.currentRunID}/cancel`)
       throw new ReleaseAutomationError("RELEASE_BUDGET_EXHAUSTED", `Cancelled workflow ${input.currentRunID} at the original release deadline`)
     }
+    let delay = 10_000
     let failedParent: ActionsRun | undefined
     let terminal: { name: string; status: string; conclusion: string | null } | undefined
     try {
@@ -185,7 +200,7 @@ export async function watchReleaseDeadline(
         if (terminal || result.jobs.length < 100) break
       }
     } catch (error) {
-      observePollReadError(error)
+      delay = pollDelay(error, clock.now())
     }
     if (clock.now() >= deadline) continue
     if (failedParent) {
@@ -200,7 +215,7 @@ export async function watchReleaseDeadline(
     }
     // If the API read crossed the deadline, return to the cancellation owner
     // instead of throwing before that owner can terminate the run.
-    await clock.sleep(Math.max(0, Math.min(10_000, deadline - clock.now())))
+    await clock.sleep(Math.max(0, Math.min(delay, deadline - clock.now())))
   }
 }
 

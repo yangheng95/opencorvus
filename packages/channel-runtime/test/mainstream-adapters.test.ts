@@ -1,4 +1,4 @@
-import type { IncomingMessage } from "../src/adapter"
+import { deliveryDiagnostic, type IncomingMessage } from "../src/adapter"
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import {
   createCipheriv,
@@ -11,6 +11,7 @@ import {
   type KeyObject,
 } from "node:crypto"
 import { WhatsappAdapter } from "../src/adapters/whatsapp"
+import { channelTextLimit, splitText } from "@opencorvus-ai/channel-config"
 import { GoogleChatAdapter } from "../src/adapters/googlechat"
 import { MSTeamsAdapter } from "../src/adapters/msteams"
 import { LineAdapter } from "../src/adapters/line"
@@ -272,8 +273,8 @@ function googleChatAuthFixture(audience: string) {
   }
 }
 
-function googleChatFetch(publicJwk: JsonWebKey, calls: string[]) {
-  return (async (input: RequestInfo | URL) => {
+function googleChatFetch(publicJwk: JsonWebKey, calls: string[], bodies: unknown[] = []) {
+  return (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     calls.push(url)
     if (url.includes("oauth2/v3/certs")) {
@@ -282,7 +283,8 @@ function googleChatFetch(publicJwk: JsonWebKey, calls: string[]) {
     if (url.includes("oauth2.googleapis.com/token")) {
       return Response.json({ access_token: "g_token", expires_in: 3600 })
     }
-    return Response.json({ name: "spaces/AAA/messages/m2" })
+    bodies.push(JSON.parse(String(init?.body)))
+    return Response.json({ name: "spaces/AAA/messages/m2", thread: { name: "spaces/AAA/threads/new" } })
   }) as typeof globalThis.fetch
 }
 
@@ -423,7 +425,8 @@ describe("mainstream adapters", () => {
     const audience = "https://public.opencorvus.dev/googlechat"
     const auth = googleChatAuthFixture(audience)
     const calls: string[] = []
-    globalThis.fetch = googleChatFetch(auth.publicJwk, calls)
+    const bodies: unknown[] = []
+    globalThis.fetch = googleChatFetch(auth.publicJwk, calls, bodies)
     const adapter = new GoogleChatAdapter({
       serviceAccount: JSON.stringify({
         client_email: "bot@example.iam.gserviceaccount.com",
@@ -467,10 +470,13 @@ describe("mainstream adapters", () => {
       text: "run task",
     })
 
-    await adapter.sendMessage("spaces/AAA", "spaces/AAA/threads/t-1", "done")
-    expect(calls.some((item) => item.includes("oauth2/v3/certs"))).toBe(true)
-    expect(calls.some((item) => item.includes("oauth2.googleapis.com/token"))).toBe(true)
-    expect(calls.some((item) => item.includes("/v1/spaces/AAA/messages"))).toBe(true)
+    const endpoint = "https://chat.googleapis.com/v1/spaces/AAA/messages"
+    const name = "spaces/AAA/messages/m2"
+    expect(await adapter.sendMessage("spaces/AAA", "spaces/AAA/threads/t-1", "done")).toEqual({ receipt: name, providerID: name })
+    expect(await adapter.startThread("spaces/AAA", "start")).toBe("spaces/AAA/threads/new")
+    await adapter.sendMessage("spaces/AAA", event.message.name, "unthreaded")
+    expect(calls.slice(-3)).toEqual([endpoint + "?messageReplyOption=REPLY_MESSAGE_OR_FAIL", endpoint, endpoint])
+    expect(bodies).toEqual([{ text: "done", thread: event.message.thread }, { text: "start" }, { text: "unthreaded" }])
   })
 
   test("googlechat requires a valid Google request token before dispatch", async () => {
@@ -597,6 +603,7 @@ describe("mainstream adapters", () => {
       thread?: { name?: string }
       cardsV2?: Array<{ card?: { sections?: Array<{ widgets?: Array<Record<string, unknown>> }> } }>
     }
+    expect(calls.at(-1)?.url).toBe("https://chat.googleapis.com/v1/spaces/AAA/messages?messageReplyOption=REPLY_MESSAGE_OR_FAIL")
     expect(payload.thread?.name).toBe("spaces/AAA/threads/t-1")
     const widgets = payload.cardsV2?.[0]?.card?.sections?.[0]?.widgets ?? []
     expect(widgets.some((item) => "image" in item)).toBe(true)
@@ -1194,18 +1201,23 @@ describe("mainstream adapters", () => {
       text: "hello",
     })
 
-    const calls: string[] = []
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
-      const url = String(input)
-      calls.push(url)
-      if (url.includes("/cgi-bin/gettoken")) {
+    const sent: string[] = []
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes("/cgi-bin/gettoken")) {
         return Response.json({ errcode: 0, access_token: "wx_token", expires_in: 7200 })
       }
-      return Response.json({ errcode: 0, errmsg: "ok" })
+      sent.push(JSON.parse(String(init?.body)).text.content)
+      return Response.json({ errcode: 0, msgid: String(sent.length) })
     }) as typeof globalThis.fetch
-    await adapter.sendMessage("user1", "", "done")
-    expect(calls.some((item) => item.includes("/cgi-bin/gettoken"))).toBe(true)
-    expect(calls.some((item) => item.includes("/cgi-bin/message/send"))).toBe(true)
+    const message = "界".repeat(681) + "🌍中"
+    for (const part of splitText(message, channelTextLimit("wecom"))) {
+      const receipt = await adapter.sendMessage("user1", "999", part)
+      expect(receipt).toEqual({ receipt: String(sent.length), providerID: String(sent.length) })
+    }
+    expect(sent).toEqual(["界".repeat(681), "🌍中"])
+    const error = await adapter.prepareSend("user1", "999", "界".repeat(683)).catch((cause: unknown) => cause)
+    expect(error).toBeInstanceOf(RangeError)
+    expect(deliveryDiagnostic(error)).toBe("WeCom text is 2049 UTF-8 bytes, maximum 2048")
   })
 
   test("wecom requires callback signature and decrypts encrypted callbacks before dispatch", async () => {
@@ -1278,12 +1290,8 @@ describe("mainstream adapters", () => {
     const s = stub()
     const appKey = "ding_key"
     const callbackToken = "ding_token"
-    const adapter = new DingTalkAdapter({
-      appKey,
-      callbackToken,
-      encodingAesKey: callbackAesKey,
-      serve: s.serve,
-    })
+    const options = { appKey, callbackToken, encodingAesKey: callbackAesKey, serve: s.serve, defaultWebhook: "https://example.org/default" }
+    const adapter = new DingTalkAdapter(options)
     const seen: Array<IncomingMessage> = []
     adapter.onMessage(async (msg) => {
       seen.push(msg)
@@ -1316,10 +1324,21 @@ describe("mainstream adapters", () => {
     const calls: string[] = []
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       calls.push(String(input))
-      return Response.json({ errcode: 0, errmsg: "ok" })
+      return calls.length === 1 ? new Response(null, { status: 410 }) : Response.json({ errcode: 0 })
     }) as typeof globalThis.fetch
-    await adapter.sendMessage("cid_1", "", "done")
-    expect(calls[0]).toContain("oapi.dingtalk.com/robot/send")
+    expect(adapter.replyDestination("cid_1", "mid_1")).toEqual({ status: "ready" })
+    await expect(adapter.sendMessage("cid_1", "mid_1", "done")).rejects.toThrow("reply pending sessionWebhook expired")
+    const pending = { status: "pending", reason: "missing", context: "sessionWebhook" } as const
+    expect(adapter.replyDestination("cid_1", "mid_1")).toEqual(pending)
+    expect(new DingTalkAdapter(options).replyDestination("cid_1", "mid_1")).toEqual(pending)
+    await expect(adapter.uploadImageUrl("cid_1", "mid_1", "https://example.org/image", "image")).rejects.toThrow("reply pending sessionWebhook missing")
+    const refreshed = "https://example.org/renewed"
+    await s.route()(encryptedCallbackJson("http://127.0.0.1:19999/dingtalk", {
+      msgtype: "text", text: { content: "retry" }, senderStaffId: "staff_1",
+      conversationId: "cid_1", msgId: "mid_2", sessionWebhook: refreshed,
+    }, { receiveId: appKey, token: callbackToken }))
+    expect(await adapter.sendMessage("cid_1", "mid_1", "done")).toEqual({ receipt: "200" })
+    expect(calls).toEqual(["https://oapi.dingtalk.com/robot/send?access_token=abc", refreshed])
   })
 
   test("dingtalk requires callback signature and encrypted body before dispatch", async () => {

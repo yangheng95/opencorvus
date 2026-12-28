@@ -9,7 +9,7 @@ import {
   workArtifactManagedPackageFiles,
 } from "../packages/opencorvus/src/work-artifact/runtime/package-manifest"
 import { nativeReleasePlatform } from "./release-platform-contract"
-import { overlayBundlePatterns, overlayUpdaterContract, updaterSignatureName } from "./release-asset-contract"
+import { requireOverlayBundles, overlayUpdaterContract, updaterSignatureName } from "./release-asset-contract"
 
 const args = process.argv.slice(2)
 const mode = args[0]
@@ -145,9 +145,7 @@ requireMatchingFile(dir, overlayExecutablePattern(platform), `${platform} overla
 // overlay/script/build.ts, which must keep producing bundles because it opts
 // in to this validator with `--require-bundle`.
 if (requireBundle) {
-  for (const { pattern, label } of overlayBundlePatterns(platform, current)) {
-    requireMatchingFile(dir, pattern, label)
-  }
+  requireOverlayBundles(platform, current, list(dir), dir)
 }
 
 if (requireUpdater) {

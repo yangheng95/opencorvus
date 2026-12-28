@@ -146,6 +146,10 @@ jobs:
             !/specs/
           sparse-checkout-cone-mode: false
 
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: package.json
@@ -177,6 +181,10 @@ jobs:
             /*
             !/specs/artifacts/
           sparse-checkout-cone-mode: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
@@ -668,7 +676,7 @@ jobs:
           trap cleanup_deploy_credentials EXIT
           probe_public_release() {
             local expected_pointer=${1:-} probe pointer name path digest bytes output release_version
-            probe=$(mktemp -d)
+            probe=$(mktemp -d) || return 1
             curl --fail --silent --show-error --location --max-redirs 2 --connect-timeout 10 --max-time 45 "https://opencorvus.com/" > "$probe/index.html" || { rm -rf -- "$probe"; return 1; }
             curl --fail --silent --show-error --location --max-redirs 2 --connect-timeout 10 --max-time 45 \
               "https://opencorvus.com/downloads/latest.json" > "$probe/downloads.json" || { rm -rf -- "$probe"; return 1; }
@@ -702,7 +710,7 @@ jobs:
             if test -n "$expected_pointer"; then
               cmp "$pointer" "$expected_pointer" || { rm -rf -- "$probe"; return 1; }
             fi
-            python3 - "$pointer" > "$probe/references.tsv" <<'PY'
+            python3 - "$pointer" > "$probe/references.tsv" <<'PY' || { rm -rf -- "$probe"; return 1; }
           import json, re, sys
           pointer = json.load(open(sys.argv[1], encoding="utf-8"))
           patterns = {
@@ -719,15 +727,15 @@ jobs:
                   raise SystemExit(f"invalid public {name} reference")
               print(name, reference["path"], reference["sha256"], reference["bytes"], sep="\t")
           PY
-            sed -i 's/\r$//' "$probe/references.tsv"
+            sed -i 's/\r$//' "$probe/references.tsv" || { rm -rf -- "$probe"; return 1; }
             test -s "$probe/references.tsv" || { rm -rf -- "$probe"; return 1; }
             while IFS=$'\t' read -r name path digest bytes; do
               output="$probe/$name"
               curl --fail --silent --show-error --location --max-redirs 2 --connect-timeout 10 --max-time 45 "https://opencorvus.com$path" > "$output" || { rm -rf -- "$probe"; return 1; }
               test "$(stat -c %s "$output")" -eq "$bytes" || { rm -rf -- "$probe"; return 1; }
               test "$(sha256sum "$output" | cut -d' ' -f1)" = "$digest" || { rm -rf -- "$probe"; return 1; }
-            done < "$probe/references.tsv"
-            python3 - "$pointer" "$probe/catalog" "$probe/signatures" <<'PY'
+            done < "$probe/references.tsv" || { rm -rf -- "$probe"; return 1; }
+            python3 - "$pointer" "$probe/catalog" "$probe/signatures" <<'PY' || { rm -rf -- "$probe"; return 1; }
           import json, sys
           pointer, catalog, envelope = [json.load(open(path, encoding="utf-8")) for path in sys.argv[1:]]
           resources = pointer.get("resources")
@@ -781,7 +789,8 @@ jobs:
           item = catalog["packages"][0]
           print(item["namespace"], item["id"], item["version"], item["packageDigest"], item["archive"]["sha256"], item["archive"]["bytes"], sep="\t")
           PY
-            IFS=$'\t' read -r namespace squad_id version package_digest archive_digest archive_bytes < "$probe/exact.tsv"
+            sed -i 's/\r$//' "$probe/exact.tsv" || { rm -rf -- "$probe"; return 1; }
+            IFS=$'\t' read -r namespace squad_id version package_digest archive_digest archive_bytes < "$probe/exact.tsv" || { rm -rf -- "$probe"; return 1; }
             curl --fail --silent --show-error --location --max-redirs 2 --connect-timeout 10 --max-time 45 \
               "https://opencorvus.com/market/$namespace/$squad_id/" > "$probe/detail-en.html" || { rm -rf -- "$probe"; return 1; }
             curl --fail --silent --show-error --location --max-redirs 2 --connect-timeout 10 --max-time 45 \

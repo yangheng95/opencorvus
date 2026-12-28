@@ -108,14 +108,13 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
               role="group"
               aria-label={zh ? `${entry.domain}视频章节快速跳转` : `${entry.domain} demo chapters`}
             >
-              {entry.video.chapters.map((chapter, cIdx) => (
+              {entry.video.chapters.map((chapter) => (
                 <button
                   type="button"
                   class="case-chapter-pill"
                   data-demo-chapter
                   data-seconds={String(chapter.seconds)}
-                  data-active={cIdx === 0 ? "true" : "false"}
-                  aria-current={cIdx === 0 ? "step" : undefined}
+                  data-active="false"
                 >
                   <span class="case-chapter-time">{chapter.time}</span>
                   <span>{chapter.label}</span>
@@ -123,6 +122,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
               ))}
             </div>
           </div>
+          <div role="status" data-seek-status data-error={zh ? "无法跳转到此章节，请重试。" : "Could not seek to this chapter. Please try again."}></div>
         </div>
 
         <div class="case-highlights">
@@ -535,10 +535,10 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
       if (!video) continue
 
       const markActiveChapter = (seconds: number) => {
-        let activeIdx = 0
+        let activeIdx = -1
         for (let i = 0; i < buttons.length; i++) {
           const start = Number(buttons[i]!.dataset.seconds || "0")
-          if (seconds + 0.35 >= start) activeIdx = i
+          if (seconds >= start) activeIdx = i
         }
         buttons.forEach((btn, idx) => {
           btn.dataset.active = idx === activeIdx ? "true" : "false"
@@ -552,7 +552,14 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
         if (!active()) return video.pause()
         pauseAllExcept(video)
       })
-      video.addEventListener("timeupdate", () => markActiveChapter(video.currentTime))
+      const status = stage.querySelector<HTMLElement>("[data-seek-status]")
+      const syncChapter = () => {
+        if (!video.seeking) markActiveChapter(video.currentTime)
+      }
+      syncChapter()
+      video.addEventListener("timeupdate", syncChapter)
+      video.addEventListener("seeked", syncChapter)
+      video.addEventListener("emptied", syncChapter)
 
       for (const btn of buttons) {
         btn.addEventListener("click", () => {
@@ -560,20 +567,33 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
           retireSeek()
           const target = Number(btn.dataset.seconds || "0")
           pauseAllExcept(video)
+          const seek = new AbortController()
+          pendingSeek = seek
+          const options = { once: true, signal: seek.signal }
+          if (status) status.textContent = ""
+          const failed = () => {
+            if (pendingSeek !== seek) return
+            retireSeek()
+            syncChapter()
+            if (status && active()) status.textContent = status.dataset.error ?? ""
+          }
+          video.addEventListener("error", failed, options)
           const seekAndPlay = () => {
-            pendingSeek = undefined
-            if (!active()) return
+            if (!active() || seek.signal.aborted) return
+            video.addEventListener("seeked", () => {
+              if (pendingSeek !== seek || !active()) return
+              retireSeek()
+              void video.play().catch(() => {})
+            }, options)
             try {
               video.currentTime = target
-            } catch {}
-            markActiveChapter(target)
-            void video.play().catch(() => {})
+            } catch {
+              failed()
+            }
           }
-          if (video.readyState >= 1) {
-            seekAndPlay()
-          } else {
-            pendingSeek = new AbortController()
-            video.addEventListener("loadedmetadata", seekAndPlay, { once: true, signal: pendingSeek.signal })
+          if (video.readyState >= 1) seekAndPlay()
+          else {
+            video.addEventListener("loadedmetadata", seekAndPlay, options)
             video.load()
           }
         })

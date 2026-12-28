@@ -1,5 +1,6 @@
 export * from "./gen/types.gen.js"
 
+import { assertWellFormedUnicode } from "@opencorvus-ai/util/text-decoding"
 import { encodeBasicAuthHeader } from "@opencorvus-ai/util/base64"
 import { DEFAULT_SERVER_URL } from "./defaults.js"
 import { createClient } from "./gen/client/client.gen.js"
@@ -32,6 +33,7 @@ function withDirectoryQuery(request: Request, directory: string, route: string) 
   const url = new URL(request.url)
   if (!routeRequiresProjectDirectory(route, request.method)) return request
   if (url.searchParams.has("directory")) return request
+  assertWellFormedUnicode(directory, "project directory")
   url.searchParams.set("directory", directory)
   return new Request(url, request)
 }

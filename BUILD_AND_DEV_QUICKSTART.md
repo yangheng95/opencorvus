@@ -105,13 +105,15 @@ OpenCorvus_<version>_x64-setup.exe
 
 ## 5. 启动客户端开发模式
 
-完整客户端开发模式：
+安装依赖并按第 2 节构建软件开发工具包（SDK）后，首次启动前先构建前端，再为当前平台生成带版本标记的内嵌后端：
 
 ```powershell
+bun run --cwd packages/overlay build:vite
+bun run --cwd packages/opencorvus build --overlay-server --single
 bun run --cwd packages/overlay dev
 ```
 
-该命令会自动启动：
+后端代码或打包资源变更后，重新生成内嵌后端并重启开发客户端。若前端资源也有变化，先重新执行 `build:vite`。最后一条命令会自动启动：
 
 - Vite dev server：`http://localhost:5173/`
 - Tauri 桌面客户端：`packages/overlay/src-tauri/target/debug/opencorvus-overlay.exe`

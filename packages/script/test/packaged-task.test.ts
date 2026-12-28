@@ -15,14 +15,23 @@ test("native probe rechecks the worker occurrence, real fixture and settlement o
         taskID: "task",
         stopBoundaries: [],
         occurrences: [{
-          sessionID: "child", inputMessageID: "input", kind: "worker",
+          sessionID: "child", inputMessageID: "coord", kind: "explore",
+          latest: { eventID: "a", status: { type: "terminal", reason: "coordinated" } },
+        }, {
+          sessionID: "child", inputMessageID: "other", kind: "explore",
+          latest: { eventID: "b", status: { type: "terminal", reason: "completed" } },
+        }, {
+          sessionID: "child", inputMessageID: "lead", kind: "orchestrator",
+          latest: { eventID: "c", status: { type: "terminal", reason: "completed" } },
+        }, {
+          sessionID: "child", inputMessageID: "input", kind: "explore",
           latest: { eventID: "event", status: { type: "terminal", reason: "completed" } },
         }],
       },
       processIncidents: [],
       artifacts: [
         { id: "lineage", taskID: "task", kind: "dispatch_lineage", payload: {
-          dispatch_id: "dispatch", child_session_id: "child", projected_worker_identity: { dispatchAdapterID: "read-only" },
+          dispatch_id: "dispatch", child_session_id: "child", projected_worker_identity: { dispatchAdapterID: "explore", sessionKind: "explore" },
         } },
         { id: "settlement", taskID: "task", kind: "dispatch_settlement", payload: {
           dispatch_id: "dispatch", dispatch_lineage_id: "lineage", session_id: "child",
@@ -40,7 +49,7 @@ test("native probe rechecks the worker occurrence, real fixture and settlement o
             state: { status: "completed", input: { filePath: "fixture.txt" }, output: content } }],
         },
         {
-          info: { id: "final", sessionID: "child", role: "assistant", parentID: "input", time: { completed: 1 } },
+          info: { id: "final", sessionID: "child", role: "assistant", parentID: "input", acceptedInputMessageIDs: ["coord", "other", "lead", "input"], time: { completed: 1 } },
           parts: [{ type: "text", text: "The value is 17." }],
         },
       ],
@@ -49,14 +58,29 @@ test("native probe rechecks the worker occurrence, real fixture and settlement o
       verifyPackagedTask("task", dir, async (route) => snapshot[route.split("?")[0]])
     const evidence = await verify(routes)
     expect(evidence).toEqual({
-      settledTurns: [{ sessionID: "child", inputMessageID: "input", eventID: "event" }],
+      settledTurns: [
+        { sessionID: "child", inputMessageID: "coord", eventID: "a" },
+        { sessionID: "child", inputMessageID: "other", eventID: "b" },
+        { sessionID: "child", inputMessageID: "lead", eventID: "c" },
+        { sessionID: "child", inputMessageID: "input", eventID: "event" },
+      ],
       workers: [{
-        sessionID: "child", dispatchID: "dispatch", adapter: "read-only", finalMessageID: "final",
+        sessionID: "child", dispatchID: "dispatch", adapter: "explore", finalMessageID: "final",
         inputMessageID: "input", eventID: "event", lineageID: "lineage", settlementID: "settlement",
       }],
       fixtureReads: [{ sessionID: "child", messageID: "read", toolPartID: "part" }],
     })
-    expect(await verify(structuredClone(routes))).toEqual(evidence)
+    const restarted = structuredClone(routes)
+    const otherRead = structuredClone(restarted["/session/child/message"][0]!)
+    Object.assign(otherRead.info, { id: "other-read", parentID: "other", acceptedInputMessageIDs: ["input", "other"] })
+    restarted["/session/child/message"].push(otherRead)
+    restarted["/task/task/board"].executionProjection.occurrences.reverse()
+    expect(await verify(restarted)).toEqual(evidence)
+    restarted["/session/child/message"][1]!.info.parentID = "coord"
+    await expect(verify(restarted)).rejects.toThrow("Ambiguous settled worker occurrence for final")
+    // The accepted orchestrator and coordinated turn cannot supply a completed worker.
+    restarted["/session/child/message"][1]!.info.acceptedInputMessageIDs = ["lead", "coord", "input"]
+    expect(await verify(restarted)).toEqual(evidence)
   } finally {
     await rm(dir, { recursive: true })
   }

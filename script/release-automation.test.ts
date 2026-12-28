@@ -298,3 +298,41 @@ describe("automatic release lifecycle", () => {
     })
   })
 })
+
+test("website observation honors provider retry timing and recovers from a timed-out read", async () => {
+  let now = started
+  const waits: number[] = []
+  let reads = 0
+  const client = githubActionsClient("owner/repo", "fixture-token", (async (url) => {
+    if (String(url).endsWith("/41")) return Response.json(parent)
+    expect(String(url)).toBe("https://api.github.com/repos/owner/repo/actions/runs/72")
+    if (++reads === 1) return new Response(null, { status: 429, headers: { "Retry-After": "12" } })
+    if (reads === 2) throw new DOMException("request timed out", "TimeoutError")
+    return Response.json({ ...website, status: "completed", conclusion: "success" })
+  }) as typeof fetch)
+  const result = await waitForReleaseWebsite(client, { releaseRunID: 41, websiteRunID: 72 }, {
+    now: () => now, sleep: async ms => { waits.push(ms); now += ms },
+  })
+  expect([result.id, result.conclusion, waits]).toEqual([72, "success", [12000, 10000]])
+})
+
+test("rate reset beyond the original deadline reaches the cancellation owner", async () => {
+  const deadline = started + RELEASE_BUDGET_MS
+  let now = deadline - 15_000
+  const actions: string[] = []
+  await withAPI((request, route) => {
+    if (request.method === "POST") {
+      actions.push(route)
+      return new Response(null, { status: 202 })
+    }
+    if (route === "actions/runs/41") return Response.json(parent)
+    return new Response(null, { status: 403, headers: {
+      "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(deadline / 1000 + 90),
+    } })
+  }, async client => {
+    await expect(watchReleaseDeadline(client, { releaseRunID: 41, currentRunID: 41, attempt: 1, resultJob: RELEASE_RESULT_JOB }, {
+      now: () => now, sleep: async ms => { actions.push(String(ms)); now += ms },
+    })).rejects.toMatchObject({ code: "RELEASE_BUDGET_EXHAUSTED" })
+  })
+  expect(actions).toEqual(["15000", "actions/runs/41/cancel"])
+})

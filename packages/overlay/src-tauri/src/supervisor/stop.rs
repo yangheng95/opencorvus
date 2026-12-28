@@ -206,17 +206,17 @@ fn wait_for_child_exit(
     child: &mut Child,
     timeout: Duration,
 ) -> Result<Option<std::process::ExitStatus>, String> {
-    let started = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Ok(Some(status)),
-            Ok(None) => {
-                if started.elapsed() >= timeout {
-                    return Ok(None);
-                }
-                thread::sleep(Duration::from_millis(100));
-            }
-            Err(err) => return Err(err.to_string()),
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        let exit = child.try_wait().map_err(|err| err.to_string())?;
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            break;
         }
+        if exit.is_some() {
+            return Ok(exit);
+        }
+        thread::sleep(Duration::from_millis(100).min(remaining));
     }
+    Ok(None)
 }

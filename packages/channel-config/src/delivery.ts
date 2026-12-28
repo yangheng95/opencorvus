@@ -2,6 +2,9 @@ const standardTextLimit = 3900
 
 export function channelTextLimit(platform: string) {
   switch (platform) {
+    case "wecom":
+      // Each UTF-16 unit costs at most three UTF-8 bytes, including surrogate pairs.
+      return Math.floor(2048 / 3)
     case "discord":
       return 2000
     case "whatsapp":

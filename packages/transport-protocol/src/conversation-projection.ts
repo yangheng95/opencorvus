@@ -261,7 +261,9 @@ function activityPreview(value: unknown): ConversationAgentActivityItem | null {
     const startLine = typeof rawRange?.startLine === "number" ? rawRange.startLine : undefined
     const endLine = typeof rawRange?.endLine === "number" ? rawRange.endLine : undefined
     const range =
-      startLine !== undefined && endLine !== undefined && startLine > 0 && endLine >= startLine
+      startLine !== undefined && endLine !== undefined &&
+      Number.isSafeInteger(startLine) && Number.isSafeInteger(endLine) &&
+      startLine >= 1 && endLine >= startLine
         ? { startLine, endLine }
         : undefined
     return sourceId && path && title

@@ -147,3 +147,13 @@ for (const customFetch of [false, true]) {
     expect(env.requests.map(row => row.url)).toEqual([scopedUrl(baseUrl, "/event")])
   })
 }
+
+test("implicit project directory preserves Unicode and validates only when injected", async () => {
+  using env = environment()
+  const exact = "  C:/目录/🌍\u00a0"
+  await createOpenCorvusClient({ baseUrl: env.origin, directory: exact }).project.current()
+  const client = createOpenCorvusClient({ baseUrl: env.origin, directory: "\ud800" })
+  await client.project.current({ directory })
+  expect(env.requests.map(({ url }) => new URL(url).searchParams.get("directory"))).toEqual([exact, directory])
+  await expect(client.project.current(undefined, { throwOnError: true })).rejects.toMatchObject({ code: "INVALID_TEXT_ENCODING" })
+})

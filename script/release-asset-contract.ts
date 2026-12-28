@@ -117,6 +117,13 @@ export function overlayReleaseAssetName(platform: string, version: string, filen
   return undefined
 }
 
+export function requireOverlayBundles(platform: string, version: string, files: string[], context: string) {
+  for (const { label, pattern } of overlayBundlePatterns(platform, version)) {
+    const count = files.filter((file) => pattern.test(file)).length
+    if (count !== 1) throw new Error(`${platform} ${label} requires exactly one file in ${context}, found ${count}`)
+  }
+}
+
 export function selectOverlayReleaseAssets(
   platform: string,
   version: string,
@@ -127,13 +134,10 @@ export function selectOverlayReleaseAssets(
     const asset = overlayReleaseAssetName(platform, version, filename)
     return asset ? [asset] : []
   })
-  for (const { label, pattern } of overlayBundlePatterns(platform, version)) {
-    if (!assets.some((asset) => pattern.test(asset))) throw new Error(`Missing ${label} in ${context}`)
-  }
+  requireOverlayBundles(platform, version, assets, context)
   const updater = overlayUpdaterContract(platform, version)
-  const bundles = assets.filter((asset) => updater.bundlePattern.test(asset))
-  if (bundles.length !== 1) throw new Error(`${updater.label} must resolve to exactly one asset in ${context}`)
-  const signature = updaterSignatureName(bundles[0]!)
+  const bundle = assets.find((asset) => updater.bundlePattern.test(asset))!
+  const signature = updaterSignatureName(bundle)
   if (!assets.includes(signature)) throw new Error(`Missing ${updater.label} signature in ${context}: ${signature}`)
   return assets.sort()
 }

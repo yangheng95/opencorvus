@@ -68,6 +68,11 @@ export async function providerFailure(response: Response, action: string, prepar
   return providerError(action, status, undefined, preparation || (status >= 400 && status < 500 && status !== 408))
 }
 
+export function oversizedChannelText(provider: string, bytes: number, limit: number) {
+  const message = `${provider} text is ${bytes} UTF-8 bytes, maximum ${limit}`
+  return Object.assign(new RangeError(message), { [publicDiagnostic]: message })
+}
+
 export function deliveryDiagnostic(error: unknown) {
   if (error instanceof Error && publicDiagnostic in error && typeof error[publicDiagnostic] === "string")
     return error[publicDiagnostic]
@@ -94,7 +99,7 @@ export interface ChannelAdapter {
   /** Webhook acknowledgements and sync cursors require a committed backend occurrence. */
   readonly durableIngress?: boolean
   onFailure?(handler: (error: unknown) => void): void
-  replyDestination?(channel: string): ReplyDestination
+  replyDestination?(channel: string, thread: string): ReplyDestination
   start(signal?: AbortSignal): Promise<void>
   stop(): Promise<void>
   prepareSend?(channel: string, thread: string, text: string): Promise<PreparedSend>

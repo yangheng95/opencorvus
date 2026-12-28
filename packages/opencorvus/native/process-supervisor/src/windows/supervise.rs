@@ -46,7 +46,7 @@ fn settle_transferred_job(
 ) -> Result<(), String> {
     let mut terminated = false;
     terminate_job_once(target.job.0, &mut terminated)?;
-    wait_for_job_active_process_zero(budget, target.job.0, "", None, &mut terminated)
+    wait_for_job_active_process_zero(budget, target.job.0, "", None, &mut terminated).map(|_| ())
 }
 
 fn record_exit(
@@ -275,7 +275,7 @@ pub(super) fn run_request(request: Request, budget_ms: u64) -> Result<u32, Strin
             terminate_job_once(target.job.0, &mut cancelled)
                 .map_err(|error| fail("terminate", error))?;
         }
-        wait_for_job_active_process_zero(
+        let descendant_reason = wait_for_job_active_process_zero(
             &budget,
             target.job.0,
             &request.cancel_file,
@@ -283,6 +283,7 @@ pub(super) fn run_request(request: Request, budget_ms: u64) -> Result<u32, Strin
             &mut cancelled,
         )
         .map_err(|error| fail("membership", error))?;
+        root_cancellation_reason = root_cancellation_reason.or(descendant_reason);
         code
     };
     publish_settlement_marker(

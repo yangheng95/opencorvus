@@ -64,18 +64,18 @@ describe("Round 12 channel-runtime remediation contracts (AQ-01..AQ-08)", () => 
         encodingAesKey: VALID_AES_KEY,
         defaultWebhook: server.url.href,
       })
-      const emptyErr = await adapter.sendMessage("C1", "T1", "hello").catch((e: unknown) => e)
+      const emptyErr = await adapter.sendMessage("C1", "", "hello").catch((e: unknown) => e)
       expect(emptyErr).toBeInstanceOf(Error)
       expect((emptyErr as Error).name).toBe("Error")
       expect((emptyErr as Error).message).toBe("DingTalk response body was empty; delivery outcome is unknown")
 
       mode = "refused"
-      const refusedErr = await adapter.sendMessage("C1", "T1", "hello").catch((e: unknown) => e)
+      const refusedErr = await adapter.sendMessage("C1", "", "hello").catch((e: unknown) => e)
       expect(refusedErr).toBeInstanceOf(DeliveryRejectedError)
       expect((refusedErr as Error).name).toBe("DeliveryRejectedError")
 
       mode = "ok"
-      expect(await adapter.sendMessage("C1", "T1", "hello")).toEqual({ receipt: "ding-12" })
+      expect(await adapter.sendMessage("C1", "", "hello")).toEqual({ receipt: "ding-12" })
     } finally {
       await server.stop(true)
     }

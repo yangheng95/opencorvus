@@ -209,11 +209,46 @@ PY
   rm -rf -- "$probe"
 }
 
+valid_release_target() {
+  local target=$1
+  [[ "$target" =~ ^releases/[a-f0-9]{40}-[a-f0-9]{16}$ ]] &&
+    [ -d "$ROOT/$target" ] && [ ! -L "$ROOT/$target" ] &&
+    { [ -f "$ROOT/$target/server/opencorvus-web.mjs" ] || [ -f "$ROOT/$target/expert-squads/catalog.json" ]; }
+}
+
+save_predecessor() {
+  local id=$1 target=$2 prior=""
+  if [ -L "$PREVIOUS" ]; then
+    prior=$(readlink "$PREVIOUS") || return 1
+  elif [ -e "$PREVIOUS" ]; then
+    return 1
+  fi
+  if [ -n "$target" ]; then
+    valid_release_target "$target" && [ "$target" != "releases/$id" ] || return 1
+    if [ -f "$ROOT/$target/server/opencorvus-web.mjs" ]; then
+      test -f "$DATABASE" || return 1
+    fi
+  else
+    test ! -e "$CURRENT" && test ! -L "$CURRENT" && test ! -e "$DATABASE" || return 1
+  fi
+  if [ -n "$prior" ]; then
+    test -n "$target" && test "$prior" != "$target" && test "$prior" != "releases/$id" &&
+      valid_release_target "$prior" || return 1
+  fi
+  printf '%s\n' "$id" "${target:-first-release}" "${prior:-none}" > "$ROLLBACKS/pre-$id.predecessor"
+}
+
+restore_pointer() {
+  local link=$1 target=$2 temporary=$3
+  if [ -n "$target" ]; then
+    ln -s "$target" "$temporary" && mv -T "$temporary" "$link"
+  else
+    rm -f -- "$link"
+  fi
+}
+
 restore_snapshot() {
   local snapshot=$1
-  test -f "$snapshot"
-  test -f "$snapshot.sha256"
-  sha256sum --check "$snapshot.sha256" > /dev/null
   rm -f -- "$DATABASE-wal" "$DATABASE-shm"
   cp -- "$snapshot" "$DATABASE"
   if [ -n "$SERVICE_USER" ]; then chown "$SERVICE_USER:$SERVICE_USER" "$DATABASE"; fi
@@ -225,7 +260,37 @@ rollback_release() {
   snapshot="$ROLLBACKS/pre-$release_id.sqlite3"
   unit_backup="$ROLLBACKS/pre-$release_id.opencorvus-web.service"
   activator_backup="$ROLLBACKS/pre-$release_id.opencorvus-activate-release"
+  local marker="$ROLLBACKS/pre-$release_id.predecessor" prior=""
+  local -a saved
+  if [ ! -f "$marker" ]; then echo "missing rollback predecessor evidence" >&2; return 1; fi
+  mapfile -t saved < "$marker"
+  if [ "${#saved[@]}" -ne 3 ] || [ "${saved[0]}" != "$release_id" ] ||
+     [ "${saved[1]}" != "${old_target:-first-release}" ] || [ "$old_target" = "releases/$release_id" ]; then
+    echo "inconsistent rollback predecessor evidence" >&2
+    return 1
+  fi
+  if [ "${saved[2]}" != none ]; then
+    prior=${saved[2]}
+    test -n "$old_target" && test "$prior" != "$old_target" && test "$prior" != "releases/$release_id" &&
+      valid_release_target "$prior" || { echo "invalid saved previous release" >&2; return 1; }
+  fi
+  if [ -n "$old_target" ]; then
+    valid_release_target "$old_target" || { echo "rollback target unavailable" >&2; return 1; }
+  fi
+  if [ -f "$ROLLBACKS/pre-$release_id.database-absent" ]; then
+    test ! -e "$snapshot" && test ! -e "$snapshot.sha256" || return 1
+    if [ -n "$old_target" ] && [ -f "$ROOT/$old_target/server/opencorvus-web.mjs" ]; then
+      echo "dynamic rollback requires a database snapshot" >&2
+      return 1
+    fi
+  else
+    test -n "$old_target" && test -s "$snapshot" && sha256sum "$snapshot" | cmp -s - "$snapshot.sha256" ||
+      { echo "invalid rollback snapshot" >&2; return 1; }
+  fi
+  test -f "$activator_backup" && test -f "$ROLLBACKS/pre-$release_id.Caddyfile" || return 1
+  case "$(cat "$ROLLBACKS/pre-$release_id.backup-timer-enabled")" in enabled|disabled) ;; *) return 1 ;; esac
   service_state=$(cat "$ROLLBACKS/pre-$release_id.service-enabled")
+  case "$service_state" in enabled|disabled) ;; *) return 1 ;; esac
   service_stop
   if [ -f "$ROLLBACKS/pre-$release_id.database-absent" ]; then
     rm -f -- "$DATABASE" "$DATABASE-wal" "$DATABASE-shm"
@@ -239,17 +304,11 @@ rollback_release() {
     rm -f -- "$SYSTEMD_UNIT"
   fi
   "$SYSTEMCTL" daemon-reload
-  if [ -n "$old_target" ]; then
-    ln -s "$old_target" "$ROOT/.rollback-$release_id"
-    mv -T "$ROOT/.rollback-$release_id" "$CURRENT"
-  else
-    rm -f -- "$CURRENT"
-  fi
-  if [ -f "$ROLLBACKS/pre-$release_id.Caddyfile" ]; then
-    install -m 0644 "$ROLLBACKS/pre-$release_id.Caddyfile" "$CADDY_CONFIG"
-    "$SYSTEMCTL" reload caddy.service
-  fi
-  if [ -f "$activator_backup" ]; then install -m 0755 "$activator_backup" "$ACTIVATOR_INSTALL"; fi
+  restore_pointer "$CURRENT" "$old_target" "$ROOT/.rollback-$release_id"
+  restore_pointer "$PREVIOUS" "$prior" "$ROOT/.restore-previous-$release_id"
+  install -m 0644 "$ROLLBACKS/pre-$release_id.Caddyfile" "$CADDY_CONFIG"
+  "$SYSTEMCTL" reload caddy.service
+  install -m 0755 "$activator_backup" "$ACTIVATOR_INSTALL"
   if [ -f "$unit_backup" ]; then restore_service_enablement "$release_id"; fi
   case "$(cat "$ROLLBACKS/pre-$release_id.backup-timer-enabled")" in
     enabled) "$SYSTEMCTL" enable --now "$BACKUP_TIMER" ;;
@@ -258,6 +317,10 @@ rollback_release() {
   esac
   if [ -n "$old_target" ] && [ -f "$ROOT/$old_target/server/opencorvus-web.mjs" ]; then service_start; fi
   rm -f -- "$ROOT/.current-$release_id" "$ROOT/.rollback-$release_id" "$ROOT/.previous-$release_id"
+  if [ -L "$CURRENT" ] && [ "$(readlink "$CURRENT")" = "releases/$release_id" ]; then
+    echo "refusing to prune the active release" >&2
+    return 1
+  fi
   rm -rf -- "$RELEASES/$release_id"
 }
 
@@ -279,6 +342,7 @@ prune_unreferenced_releases() {
     name=$(basename "$directory")
     [[ "$name" =~ ^[a-f0-9]{40}-[a-f0-9]{16}$ ]] || continue
     if [ "releases/$name" = "$current_target" ] || [ "releases/$name" = "$previous_target" ]; then continue; fi
+    if grep -Fxq -- "releases/$name" "$ROLLBACKS"/pre-*.predecessor; then continue; fi
     if [ "$kept" -lt "$keep_unreferenced" ]; then kept=$((kept + 1)); continue; fi
     case "$(realpath "$directory")" in "$RELEASES"/*) rm -rf -- "$directory" ;; *) return 1 ;; esac
   done < <(find "$RELEASES" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %p\n' | sort -rn | cut -d' ' -f2-)
@@ -296,7 +360,7 @@ prune_activation_backups() {
     rm -f -- "$ROLLBACKS/pre-$release_id.sqlite3" "$ROLLBACKS/pre-$release_id.sqlite3.sha256" \
       "$ROLLBACKS/pre-$release_id.database-absent" "$ROLLBACKS/pre-$release_id.Caddyfile" \
       "$ROLLBACKS/pre-$release_id.opencorvus-web.service" "$ROLLBACKS/pre-$release_id.opencorvus-activate-release" \
-      "$ROLLBACKS/pre-$release_id.service-enabled" \
+      "$ROLLBACKS/pre-$release_id.predecessor" "$ROLLBACKS/pre-$release_id.service-enabled" \
       "$ROLLBACKS/pre-$release_id.backup-timer-enabled"
   done < <(find "$ROLLBACKS" -maxdepth 1 -type f -name 'pre-*.service-enabled' -printf '%T@ %p\n' | sort -rn | cut -d' ' -f2-)
 }
@@ -313,13 +377,12 @@ if [ "$#" -eq 2 ] && [ "$1" = "--rollback" ]; then
   test -L "$CURRENT"
   test "$(readlink "$CURRENT")" = "releases/$RELEASE_ID"
   if [ ! -L "$PREVIOUS" ]; then
+    test ! -e "$PREVIOUS" || { echo "invalid previous release pointer" >&2; exit 1; }
     rollback_release "$RELEASE_ID" ""
     printf '%s\n' "no-previous-release"
     exit 0
   fi
   PREVIOUS_TARGET=$(readlink "$PREVIOUS")
-  case "$PREVIOUS_TARGET" in releases/*) ;; *) echo "invalid previous release target" >&2; exit 1 ;; esac
-  test -d "$ROOT/$PREVIOUS_TARGET"
   rollback_release "$RELEASE_ID" "$PREVIOUS_TARGET"
   probe_restored_release "$PREVIOUS_TARGET"
   printf '%s\n' "$PREVIOUS_TARGET"
@@ -424,6 +487,7 @@ rm -f -- "$SNAPSHOT" "$SNAPSHOT.sha256" \
   "$ROLLBACKS/pre-$RELEASE_ID.opencorvus-activate-release" \
   "$ROLLBACKS/pre-$RELEASE_ID.service-enabled" \
   "$ROLLBACKS/pre-$RELEASE_ID.backup-timer-enabled"
+save_predecessor "$RELEASE_ID" "$OLD_TARGET" || { echo "invalid activation predecessor" >&2; exit 1; }
 cp -- "$CADDY_CONFIG" "$ROLLBACKS/pre-$RELEASE_ID.Caddyfile"
 if [ -f "$SYSTEMD_UNIT" ]; then cp -- "$SYSTEMD_UNIT" "$ROLLBACKS/pre-$RELEASE_ID.opencorvus-web.service"; fi
 cp -- "$ACTIVATOR_INSTALL" "$ROLLBACKS/pre-$RELEASE_ID.opencorvus-activate-release"
@@ -541,11 +605,8 @@ if ! probe_live_release; then
   abort_activation "local readiness check failed; release, database, and service were rolled back"
 fi
 if ! "$SYSTEMCTL" enable --now "$BACKUP_TIMER"; then abort_activation "Registry backup timer enablement failed"; fi
-if [ -n "$OLD_TARGET" ]; then
-  ln -s "$OLD_TARGET" "$ROOT/.previous-$RELEASE_ID"
-  mv -T "$ROOT/.previous-$RELEASE_ID" "$PREVIOUS"
-fi
+restore_pointer "$PREVIOUS" "$OLD_TARGET" "$ROOT/.previous-$RELEASE_ID" || abort_activation "previous pointer switch failed"
 rm -rf -- "$INCOMING" || echo "warning: activated release inbox cleanup failed" >&2
-prune_unreferenced_releases || echo "warning: activated release pruning failed" >&2
 prune_activation_backups || echo "warning: activation backup pruning failed" >&2
+prune_unreferenced_releases || echo "warning: activated release pruning failed" >&2
 printf '%s\n' "$RELEASE_ID"

@@ -99,7 +99,7 @@ export class GoogleChatAdapter implements ChannelAdapter {
   }
 
   async prepareSend(channel: string, thread: string, text: string) {
-    const send = await this.preparePost(channel, { text, thread: thread ? { name: thread } : undefined })
+    const send = await this.preparePost(channel, { text }, thread)
     return async () => providerReceipt((await send()).name)
   }
 
@@ -117,7 +117,6 @@ export class GoogleChatAdapter implements ChannelAdapter {
   private async prepareImage(channel: string, thread: string, url: string, filename: string, title?: string) {
     const send = await this.preparePost(channel, {
       text: title ?? filename,
-      thread: thread ? { name: thread } : undefined,
       cardsV2: [
         {
           cardId: "screenshot",
@@ -138,18 +137,24 @@ export class GoogleChatAdapter implements ChannelAdapter {
           },
         },
       ],
-    })
+    }, thread)
     return async () => providerReceipt((await send()).name)
   }
 
-  private async preparePost(channel: string, payload: Record<string, unknown>) {
+  private async preparePost(channel: string, payload: Record<string, unknown>, thread = "") {
     if (!GOOGLE_CHAT_SPACE_RE.test(channel)) {
       throw new Error(`Invalid Google Chat space name: ${channel}`)
     }
     const token = await this.auth()
-    const body = JSON.stringify(payload)
+    // A non-threaded inbound event uses its message resource as local identity.
+    const reply = thread.startsWith(channel + "/threads/") && /^spaces\/[^/]+\/threads\/[^/]+$/.test(thread)
+    if (thread && !reply && !thread.startsWith(channel + "/messages/")) {
+      throw new Error(`Invalid Google Chat thread name: ${thread}`)
+    }
+    const query = reply ? "?messageReplyOption=REPLY_MESSAGE_OR_FAIL" : ""
+    const body = JSON.stringify(reply ? { ...payload, thread: { name: thread } } : payload)
     return async () => {
-      const res = await fetch(`https://chat.googleapis.com/v1/${channel}/messages`, {
+      const res = await fetch(`https://chat.googleapis.com/v1/${channel}/messages${query}`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${token}`,

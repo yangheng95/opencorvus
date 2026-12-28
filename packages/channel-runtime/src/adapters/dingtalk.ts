@@ -93,16 +93,16 @@ export class DingTalkAdapter implements ChannelAdapter {
     this.webhooks.clear()
   }
 
-  async sendMessage(channel: string, _thread: string, text: string) {
-    return this.post(channel, {
+  async sendMessage(channel: string, thread: string, text: string) {
+    return this.post(channel, thread, {
       msgtype: "text",
       text: { content: text },
     })
   }
 
-  async uploadImageUrl(channel: string, _thread: string, url: string, filename: string, title?: string) {
+  async uploadImageUrl(channel: string, thread: string, url: string, filename: string, title?: string) {
     const heading = title ?? filename
-    return this.post(channel, {
+    return this.post(channel, thread, {
       msgtype: "markdown",
       markdown: {
         title: heading,
@@ -111,25 +111,27 @@ export class DingTalkAdapter implements ChannelAdapter {
     })
   }
 
-  replyDestination(channel: string): ReplyDestination {
+  private resolveDestination(channel: string, thread?: string) {
+    if (thread === "" && this.defaultWebhook) {
+      return { status: "ready", webhook: this.defaultWebhook, entry: undefined } as const
+    }
     const entry = this.webhooks.get(channel)
-    if (!entry && !this.defaultWebhook) return { status: "pending", reason: "missing", context: "sessionWebhook" }
-    if (entry?.expiresAt !== undefined && entry.expiresAt <= Date.now())
-      return { status: "pending", reason: "expired", context: "sessionWebhook" }
-    return { status: "ready" }
+    if (!entry) return { status: "pending", reason: "missing", context: "sessionWebhook" } as const
+    if (entry.expiresAt !== undefined && entry.expiresAt <= Date.now()) {
+      return { status: "pending", reason: "expired", context: "sessionWebhook" } as const
+    }
+    return { status: "ready", webhook: entry.url, entry } as const
   }
 
-  private async post(channel: string, payload: Record<string, unknown>) {
-    const destination = this.replyDestination(channel)
+  replyDestination(channel: string, thread?: string): ReplyDestination {
+    const destination = this.resolveDestination(channel, thread)
+    return destination.status === "pending" ? destination : { status: "ready" }
+  }
+
+  private async post(channel: string, thread: string, payload: Record<string, unknown>) {
+    const destination = this.resolveDestination(channel, thread)
     if (destination.status === "pending") throw new ReplyPendingError(this.platform, channel, destination)
-    const entry = this.webhooks.get(channel)
-    const webhook = entry?.url ?? this.defaultWebhook
-    if (!webhook)
-      throw new ReplyPendingError(this.platform, channel, {
-        status: "pending",
-        reason: "missing",
-        context: "sessionWebhook",
-      })
+    const { webhook, entry } = destination
     const res = await fetch(webhook, {
       method: "POST",
       headers: {
@@ -138,7 +140,7 @@ export class DingTalkAdapter implements ChannelAdapter {
       body: JSON.stringify(payload),
       signal: this.listener.requestSignal(),
     })
-    if ([404, 410].includes(res.status)) {
+    if (entry && [404, 410].includes(res.status)) {
       await res.body?.cancel()
       if (this.webhooks.get(channel) === entry) this.webhooks.delete(channel)
       throw new ReplyPendingError(this.platform, channel, {

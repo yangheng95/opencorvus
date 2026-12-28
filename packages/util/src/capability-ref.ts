@@ -1,4 +1,5 @@
 import z from "zod"
+import { isWellFormedUnicode } from "./text-decoding.js"
 
 export const CapabilityKind = z.enum([
   "capability_set",
@@ -24,8 +25,8 @@ export const CapabilityRef = z
   .object({
     kind: CapabilityKind,
     source: CapabilitySource,
-    owner_ref: z.string().trim().min(1),
-    local_ref: z.string().describe("Exact configuration key for a project MCP server, otherwise a nonempty identifier."),
+    owner_ref: z.string().trim().min(1).refine(isWellFormedUnicode, "Invalid text encoding"),
+    local_ref: z.string().refine(isWellFormedUnicode, "Invalid text encoding").describe("Exact configuration key for a project MCP server, otherwise a nonempty identifier."),
   })
   .strict()
   .overwrite((ref) => refersToProjectMcpConfig(ref) ? ref : { ...ref, local_ref: ref.local_ref.trim() })

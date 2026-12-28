@@ -326,7 +326,13 @@ fn project_key(intent: &ProjectComposerIntent) -> (&str, String) {
     };
     let absolute = rest.starts_with('/');
     let mut segments = Vec::new();
-    let protected = if unc { 2 } else { 0 };
+    let protected = if path.starts_with("//?/unc/") {
+        4
+    } else if unc {
+        2
+    } else {
+        0
+    };
     for part in rest.split('/') {
         match part {
             "" | "." => {}

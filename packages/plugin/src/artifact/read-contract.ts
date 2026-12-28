@@ -1,3 +1,4 @@
+import { isWellFormedUnicode } from "@opencorvus-ai/util/text-decoding"
 import { z } from "zod"
 import { ArtifactSchemaLimits, ArtifactSHA256Schema } from "../artifact-producer.js"
 import {
@@ -149,7 +150,12 @@ export const ArtifactReadChunkSchema = z
     total_bytes: z.number().int().nonnegative(),
     complete: z.boolean(),
     sha256: ArtifactSHA256Schema,
-    text: z.string().max(ArtifactSchemaLimits.maxReadBytes).optional(),
+    text: z.string()
+      .refine(isWellFormedUnicode, { message: "Invalid text encoding", abort: true })
+      .refine((value) => new TextEncoder().encode(value).byteLength <= ArtifactSchemaLimits.maxReadBytes, {
+        message: `Artifact text exceeds ${ArtifactSchemaLimits.maxReadBytes} UTF-8 bytes`,
+      })
+      .optional(),
     materialized_path: z.string().min(1).optional(),
     attachment: z.boolean(),
   })

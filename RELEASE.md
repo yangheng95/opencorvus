@@ -41,7 +41,7 @@ bun run version:check
 - Canonical workflow: `.github/workflows/build.yml`
 - Trigger sources:
   - tag push `v*`
-  - manual dispatch requires both `version` and `expected_source_sha`. Supply the full commit SHA of the reviewed, pushed source for that version.
+  - manual dispatch requires both `version` and `expected_source_sha`. Supply the full commit SHA of the reviewed, pushed source for that version. A manual dispatch always resolves the supplied version. When selecting a release tag, its name must equal `v` followed by that canonical version. For example, `0.3.12beta` matches `v0.3.12-beta`. A mismatch stops preparation before release identity verification, even when the tag points to the requested commit.
 
 Version inputs accept compact prerelease and canonical SemVer forms, but stored repo versions are normalized to canonical SemVer. The tag-triggered GitHub release workflow still listens to `v*` tags.
 

@@ -34,10 +34,21 @@ describe("Overlay release asset contract", () => {
     ).toEqual(linuxAssets.toSorted())
   })
 
+  test("installer selection binds one file per platform format", () => {
+    const windows = ["OpenCorvus_0.1.33_x64_en-US.msi", "OpenCorvus_0.1.33_x64-setup.exe", "OpenCorvus_0.1.33_x64-setup.exe.sig"]
+    const mac = ["OpenCorvus_0.1.33_x64.dmg", "OpenCorvus_0.1.33_x64.app.tar.gz", "OpenCorvus_0.1.33_x64.app.tar.gz.sig"]
+    expect(selectOverlayReleaseAssets("windows-x64", "0.1.33", windows, "build")).toEqual(windows.toSorted())
+    expect(selectOverlayReleaseAssets("darwin-x64", "0.1.33", mac, "build")).toEqual(mac.toSorted())
+    expect(() => selectOverlayReleaseAssets("windows-x64", "0.1.33", [...windows, "OpenCorvus_0.1.33_x64_zh-CN.msi"], "build"))
+      .toThrow("windows-x64 Windows MSI bundle requires exactly one file in build, found 2")
+    expect(() => selectOverlayReleaseAssets("linux-arm64", "0.1.33", [...linuxAssets, "OpenCorvus-0.1.33-2.aarch64.rpm"], "build"))
+      .toThrow("linux-arm64 Linux RPM bundle requires exactly one file in build, found 2")
+  })
+
   test("reports the precise missing RPM contract before native transfer", () => {
     expect(() =>
       selectOverlayReleaseAssets("linux-arm64", "0.1.33", linuxAssets.slice(0, 3), "native output linux-arm64"),
-    ).toThrow("Missing Linux RPM bundle in native output linux-arm64")
+    ).toThrow("linux-arm64 Linux RPM bundle requires exactly one file in native output linux-arm64, found 0")
   })
 
   test("reports the precise missing update signature contract", () => {

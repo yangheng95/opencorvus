@@ -76,13 +76,17 @@ jobs:
         env:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
             RAW_VERSION="${GITHUB_REF_NAME#v}"
           else
             RAW_VERSION="$INPUT_VERSION"
           fi
           # Resolve the canonical release version once for all packaging jobs.
           VERSION="$(bun -e 'import { normalizeReleaseVersion } from "./script/sync-version.ts"; console.log(normalizeReleaseVersion(Bun.argv.at(-1)))' "$RAW_VERSION")"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/tags/v* && "$GITHUB_REF_NAME" != "v$VERSION" ]]; then
+            echo "Requested version $VERSION does not match selected tag $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
           PRERELEASE="$(bun -e 'import { releaseVersionMetadata } from "./script/sync-version.ts"; console.log(releaseVersionMetadata(Bun.argv.at(-1)).prerelease)' "$VERSION")"
           SOURCE_SHA="$(git rev-parse 'HEAD^{commit}')"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"

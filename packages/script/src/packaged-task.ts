@@ -39,7 +39,7 @@ const Lineage = Artifact.extend({
   payload: z.object({
     dispatch_id: z.string(),
     child_session_id: z.string(),
-    projected_worker_identity: z.object({ dispatchAdapterID: z.string() }),
+    projected_worker_identity: z.object({ dispatchAdapterID: z.string().min(1), sessionKind: z.string().min(1) }),
   }),
 })
 const Settlement = Artifact.extend({
@@ -143,10 +143,24 @@ export async function verifyPackagedTask(
       "Native worker must have an exact completed final reply",
     )
     assert.equal(final.info.sessionID, child.id)
-    const turn = turns.find((row) => row.sessionID === child.id && accepts(final.info, row.inputMessageID))
-    assert(turn && turn.latest?.status.reason === "completed", "Final reply requires its settled worker occurrence")
+    const worker = lineage.payload.projected_worker_identity
+    const completed = turns.filter((row) =>
+      row.sessionID === child.id && row.kind === worker.sessionKind &&
+      row.latest?.status.type === "terminal" && row.latest.status.reason === "completed",
+    )
+    const workerTurns = (info: z.infer<typeof Reply>) => {
+      const matches = completed.filter((row) => accepts(info, row.inputMessageID))
+      const parents = matches.filter((row) => row.inputMessageID === info.parentID)
+      return parents.length ? parents : matches
+    }
+    const candidates = workerTurns(final.info)
+    assert(candidates.length <= 1, `Ambiguous settled worker occurrence for ${final.info.id}`)
+    const turn = candidates[0]
+    assert(turn?.latest, "Final reply requires its settled worker occurrence")
     for (const message of messages) {
-      if (message.info.sessionID !== child.id || !accepts(message.info, turn.inputMessageID)) continue
+      if (message.info.sessionID !== child.id) continue
+      const owners = workerTurns(message.info)
+      if (owners.length !== 1 || owners[0] !== turn) continue
       for (const part of message.parts) {
         if (part.type !== "tool" || part.tool !== "read" || part.state?.status !== "completed") continue
         const file = part.state.input?.filePath
@@ -164,7 +178,7 @@ export async function verifyPackagedTask(
     workers.push({
       sessionID: child.id,
       dispatchID,
-      adapter: lineage.payload.projected_worker_identity.dispatchAdapterID,
+      adapter: worker.dispatchAdapterID,
       finalMessageID: outcome.final_message_id,
       inputMessageID: turn.inputMessageID,
       eventID: turn.latest.eventID,

@@ -5,7 +5,7 @@ import {
   weComAgentIdError,
   webhookDefaults,
 } from "@opencorvus-ai/channel-config"
-import { nonBlankExternalID, optionalProviderReceipt, providerFailure, providerError } from "../adapter"
+import { nonBlankExternalID, optionalProviderReceipt, oversizedChannelText, providerFailure, providerError } from "../adapter"
 import { ListenerOwner, type Admit } from "./listener-owner"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
 import { createSingleFlightTokenCache, path, type Serve } from "./http"
@@ -166,6 +166,9 @@ export class WeComAdapter implements ChannelAdapter {
   }
 
   async prepareSend(channel: string, _thread: string, text: string) {
+    const bytes = new TextEncoder().encode(text).byteLength
+    const limit = 2048
+    if (bytes > limit) throw oversizedChannelText("WeCom", bytes, limit)
     const token = await this.auth()
     return async () => {
       const res = await fetch(

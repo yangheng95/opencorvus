@@ -78,9 +78,9 @@ export async function verifiedArchive(ctx: RegistryConnection, descriptor: Websi
   }
 }
 
-export async function archiveResponse(ctx: RegistryConnection, descriptor: WebsiteArchiveDescriptor) {
+export async function archiveResponse(ctx: RegistryConnection, descriptor: WebsiteArchiveDescriptor, method: "GET" | "HEAD") {
   const bytes = await verifiedArchive(ctx, descriptor)
-  const response = new Response(bytes, {
+  const response = new Response(method === "HEAD" ? null : bytes, {
     headers: {
       "content-type": "application/zip",
       "content-length": String(bytes.byteLength),
@@ -91,6 +91,7 @@ export async function archiveResponse(ctx: RegistryConnection, descriptor: Websi
       "x-opencorvus-archive-sha256": descriptor.sha256,
     },
   })
+  if (method === "HEAD") return response
   try {
     const updated = ctx.sqlite.run(
       "UPDATE revision_download_counter SET response_count = response_count + 1, last_response_at = ? WHERE revision_id = ?",

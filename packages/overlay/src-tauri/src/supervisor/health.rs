@@ -256,14 +256,15 @@ fn wait_for_health(
     };
     // A concurrent restart may reuse the port. Only the same launch can satisfy this wait.
     let verify_owner = |expected: &OverlayServerInfo,
-                        deadline: Instant|
+                        deadline: Instant,
+                        observed: Option<StartupHealthFailure>|
      -> Result<(), StartupHealthFailure> {
         match observe_server_process(server) {
             ManagedBackendProcessObservation::Launching(info)
             | ManagedBackendProcessObservation::Running(info)
                 if &info == expected =>
             {
-                Ok(())
+                observed.map_or(Ok(()), |fact| Err(receipt_failure(fact)))
             }
             ManagedBackendProcessObservation::Launching(_)
             | ManagedBackendProcessObservation::Running(_) => Err(failure(
@@ -271,6 +272,9 @@ fn wait_for_health(
             )
             .into()),
             ManagedBackendProcessObservation::Terminal(error) => {
+                if let Some(fact) = observed {
+                    return Err(receipt_failure(fact));
+                }
                 // The child can publish the failure and exit between two polls.
                 if let Some(launch) = &launch {
                     if let Ok(Some(StartupReceiptObservation::Failed(fact))) =
@@ -288,7 +292,7 @@ fn wait_for_health(
         }
     };
     let mut deadline = started + timeout;
-    verify_owner(&expected, deadline)?;
+    verify_owner(&expected, deadline, None)?;
     let launch = launch
         .as_ref()
         .ok_or_else(|| failure("managed backend launch occurrence missing".into()))?;
@@ -306,10 +310,11 @@ fn wait_for_health(
     let (expected, address) = loop {
         receipt_budget(deadline)?;
         let observation = read_startup_receipt(launch, &expected, Some(deadline));
-        verify_owner(&expected, deadline)?;
-        if let Ok(Some(StartupReceiptObservation::Failed(error))) = observation {
-            return Err(receipt_failure(error));
-        }
+        let (observation, failed) = match observation {
+            Ok(Some(StartupReceiptObservation::Failed(fact))) => (Ok(None), Some(fact)),
+            other => (other, None),
+        };
+        verify_owner(&expected, deadline, failed)?;
         receipt_budget(deadline)?;
         match observation.map_err(&failure)? {
             Some(StartupReceiptObservation::Listening { host, address }) => {
@@ -367,7 +372,7 @@ fn wait_for_health(
     let mut last_observation = String::from("health probe deadline expired");
     loop {
         health_budget(&last_observation)?;
-        verify_owner(&expected, deadline)?;
+        verify_owner(&expected, deadline, None)?;
         let remaining = health_budget(&last_observation)?;
         let observation = probe_server_health(
             address,
@@ -377,12 +382,12 @@ fn wait_for_health(
         match observation {
             Ok(ServerHealth::Healthy) => {
                 health_budget(&last_observation)?;
-                verify_owner(&expected, deadline)?;
+                verify_owner(&expected, deadline, None)?;
                 health_budget(&last_observation)?;
                 return Ok(expected);
             }
             Ok(ServerHealth::DatabaseUnavailable(database)) => {
-                verify_owner(&expected, deadline)?;
+                verify_owner(&expected, deadline, None)?;
                 let mut detail = format!(
                     "database unavailable: {}: {}",
                     database.code, database.message

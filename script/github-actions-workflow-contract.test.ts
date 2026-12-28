@@ -659,10 +659,14 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
     expect(requiredRun(unit, "bun run check:process-package-publication", firstWindows)).toBeGreaterThan(native)
     const firstDesktop = "(runner.os == 'Windows' || runner.os == 'macOS') && startsWith(matrix.shard, '1/')"
     const overlay = requiredRun(unit, "bun run --cwd packages/opencorvus build --overlay-server --single", firstDesktop)
-    requiredRun(unit, "cargo clippy --locked --manifest-path packages/opencorvus/native/project-index/Cargo.toml --all-targets -- -D warnings", firstWindows)
-    requiredRun(unit, "cargo test --locked --manifest-path packages/opencorvus/native/project-index/Cargo.toml", firstWindows)
+    requiredRun(unit, "cargo clippy --locked --manifest-path packages/opencorvus/native/project-index/Cargo.toml --all-targets -- -D warnings", firstDesktop)
+    requiredRun(unit, "cargo test --locked --manifest-path packages/opencorvus/native/project-index/Cargo.toml", firstDesktop)
     expect(requiredRun(unit,
       "cargo test --locked --manifest-path packages/overlay/src-tauri/Cargo.toml --features tauri/custom-protocol macos_webview_keyboard",
+      "runner.os == 'macOS' && startsWith(matrix.shard, '1/')",
+    )).toBeGreaterThan(overlay)
+    expect(requiredRun(unit,
+      "cargo test --locked --manifest-path packages/overlay/src-tauri/Cargo.toml --features tauri/custom-protocol -- platform::tests:: supervisor::tests::shutdown:: supervisor::tests::readiness:: occurrence::tests:: recover",
       "runner.os == 'macOS' && startsWith(matrix.shard, '1/')",
     )).toBeGreaterThan(overlay)
     expect(overlay).toBeGreaterThan(native)
@@ -675,8 +679,17 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
     expect(requiredRun(unit, "cargo test --locked --manifest-path packages/overlay/src-tauri/Cargo.toml --features tauri/custom-protocol", firstWindows))
       .toBeGreaterThan(overlay)
     expect(native).toBeLessThan(unit.findIndex(({ name }) => name === "Run unit tests"))
-    expect(unit.find(({ name }) => name === "Run non-UI release and package contract inventory")?.run?.split(/\s+/))
-      .toContain("./packages/opencorvus/test/wave58-module-topology-guard.test.ts")
+    const inventory = unit.find(({ name }) => name === "Run non-UI release and package contract inventory")
+    expect(inventory?.if).toBe("runner.os == 'Linux' && startsWith(matrix.shard, '1/')")
+    expect(inventory?.run?.split(/\s+/)).toEqual(expect.arrayContaining([
+      "bun", "test", "./packages/opencorvus/test/wave58-module-topology-guard.test.ts",
+      "./script/release-asset-contract.test.ts",
+      "./script/release-dispatch.test.ts",
+      "./script/release-mutation-topology.test.ts",
+      "./script/sync-version.test.ts",
+      "./script/artifact-read-contract.test.ts",
+      "./script/racknerd-recovery.test.ts",
+    ]))
     expect(ci.jobs?.audit?.steps).toEqual([
       {
         name: "Checkout repository",
@@ -982,11 +995,95 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
     expect(resolve.run).toContain("normalizeReleaseVersion")
     expect(resolve.run).toContain('echo "version=$VERSION" >> "$GITHUB_OUTPUT"')
 
-    expect(resolve.run.match(/^\s*RAW_VERSION=.*$/gm)?.map((line: string) => line.trim())).toEqual([
-      'RAW_VERSION="${GITHUB_REF_NAME#v}"',
-      'RAW_VERSION="$INPUT_VERSION"',
-    ])
-  })
+    const bash = await gitBash()
+    for (const [event, ref, input, expected] of [
+      ["push", "refs/tags/v1.2.3", "", "1.2.3"],
+      ["workflow_dispatch", "refs/heads/main", "1.2.4", "1.2.4"],
+      ["workflow_dispatch", "refs/tags/v1.2.3", "1.2.3", "1.2.3"],
+      ["workflow_dispatch", "refs/tags/v1.2.3-beta", "1.2.3beta", "1.2.3-beta"],
+      ["workflow_dispatch", "refs/tags/v1.2.3", "1.2.4", "mismatch"],
+    ] as const) {
+      const result = await workflowCommand([bash, "-e", "-c",
+        `GITHUB_OUTPUT=$(mktemp)
+         trap 'rm -f -- "$GITHUB_OUTPUT"' EXIT
+         ${resolve.run}
+         cat "$GITHUB_OUTPUT"`], {
+        cwd: path.resolve(import.meta.dir, ".."),
+        env: { ...process.env, GITHUB_EVENT_NAME: event, GITHUB_REF: ref, GITHUB_REF_NAME: ref.split("/")[2]!,
+          INPUT_VERSION: input },
+      })
+      if (expected === "mismatch") {
+        expect(result.exitCode).toBe(1)
+        expect(result.stderr.toString().trim()).toBe("Requested version 1.2.4 does not match selected tag v1.2.3")
+      } else {
+        expect(result.exitCode, result.stderr.toString()).toBe(0)
+        expect(result.stdout.toString().split(/\r?\n/)).toContain("version=" + expected)
+      }
+    }
+  }, 60_000)
+
+  test("public probe selects rollback on inconsistent publication evidence", async () => {
+    const workflow = await readWorkflow("deploy-opencorvus-com.yml")
+    const deploy = workflow.jobs?.["sign-and-deploy"]?.steps?.find(step => step.run?.includes("probe_public_release()"))?.run
+    const probe = deploy?.match(/probe_public_release\(\) \{[\s\S]*?\n\}(?=\ncase "\$DEPLOYMENT_MODE")/)?.[0]
+    if (!probe) throw new Error("Missing deployment probe")
+    const bash = await gitBash()
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "oc-probe-"))
+    const resources = { total: 1, embeddedAlreadyAvailable: 1, bundledMarketImportable: 0 }
+    const artifact = async (name: string, data: string) => {
+      await fs.writeFile(path.join(root, name), data)
+      const sha256 = new Bun.CryptoHasher("sha256").update(data).digest("hex")
+      return { sha256, bytes: Buffer.byteLength(data) }
+    }
+    try {
+      await fs.writeFile(path.join(root, "probe.sh"), probe + "\n")
+      const archive = await artifact("archive", "archive bytes")
+      const bundleFile = await artifact("bundle", "bundle bytes")
+      const bundle = { ...bundleFile, path: `/expert-squads/bundles/${bundleFile.sha256}/all-expert-squads.zip` }
+      for (const scenario of ["valid", "catalog", "pointer"]) {
+        const catalogFile = await artifact("catalog", JSON.stringify({
+          protocol: "opencorvus/expert-squad-static-catalog@1", resources,
+          packages: [{ namespace: "org", id: "tool", version: "1", packageDigest: "revision", archive,
+            disposition: scenario === "catalog" ? "bundled_market_importable" : "embedded_already_available" }],
+        }))
+        const catalog = { ...catalogFile, path: `/expert-squads/catalogs/${catalogFile.sha256}.json` }
+        const publication = { catalog, bundle, publicationVersion: 7, expiresAt: "2030-01-01" }
+        const signatureFile = await artifact("signatures", JSON.stringify({
+          protocol: "opencorvus/expert-squad-catalog-signatures@1", ...publication, threshold: 1, signatures: [{}],
+        }))
+        const signatures = { ...signatureFile, path: `/expert-squads/signatures/${signatureFile.sha256}.json` }
+        await artifact("pointer", JSON.stringify({
+          protocol: scenario === "pointer" ? "invalid" : "opencorvus/expert-squad-publication@1",
+          ...publication, resources, signatures,
+        }))
+        await artifact("ready", JSON.stringify({ status: "ready", publication: { catalogSha256: catalog.sha256, ...resources } }))
+        const result = await workflowCommand([bash, "-e", "-o", "pipefail", "-c", `
+          ${process.platform === "win32" ? 'python3() { python "$@"; }' : ""}
+          curl() {
+            case "\${!#}" in
+              */downloads/latest.json) echo '{"protocol":"opencorvus/website-downloads@1","version":"1.0.0","assets":[{"bytes":1,"url":"/releases/download/v1.0.0/x"}]}' ;;
+              */catalog.json) cat pointer ;;
+              */catalogs/*) cat catalog ;;
+              */signatures/*) cat signatures ;;
+              */bundles/*) cat bundle ;;
+              */health/ready) cat ready ;;
+              */archive) cat archive ;;
+              *) echo ok ;;
+            esac
+          }
+          jq() { echo 1.0.0; }
+          bun() { test "$1" = script/check-release-notes.ts; }
+          source ./probe.sh
+          if ! probe_public_release; then echo rollback; else echo verified; fi
+        `], { cwd: root, env: { ...process.env } })
+        expect(result.exitCode, result.stderr.toString()).toBe(0)
+        expect(result.stdout.toString().trim(), result.stderr.toString()).toBe(scenario === "valid" ? "verified" : "rollback")
+        if (scenario !== "valid") expect(result.stderr.toString().trim()).toContain("invalid public " + scenario)
+      }
+    } finally {
+      await fs.rm(root, { recursive: true, force: true })
+    }
+  }, 60_000)
 
   test("dispatches the canonical release workflow from the exact checked upstream source", async () => {
     const dispatcher = await Bun.file(path.join(import.meta.dir, "release")).text()
@@ -1397,6 +1494,16 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
     expect(freezeStep?.run).toContain('RELEASE_ID="${WEBSITE_SOURCE_SHA}-')
 
     const buildSteps = jobs.build?.steps ?? []
+    const setup = buildSteps.findIndex(step => step.uses === "actions/setup-node@v6")
+    const caddy = buildSteps.findIndex(step => step.run?.includes("node --test deploy/racknerd/caddy-cache.test.mjs"))
+    const install = buildSteps.findIndex(step => step.name === "Install frozen dependencies")
+    expect(setup).toBeGreaterThanOrEqual(0)
+    expect(install).toBeGreaterThan(setup)
+    expect(caddy).toBeGreaterThan(install)
+    const versionFile = buildSteps[setup]?.with?.["node-version-file"]
+    expect(versionFile).toBe("package.json")
+    const rootPackage = await Bun.file(path.join(import.meta.dir, "..", String(versionFile))).json()
+    expect(rootPackage.engines.node).toBe("22")
     expect(
       buildSteps
         .map(({ name }) => name)

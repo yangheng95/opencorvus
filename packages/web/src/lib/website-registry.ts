@@ -60,8 +60,8 @@ export class WebsiteRegistry extends RegistryConnection {
   archive(namespace: string, id: string, version: string, digest: string) {
     return archive(this, namespace, id, version, digest)
   }
-  archiveResponse(descriptor: WebsiteArchiveDescriptor) {
-    return archiveResponse(this, descriptor)
+  archiveResponse(descriptor: WebsiteArchiveDescriptor, method: "GET" | "HEAD" = "GET") {
+    return archiveResponse(this, descriptor, method)
   }
   viewSummary(now?: number) {
     return viewSummary(this, now)

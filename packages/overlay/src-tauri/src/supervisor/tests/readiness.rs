@@ -359,6 +359,40 @@ fn startup_deadlines_bound_idle_stages_and_continuous_progress() {
 }
 
 #[test]
+fn startup_failure_survives_child_exit_during_migration() {
+    with_live_child(7878, |server, info, launch| {
+        publish_starting(launch, "backing_up", None, 1);
+        let error = wait_for_server_health_with_progress(
+            server,
+            info,
+            Duration::from_secs(1),
+            Duration::from_millis(600),
+            Duration::from_secs(2),
+            NativeLocale::EnUs,
+            42,
+            &mut |_| {
+                fs::write(
+                    launch.startup_receipt_path(),
+                    serde_json::json!({
+                        "schemaVersion": 1, "occurrenceID": launch.id, "outcome": "failed",
+                        "error": "locked during backup", "errorCode": "SQLITE_BUSY"
+                    })
+                    .to_string(),
+                )
+                .unwrap();
+                exit_live_child(server);
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.failure_kind, StartupFailureKind::DatabaseLocked);
+        assert_eq!(error.detail, format!(
+            "Managed backend startup failed: locked during backup\nerrorCode: SQLITE_BUSY\nsidecar log: {}",
+            launch.sidecar_log_path.display()
+        ));
+    });
+}
+
+#[test]
 fn failure_during_backup_reports_structured_diagnostics_immediately() {
     with_live_child(7878, |server, info, launch| {
         publish_starting(launch, "backing_up", None, 1);

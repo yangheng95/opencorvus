@@ -226,6 +226,37 @@ fn replacement_retains_refused_and_timed_out_children_until_explicit_teardown() 
 }
 
 #[test]
+fn late_exit_is_settled_after_the_replacement_deadline() {
+    let listener = TcpListener::bind((LOCAL_SERVER_HOST, 0)).unwrap();
+    with_live_child(listener.local_addr().unwrap().port(), |server, _, _| {
+        let input = server
+            .owner()
+            .unwrap()
+            .sidecar
+            .as_mut()
+            .unwrap()
+            .child
+            .stdin
+            .take()
+            .unwrap();
+        let worker = respond_once(listener, http_response("200 OK", r#"{"ok":true}"#));
+        let exit = thread::spawn(move || {
+            worker.join().unwrap();
+            thread::sleep(Duration::from_millis(60));
+            drop(input);
+        });
+        let receipt = stop_with_timeout(server, StopPolicy::Replacement, Duration::from_millis(10));
+        exit.join().unwrap();
+        assert_eq!(receipt, Ok(StopReceipt::DeadlineExpired));
+        exit_live_child(server);
+        let settled = stop_with_timeout(server, StopPolicy::Replacement, Duration::ZERO).unwrap();
+        assert!(matches!(settled, StopReceipt::Settled {
+            root: RootExit::AlreadyExited, status, descendants_forced: false
+        } if status.success()));
+    });
+}
+
+#[test]
 fn admitted_stop_requires_a_settled_application_receipt_and_successful_exit() {
     for (bind, host) in [(LOCAL_SERVER_HOST, "127.0.0.1"), ("::1", "[::1]")] {
         let listener = TcpListener::bind((bind, 0)).unwrap();

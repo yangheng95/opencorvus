@@ -150,3 +150,17 @@ describe("conversation source message parts", () => {
     expect(projectConversationAgentActivityPart(input)).toEqual(input)
   })
 })
+
+test("source citations serialize safe line ranges or the complete file identity", () => {
+  const file = {
+    id: "part", messageID: "message", orderKey: "001", type: "source-file",
+    sourceId: "src", path: "/repo/a", title: "a",
+  }
+  const project = (startLine: number, endLine: number) =>
+    projectConversationAgentActivityPart({ ...file, range: { startLine, endLine } })
+  expect(JSON.stringify(project(4, 12))).toBe(JSON.stringify({ ...file, range: { startLine: 4, endLine: 12 } }))
+  for (const invalid of [4.5, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+    expect(project(1, invalid)).toEqual(file)
+    expect(project(invalid, invalid)).toEqual(file)
+  }
+})

@@ -494,7 +494,13 @@ test(
     const exact = records[0]!
     const archive = registry.archive(exact.identity.namespace, exact.identity.id, exact.identity.version, exact.identity.digest)!
     const archiveFile = path.join(root, "data", archive.relativePath)
+    const head = await registry.archiveResponse(archive, "HEAD")
     const response = await registry.archiveResponse(archive)
+    for (const metadata of [head, await registry.archiveResponse(archive, "HEAD")]) {
+      expect(metadata.status).toBe(200)
+      expect(metadata.body).toBeNull()
+      expect([...metadata.headers]).toEqual([...response.headers])
+    }
     expect(response.headers.get("cache-control")).toBe("no-store")
     expect(response.headers.get("content-length")).toBe(String(archive.bytes))
     expect(response.headers.get("x-opencorvus-archive-sha256")).toBe(archive.sha256)
@@ -554,6 +560,9 @@ test(
 
     registry.sqlite.run("DELETE FROM revision_download_counter WHERE revision_id = ?", [archive.revisionID])
     expect(await rejected(registry.readiness())).toBeInstanceOf(WebsiteRegistryIntegrityError)
+    const metadata = await registry.archiveResponse(archive, "HEAD")
+    expect(metadata.status).toBe(200)
+    expect([...metadata.headers]).toEqual([...response.headers])
     expect(await rejected(registry.archiveResponse(archive))).toBeInstanceOf(WebsiteRegistryCounterError)
     registry.sqlite.run("INSERT INTO revision_download_counter(revision_id, response_count) VALUES (?, ?)", [archive.revisionID, 1])
     expect(await registry.readiness()).toMatchObject({ status: "ready" })

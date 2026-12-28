@@ -1,0 +1,418 @@
+use super::expand_home_path;
+#[cfg(windows)]
+use crate::platform::CREATE_NO_WINDOW;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+use std::process::{Command, Stdio};
+use tauri::{AppHandle, Manager, Runtime};
+use tauri_plugin_opener::OpenerExt;
+
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum ProjectEditor {
+    Vscode,
+    Pycharm,
+    Webstorm,
+    Intellij,
+    Cursor,
+}
+
+impl ProjectEditor {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Vscode => "VS Code",
+            Self::Pycharm => "PyCharm",
+            Self::Webstorm => "WebStorm",
+            Self::Intellij => "IntelliJ IDEA",
+            Self::Cursor => "Cursor",
+        }
+    }
+
+    /// Command-line arguments that open `path` with the caret on a cited line.
+    ///
+    /// The opener plugin can only hand a path to an application, so a citation
+    /// that names a line has to drive the editor's own launcher instead. Each
+    /// family spells the location differently.
+    fn line_arguments(self, path: &str, line: u32, column: Option<u32>) -> Vec<String> {
+        match self {
+            Self::Vscode | Self::Cursor => {
+                let location = match column {
+                    Some(column) => format!("{}:{}:{}", path, line, column),
+                    None => format!("{}:{}", path, line),
+                };
+                vec!["--goto".to_string(), location]
+            }
+            Self::Pycharm | Self::Webstorm | Self::Intellij => {
+                let mut arguments = vec!["--line".to_string(), line.to_string()];
+                if let Some(column) = column {
+                    arguments.push("--column".to_string());
+                    arguments.push(column.to_string());
+                }
+                arguments.push(path.to_string());
+                arguments
+            }
+        }
+    }
+
+    fn opener_application(self) -> &'static str {
+        #[cfg(windows)]
+        {
+            match self {
+                Self::Vscode => "code.cmd",
+                Self::Pycharm => "pycharm64.exe",
+                Self::Webstorm => "webstorm64.exe",
+                Self::Intellij => "idea64.exe",
+                Self::Cursor => "cursor.cmd",
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            match self {
+                Self::Vscode => "Visual Studio Code",
+                Self::Pycharm => "PyCharm",
+                Self::Webstorm => "WebStorm",
+                Self::Intellij => "IntelliJ IDEA",
+                Self::Cursor => "Cursor",
+            }
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            self.line_program()
+        }
+    }
+
+    fn line_program(self) -> &'static str {
+        #[cfg(windows)]
+        {
+            self.opener_application()
+        }
+        #[cfg(unix)]
+        {
+            match self {
+                Self::Vscode => "code",
+                Self::Pycharm => "pycharm",
+                Self::Webstorm => "webstorm",
+                Self::Intellij => "idea",
+                Self::Cursor => "cursor",
+            }
+        }
+    }
+
+    fn line_command(self, path: &str, line: u32, column: Option<u32>) -> Command {
+        // Direct batch targets receive Rust's batch-file escaping on Windows.
+        // An explicit cmd /C wrapper uses a different argument grammar.
+        let mut command = Command::new(self.line_program());
+        command
+            .args(self.line_arguments(path, line, column))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        #[cfg(windows)]
+        command.creation_flags(CREATE_NO_WINDOW);
+        command
+    }
+}
+
+fn validate_editor_location(line: Option<u32>, column: Option<u32>) -> Result<(), String> {
+    match (line, column) {
+        (Some(0), _) | (_, Some(0)) => {
+            Err("editor line and column must be positive u32 values".into())
+        }
+        (None, Some(_)) => Err("editor column requires a line".into()),
+        _ => Ok(()),
+    }
+}
+
+// A line launcher is an external application. Confirm creation to the caller,
+// then keep the child on a dedicated reaper for as long as the launcher runs.
+fn launch_editor(
+    mut command: Command,
+) -> Result<std::thread::JoinHandle<std::io::Result<std::process::ExitStatus>>, String> {
+    let (send, receive) = std::sync::mpsc::channel();
+    let reaper = std::thread::Builder::new()
+        .name("editor-launcher".into())
+        .spawn(move || {
+            let mut child = command.spawn().inspect_err(|error| {
+                if send.send(Err(error.to_string())).is_err() {
+                    eprintln!("overlay: [editor_spawn_failed] {error}");
+                }
+            })?;
+            let pid = child.id();
+            if send.send(Ok(())).is_err() {
+                eprintln!("overlay: [editor_launch_reply_failed] pid={pid}");
+            }
+            let result = child.wait();
+            match &result {
+                Ok(status) if !status.success() => {
+                    eprintln!("overlay: [editor_launcher_failed] pid={pid} {status}")
+                }
+                Err(error) => eprintln!("overlay: [editor_wait_failed] pid={pid} {error}"),
+                Ok(_) => (),
+            }
+            result
+        })
+        .map_err(|error| format!("[editor_reaper_failed] {error}"))?;
+    receive
+        .recv()
+        .map_err(|error| format!("[editor_launch_failed] {error}"))??;
+    Ok(reaper)
+}
+
+pub(crate) fn open_project_editor<R: Runtime>(
+    app: AppHandle<R>,
+    editor: ProjectEditor,
+    path: String,
+    line: Option<u32>,
+    column: Option<u32>,
+) -> Result<bool, String> {
+    validate_editor_location(line, column)?;
+    if path.trim_matches(crate::paths::path_space).is_empty() {
+        return Ok(false);
+    }
+    let home = app.path().home_dir().ok();
+    let path = expand_home_path(&path, home.as_deref())?;
+
+    if let Some(line) = line {
+        let _reaper = launch_editor(editor.line_command(&path, line, column))
+            .map_err(|err| format!("{} ({}): {}", editor.label(), editor.line_program(), err))?;
+        return Ok(true);
+    }
+
+    app.opener()
+        .open_path(&path, Some(editor.opener_application()))
+        .map(|_| true)
+        .map_err(|err| format!("{}: {}", editor.label(), err))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[cfg(windows)]
+    use std::fs;
+
+    #[test]
+    fn external_launcher_confirms_spawn_and_reaps_the_real_exit() {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command.arg("--help").stdout(Stdio::null());
+        let reaper = launch_editor(command).unwrap();
+        assert_eq!(reaper.join().unwrap().unwrap().code(), Some(0));
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing-editor");
+        let expected = Command::new(&missing).spawn().unwrap_err().to_string();
+        assert_eq!(launch_editor(Command::new(missing)).unwrap_err(), expected);
+    }
+
+    #[test]
+    fn project_editors_use_native_opener_application_identifiers() {
+        #[cfg(windows)]
+        let expected = [
+            (ProjectEditor::Vscode, "code.cmd"),
+            (ProjectEditor::Pycharm, "pycharm64.exe"),
+            (ProjectEditor::Webstorm, "webstorm64.exe"),
+            (ProjectEditor::Intellij, "idea64.exe"),
+            (ProjectEditor::Cursor, "cursor.cmd"),
+        ];
+        #[cfg(target_os = "macos")]
+        let expected = [
+            (ProjectEditor::Vscode, "Visual Studio Code"),
+            (ProjectEditor::Pycharm, "PyCharm"),
+            (ProjectEditor::Webstorm, "WebStorm"),
+            (ProjectEditor::Intellij, "IntelliJ IDEA"),
+            (ProjectEditor::Cursor, "Cursor"),
+        ];
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let expected = [
+            (ProjectEditor::Vscode, "code"),
+            (ProjectEditor::Pycharm, "pycharm"),
+            (ProjectEditor::Webstorm, "webstorm"),
+            (ProjectEditor::Intellij, "idea"),
+            (ProjectEditor::Cursor, "cursor"),
+        ];
+
+        for (editor, application) in expected {
+            assert_eq!(editor.opener_application(), application);
+        }
+    }
+
+    #[test]
+    fn project_editor_arguments_preserve_literal_paths_and_locations() {
+        let path = "C:/repo/ 资料 & reference.md\u{00a0}";
+        for editor in [ProjectEditor::Vscode, ProjectEditor::Cursor] {
+            assert_eq!(
+                editor.line_arguments(path, 3, Some(15)),
+                vec!["--goto", &format!("{path}:3:15")]
+            );
+        }
+        for editor in [
+            ProjectEditor::Pycharm,
+            ProjectEditor::Webstorm,
+            ProjectEditor::Intellij,
+        ] {
+            assert_eq!(
+                editor.line_arguments(path, 3, Some(15)),
+                vec!["--line", "3", "--column", "15", path]
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn project_editor_missing_launcher_reports_start_error() {
+        const SCOPE: &str = "OPENCORVUS_MISSING_EDITOR_TEST_SCOPE";
+        if std::env::var(SCOPE).as_deref() == Ok("isolated") {
+            let error = match ProjectEditor::Vscode
+                .line_command("C:/repo/source.md", 3, Some(15))
+                .spawn()
+            {
+                Err(error) => error,
+                Ok(mut child) => {
+                    let status = child.wait().expect("join unexpected controlled launcher");
+                    panic!("empty launcher directory produced {status}");
+                }
+            };
+            assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+            eprintln!("missing editor launcher: {:?}", error.kind());
+            return;
+        }
+        let root = tempfile::tempdir().expect("empty isolated launcher directory");
+        let output = Command::new(std::env::current_exe().expect("current contract checker"))
+            .args([
+                "--exact",
+                "os::editor::tests::project_editor_missing_launcher_reports_start_error",
+                "--nocapture",
+            ])
+            .env(SCOPE, "isolated")
+            .env("PATH", root.path())
+            .current_dir(root.path())
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .expect("join isolated missing-launcher checker");
+        assert!(
+            output.status.success()
+                && String::from_utf8_lossy(&output.stderr)
+                    .contains("missing editor launcher: NotFound"),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn project_editor_launcher_delivers_literal_windows_arguments() {
+        let root = tempfile::tempdir().expect("controlled editor directory");
+        let source = root.path().join("argument-recorder.rs");
+        let program = root.path().join("argument-recorder.exe");
+        fs::write(&source, r#"fn main() {
+            let output = std::env::var_os("OPENCORVUS_EDITOR_ARGUMENT_RECEIPT").unwrap();
+            std::fs::write(output, std::env::args().skip(1).collect::<Vec<_>>().join("\0")).unwrap();
+        }"#).expect("write real argv receiver");
+        let compiled = Command::new("rustc")
+            .arg(&source)
+            .arg("-o")
+            .arg(&program)
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .expect("compile argv receiver");
+        assert!(
+            compiled.status.success(),
+            "{}",
+            String::from_utf8_lossy(&compiled.stderr)
+        );
+        for name in ["code.cmd", "cursor.cmd"] {
+            fs::write(
+                root.path().join(name),
+                "@echo off\r\n\"%~dp0argument-recorder.exe\" %*\r\n",
+            )
+            .expect("write controlled launcher");
+        }
+        for name in ["pycharm64.exe", "webstorm64.exe", "idea64.exe"] {
+            fs::copy(&program, root.path().join(name)).expect("copy controlled native launcher");
+        }
+        let search = std::env::join_paths(std::iter::once(root.path().to_path_buf()).chain(
+            std::env::split_paths(&std::env::var_os("PATH").expect("toolchain PATH")),
+        ))
+        .expect("controlled PATH");
+        struct RestorePath(Option<std::ffi::OsString>);
+        impl Drop for RestorePath {
+            fn drop(&mut self) {
+                if let Some(value) = &self.0 {
+                    std::env::set_var("PATH", value);
+                } else {
+                    std::env::remove_var("PATH");
+                }
+            }
+        }
+        let _restore = RestorePath(std::env::var_os("PATH"));
+        // Both parent resolution and the child receive only our editor aliases
+        // before the original toolchain PATH. No user's editor can be selected.
+        std::env::set_var("PATH", &search);
+        for editor in [
+            ProjectEditor::Vscode,
+            ProjectEditor::Cursor,
+            ProjectEditor::Pycharm,
+            ProjectEditor::Webstorm,
+            ProjectEditor::Intellij,
+        ] {
+            for (index, path) in [
+                "C:/repo/A&B/reference.md",
+                "C:/repo/资料.md\u{00a0}",
+                "C:/repo/quoted directory/(reference).md",
+                "C:/repo/literal%OPENCORVUS_EDITOR_LITERAL%/reference.md",
+                "C:/repo/literal!value!/reference.md",
+                "C:/repo/literal^value/reference.md",
+            ]
+            .iter()
+            .enumerate()
+            {
+                let receipt = root
+                    .path()
+                    .join(format!("{}-receipt-{index}.txt", editor.label()));
+                let mut command = editor.line_command(path, 3, Some(15));
+                command
+                    .current_dir(root.path())
+                    .env("PATH", &search)
+                    .env("OPENCORVUS_EDITOR_ARGUMENT_RECEIPT", &receipt)
+                    .env("OPENCORVUS_EDITOR_LITERAL", "expanded-test-value")
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped());
+                let output = command
+                    .spawn()
+                    .expect("start controlled editor")
+                    .wait_with_output()
+                    .expect("join controlled editor and output");
+                let actual = fs::read_to_string(receipt).expect("read actual argv");
+                eprintln!(
+                    "editor={} status={:?} argv={:?}",
+                    editor.label(),
+                    output.status.code(),
+                    actual.split('\0').collect::<Vec<_>>()
+                );
+                assert!(
+                    output.status.success(),
+                    "{}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+                assert_eq!(
+                    actual.split('\0').collect::<Vec<_>>(),
+                    editor.line_arguments(path, 3, Some(15))
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn editor_location_validates_both_unsigned_boundaries_and_dependency() {
+        assert_eq!(validate_editor_location(Some(1), Some(u32::MAX)), Ok(()));
+        assert_eq!(validate_editor_location(Some(u32::MAX), Some(1)), Ok(()));
+        assert_eq!(
+            validate_editor_location(None, Some(1)),
+            Err("editor column requires a line".into())
+        );
+        for args in [(Some(0), None), (Some(1), Some(0))] {
+            assert_eq!(
+                validate_editor_location(args.0, args.1),
+                Err("editor line and column must be positive u32 values".into())
+            );
+        }
+    }
+}

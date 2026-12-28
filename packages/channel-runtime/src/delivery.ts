@@ -42,7 +42,7 @@ export class Delivery {
   ) {}
 
   async send(adapter: ChannelAdapter, channel: string, thread: string, message: string) {
-    const destination = adapter.replyDestination?.(channel)
+    const destination = adapter.replyDestination?.(channel, thread)
     if (destination?.status === "pending") throw new ReplyPendingError(adapter.platform, channel, destination)
     for (const part of splitText(message, channelTextLimit(adapter.platform))) {
       this.signal.throwIfAborted()
@@ -109,7 +109,7 @@ export class Delivery {
           if (attempted.has(id)) return
           attempted.add(id)
           try {
-            if (adapter.replyDestination?.(channel)?.status === "pending") return
+            if (adapter.replyDestination?.(channel, reply_to)?.status === "pending") return
             // Complete local preparation before fencing the externally visible send.
             const send =
               part.kind === "text"
