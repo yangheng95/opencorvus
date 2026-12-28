@@ -495,6 +495,7 @@ export function vcsDiffToChangeGroups(
         file: entry.file,
         // Combined patches are readable comparisons, not stageable unified hunks.
         gitPatch: gitScope && entry.patch && !combinedHeader.test(entry.patch) ? entry.patch : undefined,
+        vcsDiffMode: mode,
         openPath: entry.file,
         status: resolvedStatus,
         isText: true,
@@ -509,6 +510,7 @@ export function vcsDiffToChangeGroups(
     if (entry.patch !== undefined && entry.additions === 0 && entry.deletions === 0) {
       return {
         file: entry.file,
+        vcsDiffMode: mode,
         openPath: entry.file,
         status: resolvedStatus,
         isText: true,
@@ -573,10 +575,18 @@ async function readVcsDiff(input: VcsDiffRead, context?: number): Promise<VcsDif
   })
 }
 
-export async function loadHistoricalFileSides(input: VcsDiffRead & { mode: GitScope; file: string }) {
+export async function loadHistoricalFileSides(input: VcsDiffRead & { mode: VcsDiffMode; file: string }) {
   const entries = await readVcsDiff(input, 100_000_000)
   const entry = entries.find(item => item.file === input.file)
-  return entry?.patch && !entry.patchTruncated ? reconstructUnifiedPatchSides(entry.patch) : null
+  if (!entry || entry.patchTruncated) return null
+  if (entry.patch) {
+    const sides = reconstructUnifiedPatchSides(entry.patch)
+    if (sides) return sides
+  }
+  if (entry.patch !== undefined && entry.additions === 0 && entry.deletions === 0) {
+    return { before: "", after: "" }
+  }
+  return null
 }
 
 export async function loadVcsDiffChangeGroups(input: VcsDiffRead): Promise<ChangeGroup[]> {

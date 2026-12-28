@@ -1,3 +1,4 @@
+import type { VcsDiffData } from "@opencorvus-ai/sdk"
 import type { ConversationDeferredToolState, ToolTextExcerpt } from "@opencorvus-ai/transport-protocol"
 import type { StoredAttachmentReference } from "../services/attachment-reference"
 
@@ -37,6 +38,8 @@ type FileChangeEvidence =
 
 export interface FileChange {
   gitPatch?: string
+  /** VCS diff mode when this comparison comes from Git patch hunks (full file loaded on demand). */
+  vcsDiffMode?: NonNullable<NonNullable<VcsDiffData["query"]>["mode"]>
   /** Comparison identity; a rename includes both original and target labels. */
   file: string
   /** Actual current-file destination, resolved within the owning project. */

@@ -31,6 +31,7 @@ import { Button } from "../ui/Button"
 import { createClipboardCopy } from "../ui/clipboard-copy"
 import { Icon } from "../ui/Icon"
 import { SearchField } from "../ui/SearchField"
+import { computeTableColumnRoles } from "./table-column-layout"
 import { ArtifactFrame } from "./ArtifactFrame"
 
 type TablePayload = Extract<InteractiveArtifactPayload, { renderer: "table@1" }>
@@ -58,6 +59,12 @@ type TableArtifactProps = {
 
 export function TableArtifact(props: TableArtifactProps) {
   const authority = captureApiAuthority()
+  const columnRoles = createMemo(() =>
+    computeTableColumnRoles(
+      props.payload.columns.map((column) => column.id),
+      props.payload.rows,
+    ),
+  )
   const display = () => artifactTableDisplayState(props.stateKey, authority)
   const setDisplay = (value: Parameters<typeof setArtifactTableDisplayState>[1]) =>
     setArtifactTableDisplayState(props.stateKey, value, authority)
@@ -294,6 +301,7 @@ export function TableArtifact(props: TableArtifactProps) {
                     {(header) => (
                       <th
                         scope="col"
+                        data-col-role={columnRoles()[header.column.id]}
                         aria-sort={
                           header.column.getIsSorted() === "asc"
                             ? "ascending"
@@ -357,6 +365,7 @@ export function TableArtifact(props: TableArtifactProps) {
                         data-source-record={props.selection ? sourceRecord : undefined}
                         data-column-id={props.selection ? column : undefined}
                         data-column={props.selection ? cell.column.getIndex() + 1 : undefined}
+                        data-col-role={columnRoles()[column]}
                         tabIndex={editor() ? 0 : undefined}
                         onFocus={(event) => {
                           if (event.target !== event.currentTarget) return

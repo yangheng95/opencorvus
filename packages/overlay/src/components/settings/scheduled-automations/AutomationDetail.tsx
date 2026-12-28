@@ -395,14 +395,20 @@ export function AutomationDetail(props: {
                     return (
                       <div class="automation-run-row">
                         <Badge
-                          tone={run().disposition === "target_deleted" ? "warn" : outcomeTone(run().outcome)}
+                          tone={
+                            run().disposition === "target_deleted" || run().disposition === "target_archived"
+                              ? "warn"
+                              : outcomeTone(run().outcome)
+                          }
                           size="sm"
                         >
                           {run().disposition === "superseded"
                             ? t("automations.outcome.stopped")
                             : run().disposition === "target_deleted"
                               ? t("automations.disposition.target_deleted")
-                              : t(`automations.outcome.${run().outcome}`)}
+                              : run().disposition === "target_archived"
+                                ? t("space.badge.archived")
+                                : t(`automations.outcome.${run().outcome}`)}
                         </Badge>
                         <Badge tone="neutral" size="sm" data-ui="automation-run-origin">
                           {runOriginLabel("origin" in run() ? (run() as { origin?: string }).origin : undefined)}

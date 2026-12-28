@@ -276,7 +276,19 @@
   margin: 0;
 }
 
+.file-editor-svg .msg-image-trigger {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  max-width: 100cqw;
+  max-height: 100cqh;
+}
+
+.file-editor-svg .msg-image-trigger .md-img,
 .file-editor-svg__image {
+  width: 100%;
+  height: 100%;
   max-width: 100cqw;
   max-height: 100cqh;
   object-fit: contain;

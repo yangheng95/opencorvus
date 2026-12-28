@@ -7,7 +7,7 @@ import { allowsMotion } from "../utils/motion"
 import { parseUnifiedHunks, buildSingleHunkPatch, type UnifiedHunk } from "../utils/git-hunk-patch"
 import type { GitReviewActions, GitScope } from "../services/diff"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
-import { createEffect, createMemo, createSignal, For, lazy, on, Show, Suspense } from "solid-js"
+import { createEffect, createMemo, createSignal, For, lazy, on, onCleanup, Show, Suspense } from "solid-js"
 import { resolveDiffEmptyMessageKey } from "../utils/diff-empty-message"
 import { localeTag, t, tc } from "../utils/i18n"
 import { formatErrorDetails, formatErrorSummary } from "../utils/error-details"
@@ -30,6 +30,12 @@ import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import type { CodeEditorNavigation } from "./ui/CodeEditor"
 import { Dialog } from "./ui/Dialog"
+import { Feedback } from "./ui/Feedback"
+import {
+  resolveVersionReaderState,
+  type DiffVersionLoadState,
+  type DiffVersionSides,
+} from "./diff-version-source"
 import { SegmentedControl } from "./ui/SegmentedControl"
 import {
   sharedDiffViewMode,
@@ -58,9 +64,15 @@ export type { FileChange, FileChangeReceipt } from "../utils/file-change"
 
 // ── DiffView component ──
 
+interface CompleteVersionSource {
+  requestKey: string
+  load: (signal: AbortSignal) => Promise<DiffVersionSides | null>
+}
+
 interface DiffViewProps {
   git?: GitReviewActions
   gitScope?: GitScope
+  completeVersionSource?: CompleteVersionSource
   item: FileChange
   editLabel?: string
   onOpenLine?: (line: number, options?: { split?: boolean }) => void
@@ -99,6 +111,7 @@ export function DiffView(props: DiffViewProps) {
             git={props.git}
             gitScope={props.gitScope}
             gitPatch={props.item.gitPatch}
+            completeVersionSource={props.completeVersionSource}
             before={value().before}
             after={value().after}
             path={props.item.openPath}
@@ -119,6 +132,7 @@ export function TextDiffView(props: {
   git?: GitReviewActions
   gitScope?: GitScope
   gitPatch?: string
+  completeVersionSource?: CompleteVersionSource
   before: string
   after: string
   path?: string
@@ -145,11 +159,43 @@ export function TextDiffView(props: {
   const [activeCommentTarget, setActiveCommentTarget] = createSignal<ActiveLineCommentTarget | null>(null)
   const [version, setVersion] = createSignal<"before" | "after">("after")
   const [navigation, setNavigation] = createSignal<CodeEditorNavigation>()
+  const [versionLoadState, setVersionLoadState] = createSignal<DiffVersionLoadState>({ status: "idle" })
   const beforeLabel = () => props.beforeLabel ?? t("artifact.diff.original")
   const afterLabel = () => props.afterLabel ?? t("artifact.diff.modified")
   const versionLabel = () => version() === "before" ? beforeLabel() : afterLabel()
   const versionPath = () => version() === "before" ? (props.beforePath ?? props.path) : props.path
-  const versionText = () => version() === "before" ? props.before : props.after
+  const readerState = createMemo(() =>
+    resolveVersionReaderState({
+      requiresFullLoad: Boolean(props.completeVersionSource),
+      requestKey: props.completeVersionSource?.requestKey ?? "",
+      loadState: versionLoadState(),
+      fallbackBefore: props.before,
+      fallbackAfter: props.after,
+      side: version(),
+    }),
+  )
+  const versionText = () => readerState().text
+  createEffect(() => {
+    const open = readerOpen()
+    const source = props.completeVersionSource
+    if (!open || !source) return
+    const current = versionLoadState()
+    if (current.status === "ready" && current.requestKey === source.requestKey) return
+    const controller = new AbortController()
+    const { signal } = controller
+    setVersionLoadState({ status: "loading", requestKey: source.requestKey })
+    void source.load(signal).then(
+      (sides) => {
+        if (signal.aborted) return
+        if (sides) setVersionLoadState({ status: "ready", requestKey: source.requestKey, sides })
+        else setVersionLoadState({ status: "unavailable", requestKey: source.requestKey })
+      },
+      (cause) => {
+        if (!signal.aborted) setVersionLoadState({ status: "unavailable", requestKey: source.requestKey, cause })
+      },
+    )
+    onCleanup(() => controller.abort())
+  })
   const comparisonLabel = () => t("diff.text_comparison", { before: beforeLabel(), after: afterLabel() })
   const openReader = () => {
     setVersion("after")
@@ -183,8 +229,9 @@ export function TextDiffView(props: {
   createEffect(on([readerOpen, navigation], ([open, current]) => {
     if (open && current) current.find()
   }))
-  createEffect(on(() => [props.before, props.after, props.path, props.beforePath], () => {
+  createEffect(on(() => [props.before, props.after, props.path, props.beforePath, props.completeVersionSource?.requestKey], () => {
     setReaderOpen(false)
+    setVersionLoadState({ status: "idle" })
     setExpandAllContext(false)
     setActiveHunkIndex(-1)
     setActiveCommentTarget(null)
@@ -549,32 +596,54 @@ export function TextDiffView(props: {
             <SegmentedControl<"before" | "after"> value={version()} onChange={setVersion}
               ariaLabel={t("diff.select_version")}
               options={[{ value: "before", label: beforeLabel() }, { value: "after", label: afterLabel() }]} />
-            <Button type="button" variant="outline" size="sm" tone="neutral" disabled={!navigation()}
+            <Button type="button" variant="outline" size="sm" tone="neutral" disabled={!readerState().canSearch || !navigation()}
               onClick={() => navigation()?.find()}>{t("code_editor.find")}</Button>
-            <Button type="button" variant="outline" size="sm" tone="neutral" disabled={!navigation()}
+            <Button type="button" variant="outline" size="sm" tone="neutral" disabled={!readerState().canSearch || !navigation()}
               onClick={() => navigation()?.goToLine()}>{t("code_editor.go_to_line")}</Button>
             <Show when={versionPath()}>{(path) => (
               <Button type="button" variant="outline" size="sm" tone="neutral"
+                disabled={!readerState().canDownload}
                 title={t("diff.download_version_text_hint")}
                 aria-label={t("diff.download_version_text_named", { version: versionLabel(), name: filePathLabel(path()) })}
-                onClick={() => void downloadBlob(new Blob([versionText()], { type: "text/plain;charset=utf-8" }), path()).catch((error) => {
+                onClick={() => {
+                  if (!readerState().canDownload) return
+                  void downloadBlob(new Blob([versionText()], { type: "text/plain;charset=utf-8" }), path()).catch((error) => {
                   reportError({
                     id: "diff-version-download",
                     title: t("common.error"),
                     message: formatErrorSummary(error),
                     details: formatErrorDetails(error),
                   })
-                })}>
+                  })
+                }}>
                 <Icon name="download" size="compact" decorative />
                 {t("diff.download_version_text")}
               </Button>
             )}</Show>
           </div>
-          <Suspense fallback={<p role="status">{t("common.loading")}</p>}>
-            <ComparisonCodeEditor class="diff-version-reader__editor" value={versionText()}
-              path={versionPath() ?? ""} ariaLabel={[versionPath() ? filePathLabel(versionPath()!) : "", versionLabel()].filter(Boolean).join(" · ")}
-              readOnly onValueChange={() => {}} onNavigationReady={setNavigation} />
-          </Suspense>
+          <Show
+            when={readerState().ready}
+            fallback={
+              <Show
+                when={readerState().unavailable}
+                fallback={<p role="status">{t("diff.loading")}</p>}
+              >
+                <Feedback
+                  tone="warning"
+                  data-ui="diff-version-unavailable"
+                  details={readerState().cause ? formatErrorDetails(readerState().cause) : undefined}
+                >
+                  {t("diff.incomplete.excerpt")}
+                </Feedback>
+              </Show>
+            }
+          >
+            <Suspense fallback={<p role="status">{t("common.loading")}</p>}>
+              <ComparisonCodeEditor class="diff-version-reader__editor" value={versionText()}
+                path={versionPath() ?? ""} ariaLabel={[versionPath() ? filePathLabel(versionPath()!) : "", versionLabel()].filter(Boolean).join(" · ")}
+                readOnly onValueChange={() => {}} onNavigationReady={setNavigation} />
+            </Suspense>
+          </Show>
         </div>
       </Dialog>
     </section>

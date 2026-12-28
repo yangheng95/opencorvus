@@ -18,6 +18,7 @@ import { codeEditorContent } from "../ui/code-editor-content"
 import { createCodeEditorSearchFeedback } from "../ui/code-editor-search-feedback"
 import { CodeEditorWrappingButton, createCodeEditorWrapping } from "../ui/CodeEditorWrapping"
 import { Button } from "../ui/Button"
+import { DIFF_ARTIFACT_STACKED_MAX_WIDTH_PX, resolveDiffArtifactLayoutMode, type DiffArtifactLayoutMode } from "./diff-layout"
 import { ArtifactFrame } from "./ArtifactFrame"
 import { artifactCodeFilename } from "./CodeArtifact"
 import { computeStackedDiffRevealDelta } from "./diff-reveal"
@@ -165,6 +166,7 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
       return { top: true, dom }
     })
   }
+  const [layoutMode, setLayoutMode] = createSignal<DiffArtifactLayoutMode>("side-by-side")
   const syncSideHeaderLabels = () => {
     originalLabelSpan.textContent = props.payload.originalLabel ?? t("artifact.diff.original")
     modifiedLabelSpan.textContent = props.payload.modifiedLabel ?? t("artifact.diff.modified")
@@ -225,9 +227,25 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
       scrollContainer.scrollLeft = initialPosition.scroll.left
       scrollContainer.scrollTop = initialPosition.scroll.top
     })
-    observer = new ResizeObserver(restore.schedule)
+    const syncLayoutMode = () => {
+      if (!scrollContainer.isConnected) return
+      const width = scrollContainer.clientWidth
+      if (width <= 0) return
+      const next = resolveDiffArtifactLayoutMode(width)
+      if (next !== layoutMode()) {
+        setLayoutMode(next)
+        current.a.requestMeasure()
+        current.b.requestMeasure()
+      }
+    }
+    syncLayoutMode()
+    observer = new ResizeObserver(() => {
+      syncLayoutMode()
+      restore?.schedule()
+    })
+    observer.observe(scrollContainer)
     if (initialPosition) {
-      for (const element of [scrollContainer, current.dom, current.a.dom, current.b.dom]) observer.observe(element)
+      for (const element of [current.dom, current.a.dom, current.b.dom]) observer.observe(element)
       restore.schedule()
     }
     scrollContainer.addEventListener("scroll", saveRootPosition, { signal: lifetime.signal })
@@ -266,6 +284,8 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
       headerActions={<CodeEditorWrappingButton wrapping={wrapping} />}>
       <div
         class="msg-artifact-diff__viewport"
+        data-diff-layout={layoutMode()}
+        data-diff-stack-threshold={DIFF_ARTIFACT_STACKED_MAX_WIDTH_PX}
         ref={(element) => {
           viewport = element
         }}

@@ -7,6 +7,7 @@
 import { createTwoFilesPatch } from "diff"
 import type { GitReviewActions, GitScope } from "../services/diff"
 import { createResource, createMemo, createEffect, createSignal, on, onCleanup, Show } from "solid-js"
+import { diffVersionRequestKey } from "./diff-version-source"
 import { ChangeLineStats, DiffView, changeStatusLabel, type FileChange } from "./DiffView"
 import {
   changeGroupsRevisionKey,
@@ -592,6 +593,30 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
                           item={current}
                           git={props.git}
                           gitScope={props.gitScope}
+                          completeVersionSource={
+                            current.vcsDiffMode
+                              ? {
+                                  requestKey: diffVersionRequestKey({
+                                    directory: props.directory,
+                                    mode: current.vcsDiffMode,
+                                    file: current.file,
+                                    patch: current.gitPatch ?? `${current.before ?? ""}\0${current.after ?? ""}`,
+                                  }),
+                                  load: async (signal) => {
+                                    if (fullHistory) return fullHistory
+                                    const sides = await loadHistoricalFileSides({
+                                      mode: current.vcsDiffMode!,
+                                      file: current.file,
+                                      directory: props.directory,
+                                      signal,
+                                      authority: captureApiAuthority(),
+                                    })
+                                    if (!signal.aborted && sides) fullHistory = sides
+                                    return sides
+                                  },
+                                }
+                              : undefined
+                          }
                           onOpenLine={openDiffLine}
                           onCommentLine={(payload) => {
                             const text = formatDiffLineCommentForChat({
