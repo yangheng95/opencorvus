@@ -1,7 +1,7 @@
 let socket, reconnectTimer, heartbeat, config
 let connected = false
 let paused = false
-let reportedPaused = false
+let reportedPaused
 let attempts = 0
 let generation = 0
 let revision = 0
@@ -67,24 +67,44 @@ async function tabs() {
 }
 
 function send(ws, message) {
-  if (ws === socket && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message))
+  if (ws !== socket || ws?.readyState !== WebSocket.OPEN) return false
+  ws.send(JSON.stringify(message))
+  return true
 }
 
-async function changed() {
+async function publishInventory(ws, socketGeneration) {
+  if (ws !== socket || generation !== socketGeneration || ws?.readyState !== WebSocket.OPEN) return
+  // Until the first successful send, a newer revision owns the handshake.
+  // After hello the relay accepts updates only once it has replied ready.
+  const hello = reportedPaused === undefined
+  if (!hello && (!connected || (paused && reportedPaused))) return
   const current = ++revision
-  badge()
-  if (!connected) return
-  const ws = socket
-  if (paused) {
-    if (!reportedPaused) {
-      reportedPaused = true
-      send(ws, { type: "tabs_changed", paused: true, tabs: [] })
-    }
+  const publishPaused = paused
+  const isCurrent = () =>
+    ws === socket && generation === socketGeneration && current === revision && publishPaused === paused
+  let list
+  try {
+    list = publishPaused ? [] : await tabs()
+  } catch (error) {
+    if (isCurrent()) throw error
     return
   }
-  reportedPaused = false
-  const list = await tabs()
-  if (current === revision && connected && !paused) send(ws, { type: "tabs_changed", paused: false, tabs: list })
+  if (!isCurrent()) return
+  const header = hello
+    ? {
+        type: "hello",
+        token: config.token,
+        extensionVersion: chrome.runtime.getManifest().version,
+        browserName,
+        userAgent: navigator.userAgent,
+      }
+    : { type: "tabs_changed" }
+  if (send(ws, { ...header, paused: publishPaused, tabs: list })) reportedPaused = publishPaused
+}
+
+function changed() {
+  badge()
+  return publishInventory(socket, generation)
 }
 
 // Serialize only attach/detach for each physical tab. Debugger commands may
@@ -243,28 +263,21 @@ async function connect() {
   const old = socket
   socket = undefined
   connected = false
+  reportedPaused = undefined
   old?.close()
   badge()
   try {
     await detachAll()
+    const beforeSettings = revision
     const next = await settings()
     if (generation !== current) return
     config = next
-    paused = next.paused
+    if (revision === beforeSettings) paused = next.paused
     badge()
     const ws = (socket = new WebSocket(config.relayUrl))
     ws.onopen = async () => {
       try {
-        send(ws, {
-          type: "hello",
-          token: next.token,
-          extensionVersion: chrome.runtime.getManifest().version,
-          browserName,
-          userAgent: navigator.userAgent,
-          paused,
-          tabs: paused ? [] : await tabs(),
-        })
-        reportedPaused = paused
+        await publishInventory(ws, current)
       } catch {
         ws.close()
       }
@@ -292,7 +305,7 @@ async function connect() {
       clearInterval(heartbeat)
       socket = undefined
       connected = false
-      reportedPaused = false
+      reportedPaused = undefined
       badge()
       void detachAll()
       // A newly paired browser took over. Don't let two profiles evict
@@ -306,9 +319,9 @@ async function connect() {
 }
 
 async function setPaused(value) {
+  revision++
   paused = value
-  await chrome.storage.local.set({ paused })
-  await changed()
+  await Promise.all([chrome.storage.local.set({ paused }), changed()])
   if (paused) await detachAll()
 }
 

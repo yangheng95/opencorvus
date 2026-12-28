@@ -1,5 +1,5 @@
 import { type Tool as MCPToolDef } from "@modelcontextprotocol/sdk/types.js"
-import { type PromptInfo, type ResourceInfo, type ScopedCapabilitySnapshot, type McpConnection } from "./contracts"
+import { log, type PromptInfo, type ResourceInfo, type ScopedCapabilitySnapshot, type McpConnection } from "./contracts"
 import { createHash } from "node:crypto"
 import { canonicalConfigValue, projectMcpRuntimeNames } from "./identity"
 import { compareCanonicalStrings } from "@/util/canonical-digest"
@@ -122,6 +122,15 @@ export function commitConnectionCapabilityInventory(
   assertValidServerCapabilityInventory(connection, snapshot)
   connection.validatePublication?.(snapshot)
   connection.capabilitySnapshot = snapshot
+  log.info("MCP inventory committed", {
+    key: connection.key,
+    serverID: connection.serverID,
+    catalogOwnerRef: connection.catalogOwnerRef,
+    inventoryRevision: snapshot.inventory_revision,
+    toolCount: snapshot.tool_definitions.length,
+    promptCount: snapshot.prompt_definitions.length,
+    resourceCount: snapshot.resource_definitions.length,
+  })
   return snapshot
 }
 

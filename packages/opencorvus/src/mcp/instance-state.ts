@@ -3,6 +3,11 @@ import { Config } from "../config/config"
 import { settleStagedCredentials, withConfigAdmission } from "./config-admission"
 import { McpAuth } from "./auth"
 import { Instance } from "../project/instance"
+import { GlobalBus, type GlobalEvent } from "@/bus/global"
+import { subscribeExternalDatabaseWake } from "@/session/external-database-wake"
+import { sessionDeletedInTransaction, sessionNotDeletedSql } from "@/session/retention-read"
+import { SessionTable } from "@/session/session.sql"
+import { and, Database, eq, inArray, isNull, sql } from "@/storage/db"
 import {
   type MCPClient,
   type McpConnection,
@@ -93,15 +98,88 @@ export type HostSessionRuntimeKind = `mcp:${string}`
 export type SessionConnection = {
   owner: ScopedConnectionOwner
   generation: string
+  sessionID: string
   serverName?: string
-  projectID?: string
+  projectID: string
   ownerDirectory?: string
   attachment?: ScopedConnectionInput
 }
 
+export async function retireSessionConnections(
+  owners: Map<string, SessionConnection>,
+  selected: readonly [string, SessionConnection][],
+) {
+  // Revoke the exact generation synchronously. A restore can publish another
+  // owner under the same key while the old owner's active calls drain.
+  const closing = selected.flatMap(([key, entry]) => {
+    if (entry.attachment || owners.get(key) !== entry) return []
+    owners.delete(key)
+    return [entry.owner.close()]
+  })
+  const results = await Promise.allSettled(closing)
+  const failures = results.flatMap(result => result.status === "rejected" ? [result.reason] : [])
+  if (failures.length === 1) throw failures[0]
+  if (failures.length > 1) throw new AggregateError(failures, "Host Session MCP disconnect failed")
+}
+
+function liveProjectSession(projectID: string) {
+  return and(
+    eq(SessionTable.project_id, projectID),
+    isNull(SessionTable.time_archived),
+    sessionNotDeletedSql(SessionTable.id),
+  )
+}
+
+export function sessionMayOwnConnections(projectID: string, sessionID: string) {
+  return Database.use(db => {
+    const row = db.select({ live: sql<number>`${liveProjectSession(projectID)}` })
+      .from(SessionTable).where(eq(SessionTable.id, sessionID)).get()
+    if (row) return Boolean(row.live)
+    // A worker may prepare before its first row commits. Physical and logical
+    // deletion both leave the authoritative session.deleted boundary.
+    return !sessionDeletedInTransaction(db, sessionID)
+  })
+}
+
+function createSessionConnections() {
+  const projectID = Instance.project.id
+  const owners = new Map<string, SessionConnection>()
+  const reconcile = async (sessionID?: string) => {
+    const candidates = [...owners].filter(([, entry]) =>
+      !entry.attachment && entry.projectID === projectID && (sessionID === undefined || entry.sessionID === sessionID))
+    if (!candidates.length) return
+    const ids = [...new Set(candidates.map(([, entry]) => entry.sessionID))]
+    // Notifications are wakeups only. Re-read the committed state even for
+    // local archive events, which can arrive after a subsequent restore.
+    const rows = Database.use(db => db.select({ id: SessionTable.id }).from(SessionTable)
+      .where(and(inArray(SessionTable.id, ids), liveProjectSession(projectID))).all())
+    const live = new Set(rows.map(row => row.id))
+    await retireSessionConnections(owners, candidates.filter(([, entry]) => !live.has(entry.sessionID)))
+  }
+  const onRetention = ({ payload }: GlobalEvent) => {
+    const info = payload.properties.info
+    if (!info || typeof info !== "object" || !("projectID" in info) || info.projectID !== projectID) return
+    if ("id" in info && typeof info.id === "string") return reconcile(info.id)
+  }
+  const stopPeer = subscribeExternalDatabaseWake(() => {
+    void reconcile().catch(error => log.error("Host Session MCP reconciliation failed", { projectID, error }))
+  })
+  GlobalBus.on("event", onRetention, {
+    matches: ({ payload }) => payload.type === "session.deleted" ||
+      (payload.type === "session.updated" && payload.properties.archiveUpdated === true),
+  })
+  return Object.assign(owners, {
+    unsubscribe() {
+      stopPeer()
+      GlobalBus.off("event", onRetention)
+    },
+  })
+}
+
 export const hostSessionConnectionOwners = createInstanceState(
-  () => new Map<string, SessionConnection>(),
+  createSessionConnections,
   async (owners) => {
+    owners.unsubscribe()
     const results = await Promise.allSettled([...owners.values()].map(({ owner }) => owner.close()))
     const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []))
     if (failures.length === 1) throw failures[0]

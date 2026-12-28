@@ -105,16 +105,15 @@ export namespace ChannelSupervisor {
       await current.lifecycleTail
       return snapshot(current)
     }
-    return withLifecycleOwner(current, async () => {
-      if (!current.plan) {
-        try {
-          await syncRuntime(current, desired(config))
-        } catch (error) {
-          if (!(error instanceof RuntimeStartError)) throw error
-        }
-      }
+    try {
+      return await withLifecycleOwner(current, async () => {
+        if (!current.plan) await syncRuntime(current, desired(config))
+        return snapshot(current)
+      })
+    } catch (error) {
+      if (!(error instanceof RuntimeStartError)) throw error
       return snapshot(current)
-    })
+    }
   }
 
   export async function restart(config?: Record<string, unknown>) {
@@ -122,22 +121,7 @@ export namespace ChannelSupervisor {
     if (disabled) return disabled
     const current = await state()
     return withLifecycleOwner(current, async () => {
-      let plan: RuntimePlan | undefined
-      try {
-        plan = config ? desired(config) : current.plan
-      } catch (error) {
-        const detail = "Channel runtime failed: " + failureDetail(String(error))
-        current.status = "error"
-        current.detail = detail
-        throw new ChannelSupervisor.RuntimeStartError(
-          {
-            message: detail,
-            detail,
-            channels: [],
-          },
-          { cause: error },
-        )
-      }
+      const plan = config ? desired(config) : current.plan
       if (!plan) throw new Error("Managed channel restart requires an accepted project configuration.")
       await syncRuntime(current, plan, true)
       return snapshot(current)
@@ -223,6 +207,7 @@ class ChannelConfigDiagnosticError extends Error {
 
 function failureDetail(message: string, env?: Record<string, string>, channel?: string) {
   // Adapter errors can include the upstream response or request URL.
+  if (env?.OPENCORVUS_SERVER_PASSWORD) message = message.replaceAll(env.OPENCORVUS_SERVER_PASSWORD, "[redacted]")
   for (const item of ChannelCatalog) {
     if (channel && channel !== item.id) continue
     for (const field of item.fields) {
@@ -235,8 +220,26 @@ function failureDetail(message: string, env?: Record<string, string>, channel?: 
 
 function withLifecycleOwner<T>(current: State, operation: () => Promise<T>): Promise<T> {
   const ownedOperation = async () => {
-    await settlePendingCleanup(current)
-    return operation()
+    try {
+      await settlePendingCleanup(current)
+      return await operation()
+    } catch (error) {
+      // The accepted plan still owns its secrets and channels until shutdown
+      // succeeds. Startup and its rollback belong to the newly accepted plan.
+      const message = error instanceof AggregateError
+        ? [error.message, ...error.errors.map(String)].join("; ")
+        : error instanceof ChannelConfigDiagnosticError ? error.message : String(error)
+      const detail = "Channel runtime failed: " + failureDetail(message, current.plan?.env)
+      if (!current.runtime) {
+        current.status = "error"
+        current.detail = detail
+      }
+      log.error("channel runtime failed", { detail })
+      throw new ChannelSupervisor.RuntimeStartError(
+        { message: detail, detail, channels: [...(current.plan?.channels ?? [])] },
+        { cause: error },
+      )
+    }
   }
   const result = current.lifecycleTail.then(ownedOperation, ownedOperation)
   current.lifecycleTail = result.then(
@@ -320,31 +323,9 @@ async function syncRuntime(current: State, next: RuntimePlan, force = false) {
   current.status = "starting"
   current.detail = force ? `Restarting managed runtime for ${next.channels.join(", ")}.` : next.detail
 
-  try {
-    current.runtime = await startInProcess(next.env, current)
-    current.status = "running"
-    current.detail = "Managed channel runtime active."
-  } catch (error) {
-    const detail =
-      error instanceof ChannelConfigDiagnosticError
-        ? "Channel runtime failed: " + sanitizeMessage(error.message)
-        : "Channel runtime failed: " +
-          failureDetail(
-            error instanceof AggregateError ? error.errors.map(String).join("; ") : String(error),
-            next.env,
-          )
-    current.status = "error"
-    current.detail = detail
-    log.error("channel runtime failed", { detail })
-    throw new ChannelSupervisor.RuntimeStartError(
-      {
-        message: detail,
-        detail,
-        channels: [...next.channels],
-      },
-      { cause: error },
-    )
-  }
+  current.runtime = await startInProcess(next.env, current)
+  current.status = "running"
+  current.detail = "Managed channel runtime active."
 }
 
 async function stop(current: State) {
@@ -357,8 +338,8 @@ async function stop(current: State) {
     current.runtime = undefined
     current.detail = "Channel runtime stopped."
   } catch (error) {
-    current.status = "error"
-    current.detail = "Channel runtime cleanup failed. Pending retry."
+    current.cleanupPending.add(runtime)
+    current.runtime = undefined
     throw error
   }
 }
@@ -374,8 +355,9 @@ async function startInProcess(env: Record<string, string>, current: State): Prom
   const { runtime, adapterNames, diagnostics } = await bootstrapChannelRuntime({
     env,
     onDiagnostic: (message) => {
-      if (current.runtime) appendLog(current, failureDetail(message, env))
-      log.info("channel runtime", { message })
+      const detail = failureDetail(message, env)
+      if (current.runtime) appendLog(current, detail)
+      log.info("channel runtime", { message: detail })
     },
   })
 

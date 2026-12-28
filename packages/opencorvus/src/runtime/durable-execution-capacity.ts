@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto"
-import { and, Database, eq } from "@/storage/db"
+import { and, Database, eq, gt, not } from "@/storage/db"
 import { Log } from "@/util/log"
 import { sleepAbortable } from "@/util/abort"
-import { RuntimeExecutionCapacityLeaseTable } from "./execution-capacity.sql"
+import { RuntimeExecutionCapacityLeaseTable as leases } from "./execution-capacity.sql"
 
 const log = Log.create({ service: "durable-execution-capacity" })
 const LEASE_MS = 30_000
@@ -18,7 +18,22 @@ type DurableExecutionCapacityLease = {
   release(): void
 }
 
-type AcquiredRow = typeof RuntimeExecutionCapacityLeaseTable.$inferSelect
+type AcquiredRow = typeof leases.$inferSelect
+
+function liveLease(now: number) {
+  return gt(leases.expires_at, now)
+}
+
+function heldLease(row: AcquiredRow, now: number) {
+  return and(
+    eq(leases.resource_key, row.resource_key),
+    eq(leases.slot, row.slot),
+    eq(leases.lease_id, row.lease_id),
+    eq(leases.owner_id, row.owner_id),
+    eq(leases.expires_at, row.expires_at),
+    liveLease(now),
+  )
+}
 
 function assertLimit(limit: number): void {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 64) {
@@ -37,49 +52,29 @@ function tryAcquire(input: {
   limit: number
   leaseID: string
   ownerID: string
-  now: number
 }): AcquiredRow | undefined {
   return Database.immediateTransaction((db) => {
-    const current = new Map(
-      db
-        .select()
-        .from(RuntimeExecutionCapacityLeaseTable)
-        .where(eq(RuntimeExecutionCapacityLeaseTable.resource_key, input.resourceKey))
-        .all()
-        .map((row) => [row.slot, row] as const),
-    )
-    if ([...current.values()].filter((row) => row.expires_at > input.now).length >= input.limit) return undefined
-    for (let slot = 0; slot < input.limit; slot += 1) {
-      const row: AcquiredRow = {
-        resource_key: input.resourceKey,
-        slot,
-        lease_id: input.leaseID,
-        owner_id: input.ownerID,
-        time_acquired: input.now,
-        expires_at: input.now + LEASE_MS,
-      }
-      const prior = current.get(slot)
-      if (!prior) {
-        db.insert(RuntimeExecutionCapacityLeaseTable).values(row).run()
-        return row
-      }
-      if (prior.expires_at > input.now) continue
-      const replaced = db
-        .update(RuntimeExecutionCapacityLeaseTable)
-        .set(row)
-        .where(
-          and(
-            eq(RuntimeExecutionCapacityLeaseTable.resource_key, prior.resource_key),
-            eq(RuntimeExecutionCapacityLeaseTable.slot, prior.slot),
-            eq(RuntimeExecutionCapacityLeaseTable.lease_id, prior.lease_id),
-            eq(RuntimeExecutionCapacityLeaseTable.expires_at, prior.expires_at),
-          ),
-        )
-        .returning()
-        .get()
-      if (replaced) return replaced
+    const now = Date.now()
+    // A live slot above a reduced limit still consumes capacity.
+    const occupied = db.select({ slot: leases.slot }).from(leases)
+      .where(and(eq(leases.resource_key, input.resourceKey), liveLease(now)))
+      .orderBy(leases.slot).all()
+    if (occupied.length >= input.limit) return
+    let slot = 0
+    while (occupied[slot]?.slot === slot) slot++
+    const row: AcquiredRow = {
+      resource_key: input.resourceKey,
+      slot,
+      lease_id: input.leaseID,
+      owner_id: input.ownerID,
+      time_acquired: now,
+      expires_at: now + LEASE_MS,
     }
-    return undefined
+    return db.insert(leases).values(row).onConflictDoUpdate({
+      target: [leases.resource_key, leases.slot],
+      set: row,
+      setWhere: not(liveLease(now)),
+    }).returning().get()
   })
 }
 
@@ -101,7 +96,6 @@ export namespace DurableExecutionCapacity {
         limit: input.limit,
         leaseID,
         ownerID,
-        now: Date.now(),
       })
       if (!row) await sleepAbortable(SATURATED_RETRY_MS, input.signal, { ref: false })
     }
@@ -111,25 +105,15 @@ export namespace DurableExecutionCapacity {
     const renewTimer = setInterval(() => {
       if (released) return
       try {
-        const now = Date.now()
-        const renewed = Database.immediateTransaction((db) =>
-          db
-            .update(RuntimeExecutionCapacityLeaseTable)
+        const renewed = Database.immediateTransaction((db) => {
+          const now = Date.now()
+          return db.update(leases)
             .set({ expires_at: now + LEASE_MS })
-            .where(
-              and(
-                eq(RuntimeExecutionCapacityLeaseTable.resource_key, row!.resource_key),
-                eq(RuntimeExecutionCapacityLeaseTable.slot, row!.slot),
-                eq(RuntimeExecutionCapacityLeaseTable.lease_id, row!.lease_id),
-                eq(RuntimeExecutionCapacityLeaseTable.owner_id, row!.owner_id),
-                eq(RuntimeExecutionCapacityLeaseTable.expires_at, row!.expires_at),
-              ),
-            )
-            .returning({ expiresAt: RuntimeExecutionCapacityLeaseTable.expires_at })
-            .get(),
-        )
+            .where(heldLease(row!, now))
+            .returning().get()
+        })
         if (!renewed) throw new Error(`Physical capacity slot ${row!.slot} lost its lease fence`)
-        row = { ...row!, expires_at: renewed.expiresAt }
+        row = renewed
       } catch (error) {
         clearInterval(renewTimer)
         controller.abort(error)
@@ -148,19 +132,9 @@ export namespace DurableExecutionCapacity {
         released = true
         clearInterval(renewTimer)
         try {
-          const now = Math.max(Date.now(), row!.time_acquired)
           Database.immediateTransaction((db) => {
-            db.update(RuntimeExecutionCapacityLeaseTable)
-              .set({ expires_at: now })
-              .where(
-                and(
-                  eq(RuntimeExecutionCapacityLeaseTable.resource_key, row!.resource_key),
-                  eq(RuntimeExecutionCapacityLeaseTable.slot, row!.slot),
-                  eq(RuntimeExecutionCapacityLeaseTable.lease_id, row!.lease_id),
-                  eq(RuntimeExecutionCapacityLeaseTable.owner_id, row!.owner_id),
-                ),
-              )
-              .run()
+            const now = Math.max(Date.now(), row!.time_acquired)
+            db.update(leases).set({ expires_at: now }).where(heldLease(row!, now)).run()
           })
         } catch (error) {
           log.warn("physical capacity lease release failed; expiry remains the crash bound", {
@@ -178,9 +152,9 @@ export namespace DurableExecutionCapacity {
       return Database.use((db) =>
         db
           .select()
-          .from(RuntimeExecutionCapacityLeaseTable)
-          .where(eq(RuntimeExecutionCapacityLeaseTable.resource_key, resourceKey))
-          .orderBy(RuntimeExecutionCapacityLeaseTable.slot)
+          .from(leases)
+          .where(eq(leases.resource_key, resourceKey))
+          .orderBy(leases.slot)
           .all(),
       )
     },

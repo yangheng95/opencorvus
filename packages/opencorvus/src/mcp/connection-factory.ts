@@ -83,6 +83,7 @@ async function create(key: string, mcp: Config.Mcp, options: CreateOptions) {
   let mcpClient: MCPClient | undefined
   let mcpTransport: ClosableTransport | undefined
   let connectionCwd: string | undefined
+  let transportName: string
   let status: Status | undefined = undefined
   let localDiagnostics: LocalMcpProcessDiagnostics | undefined
   let localFailure: ((error: unknown) => Extract<Status, { status: "failed" }>) | undefined
@@ -147,7 +148,6 @@ async function create(key: string, mcp: Config.Mcp, options: CreateOptions) {
     }
 
     const opening = remoteEstablishment(requestTimeout, options.signal)
-    let transportName: string
     let transport: ReturnType<typeof createRemoteTransport>["transport"]
     try {
       const remote = createRemoteTransport(mcp, authProvider, { signal: opening.signal }, staticCredentialSecret, requestTimeout)
@@ -166,7 +166,6 @@ async function create(key: string, mcp: Config.Mcp, options: CreateOptions) {
       await opening.run(() => client!.connect(transport, mcpRequestOptions(requestTimeout, opening.signal)))
       mcpClient = client
       mcpTransport = transport
-      log.info("connected", { key, transport: transportName })
       status = { status: "connected" }
     } catch (error) {
       const oauthFailure =
@@ -248,6 +247,7 @@ async function create(key: string, mcp: Config.Mcp, options: CreateOptions) {
   }
 
   if (mcp.type === "local") {
+    transportName = "stdio"
     const [configuredCommand, ...configuredArgs] = mcp.command
     const baseEnvironment = localMcpBaseEnvironment(configuredCommand, mcp)
     const diagnosticID = crypto.randomUUID()
@@ -367,7 +367,7 @@ async function create(key: string, mcp: Config.Mcp, options: CreateOptions) {
     client: mcpClient,
     capabilitySnapshot: emptyInventory,
     listChangeGeneration: 0,
-    catalogOwnerRef: options.catalogOwnerRef,
+    catalogOwnerRef: options.catalogOwnerRef ?? (options.credentialAuthority.kind === "project" ? "mcp-config" : undefined),
     transport: mcpTransport,
     command: mcp.type === "local" ? mcp.command : undefined,
     cwd: connectionCwd,
@@ -375,6 +375,12 @@ async function create(key: string, mcp: Config.Mcp, options: CreateOptions) {
     lastUsedAt: Date.now(),
     configIdentity: mcpConfigIdentity(mcp),
   }
+  log.info("MCP transport connected", {
+    key,
+    serverID: mcpConnection.serverID,
+    catalogOwnerRef: mcpConnection.catalogOwnerRef,
+    transport: transportName!,
+  })
   registerNotificationHandlers(directory, mcpConnection, requestTimeout)
   let listToolsError: string | undefined
   if (!options.skipToolListVerification) {
@@ -410,7 +416,6 @@ async function create(key: string, mcp: Config.Mcp, options: CreateOptions) {
     }
   }
 
-  log.info("MCP client ready", { key, toolCount: mcpConnection.capabilitySnapshot.tool_definitions.length })
   return {
     mcpClient,
     mcpConnection,

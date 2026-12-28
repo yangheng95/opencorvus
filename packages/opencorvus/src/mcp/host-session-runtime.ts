@@ -26,6 +26,8 @@ import {
   isManuallyDisconnected,
   owningProjectDirectory,
   owningProjectState,
+  retireSessionConnections,
+  sessionMayOwnConnections,
   type HostSessionRuntimeKind,
   type SessionConnection,
 } from "./instance-state"
@@ -59,25 +61,9 @@ function projectServerOwnerID(sessionID: string, serverName: string): string {
   return `${prefix}:mcp-exact:${encodeURIComponent(serverName)}`
 }
 
-async function settleOwners(sessionID: string, kinds: readonly HostSessionRuntimeKind[]): Promise<void> {
-  const owners = connectionOwners()
-  const results = await Promise.allSettled(
-    kinds.flatMap((kind) => {
-      const key = ownerKey(kind, sessionID)
-      const owner = owners.get(key)?.owner
-      if (!owner) return []
-      owners.delete(key)
-      return [owner.close()]
-    }),
-  )
-  const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []))
-  if (failures.length === 1) throw failures[0]
-  if (failures.length > 1) throw new AggregateError(failures, "Host Session MCP disconnect failed")
-}
-
 export namespace HostSessionMcpRuntime {
   function attachments(sessionID: string) {
-    return [...connectionOwners()].filter(([key, entry]) => entry.attachment && key.endsWith(":" + sessionID))
+    return [...connectionOwners()].filter(([, entry]) => entry.attachment && entry.sessionID === sessionID)
   }
 
   export function attachedServerNames(sessionID: string) {
@@ -115,7 +101,9 @@ export namespace HostSessionMcpRuntime {
             key: name, mcp, cwd: Instance.directory, connectionIdentity, connectionOwner: owner,
             credentialAuthority: { kind: "independent" }, processAuthority: hostProcessAuthority(Instance.directory),
           }
-          staged.set(key, { owner, generation: scopedConnectionGeneration(scope), attachment: scope })
+          staged.set(key, {
+            owner, sessionID, projectID: Instance.project.id, generation: scopedConnectionGeneration(scope), attachment: scope,
+          })
           await inspectScopedCapabilitySnapshot({ ...scope, signal })
         }
         signal.throwIfAborted()
@@ -206,8 +194,8 @@ export namespace HostSessionMcpRuntime {
   }[] {
     const owners = connectionOwners()
     return Object.freeze(
-      [...owners.entries()].flatMap(([key, { owner }]) => {
-        if (!key.endsWith(`:${sessionID}`)) return []
+      [...owners.values()].flatMap(({ owner, sessionID: ownerSessionID }) => {
+        if (ownerSessionID !== sessionID) return []
         const snapshot = owner.catalogSnapshot()
         const active = snapshot.entries.filter((entry) => entry.status.status === "connected")
         const bindings = active.flatMap((entry) =>
@@ -298,9 +286,14 @@ export namespace HostSessionMcpRuntime {
       let owner = current?.owner
       const assertCurrent = () => {
         binding.assertCurrent()
-        if (owners.get(key)?.owner !== owner || isManuallyDisconnected(project, input.serverName))
+        if (
+          owners.get(key)?.owner !== owner ||
+          isManuallyDisconnected(project, input.serverName) ||
+          !sessionMayOwnConnections(project.projectID, input.sessionID)
+        )
           throw new CatalogBindingStaleError([`mcp.${input.serverName}.generation`])
       }
+      assertCurrent()
       if (!owner || current?.generation !== generation) {
         if (!input.prepare) throw new CatalogBindingStaleError([`mcp.${input.serverName}.generation`])
         owner = createScopedConnectionOwner(scope.connectionIdentity, undefined, { identity: binding.identity, assertCurrent })
@@ -308,6 +301,7 @@ export namespace HostSessionMcpRuntime {
         owners.set(key, {
           owner,
           generation,
+          sessionID: input.sessionID,
           serverName: input.serverName,
           projectID: project.projectID,
           ownerDirectory,
@@ -330,22 +324,20 @@ export namespace HostSessionMcpRuntime {
     const ownerDirectory = owningProjectDirectory(explicitOwnerDirectory)
     const project = await owningProjectState(ownerDirectory)
     const bindings = new Map<string, ReturnType<typeof projectCatalogBinding>>()
-    const desiredKinds = new Set<HostSessionRuntimeKind>()
+    const desiredServers = new Set<string>()
     for (const serverName of selected) {
       const configured = config.mcp?.[serverName]
       if (!configured || !("type" in configured) || configured.enabled === false) continue
       if (connectionOwners().get(ownerKey(`mcp:${serverName}`, sessionID))?.attachment) continue
       bindings.set(serverName, projectCatalogBinding(project, serverName, configured, project.projectID))
       if (isManuallyDisconnected(project, serverName)) continue
-      desiredKinds.add(`mcp:${serverName}`)
+      desiredServers.add(serverName)
     }
-    const sessionSuffix = `:${sessionID}`
-    const staleKinds = [...connectionOwners().keys()]
-      .filter(key => !connectionOwners().get(key)?.attachment)
-      .filter((key) => key.endsWith(sessionSuffix))
-      .map((key) => key.slice(0, -sessionSuffix.length) as HostSessionRuntimeKind)
-      .filter((kind) => !desiredKinds.has(kind) && (settleUnselected || selected.includes(kind.slice("mcp:".length))))
-    if (staleKinds.length > 0) await settleOwners(sessionID, staleKinds)
+    const owners = connectionOwners()
+    const stale = [...owners].filter(([, entry]) =>
+      entry.sessionID === sessionID && entry.projectID === project.projectID && entry.serverName !== undefined &&
+      !desiredServers.has(entry.serverName) && (settleUnselected || selected.includes(entry.serverName)))
+    if (stale.length) await retireSessionConnections(owners, stale)
     for (const serverName of selected) {
       const runtime = await runtimeScope({
         config,
@@ -463,10 +455,9 @@ export namespace HostSessionMcpRuntime {
 
   export async function dispose(sessionID: string): Promise<void> {
     return withKeyedLock(replacements(), sessionID, async () => {
-      const ownedKinds = [...connectionOwners().keys()]
-        .filter((key) => key.endsWith(`:${sessionID}`))
-        .map((key) => key.slice(0, -`:${sessionID}`.length) as HostSessionRuntimeKind)
-      await settleOwners(sessionID, ownedKinds)
+      const owners = connectionOwners()
+      await retireSessionConnections(owners, [...owners].filter(([, entry]) =>
+        entry.sessionID === sessionID && entry.projectID === Instance.project.id))
     })
   }
 }
