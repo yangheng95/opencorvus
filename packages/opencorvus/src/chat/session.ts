@@ -75,7 +75,13 @@ export async function createRightSidebarConversationSession(
 }
 
 const ProjectConversationCreation = z
-  .object({ version: z.literal(1), requestID: z.string(), model: z.string().nullable(), variant: z.string().nullish() })
+  .object({
+    version: z.literal(1),
+    requestID: z.string(),
+    model: z.string().nullable(),
+    variant: z.string().nullish(),
+    title: SessionApi.TitleSchema.optional(),
+  })
   .strict()
 
 export const ProjectConversationCreationConflictError = NamedError.create(
@@ -89,13 +95,22 @@ export { ProjectConversationCreationUnavailableError }
 export async function createProjectConversationSession(input: {
   experience: ConversationExperience
   requestID?: string
+  title?: string
   model?: string
   variant?: string
   resolveConfigOverlay: () => Promise<Record<string, unknown> | undefined>
 }): Promise<Session.Info> {
   const { directory, project, projectGeneration } = Instance
   const { experience } = input
-  const identity = { version: 1, requestID: input.requestID ?? randomUUID(), model: input.model ?? null, variant: input.variant ?? null } as const
+  // Omission keeps the original v1 identity, even when the initial display
+  // title happened to equal an explicitly requested title.
+  const identity = ProjectConversationCreation.parse({
+    version: 1,
+    requestID: input.requestID ?? randomUUID(),
+    model: input.model ?? null,
+    variant: input.variant ?? null,
+    ...(input.title === undefined ? {} : { title: input.title }),
+  })
   const sessionID = Identifier.deterministic(
     "session",
     JSON.stringify(["project-conversation-creation-v1", project.id, projectGeneration, directory, experience, identity.requestID]),
@@ -119,7 +134,7 @@ export async function createProjectConversationSession(input: {
       accepted.projectID !== project.id || accepted.directory !== directory || accepted.parentID !== undefined ||
       rightSidebarConversationExperience(accepted) !== experience || !binding.success ||
       binding.data.requestID !== identity.requestID || binding.data.model !== identity.model ||
-      (binding.data.variant ?? null) !== identity.variant
+      (binding.data.variant ?? null) !== identity.variant || binding.data.title !== identity.title
     ) {
       throw new ProjectConversationCreationConflictError({
         message: "This conversation request is bound to a different creation input.",
@@ -135,6 +150,7 @@ export async function createProjectConversationSession(input: {
   return Database.immediateTransaction((db) =>
     find(db) ?? persistRightSidebarConversationSession(db, experience, {
       id: sessionID,
+      title: identity.title,
       configOverlay,
       creationMetadata: { projectConversationCreation: identity },
     }),

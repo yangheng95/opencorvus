@@ -12,6 +12,7 @@ import {
   UpdateGoalTitleInput,
 } from "@/engine/model"
 import { EngineService } from "@/task-api"
+import { TaskArtifactDeletionCommittedError, TaskDeleteResult } from "@/task-api/contracts"
 import {
   badRequestBody,
   errors,
@@ -200,9 +201,13 @@ export function orchestratorMutations() {
       "/task/:taskID",
       describeRoute({
         summary: "Delete task",
+        description: "A committed deletion returns its Task identity and cleanup outcome. Repeat the same deletion to retry cleanup of any reported residue.",
         operationId: "task.delete",
         responses: {
-          200: { description: "Task deleted", content: { "application/json": { schema: resolver(z.literal(true)) } } },
+          200: {
+            description: "Task deletion committed, with cleanup paths if residue remains",
+            content: { "application/json": { schema: resolver(TaskDeleteResult) } },
+          },
           ...errors(400, 404),
           409: namedErrorResponse(
             "Task project binding, cancellation or archive conflict",
@@ -210,11 +215,7 @@ export function orchestratorMutations() {
             "TaskCancellationIncompleteError",
             "ArchiveTargetChangedError",
           ),
-          500: namedErrorResponse(
-            "Task deletion failed or committed with cleanup diagnostics",
-            "TaskArtifactDeletionCommittedError",
-            "UnknownError",
-          ),
+          500: namedErrorResponse("Task deletion failed before commitment", "UnknownError"),
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
@@ -230,8 +231,9 @@ export function orchestratorMutations() {
         ) {
           return c.json(badRequestBody("Conflicting archive timestamps"), 400)
         }
-        return c.json(
-          await EngineService.deleteTask(c.req.valid("param").taskID, {
+        const { taskID } = c.req.valid("param")
+        try {
+          await EngineService.deleteTask(taskID, {
             expectedArchivedAt: expectedArchivedAt ?? body.expectedArchivedAt,
             projectID: PersistedProjectContext.currentProject().id,
             origin: {
@@ -241,8 +243,16 @@ export function orchestratorMutations() {
               requestID: resolveRequestID(c),
               reason: body.reason,
             },
-          }),
-        )
+          })
+        } catch (error) {
+          // Session tree retention also uses this cleanup boundary. Only the
+          // exact single-Task receipt belongs to this request or its replay.
+          if (!TaskArtifactDeletionCommittedError.isInstance(error) ||
+              error.data.taskIDs.length !== 1 || error.data.taskIDs[0] !== taskID) throw error
+          const { message, residuePaths } = error.data
+          return c.json({ taskID, committed: true, outcome: "deleted_with_residue", message, residuePaths } satisfies TaskDeleteResult)
+        }
+        return c.json({ taskID, committed: true, outcome: "deleted" } satisfies TaskDeleteResult)
       },
     )
     .patch(

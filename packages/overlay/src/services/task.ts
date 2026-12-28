@@ -451,13 +451,19 @@ async function reconcileRemovedTask(
   }
 }
 
-function isCommittedTaskDeletion(error: unknown, taskID: string): error is ApiError {
-  if (!(error instanceof ApiError) || error.status !== 500) return false
-  if (!error.body || typeof error.body !== "object") return false
-  const body = error.body as { name?: unknown; data?: unknown }
-  if (body.name !== "TaskArtifactDeletionCommittedError" || !body.data || typeof body.data !== "object") return false
-  const data = body.data as { committed?: unknown; taskIDs?: unknown }
-  return data.committed === true && Array.isArray(data.taskIDs) && data.taskIDs.includes(taskID)
+function taskDeletionReceipt(value: unknown, taskID: string) {
+  if (value && typeof value === "object" &&
+      "committed" in value && value.committed === true &&
+      "taskID" in value && value.taskID === taskID && "outcome" in value) {
+    if (value.outcome === "deleted") return { outcome: value.outcome } as const
+    if (value.outcome === "deleted_with_residue" &&
+        "message" in value && typeof value.message === "string" && value.message.length > 0 &&
+        "residuePaths" in value && Array.isArray(value.residuePaths) && value.residuePaths.length > 0 &&
+        value.residuePaths.every((path: unknown) => typeof path === "string" && path.length > 0)) {
+      return { outcome: value.outcome, message: value.message, residuePaths: value.residuePaths } as const
+    }
+  }
+  throw new Error("The Task deletion receipt is invalid.")
 }
 
 /**
@@ -472,18 +478,15 @@ export async function deleteTask(target: TaskRecordTarget & ArchiveDeletionOptio
   if (!taskID || !directory) throw new Error("deleteTask: taskID and directory are required")
   const body = TaskCancellationRequestBody.parse(provenance)
   const selection = captureArchiveSelection({ kind: "task", taskID, directory, authority })
-  try {
-    const receipt = await requestDeletion(taskScopedPath(taskID, directory), authority, target, body)
-    if (receipt !== true) throw new Error("The Task deletion receipt is invalid.")
-  } catch (error) {
-    if (!isApiAuthorityCurrent(authority) || !isCommittedTaskDeletion(error, taskID)) throw error
+  const receipt = taskDeletionReceipt(await requestDeletion(taskScopedPath(taskID, directory), authority, target, body), taskID)
+  if (receipt.outcome === "deleted_with_residue" && isApiAuthorityCurrent(authority)) {
     AppLog.warn("task", "task row deleted with artifact cleanup residue", {
       taskID,
-      error: formatErrorDetails(error),
+      residuePaths: receipt.residuePaths,
       diagnosticID: `task:delete-artifact-cleanup-residue:${taskID}`,
-      diagnosticTitle: error.message,
-      diagnosticMessage: error.message,
-      diagnosticDetails: formatErrorDetails(error),
+      diagnosticTitle: receipt.message,
+      diagnosticMessage: receipt.message,
+      diagnosticDetails: receipt.residuePaths.join("\n"),
     })
   }
   if (isApiAuthorityCurrent(authority)) await reconcileRemovedTask(taskID, directory, "delete", selection)

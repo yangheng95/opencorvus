@@ -3,6 +3,9 @@ import { Config } from "@/config/config"
 import { ExpertSquadPackageManager } from "@/expert-squad/manager"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { Instance } from "@/project/instance"
+import { SkillMount } from "@/skill/mounts"
+import { SkillMountAgentIDSchema } from "@/skill/mount-config"
+import { assertActiveProjectSession } from "../active-project-session"
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
@@ -32,6 +35,11 @@ import { ExpertSquadPackageError, CatalogQuery, PayloadMarketPage, PayloadMarket
 import { HttpEmptyQuery, httpQueryLimitWithDefault } from "../query-schema"
 import { resolvedCatalog, packageRoute } from "./squad-route-operations"
 
+const RoleQuery = SkillMount.MatrixQuery.omit({ refresh: true }).extend({ agentID: SkillMountAgentIDSchema })
+const RoleCapabilities = SkillMount.Matrix.pick({
+  scope: true, active_profile: true, projection_hash: true, disabled_default_mcp_servers: true,
+}).extend({ agent: SkillMount.AgentEntry, grants: SkillMount.MatrixRow.shape.grants })
+
 export function squadReads() {
   return new Hono()
     .get(
@@ -58,6 +66,34 @@ export function squadReads() {
       validator("query", CatalogQuery),
       async (c) => {
         return c.json(await resolvedCatalog(c.req.valid("query")))
+      },
+    )
+    .get(
+      "/capabilities",
+      describeRoute({
+        summary: "Inspect one Expert Squad role and its Skill prerequisites",
+        description: "Reports prospective eligibility separately from effective grants. Private stage tools are declarations until the matching Session has installed a runtime owner. Binding describes the factory, not approval for an invocation. Browser preview checks apply only to browser-visible reports.",
+        operationId: "expertSquad.capabilities",
+        responses: {
+          200: {
+            description: "Role capabilities from the project or session mount matrix",
+            content: { "application/json": { schema: resolver(RoleCapabilities) } },
+          },
+          400: badRequestOrNamedErrorResponse("Invalid role or squad selection", "PromptProfileNotFoundError", "SkillMountReferenceError"),
+          ...errors(404, 500),
+          503: AuthReadUnavailableResponse,
+        },
+      }),
+      validator("query", RoleQuery),
+      async (c) => {
+        const { agentID, ...query } = c.req.valid("query")
+        if (query.sessionID) await assertActiveProjectSession(query.sessionID)
+        const matrix = await SkillMount.matrix(query)
+        const agent = matrix.agents.find(entry => entry.agent_id === agentID)
+        const row = matrix.matrix.find(entry => entry.agent_id === agentID)
+        if (!agent || !row) throw new NotFoundError({ message: `Expert Squad role not found: ${agentID}` })
+        const { scope, active_profile, projection_hash, disabled_default_mcp_servers } = matrix
+        return c.json({ scope, active_profile, projection_hash, disabled_default_mcp_servers, agent, grants: row.grants })
       },
     )
     .get(

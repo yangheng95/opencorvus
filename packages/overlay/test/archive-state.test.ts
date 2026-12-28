@@ -130,10 +130,12 @@ test("a definitive restore conflict preserves the server error contract", async 
   expect(error).toMatchObject({ status: 409, method: "PATCH", requestID: "restore-conflict" })
 })
 
-test.each([200, 404] as const)("Task deletion sends the confirmed directory and preserves the HTTP %i outcome", async (status) => {
+test.each([200, 404, 500] as const)("Task deletion sends the confirmed directory and preserves the HTTP %i outcome", async (status) => {
   const requests: Array<{ method: string; path: string; directory: string | null; body: unknown }> = []
   const requestID = "archive-task-delete-receipt"
-  const body = status === 200 ? true : { name: "NotFoundError", data: { message: "Task not found in project" } }
+  const body = status === 200 ? { committed: true, taskID, outcome: "deleted" }
+    : status === 500 ? { name: "UnknownError", data: { message: "Deletion failed before commit" } }
+    : { name: "NotFoundError", data: { message: "Task not found in project" } }
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,

@@ -101,7 +101,7 @@ for (const target of ["task", "session"] as const) {
     const response = await retentionRequest(project.path, route, "DELETE", target === "task" ? provenance : undefined)
     const body = await response.json()
     expect(response.status).toBe(200)
-    if (target === "task") expect(body).toBe(true)
+    if (target === "task") expect(body).toEqual({ taskID: task.id, committed: true, outcome: "deleted" })
     else expect(body).toMatchObject({ status: "tombstoned", sessionID: task.root.id })
     const accepted = ProtocolStore.latestTaskEvent(task.id, "task.stop.requested")
     expect(accepted).toMatchObject({

@@ -1,4 +1,10 @@
 import { RuntimeTemplateRegistry } from "@/agent/runtime-template-registry"
+import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contract"
+import { CapabilityRules } from "@/capability/rules"
+import { harnessGrantedRefs } from "@/capability/harness-projection"
+import { BrowserPreviewToolID, BrowserPreviewCaptureToolID } from "@/tool/browser-preview-tool-ids"
+import { toolSwitchAllows } from "@/tool/execution-surface"
+import { resolveTurnToolSwitches } from "@/agent/worker-turn-adapter"
 import { runtimeOverrideLayers } from "@/agent/runtime-override"
 import {
   sessionRuntimeFromNativeAgent,
@@ -53,6 +59,12 @@ export namespace SkillMount {
     .strict()
   export type MountedSkill = z.infer<typeof MountedSkill>
 
+  const ToolPrerequisite = z.strictObject({
+    tool_id: z.string(),
+    status: z.enum(["available", "not_projected", "permission_denied", "runtime_unavailable"]),
+  })
+  type ToolPrerequisite = z.infer<typeof ToolPrerequisite>
+
   export const AgentEntry = z
     .object({
       agent_id: z.string(),
@@ -68,6 +80,18 @@ export namespace SkillMount {
       skill_mountable: z.boolean(),
       skill_tool_available: z.boolean(),
       projected_tool_ids: z.array(z.string()),
+      stage: z.strictObject({
+        dispatch_adapter_id: z.enum(DispatchAdapterContractRegistry.ids),
+        tools: z.array(z.strictObject({
+          tool_id: z.string(),
+          permission_bearing: z.boolean(),
+          binding: z.enum(["declared", "bound", "unbound"]),
+        })),
+      }).optional(),
+      browser_visible_report: z.strictObject({
+        preview: ToolPrerequisite,
+        capture: ToolPrerequisite,
+      }).describe("Conditional checks for browser-visible delivery. The renderer starts and captures the preview and the reviewer independently captures it. Other deliverables do not require these tools."),
     })
     .strict()
   export type AgentEntry = z.infer<typeof AgentEntry>
@@ -91,6 +115,8 @@ export namespace SkillMount {
       session_override: z.boolean().nullable(),
       effective: z.boolean(),
       enabled: z.boolean().nullable(),
+      eligible: z.boolean().describe("Whether this role could use the Skill if granted. An unselected grant has enabled=null."),
+      prerequisites: z.array(ToolPrerequisite).describe("Skill loader and required tools in this role's projection and runtime configuration."),
       reason: DisabledReason.optional(),
     })
     .strict()
@@ -395,7 +421,10 @@ export namespace SkillMount {
     projectConfig: Config.Info
     sessionOverlay?: Config.Overlay
     effectiveConfig: Config.Info
-    availableToolNames?: ReadonlySet<string>
+    projectedToolIDs: ReadonlySet<string>
+    availableToolNames: ReadonlySet<string>
+    prerequisite: (toolID: string) => ToolPrerequisite
+    toolAvailable: boolean
   }): MatrixRelation[] {
     const { projection, projected } = input
     const agentID = projected.identity.agentID
@@ -414,13 +443,6 @@ export namespace SkillMount {
     const inventoryByRef = new Map(
       projection.skillInventory.map((skill) => [defaultSkillRefFromName(skill.name), skill]),
     )
-    const projectedToolIDs = new Set(projected.projectedToolIDs)
-    const toolAvailable = agentCanUseSkillTool({
-      runtime: input.runtime,
-      projectedToolIDs,
-      availableToolNames: input.availableToolNames,
-    })
-
     return [...refs].sort(compareCanonicalStrings).map((ref) => {
       const grant = effectiveGrants.get(ref)
       const skill = grant?.skill ?? inventoryByRef.get(ref)
@@ -441,16 +463,14 @@ export namespace SkillMount {
           `Active expert squad ${projection.expertSquadID} agent ${agentID} relation ${ref} disagrees with its resolved production grant.`,
         )
       }
-      const reason = effective
-        ? skillDisabledReason({
-            skill,
-            runtime: input.runtime,
-            allowedToolIDs: projectedToolIDs,
-            toolAvailable,
-            availableToolNames: input.availableToolNames,
-            skillPolicy: input.effectiveConfig.skill_policy,
-          })
-        : undefined
+      const reason = skillDisabledReason({
+        skill,
+        runtime: input.runtime,
+        allowedToolIDs: input.projectedToolIDs,
+        toolAvailable: input.toolAvailable,
+        availableToolNames: input.availableToolNames,
+        skillPolicy: input.effectiveConfig.skill_policy,
+      })
       return {
         expert_squad_id: projection.expertSquadID,
         agent_id: agentID,
@@ -463,6 +483,8 @@ export namespace SkillMount {
         session_override: sessionOverride ?? null,
         effective,
         enabled: effective ? reason === undefined : null,
+        eligible: reason === undefined,
+        prerequisites: [...new Set(["skill", ...skill.required_tools])].map(input.prerequisite),
         ...(reason ? { reason } : {}),
       }
     })
@@ -520,30 +542,68 @@ export namespace SkillMount {
         HostAgentRegistry.get("orchestrator", { config: projectionConfig }),
       ),
     )
+    const { builtInToolProviderState } = await import("@/tool/global-tools")
+    const session = input?.sessionID ? await Session.get(input.sessionID) : undefined
+    const installedContract = session
+      ? (await import("@/session/runtime-contract")).SessionRuntimeContractStore.get(session.id)
+      : undefined
     return SkillReadDiagnostics.phase("matrix.assembly", () => {
-      const schedulerToolIDs = new Set(scheduler.projectedToolIDs)
-      agents.push({
-        agent_id: scheduler.identity.agentID,
-        base_role: scheduler.identity.baseRole,
-        label: scheduler.label,
-        ...(scheduler.description ? { description: scheduler.description } : {}),
-        capability_owner: "package",
-        skill_mountable: true,
-        skill_tool_available: agentCanUseSkillTool({ runtime: schedulerRuntime, projectedToolIDs: schedulerToolIDs }),
-        projected_tool_ids: [...scheduler.projectedToolIDs],
-      })
-      rows.push({
-        agent_id: scheduler.identity.agentID,
-        base_role: scheduler.identity.baseRole,
-        grants: relationsForAgent({
-          projection,
-          projected: scheduler,
-          runtime: schedulerRuntime,
-          projectConfig,
-          sessionOverlay,
-          effectiveConfig,
-        }),
-      })
+      function addRole(projected: ProjectedSkillOwner, role: SessionAgentRuntime, mountable: boolean) {
+        const { identity } = projected
+        // Never attribute one occurrence's private factories or switches to
+        // another role, even when two workers share the same base template.
+        const contract =
+          installedContract?.identity.expertSquadID === projection.expertSquadID &&
+          installedContract.identity.agentID === identity.agentID &&
+          installedContract.identity.projectionHash === identity.projectionHash
+            ? installedContract
+            : undefined
+        const execution = contract && "runtime" in contract ? contract.runtime : role
+        const runtime = { ...execution, permission: CapabilityRules.merge(execution.permission, session?.permission) }
+        const projectedToolIDs = new Set(projected.projectedToolIDs)
+        const switches = contract && resolveTurnToolSwitches({
+          sessionID: contract.identity.sessionID, runtimeContract: contract, fallbackSwitches: undefined,
+        })
+        const grants = contract && new Set(harnessGrantedRefs(contract.harnessGrants, "execute")
+          .filter(ref => ref.kind === "tool" || ref.kind === "mcp_tool").map(ref => ref.local_ref))
+        const availableToolNames = new Set(projected.projectedToolIDs.filter(id =>
+          (!grants || grants.has(id)) && toolSwitchAllows(id, switches) &&
+          builtInToolProviderState(id, projectionConfig) !== "unavailable"))
+        const denied = CapabilityRules.disabled(projected.projectedToolIDs, runtime.permission)
+        const prerequisite = (tool_id: string): ToolPrerequisite => ({
+          tool_id,
+          status: !projectedToolIDs.has(tool_id) ? "not_projected"
+            : denied.has(tool_id) ? "permission_denied"
+            : availableToolNames.has(tool_id) ? "available" : "runtime_unavailable",
+        })
+        const toolAvailable = agentCanUseSkillTool({ runtime, projectedToolIDs, availableToolNames })
+        agents.push({
+          agent_id: identity.agentID,
+          base_role: identity.baseRole,
+          label: projected.label,
+          ...(projected.description ? { description: projected.description } : {}),
+          capability_owner: "capabilityOwner" in projected ? projected.capabilityOwner : "package",
+          skill_mountable: mountable,
+          skill_tool_available: toolAvailable,
+          projected_tool_ids: [...projected.projectedToolIDs],
+          ...("dispatchAdapterID" in identity ? {
+            stage: DispatchAdapterContractRegistry.stageDiagnostics(identity.dispatchAdapterID, contract?.resources.tools),
+          } : {}),
+          browser_visible_report: {
+            preview: prerequisite(BrowserPreviewToolID),
+            capture: prerequisite(BrowserPreviewCaptureToolID),
+          },
+        })
+        rows.push({
+          agent_id: identity.agentID,
+          base_role: identity.baseRole,
+          grants: relationsForAgent({
+            projection, projected, runtime, projectConfig, sessionOverlay, effectiveConfig,
+            projectedToolIDs, toolAvailable, availableToolNames, prerequisite,
+          }),
+        })
+      }
+      addRole(scheduler, schedulerRuntime, true)
       // Scheduler-only agents first: `PromptProfileResolver` already resolves their production Skill
       // grants and `resolve()` already serves their turn surface, but omitting them here meant an
       // operator could not mount a Skill onto the one worker an Advanced Task most often dispatches
@@ -560,30 +620,7 @@ export namespace SkillMount {
           templateOverride: overrides.template,
           projectedAgentOverride: overrides.projectedAgent,
         })
-        const projectedToolIDs = new Set(projected.projectedToolIDs)
-        const mountable = RuntimeTemplateRegistry.get(projected.identity.baseRole).skillMountable
-        agents.push({
-          agent_id: projected.identity.agentID,
-          base_role: projected.identity.baseRole,
-          label: projected.label,
-          ...(projected.description ? { description: projected.description } : {}),
-          capability_owner: projected.capabilityOwner,
-          skill_mountable: mountable,
-          skill_tool_available: agentCanUseSkillTool({ runtime, projectedToolIDs }),
-          projected_tool_ids: [...projected.projectedToolIDs],
-        })
-        rows.push({
-          agent_id: projected.identity.agentID,
-          base_role: projected.identity.baseRole,
-          grants: relationsForAgent({
-            projection,
-            projected,
-            runtime,
-            projectConfig,
-            sessionOverlay,
-            effectiveConfig,
-          }),
-        })
+        addRole(projected, runtime, template.skillMountable)
       }
       const poolByRef = new Map<string, PoolSkill>()
       for (const skill of installed) {

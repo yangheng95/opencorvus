@@ -32,15 +32,25 @@ export const ExternalChildTaskLineageError = NamedError.create(
   }),
 )
 
+const TaskCleanupResidue = z.object({
+  message: z.string().min(1),
+  residuePaths: z.array(z.string().min(1)).min(1),
+})
+
 export const TaskArtifactDeletionCommittedError = NamedError.create(
   "TaskArtifactDeletionCommittedError",
-  z.object({
-    message: z.string(),
+  TaskCleanupResidue.extend({
     committed: z.literal(true),
-    taskIDs: z.array(z.string()),
-    residuePaths: z.array(z.string()),
+    taskIDs: z.array(z.string()).min(1),
   }),
 )
+
+const TaskDeletionCommit = z.strictObject({ taskID: Identifier.schema("task"), committed: z.literal(true) })
+export const TaskDeleteResult = z.discriminatedUnion("outcome", [
+  TaskDeletionCommit.extend({ outcome: z.literal("deleted") }),
+  TaskDeletionCommit.extend({ outcome: z.literal("deleted_with_residue"), ...TaskCleanupResidue.shape }),
+]).meta({ ref: "TaskDeleteResult" })
+export type TaskDeleteResult = z.infer<typeof TaskDeleteResult>
 
 const SessionDeletionResidue = z.object({ path: z.string().min(1), message: z.string().min(1) }).strict()
 const SessionDeletionRetainedWorktree = z

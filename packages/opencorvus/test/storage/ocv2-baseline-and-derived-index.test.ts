@@ -214,6 +214,13 @@ describe("Clean OCV2 database baseline, legacy auto-archival, incremental migrat
       `)
       if (from >= 3) baseline.run("UPDATE session_prompt_owner SET inbox_wake_seq = 1")
       if (from === 4) baseline.run("UPDATE session_prompt_owner SET inbox_closing = 1")
+      if (from === 39) baseline.exec(`
+        INSERT INTO session_peer_change(project_id,generation,session_id,writer,lane,previous_other)
+          SELECT id,generation,'s','live','assistant',0 FROM project WHERE id='p';
+        INSERT INTO session_peer_change(project_id,generation,session_id,writer,lane,previous_other)
+          VALUES('p','superseded','s','old','assistant',0),
+                ('retired','deleted','other','old','refresh',0);
+      `)
       baseline.run(
         "INSERT INTO message(rowid, id, session_id, time_created, time_updated, data) VALUES(47, 'reply', 's', 3, 4, ?)",
         [content],
@@ -228,6 +235,10 @@ describe("Clean OCV2 database baseline, legacy auto-archival, incremental migrat
 
     expect(Database.Identity()).toBe(identity)
     const byActivation = "SELECT rowid, id, data FROM message WHERE json_extract(data, '$.activationID')"
+    if (from === 39) {
+      expect(Database.allFinalized("SELECT revision, writer FROM session_peer_change")).toEqual([{ revision: 1, writer: "live" }])
+      expect(Database.allFinalized("SELECT seq FROM sqlite_sequence WHERE name='session_peer_change'")).toEqual([{ seq: 3 }])
+    }
     const match = [{ rowid: 47, id: "reply", data: content }]
     for (const filter of ["= 'lease-a'", "IN ('lease-a', 'lease-b') ORDER BY time_created, id"]) {
       const query = `${byActivation} ${filter}`

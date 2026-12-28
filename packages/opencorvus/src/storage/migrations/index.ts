@@ -1,3 +1,4 @@
+import { PEER_CHANGE_RETIREMENT_V40_SQL } from "./peer-change-retirement-v40"
 import { DELETION_AND_PROTOCOL_INDEXES_V39_DDL } from "./deletion-and-protocol-indexes-v39"
 import { DISPATCH_CANCELLED_OUTCOME_V38_DDL } from "./dispatch-cancelled-outcome-v38"
 import {
@@ -255,5 +256,10 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
     version: 39,
     name: "Index project and session deletion references and sparsify protocol event correlations",
     sql: DELETION_AND_PROTOCOL_INDEXES_V39_DDL,
+  },
+  {
+    version: 40,
+    name: "Retire peer invalidations for physically deleted Project generations",
+    sql: PEER_CHANGE_RETIREMENT_V40_SQL,
   },
 ]

@@ -69,7 +69,9 @@ describe("Task creation identity intersection", () => {
           headers: { "content-type": "application/json", "x-opencorvus-directory": project.path },
           body: JSON.stringify({ surface: "api", reason: "Delete the accepted route Task" }),
         })
-        expect({ status: deleted.status, body: await deleted.json() }).toEqual({ status: 200, body: true })
+        expect({ status: deleted.status, body: await deleted.json() }).toEqual({
+          status: 200, body: { taskID: task.id, committed: true, outcome: "deleted" },
+        })
         const replay = await send()
         expect({ status: replay.status, body: await replay.json() }).toMatchObject({
           status: 410,

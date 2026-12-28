@@ -45,6 +45,7 @@ const ConversationSessionSelectionInput = z.object({
 const ConversationSessionCreateInput = z
   .object({
     requestID: z.string().trim().min(1).max(200).optional(),
+    title: Session.TitleSchema.optional(),
     model: Config.ModelId.optional(),
     variant: z.string().trim().min(1).optional(),
   })
@@ -52,7 +53,7 @@ const ConversationSessionCreateInput = z
 
 const ConversationSessionUpdateInput = z
   .object({
-    title: z.string().trim().min(1).max(200),
+    title: Session.TitleSchema,
   })
   .strict()
 
@@ -155,7 +156,7 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
       "/session",
       describeRoute({
         summary: `Create right sidebar ${label} session`,
-        description: `Create a project-bound ${label} session for the right sidebar. Reuse requestID to recover the same accepted session after a lost response. Prompting and history use canonical /session routes.`,
+        description: `Create a project-bound ${label} session for the right sidebar. Reuse requestID with the same initial title (including omission), model and variant to recover the accepted session with its current title. Prompting and history use canonical /session routes.`,
         operationId: `${operation}.session.create`,
         responses: {
           201: {
@@ -186,6 +187,7 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
         const session = await createProjectConversationSession({
           experience,
           requestID: input?.requestID,
+          title: input?.title,
           model: input?.model,
           variant: input?.variant,
           resolveConfigOverlay: async () => {

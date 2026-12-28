@@ -2097,7 +2097,7 @@ describe("Project directory integrity", () => {
     )
     expect({ status: response.status, body: await response.json(), directoryState }).toEqual({
       status: 200,
-      body: true,
+      body: { taskID, committed: true, outcome: "deleted" },
       directoryState: "missing",
     })
   }, 90_000)

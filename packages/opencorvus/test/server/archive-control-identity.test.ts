@@ -172,7 +172,9 @@ test("archived Task deletion and replay commit to the original project while ano
         body: JSON.stringify({ surface: "api", reason: "Delete the original archived task" }),
       },
     ))
-    expect({ status: response.status, body: await response.json() }).toEqual({ status: 200, body: true })
+    expect({ status: response.status, body: await response.json() }).toEqual({
+      status: 200, body: { taskID: target.id, committed: true, outcome: "deleted" },
+    })
     expect(ProtocolStore.latestTaskEvent(target.id, "task.deleted")).toMatchObject({ taskID: target.id, type: "task.deleted" })
   }
   const response = await Server.App().request("/work-ledger/archive")
@@ -297,7 +299,8 @@ for (const kind of ["task", "mission", "chat", "work"] as const) {
     for (const stamp of [current, original]) {
       const result = await remove(stamp, requiresBody && stamp === current)
       expect({ status: result.status, body: await result.json() }).toMatchObject({
-        status: 200, body: requiresBody ? true : { sessionID: id },
+        status: 200,
+        body: kind === "task" ? { taskID: id, committed: true, outcome: "deleted" } : kind === "mission" ? true : { sessionID: id },
       })
     }
   }, 60_000)

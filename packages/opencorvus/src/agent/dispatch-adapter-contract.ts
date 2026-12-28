@@ -1,4 +1,5 @@
 import type { SessionKind } from "@/session/session.sql"
+import type { RuntimeToolOwner } from "@/session/runtime-tool-owner"
 import type { z } from "zod"
 import {
   DispatchAdapterInputSchemas,
@@ -250,6 +251,20 @@ export namespace DispatchAdapterContractRegistry {
 
   export function privateStageToolIDs(id: string): string[] {
     return [...get(id).privateStageToolIDs]
+  }
+
+  /** A declaration is an upper bound. Only an installed occurrence owns factories. */
+  export function stageDiagnostics(id: AgentDispatchAdapterID, owner?: RuntimeToolOwner) {
+    const permissionBearing = permissionBearingStageToolIDSet(id)
+    return {
+      dispatch_adapter_id: id,
+      tools: privateStageToolIDs(id).map(toolID => ({
+        tool_id: toolID,
+        permission_bearing: permissionBearing.has(toolID),
+        binding: !owner ? "declared" as const
+          : owner.binding(toolID)?.kind === "stage" ? "bound" as const : "unbound" as const,
+      })),
+    }
   }
 
   export function inputSchema<ID extends AgentDispatchAdapterID>(id: ID): (typeof contracts)[ID]["inputSchema"] {

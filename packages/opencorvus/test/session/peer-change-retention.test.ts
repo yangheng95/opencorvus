@@ -2,6 +2,8 @@ import { expect, test } from "bun:test"
 import { Bus } from "@/bus"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
+import { Project } from "@/project/project"
+import { deleteProject } from "@/project/delete"
 import { EventService } from "@/scheduler/event-service"
 import { Session } from "@/session"
 import { Message } from "@/session/message"
@@ -9,7 +11,7 @@ import { SessionWake } from "@/session/wake"
 import { SessionWakeHub } from "@/session/wake-hub"
 import { Database, sql } from "@/storage/db"
 import { recordPeerChange } from "@/bus/peer-change"
-import { memoryDirectory } from "../fixture/memory"
+import { memoryDirectory, memoryProject } from "../fixture/memory"
 import { copyFixtureGit } from "../fixture/fixture"
 
 test("independent peer cursors preserve a delayed assistant and invalidate a missed message through coalescing", async () => {
@@ -43,6 +45,51 @@ test("independent peer cursors preserve a delayed assistant and invalidate a mis
     `)))
       .toEqual([{ lane: "assistant", n: 2 }, { lane: "refresh", n: 1 }])
   } })
+}, 60_000)
+
+test("independent readers keep their revision through retirement of the newest Project and recreation", async () => {
+  await using a = await memoryProject()
+  await using b = await memoryProject()
+  const register = async (directory: string) => {
+    const { project, generation } = await Project.fromDirectory(directory)
+    return { project, scope: { projectID: project.id, projectGeneration: generation } }
+  }
+  const live = await register(a.path)
+  const retired = await register(b.path)
+  const write = (owner: typeof live, sessionID: string, messageID: string) =>
+    Database.immediateTransaction(db => {
+      recordPeerChange(db, owner.scope, { sessionID, lane: "assistant", messageID }, "external")
+      return db.get<{ revision: number }>(sql`
+        SELECT revision FROM session_peer_change WHERE session_id=${sessionID} AND writer='external'
+      `)!.revision
+    })
+  const fast = SessionWakeHub.createPeerMessageReader(live.scope)
+  const delayed = SessionWakeHub.createPeerMessageReader(live.scope)
+  const global = SessionWakeHub.createPeerMessageReader("assistant")
+  const old = SessionWakeHub.createPeerMessageReader(retired.scope)
+  write(live, "live", "one")
+  const highest = write(retired, "retired", "last")
+  expect(fast()).toEqual([{ sessionID: "live", messageID: "one" }])
+  expect(old()).toEqual([{ sessionID: "retired", messageID: "last" }])
+  const receipt = await deleteProject(retired.project, {
+    actor: "user", source: "project.delete", surface: "api", requestID: "retire-peer",
+    reason: "Retire the Project owning the highest revision",
+  })
+  expect(receipt.status).toBe("committed")
+  expect(Database.use(db => db.all(sql`
+    SELECT session_id FROM session_peer_change WHERE project_id IN (${live.project.id}, ${retired.project.id})
+  `))).toEqual([{ session_id: "live" }])
+  expect(fast()).toEqual([])
+  expect(delayed()).toEqual([{ sessionID: "live", messageID: "one" }])
+  expect(global()).toEqual([{ sessionID: "live" }])
+  const recreated = await register(b.path)
+  expect(recreated.project.id).toBe(retired.project.id)
+  expect(write(live, "live", "two")).toBeGreaterThan(highest)
+  write(recreated, "new", "three")
+  expect(fast()).toEqual([{ sessionID: "live", messageID: "two" }])
+  expect(delayed()).toEqual([{ sessionID: "live", messageID: "two" }])
+  expect(old()).toEqual([])
+  expect(global().map(change => change.sessionID).sort()).toEqual(["live", "new"])
 }, 60_000)
 
 test("a cold project retains a matching source until its scheduler attaches", async () => {

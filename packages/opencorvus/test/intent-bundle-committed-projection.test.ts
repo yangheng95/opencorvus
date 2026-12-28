@@ -21,6 +21,8 @@ import { memoryProject } from "./fixture/memory"
 import { createManagedTemporaryDirectory, removeManagedDirectoryTree } from "@opencorvus-ai/util/runtime-directories"
 import { hostGit } from "@/util/git"
 import { EngineService } from "@/task-api"
+import { Server } from "@/server/server"
+import { TaskDeleteResult } from "@/task-api/contracts"
 
 describe("committed Task intent projection", () => {
   test("projects and recovers the canonical Project bundle for an alternate execution directory", async () => {
@@ -161,8 +163,21 @@ describe("committed Task intent projection", () => {
             name: "TaskArtifactDeletionCommittedError",
             data: { committed: true, taskIDs: [taskID], residuePaths: [decisions] },
           })
+          const replayTask = async () => {
+            const response = await Server.App().request(`/task/${taskID}`, {
+              method: "DELETE",
+              headers: { "x-opencorvus-directory": project.path, "content-type": "application/json" },
+              body: JSON.stringify({ surface: "api", reason: "Retry Task projection cleanup" }),
+            })
+            expect(response.status).toBe(200)
+            return TaskDeleteResult.parse(await response.json())
+          }
+          expect(await replayTask()).toMatchObject({
+            taskID, outcome: "deleted_with_residue", committed: true, residuePaths: [decisions],
+          })
           expect(await fs.readFile(retained, "utf8")).toBe("keep")
           await fs.rename(decisions, path.join(path.dirname(decisions), "preserved"))
+          expect(await replayTask()).toEqual({ taskID, outcome: "deleted", committed: true })
 
           // Repeating the same tombstoned deletion reclaims just the two projections.
           await fs.mkdir(path.dirname(recovered), { recursive: true })

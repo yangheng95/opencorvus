@@ -65,6 +65,11 @@ export const ProjectDeleteResult = z
   })
   .meta({
     ref: "ProjectDeleteResult",
+    description:
+      "Physical deletion retires the Project generation and its peer invalidations. Global creation allocations " +
+      "retain original requests, frozen configuration and acceptance identities for replay. Durable publication " +
+      "sources (including original payload bytes) and delivery evidence remain subject to their own retention rules. " +
+      "These retained records are independent of the filesystem cleanup residue reported here.",
   })
 
 export type ProjectDeleteResult = z.infer<typeof ProjectDeleteResult>

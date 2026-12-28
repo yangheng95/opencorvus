@@ -36,6 +36,7 @@ const sessionID = "ses_db"
 const session = { kind: "session", id: sessionID, sessionKind: "conversation", experience: "chat", directory } as const
 const target = { sessionID, experience: session.experience, directory }
 const task = { taskID: "task_db", directory }
+const deletionReceipt = { taskID: task.taskID, committed: true, outcome: "deleted" }
 const provenance = { surface: "overlay.work_ledger", reason: "Remove task" } as const
 const key = workspaceComposerDraftKey("", "", directory)
 const selection = { model: "local/a", variant: "high" }
@@ -152,8 +153,8 @@ for (const action of ["archive", "delete", "residue"] as const) {
     const result = action === "archive" ? setTaskArchived(task, true, provenance) : deleteTask(task, provenance)
     setBoardStore("selectEpoch", 17)
     pending.resolve(action === "residue"
-      ? response({ name: "TaskArtifactDeletionCommittedError", data: { committed: true, taskIDs: [task.taskID] } }, 500)
-      : response(true))
+      ? response({ ...deletionReceipt, outcome: "deleted_with_residue", message: "Cleanup failed", residuePaths: ["decision.log"] })
+      : response(action === "archive" ? true : deletionReceipt))
     await result
     expect([boardStore.selectEpoch, boardStore.selectedSource?.id, settingsStore.workspaceTaskID, settingsStore.workspaceDirectory])
       .toEqual([17, task.taskID, task.taskID, directory])
@@ -162,7 +163,7 @@ for (const action of ["archive", "delete", "residue"] as const) {
 
 test("owned permanent deletion retires the current Task and its stored identity", async () => {
   selectTaskSource()
-  respond = () => response(true)
+  respond = () => response(deletionReceipt)
   expect(await deleteTask(task, provenance)).toBe(true)
   expect([boardStore.selectedSource, boardStore.selectEpoch, settingsStore.workspaceTaskID, settingsStore.workspaceDirectory])
     .toEqual([null, 16, "", ""])
@@ -174,7 +175,7 @@ test("Task retirement preserves a saved workspace replaced during deletion", asy
   respond = () => pending.promise
   const deletion = deleteTask(task, provenance)
   setSettingsStore({ workspaceTaskID: "replacement", workspaceDirectory: other })
-  pending.resolve(response(true))
+  pending.resolve(response(deletionReceipt))
   expect(await deletion).toBe(true)
   expect([boardStore.selectedSource, settingsStore.workspaceTaskID, settingsStore.workspaceDirectory])
     .toEqual([null, "replacement", other])

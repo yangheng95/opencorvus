@@ -355,7 +355,7 @@ export function WorkLedgerRoutes() {
       describeRoute({
         summary: "Pin or unpin a Work Ledger item",
         description:
-          "Persist pin state for a Mission, Task, or Chat shown by the Work Ledger. Use the Task row id (tsk_...) for kind=task, the Mission row sessionID (ses_..., not missionID) for kind=mission, and the Chat row sessionID (ses_...) for kind=chat.",
+          "Use the Task row id (tsk_...) for kind=task and the Mission row sessionID (ses_...) for kind=mission. Both Chat and Work right-sidebar conversations use kind=chat and the row sessionID (ses_...). The experience field distinguishes Chat from Work.",
         operationId: "workLedger.setItemPinned",
         responses: {
           200: {
@@ -376,10 +376,10 @@ export function WorkLedgerRoutes() {
         z
           .object({
             kind: WorkLedgerItemPinKind.meta({
-              description: "Work Ledger item kind (task, mission, or chat)",
+              description: "Work Ledger item kind (task, mission, or chat). Both Chat and Work conversations use chat.",
             }),
             itemID: z.string().min(1).meta({
-              description: WORK_LEDGER_ITEM_PIN_PARAM_DESCRIPTION,
+              description: WORK_LEDGER_ITEM_PIN_PARAM_DESCRIPTION + " Work uses the same kind=chat sessionID as Chat.",
             }),
           })
           .superRefine((value, ctx) => {

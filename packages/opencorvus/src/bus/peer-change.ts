@@ -28,8 +28,12 @@ export function recordPeerChange(
 
 export function peerMessageReader(scope: "assistant" | Project) {
   const epoch = Database.physicalConnectionEpoch()
+  // AUTOINCREMENT advances on both inserts and coalescing upserts. Physical
+  // Project retirement can remove even the last row without rewinding it.
   const tip = (db: Database.TxOrDb) =>
-    db.get<{ position: number }>(sql`SELECT coalesce(max(revision),0) position FROM session_peer_change`)!.position
+    db.get<{ position: number }>(sql`
+      SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name='session_peer_change'), 0) AS position
+    `)!.position
   let position = Database.use(tip)
   return (onExternalCommit?: () => void): Array<{ sessionID: string; messageID?: string | null }> => {
     if (Database.physicalConnectionEpoch() !== epoch) throw new Error("Session stream database changed")

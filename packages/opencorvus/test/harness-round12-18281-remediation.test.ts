@@ -10,6 +10,8 @@ import { FactCheckReviewSchema, validateFactCheckReviewSemantics } from "@/fact-
 import { recordFactCheckReview } from "@/fact-check/persist"
 import { createDecisionLog } from "@/decision-log"
 import { createRequirementsOutputToolFactory } from "@/requirements/output-tools"
+import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contract"
+import { bindRuntimeToolFactories, createRuntimeToolOwner } from "@/session/runtime-tool-owner"
 import { RequirementSetArtifactPayloadSchema, RequirementSetSchema } from "@/requirements/types"
 import { RESEARCH_BUNDLE_LIMITS, ResearchBundleInputSchema } from "@/research/schema"
 import { createResearchOutputTools } from "@/research/output-tools"
@@ -291,9 +293,23 @@ describe("Round 12 Phase 1 — Slice AO remediation contracts", () => {
         ).toThrow("conflict")
 
         const factory = createRequirementsOutputToolFactory({ taskID })
-        const registerReq = factory.materializeExact("register_requirement")!
-        const registerDec = factory.materializeExact("register_decision")!
-        const finalizeReq = factory.materializeExact("finalize_requirements")!
+        const owner = createRuntimeToolOwner({
+          leaves: bindRuntimeToolFactories({
+            kind: "stage",
+            toolIDs: DispatchAdapterContractRegistry.privateStageToolIDs("requirements"),
+            factoryInput: toolID => ({ taskID, toolID }),
+            materialize: async toolID => factory.materializeExact(toolID)!,
+          }),
+        })
+        const stage = DispatchAdapterContractRegistry.stageDiagnostics("requirements", owner)
+        expect(stage.tools).toEqual([
+          { tool_id: "register_requirement", permission_bearing: false, binding: "bound" },
+          { tool_id: "register_decision", permission_bearing: true, binding: "bound" },
+          { tool_id: "finalize_requirements", permission_bearing: false, binding: "bound" },
+        ])
+        const registerReq = (await owner.exact("register_requirement"))!
+        const registerDec = (await owner.exact("register_decision"))!
+        const finalizeReq = (await owner.exact("finalize_requirements"))!
 
         expect(
           await invoke(
