@@ -2602,6 +2602,7 @@ export type EventTaskRewound = {
 export type EventTaskSettled = {
   properties: {
     assistantMessageID?: string
+    assistantSessionID?: string
     dispositionID: string
     ingressID: string
     summary: string
@@ -22750,6 +22751,15 @@ export type GlobalAutomationsCreateErrors = {
    * The accepted scheduled automation was deleted
    */
   410: AutomationCreationUnavailableError
+  /**
+   * Worktrees require a Git project
+   */
+  412: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "WorktreeNotGitError"
+  }
 }
 
 export type GlobalAutomationsCreateError = GlobalAutomationsCreateErrors[keyof GlobalAutomationsCreateErrors]
@@ -22881,6 +22891,15 @@ export type GlobalAutomationsUpdateErrors = {
    * The scheduled automation accepted for this update was deleted
    */
   410: AutomationUpdateUnavailableError
+  /**
+   * Worktrees require a Git project
+   */
+  412: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "WorktreeNotGitError"
+  }
 }
 
 export type GlobalAutomationsUpdateError = GlobalAutomationsUpdateErrors[keyof GlobalAutomationsUpdateErrors]
@@ -34654,9 +34673,9 @@ export type PtyListData = {
 
 export type PtyListErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */

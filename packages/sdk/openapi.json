@@ -9093,6 +9093,10 @@
                 "pattern": "^msg.*",
                 "type": "string"
               },
+              "assistantSessionID": {
+                "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                "type": "string"
+              },
               "dispositionID": {
                 "format": "starts_with",
                 "pattern": "^art.*",
@@ -71760,6 +71764,7 @@
       "post": {
         "description": "Reuse requestID with the original input to recover the same accepted definition after a lost response.",
         "operationId": "global.automations.create",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -72098,6 +72103,7 @@
                     "type": "string"
                   },
                   "model": {
+                    "additionalProperties": false,
                     "properties": {
                       "modelID": {
                         "minLength": 1,
@@ -72325,6 +72331,33 @@
               }
             },
             "description": "The accepted scheduled automation was deleted"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "WorktreeNotGitError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Worktrees require a Git project"
           }
         },
         "summary": "Create a scheduled automation",
@@ -72544,6 +72577,7 @@
                   "model": {
                     "anyOf": [
                       {
+                        "additionalProperties": false,
                         "properties": {
                           "modelID": {
                             "minLength": 1,
@@ -72973,6 +73007,33 @@
               }
             },
             "description": "The scheduled automation accepted for this update was deleted"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "WorktreeNotGitError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Worktrees require a Git project"
           }
         },
         "summary": "Update a scheduled automation",
@@ -106433,6 +106494,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -106445,7 +106509,7 @@
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -106524,6 +106588,7 @@
                   },
                   "title": {
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   }
                 },
@@ -106914,6 +106979,7 @@
                   },
                   "title": {
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   }
                 },
