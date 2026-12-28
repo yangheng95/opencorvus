@@ -208,7 +208,9 @@ export namespace ReplayHarness {
                       websearch: "deny",
                     }),
                   })
-                  Database.immediateTransaction((db) => Session.persistPreparedNextInTransaction(db, session, signal))
+                  Database.immediateTransaction((db) =>
+                    Session.persistPreparedNextInTransaction(db, session, signal, undefined, { origin: "replay" }),
+                  )
                   sessionID = session.id
                   const driver = SessionHarnessDriver.open(session.id)
                   for (const turn of capsule.turns) {

@@ -2,7 +2,7 @@ import { Hono } from "hono"
 import { HTTPException } from "hono/http-exception"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
-import { HttpGlobalTaskListQuery, HttpTaskListQuery } from "../query-schema"
+import { HttpEmptyQuery, HttpGlobalTaskListQuery, HttpTaskListQuery } from "../query-schema"
 import z from "zod"
 import { CreateTaskInput, PublicCreateTaskInput, GlobalTaskBoard, Progress, ProjectBoard, TaskAccepted, Task } from "@/engine/model"
 import { TaskStatusDetail, taskStatusDetailFromBoard } from "@/status/task-status-snapshot"
@@ -233,11 +233,12 @@ export function orchestratorReads() {
               },
             },
           },
-          ...errors(404),
+          ...errors(400, 404),
           409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         return c.json(await EngineService.getTask(c.req.valid("param").taskID))
       },
@@ -264,6 +265,7 @@ export function orchestratorReads() {
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const board = await EngineService.getBoard(c.req.valid("param").taskID)
         return c.json(taskStatusDetailFromBoard(board))
@@ -293,11 +295,12 @@ export function orchestratorReads() {
               },
             },
           },
-          ...errors(404),
+          ...errors(400, 404),
           409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const taskID = c.req.valid("param").taskID
         requireTaskInCurrentProject(taskID)
@@ -345,6 +348,7 @@ export function orchestratorReads() {
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const taskID = c.req.valid("param").taskID
         await EngineService.getTask(taskID)
@@ -377,11 +381,12 @@ export function orchestratorReads() {
               },
             },
           },
-          ...errors(404),
+          ...errors(400, 404),
           409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         return c.json(await EngineService.getProgress(c.req.valid("param").taskID))
       },

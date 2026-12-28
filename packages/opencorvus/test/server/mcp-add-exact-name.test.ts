@@ -26,17 +26,16 @@ test("project MCP creation and update use the exact authored name", async () => 
   expect(await original.json()).toMatchObject({ "review-tools": { status: "disabled" } })
 
   const padded = await add(" review-tools ", "padded")
-  expect(padded.status).toBe(200)
+  expect(padded.status).toBe(400)
   expect(await padded.json()).toMatchObject({
-    "review-tools": { status: "disabled" },
-    " review-tools ": { status: "disabled" },
+    success: false,
+    error: [{ code: "custom", path: ["name"] }],
   })
 
   const updated = await add("review-tools", "updated")
   expect(updated.status).toBe(200)
   expect(await updated.json()).toMatchObject({
     "review-tools": { status: "disabled" },
-    " review-tools ": { status: "disabled" },
   })
 
   for (const name of ["", " \t\u00a0 "]) {
@@ -51,13 +50,11 @@ test("project MCP creation and update use the exact authored name", async () => 
   const file = await fs.readFile(ConfigPaths.projectFile(project.path), "utf8")
   expect(JSON.parse(file).mcp).toEqual({
     "review-tools": definition("updated"),
-    " review-tools ": definition("padded"),
   })
   const status = await app.request("/mcp/project", { headers })
   expect(status.status).toBe(200)
   expect(await status.json()).toEqual({
     "review-tools": { status: "disabled" },
-    " review-tools ": { status: "disabled" },
   })
 }, 30_000)
 

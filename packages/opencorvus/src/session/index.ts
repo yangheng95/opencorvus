@@ -321,13 +321,20 @@ export namespace Session {
     return prepared
   }
 
+  export type SessionCreationOrigin = "live" | "import" | "replay"
+
   /** Persist one exact prepared Session in the caller's active transaction.
    * This is the sole physical insert/event authority; domain find-or-create
    * operations may reserve a writer and call it without opening a second
    * transaction around their identity read. */
   export function persistPreparedNextInTransaction(
-    db: Database.TxOrDb, result: Info, signal?: AbortSignal, inheritedPin?: Record<string, unknown> | null,
+    db: Database.TxOrDb,
+    result: Info,
+    signal?: AbortSignal,
+    inheritedPin?: Record<string, unknown> | null,
+    options?: { origin?: SessionCreationOrigin },
   ): Info {
+    const origin = options?.origin ?? "live"
     // Preparation can yield during lineage checks or while creating an isolated worktree.
     signal?.throwIfAborted()
     Project.assertDirectoryOwnerAdmissionOpen(db, result.projectID, result.directory)
@@ -346,6 +353,14 @@ export namespace Session {
     }
     Database.effect(() => {
       log.info("created", result)
+      if (origin === "live") {
+        void dispatchLifecycleHook({
+          name: "session.start",
+          projectDir: result.directory,
+          input: { sessionID: result.id },
+          output: {},
+        }).catch(() => undefined)
+      }
     })
     Bus.publishOwnedInTransaction(Event.Created, { info: result })
     Bus.publishOwnedInTransaction(Event.Updated, { info: result })
@@ -353,8 +368,10 @@ export namespace Session {
   }
 
   /** Persist one exact prepared Session in its own transaction. */
-  export function persistPreparedNext(result: Info): Info {
-    return Database.immediateTransaction((db) => persistPreparedNextInTransaction(db, result))
+  export function persistPreparedNext(result: Info, options?: { origin?: SessionCreationOrigin }): Info {
+    return Database.immediateTransaction((db) =>
+      persistPreparedNextInTransaction(db, result, undefined, undefined, options),
+    )
   }
 
   export async function createNext(
@@ -363,17 +380,9 @@ export namespace Session {
   ) {
     input.signal?.throwIfAborted()
     const prepared = await prepareNext(input)
-    const created = Database.immediateTransaction(db =>
+    return Database.immediateTransaction(db =>
       existing?.(db) ?? persistPreparedNextInTransaction(db, prepared, input.signal),
     )
-    if (created !== prepared) return created
-    void dispatchLifecycleHook({
-      name: "session.start",
-      projectDir: created.directory,
-      input: { sessionID: created.id },
-      output: {},
-    }).catch(() => undefined)
-    return created
   }
   export const lineageInProjectInTransaction = SessionOwnership.lineageInProjectInTransaction
   export const getRoot = SessionOwnership.getRoot
@@ -608,7 +617,7 @@ export namespace Session {
             SessionOwnership.assertParentHops(id, lineage.length)
             SessionPromptState.assertSessionCreationAllowed(lineage.map(session => session.id))
           }
-          persistPreparedNextInTransaction(db, input.info)
+          persistPreparedNextInTransaction(db, input.info, undefined, undefined, { origin: "import" })
         }
 
         for (const msg of input.messages) {

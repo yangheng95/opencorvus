@@ -494,7 +494,7 @@ export function normalizeCandidateSpec(
       return expanded
     })
 
-    const commandArray = [executable, ...resolvedArgs]
+    const commandArray: [string, ...string[]] = [executable, ...resolvedArgs]
     const summary = redactCommandPreview(commandArray)
 
     const environment: Record<string, string> = {}

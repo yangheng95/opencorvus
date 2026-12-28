@@ -29,7 +29,7 @@ import {
 import { ExpertSquadIDSchema } from "@/expert-squad/id"
 import { NotFoundError } from "@/storage/db"
 import { ExpertSquadPackageError, CatalogQuery, PayloadMarketPage, PayloadMarketItem } from "./squad-route-contracts"
-import { httpQueryLimitWithDefault } from "../query-schema"
+import { HttpEmptyQuery, httpQueryLimitWithDefault } from "../query-schema"
 import { resolvedCatalog, packageRoute } from "./squad-route-operations"
 
 export function squadReads() {
@@ -107,6 +107,7 @@ export function squadReads() {
           ...errors(400, 500),
         },
       }),
+      validator("query", HttpEmptyQuery),
       async (c) => c.json(await PromptProfileResolver.settingsInventory(Instance.project.worktree)),
     )
     .get(
@@ -158,7 +159,7 @@ export function squadReads() {
       }),
       validator(
         "query",
-        z.object({ cursor: z.string().min(1).optional(), limit: httpQueryLimitWithDefault(20, 20) }),
+        z.object({ cursor: z.string().min(1).optional(), limit: httpQueryLimitWithDefault(20, 20) }).strict(),
       ),
       async (c) => {
         const query = c.req.valid("query")
@@ -231,13 +232,15 @@ export function squadReads() {
       }),
       validator(
         "query",
-        z.object({
-          query: z.string().max(500).default(""),
-          availability: z.enum(["all", "available", "installed"]).default("all"),
-          productPillar: z.enum(["code", "work"]).optional(),
-          cursor: z.string().min(1).optional(),
-          limit: httpQueryLimitWithDefault(20, 20),
-        }),
+        z
+          .object({
+            query: z.string().max(500).default(""),
+            availability: z.enum(["all", "available", "installed"]).default("all"),
+            productPillar: z.enum(["code", "work"]).optional(),
+            cursor: z.string().min(1).optional(),
+            limit: httpQueryLimitWithDefault(20, 20),
+          })
+          .strict(),
       ),
       async (c) => {
         const query = c.req.valid("query")
@@ -286,7 +289,7 @@ export function squadReads() {
           404: namedErrorResponse("Expert Squad not found", "NotFoundError"),
         },
       }),
-      validator("query", z.object({ id: ExpertSquadIDSchema })),
+      validator("query", z.object({ id: ExpertSquadIDSchema }).strict()),
       async (c) => {
         const item = await packageRoute(() =>
           ExpertSquadPackageManager.payloadMarketDetail({

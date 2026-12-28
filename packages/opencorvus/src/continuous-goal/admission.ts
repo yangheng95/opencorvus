@@ -35,6 +35,7 @@ import {
   goalScopeCandidates,
   goalContinuationIdentity,
   readGoalExecutionState,
+  resolveGoalTurnRecoveryMessageID,
   goalScope,
   type GoalScope,
   requestGoalContinuation,
@@ -210,16 +211,23 @@ function taskGoalParked(taskID: string) {
 }
 
 /** Re-read the occurrence and its entire scope under the activation writer. */
-export function assertGoalRecoveryReady(db: Database.TxOrDb, owner: GoalOwner, goal: ContinuousGoalView, request: GoalContinuation) {
+export function assertGoalRecoveryReady(
+  db: Database.TxOrDb,
+  owner: GoalOwner,
+  goal: ContinuousGoalView,
+  request: GoalContinuation,
+  recoveryMessageID?: string,
+) {
   const current = readGoalExecutionState(owner)
   const scope = goalScope(owner)
-  const { messageID } = goalContinuationIdentity(request)
+  const targetMessageID = recoveryMessageID ?? goalContinuationIdentity(request).messageID
   const disposition = inspectGoalFrontier(scope, current?.goal)
   if (current?.goal.id !== goal.id || current.goal.revision !== goal.revision ||
       current.previous?.id !== request.id || (current.goal.status !== "active" && current.goal.status !== "budget_limited") ||
-      scope.latestInput()?.id !== messageID || disposition.running || disposition.queued || disposition.parked ||
-      disposition.blockedReason || (owner.kind === "task" ? !taskGoalRecoveryReady(owner, messageID) :
-        settledRecoveryReplyExistsInTransaction(db, { sessionID: owner.sessionID, messageID }))) {
+      resolveGoalTurnRecoveryMessageID(db, owner, request, scope.latestInput()) !== targetMessageID ||
+      disposition.running || disposition.queued || disposition.parked ||
+      disposition.blockedReason || (owner.kind === "task" ? !taskGoalRecoveryReady(owner, targetMessageID) :
+        settledRecoveryReplyExistsInTransaction(db, { sessionID: owner.sessionID, messageID: targetMessageID }))) {
     return goalError("revision_conflict", "The accepted goal occurrence or its execution frontier changed before recovery.")
   }
 }
@@ -279,7 +287,8 @@ function idleGoalFrontier(
       if (status.type === "terminal" && status.reason === "aborted") return stop.id
     }
   }
-  // An explicit active resume after a settled non-retryable provider rejection
+  // An explicit active resume after a settled terminal error (including a
+  // non-retryable API error or a prior error/interruption before resume)
   // establishes a new boundary and is eligible for one continuation anchored to
   // that resumed revision.
   if (
@@ -288,7 +297,7 @@ function idleGoalFrontier(
     info &&
     !assistant.retryable &&
     info.finish === "error" &&
-    info.error?.name === "APIError" &&
+    info.error &&
     assistant.settledSeq !== null &&
     assistant.settledSeq <= goalReplyBoundary(owner.sessionID, goal.revision)
   ) {

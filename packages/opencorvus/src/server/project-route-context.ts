@@ -156,13 +156,15 @@ const PROJECT_REGISTRATION_ROUTE_KEYS = new Set([
   "POST /coding/work/session",
   "POST /pty",
   "POST /terminal/open",
-  "POST /worktree",
+  "POST /experimental/worktree",
   "POST /file/item",
   "PATCH /file/content",
   "POST /file/upload",
   "POST /attachment",
   "POST /attachment/directory-reference",
   "PATCH /config",
+  "POST /mcp",
+  "POST /mcp/discovery/import",
   "POST /provider/refresh",
   "POST /provider/models/refresh",
   "POST /provider/discover-models",
@@ -179,6 +181,7 @@ const PROJECT_REGISTRATION_ROUTE_KEYS = new Set([
 ])
 
 const PROJECT_REGISTRATION_ROUTE_PATTERNS = [
+  /^POST \/experimental\/workspace\/[^/]+$/,
   /^POST \/provider\/[^/]+\/(?:test|auth\/prompts|auth\/execute|oauth\/authorize|oauth\/callback)$/,
 ]
 

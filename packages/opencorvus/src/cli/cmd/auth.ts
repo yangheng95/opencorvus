@@ -1,5 +1,5 @@
 import { ExitCode } from "../exit"
-import { commands } from "../command-info"
+import { authScanCommand, commands } from "../command-info"
 import { local, number, localized, t } from "../interactive/i18n"
 import { cmd } from "./cmd"
 import type * as prompts from "@clack/prompts"
@@ -566,8 +566,8 @@ const AuthImportCommand = cmd({
 })
 
 const AuthScanCommand = cmd({
-  command: "scan",
-  aliases: ["discover"],
+  command: authScanCommand.command,
+  aliases: [...authScanCommand.aliases],
   describe: local(
     "scan local environment for API keys, authenticated CLIs, and local models",
     "扫描本地接口密钥、已认证的命令行工具和本地模型",

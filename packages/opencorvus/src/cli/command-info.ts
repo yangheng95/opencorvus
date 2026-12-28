@@ -39,6 +39,31 @@ export const externalCommands = {
 
 export const mcpAuthCommand = "auth [name]"
 
+export const mcpScanCommand = {
+  command: "scan",
+  aliases: ["discover"] as const,
+} as const
+
+export const authScanCommand = {
+  command: "scan",
+  aliases: ["discover"] as const,
+} as const
+
+export const jsonFlagSubcommands: Record<string, readonly MountedCommand[]> = {
+  session: [
+    { command: "fork" },
+    { command: "rewind" },
+    { command: "rollout" },
+    { command: "import-rollout" },
+    { command: "context" },
+  ],
+  mcp: [mcpScanCommand],
+  auth: [authScanCommand],
+  agent: [{ command: "list", aliases: ["ls"] }],
+  sandbox: [{ command: "check" }],
+  db: [{ command: "doctor" }, { command: "repair" }],
+}
+
 type MountedCommand = { command?: string | readonly string[]; aliases?: string | readonly string[] }
 
 export function commandName(spec: string) {

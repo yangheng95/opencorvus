@@ -26,7 +26,9 @@ import {
   nextGoalDirectory,
   latestGoalInput,
   readContinuousGoal,
-  resolveGoalOwner, goalScope,
+  resolveGoalOwner,
+  resolveGoalTurnRecoveryMessageID,
+  goalScope,
   type GoalScope,
   readGoalExecutionState,
   type GoalExecutionState,
@@ -62,22 +64,27 @@ async function deliverConversation(
   goal: ContinuousGoalView,
   request: GoalContinuation,
   signal?: AbortSignal,
+  recoveryMessageID?: string,
 ) {
   const identity = goalContinuationIdentity(request)
-  const wake = { sessionID: owner.sessionID, messageID: identity.messageID }
+  const targetMessageID = recoveryMessageID ?? identity.messageID
+  const recoveringSuccessor = targetMessageID !== identity.messageID
+  const wake = { sessionID: owner.sessionID, messageID: targetMessageID }
   const committed = (db: Database.TxOrDb) => {
     const row = db.select({ sessionID: MessageTable.session_id, data: MessageTable.data })
-      .from(MessageTable).where(eq(MessageTable.id, identity.messageID)).get()
+      .from(MessageTable).where(eq(MessageTable.id, targetMessageID)).get()
     if (!row) return false
     if (row.sessionID !== owner.sessionID) return goalError("conflict", "Goal wake belongs to another Session.")
-    assertGoalContinuationInput(Message.Info.parse({ ...row.data, id: wake.messageID, sessionID: row.sessionID }), request)
+    if (!recoveringSuccessor) {
+      assertGoalContinuationInput(Message.Info.parse({ ...row.data, id: wake.messageID, sessionID: row.sessionID }), request)
+    }
     return true
   }
   let existing = Database.use(committed)
   const activate = async (admission?: Parameters<Parameters<typeof admitMissionExecutionWake>[0]["wake"]>[0]) => {
     const ownerPreflight = (db: Database.TxOrDb) => {
       admission?.ownerPreflight(db)
-      if (existing) return assertGoalRecoveryReady(db, owner, goal, request)
+      if (existing) return assertGoalRecoveryReady(db, owner, goal, request, targetMessageID)
       const current = readGoalExecutionState(owner)
       if (
         current?.goal.id !== goal.id || current.goal.revision !== goal.revision ||
@@ -175,7 +182,7 @@ export async function reconcileContinuousGoal(owner: GoalOwner, signal?: AbortSi
       const { EngineService } = await import("@/task-api")
       await EngineService.deliverContinuousGoalMessage({ owner, goal, request, text: goalPrompt(goal, request), signal })
     } else {
-      await deliverConversation(owner, goal, request, signal)
+      await deliverConversation(owner, goal, request, signal, plan.recoveryMessageID)
     }
     return plan.outcome
   } catch (error) {
@@ -192,7 +199,7 @@ export async function reconcileContinuousGoal(owner: GoalOwner, signal?: AbortSi
 type GoalReconciliationPlan =
   | { action: "idle"; outcome: string }
   | { action: "block"; outcome: "blocked"; blockedReason: string }
-  | { action: "deliver"; outcome: "accepted" | "recovered"; request: GoalContinuation }
+  | { action: "deliver"; outcome: "accepted" | "recovered"; request: GoalContinuation; recoveryMessageID?: string }
 
 /** A read-only hint. Delivery always plans again under the initialized owner. */
 function planGoalReconciliation(scope: GoalScope, { goal, previous }: GoalExecutionState): GoalReconciliationPlan {
@@ -204,17 +211,20 @@ function planGoalReconciliation(scope: GoalScope, { goal, previous }: GoalExecut
   if (blockedReason) return { action: "block", outcome: "blocked", blockedReason }
   if (parked || queued) return { action: "idle", outcome: "waiting" }
   if (!frontier && previous) {
-    const identity = goalContinuationIdentity(previous)
-    if (scope.latestInput()?.id === identity.messageID) {
+    const targetMessageID = Database.use((db) =>
+      resolveGoalTurnRecoveryMessageID(db, owner, previous, scope.latestInput()),
+    )
+    if (targetMessageID) {
       if (running) return { action: "idle", outcome: "running" }
       if (owner.kind === "task") {
-        if (!taskGoalRecoveryReady(owner, identity.messageID)) return { action: "idle", outcome: "waiting" }
+        if (!taskGoalRecoveryReady(owner, targetMessageID)) return { action: "idle", outcome: "waiting" }
       } else {
-        // An interrupted physical attempt leaves the same accepted turn outstanding, even at its budget limit.
-        const wake = { sessionID: owner.sessionID, messageID: identity.messageID }
+        // An interrupted physical attempt leaves the same accepted turn (or its
+        // chained continuation/steer) outstanding, even at its budget limit.
+        const wake = { sessionID: owner.sessionID, messageID: targetMessageID }
         if (Database.use((db) => settledRecoveryReplyExistsInTransaction(db, wake))) return { action: "idle", outcome: "settled_control" }
       }
-      return { action: "deliver", outcome: "recovered", request: previous }
+      return { action: "deliver", outcome: "recovered", request: previous, recoveryMessageID: targetMessageID }
     }
   }
   if (goal.status !== "active") return { action: "idle", outcome: goal.status }

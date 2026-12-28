@@ -5,6 +5,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validator, validateOptionalJsonRequestBody } from "@/server/validator"
 import z from "zod"
 import { errors, namedErrorResponse, PermissionDecisionBadRequest } from "../error"
+import { HttpEmptyQuery } from "../query-schema"
 import { lazy } from "@opencorvus-ai/util/lazy"
 
 export const PermissionRoutes = lazy(() =>
@@ -28,6 +29,7 @@ export const PermissionRoutes = lazy(() =>
         },
       }),
       validator("param", z.object({ requestID: PermissionAuthority.Identity })),
+      validator("query", HttpEmptyQuery),
       validator("json", PermissionAuthority.UserReply.omit({ requestID: true, userInput: true }).strict()),
       async (c) => {
         const requestID = c.req.valid("param").requestID
@@ -63,7 +65,7 @@ export const PermissionRoutes = lazy(() =>
           ...errors(400),
         },
       }),
-      validator("query", z.object({}).strict()),
+      validator("query", HttpEmptyQuery),
       async (c) => c.json(await PermissionAuthority.list()),
     )
     .get(
@@ -79,7 +81,7 @@ export const PermissionRoutes = lazy(() =>
           ...errors(400),
         },
       }),
-      validator("query", z.object({}).strict()),
+      validator("query", HttpEmptyQuery),
       async (c) => c.json(await PermissionAuthority.history()),
     )
     .get(
@@ -95,7 +97,7 @@ export const PermissionRoutes = lazy(() =>
           ...errors(400),
         },
       }),
-      validator("query", z.object({}).strict()),
+      validator("query", HttpEmptyQuery),
       async (c) => c.json(await PermissionAuthority.grants()),
     )
     .post(
@@ -109,6 +111,7 @@ export const PermissionRoutes = lazy(() =>
         },
       }),
       validator("param", z.object({ grantID: PermissionAuthority.Identity })),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         await validateOptionalJsonRequestBody(c.req.raw, z.object({}).strict())
         await PermissionAuthority.revoke(c.req.valid("param").grantID)

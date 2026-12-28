@@ -5,9 +5,9 @@ import { resolver } from "hono-openapi"
 import { Question } from "../../question"
 import z from "zod"
 import { BAD_REQUEST_SCHEMA, errors } from "../error"
+import { HttpEmptyQuery } from "../query-schema"
 import { lazy } from "@opencorvus-ai/util/lazy"
 
-const QuestionListQuery = z.object({}).strict()
 const QuestionRejectBody = z.object({}).strict()
 
 export const QuestionRoutes = lazy(() =>
@@ -31,7 +31,7 @@ export const QuestionRoutes = lazy(() =>
           ...errors(400),
         },
       }),
-      validator("query", QuestionListQuery),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const questions = await Question.list()
         return c.json(questions)
@@ -74,6 +74,7 @@ export const QuestionRoutes = lazy(() =>
           requestID: Question.Request.shape.id,
         }),
       ),
+      validator("query", HttpEmptyQuery),
       validator("json", Question.Reply),
       async (c) => {
         const params = c.req.valid("param")
@@ -127,6 +128,7 @@ export const QuestionRoutes = lazy(() =>
           requestID: Question.Request.shape.id,
         }),
       ),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const params = c.req.valid("param")
         await validateOptionalJsonRequestBody(c.req.raw, QuestionRejectBody, {

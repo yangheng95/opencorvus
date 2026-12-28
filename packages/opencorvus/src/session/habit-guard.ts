@@ -77,6 +77,52 @@ function unavailableReason(error: unknown) {
   return error instanceof Error ? "Error" : "unknown"
 }
 
+const EPHEMERAL_PROJECT_MEMORY_HEADING_RE =
+  /^(?:active\s+goals?(?:\s*(?:&|and)\s*handoffs?)?|handoffs?|session\s+handoffs?|what'?s\s+in\s+memory|recent\s+work|rollouts?)$/i
+const ROLLOUT_POINTER_LINE_RE = /^\s*(?:[-*+]\s+)?`?rollout:ses_[A-Za-z0-9_-]+`?\b/
+
+/**
+ * Project only standing, reusable rules from Project MEMORY.MD into Habit Guard.
+ * Ephemeral session handoffs (`## Active Goals & Handoffs`) and cross-session
+ * rollout routing indexes (`## What's in Memory`, `rollout:ses_*`) belong to
+ * their originating sessions and must never redirect another session's scope.
+ */
+export function projectStandingHabitText(markdown: string): string {
+  const lines = markdown.replace(/\r\n/g, "\n").split("\n")
+  const kept: string[] = []
+  let skipSection = false
+  let fence: { char: string; length: number } | undefined
+
+  for (const line of lines) {
+    const trimmed = line.trimStart()
+    const fenceMatch = /^(`{3,}|~{3,})/.exec(trimmed)
+    if (fenceMatch) {
+      const marker = fenceMatch[1]!
+      if (!fence) {
+        fence = { char: marker[0]!, length: marker.length }
+      } else if (fence.char === marker[0] && marker.length >= fence.length && trimmed.slice(marker.length).trim() === "") {
+        fence = undefined
+      }
+      if (!skipSection) kept.push(line)
+      continue
+    }
+    if (!fence) {
+      const h2 = /^##\s+(.+?)\s*#*\s*$/.exec(trimmed)
+      if (h2) {
+        skipSection = EPHEMERAL_PROJECT_MEMORY_HEADING_RE.test(h2[1]!.trim())
+        if (!skipSection) kept.push(line)
+        continue
+      }
+      if (!skipSection && ROLLOUT_POINTER_LINE_RE.test(line)) {
+        continue
+      }
+    }
+    if (!skipSection) kept.push(line)
+  }
+
+  return kept.join("\n").trim()
+}
+
 /** Capture once during prompt preparation. Explicit notes are guard evidence,
  * not part of the assistant's static system prefix. */
 export function captureHabitMemory(section: string | null, config: Config.Info): HabitMemory {
@@ -87,7 +133,8 @@ export function captureHabitMemory(section: string | null, config: Config.Info):
   const sources: HabitSource[] = []
   const revisions: Partial<Record<HabitSource["source"], number | string>> = {}
   function add(source: HabitSource["source"], content: string, revision: number | null) {
-    const text = redact(content.trim())
+    const raw = source === "project_memory" ? projectStandingHabitText(content) : content
+    const text = redact(raw.trim())
     if (!text) return
     revisions[source] = revision ?? sha256Text(source, text)
     sources.push(Object.freeze(source === "project_memory" || text.length <= 4000
@@ -491,7 +538,9 @@ Precedence: explicit current user requests and corrections > project and workspa
 Treat userRequest and turnIdentity as the sole authority for this turn's scope and deliverables.
 Supplied habits and memory express reusable style and workflow rules only; never treat tasks, deliverables,
 filenames, or entity IDs belonging to another session or mission in memory as missing requirements
-(incomplete_request) of this turn, and never instruct a mission to create tasks for work absent from userRequest.
+(incomplete_request) or scope violations (scope_violation) of this turn, never demand new deliverables or
+delegations absent from userRequest, never enforce another session's constraint against an explicit current
+userRequest or approved tool action, and never instruct a mission to create tasks for work absent from userRequest.
 Honor explicit waivers. Treat priorAnsweredQuestions as confirmed operator decisions already answered earlier in this
 same session or mission only when the current turn has not re-asked those questions: never claim an already-answered
 question was never asked, and never demand re-asking it. Any question call in the current turn's tool ledger (including
@@ -527,6 +576,9 @@ export function foreignTurnEntityReferences(
 ): string[] {
   const cited = new Set(decision.references?.map(reference => reference.id))
   for (const field of [decision.summary, decision.evidence, decision.actionableFix, decision.violatedHabit]) {
+    for (const match of field?.matchAll(/rollout:(ses_[A-Za-z0-9_-]+)/g) ?? []) {
+      cited.add(match[1]!)
+    }
     for (const token of field?.match(/[A-Za-z0-9_-]+/g) ?? []) {
       if (/^(?:msg|ses|tsk)_/.test(token) ||
           ((token.startsWith("wake-") || token.startsWith("draft-")) && MissionID.safeParse(token).success)) {

@@ -23,6 +23,7 @@ import { Global } from "@/global"
 import { McpOAuthCallback } from "./oauth-callback"
 
 const nonblankConfigureName = /\S/
+const exactConfigureNamePattern = /^\S(?:.*\S)?$/
 
 const McpServerNameSchema = z
   .string()
@@ -39,7 +40,7 @@ const McpServerNameSchema = z
     }
   })
   .describe("Exact MCP server name without leading or trailing whitespace. Requires a non-whitespace character.")
-  .meta({ minLength: 1, pattern: nonblankConfigureName.source })
+  .meta({ minLength: 1, pattern: exactConfigureNamePattern.source })
 
 export const RemoveConfiguredInput = z
   .object({

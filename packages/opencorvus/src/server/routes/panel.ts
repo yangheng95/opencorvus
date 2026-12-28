@@ -13,6 +13,7 @@ import { PersistedProjectContext } from "@/server/persisted-project-context"
 import { Log } from "@/util/log"
 import { NotFoundError } from "@/storage/db"
 import { badRequestOrNamedErrorResponse, errors, namedErrorResponse } from "../error"
+import { HttpEmptyQuery } from "../query-schema"
 
 const log = Log.create({ service: "server.routes.panel" })
 const MissionSessionAuthorityConflict = namedErrorResponse(
@@ -137,9 +138,10 @@ export function PanelRoutes() {
               description: "Memory file list",
               content: { "application/json": { schema: resolver(z.array(MemoryFileSchema)) } },
             },
+            ...errors(400),
           },
         }),
-        validator("query", z.object({}).strict()),
+        validator("query", HttpEmptyQuery),
         async (c) => {
           const files = Memory.listFiles({ projectId: projectId() })
           return c.json(files)
@@ -164,9 +166,10 @@ export function PanelRoutes() {
                 },
               },
             },
-            ...errors(404),
+            ...errors(400, 404),
           },
         }),
+        validator("query", HttpEmptyQuery),
         async (c) => {
           const id = c.req.param("id")
           const record = Memory.readFileInProject({ fileId: id, projectId: projectId() })
@@ -234,9 +237,10 @@ export function PanelRoutes() {
               description: "Deleted",
               content: { "application/json": { schema: resolver(z.object({ ok: z.boolean() })) } },
             },
-            ...errors(404),
+            ...errors(400, 404),
           },
         }),
+        validator("query", HttpEmptyQuery),
         async (c) => {
           const id = c.req.param("id")
           const file = Memory.deleteFileInProject({ fileId: id, projectId: projectId() })

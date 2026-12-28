@@ -1,6 +1,99 @@
 import { sql, type SQL } from "drizzle-orm"
+import { Database } from "@/storage/db"
 import { Message } from "./message"
+import { ProcessExecutionInterruptedError, ProcessExecutionInterruptedPhase } from "./process-execution-interrupted-error"
 import { TOOL_RESULT_CONTROL_METADATA_KEY, toolResultControl } from "./tool-result-control"
+
+const DELIVERY_NON_TEXT_PART_TYPES = [
+  "tool",
+  "file",
+  "interactive_artifact",
+  "patch",
+  "source-url",
+  "source-document",
+  "source-file",
+] as const
+
+export function hasAssistantDeliveryEvidence(
+  message: Pick<Message.Assistant, "structured">,
+  parts: readonly Message.Part[],
+): boolean {
+  if (message.structured !== undefined) return true
+  return parts.some(
+    (part) =>
+      (part.type === "text" && part.text.trim().length > 0) ||
+      (DELIVERY_NON_TEXT_PART_TYPES as readonly string[]).includes(part.type),
+  )
+}
+
+export function isEmptyProviderStop(
+  message: Pick<Message.Assistant, "finish" | "error" | "summary" | "author" | "structured">,
+  parts: readonly Message.Part[],
+): boolean {
+  if (
+    message.error !== undefined ||
+    message.summary === true ||
+    message.author === "compaction" ||
+    !message.finish ||
+    message.finish === "error" ||
+    message.finish === "interrupted" ||
+    message.finish === "tool-calls"
+  ) {
+    return false
+  }
+  const hasStepFinish = parts.some((part) => part.type === "step-finish")
+  return hasStepFinish && !hasAssistantDeliveryEvidence(message, parts)
+}
+
+function deliveryEvidencePartExistsSql(messageID: SQL): SQL {
+  const nonTextTypes = sql.join(
+    DELIVERY_NON_TEXT_PART_TYPES.map((type) => sql`${type}`),
+    sql`, `,
+  )
+  return sql`(
+    EXISTS (
+      SELECT 1 FROM tool_part_request AS reply_tool_request
+      WHERE reply_tool_request.message_id = ${messageID}
+    )
+    OR EXISTS (
+      SELECT 1 FROM part AS reply_delivery_part
+      WHERE reply_delivery_part.message_id = ${messageID}
+        AND (
+          (json_extract(reply_delivery_part.data, '$.type') = 'text'
+            AND length(trim(coalesce(json_extract(reply_delivery_part.data, '$.text'), ''))) > 0)
+          OR json_extract(reply_delivery_part.data, '$.type') IN (${nonTextTypes})
+        )
+    )
+  )`
+}
+
+export function hasPersistedAssistantDeliveryEvidence(
+  message: Pick<Message.Assistant, "id" | "structured">,
+): boolean {
+  if (message.structured !== undefined) return true
+  const row = Database.use((db) =>
+    db.get<{ found: number }>(sql`SELECT ${deliveryEvidencePartExistsSql(sql`${message.id}`)} AS found`),
+  )
+  return row?.found === 1
+}
+
+function emptyProviderStopSql(input: { data: SQL; messageID: SQL }): SQL {
+  return sql`(
+    json_type(${input.data}, '$.structured') IS NULL
+    AND EXISTS (
+      SELECT 1 FROM part AS reply_step_part
+      WHERE reply_step_part.message_id = ${input.messageID}
+        AND json_extract(reply_step_part.data, '$.type') = 'step-finish'
+    )
+    AND NOT ${deliveryEvidencePartExistsSql(input.messageID)}
+  )`
+}
+
+export function isProcessExecutionInterruptedReply(
+  message: Pick<Message.Assistant, "finish" | "error">,
+): boolean {
+  return message.finish === "error" && ProcessExecutionInterruptedError.isInstance(message.error)
+}
 
 export function assistantAcceptsInputSql(input: { data: SQL; userMessageID: SQL }): SQL {
   return sql`(
@@ -51,7 +144,13 @@ export function completedReplyPredicateSql(input: {
     ${completedAssistantForInput(input)}
     AND json_type(${input.data},'$.finish')='text' AND length(json_extract(${input.data},'$.finish'))>0
     AND (json_extract(${input.data},'$.finish')<>'tool-calls' OR ${committedControl})
-    ${input.includeFailedReply ? sql`` : sql`AND json_extract(${input.data},'$.finish') NOT IN ('error','interrupted') AND json_type(${input.data},'$.error') IS NULL`}
+    ${
+      input.includeFailedReply
+        ? sql``
+        : sql`AND json_extract(${input.data},'$.finish') NOT IN ('error','interrupted')
+          AND json_type(${input.data},'$.error') IS NULL
+          AND NOT ${emptyProviderStopSql({ data: input.data, messageID: input.messageID })}`
+    }
   )`
 }
 
@@ -62,17 +161,28 @@ export function settledRecoveryReplyPredicateSql(input: {
   messageID: SQL
   userMessageID: SQL
 }): SQL {
+  const allowedPhases = sql.join(
+    ProcessExecutionInterruptedPhase.options.map((phase) => sql`${phase}`),
+    sql`, `,
+  )
   return sql`(
     ${completedReplyPredicateSql({ ...input, includeFailedReply: true })}
     AND NOT coalesce((
       json_extract(${input.data}, '$.finish') = 'error'
-      AND json_extract(${input.data}, '$.error.name') = 'ProcessExecutionInterruptedError'
+      AND json_extract(${input.data}, '$.error.name') = ${ProcessExecutionInterruptedError.name}
       AND json_type(${input.data}, '$.error') = 'object'
       AND (SELECT count(*) FROM json_each(json_extract(${input.data}, '$.error'))) = 2
       AND json_type(${input.data}, '$.error.data') = 'object'
-      AND (SELECT count(*) FROM json_each(json_extract(${input.data}, '$.error.data'))) = 1
       AND json_type(${input.data}, '$.error.data.message') = 'text'
       AND length(json_extract(${input.data}, '$.error.data.message')) > 0
+      AND (
+        (SELECT count(*) FROM json_each(json_extract(${input.data}, '$.error.data'))) = 1
+        OR (
+          (SELECT count(*) FROM json_each(json_extract(${input.data}, '$.error.data'))) = 2
+          AND json_type(${input.data}, '$.error.data.phase') = 'text'
+          AND json_extract(${input.data}, '$.error.data.phase') IN (${allowedPhases})
+        )
+      )
     ), 0)
   )`
 }
@@ -111,6 +221,7 @@ export function isCompletedReplyToUserMessage(
     isSettledReplyToUserMessage(message, userMessageID) &&
     message.info.finish !== "error" &&
     message.info.finish !== "interrupted" &&
-    message.info.error === undefined
+    message.info.error === undefined &&
+    !isEmptyProviderStop(message.info, message.parts)
   )
 }

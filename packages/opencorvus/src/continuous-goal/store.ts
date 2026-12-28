@@ -4,6 +4,7 @@ import { setSessionTitleFromGoalInTransaction } from "@/session/first-message-ti
 import { MessageTable, ToolPartRequestTable } from "@/session/session.sql"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
+import { continuationInputs } from "@/session/completed-reply"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { sessionLineageIdentity } from "@/engine/task-session-lineage"
 import { missionTaskBinding } from "@/engine/store"
@@ -407,6 +408,80 @@ function matchesGoalInput(reason: ReturnType<typeof controllerInputReason>, requ
 
 export function assertGoalContinuationInput(input: Message.Info, request: GoalContinuation) {
   if (!matchesGoalInput(controllerInputReason(input), request)) return goalError("conflict", "Queued goal input identity changed.")
+}
+
+/**
+ * Resolve the exact persisted user-role input message that owns recovery for
+ * an admitted continuous-goal turn: either the original controller input or an
+ * authored continuation (Stop/Habit Guard hook, structured-output enforcement,
+ * or mid-turn `next_step` steer) chained directly onto that admitted turn.
+ */
+export function resolveGoalTurnRecoveryMessageID(
+  db: Database.TxOrDb,
+  owner: GoalOwner,
+  previous: GoalContinuation,
+  latestInput: { id: string; timeCreated: number } | undefined,
+): string | undefined {
+  if (!latestInput) return undefined
+  const { messageID } = goalContinuationIdentity(previous)
+  if (latestInput.id === messageID) return messageID
+  if (owner.kind === "task") return undefined
+  const readUserRow = (id: string) =>
+    db
+      .select({ id: MessageTable.id, timeCreated: MessageTable.time_created, data: MessageTable.data })
+      .from(MessageTable)
+      .where(and(eq(MessageTable.id, id), eq(MessageTable.session_id, owner.sessionID)))
+      .get()
+  const row = readUserRow(latestInput.id)
+  if (!row || row.data.role !== "user") return undefined
+  const parsedLatest = Message.User.safeParse({ ...row.data, id: row.id, sessionID: owner.sessionID })
+  if (!parsedLatest.success || parsedLatest.data.copySources) return undefined
+  let rootCandidateRow = row
+  let rootCandidate = parsedLatest.data
+  try {
+    const chain = continuationInputs(parsedLatest.data)
+    if (chain?.includes(messageID)) return latestInput.id
+    const firstID = chain?.[0]
+    if (firstID && firstID !== latestInput.id) {
+      const firstRow = readUserRow(firstID)
+      if (firstRow && firstRow.data.role === "user") {
+        const parsedFirst = Message.User.safeParse({ ...firstRow.data, id: firstRow.id, sessionID: owner.sessionID })
+        if (parsedFirst.success && !parsedFirst.data.copySources) {
+          rootCandidateRow = firstRow
+          rootCandidate = parsedFirst.data
+        }
+      }
+    }
+  } catch {
+    return undefined
+  }
+  if (rootCandidate.deliveryLane === "next_step") {
+    const priorAssistant = db
+      .select({ id: MessageTable.id, data: MessageTable.data })
+      .from(MessageTable)
+      .where(
+        and(
+          eq(MessageTable.session_id, owner.sessionID),
+          sql`(${MessageTable.time_created}, ${MessageTable.id}) < (${rootCandidateRow.timeCreated}, ${rootCandidateRow.id})`,
+          sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
+          sql`coalesce(json_extract(${MessageTable.data}, '$.summary'), 0) <> 1`,
+        ),
+      )
+      .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
+      .limit(1)
+      .get()
+    if (priorAssistant) {
+      const parsedAssistant = Message.Assistant.safeParse({
+        ...priorAssistant.data,
+        id: priorAssistant.id,
+        sessionID: owner.sessionID,
+      })
+      if (parsedAssistant.success && Message.acceptsInputMessage(parsedAssistant.data, messageID)) {
+        return latestInput.id
+      }
+    }
+  }
+  return undefined
 }
 
 /** Only an exact controller input can be retired by an explicit completion in its original Session. */

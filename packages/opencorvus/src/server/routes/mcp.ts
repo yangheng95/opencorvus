@@ -8,6 +8,7 @@ import { oauthPageLocale } from "../../mcp/oauth-callback"
 import { Config } from "../../config/config"
 import { redactConfigForDiagnostics } from "../../config/core"
 import { badRequestBody, badRequestOrNamedErrorResponse, errors, namedErrorResponse } from "../error"
+import { HttpEmptyQuery } from "../query-schema"
 import { lazy } from "@opencorvus-ai/util/lazy"
 
 const connectionConfigurationChanged = {
@@ -42,7 +43,7 @@ export const McpRoutes = lazy(() => {
             ...errors(400),
           },
         }),
-        validator("query", z.object({}).strict()),
+        validator("query", HttpEmptyQuery),
         async (c) => {
           return c.json(await MCP.status())
         },
@@ -66,6 +67,7 @@ export const McpRoutes = lazy(() => {
             400: badRequestOrNamedErrorResponse("Invalid MCP server configuration", "ConfigCandidateValidationError"),
           },
         }),
+        validator("query", HttpEmptyQuery),
         validator("json", MCP.ConfigureRequest),
         async (c) => {
           const input = MCP.ConfigureInput.safeParse(c.req.valid("json"))
@@ -103,7 +105,7 @@ export const McpRoutes = lazy(() => {
             ...errors(400),
           },
         }),
-        validator("query", z.object({}).strict()),
+        validator("query", HttpEmptyQuery),
         async (c) => c.json(await MCP.projectStatus()),
       )
       .get(
@@ -124,7 +126,7 @@ export const McpRoutes = lazy(() => {
             ...errors(400),
           },
         }),
-        validator("query", z.object({}).strict()),
+        validator("query", HttpEmptyQuery),
         async (c) => c.json(await MCP.discoveredTools()),
       )
       .delete(
@@ -142,6 +144,7 @@ export const McpRoutes = lazy(() => {
             ...errors(400, 404, 500),
           },
         }),
+        validator("query", HttpEmptyQuery),
         validator("json", MCP.RemoveConfiguredInput),
         async (c) => {
           try {
@@ -180,6 +183,7 @@ export const McpRoutes = lazy(() => {
             500: namedErrorResponse("MCP OAuth start failed", "UnknownError"),
           },
         }),
+        validator("query", HttpEmptyQuery),
         validator("json", ConnectionName),
         async (c) => {
           const { name } = c.req.valid("json")
@@ -212,6 +216,7 @@ export const McpRoutes = lazy(() => {
             500: namedErrorResponse("MCP OAuth completion failed", "UnknownError"),
           },
         }),
+        validator("query", HttpEmptyQuery),
         validator(
           "json",
           ConnectionName.extend({
@@ -245,6 +250,7 @@ export const McpRoutes = lazy(() => {
             500: namedErrorResponse("MCP OAuth completion failed", "UnknownError"),
           },
         }),
+        validator("query", HttpEmptyQuery),
         validator("json", ConnectionName),
         async (c) => {
           const { name } = c.req.valid("json")
@@ -274,6 +280,7 @@ export const McpRoutes = lazy(() => {
             ...errors(400, 404, 500),
           },
         }),
+        validator("query", HttpEmptyQuery),
         validator("json", ConnectionName),
         async (c) => {
           const { name } = c.req.valid("json")
@@ -311,6 +318,7 @@ export const McpRoutes = lazy(() => {
             500: namedErrorResponse("MCP connection failed", "UnknownError"),
           },
         }),
+        validator("query", HttpEmptyQuery),
         validator("json", ConnectionName),
         async (c) => {
           const { name } = c.req.valid("json")
@@ -343,6 +351,7 @@ export const McpRoutes = lazy(() => {
             },
           },
         }),
+        validator("query", HttpEmptyQuery),
         validator("json", ConnectionName),
         async (c) => {
           const { name } = c.req.valid("json")
@@ -369,7 +378,7 @@ export const McpRoutes = lazy(() => {
             ...errors(400),
           },
         }),
-        validator("query", z.object({ refresh: z.enum(["true", "false"]).optional() })),
+        validator("query", z.object({ refresh: z.enum(["true", "false"]).optional() }).strict()),
         async (c) => {
           const { refresh } = c.req.valid("query")
           return c.json(await McpDiscovery.scan({ scope: "project", refresh: refresh === "true" }))
@@ -397,6 +406,7 @@ export const McpRoutes = lazy(() => {
             ),
           },
         }),
+        validator("query", HttpEmptyQuery),
         validator("json", McpDiscovery.ImportInput),
         async (c) => {
           try {
@@ -427,6 +437,7 @@ export const McpRoutes = lazy(() => {
             ...errors(400),
           },
         }),
+        validator("query", HttpEmptyQuery),
         validator("json", McpDiscovery.DismissInput),
         async (c) => {
           return c.json(await McpDiscovery.dismiss(c.req.valid("json")))

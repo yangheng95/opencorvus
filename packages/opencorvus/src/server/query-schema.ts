@@ -11,6 +11,8 @@ import { SessionArchiveTimestamp } from "@/session/archive-target"
 
 export { SessionArchiveTimestamp }
 
+export const HttpEmptyQuery = z.object({}).strict()
+
 export const HttpQueryBoolean = z
   .enum(["true", "false"])
   .transform((value) => value === "true")

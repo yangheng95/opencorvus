@@ -1,6 +1,6 @@
 import { NamedError } from "@opencorvus-ai/util/error"
 import { executionFlags, executionValues } from "./run-options"
-import { commands } from "./command-info"
+import { commandNames, commands, jsonFlagSubcommands } from "./command-info"
 
 const explicit = new Set(["sandbox", "completion", ...Object.values(commands).map((c) => c.command.split(" ")[0])])
 const FORMAT_JSON_COMMANDS = new Set(["task", "mission", "ledger", "permission", "question", "export"])
@@ -10,14 +10,9 @@ const DB_NAMED_SUBCOMMANDS = new Set(["path", "doctor", "repair", "reset", "conv
 const FORMAT_JSON_SUBCOMMANDS: Record<string, ReadonlySet<string>> = {
   session: new Set(["list", "ls"]),
 }
-const JSON_FLAG_SUBCOMMANDS: Record<string, ReadonlySet<string>> = {
-  session: new Set(["fork", "rewind", "rollout", "import-rollout", "context"]),
-  mcp: new Set(["scan"]),
-  auth: new Set(["scan"]),
-  agent: new Set(["list", "ls"]),
-  sandbox: new Set(["check"]),
-  db: new Set(["doctor", "repair"]),
-}
+const JSON_FLAG_SUBCOMMANDS: Record<string, ReadonlySet<string>> = Object.fromEntries(
+  Object.entries(jsonFlagSubcommands).map(([command, specs]) => [command, commandNames(specs)]),
+)
 const SUBCOMMAND_VALUE_FLAGS = new Set([
   "--dir",
   "--url",

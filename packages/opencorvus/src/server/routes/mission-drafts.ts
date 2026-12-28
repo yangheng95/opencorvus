@@ -34,7 +34,7 @@ import { buildMissionProjectArchive, ProjectArchiveUnsupportedProjectError } fro
 import { badRequestBody, badRequestOrNamedErrorResponse, errors, namedErrorResponse } from "../error"
 import { resolveIdempotentRequestID } from "../error-handler"
 import { MissionDurableActivityCursorSchema, readMissionDurableActivity } from "@/engine/durable-activity"
-import { HttpSessionListQuery } from "../query-schema"
+import { HttpEmptyQuery, HttpSessionListQuery } from "../query-schema"
 
 const ProjectArchiveUnsupportedProjectResponse = z.object({
   message: z.string(),
@@ -113,6 +113,7 @@ export function missionDraftRoutes() {
           410: namedErrorResponse("The accepted Mission has been deleted", "MissionDraftCreationUnavailableError"),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", MissionDraftInput),
       async (c) => {
         const input = c.req.valid("json")
@@ -176,10 +177,11 @@ export function missionDraftRoutes() {
             description: "Mission status snapshot",
             content: { "application/json": { schema: resolver(MissionStatusSnapshot) } },
           },
-          ...errors(404),
+          ...errors(400, 404),
         },
       }),
       validator("param", MissionParam),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const session = await persistedMissionRouteSession(c.req.valid("param").missionID)
         return c.json(missionStatusRecord(session))
@@ -197,10 +199,11 @@ export function missionDraftRoutes() {
             description: "Mission durable activity cursor",
             content: { "application/json": { schema: resolver(MissionDurableActivityCursorSchema) } },
           },
-          ...errors(404),
+          ...errors(400, 404),
         },
       }),
       validator("param", MissionParam),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const session = await persistedMissionRouteSession(c.req.valid("param").missionID)
         return c.json(
@@ -236,10 +239,11 @@ export function missionDraftRoutes() {
               },
             },
           },
-          ...errors(404),
+          ...errors(400, 404),
         },
       }),
       validator("param", MissionParam),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const session = await persistedMissionRouteSession(c.req.valid("param").missionID)
         const record = missionRecord(session)
@@ -295,6 +299,7 @@ export function missionDraftRoutes() {
         },
       }),
       validator("param", MissionParam),
+      validator("query", HttpEmptyQuery),
       validator("json", MissionDraftEditInput),
       async (c) => {
         const session = await missionRouteSession(c.req.valid("param").missionID)

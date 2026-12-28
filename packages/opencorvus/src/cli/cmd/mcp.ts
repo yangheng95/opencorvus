@@ -4,7 +4,7 @@ import { McpConfigSchema } from "@/config/mcp-schema"
 import { decodeMcpInitialization } from "./mcp-initialize"
 import { splitCommandArgs } from "../argv"
 import { local, number, stateLabel } from "../interactive/i18n"
-import { commands } from "../command-info"
+import { commands, mcpScanCommand } from "../command-info"
 import { ExitCode } from "../exit"
 import { importMcpDiscoveryBatches, isActionableMcpDiscoveryItem, mcpDiscoveryTarget } from "@opencorvus-ai/transport-protocol"
 import { cmd } from "./cmd"
@@ -257,8 +257,13 @@ async function resolveConfigPath(baseDir: string, global = false) {
   })
 }
 
-export const splitMcpCommand = (command: string) =>
-  splitCommandArgs(command, { quote: "Unclosed quote in MCP command", empty: "MCP command requires an executable" })
+export const splitMcpCommand = (command: string): [string, ...string[]] => {
+  const [executable, ...args] = splitCommandArgs(command, {
+    quote: "Unclosed quote in MCP command",
+    empty: "MCP command requires an executable",
+  })
+  return [executable!, ...args]
+}
 
 const McpAddCommand = cmd({
   command: "add",
@@ -462,8 +467,8 @@ const McpAddCommand = cmd({
 })
 
 const McpScanCommand = cmd({
-  command: "scan",
-  aliases: ["discover"],
+  command: mcpScanCommand.command,
+  aliases: [...mcpScanCommand.aliases],
   describe: local(
     "scan external Claude Code, Codex, DeepSeek Harness (DSH), and Cursor MCP configurations",
     "扫描 Claude Code、Codex、DeepSeek Harness（DSH）和 Cursor 的 MCP 配置",

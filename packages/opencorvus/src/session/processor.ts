@@ -4,7 +4,7 @@ import { GenomeTreeCache } from "@/rsi/tree-cache"
 import { Message } from "./message"
 import { isExecutionCancellationError, isOperatorSessionStop } from "./prompt/cancellation"
 import { Database } from "@/storage/db"
-import { continuationSource } from "./completed-reply"
+import { continuationSource, hasPersistedAssistantDeliveryEvidence } from "./completed-reply"
 import type { CompactionCheck } from "@/runtime/agent-loop"
 import { Identifier } from "@/id/id"
 import { Session } from "."
@@ -155,6 +155,23 @@ export namespace SessionProcessor {
           !retainAssistantForNextProviderStep && input.stopAfterAssistantCompletion === true
         if (!retainAssistantForNextProviderStep) {
           const committedToolControl = parkAfterToolResult || !!coordinationHandoff
+          if (
+            !input.assistantMessage.error &&
+            !input.assistantMessage.summary &&
+            input.assistantMessage.author !== "compaction" &&
+            !input.abort.aborted &&
+            !committedToolControl &&
+            !input.assistantMessage.finish.includes("tool") &&
+            !hasPersistedAssistantDeliveryEvidence(input.assistantMessage)
+          ) {
+            recordFailure(
+              new Message.APIError({
+                message: "Provider returned an empty response with no visible text, tool calls, or deliverables.",
+                isRetryable: true,
+                metadata: { code: "empty_response" },
+              }).toObject(),
+            )
+          }
           let continuation = await input.beforeAssistantCompletion?.(input.assistantMessage, committedToolControl)
           // Stop hooks can outlive the stream. A direct stop before the immutable
           // reply commit still owns this input, unless a control already settled it.

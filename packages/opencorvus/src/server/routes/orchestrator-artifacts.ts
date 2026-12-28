@@ -27,7 +27,7 @@ import { requireTaskInCurrentProject } from "@/engine/task-project-read"
 import { EngineService } from "@/task-api"
 import { Identifier } from "@/id/id"
 import { errors, namedErrorResponse, TaskModelResolutionBadRequest, TaskProjectConflict } from "../error"
-import { decimalCursor } from "../query-schema"
+import { decimalCursor, HttpEmptyQuery } from "../query-schema"
 import {
   BUILD_OBSERVATION_CONTENT_CHUNK_BYTES,
   BuildObservationContentError,
@@ -126,11 +126,12 @@ export function orchestratorArtifacts() {
               },
             },
           },
-          ...errors(404),
+          ...errors(400, 404),
           409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const taskID = c.req.valid("param").taskID
         requireTaskInCurrentProject(taskID)
@@ -154,14 +155,16 @@ export function orchestratorArtifacts() {
       validator("param", z.object({ taskID: Task.shape.id })),
       validator(
         "query",
-        z.object({
-          scope: z.enum(["task", "mission"]),
-          message_ids: z
-            .string()
-            .transform((ids) => ids.split(","))
-            .pipe(z.array(z.string().min(1)).min(1).max(48))
-            .optional(),
-        }),
+        z
+          .object({
+            scope: z.enum(["task", "mission"]),
+            message_ids: z
+              .string()
+              .transform((ids) => ids.split(","))
+              .pipe(z.array(z.string().min(1)).min(1).max(48))
+              .optional(),
+          })
+          .strict(),
       ),
       async (c) => {
         const { taskID } = c.req.valid("param")
@@ -211,6 +214,7 @@ export function orchestratorArtifacts() {
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
+      validator("query", HttpEmptyQuery),
       validator("json", ArtifactInlineReadInputSchema),
       async (c) => {
         const taskID = c.req.valid("param").taskID

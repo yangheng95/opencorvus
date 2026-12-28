@@ -24,14 +24,17 @@ export namespace McpConfigSchema {
     .string()
     .regex(HEADER_VALUE_ALLOWED_RE, "Header value must not contain line breaks or NUL bytes.")
 
+  export const McpLocalExecutable = z
+    .string()
+    .regex(/\S/, "Local MCP server requires a non-empty command executable.")
+    .describe("Executable name or path to run the MCP server")
+
   export const McpLocal = z
     .object({
       type: z.literal("local").describe("Type of MCP server connection"),
       command: z
-        .string()
-        .array()
-        .min(1, "Local MCP server requires a non-empty command executable.")
-        .describe("Command and arguments to run the MCP server"),
+        .tuple([McpLocalExecutable], z.string())
+        .describe("Command executable and arguments to run the MCP server"),
       environment: z
         .record(McpEnvName, z.string())
         .optional()

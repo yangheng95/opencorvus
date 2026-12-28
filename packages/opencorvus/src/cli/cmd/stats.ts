@@ -32,6 +32,11 @@ function parseModelsOption(raw: unknown): number | undefined {
     throw new RangeError("--models may only be specified once.")
   }
   if (raw === true || raw === "") return Infinity
+  if (typeof raw === "string") {
+    const trimmed = raw.trim()
+    if (trimmed === "false") return undefined
+    if (trimmed === "true" || trimmed === "") return Infinity
+  }
   return parseNonNegativeIntOption(raw, "--models")
 }
 
@@ -57,6 +62,7 @@ export const StatsCommand = cmd({
           "show model statistics (default: hidden). Pass a non-negative integer to show top N, otherwise shows all",
           "显示模型统计，可指定非负整数数量（默认隐藏）",
         ),
+        type: "string",
         coerce: parseModelsOption,
       })
       .option("project", {
