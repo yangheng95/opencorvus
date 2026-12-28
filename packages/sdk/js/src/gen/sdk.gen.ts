@@ -7566,22 +7566,31 @@ export class Control extends HeyApiClient {
     parameters: {
       "x-opencorvus-directory"?: string
       directory?: string
-      allow_create?: boolean
-      attachments?: Array<{
-        filename?: string
-        mime: string
-        url: string
-      }>
-      channel?: string
-      model?: string
-      request_id?: string
-      sessionID?: string
-      source?: string
-      surface?: "gateway"
-      taskID?: string
-      text: string
-      thread?: string
-      user_id?: string
+      body: (
+        | {
+            text: string
+          }
+        | {
+            attachments: Array<unknown>
+          }
+      ) & {
+        allow_create?: boolean
+        attachments?: Array<{
+          filename?: string
+          mime: string
+          url: string
+        }>
+        channel?: string
+        model?: string
+        request_id?: string
+        sessionID?: string
+        source?: string
+        surface?: "gateway"
+        taskID?: string
+        text: string
+        thread?: string
+        user_id?: string
+      }
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -7592,18 +7601,7 @@ export class Control extends HeyApiClient {
           args: [
             { in: "headers", key: "x-opencorvus-directory" },
             { in: "query", key: "directory" },
-            { in: "body", key: "allow_create" },
-            { in: "body", key: "attachments" },
-            { in: "body", key: "channel" },
-            { in: "body", key: "model" },
-            { in: "body", key: "request_id" },
-            { in: "body", key: "sessionID" },
-            { in: "body", key: "source" },
-            { in: "body", key: "surface" },
-            { in: "body", key: "taskID" },
-            { in: "body", key: "text" },
-            { in: "body", key: "thread" },
-            { in: "body", key: "user_id" },
+            { key: "body", map: "body" },
           ],
         },
       ],
@@ -11490,201 +11488,191 @@ export class Global2 extends HeyApiClient {
    */
   public create<ThrowOnError extends boolean = false>(
     parameters: {
-      attachments?: Array<{
-        data: string
-        filename?: string
-        mime: string
-      }>
-      budget?: {
-        maxExecutorGroups: number
-      }
-      channelBinding?: {
-        channel: string
-        payload?: {
-          [key: string]: unknown
-        }
-        platform: string
-        thread: string
-      }
-      checks?: {
-        artifact?: {
-          min_changed_files?: number
-          mode?: "soft" | "strict"
-          require_changed_files?: boolean
-          require_diff?: boolean
-          require_summary?: boolean
-        }
-        /**
-         * Explicit build commands, or false to disable discovered build commands.
-         */
-        build?: Array<string> | false
-        code_quality?: {
-          enabled?: boolean
-          max_diffs?: number
-          mode?: "soft" | "strict"
-          prompt?: string
-        }
-        code_review?: {
-          enabled?: boolean
-          max_diffs?: number
-          mode?: "soft" | "strict"
-          prompt?: string
-        }
-        dead_code_review?: {
-          enabled?: boolean
-          max_diffs?: number
-          mode?: "soft" | "strict"
-          prompt?: string
-        }
-        judge?: {
-          enabled?: boolean
-          mode?: "soft" | "strict"
-          prompt?: string
-        }
-        /**
-         * Explicit lint commands, or false to disable discovered lint commands.
-         */
-        lint?: Array<string> | false
-        /**
-         * Host-authored named check definitions keyed by stable check name.
-         */
-        named?: {
-          [key: string]:
-            | {
-                /**
-                 * Executable shell commands for this named check.
-                 */
-                commands: Array<string>
-                /**
-                 * Optional project-relative working directory for the commands.
-                 */
-                cwd?: string
-                /**
-                 * Whether this named check is enabled.
-                 */
-                enabled?: boolean
-                /**
-                 * Check result family used for acceptance reporting.
-                 */
-                family?: "build" | "test" | "lint" | "verify_cmd"
-                /**
-                 * Human-readable check label.
-                 */
-                label?: string
-              }
-            | {
-                /**
-                 * Executable shell commands for this named check.
-                 */
-                commands?: Array<string>
-                /**
-                 * Optional project-relative working directory for the commands.
-                 */
-                cwd?: string
-                enabled: false
-                /**
-                 * Check result family used for acceptance reporting.
-                 */
-                family?: "build" | "test" | "lint" | "verify_cmd"
-                /**
-                 * Human-readable check label.
-                 */
-                label?: string
-              }
-        }
-        playwright?: {
-          browser?: "chrome" | "edge" | "chromium"
-          executable_path?: string
-          full_page?: boolean
-          mode?: "soft" | "strict"
-          require_text?: Array<string>
-          require_title?: string
-          target: "web"
-          timeout_ms?: number
-          url: string
-          viewport?: {
-            height?: number
-            width?: number
+      body: (
+        | {
+            request: string
           }
-          wait_for_selector?: string
-          wait_for_text?: string
+        | {
+            attachments: Array<unknown>
+          }
+      ) & {
+        attachments?: Array<{
+          data: string
+          filename?: string
+          mime: string
+        }>
+        budget?: {
+          maxExecutorGroups: number
         }
-        spec_check?: {
-          enabled?: boolean
-          mode?: "soft" | "strict"
-          prompt?: string
+        channelBinding?: {
+          channel: string
+          payload?: {
+            [key: string]: unknown
+          }
+          platform: string
+          thread: string
         }
-        startup?: {
-          command: string
-          mode?: "soft" | "strict"
-          ready_text?: string
-          ready_url?: string
-          require_exit_zero?: boolean
+        checks?: {
+          artifact?: {
+            min_changed_files?: number
+            mode?: "soft" | "strict"
+            require_changed_files?: boolean
+            require_diff?: boolean
+            require_summary?: boolean
+          }
+          /**
+           * Explicit build commands, or false to disable discovered build commands.
+           */
+          build?: Array<string> | false
+          code_quality?: {
+            enabled?: boolean
+            max_diffs?: number
+            mode?: "soft" | "strict"
+            prompt?: string
+          }
+          code_review?: {
+            enabled?: boolean
+            max_diffs?: number
+            mode?: "soft" | "strict"
+            prompt?: string
+          }
+          dead_code_review?: {
+            enabled?: boolean
+            max_diffs?: number
+            mode?: "soft" | "strict"
+            prompt?: string
+          }
+          judge?: {
+            enabled?: boolean
+            mode?: "soft" | "strict"
+            prompt?: string
+          }
+          /**
+           * Explicit lint commands, or false to disable discovered lint commands.
+           */
+          lint?: Array<string> | false
+          /**
+           * Host-authored named check definitions keyed by stable check name.
+           */
+          named?: {
+            [key: string]:
+              | {
+                  /**
+                   * Executable shell commands for this named check.
+                   */
+                  commands: Array<string>
+                  /**
+                   * Optional project-relative working directory for the commands.
+                   */
+                  cwd?: string
+                  /**
+                   * Whether this named check is enabled.
+                   */
+                  enabled?: boolean
+                  /**
+                   * Check result family used for acceptance reporting.
+                   */
+                  family?: "build" | "test" | "lint" | "verify_cmd"
+                  /**
+                   * Human-readable check label.
+                   */
+                  label?: string
+                }
+              | {
+                  /**
+                   * Executable shell commands for this named check.
+                   */
+                  commands?: Array<string>
+                  /**
+                   * Optional project-relative working directory for the commands.
+                   */
+                  cwd?: string
+                  enabled: false
+                  /**
+                   * Check result family used for acceptance reporting.
+                   */
+                  family?: "build" | "test" | "lint" | "verify_cmd"
+                  /**
+                   * Human-readable check label.
+                   */
+                  label?: string
+                }
+          }
+          playwright?: {
+            browser?: "chrome" | "edge" | "chromium"
+            executable_path?: string
+            full_page?: boolean
+            mode?: "soft" | "strict"
+            require_text?: Array<string>
+            require_title?: string
+            target: "web"
+            timeout_ms?: number
+            url: string
+            viewport?: {
+              height?: number
+              width?: number
+            }
+            wait_for_selector?: string
+            wait_for_text?: string
+          }
+          spec_check?: {
+            enabled?: boolean
+            mode?: "soft" | "strict"
+            prompt?: string
+          }
+          startup?: {
+            command: string
+            mode?: "soft" | "strict"
+            ready_text?: string
+            ready_url?: string
+            require_exit_zero?: boolean
+            timeout_ms?: number
+            warmup_ms?: number
+          }
+          /**
+           * Explicit test commands, or false to disable discovered test commands.
+           */
+          test?: Array<string> | false
           timeout_ms?: number
-          warmup_ms?: number
+          ui_review?: {
+            focus?: Array<"layout" | "hierarchy" | "clarity" | "navigation" | "feedback" | "accessibility">
+            mode?: "soft" | "strict"
+            prompt?: string
+            target: "web"
+            timeout_ms?: number
+            url?: string
+          }
+          /**
+           * Explicit end-to-end verification commands, or false to disable them.
+           */
+          verify_cmd?: Array<string> | false
+          visual?: {
+            mode?: "soft" | "strict"
+            require_text?: Array<string>
+            require_title?: string
+            target: "web"
+            timeout_ms?: number
+            url: string
+          }
         }
+        expectedPackageDigest?: string
+        model?: string
+        priority?: "critical" | "high" | "normal" | "low"
+        productPillar: "code" | "work"
         /**
-         * Explicit test commands, or false to disable discovered test commands.
+         * Exact manually selected or creator-selected Expert Squad identity. Automatic natural-language creators search and inspect installed candidates first, then choose Dynamic only when none is very well matched. Task creation freezes this identity; it never performs hidden semantic routing.
          */
-        test?: Array<string> | false
-        timeout_ms?: number
-        ui_review?: {
-          focus?: Array<"layout" | "hierarchy" | "clarity" | "navigation" | "feedback" | "accessibility">
-          mode?: "soft" | "strict"
-          prompt?: string
-          target: "web"
-          timeout_ms?: number
-          url?: string
-        }
-        /**
-         * Explicit end-to-end verification commands, or false to disable them.
-         */
-        verify_cmd?: Array<string> | false
-        visual?: {
-          mode?: "soft" | "strict"
-          require_text?: Array<string>
-          require_title?: string
-          target: "web"
-          timeout_ms?: number
-          url: string
-        }
+        promptProfile: string
+        request: string
+        requestID?: string
+        source?: string
+        title?: string
+        variant?: string
       }
-      expectedPackageDigest?: string
-      model?: string
-      priority?: "critical" | "high" | "normal" | "low"
-      productPillar: "code" | "work"
-      promptProfile: string
-      request: string
-      requestID?: string
-      source?: string
-      title?: string
-      variant?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
-    const params = buildClientParams(
-      [parameters],
-      [
-        {
-          args: [
-            { in: "body", key: "attachments" },
-            { in: "body", key: "budget" },
-            { in: "body", key: "channelBinding" },
-            { in: "body", key: "checks" },
-            { in: "body", key: "expectedPackageDigest" },
-            { in: "body", key: "model" },
-            { in: "body", key: "priority" },
-            { in: "body", key: "productPillar" },
-            { in: "body", key: "promptProfile" },
-            { in: "body", key: "request" },
-            { in: "body", key: "requestID" },
-            { in: "body", key: "source" },
-            { in: "body", key: "title" },
-            { in: "body", key: "variant" },
-          ],
-        },
-      ],
-    )
+    const params = buildClientParams([parameters], [{ args: [{ key: "body", map: "body" }] }])
     return (options?.client ?? this.client).post<TaskGlobalCreateResponses, TaskGlobalCreateErrors, ThrowOnError>({
       url: "/global/tasks",
       ...options,
@@ -11979,191 +11967,203 @@ export class Task extends HeyApiClient {
   public create<ThrowOnError extends boolean = false>(
     parameters: {
       "x-opencorvus-directory"?: string
-      query_directory?: string
+      directory?: string
       "init-git"?: boolean
-      attachments?: Array<
+      body: (
         | {
-            filename?: string
-            mime: string
-            sha?: string
-            size?: number
+            request: string
+          }
+        | {
+            attachments: Array<unknown>
+          }
+      ) & {
+        attachments?: Array<
+          | {
+              filename?: string
+              mime: string
+              sha?: string
+              size?: number
+              url: string
+            }
+          | {
+              data: string
+              filename?: string
+              mime: string
+            }
+        >
+        budget?: {
+          maxExecutorGroups: number
+        }
+        channelBinding?: {
+          channel: string
+          payload?: {
+            [key: string]: unknown
+          }
+          platform: string
+          thread: string
+        }
+        checks?: {
+          artifact?: {
+            min_changed_files?: number
+            mode?: "soft" | "strict"
+            require_changed_files?: boolean
+            require_diff?: boolean
+            require_summary?: boolean
+          }
+          /**
+           * Explicit build commands, or false to disable discovered build commands.
+           */
+          build?: Array<string> | false
+          code_quality?: {
+            enabled?: boolean
+            max_diffs?: number
+            mode?: "soft" | "strict"
+            prompt?: string
+          }
+          code_review?: {
+            enabled?: boolean
+            max_diffs?: number
+            mode?: "soft" | "strict"
+            prompt?: string
+          }
+          dead_code_review?: {
+            enabled?: boolean
+            max_diffs?: number
+            mode?: "soft" | "strict"
+            prompt?: string
+          }
+          judge?: {
+            enabled?: boolean
+            mode?: "soft" | "strict"
+            prompt?: string
+          }
+          /**
+           * Explicit lint commands, or false to disable discovered lint commands.
+           */
+          lint?: Array<string> | false
+          /**
+           * Host-authored named check definitions keyed by stable check name.
+           */
+          named?: {
+            [key: string]:
+              | {
+                  /**
+                   * Executable shell commands for this named check.
+                   */
+                  commands: Array<string>
+                  /**
+                   * Optional project-relative working directory for the commands.
+                   */
+                  cwd?: string
+                  /**
+                   * Whether this named check is enabled.
+                   */
+                  enabled?: boolean
+                  /**
+                   * Check result family used for acceptance reporting.
+                   */
+                  family?: "build" | "test" | "lint" | "verify_cmd"
+                  /**
+                   * Human-readable check label.
+                   */
+                  label?: string
+                }
+              | {
+                  /**
+                   * Executable shell commands for this named check.
+                   */
+                  commands?: Array<string>
+                  /**
+                   * Optional project-relative working directory for the commands.
+                   */
+                  cwd?: string
+                  enabled: false
+                  /**
+                   * Check result family used for acceptance reporting.
+                   */
+                  family?: "build" | "test" | "lint" | "verify_cmd"
+                  /**
+                   * Human-readable check label.
+                   */
+                  label?: string
+                }
+          }
+          playwright?: {
+            browser?: "chrome" | "edge" | "chromium"
+            executable_path?: string
+            full_page?: boolean
+            mode?: "soft" | "strict"
+            require_text?: Array<string>
+            require_title?: string
+            target: "web"
+            timeout_ms?: number
+            url: string
+            viewport?: {
+              height?: number
+              width?: number
+            }
+            wait_for_selector?: string
+            wait_for_text?: string
+          }
+          spec_check?: {
+            enabled?: boolean
+            mode?: "soft" | "strict"
+            prompt?: string
+          }
+          startup?: {
+            command: string
+            mode?: "soft" | "strict"
+            ready_text?: string
+            ready_url?: string
+            require_exit_zero?: boolean
+            timeout_ms?: number
+            warmup_ms?: number
+          }
+          /**
+           * Explicit test commands, or false to disable discovered test commands.
+           */
+          test?: Array<string> | false
+          timeout_ms?: number
+          ui_review?: {
+            focus?: Array<"layout" | "hierarchy" | "clarity" | "navigation" | "feedback" | "accessibility">
+            mode?: "soft" | "strict"
+            prompt?: string
+            target: "web"
+            timeout_ms?: number
+            url?: string
+          }
+          /**
+           * Explicit end-to-end verification commands, or false to disable them.
+           */
+          verify_cmd?: Array<string> | false
+          visual?: {
+            mode?: "soft" | "strict"
+            require_text?: Array<string>
+            require_title?: string
+            target: "web"
+            timeout_ms?: number
             url: string
           }
-        | {
-            data: string
-            filename?: string
-            mime: string
-          }
-      >
-      budget?: {
-        maxExecutorGroups: number
-      }
-      channelBinding?: {
-        channel: string
-        payload?: {
+        }
+        directory?: string
+        expectedPackageDigest?: string
+        metadata?: {
           [key: string]: unknown
         }
-        platform: string
-        thread: string
+        model?: string
+        priority?: "critical" | "high" | "normal" | "low"
+        productPillar: "code" | "work"
+        project?: string
+        /**
+         * Exact manually selected or creator-selected Expert Squad identity. Automatic natural-language creators search and inspect installed candidates first, then choose Dynamic only when none is very well matched. Task creation freezes this identity; it never performs hidden semantic routing.
+         */
+        promptProfile: string
+        request: string
+        requestID?: string
+        source?: string
+        title?: string
+        variant?: string
       }
-      checks?: {
-        artifact?: {
-          min_changed_files?: number
-          mode?: "soft" | "strict"
-          require_changed_files?: boolean
-          require_diff?: boolean
-          require_summary?: boolean
-        }
-        /**
-         * Explicit build commands, or false to disable discovered build commands.
-         */
-        build?: Array<string> | false
-        code_quality?: {
-          enabled?: boolean
-          max_diffs?: number
-          mode?: "soft" | "strict"
-          prompt?: string
-        }
-        code_review?: {
-          enabled?: boolean
-          max_diffs?: number
-          mode?: "soft" | "strict"
-          prompt?: string
-        }
-        dead_code_review?: {
-          enabled?: boolean
-          max_diffs?: number
-          mode?: "soft" | "strict"
-          prompt?: string
-        }
-        judge?: {
-          enabled?: boolean
-          mode?: "soft" | "strict"
-          prompt?: string
-        }
-        /**
-         * Explicit lint commands, or false to disable discovered lint commands.
-         */
-        lint?: Array<string> | false
-        /**
-         * Host-authored named check definitions keyed by stable check name.
-         */
-        named?: {
-          [key: string]:
-            | {
-                /**
-                 * Executable shell commands for this named check.
-                 */
-                commands: Array<string>
-                /**
-                 * Optional project-relative working directory for the commands.
-                 */
-                cwd?: string
-                /**
-                 * Whether this named check is enabled.
-                 */
-                enabled?: boolean
-                /**
-                 * Check result family used for acceptance reporting.
-                 */
-                family?: "build" | "test" | "lint" | "verify_cmd"
-                /**
-                 * Human-readable check label.
-                 */
-                label?: string
-              }
-            | {
-                /**
-                 * Executable shell commands for this named check.
-                 */
-                commands?: Array<string>
-                /**
-                 * Optional project-relative working directory for the commands.
-                 */
-                cwd?: string
-                enabled: false
-                /**
-                 * Check result family used for acceptance reporting.
-                 */
-                family?: "build" | "test" | "lint" | "verify_cmd"
-                /**
-                 * Human-readable check label.
-                 */
-                label?: string
-              }
-        }
-        playwright?: {
-          browser?: "chrome" | "edge" | "chromium"
-          executable_path?: string
-          full_page?: boolean
-          mode?: "soft" | "strict"
-          require_text?: Array<string>
-          require_title?: string
-          target: "web"
-          timeout_ms?: number
-          url: string
-          viewport?: {
-            height?: number
-            width?: number
-          }
-          wait_for_selector?: string
-          wait_for_text?: string
-        }
-        spec_check?: {
-          enabled?: boolean
-          mode?: "soft" | "strict"
-          prompt?: string
-        }
-        startup?: {
-          command: string
-          mode?: "soft" | "strict"
-          ready_text?: string
-          ready_url?: string
-          require_exit_zero?: boolean
-          timeout_ms?: number
-          warmup_ms?: number
-        }
-        /**
-         * Explicit test commands, or false to disable discovered test commands.
-         */
-        test?: Array<string> | false
-        timeout_ms?: number
-        ui_review?: {
-          focus?: Array<"layout" | "hierarchy" | "clarity" | "navigation" | "feedback" | "accessibility">
-          mode?: "soft" | "strict"
-          prompt?: string
-          target: "web"
-          timeout_ms?: number
-          url?: string
-        }
-        /**
-         * Explicit end-to-end verification commands, or false to disable them.
-         */
-        verify_cmd?: Array<string> | false
-        visual?: {
-          mode?: "soft" | "strict"
-          require_text?: Array<string>
-          require_title?: string
-          target: "web"
-          timeout_ms?: number
-          url: string
-        }
-      }
-      body_directory?: string
-      expectedPackageDigest?: string
-      metadata?: {
-        [key: string]: unknown
-      }
-      model?: string
-      priority?: "critical" | "high" | "normal" | "low"
-      productPillar: "code" | "work"
-      project?: string
-      promptProfile: string
-      request: string
-      requestID?: string
-      source?: string
-      title?: string
-      variant?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -12173,33 +12173,9 @@ export class Task extends HeyApiClient {
         {
           args: [
             { in: "headers", key: "x-opencorvus-directory" },
-            {
-              in: "query",
-              key: "query_directory",
-              map: "directory",
-            },
+            { in: "query", key: "directory" },
             { in: "query", key: "init-git" },
-            { in: "body", key: "attachments" },
-            { in: "body", key: "budget" },
-            { in: "body", key: "channelBinding" },
-            { in: "body", key: "checks" },
-            {
-              in: "body",
-              key: "body_directory",
-              map: "directory",
-            },
-            { in: "body", key: "expectedPackageDigest" },
-            { in: "body", key: "metadata" },
-            { in: "body", key: "model" },
-            { in: "body", key: "priority" },
-            { in: "body", key: "productPillar" },
-            { in: "body", key: "project" },
-            { in: "body", key: "promptProfile" },
-            { in: "body", key: "request" },
-            { in: "body", key: "requestID" },
-            { in: "body", key: "source" },
-            { in: "body", key: "title" },
-            { in: "body", key: "variant" },
+            { key: "body", map: "body" },
           ],
         },
       ],
@@ -12697,31 +12673,40 @@ export class Task extends HeyApiClient {
       "x-opencorvus-directory"?: string
       taskID: string
       directory?: string
-      attachments?: Array<
+      body: (
         | {
-            filename?: string
-            mime: string
-            sha?: string
-            size?: number
-            url: string
+            text: string
           }
         | {
-            data: string
-            filename?: string
-            mime: string
+            attachments: Array<unknown>
           }
-      >
-      channel?: string
-      metadata?: {
-        [key: string]: unknown
+      ) & {
+        attachments?: Array<
+          | {
+              filename?: string
+              mime: string
+              sha?: string
+              size?: number
+              url: string
+            }
+          | {
+              data: string
+              filename?: string
+              mime: string
+            }
+        >
+        channel?: string
+        metadata?: {
+          [key: string]: unknown
+        }
+        model?: string
+        requestID?: string
+        resolvedRole?: string
+        source: string
+        text: string
+        user_id?: string
+        variant?: string | null
       }
-      model?: string
-      requestID?: string
-      resolvedRole?: string
-      source: string
-      text: string
-      user_id?: string
-      variant?: string | null
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -12733,16 +12718,7 @@ export class Task extends HeyApiClient {
             { in: "headers", key: "x-opencorvus-directory" },
             { in: "path", key: "taskID" },
             { in: "query", key: "directory" },
-            { in: "body", key: "attachments" },
-            { in: "body", key: "channel" },
-            { in: "body", key: "metadata" },
-            { in: "body", key: "model" },
-            { in: "body", key: "requestID" },
-            { in: "body", key: "resolvedRole" },
-            { in: "body", key: "source" },
-            { in: "body", key: "text" },
-            { in: "body", key: "user_id" },
-            { in: "body", key: "variant" },
+            { key: "body", map: "body" },
           ],
         },
       ],
@@ -15102,51 +15078,60 @@ export class Message extends HeyApiClient {
     parameters: {
       "x-opencorvus-directory"?: string
       directory?: string
-      allow_create?: boolean
-      attachments?: Array<{
-        filename?: string
-        mime: string
-        url: string
-      }>
-      channel?: string
-      model?: string
-      request_id?: string
-      sessionID?: string
-      source?: string
-      surface:
-        | "panel"
-        | "gateway"
-        | "slack"
-        | "telegram"
-        | "discord"
-        | "feishu"
-        | "whatsapp"
-        | "googlechat"
-        | "msteams"
-        | "line"
-        | "matrix"
-        | "mattermost"
-        | "signal"
-        | "wecom"
-        | "dingtalk"
-        | "clickclack"
-        | "imessage"
-        | "irc"
-        | "nextcloud-talk"
-        | "nostr"
-        | "qqbot"
-        | "raft"
-        | "reef"
-        | "sms"
-        | "synology-chat"
-        | "tlon"
-        | "twitch"
-        | "zalo"
-        | "zalouser"
-      taskID?: string
-      text: string
-      thread?: string
-      user_id?: string
+      body: (
+        | {
+            text: string
+          }
+        | {
+            attachments: Array<unknown>
+          }
+      ) & {
+        allow_create?: boolean
+        attachments?: Array<{
+          filename?: string
+          mime: string
+          url: string
+        }>
+        channel?: string
+        model?: string
+        request_id?: string
+        sessionID?: string
+        source?: string
+        surface:
+          | "panel"
+          | "gateway"
+          | "slack"
+          | "telegram"
+          | "discord"
+          | "feishu"
+          | "whatsapp"
+          | "googlechat"
+          | "msteams"
+          | "line"
+          | "matrix"
+          | "mattermost"
+          | "signal"
+          | "wecom"
+          | "dingtalk"
+          | "clickclack"
+          | "imessage"
+          | "irc"
+          | "nextcloud-talk"
+          | "nostr"
+          | "qqbot"
+          | "raft"
+          | "reef"
+          | "sms"
+          | "synology-chat"
+          | "tlon"
+          | "twitch"
+          | "zalo"
+          | "zalouser"
+        taskID?: string
+        text: string
+        thread?: string
+        user_id?: string
+      }
     },
     options?: Options<never, ThrowOnError, PanelMessageStreamResponse>,
   ) {
@@ -15157,18 +15142,7 @@ export class Message extends HeyApiClient {
           args: [
             { in: "headers", key: "x-opencorvus-directory" },
             { in: "query", key: "directory" },
-            { in: "body", key: "allow_create" },
-            { in: "body", key: "attachments" },
-            { in: "body", key: "channel" },
-            { in: "body", key: "model" },
-            { in: "body", key: "request_id" },
-            { in: "body", key: "sessionID" },
-            { in: "body", key: "source" },
-            { in: "body", key: "surface" },
-            { in: "body", key: "taskID" },
-            { in: "body", key: "text" },
-            { in: "body", key: "thread" },
-            { in: "body", key: "user_id" },
+            { key: "body", map: "body" },
           ],
         },
       ],
@@ -15262,51 +15236,60 @@ export class Panel extends HeyApiClient {
     parameters: {
       "x-opencorvus-directory"?: string
       directory?: string
-      allow_create?: boolean
-      attachments?: Array<{
-        filename?: string
-        mime: string
-        url: string
-      }>
-      channel?: string
-      model?: string
-      request_id?: string
-      sessionID?: string
-      source?: string
-      surface:
-        | "panel"
-        | "gateway"
-        | "slack"
-        | "telegram"
-        | "discord"
-        | "feishu"
-        | "whatsapp"
-        | "googlechat"
-        | "msteams"
-        | "line"
-        | "matrix"
-        | "mattermost"
-        | "signal"
-        | "wecom"
-        | "dingtalk"
-        | "clickclack"
-        | "imessage"
-        | "irc"
-        | "nextcloud-talk"
-        | "nostr"
-        | "qqbot"
-        | "raft"
-        | "reef"
-        | "sms"
-        | "synology-chat"
-        | "tlon"
-        | "twitch"
-        | "zalo"
-        | "zalouser"
-      taskID?: string
-      text: string
-      thread?: string
-      user_id?: string
+      body: (
+        | {
+            text: string
+          }
+        | {
+            attachments: Array<unknown>
+          }
+      ) & {
+        allow_create?: boolean
+        attachments?: Array<{
+          filename?: string
+          mime: string
+          url: string
+        }>
+        channel?: string
+        model?: string
+        request_id?: string
+        sessionID?: string
+        source?: string
+        surface:
+          | "panel"
+          | "gateway"
+          | "slack"
+          | "telegram"
+          | "discord"
+          | "feishu"
+          | "whatsapp"
+          | "googlechat"
+          | "msteams"
+          | "line"
+          | "matrix"
+          | "mattermost"
+          | "signal"
+          | "wecom"
+          | "dingtalk"
+          | "clickclack"
+          | "imessage"
+          | "irc"
+          | "nextcloud-talk"
+          | "nostr"
+          | "qqbot"
+          | "raft"
+          | "reef"
+          | "sms"
+          | "synology-chat"
+          | "tlon"
+          | "twitch"
+          | "zalo"
+          | "zalouser"
+        taskID?: string
+        text: string
+        thread?: string
+        user_id?: string
+      }
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -15317,18 +15300,7 @@ export class Panel extends HeyApiClient {
           args: [
             { in: "headers", key: "x-opencorvus-directory" },
             { in: "query", key: "directory" },
-            { in: "body", key: "allow_create" },
-            { in: "body", key: "attachments" },
-            { in: "body", key: "channel" },
-            { in: "body", key: "model" },
-            { in: "body", key: "request_id" },
-            { in: "body", key: "sessionID" },
-            { in: "body", key: "source" },
-            { in: "body", key: "surface" },
-            { in: "body", key: "taskID" },
-            { in: "body", key: "text" },
-            { in: "body", key: "thread" },
-            { in: "body", key: "user_id" },
+            { key: "body", map: "body" },
           ],
         },
       ],

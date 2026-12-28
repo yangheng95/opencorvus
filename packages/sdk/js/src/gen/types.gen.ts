@@ -1420,6 +1420,18 @@ export type ContextOverflowError = {
   name: "ContextOverflowError"
 }
 
+export type ControlProviderError = {
+  data: {
+    errorName: string
+    isRetryable?: boolean
+    message: string
+    modelID: string
+    providerID: string
+    statusCode?: number
+  }
+  name: "ControlProviderError"
+}
+
 export type ConversationCapabilityInvalidAssignmentError = {
   data: {
     message: string
@@ -5623,6 +5635,7 @@ export type PatchPart = {
   orderKey?: string
   sessionID: string
   type: "patch"
+  uncheckpointedFiles?: Array<string>
 }
 
 export type Path = {
@@ -9322,6 +9335,7 @@ export type VisibleMessagePart =
       orderKey: string
       sessionID: string
       type: "patch"
+      uncheckpointedFiles?: Array<string>
     }
   | {
       attempt: number
@@ -20605,6 +20619,12 @@ export type GatewayControlActionErrors = {
         }
         name: "SessionInboxEditUnsupportedError"
       }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ExpertSquadCatalogCursorInvalidError"
+      }
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
@@ -20621,7 +20641,7 @@ export type GatewayControlActionErrors = {
     name: "GatewayActionForbiddenError"
   }
   /**
-   * Task, Session, Artifact, or Goal not found in the current project
+   * Task, Session, Artifact, Goal, or Expert Squad not found in the current project
    */
   404: {
     data: {
@@ -20791,7 +20811,14 @@ export type GatewayControlActionResponses = {
 export type GatewayControlActionResponse = GatewayControlActionResponses[keyof GatewayControlActionResponses]
 
 export type GatewayControlMessageData = {
-  body: {
+  body: (
+    | {
+        text: string
+      }
+    | {
+        attachments: Array<unknown>
+      }
+  ) & {
     allow_create?: boolean
     attachments?: Array<{
       filename?: string
@@ -20874,6 +20901,10 @@ export type GatewayControlMessageErrors = {
     }
     name: "ControlMessageRequestConflictError"
   }
+  /**
+   * Upstream provider failed while handling gateway control message
+   */
+  502: ControlProviderError
 }
 
 export type GatewayControlMessageError = GatewayControlMessageErrors[keyof GatewayControlMessageErrors]
@@ -27618,7 +27649,14 @@ export type TaskGlobalListResponses = {
 export type TaskGlobalListResponse = TaskGlobalListResponses[keyof TaskGlobalListResponses]
 
 export type TaskGlobalCreateData = {
-  body: {
+  body: (
+    | {
+        request: string
+      }
+    | {
+        attachments: Array<unknown>
+      }
+  ) & {
     attachments?: Array<{
       data: string
       filename?: string
@@ -32600,7 +32638,14 @@ export type PanelKnowledgeMemoryGetResponses = {
 export type PanelKnowledgeMemoryGetResponse = PanelKnowledgeMemoryGetResponses[keyof PanelKnowledgeMemoryGetResponses]
 
 export type PanelMessageData = {
-  body: {
+  body: (
+    | {
+        text: string
+      }
+    | {
+        attachments: Array<unknown>
+      }
+  ) & {
     allow_create?: boolean
     attachments?: Array<{
       filename?: string
@@ -32719,6 +32764,10 @@ export type PanelMessageErrors = {
         }
         name: "ControlMessageRequestConflictError"
       }
+  /**
+   * Upstream provider failed while handling control message
+   */
+  502: ControlProviderError
 }
 
 export type PanelMessageError = PanelMessageErrors[keyof PanelMessageErrors]
@@ -32765,7 +32814,14 @@ export type PanelMessageResponses = {
 export type PanelMessageResponse = PanelMessageResponses[keyof PanelMessageResponses]
 
 export type PanelMessageStreamData = {
-  body: {
+  body: (
+    | {
+        text: string
+      }
+    | {
+        attachments: Array<unknown>
+      }
+  ) & {
     allow_create?: boolean
     attachments?: Array<{
       filename?: string
@@ -32893,6 +32949,10 @@ export type PanelMessageStreamErrors = {
         }
         name: "ControlMessageRequestConflictError"
       }
+  /**
+   * Upstream provider failed while handling control message
+   */
+  502: ControlProviderError
 }
 
 export type PanelMessageStreamError = PanelMessageStreamErrors[keyof PanelMessageStreamErrors]
@@ -40371,6 +40431,7 @@ export type SessionRewindResponses = {
     sessionID: string
     skippedFiles?: Array<string>
     targetMessageID: string
+    uncheckpointedFiles?: Array<string>
   }
 }
 
@@ -42937,7 +42998,14 @@ export type SpaceSetArtifactPinResponses = {
 export type SpaceSetArtifactPinResponse = SpaceSetArtifactPinResponses[keyof SpaceSetArtifactPinResponses]
 
 export type TaskCreateData = {
-  body: {
+  body: (
+    | {
+        request: string
+      }
+    | {
+        attachments: Array<unknown>
+      }
+  ) & {
     attachments?: Array<
       | {
           filename?: string
@@ -49469,7 +49537,14 @@ export type TaskInteractionsResponses = {
 export type TaskInteractionsResponse = TaskInteractionsResponses[keyof TaskInteractionsResponses]
 
 export type TaskMessageData = {
-  body: {
+  body: (
+    | {
+        text: string
+      }
+    | {
+        attachments: Array<unknown>
+      }
+  ) & {
     attachments?: Array<
       | {
           filename?: string

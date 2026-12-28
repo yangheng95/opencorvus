@@ -4864,6 +4864,51 @@
         ],
         "type": "object"
       },
+      "ControlProviderError": {
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "properties": {
+              "errorName": {
+                "type": "string"
+              },
+              "isRetryable": {
+                "type": "boolean"
+              },
+              "message": {
+                "type": "string"
+              },
+              "modelID": {
+                "type": "string"
+              },
+              "providerID": {
+                "type": "string"
+              },
+              "statusCode": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "message",
+              "providerID",
+              "modelID",
+              "errorName"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "ControlProviderError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "ConversationCapabilityInvalidAssignmentError": {
         "properties": {
           "data": {
@@ -20398,6 +20443,12 @@
           "type": {
             "const": "patch",
             "type": "string"
+          },
+          "uncheckpointedFiles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -33790,6 +33841,12 @@
               "type": {
                 "const": "patch",
                 "type": "string"
+              },
+              "uncheckpointedFiles": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               }
             },
             "required": [
@@ -65001,6 +65058,26 @@
                       "type": "object"
                     },
                     {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ExpertSquadCatalogCursorInvalidError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
                       "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     },
                     {
@@ -65074,7 +65151,7 @@
                 }
               }
             },
-            "description": "Task, Session, Artifact, or Goal not found in the current project"
+            "description": "Task, Session, Artifact, Goal, or Expert Squad not found in the current project"
           },
           "409": {
             "content": {
@@ -65586,6 +65663,30 @@
             "application/json": {
               "schema": {
                 "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "properties": {
+                      "text": {
+                        "pattern": "\\S",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "text"
+                    ]
+                  },
+                  {
+                    "properties": {
+                      "attachments": {
+                        "minItems": 1,
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "attachments"
+                    ]
+                  }
+                ],
                 "properties": {
                   "allow_create": {
                     "default": true,
@@ -65960,6 +66061,16 @@
               }
             },
             "description": "Control message request_id conflict with different payload"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlProviderError"
+                }
+              }
+            },
+            "description": "Upstream provider failed while handling gateway control message"
           }
         },
         "summary": "Handle gateway control message",
@@ -72810,6 +72921,7 @@
                       "requestID": {
                         "maxLength": 200,
                         "minLength": 1,
+                        "pattern": "\\S",
                         "type": "string"
                       },
                       "target": {
@@ -72898,6 +73010,7 @@
                       "requestID": {
                         "maxLength": 200,
                         "minLength": 1,
+                        "pattern": "\\S",
                         "type": "string"
                       },
                       "target": {
@@ -72959,6 +73072,7 @@
                       "requestID": {
                         "maxLength": 200,
                         "minLength": 1,
+                        "pattern": "\\S",
                         "type": "string"
                       },
                       "target": {
@@ -73056,6 +73170,7 @@
                       "requestID": {
                         "maxLength": 200,
                         "minLength": 1,
+                        "pattern": "\\S",
                         "type": "string"
                       },
                       "target": {
@@ -73156,6 +73271,7 @@
                   "requestID": {
                     "maxLength": 200,
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "target": {
@@ -73400,6 +73516,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 1,
+              "pattern": "\\S",
               "type": "string"
             }
           },
@@ -73642,6 +73759,7 @@
                   "requestID": {
                     "maxLength": 200,
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "status": {
@@ -74372,6 +74490,7 @@
                   "requestID": {
                     "maxLength": 200,
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   }
                 },
@@ -87085,6 +87204,30 @@
             "application/json": {
               "schema": {
                 "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "properties": {
+                      "request": {
+                        "pattern": "\\S",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "request"
+                    ]
+                  },
+                  {
+                    "properties": {
+                      "attachments": {
+                        "minItems": 1,
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "attachments"
+                    ]
+                  }
+                ],
                 "properties": {
                   "attachments": {
                     "items": {
@@ -88545,6 +88688,7 @@
             "name": "cursorNoteID",
             "schema": {
               "minLength": 1,
+              "pattern": "^\\S+$",
               "type": "string"
             }
           },
@@ -88619,6 +88763,8 @@
                           "additionalProperties": false,
                           "properties": {
                             "noteID": {
+                              "minLength": 1,
+                              "pattern": "^\\S+$",
                               "type": "string"
                             },
                             "timeCreated": {
@@ -88818,6 +88964,8 @@
                               "additionalProperties": false,
                               "properties": {
                                 "noteID": {
+                                  "minLength": 1,
+                                  "pattern": "^\\S+$",
                                   "type": "string"
                                 },
                                 "timeCreated": {
@@ -89048,6 +89196,8 @@
                               "additionalProperties": false,
                               "properties": {
                                 "noteID": {
+                                  "minLength": 1,
+                                  "pattern": "^\\S+$",
                                   "type": "string"
                                 },
                                 "timeCreated": {
@@ -89228,6 +89378,7 @@
             "required": true,
             "schema": {
               "minLength": 1,
+              "pattern": "^\\S+$",
               "type": "string"
             }
           }
@@ -89299,6 +89450,8 @@
                               "additionalProperties": false,
                               "properties": {
                                 "noteID": {
+                                  "minLength": 1,
+                                  "pattern": "^\\S+$",
                                   "type": "string"
                                 },
                                 "timeCreated": {
@@ -89499,6 +89652,8 @@
                               "additionalProperties": false,
                               "properties": {
                                 "noteID": {
+                                  "minLength": 1,
+                                  "pattern": "^\\S+$",
                                   "type": "string"
                                 },
                                 "timeCreated": {
@@ -96245,7 +96400,8 @@
                       "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
                       "type": "string"
                     },
-                    "type": "array"
+                    "type": "array",
+                    "uniqueItems": true
                   },
                   "productPillar": {
                     "enum": [
@@ -96774,7 +96930,8 @@
                       "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
                       "type": "string"
                     },
-                    "type": "array"
+                    "type": "array",
+                    "uniqueItems": true
                   },
                   "missionID": {
                     "maxLength": 64,
@@ -100100,7 +100257,7 @@
                 "properties": {
                   "title": {
                     "maxLength": 200,
-                    "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   }
                 },
@@ -101427,6 +101584,211 @@
             "application/json": {
               "schema": {
                 "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "properties": {
+                      "text": {
+                        "pattern": "\\S",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "text"
+                    ]
+                  },
+                  {
+                    "properties": {
+                      "attachments": {
+                        "minItems": 1,
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "attachments"
+                    ]
+                  }
+                ],
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "allow_create": {
+                        "default": true,
+                        "type": "boolean"
+                      },
+                      "attachments": {
+                        "items": {
+                          "properties": {
+                            "filename": {
+                              "type": "string"
+                            },
+                            "mime": {
+                              "pattern": "\\S",
+                              "type": "string"
+                            },
+                            "url": {
+                              "pattern": "\\S",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "mime",
+                            "url"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "channel": {
+                        "type": "string"
+                      },
+                      "model": {
+                        "type": "string"
+                      },
+                      "request_id": {
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "pattern": "\\S",
+                        "type": "string"
+                      },
+                      "sessionID": {
+                        "type": "string"
+                      },
+                      "source": {
+                        "type": "string"
+                      },
+                      "surface": {
+                        "enum": [
+                          "panel",
+                          "gateway"
+                        ],
+                        "type": "string"
+                      },
+                      "taskID": {
+                        "type": "string"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "thread": {
+                        "type": "string"
+                      },
+                      "user_id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "surface",
+                      "text"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "allow_create": {
+                        "default": true,
+                        "type": "boolean"
+                      },
+                      "attachments": {
+                        "items": {
+                          "properties": {
+                            "filename": {
+                              "type": "string"
+                            },
+                            "mime": {
+                              "pattern": "\\S",
+                              "type": "string"
+                            },
+                            "url": {
+                              "pattern": "\\S",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "mime",
+                            "url"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "channel": {
+                        "minLength": 1,
+                        "pattern": "\\S",
+                        "type": "string"
+                      },
+                      "model": {
+                        "type": "string"
+                      },
+                      "request_id": {
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "pattern": "\\S",
+                        "type": "string"
+                      },
+                      "sessionID": {
+                        "type": "string"
+                      },
+                      "source": {
+                        "type": "string"
+                      },
+                      "surface": {
+                        "enum": [
+                          "slack",
+                          "telegram",
+                          "discord",
+                          "feishu",
+                          "whatsapp",
+                          "googlechat",
+                          "msteams",
+                          "line",
+                          "matrix",
+                          "mattermost",
+                          "signal",
+                          "wecom",
+                          "dingtalk",
+                          "clickclack",
+                          "imessage",
+                          "irc",
+                          "nextcloud-talk",
+                          "nostr",
+                          "qqbot",
+                          "raft",
+                          "reef",
+                          "sms",
+                          "synology-chat",
+                          "tlon",
+                          "twitch",
+                          "zalo",
+                          "zalouser"
+                        ],
+                        "type": "string"
+                      },
+                      "taskID": {
+                        "type": "string"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "thread": {
+                        "minLength": 1,
+                        "pattern": "\\S",
+                        "type": "string"
+                      },
+                      "user_id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "surface",
+                      "text",
+                      "channel",
+                      "thread"
+                    ],
+                    "type": "object"
+                  }
+                ],
                 "properties": {
                   "allow_create": {
                     "default": true,
@@ -101856,6 +102218,16 @@
               }
             },
             "description": "Mission execution authority or control request_id conflict"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlProviderError"
+                }
+              }
+            },
+            "description": "Upstream provider failed while handling control message"
           }
         },
         "summary": "Handle desktop panel message",
@@ -101896,6 +102268,211 @@
             "application/json": {
               "schema": {
                 "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "properties": {
+                      "text": {
+                        "pattern": "\\S",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "text"
+                    ]
+                  },
+                  {
+                    "properties": {
+                      "attachments": {
+                        "minItems": 1,
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "attachments"
+                    ]
+                  }
+                ],
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "allow_create": {
+                        "default": true,
+                        "type": "boolean"
+                      },
+                      "attachments": {
+                        "items": {
+                          "properties": {
+                            "filename": {
+                              "type": "string"
+                            },
+                            "mime": {
+                              "pattern": "\\S",
+                              "type": "string"
+                            },
+                            "url": {
+                              "pattern": "\\S",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "mime",
+                            "url"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "channel": {
+                        "type": "string"
+                      },
+                      "model": {
+                        "type": "string"
+                      },
+                      "request_id": {
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "pattern": "\\S",
+                        "type": "string"
+                      },
+                      "sessionID": {
+                        "type": "string"
+                      },
+                      "source": {
+                        "type": "string"
+                      },
+                      "surface": {
+                        "enum": [
+                          "panel",
+                          "gateway"
+                        ],
+                        "type": "string"
+                      },
+                      "taskID": {
+                        "type": "string"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "thread": {
+                        "type": "string"
+                      },
+                      "user_id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "surface",
+                      "text"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "allow_create": {
+                        "default": true,
+                        "type": "boolean"
+                      },
+                      "attachments": {
+                        "items": {
+                          "properties": {
+                            "filename": {
+                              "type": "string"
+                            },
+                            "mime": {
+                              "pattern": "\\S",
+                              "type": "string"
+                            },
+                            "url": {
+                              "pattern": "\\S",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "mime",
+                            "url"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "channel": {
+                        "minLength": 1,
+                        "pattern": "\\S",
+                        "type": "string"
+                      },
+                      "model": {
+                        "type": "string"
+                      },
+                      "request_id": {
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "pattern": "\\S",
+                        "type": "string"
+                      },
+                      "sessionID": {
+                        "type": "string"
+                      },
+                      "source": {
+                        "type": "string"
+                      },
+                      "surface": {
+                        "enum": [
+                          "slack",
+                          "telegram",
+                          "discord",
+                          "feishu",
+                          "whatsapp",
+                          "googlechat",
+                          "msteams",
+                          "line",
+                          "matrix",
+                          "mattermost",
+                          "signal",
+                          "wecom",
+                          "dingtalk",
+                          "clickclack",
+                          "imessage",
+                          "irc",
+                          "nextcloud-talk",
+                          "nostr",
+                          "qqbot",
+                          "raft",
+                          "reef",
+                          "sms",
+                          "synology-chat",
+                          "tlon",
+                          "twitch",
+                          "zalo",
+                          "zalouser"
+                        ],
+                        "type": "string"
+                      },
+                      "taskID": {
+                        "type": "string"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "thread": {
+                        "minLength": 1,
+                        "pattern": "\\S",
+                        "type": "string"
+                      },
+                      "user_id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "surface",
+                      "text",
+                      "channel",
+                      "thread"
+                    ],
+                    "type": "object"
+                  }
+                ],
                 "properties": {
                   "allow_create": {
                     "default": true,
@@ -102417,6 +102994,16 @@
               }
             },
             "description": "Mission execution authority or control request_id conflict"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlProviderError"
+                }
+              }
+            },
+            "description": "Upstream provider failed while handling control message"
           }
         },
         "summary": "Handle desktop panel message with streaming",
@@ -124503,6 +125090,12 @@
                     },
                     "targetMessageID": {
                       "type": "string"
+                    },
+                    "uncheckpointedFiles": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
                     }
                   },
                   "required": [
@@ -132937,6 +133530,30 @@
             "application/json": {
               "schema": {
                 "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "properties": {
+                      "request": {
+                        "pattern": "\\S",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "request"
+                    ]
+                  },
+                  {
+                    "properties": {
+                      "attachments": {
+                        "minItems": 1,
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "attachments"
+                    ]
+                  }
+                ],
                 "properties": {
                   "attachments": {
                     "items": {
@@ -156545,6 +157162,30 @@
             "application/json": {
               "schema": {
                 "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "properties": {
+                      "text": {
+                        "pattern": "\\S",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "text"
+                    ]
+                  },
+                  {
+                    "properties": {
+                      "attachments": {
+                        "minItems": 1,
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "attachments"
+                    ]
+                  }
+                ],
                 "properties": {
                   "attachments": {
                     "items": {
