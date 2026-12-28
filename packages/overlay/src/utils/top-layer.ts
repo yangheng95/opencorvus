@@ -1,3 +1,5 @@
+import { isPlainEscapeKey } from "./keyboard"
+
 const VIEWPORT_COVERAGE_TRANSITION_EVENT = "opencorvus:viewport-coverage-transition"
 const pendingRequests = new Set<{ element: HTMLElement }>()
 type ViewportCoverageTransition = { beforeRequest: boolean; focusTarget?: Node }
@@ -10,12 +12,13 @@ const WORKSPACE_TABBABLE_SELECTOR = [
   'select:not(:disabled)',
   'textarea:not(:disabled)',
   'summary',
-  '[tabindex]:not([tabindex="-1"])',
+  'iframe',
+  '[tabindex]',
   '[contenteditable="true"]',
 ].join(", ")
 
 /** True when pointer coordinates fall outside an expanded workspace's border box (i.e. on its modal backdrop). */
-export function isBackdropPointerOutside(
+function isBackdropPointerOutside(
   rect: Pick<DOMRectReadOnly, "left" | "right" | "top" | "bottom">,
   point: Pick<MouseEvent, "clientX" | "clientY">,
 ): boolean {
@@ -27,9 +30,15 @@ export function isBackdropPointerOutside(
   )
 }
 
+function workspaceFocusAvailable(el: HTMLElement): boolean {
+  return !el.closest('[hidden], [inert], [aria-hidden="true"]') &&
+    !el.matches(':disabled, [disabled], [aria-disabled="true"]') &&
+    el.getClientRects().length > 0 && getComputedStyle(el).visibility === "visible"
+}
+
 function findWorkspaceTabbableElements(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(WORKSPACE_TABBABLE_SELECTOR)).filter(
-    (el) => !el.closest('[hidden], [inert], [aria-hidden="true"]') && el.getClientRects().length > 0,
+    (el) => el.tabIndex >= 0 && workspaceFocusAvailable(el),
   )
 }
 
@@ -45,10 +54,7 @@ export function resolveWorkspaceInitialFocus(
   activeElement: Element | null,
 ): HTMLElement | undefined {
   const preferred = Array.from(container.querySelectorAll<HTMLElement>("[data-workspace-initial-focus]")).find(
-    (el) =>
-      !el.closest('[hidden], [inert], [aria-hidden="true"]') &&
-      !el.matches(':disabled, [aria-disabled="true"]') &&
-      el.getClientRects().length > 0,
+    workspaceFocusAvailable,
   )
   if (preferred) {
     return activeElement && preferred.contains(activeElement) ? undefined : preferred
@@ -123,7 +129,13 @@ export function hasBlockingModalLayer(
   doc: Pick<Document, "querySelector" | "querySelectorAll"> & { body?: { style?: { pointerEvents?: string } } | null } = document,
   excludeWorkspace?: Element | null,
 ): boolean {
-  if (doc.querySelector(BLOCKING_MODAL_LAYER_SELECTOR) || doc.body?.style?.pointerEvents === "none") {
+  // A workspace can be expanded inside an existing dialog. Only layers
+  // outside that ancestry (including its own nested menus) supersede it.
+  if (excludeWorkspace?.closest(BLOCKING_MODAL_LAYER_SELECTOR)) {
+    for (const layer of doc.querySelectorAll(BLOCKING_MODAL_LAYER_SELECTOR)) {
+      if (!layer.contains(excludeWorkspace) && !layer.closest("[inert]")) return true
+    }
+  } else if (doc.querySelector(BLOCKING_MODAL_LAYER_SELECTOR) || doc.body?.style?.pointerEvents === "none") {
     return true
   }
   if (!excludeWorkspace) return Boolean(doc.querySelector(ARTIFACT_WORKSPACE_LAYER_SELECTOR))
@@ -194,17 +206,7 @@ export function openArtifactWorkspace(element: HTMLElement): void {
       }
     }
     const onEscapeBubble = (event: KeyboardEvent) => {
-      if (
-        event.key !== "Escape" ||
-        event.defaultPrevented ||
-        event.isComposing ||
-        event.altKey ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.shiftKey
-      ) {
-        return
-      }
+      if (event.defaultPrevented || !isPlainEscapeKey(event)) return
       if (hasBlockingModalLayer(doc, element) || !element.matches(":popover-open")) return
       event.preventDefault()
       event.stopPropagation()

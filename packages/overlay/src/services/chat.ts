@@ -11,7 +11,7 @@ import {
 import {
   messageStore,
   foregroundStop,
-  ownsForegroundInput,
+  settleConfirmedStop,
   type ForegroundStopTarget,
   setChatRequest,
   abortChatRequest,
@@ -24,7 +24,7 @@ import { appStore, setConnectionStatus } from "../store/app"
 import { workspaceMode, beginWorkspaceSelection } from "./workspace"
 import { currentOpenCorvusModel, currentOpenCorvusPromptModel, currentOpenCorvusVariant, selectTask } from "./task"
 import { ingestPersistedConversationMessage } from "./tree-writer"
-import { composerSubmission, forgetComposerSubmission } from "./composer-draft"
+import { composerSubmission } from "./composer-draft"
 import { conversationSourceDirectory } from "./conversation"
 import { taskOwningDirectory } from "./task-directory"
 import { directoryScopedPath, taskScopedPath } from "./task-path"
@@ -177,9 +177,7 @@ export async function stopChatRequest(foreground?: ForegroundStopTarget): Promis
       captureApiAuthority(),
       foreground.expectedInputMessageID,
     )
-    // The executing input can outlive navigation or have a different transport
-    // from a waiting command. Only its own transport may be retired.
-    if (!request || !ownsForegroundInput(request, foreground)) return true
+    settleConfirmedStop(request, foreground)
   } else {
     if (!request) return false
     assertApiAuthorityCurrent(request.authority)
@@ -188,14 +186,8 @@ export async function stopChatRequest(foreground?: ForegroundStopTarget): Promis
       return true
     }
     await abortChatTargetRemote(request.target, request.authority, request.messageID)
+    settleConfirmedStop(request)
   }
-  if (messageStore.chatRequest?.requestID === request.requestID) {
-    abortChatRequest()
-  } else {
-    request.controller.abort()
-  }
-  if (isApiAuthorityCurrent(request.authority) && request.composerDraftKey && request.messageID)
-    forgetComposerSubmission(request.composerDraftKey, request.messageID)
   return true
 }
 

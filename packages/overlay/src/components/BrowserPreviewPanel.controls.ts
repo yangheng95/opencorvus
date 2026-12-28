@@ -5,7 +5,7 @@ import {
 } from "../utils/browser-viewport"
 import type { createDockState } from "./BrowserPreviewPanel.dock"
 
-export function resolveBrowserPreviewViewport(
+function resolveBrowserPreviewViewport(
   resolvedSize: { widthPx: number | null; heightPx: number | null },
   stageSize?: { width: number; height: number },
 ) {
@@ -15,7 +15,7 @@ export function resolveBrowserPreviewViewport(
   )
 }
 
-export function resolveEmbeddedResponsiveViewport(
+function resolveEmbeddedResponsiveViewport(
   stageSize: { width: number; height: number } | undefined,
   zoom = 1,
 ) {
@@ -203,12 +203,7 @@ export function createBrowserControls(
     live.disconnect()
   }
   function retryLiveConnection() {
-    if (targetBucket() === "real") {
-      if (targetMode() === "extension") connectRealBrowser()
-      else connectNativeRemoteBrowser(lastLiveUrl())
-      return
-    }
-    requestAddressNavigation(lastLiveUrl() || displayedAddress() || "about:blank")
+    void live.retryOpen()
   }
   function fallbackToIsolated() {
     const url = lastLiveUrl() || displayedAddress() || undefined

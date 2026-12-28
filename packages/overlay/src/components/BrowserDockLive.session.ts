@@ -26,6 +26,23 @@ type LiveFailure = {
   detail?: string
 }
 
+type OpenRequest = { mode: BrowserTargetMode; url?: string; viewport?: Viewport; browserTabId?: number }
+type OpenScope = Parameters<typeof browserDockScopeTransition>[0]
+
+export function admitBrowserOpen(request: OpenRequest, origin: OpenScope, generation: number) {
+  const snapshot = { ...request, viewport: request.viewport && { ...request.viewport } }
+  let sessionID = origin.sessionID
+  return {
+    get sessionID() { return sessionID },
+    bindSession(id: string) { sessionID = id },
+    input: () => browserDockOpenInput({ ...snapshot, sessionID }),
+    retry(scope: OpenScope, currentGeneration: number) {
+      if (generation !== currentGeneration || !isApiAuthorityCurrent(origin.authority)) return
+      if (browserDockScopeTransition(origin, scope, sessionID, undefined) === "keep") return snapshot
+    },
+  }
+}
+
 export function createDockBrowser(props: {
   active: () => boolean
   sessionID: () => string | undefined
@@ -77,12 +94,12 @@ export function createDockBrowser(props: {
   let generation = 0
   let tail = Promise.resolve()
   let openAbort: AbortController | undefined
-  let pendingOpenSessionID: string | undefined
+  let openIntent: ReturnType<typeof admitBrowserOpen> | undefined
   function disconnect(close = true) {
     generation++
+    openIntent = undefined
     openAbort?.abort()
     openAbort = undefined
-    pendingOpenSessionID = undefined
     const old = untrack(connection)
     const afterClose = old?.mode === "extension" ? props.onExtensionActivity : undefined
     batch(() => {
@@ -109,7 +126,7 @@ export function createDockBrowser(props: {
     } else if (old && inProject(old)) afterClose?.()
   }
   createEffect(on(scope, (next, previous) => {
-    if (previous && browserDockScopeTransition(previous, next, pendingOpenSessionID, connection()) === "disconnect") disconnect()
+    if (previous && browserDockScopeTransition(previous, next, openIntent?.sessionID, connection()) === "disconnect") disconnect()
   }))
   onCleanup(disconnect)
 
@@ -179,12 +196,25 @@ export function createDockBrowser(props: {
 
   function navigate(url: string | undefined, viewport?: Viewport, browserTabId?: number) {
     if (connection() || opening()) return url ? input({ kind: "navigate", url }) : Promise.resolve()
+    return open({ mode: props.targetMode(), url, viewport, browserTabId })
+  }
+
+  function retryOpen() {
+    if (connection()) return recover()
+    const request = openIntent?.retry(scope(), generation)
+    if (request && !opening()) return open(request)
+    return Promise.resolve()
+  }
+
+  function open(request: OpenRequest) {
     const origin = scope()
+    const intent = admitBrowserOpen(request, origin, generation)
+    openIntent = intent
+    const { mode: targetMode, url } = request
     if (!origin.directory.trim()) {
       setError({ key: "browser_preview.live.project_required" }, "connection")
       return Promise.resolve()
     }
-    const targetMode = props.targetMode()
     setOpeningMode(targetMode)
     setFailure(undefined)
     return enqueue(async (valid) => {
@@ -202,13 +232,13 @@ export function createDockBrowser(props: {
             experience: "chat",
             signal: controller.signal,
             onSessionCreated: (createdID) => {
-              if (valid()) pendingOpenSessionID = createdID
+              if (valid()) intent.bindSession(createdID)
             },
           })
           if (!valid()) return
-          pendingOpenSessionID = sessionID
         }
-        const openInput = browserDockOpenInput({ sessionID, mode: targetMode, url, viewport, browserTabId })
+        intent.bindSession(sessionID)
+        const openInput = intent.input()
         const result = await openBrowserSession(openInput, origin.authority, origin.directory, controller.signal)
         const target = { ...origin, sessionID, browserSessionID: result.sessionId, ownedLiveSession: true, mode: targetMode }
         if (!valid()) {
@@ -216,15 +246,13 @@ export function createDockBrowser(props: {
           return
         }
         batch(() => {
+          openIntent = undefined
           update(result)
           setConnection(target)
         })
       } finally {
         if (openAbort === controller) openAbort = undefined
-        if (valid()) {
-          pendingOpenSessionID = undefined
-          setOpeningMode(undefined)
-        }
+        if (valid()) setOpeningMode(undefined)
         if (valid() && targetMode === "extension") props.onExtensionActivity?.()
       }
     }, { kind: "connection", url })
@@ -232,7 +260,11 @@ export function createDockBrowser(props: {
 
   function openRealBrowser(options: { url?: string; browserTabId?: number; viewport?: Viewport } = {}) {
     if (props.targetMode() === "extension" || props.targetMode() === "remote_debugging") {
-      return navigate(options.url, options.viewport, options.browserTabId)
+      if (connection() || opening()) {
+        if (options.browserTabId === undefined) return navigate(options.url, options.viewport)
+        disconnect()
+      }
+      return open({ ...options, mode: options.browserTabId === undefined ? props.targetMode() : "extension" })
     }
   }
 
@@ -419,7 +451,7 @@ export function createDockBrowser(props: {
 
   return {
     activeMode, state, current, frame, frameDocument, agent, opening, switchingOwnership, error, failureSummary,
-    failureDetail, failureKind, capture, attach, navigate, openRealBrowser, attachRealTab,
+    failureDetail, failureKind, capture, attach, navigate, retryOpen, openRealBrowser, attachRealTab,
     disconnect, input, ownership, screenshot, devtools,
     refreshRealTabs: props.onExtensionActivity,
     resize: (viewport: Viewport) => changeViewport(viewport),

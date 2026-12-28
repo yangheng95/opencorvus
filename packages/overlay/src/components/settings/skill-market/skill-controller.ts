@@ -32,6 +32,22 @@ import { type SkillItem, type SkillLibraryRead } from "./model"
 import { fileToBase64, droppedSkillPayload } from "./file-import"
 import { isRemoteUrl } from "./presentation"
 
+// Each successful inventory publication replaces its scope object. Keep the
+// retired receipt read-only even if the panel is reopened before a successful read.
+const [retiredInventory, setRetiredInventory] = createSignal<SkillInventoryScope>()
+
+export function retireSkillInventory(owner: SkillInventoryScope) {
+  const receipt = appStore.skillInventoryScope
+  if (receipt?.directory === owner.directory && receipt.authority.revision === owner.authority.revision) {
+    setRetiredInventory(receipt)
+  }
+}
+
+export function skillInventoryWritable() {
+  const receipt = appStore.skillInventoryScope
+  return !!receipt && isApiAuthorityCurrent(receipt.authority) && receipt !== retiredInventory()
+}
+
 export function createSkillController(scope: ResourceScope) {
   const {
     refs,
@@ -72,6 +88,7 @@ export function createSkillController(scope: ResourceScope) {
     const scope = appStore.skillInventoryScope
     return scope !== null && ownsSkillScope(scope)
   }
+  const canMutateSkills = () => skillInventoryCurrent() && skillInventoryWritable() && !loading()
   const poolSkills = createMemo(() => (skillInventoryCurrent() ? (appStore.skills as SkillItem[]) : []))
   const [installedSkillQuery, setInstalledSkillQuery] = createSignal("")
   const [mountingSkillNames, setMountingSkillNames] = createSignal<Set<string>>(new Set())
@@ -172,7 +189,7 @@ export function createSkillController(scope: ResourceScope) {
 
   async function handleMountSkillToActiveSquad(item: SkillItem) {
     const owner = skillScope()
-    if (!owner) return
+    if (!owner || !canMutateSkills()) return
     const { directory } = owner
     const expertSquadID = currentMatrix()?.active_profile
     if (!directory || !expertSquadID || mountingSkillNames().has(item.name)) return
@@ -226,7 +243,7 @@ export function createSkillController(scope: ResourceScope) {
 
   async function handleRemoveSkill(source: string, kind: string, name: string) {
     const owner = skillScope()
-    if (!owner || loading() || skillConfirmOpen) return
+    if (!owner || !canMutateSkills() || skillConfirmOpen) return
     const { directory } = owner
     if (!directory) {
       setPanelNotice("workspace.no_directory", { tone: "warning" })
@@ -240,16 +257,17 @@ export function createSkillController(scope: ResourceScope) {
     try {
       confirmed = await nativeConfirm(t("skill.delete_confirm", { name }), {
         okTone: "danger",
-        openingGuard: () => skillScope() === owner && !loading(),
+        openingGuard: () => skillScope() === owner && canMutateSkills(),
       })
     } finally {
       skillConfirmOpen = false
     }
-    if (!confirmed || skillScope() !== owner || loading()) return
+    if (!confirmed || skillScope() !== owner || !canMutateSkills()) return
     setLoading(true)
     setNotice(undefined)
     try {
       await deleteSkill(source, kind, owner)
+      retireSkillInventory(owner)
       if (skillScope() !== owner) return
       await refreshSkillLibrary(directory)
       if (skillScope() === owner) {
@@ -291,7 +309,7 @@ export function createSkillController(scope: ResourceScope) {
 
   async function handleUpdateSkill(item: SkillItem, source: SkillUpdateSource) {
     const owner = skillScope()
-    if (!owner || loading()) return
+    if (!owner || !canMutateSkills()) return
     const { directory } = owner
     if (!directory) {
       setPanelNotice("workspace.no_directory", { tone: "warning" })
@@ -301,6 +319,7 @@ export function createSkillController(scope: ResourceScope) {
     setNotice(undefined)
     try {
       const result = await updateSkill(item.name, source, owner)
+      retireSkillInventory(owner)
       if (skillScope() !== owner) return
       await refreshSkillLibrary(directory)
       if (skillScope() === owner) {
@@ -355,7 +374,12 @@ export function createSkillController(scope: ResourceScope) {
     }
   }
 
-  const { form, reportSkillImportFailure } = createSkillInstallForm(scope, skillScope, refreshSkillLibrary, () => {
+  const { form, reportSkillImportFailure } = createSkillInstallForm(scope, skillScope, async (directory) => {
+    const owner = skillScope()
+    if (!owner || owner.directory !== directory) return
+    retireSkillInventory(owner)
+    await refreshSkillLibrary(directory)
+  }, () => {
     setMountingSkillNames(new Set<string>())
     setSkillDragActive(false)
   })
@@ -403,6 +427,7 @@ export function createSkillController(scope: ResourceScope) {
             : payload.file && content !== undefined
               ? await importSkillFile(payload.file.name, content, policy, owner)
               : undefined
+      if (imported) retireSkillInventory(owner)
       if (!imported || !owns()) return
       const installedNames = imported.names?.length ? imported.names.join(", ") : imported.name
       setPanelNotice("skill.drop_success", { vars: () => ({ name: installedNames }), tone: "success" })
@@ -448,6 +473,7 @@ export function createSkillController(scope: ResourceScope) {
     skillReadPending,
     skillReloadLabel,
     skillInventoryCurrent,
+    canMutateSkills,
     poolSkills,
     installedSkillQuery,
     setInstalledSkillQuery,

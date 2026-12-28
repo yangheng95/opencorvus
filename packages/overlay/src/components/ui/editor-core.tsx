@@ -1,41 +1,21 @@
-import { markdownEdit, type MarkdownCommand } from "../../utils/markdown-edits"
-import { taskChange, type TaskMarker } from "../../utils/markdown-source-map"
+import { markdownEdit } from "../../utils/markdown-edits"
+import { taskChange } from "../../utils/markdown-source-map"
 import { indentUnit } from "@codemirror/language"
 import { Compartment, EditorSelection, EditorState, Prec } from "@codemirror/state"
 import { diff } from "@codemirror/merge"
 import { isolateHistory, redo, undo } from "@codemirror/commands"
 import { gotoLine, openSearchPanel, searchKeymap, SearchQuery, setSearchQuery } from "@codemirror/search"
-import {
-  closeHoverTooltips,
-  hasHoverTooltips,
-  highlightTrailingWhitespace,
-  highlightWhitespace,
-  hoverTooltip,
-  keymap,
-  runScopeHandlers,
-} from "@codemirror/view"
+import { highlightTrailingWhitespace, highlightWhitespace, keymap, runScopeHandlers } from "@codemirror/view"
 import { basicSetup, EditorView } from "codemirror"
-import { createEffect, createSignal, on, onCleanup, onMount, splitProps, type JSX } from "solid-js"
+import { createEffect, createSignal, on, onCleanup, onMount, splitProps } from "solid-js"
 import { t } from "../../utils/i18n"
-import { isImeKeyboardEvent } from "../../utils/keyboard"
-import { isCodeEditorHoverEligible } from "../../utils/code-editor-hover"
-import { hasBlockingModalLayer } from "../../utils/top-layer"
-import { lintGutter } from "@codemirror/lint"
-import {
-  diagnosticScope,
-  editorDiagnostics,
-  fetchLspDefinition,
-  fetchLspHover,
-  type EditorLocation,
-} from "../../services/lsp"
 import {
   codeEditorIndentString,
   cycleCodeEditorIndent,
   detectCodeEditorIndent,
   type CodeEditorIndentConfig,
 } from "../../utils/code-editor-indent"
-import { codeEditorSearchMemory, type CodeEditorSearchQuery } from "../../services/code-editor-search"
-import type { CodeEditorReadingPosition } from "../../services/code-editor-reading"
+import { codeEditorSearchMemory } from "../../services/code-editor-search"
 import { editorLanguage } from "./code-editor-language"
 import { createCodeEditorLocale } from "./code-editor-locale"
 import { codeEditorContent } from "./code-editor-content"
@@ -48,121 +28,21 @@ import {
   codeEditorValue,
   convertCodeEditorLineEndingEffects,
 } from "./code-editor-line-endings"
-import { createEditorReveal, type EditorRevealRequest } from "./editor-reveal"
+import { createEditorReveal } from "./editor-reveal"
 import { overlayCodeEditorExtensions, revealLinesEffect } from "./code-editor-theme"
+
+import {
+  createEditorServices, DEFAULT_CODE_EDITOR_FONT_SIZE, sharedCodeEditorFontSize, sharedCodeEditorWhitespace,
+  type CodeEditorProps, type CodeEditorSelectionInfo,
+} from "./editor-support"
+export {
+  DEFAULT_CODE_EDITOR_FONT_SIZE, MIN_CODE_EDITOR_FONT_SIZE, MAX_CODE_EDITOR_FONT_SIZE, sharedCodeEditorFontSize,
+  sharedCodeEditorWhitespace, setSharedCodeEditorFontSize, setSharedCodeEditorWhitespace, type CodeEditorNavigation,
+  type CodeEditorSelectionInfo, type CodeEditorProps,
+} from "./editor-support"
 
 const goToLineBindings = searchKeymap.filter((binding) => binding.run === gotoLine)
 const filePaneLineScope = "file-pane-line-navigation"
-const CODE_EDITOR_FONT_SIZE_KEY = "opencorvus.codeEditor.fontSize"
-const CODE_EDITOR_WHITESPACE_KEY = "opencorvus.codeEditor.showWhitespace"
-export const DEFAULT_CODE_EDITOR_FONT_SIZE = 13
-export const MIN_CODE_EDITOR_FONT_SIZE = 10
-export const MAX_CODE_EDITOR_FONT_SIZE = 22
-
-function clampCodeEditorFontSize(size: number): number {
-  if (!Number.isFinite(size)) return DEFAULT_CODE_EDITOR_FONT_SIZE
-  return Math.min(MAX_CODE_EDITOR_FONT_SIZE, Math.max(MIN_CODE_EDITOR_FONT_SIZE, Math.round(size)))
-}
-
-function readStoredCodeEditorFontSize(): number {
-  try {
-    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(CODE_EDITOR_FONT_SIZE_KEY) : null
-    if (!raw) return DEFAULT_CODE_EDITOR_FONT_SIZE
-    return clampCodeEditorFontSize(Number(raw))
-  } catch {
-    return DEFAULT_CODE_EDITOR_FONT_SIZE
-  }
-}
-
-function readStoredCodeEditorWhitespace(): boolean {
-  try {
-    return typeof localStorage !== "undefined" && localStorage.getItem(CODE_EDITOR_WHITESPACE_KEY) === "1"
-  } catch {
-    return false
-  }
-}
-
-const [sharedCodeEditorFontSize, setSharedCodeEditorFontSizeSignal] = createSignal<number>(
-  readStoredCodeEditorFontSize(),
-)
-const [sharedCodeEditorWhitespace, setSharedCodeEditorWhitespaceSignal] = createSignal<boolean>(
-  readStoredCodeEditorWhitespace(),
-)
-
-export { sharedCodeEditorFontSize, sharedCodeEditorWhitespace }
-
-export function setSharedCodeEditorFontSize(size: number): void {
-  const next = clampCodeEditorFontSize(size)
-  setSharedCodeEditorFontSizeSignal(next)
-  try {
-    if (typeof localStorage !== "undefined") {
-      localStorage.setItem(CODE_EDITOR_FONT_SIZE_KEY, String(next))
-    }
-  } catch {
-    // Ignore storage errors.
-  }
-}
-
-export function setSharedCodeEditorWhitespace(enabled: boolean): void {
-  setSharedCodeEditorWhitespaceSignal(enabled)
-  try {
-    if (typeof localStorage !== "undefined") {
-      localStorage.setItem(CODE_EDITOR_WHITESPACE_KEY, enabled ? "1" : "0")
-    }
-  } catch {
-    // Ignore storage errors.
-  }
-}
-
-export interface CodeEditorNavigation {
-  history(action: "undo" | "redo"): boolean
-  applyMarkdownEdit(command: MarkdownCommand | { kind: "check"; task: TaskMarker }, expected: string): boolean
-  focus(): void
-  selectionKey(): string
-  scroller: HTMLElement
-  readScroll(): { line: number; offset: number }
-  lineTop(line: number): number
-  setScroll(top: number): number
-  find: () => void
-  replace: () => void
-  goToLine: () => void
-  revealLine: (line: number, column?: number) => void
-  handleGoToLineShortcut: (event: KeyboardEvent) => boolean
-}
-
-export interface CodeEditorSelectionInfo {
-  line: number
-  column: number
-  startLine: number
-  endLine: number
-  selectedChars: number
-  selectedLines: number
-  selectedText: string
-}
-
-export interface CodeEditorProps extends EditorRevealRequest, Omit<JSX.HTMLAttributes<HTMLDivElement>, "class" | "classList" | "onChange"> {
-  value: string
-  ariaLabel: string
-  onValueChange: (value: string) => void
-  onImagePaste?: (files: File[]) => void
-  onSourceActive?: () => void
-  directory?: string
-  savedRevision?: unknown
-  onNavigateToLocation?: (location: EditorLocation) => void
-  onOpenProblems?: () => void
-  onNavigationReady?: (navigation: CodeEditorNavigation | undefined) => void
-  onSelectionInfoChange?: (info: CodeEditorSelectionInfo) => void
-  initialSearchQuery?: CodeEditorSearchQuery
-  onSearchQueryChange?: (query: CodeEditorSearchQuery) => void
-  initialReadingPosition?: CodeEditorReadingPosition
-  onRetireReadingPosition?: (position: CodeEditorReadingPosition) => void
-  onGoToLineShortcut?: () => void
-  onAddToChatShortcut?: () => void
-  shouldFocusOnMount?: () => boolean
-  readOnly?: boolean
-  class?: string
-}
-
 export function createEditorCore(props: CodeEditorProps) {
   const [local, rest] = splitProps(props, [
     "value",
@@ -192,6 +72,10 @@ export function createEditorCore(props: CodeEditorProps) {
   ])
   let host: HTMLDivElement | undefined
   let view: EditorView | undefined
+  const {
+    editorServices, diagnostics, languageError, setLanguageError, observeHover,
+    handleEditorZoomKeyDown, cancelLanguageRequests, dismissHoverTooltip, retireRequests,
+  } = createEditorServices(local, () => view)
   const initialReadingPosition = local.initialReadingPosition
   const wrapping = createCodeEditorWrapping(() => view ? [view] : [], initialReadingPosition?.lineWrapping)
   let applyingExternalValue = false
@@ -314,6 +198,7 @@ export function createEditorCore(props: CodeEditorProps) {
         indentCompartment.of(indentExtensions(indentConfig())),
         readOnlyCompartment.of(readOnlyExtensions(!!local.readOnly)),
         EditorView.updateListener.of((update) => {
+          if (update.docChanged) retireRequests()
           if (update.selectionSet || update.docChanged || update.startState.field(codeEditorLineEndings) !== update.state.field(codeEditorLineEndings)) {
             syncSelectionAndLineEndings(update.state)
           }
@@ -333,26 +218,8 @@ export function createEditorCore(props: CodeEditorProps) {
       target.scrollIntoView({ block: "nearest", inline: "nearest" })
     }
     editor.dom.addEventListener("focusin", revealPanelFocus)
-    const doc = editor.dom.ownerDocument
-    const syncHoverVisibility = () => {
-      if (view !== editor) return
-      if (!hover && !hasHoverTooltips(editor.state)) return
-      if (!editorHoverEligible(editor)) dismissHoverTooltip()
-    }
-    const hoverVisibilityObserver = typeof ResizeObserver === "function" ? new ResizeObserver(syncHoverVisibility) : undefined
-    hoverVisibilityObserver?.observe(host)
-    doc.addEventListener("focusin", syncHoverVisibility, true)
-    doc.addEventListener("pointerdown", syncHoverVisibility, true)
-    doc.addEventListener("keydown", syncHoverVisibility, true)
-    doc.addEventListener("visibilitychange", syncHoverVisibility)
-    onCleanup(() => {
-      editor.dom.removeEventListener("focusin", revealPanelFocus)
-      hoverVisibilityObserver?.disconnect()
-      doc.removeEventListener("focusin", syncHoverVisibility, true)
-      doc.removeEventListener("pointerdown", syncHoverVisibility, true)
-      doc.removeEventListener("keydown", syncHoverVisibility, true)
-      doc.removeEventListener("visibilitychange", syncHoverVisibility)
-    })
+    observeHover(editor, host)
+    onCleanup(() => editor.dom.removeEventListener("focusin", revealPanelFocus))
     local.onNavigationReady?.({
       history: action => view === editor && !local.readOnly && !editor.composing &&
         (action === "undo" ? undo(editor) : redo(editor)),
@@ -496,25 +363,6 @@ export function createEditorCore(props: CodeEditorProps) {
       : t("code_editor.indent_spaces", { size: config.size })
   }
 
-  function handleEditorZoomKeyDown(event: KeyboardEvent): void {
-    if (event.defaultPrevented || isImeKeyboardEvent(event) || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey)) {
-      return
-    }
-    if (event.key === "=" || event.key === "+") {
-      event.preventDefault()
-      event.stopPropagation()
-      setSharedCodeEditorFontSize(sharedCodeEditorFontSize() + 1)
-    } else if (event.key === "-") {
-      event.preventDefault()
-      event.stopPropagation()
-      setSharedCodeEditorFontSize(sharedCodeEditorFontSize() - 1)
-    } else if (event.key === "0") {
-      event.preventDefault()
-      event.stopPropagation()
-      setSharedCodeEditorFontSize(DEFAULT_CODE_EDITOR_FONT_SIZE)
-    }
-  }
-
   function toggleLineEnding(): void {
     const editor = view
     if (!editor || local.readOnly) return
@@ -572,103 +420,8 @@ export function createEditorCore(props: CodeEditorProps) {
     applyingExternalValue = false
   })
 
-  const [languageError, setLanguageError] = createSignal(false)
-  const diagnostics = () => local.directory ? editorDiagnostics(diagnosticScope(local.directory), local.path) : undefined
-  const documentRequest = (editor: EditorView, offset: number) => {
-    const doc = editor.state.doc
-    const row = doc.lineAt(offset)
-    return { path: local.path, line: row.number, character: offset - row.from + 1, content: doc.toString() }
-  }
-  let hover: AbortController | undefined
-  let navigate: AbortController | undefined
-
-  function editorHoverEligible(editor: EditorView): boolean {
-    const dom = editor.dom
-    const doc = dom.ownerDocument
-    return isCodeEditorHoverEligible({
-      connected: dom.isConnected,
-      hiddenOrInertAncestor: Boolean(dom.closest('[hidden], [inert], [aria-hidden="true"], [data-open="false"]')),
-      hasLayoutBox: dom.getClientRects().length > 0,
-      blockingModalOpen: hasBlockingModalLayer(doc),
-      documentHidden: doc.visibilityState === "hidden",
-    })
-  }
-
-  function dismissHoverTooltip(): void {
-    hover?.abort()
-    hover = undefined
-    if (view && hasHoverTooltips(view.state)) {
-      view.dispatch({ effects: closeHoverTooltips })
-    }
-  }
-  async function goToDefinition(editor: EditorView, offset: number) {
-    const directory = local.directory
-    if (!directory || !editor.state.wordAt(offset)) return
-    navigate?.abort()
-    navigate = new AbortController()
-    const { signal } = navigate
-    const doc = editor.state.doc
-    try {
-      const { locations } = await fetchLspDefinition(directory, documentRequest(editor, offset), signal)
-      if (!signal.aborted && locations[0] && editor.state.doc === doc) local.onNavigateToLocation?.(locations[0])
-    } catch {
-      if (!signal.aborted) setLanguageError(true)
-    }
-  }
-  const editorServices = [
-    lintGutter(),
-    keymap.of([{ key: "F12", run(editor) {
-      if (!local.directory) return false
-      void goToDefinition(editor, editor.state.selection.main.head)
-      return true
-    } }]),
-    EditorView.domEventHandlers({
-      mousedown(event, editor) {
-        if (!(event.ctrlKey || event.metaKey) || event.button !== 0 || !local.directory) return false
-        const offset = editor.posAtCoords({ x: event.clientX, y: event.clientY })
-        if (offset === null || !editor.state.wordAt(offset)) return false
-        event.preventDefault()
-        void goToDefinition(editor, offset)
-        return true
-      },
-    }),
-    hoverTooltip(async (editor, offset) => {
-      const directory = local.directory
-      const word = editor.state.wordAt(offset)
-      if (!directory || !word || !editorHoverEligible(editor)) return null
-      hover?.abort()
-      hover = new AbortController()
-      const { signal } = hover
-      const doc = editor.state.doc
-      try {
-        const result = await fetchLspHover(directory, documentRequest(editor, offset), signal)
-        if (signal.aborted || editor.state.doc !== doc || !editorHoverEligible(editor) || !result.found || !result.contents) {
-          return null
-        }
-        const contents = result.contents
-        return {
-          pos: word.from, end: word.to, above: true,
-          create() {
-            const dom = document.createElement("div")
-            dom.className = "editor-type-tooltip"
-            dom.textContent = contents
-            return { dom }
-          },
-        }
-      } catch {
-        if (!signal.aborted) setLanguageError(true)
-        return null
-      }
-    }),
-  ]
-
-  function cancelLanguageRequests() {
-    dismissHoverTooltip()
-    navigate?.abort()
-  }
-
   function disposeEditor() {
-    dismissHoverTooltip()
+    cancelLanguageRequests()
     if (view) local.onRetireReadingPosition?.({
       selection: view.state.selection,
       scroll: view.scrollSnapshot(),

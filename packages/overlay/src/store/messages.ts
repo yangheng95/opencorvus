@@ -1,6 +1,7 @@
 import type { ChatAttachment } from "../services/attachment-reference"
 import { createStore } from "solid-js/store"
-import type { ApiAuthority } from "../services/api"
+import { isApiAuthorityCurrent, type ApiAuthority } from "../services/api-state"
+import { forgetComposerSubmission } from "../services/composer-draft"
 import { projectDirectoryKey } from "../utils/project-directory"
 import type { WorkLedgerChatRow } from "../services/work-ledger"
 
@@ -108,6 +109,21 @@ export function ownsForegroundInput(request: ChatRequestState | null, target: Fo
   return request?.target.kind === "session" && request.target.sessionID === target.sessionID &&
     projectDirectoryKey(request.target.directory) === projectDirectoryKey(target.directory) &&
     request.messageID === target.expectedInputMessageID
+}
+
+/** A confirmed stop belongs to the captured transport, even after navigation. */
+export function settleConfirmedStop(request: ChatRequestState | null, target?: ForegroundStopTarget): void {
+  if (!request || !isApiAuthorityCurrent(request.authority)) return
+  if (target && !ownsForegroundInput(request, target)) return
+  const active = store.chatRequest
+  if (active?.requestID === request.requestID && active.controller === request.controller) {
+    abortChatRequest()
+  } else {
+    request.controller.abort()
+    if (active?.requestID !== request.requestID) clearDispatchedSessionReceipt(request.requestID)
+    if (active?.messageID === request.messageID && active?.composerDraftKey === request.composerDraftKey) return
+  }
+  if (request.composerDraftKey && request.messageID) forgetComposerSubmission(request.composerDraftKey, request.messageID)
 }
 
 export function clearDispatchedSessionReceipt(requestID: string): void {

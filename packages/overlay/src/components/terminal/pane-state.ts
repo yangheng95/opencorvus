@@ -9,7 +9,7 @@ import { formatErrorDetails } from "../../services/diagnostics"
 import {
   clearTerminalTabState, type TerminalOutputRange, terminalReceipt, type TerminalOperation, removePtySession,
   observeTerminalCommand, ownsTerminalInput, type TerminalLaunch, type TerminalTabRuntimeState, resizePtySession, setTerminalPaneActiveCommand,
-  setTerminalTabState, terminalProfileIconName, type PtySessionInfo, type TerminalProfileInfo,
+  quoteDirectoryForShell, setTerminalTabState, terminalProfileIconName, type PtySessionInfo, type TerminalProfileInfo,
 } from "../../services/pty"
 import type { StreamHandle } from "../../services/host-transport"
 import { AppLog } from "../../utils/log"
@@ -22,6 +22,29 @@ import {
 } from "./model"
 import { createTerminalInput } from "./input"
 import { createTerminalSearch } from "./search"
+
+export function createLaunchInput(options: Parameters<typeof createTerminalInput>[0]) {
+  let pendingDirectory = ""
+  const input = createTerminalInput({
+    ...options,
+    running: () => !pendingDirectory && options.running(),
+  })
+  return {
+    enqueueInput: input.enqueueInput,
+    resetInput: input.resetInput,
+    flushPendingInput: input.flushPendingInput,
+    beginLaunch(directory?: string) {
+      pendingDirectory = directory?.trim() ?? ""
+    },
+    prepareDirectory(icon?: TerminalProfileInfo["icon"]) {
+      if (pendingDirectory) {
+        input.prependInput(`${quoteDirectoryForShell(pendingDirectory, icon)}\r`)
+        pendingDirectory = ""
+      }
+      input.flushPendingInput()
+    },
+  }
+}
 
 export function createPaneState(
   props: TerminalPaneProps,
@@ -60,7 +83,6 @@ export function createPaneState(
     if (receipt.status === "failed") setOperationFailure(receipt)
     else if (operationFailure()?.operation === receipt.operation) setOperationFailure(undefined)
   }
-  let sentInitialDirectory = false
   let activeSessionRef: TerminalLaunch | undefined
 
   const [profiles, setProfiles] = createSignal<TerminalProfileInfo[]>([])
@@ -80,7 +102,7 @@ export function createPaneState(
   const [errorDetails, setErrorDetails] = createSignal<string>("")
   const [errorKey, setErrorKey] = createSignal("")
   const errorSummary = () => (errorKey() ? t(errorKey()) : "")
-  const { enqueueInput, prependInput, flushPendingInput, resetInput } = createTerminalInput({
+  const { enqueueInput, beginLaunch, prepareDirectory, flushPendingInput, resetInput } = createLaunchInput({
     activeSession: () => activeSessionRef,
     disposed: () => disposed,
     running: () => status() === "running",
@@ -350,7 +372,7 @@ export function createPaneState(
     setOperationFailure, publishReceipt, profiles, setProfiles, selectedProfileID, setSelectedProfileID,
     customTitle, setCustomTitle, renaming, setRenaming, renameDraft, setRenameDraft, setSession,
     status, setStatus, setOutputRange, truncationNotice, exportOutput, exitCode, setExitCode, errorDetails,
-    setErrorDetails, setErrorKey, errorSummary, enqueueInput, prependInput, flushPendingInput, resetInput, captureFocusOwner,
+    setErrorDetails, setErrorKey, errorSummary, enqueueInput, beginLaunch, prepareDirectory, flushPendingInput, resetInput, captureFocusOwner,
     restoreTerminalFocus, setSearchResults, search, hasSelection, setHasSelection, handleSelectionChange, scrolledUp, setScrolledUp,
     adjustTerminalFontSize, resetTerminalFontSize, runCommandInTerminal, copiedSelection, setCopiedSelection,
     currentDirectory, shortDirectory, activeProfile, resolvedTitle, paneDisplayTitle, publishTabState, updateScrollState,
@@ -369,8 +391,6 @@ export function createPaneState(
     set pendingBinding(value: typeof pendingBinding) { pendingBinding = value },
     get renameGeneration() { return renameGeneration },
     set renameGeneration(value: typeof renameGeneration) { renameGeneration = value },
-    get sentInitialDirectory() { return sentInitialDirectory },
-    set sentInitialDirectory(value: typeof sentInitialDirectory) { sentInitialDirectory = value },
     get activeSessionRef() { return activeSessionRef },
     set activeSessionRef(value: typeof activeSessionRef) { activeSessionRef = value },
   }

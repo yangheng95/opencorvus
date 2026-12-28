@@ -1,6 +1,7 @@
 import {
   ownsWorkspaceSelection,
   requestWorkspaceSelection,
+  supersedePendingWorkspaceSelection,
   activeDirectory,
   openGlobalChatLauncher,
   applyDirectory,
@@ -30,7 +31,7 @@ import { bumpWorkspaceEpoch, settingsStore } from "../store/settings"
 import { selectConversationSession } from "../services/conversation-session"
 import { type AutomationRunSession } from "../services/automations"
 import { composerDraftText, setComposerDraft } from "../services/composer-draft"
-import { runMainAsync } from "./diagnostics"
+import { runMainAsync, runUserNavigation } from "./diagnostics"
 import { rememberProjectComposerIntent } from "../services/project-composer-preferences"
 import {
   pushWorkspaceLocation,
@@ -303,13 +304,16 @@ export async function handleComposerIntentChange(intent: ComposerIntent): Promis
   if (!activeDirectory()) replaceWorkspaceLocation({ kind: "launcher", ...intent })
 }
 
-export async function openGlobalComposer(intent: ComposerIntent): Promise<void> {
+export async function openGlobalComposer(
+  intent: ComposerIntent,
+  dismissSettings: WorkspaceSettingsDismissal = closeConfigDialog,
+): Promise<void> {
   const focusOrigin = document.activeElement
   const authority = captureApiAuthority()
   const admission = await requestWorkspaceSelection()
   if (admission.kind === "unchanged") return
   try {
-    await closeConfigDialog()
+    await dismissSettings(admission.epoch)
     assertApiAuthorityCurrent(authority)
     await openGlobalChatLauncher(admission.epoch)
     assertApiAuthorityCurrent(authority)
@@ -467,10 +471,22 @@ export function focusInitialRestoredTaskWorkspace(): void {
   setPrimaryCenterPanel("task")
 }
 
-export async function restoreClientLocation(location: ClientWorkspaceLocation, authority: ApiAuthority): Promise<void> {
+function replaySettingsDismissal(owns: () => boolean): WorkspaceSettingsDismissal {
+  return async () => {
+    if (!owns()) throw new DOMException("History navigation superseded", "AbortError")
+    await closeConfigDialog()
+    if (!owns()) throw new DOMException("History navigation superseded", "AbortError")
+  }
+}
+
+export async function restoreClientLocation(
+  location: ClientWorkspaceLocation, authority: ApiAuthority, ownsReplay: () => boolean = () => true,
+): Promise<void> {
+  if (!ownsReplay()) return
   assertApiAuthorityCurrent(authority)
   if (location.kind === "mission-board") {
     await closeConfigDialog()
+    if (!ownsReplay()) return
     assertApiAuthorityCurrent(authority)
     batch(() => {
       setRightDockVisible(false)
@@ -481,6 +497,7 @@ export async function restoreClientLocation(location: ClientWorkspaceLocation, a
   }
   if (location.kind === "space") {
     await closeConfigDialog()
+    if (!ownsReplay()) return
     assertApiAuthorityCurrent(authority)
     batch(() => {
       setPendingArtifactSpaceIntent({
@@ -502,17 +519,22 @@ export async function restoreClientLocation(location: ClientWorkspaceLocation, a
     return
   }
   if (location.kind === "launcher") {
-    await openGlobalComposer({ productPillar: location.productPillar, conversationTarget: location.conversationTarget })
+    await openGlobalComposer(
+      { productPillar: location.productPillar, conversationTarget: location.conversationTarget },
+      replaySettingsDismissal(ownsReplay),
+    )
     return
   }
   if (location.kind === "conversation") {
-    await selectConversationWithUILifecycle(location.sessionID, location.directory, location.experience)
+    await selectConversationWithUILifecycle(
+      location.sessionID, location.directory, location.experience, replaySettingsDismissal(ownsReplay),
+    )
     return
   }
   const selectionEpoch = boardStore.selectEpoch
   const workspaceEpoch = settingsStore.workspaceEpoch
   const owns = () =>
-    isApiAuthorityCurrent(authority) &&
+    ownsReplay() && isApiAuthorityCurrent(authority) &&
     boardStore.selectEpoch === selectionEpoch &&
     settingsStore.workspaceEpoch === workspaceEpoch
   let mission: Awaited<ReturnType<typeof loadMissionStatus>>
@@ -533,7 +555,7 @@ export async function restoreClientLocation(location: ClientWorkspaceLocation, a
     if (!owns()) return
     throw error
   }
-  await openMissionWithUILifecycle(mission, mission.directory)
+  await openMissionWithUILifecycle(mission, mission.directory, replaySettingsDismissal(ownsReplay))
 }
 
 export function installWorkspaceHistoryNavigation(): () => void {
@@ -546,18 +568,23 @@ export function installWorkspaceHistoryNavigation(): () => void {
       return
     }
     const authority = captureApiAuthority()
-    runMainAsync("workspace-history.popstate", () =>
-      withWorkspaceHistoryNavigation(async () => {
+    runUserNavigation("workspace-history.popstate", () =>
+      withWorkspaceHistoryNavigation(async (ownsReplay) => {
+        if (!location || location.kind === "space" || location.kind === "mission-board") {
+          supersedePendingWorkspaceSelection()
+          // Retiring a partial selection can clear the URL. Keep this popstate destination.
+          replaceWorkspaceLocation(location)
+        }
         if (!location) {
           setPrimaryWorkspaceSurface("conversation")
           return
         }
         if (location.kind === "task") {
           const directory = activeDirectory().trim()
-          await selectTaskWithUILifecycle(location.taskID, directory)
+          await selectTaskWithUILifecycle(location.taskID, directory, replaySettingsDismissal(ownsReplay))
           return
         }
-        await restoreClientLocation(location, authority)
+        await restoreClientLocation(location, authority, ownsReplay)
       }),
     )
   }

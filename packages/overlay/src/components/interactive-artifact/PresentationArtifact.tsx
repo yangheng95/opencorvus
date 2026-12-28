@@ -17,7 +17,8 @@ import { observeAppliedTheme } from "../../services/theme"
 import { artifactPresentationPosition, setArtifactPresentationPosition } from "../../store/conversation-ui"
 import { formatErrorDetails } from "../../utils/error-details"
 import { isPresentationKeyboardActive, togglePresentationFullscreen } from "../../utils/presentation-fullscreen"
-import { observeReadingViewport } from "../../utils/top-layer"
+import { hasBlockingModalLayer, observeReadingViewport } from "../../utils/top-layer"
+import { isImeKeyboardEvent, isPlainEscapeKey } from "../../utils/keyboard"
 
 type PresentationPayload = Extract<InteractiveArtifactPayload, { renderer: "presentation@1" }>
 
@@ -96,8 +97,11 @@ export function PresentationArtifact(props: {
       activeControl = undefined
     }
   }
+  const deckBlocked = () => !host || hasBlockingModalLayer(
+    host.ownerDocument, host.closest("[data-artifact-workspace]:popover-open") ?? host,
+  )
   const restoreDisabledControlFocus = () => {
-    if (disposed || !host || !activeControl) return
+    if (disposed || !host || !activeControl || deckBlocked()) return
     const doc = host.ownerDocument
     const active = doc.activeElement
     const disabled =
@@ -121,7 +125,7 @@ export function PresentationArtifact(props: {
     const overview = deck.isOverview()
     for (const slide of deck.getSlides()) {
       const inactive = !overview && slide !== current
-      if (inactive && slide.contains(host.ownerDocument.activeElement)) host.focus({ preventScroll: true })
+      if (inactive && slide.contains(host.ownerDocument.activeElement) && !deckBlocked()) host.focus({ preventScroll: true })
       slide.inert = inactive
     }
     restoreDisabledControlFocus()
@@ -165,7 +169,8 @@ export function PresentationArtifact(props: {
       if (helpOverlay.dataset.helpFocusBound !== "true") {
         helpOverlay.dataset.helpFocusBound = "true"
         helpOverlay.addEventListener("keydown", (event) => {
-          if (event.key === "Escape") {
+          if (event.defaultPrevented || isImeKeyboardEvent(event) || deckBlocked()) return
+          if (isPlainEscapeKey(event)) {
             event.preventDefault()
             event.stopPropagation()
             closeBtn?.click()
@@ -202,12 +207,12 @@ export function PresentationArtifact(props: {
           focusables[nextIndex]!.focus({ preventScroll: true })
         })
       }
-      if (!helpOverlay.contains(host.ownerDocument.activeElement)) {
+      if (!deckBlocked() && !helpOverlay.contains(host.ownerDocument.activeElement)) {
         const focusTarget = scroller ?? closeBtn ?? helpOverlay
         if (!focusTarget.hasAttribute("tabindex") && focusTarget !== closeBtn) focusTarget.setAttribute("tabindex", "-1")
         focusTarget.focus({ preventScroll: true })
       }
-    } else if (host.dataset.helpWasOpen === "true") {
+    } else if (host.dataset.helpWasOpen === "true" && !deckBlocked()) {
       host.focus({ preventScroll: true })
     }
     host.dataset.helpWasOpen = helpOpen ? "true" : "false"
@@ -347,7 +352,8 @@ export function PresentationArtifact(props: {
       slideNumber: "c/t",
       keyboard: true,
       keyboardCondition: (event: KeyboardEvent) => {
-        if (!isDeckFocusActive()) return false
+        if (event.defaultPrevented || isImeKeyboardEvent(event) || deckBlocked() || !isDeckFocusActive()) return false
+        if (event.key === "Escape" && !isPlainEscapeKey(event)) return false
         if (
           event.key === "Escape" &&
           !currentDeck.isOverview() &&
@@ -392,20 +398,7 @@ export function PresentationArtifact(props: {
     host.addEventListener("focusout", trackControlFocusOut, true)
     const doc = host.ownerDocument
     const onOverviewEscapeCapture = (event: KeyboardEvent) => {
-      if (
-        disposed ||
-        !host ||
-        !deck ||
-        event.key !== "Escape" ||
-        event.defaultPrevented ||
-        event.isComposing ||
-        event.altKey ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.shiftKey
-      ) {
-        return
-      }
+      if (disposed || !host || !deck || event.defaultPrevented || !isPlainEscapeKey(event) || deckBlocked()) return
       if (!deck.isOverview()) return
       if (host.querySelector(":scope > .r-overlay")) return
       const insideWorkspace = Boolean(host.closest("[data-artifact-workspace]:popover-open"))
@@ -414,7 +407,7 @@ export function PresentationArtifact(props: {
       event.stopPropagation()
       event.stopImmediatePropagation()
       deck.toggleOverview(false)
-      host.focus({ preventScroll: true })
+      if (!deckBlocked()) host.focus({ preventScroll: true })
     }
     doc.addEventListener("keydown", onOverviewEscapeCapture, true)
     stopOverviewEscape = () => doc.removeEventListener("keydown", onOverviewEscapeCapture, true)
@@ -551,7 +544,7 @@ export function PresentationArtifact(props: {
                 data-ui="presentation-fullscreen-error-dismiss"
                 onClick={() => {
                   setFullscreenError(undefined)
-                  if (host?.isConnected) host.focus({ preventScroll: true })
+                  if (host?.isConnected && !deckBlocked()) host.focus({ preventScroll: true })
                 }}
               >
                 {t("common.close")}

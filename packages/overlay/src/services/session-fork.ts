@@ -134,22 +134,23 @@ export function extractTurnForkDraftAttachments(
 ): ComposerDraftAttachment[] {
   if (!Array.isArray(parts)) return []
   const attachments: ComposerDraftAttachment[] = []
-  const seen = new Set<string>()
   for (const raw of parts) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue
     const part = raw as Record<string, unknown>
     if (part.type !== "file") continue
     const url = typeof part.url === "string" ? part.url.trim() : ""
-    if (!url || seen.has(url)) continue
-    seen.add(url)
+    if (!url) continue
     const mime =
       typeof part.mime === "string" && part.mime.trim() ? part.mime.trim() : "application/octet-stream"
-    const fallbackName = (() => {
-      const segment = url.split("?")[0]?.split("/").pop()
-      return segment ? decodeURIComponent(segment) : "attachment"
-    })()
-    const filename =
-      typeof part.filename === "string" && part.filename.trim() ? part.filename.trim() : fallbackName
+    let filename = typeof part.filename === "string" ? part.filename.trim() : ""
+    if (!filename) {
+      const segment = url.split(/[?#]/, 1)[0].split("/").pop() || "attachment"
+      try {
+        filename = decodeURIComponent(segment)
+      } catch {
+        filename = segment
+      }
+    }
     const kind: "file" | "folder" = mime === DIRECTORY_REFERENCE_MIME ? "folder" : "file"
     const shaMatch = url.match(/^\/attachment\/[^/]+\/([a-f0-9]{64})(?:\.[^/?#]+)?(?:[?#]|$)/i)
     const sha =

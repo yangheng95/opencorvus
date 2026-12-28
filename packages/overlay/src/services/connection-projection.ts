@@ -14,6 +14,7 @@ import { retireConversationSource } from "./conversation"
 import { retireMcpAppEventStreams } from "./interactive-artifact"
 import { retireSelectedTaskRecovery } from "./selected-task-recovery"
 import { stopSSE, stopWorkLedgerSSE, startSSE, startWorkLedgerSSE } from "./sse"
+import { clearConversationUiState, loadConversationUiStateForSource } from "../store/conversation-ui"
 import { retireChatRequestProjection } from "../store/messages"
 import { retireOperatorSteers } from "../store/operator-steer"
 import { retireRightDockArtifacts } from "../store/right-dock"
@@ -46,6 +47,7 @@ export function retireConnectionProjections(clear: boolean): void {
   retireConversationSessionProjection(clear)
   retireMissionBoardProjection(clear)
   retireConversationSource()
+  clearConversationUiState()
   retireMcpAppEventStreams()
   if (clear) retireWorkLedgerProjection()
 }
@@ -76,6 +78,7 @@ export async function refreshConnectionWorkspace(authority = captureApiAuthority
     }
     if (source.kind === "task") await loadBoard({ authority, requireFresh: true })
     if (!owns()) return
+    loadConversationUiStateForSource(source, authority)
     const sequence = await loadConversation(source, {
       authority,
       directory,

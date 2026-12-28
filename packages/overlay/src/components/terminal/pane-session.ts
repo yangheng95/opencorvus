@@ -5,7 +5,7 @@ import { recordDetectedPorts } from "../../services/detected-ports"
 import { formatErrorDetails } from "../../services/diagnostics"
 import {
   createPtySession, lookupTerminalSession, resolveTerminalIntent, retainedTerminalState, terminalOutputRange, type TerminalIntent,
-  terminalReceipt, loadTerminalProfiles, openPtyOutputStream, quoteDirectoryForShell, removePtySession,
+  terminalReceipt, loadTerminalProfiles, openPtyOutputStream, removePtySession,
   renamePtySession, resolveTerminalWindowsPty, ownsTerminalInput, terminalOutputOwner, terminalStreamOutcome, type TerminalLaunch,
   type PtySessionInfo,
 } from "../../services/pty"
@@ -47,7 +47,7 @@ export function createPaneSession(props: TerminalPaneProps) {
     setOperationFailure, publishReceipt, profiles, setProfiles, selectedProfileID, setSelectedProfileID,
     customTitle, setCustomTitle, renaming, setRenaming, renameDraft, setRenameDraft, setSession,
     status, setStatus, setOutputRange, truncationNotice, exportOutput, exitCode, setExitCode, errorDetails,
-    setErrorDetails, setErrorKey, errorSummary, enqueueInput, prependInput, flushPendingInput, resetInput, captureFocusOwner,
+    setErrorDetails, setErrorKey, errorSummary, enqueueInput, beginLaunch, prepareDirectory, flushPendingInput, resetInput, captureFocusOwner,
     restoreTerminalFocus, setSearchResults, search, hasSelection, setHasSelection, handleSelectionChange, scrolledUp, setScrolledUp,
     adjustTerminalFontSize, resetTerminalFontSize, runCommandInTerminal, copiedSelection, setCopiedSelection,
     currentDirectory, shortDirectory, activeProfile, resolvedTitle, paneDisplayTitle, publishTabState, updateScrollState,
@@ -257,7 +257,10 @@ export function createPaneSession(props: TerminalPaneProps) {
       state.outputStream = undefined
       resetInput()
       retainOutput("checking")
-    } else teardownActiveSession(true)
+    } else {
+      teardownActiveSession(true)
+      beginLaunch(props.initialRelativeDirectory)
+    }
     const controller = new AbortController()
     state.startController = controller
     if (!reconnect) setStatus("starting")
@@ -345,7 +348,7 @@ export function createPaneSession(props: TerminalPaneProps) {
       if (!reconnect) {
         setStatus("running")
         publishTabState("running")
-        if (!props.initialRelativeDirectory?.trim() || state.sentInitialDirectory) flushPendingInput()
+        flushPendingInput()
       }
       if (primary)
         props.onSessionBound?.({
@@ -430,14 +433,8 @@ export function createPaneSession(props: TerminalPaneProps) {
           }
           scheduleRemoteResize(true)
           fitScheduler.schedule()
-      focusRunningTerminal()
-          const relDir = props.initialRelativeDirectory?.trim()
-          if (relDir && !state.sentInitialDirectory) {
-            state.sentInitialDirectory = true
-            const icon = availableProfiles.find((item) => item.id === defaultProfileID)?.icon
-            prependInput(`${quoteDirectoryForShell(relDir, icon)}\r`)
-          }
-          flushPendingInput()
+          focusRunningTerminal()
+          prepareDirectory(availableProfiles.find((item) => item.id === defaultProfileID)?.icon)
         },
         onEvent: (event) => {
           if (!owns() || state.activeSessionRef !== sessionRef || sessionRef.exited || status() === "disconnected") return
@@ -496,7 +493,6 @@ export function createPaneSession(props: TerminalPaneProps) {
   function retireSession() {
     ++state.sessionGeneration
     state.pendingBinding = undefined
-    state.sentInitialDirectory = false
     if (state.copyFeedbackTimer) clearTimeout(state.copyFeedbackTimer)
     fitScheduler.cancel()
     // The dock owns final primary closure across project switches and tab unmount.

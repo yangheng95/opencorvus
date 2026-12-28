@@ -1,8 +1,10 @@
+import { unwrap } from "solid-js/store"
 import type { SessionPromptData } from "@opencorvus-ai/sdk"
 import type { PromptAttachment } from "./attachment-reference"
 import {
   apiJson,
   assertApiAuthorityCurrent,
+  isApiAuthorityCurrent,
   captureApiAuthority,
   type ApiAuthority,
 } from "./api"
@@ -15,6 +17,7 @@ import {
   applySessionInboxView,
   isSessionInboxView,
   removePendingInboxSubmission,
+  sessionPendingInboxSubmissions,
   sessionInboxView,
   type SessionInboxEntry,
   type SessionInboxLane,
@@ -164,14 +167,16 @@ export async function enqueueSessionInbox(input: InboxPrompt & {
   assertApiAuthorityCurrent(authority)
 
   input.onDispatch?.()
-  addPendingInboxSubmission({
+  assertApiAuthorityCurrent(authority)
+  const pending = {
     requestID,
     sessionID: input.sessionID,
     lane: input.lane,
     textPreview: previewText(input.text),
     attachmentCount: attachments.filter((attachment) => attachment?.url && attachment?.mime).length,
     createdAt: Date.now(),
-  })
+  }
+  addPendingInboxSubmission(pending)
 
   try {
     const baselineRevision = sessionInboxView(input.sessionID)?.revision ?? 0
@@ -194,7 +199,10 @@ export async function enqueueSessionInbox(input: InboxPrompt & {
     input.onAccepted?.()
     return { ...result, view }
   } finally {
-    removePendingInboxSubmission(input.sessionID, requestID)
+    if (isApiAuthorityCurrent(authority) &&
+        sessionPendingInboxSubmissions(input.sessionID).some(entry => unwrap(entry) === pending)) {
+      removePendingInboxSubmission(input.sessionID, requestID)
+    }
   }
 }
 

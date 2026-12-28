@@ -219,7 +219,11 @@ export function openMcpAppHostEventStream(input: {
       const admission = subscribers.values().next().value
       if (!admission) return
       next.connectedEvent = undefined
-      next.handle = getHostTransport().openStream(
+      let closed = false
+      let malformed = false
+      const owns = () => !closed && !malformed && isApiAuthorityCurrent(authority) &&
+        sharedMcpAppEventStreams.get(key) === next
+      const handle = getHostTransport().openStream(
         {
           authority,
           path: `session/${encodeURIComponent(sessionID)}/interactive-artifact/${encodeURIComponent(admission.artifactID)}/mcp-app/events`,
@@ -227,22 +231,27 @@ export function openMcpAppHostEventStream(input: {
         },
         {
           onEvent(data) {
-            if (!isApiAuthorityCurrent(authority) || sharedMcpAppEventStreams.get(key) !== next) return
+            if (!owns()) return
             let event: McpAppHostEvent
             try {
               event = McpAppHostEvent.parse(JSON.parse(data))
             } catch (error) {
+              malformed = true
+              next.connectedEvent = undefined
               for (const subscriber of [...subscribers.values()]) notifySubscriber(subscriber, { error })
+              handle.close("transport-error")
               return
             }
             if (event.type === "mcp-app.connected") next.connectedEvent = event
             for (const subscriber of [...subscribers.values()]) notifySubscriber(subscriber, { event })
           },
           onError(error) {
-            if (!isApiAuthorityCurrent(authority) || sharedMcpAppEventStreams.get(key) !== next) return
+            if (!owns()) return
             for (const subscriber of [...subscribers.values()]) notifySubscriber(subscriber, { error })
           },
           onClose(reason, info) {
+            if (closed) return
+            closed = true
             next.connectedEvent = undefined
             if (info?.current === false || !isApiAuthorityCurrent(authority)) {
               clearTimeout(next.retry)
@@ -250,14 +259,17 @@ export function openMcpAppHostEventStream(input: {
               return
             }
             if (sharedMcpAppEventStreams.get(key) === next && subscribers.size > 0) {
-              const error = new Error(`MCP App Host event stream closed: ${reason}`)
-              for (const subscriber of [...subscribers.values()]) notifySubscriber(subscriber, { error })
+              if (!malformed) {
+                const error = new Error(`MCP App Host event stream closed: ${reason}`)
+                for (const subscriber of [...subscribers.values()]) notifySubscriber(subscriber, { error })
+              }
               clearTimeout(next.retry)
               next.retry = setTimeout(connect, STREAM_RECONNECT_DELAY_MS)
             }
           },
         },
       )
+      next.handle = handle
     }
     sharedMcpAppEventStreams.set(key, next)
     shared = next
@@ -269,7 +281,7 @@ export function openMcpAppHostEventStream(input: {
     if (shared.connectedEvent) {
       const connectedEvent = shared.connectedEvent
       queueMicrotask(() => {
-        if (isApiAuthorityCurrent(authority) && sharedMcpAppEventStreams.get(key) === shared && shared!.subscribers.has(token)) {
+        if (isApiAuthorityCurrent(authority) && sharedMcpAppEventStreams.get(key) === shared && shared!.connectedEvent === connectedEvent && shared!.subscribers.has(token)) {
           notifySubscriber(subscriber, { event: connectedEvent })
         }
       })
