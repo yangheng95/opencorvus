@@ -132,8 +132,8 @@ function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSur
       parameters: SkillParameters,
       async execute(params: z.infer<typeof SkillParameters>, ctx) {
         if (!("name" in params)) {
-          const matches = searchSkills(compatible, params.query).slice(0, DEFAULT_SKILL_SEARCH_RESULT_LIMIT)
           const query = params.query?.trim()
+          const matches = query ? searchSkills(compatible, query) : compatible
           return {
             title: query ? `Skill search: ${query}` : "Skill list",
             output: renderSkillSearch(matches, compatible.length, query, emptyReason),
@@ -293,13 +293,12 @@ export function isSkillFamilyToolID(toolID: string): toolID is SkillSurfaceToolI
   return (SKILL_FAMILY_TOOL_IDS as readonly string[]).includes(toolID)
 }
 
-function searchSkills(skills: Skill.Info[], query: string | undefined): Skill.Info[] {
-  const needle = query?.trim()
-  if (!needle) return skills
+function searchSkills(skills: Skill.Info[], needle: string): Skill.Info[] {
   return skills
     .map((skill) => ({ skill, score: scoreDiscoveryFields(needle, skillSearchFields(skill)) }))
     .filter((entry): entry is { skill: Skill.Info; score: number } => entry.score !== undefined)
     .sort((left, right) => right.score - left.score || left.skill.name.localeCompare(right.skill.name))
+    .slice(0, DEFAULT_SKILL_SEARCH_RESULT_LIMIT)
     .map((entry) => entry.skill)
 }
 

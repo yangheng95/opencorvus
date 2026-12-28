@@ -7,6 +7,7 @@ import {
   parseCandidate,
 } from "./organizer-document"
 import { memoryPolicy } from "./policy"
+import { GlobalUserMemory } from "./global-user-memory"
 import { storedEnvelope } from "./project/document-store"
 import { Token } from "@/util/token"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
@@ -813,7 +814,12 @@ export namespace ProjectMemoryOrganizer {
           do {
             entry.again = false
             try {
-              await run({ projectID, abort: signal })
+              const result = await run({ projectID, abort: signal })
+              // A recovered lease may finish after the coordinator has returned.
+              // Let the global owner reselect from committed Project state.
+              if (result.status === "idle" && "coveredOccurrenceIDs" in result && !signal.aborted) {
+                await GlobalUserMemory.organize({ abort: signal })
+              }
             } catch (error) {
               if (!entry.again || signal.aborted) throw error
               log.info("Project MEMORY.MD Organizer attempt was superseded; consuming queued redrive", {

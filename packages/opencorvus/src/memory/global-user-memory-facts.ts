@@ -4,15 +4,15 @@ import { GLOBAL_USER_MEMORY_NOTE_MAX_LENGTH } from "@opencorvus-ai/transport-pro
 import { Identifier } from "@/id/id"
 import { memorySession } from "./global-source"
 import { ProjectTable, registeredProject, belongsToRegisteredProject } from "@/project/project.sql"
-import { isAnonymousDirectory } from "@/project/promotion-contracts"
-import { sessionNotDeletedSql } from "@/session/retention-read"
-import { SessionTable } from "@/session/session.sql"
+import { eligiblePreferenceOwner, preferenceOwners } from "./policy"
+import { documentChunkID } from "./project/contracts"
 import { Database, and, asc, desc, eq, inArray, sql } from "@/storage/db"
 import { canonicalDigestSource } from "@/util/canonical-digest"
 import { Token } from "@/util/token"
 import {
   GlobalUserMemoryNoteTable,
   GlobalUserMemoryTable,
+  MemoryChunkTable,
   MemoryRolloutSummaryTable,
 } from "./memory.sql"
 import { sanitizeMemoryText } from "./sanitize-text"
@@ -115,16 +115,18 @@ interface ActiveGlobalSource {
   sessionID?: string
 }
 
-function sessionDisablesGlobalMemory(metadata: Record<string, unknown> | null | undefined): boolean {
-  if (!metadata || typeof metadata !== "object") return false
-  const overlay = (metadata as { configOverlay?: unknown }).configOverlay
-  if (!overlay || typeof overlay !== "object" || Array.isArray(overlay)) return false
-  const experimental = (overlay as { experimental?: unknown }).experimental
-  if (!experimental || typeof experimental !== "object" || Array.isArray(experimental)) return false
-  const memory = (experimental as { memory?: unknown }).memory
-  if (!memory || typeof memory !== "object" || Array.isArray(memory)) return false
-  const record = memory as { enabled?: unknown; global_enabled?: unknown }
-  return record.enabled === false || record.global_enabled === false
+// Read only the organizer state, once per source Project in this snapshot.
+// A preference-only Session need not have created a Project document.
+function blockedProjects(db: Database.TxOrDb, projectIDs: Set<string>) {
+  if (!projectIDs.size) return new Set<string>()
+  const ids = Array.from(projectIDs, documentChunkID)
+  const rows = db.select({ projectID: MemoryChunkTable.project_id })
+    .from(MemoryChunkTable)
+    .where(and(
+      sql`${MemoryChunkTable.id} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`,
+      sql`json_extract(${MemoryChunkTable.content}, '$.status') IS NOT 'idle'`,
+    )).all()
+  return new Set(rows.map(row => row.projectID))
 }
 
 export function collectActiveGlobalSources(db: Database.TxOrDb) {
@@ -154,33 +156,37 @@ export function collectActiveGlobalSources(db: Database.TxOrDb) {
   // cleanup, and project-only handoffs do not consume the global source limit.
   const evidenceLimit = allSources.length + 96
   const summary = MemoryRolloutSummaryTable
+  const owner = preferenceOwners(db)
   const rollouts = db
     .select({
       session_id: summary.session_id,
+      projectID: summary.project_id,
       slug: summary.slug,
       global_preference_signals: summary.global_preference_signals,
-      session_metadata: SessionTable.metadata,
-      project_worktree: ProjectTable.worktree,
+      metadata: owner.metadata,
+      worktree: owner.worktree,
     })
     .from(summary)
-    .innerJoin(SessionTable, and(eq(SessionTable.id, summary.session_id), eq(SessionTable.project_id, summary.project_id)))
-    .innerJoin(ProjectTable, eq(ProjectTable.id, summary.project_id))
+    .innerJoin(owner, and(eq(owner.sessionID, summary.session_id), eq(owner.projectID, summary.project_id)))
     .where(and(
-      registeredProject,
       inArray(summary.extraction_status, ["ready", "noop"]),
       sql`json_array_length(${summary.global_preference_signals}) > 0`,
-      sessionNotDeletedSql(summary.session_id),
     ))
     .orderBy(desc(summary.usage_count), desc(summary.time_updated), asc(summary.session_id))
     .all()
+    .filter(eligiblePreferenceOwner)
 
+  const blocked = blockedProjects(db, new Set(rollouts.map(row => row.projectID)))
+  const deferred = new Set<string>()
   for (const row of rollouts) {
-    if (isAnonymousDirectory(row.project_worktree)) continue
-    if (sessionDisablesGlobalMemory(row.session_metadata)) continue
+    const sourceKey = `rollout:${row.session_id}`
+    if (blocked.has(row.projectID)) {
+      deferred.add(sourceKey)
+      continue
+    }
     const rawSignals = Array.isArray(row.global_preference_signals) ? row.global_preference_signals : []
     const signals = rawSignals.map((item) => sanitizeMemoryText(item).trim()).filter(Boolean)
     if (signals.length === 0) continue
-    const sourceKey = `rollout:${row.session_id}`
     allSources.push({
       sourceKey,
       label: `Session rollout (${row.slug || row.session_id})`,
@@ -194,6 +200,7 @@ export function collectActiveGlobalSources(db: Database.TxOrDb) {
   // source, including those outside the current rollout window.
   return {
     notes,
+    deferred,
     sources: allSources.slice(0, evidenceLimit),
     allSources,
     live: new Map(allSources.map(({ sourceKey, label, digest, signals }) => [sourceKey, { sourceKey, label, digest, signals }])),
@@ -202,7 +209,7 @@ export function collectActiveGlobalSources(db: Database.TxOrDb) {
 
 export function diffGlobalSources(
   previous: readonly z.infer<typeof ConsolidatedSourceSchema>[],
-  { sources: current, live, allSources }: ReturnType<typeof collectActiveGlobalSources>,
+  { sources: current, live, allSources, deferred }: ReturnType<typeof collectActiveGlobalSources>,
 ) {
   const prevMap = new Map(previous.map((item) => [item.sourceKey, item]))
   const added: ActiveGlobalSource[] = []
@@ -223,7 +230,7 @@ export function diffGlobalSources(
     else if (old.digest !== item.digest) updated.push(item)
   }
   for (const old of previous) {
-    if (!live.has(old.sourceKey)) removed.push(old)
+    if (!live.has(old.sourceKey) && !deferred.has(old.sourceKey)) removed.push(old)
   }
 
   return {
@@ -402,8 +409,8 @@ export function updateContent(input: {
       throw new UpdateConflictError(input.expectedRevision, current.revision)
     }
     const now = Date.now()
-    const { live, notes: entries } = collectActiveGlobalSources(db)
-    const baseline = [...live.values()]
+    const { live, deferred, notes: entries } = collectActiveGlobalSources(db)
+    const baseline = [...live.values(), ...current.consolidatedSources.filter(item => deferred.has(item.sourceKey))]
     const nextRevision = current.revision + 1
     writeGlobalEnvelope(db, {
       ...current,

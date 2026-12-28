@@ -23,7 +23,8 @@ For update, pause, resume and delete, send the exact observed revisionId as expe
 Interpret relative dates such as "today" in the user's local time zone, then send one anchored RFC 5545 recurrence with an explicit TZID or UTC DTSTART. For actions that require an automationId, call **list** first when the exact ID is not already present in visible tool results; never guess an ID. Do not implement a scheduling request with shell cron, background sleeps, or task records.
 
 Event actions remain separate because they react to Bus events rather than time:
-- **create_event**, **list_event**, **cancel_event** manage event-triggered jobs.`
+- **create_event** accepts an optional sessionId to resume an existing Session in this project. A Mission must have started. Omit sessionId to allocate a new Session for each matching event.
+- **list_event** and **cancel_event** list and cancel event-triggered jobs.`
 
 export const ScheduleTool = Tool.define("schedule", {
   description: DESCRIPTION,

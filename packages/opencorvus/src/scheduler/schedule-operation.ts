@@ -63,6 +63,7 @@ const ScheduleCreateParameters = z.object({
 })
 const ScheduleCreateEventParameters = z.object({
   action: z.literal("create_event"),
+  sessionId: z.string().trim().min(1).optional().describe("Existing Session in this project. Omit to allocate a new Session for each event."),
   name: z.string().trim().min(1).describe("Short name for the event task"),
   eventType: z.string().trim().min(1).describe("Bus event type wildcard (for example: 'command.*' or 'session.updated')"),
   prompt: z
@@ -157,6 +158,7 @@ export function formatScheduleDeletionResult(deleted: { id: string; name: string
 export function formatScheduleEventCreationResult(job: ReturnType<typeof EventService.definitionReceiptInTransaction>) {
   return result(`Event task created: ${job.name}`, {
     jobId: job.id,
+    sessionId: job.sessionId,
     name: job.name,
     eventType: job.eventType,
     oneShot: job.oneShot,
@@ -273,6 +275,7 @@ export async function executeScheduleToolInput(
       const job = await EventService.createFromTool(
         {
           projectId: projectID,
+          sessionId: params.sessionId,
           name: params.name,
           eventType: params.eventType,
           prompt: params.prompt,

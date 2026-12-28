@@ -52,13 +52,12 @@ export function setStatusInTransaction(
 ) {
   const envelope = envelopeInTransaction(db, input.projectID)
   if (input.expectedRevision !== undefined && envelope.revision !== input.expectedRevision) return false
-  const timeUpdated = input.timeUpdated ?? Date.now()
   if (input.leaseID) {
     if (
       !ownsOrganizerLease(envelope, {
         leaseID: input.leaseID,
         expectedRevision: input.expectedRevision ?? envelope.revision,
-        time: timeUpdated,
+        time: input.timeUpdated ?? Date.now(),
       })
     )
       return false
@@ -76,7 +75,6 @@ export function setStatusInTransaction(
         unavailableGeneration: input.generation,
         organizerLease: undefined,
         notice: legacyUnavailableNotice ? undefined : envelope.notice,
-        timeUpdated,
       }),
     )
     if (legacyUnavailableNotice && !legacyUnavailableNotice.acknowledged) {
@@ -106,7 +104,6 @@ export function setStatusInTransaction(
       unavailableGeneration: undefined,
       organizerLease: undefined,
       notice: nextNotice,
-      timeUpdated,
     }),
   )
   if (nextNotice && noticeChanged) {
@@ -130,15 +127,15 @@ export function beginOrganizerAttemptInTransaction(
 ) {
   const envelope = envelopeInTransaction(db, input.projectID)
   if (envelope.revision !== input.expectedRevision) return undefined
-  const timeUpdated = input.timeUpdated ?? Date.now()
+  const now = input.timeUpdated ?? Date.now()
   const current = currentOrganizerLease(envelope, { leaseID: input.leaseID, expectedRevision: envelope.revision })
   if (current) return current
-  if (envelope.organizerLease && envelope.organizerLease.expiresAt > timeUpdated) return undefined
+  if (envelope.organizerLease && envelope.organizerLease.expiresAt > now) return undefined
   const lease = {
     id: input.leaseID,
     availabilityGeneration: envelope.availabilityGeneration,
     revision: envelope.revision,
-    expiresAt: timeUpdated + (input.leaseTtlMs ?? ORGANIZER_LEASE_TTL_MS),
+    expiresAt: now + (input.leaseTtlMs ?? ORGANIZER_LEASE_TTL_MS),
   }
   writeEnvelope(
     db,
@@ -147,7 +144,6 @@ export function beginOrganizerAttemptInTransaction(
       ...envelope,
       status: "organizing",
       organizerLease: lease,
-      timeUpdated,
     }),
   )
   return lease
@@ -155,10 +151,9 @@ export function beginOrganizerAttemptInTransaction(
 
 export function releaseOrganizerAttemptInTransaction(
   db: Database.TxOrDb,
-  input: { projectID: string; leaseID: string; timeUpdated?: number },
+  input: { projectID: string; leaseID: string },
 ) {
   const envelope = envelopeInTransaction(db, input.projectID)
-  const timeUpdated = input.timeUpdated ?? Date.now()
   if (
     !currentOrganizerLease(envelope, {
       leaseID: input.leaseID,
@@ -175,7 +170,6 @@ export function releaseOrganizerAttemptInTransaction(
       ...envelope,
       organizerLease: undefined,
       status: "retry_wait",
-      timeUpdated,
     }),
   )
   return true
@@ -183,7 +177,7 @@ export function releaseOrganizerAttemptInTransaction(
 
 export function invalidateOrganizerAvailabilityInTransaction(
   db: Database.TxOrDb,
-  input: { projectID: string; timeUpdated?: number },
+  input: { projectID: string },
 ) {
   const envelope = envelopeInTransaction(db, input.projectID)
   const legacyUnavailableNotice = envelope.notice?.status === "unavailable" ? envelope.notice : undefined
@@ -194,7 +188,6 @@ export function invalidateOrganizerAvailabilityInTransaction(
     organizerLease: undefined,
     status: envelope.organizerLease || envelope.status === "unavailable" ? "retry_wait" : envelope.status,
     notice: legacyUnavailableNotice ? undefined : envelope.notice,
-    timeUpdated: input.timeUpdated ?? Date.now(),
   })
   writeEnvelope(db, input.projectID, next)
   if (legacyUnavailableNotice && !legacyUnavailableNotice.acknowledged) {
@@ -213,17 +206,13 @@ export function acknowledgeNotice(input: { projectID: string; generation: string
 
 export function acknowledgeNoticeInTransaction(
   db: Database.TxOrDb,
-  input: { projectID: string; generation: string; timeUpdated?: number },
+  input: { projectID: string; generation: string },
 ) {
   const envelope = envelopeInTransaction(db, input.projectID)
   if (!envelope.notice || envelope.notice.generation !== input.generation) return false
   if (envelope.notice.acknowledged) return true
   const notice = { ...envelope.notice, acknowledged: true }
-  writeEnvelope(
-    db,
-    input.projectID,
-    DocumentEnvelope.parse({ ...envelope, notice, timeUpdated: input.timeUpdated ?? Date.now() }),
-  )
+  writeEnvelope(db, input.projectID, { ...envelope, notice })
   Bus.publishOwnedInTransaction(NoticeChanged, { projectID: input.projectID, ...notice })
   return true
 }

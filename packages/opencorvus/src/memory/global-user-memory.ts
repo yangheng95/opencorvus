@@ -131,7 +131,7 @@ export namespace GlobalUserMemory {
   }): Promise<{ status: z.infer<typeof GlobalUserMemoryStatusSchema>; revision: number }> {
     input?.abort?.throwIfAborted()
 
-    const { snapshot, sources, diff, live } = Database.transaction((db) => {
+    const { snapshot, sources, diff, live, retained } = Database.transaction((db) => {
       const stored = readStoredEnvelope(db) ?? initialGlobalEnvelope()
       const currentSources = collectActiveGlobalSources(db)
       const changes = diffGlobalSources(stored.consolidatedSources, currentSources)
@@ -140,6 +140,7 @@ export namespace GlobalUserMemory {
         snapshot: stored,
         sources: changes.evidence,
         live: currentSources.live,
+        retained: stored.consolidatedSources.filter(item => currentSources.deferred.has(item.sourceKey)),
         diff: {
           ...changes,
           added: changes.added.filter(source => admitted.has(source)),
@@ -186,7 +187,7 @@ export namespace GlobalUserMemory {
         if (document || status === "capacity_reached" || lease.expiresAt <= now) {
           // Reordering alone does not invalidate the evidence already sent.
           const changed = [...live.values()].some(item => latest.live.get(item.sourceKey)?.digest !== item.digest)
-          const restored = removed.some(item => latest.live.has(item.sourceKey))
+          const restored = removed.some(item => latest.live.has(item.sourceKey) || latest.deferred.has(item.sourceKey))
           if (lease.expiresAt <= now || changed || restored) {
             status = diffGlobalSources(current.consolidatedSources, latest).hasChanges ? "retry_wait" : "idle"
             document = undefined
@@ -255,11 +256,12 @@ export namespace GlobalUserMemory {
         const changes = active.flatMap(item => added.has(item) ? [`ADDED [${item.sourceKey}]`]
           : updated.has(item) ? [`UPDATED [${item.sourceKey}]`] : [])
         return [
-          `GLOBAL PREFERENCE SOURCE DIFF. Active sources: ${live.size}. Omitted entries: ${countAll - count}.`,
+          `GLOBAL PREFERENCE SOURCE DIFF. Active sources: ${live.size + retained.length}. Omitted entries: ${countAll - count + retained.length}.`,
+          ...(retained.length ? ["Preserve earlier preferences from deferred Projects until their updated evidence is available."] : []),
           ...changes,
           ...(removals.length ? ["REMOVED SOURCES (purge claims supported ONLY by these):"] : []),
           ...removals.flatMap(item => [`- [${item.sourceKey}] ${item.label}`, ...item.signals.map(signal => `  - ${signal}`)]),
-          active.length === evidence.length ? "ALL CURRENTLY ACTIVE SOURCES:" : "ACTIVE SOURCES IN THIS WINDOW:",
+          active.length === evidence.length && !retained.length ? "ALL CURRENTLY ACTIVE SOURCES:" : "ACTIVE SOURCES IN THIS WINDOW:",
           ...active.map(item => `- [${item.sourceKey}] ${item.label}: ${item.signals.join(" | ")}`),
         ].join("\n")
       }

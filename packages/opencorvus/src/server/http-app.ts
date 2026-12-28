@@ -8,6 +8,7 @@ import {
 } from "./task-create-preflight"
 import { generateOpenApi, projectRoutes, routeInventoryApp as buildRouteInventory } from "./openapi"
 import { Hono } from "hono"
+import { matchedRoutes } from "hono/route"
 import { HTTPException } from "hono/http-exception"
 import { cors } from "hono/cors"
 import { basicAuth } from "hono/basic-auth"
@@ -73,7 +74,7 @@ async function loadProjectRoutesApp() {
   if (!projectRoutesAppPromise) {
     projectRoutesAppPromise = import("./routes/app")
       .then(async (routes) => {
-        projectRoutesApp = await projectRoutes(routes)
+        projectRoutesApp = runtimeProjectRouter(await projectRoutes(routes))
         return projectRoutesApp
       })
       .catch((error) => {
@@ -185,67 +186,6 @@ export function createHttpApp(
       .route("/auth", AuthRoutes())
       .get("/", OverlayUI.redirectRoot)
       .route("/ui", OverlayUI.routes(source))
-      .use(async (c, next) => {
-        // Control-plane routes must stay available even if project bootstrap is broken.
-        // /favicon.ico is browser-issued before the overlay UI sets the
-        // x-opencorvus-directory header (browsers fetch favicons before
-        // any app JS runs). Without this bypass it throws
-        // DirectoryRequiredError on every page load — noisy in logs and
-        // a real failure for non-Tauri preview windows that have no UI
-        // chance to attach the directory header. Falls through to the
-        // root router; if no handler matches, the request 404s cleanly.
-        const selectedDirectory = selectProjectDirectory({
-          queryDirectory: c.req.query("directory"),
-          queryDirectories: c.req.queries("directory"),
-          headerDirectory: c.req.header("x-opencorvus-directory"),
-        })
-        if (!routeRequiresProjectDirectory(c.req.path, c.req.method)) {
-          if (selectedDirectory && isTaskRecordReadRoute(c.req.path, c.req.method)) {
-            const directory = Filesystem.resolve(selectedDirectory)
-            return PersistedProjectContext.provide({
-              directory,
-              fn: () => provideTaskProjectScope(PersistedProjectContext.currentProject().id, () => next()),
-            })
-          }
-          return next()
-        }
-        if (!selectedDirectory) {
-          throw new DirectoryRequiredError({
-            message: `Project-scoped route ${c.req.path} requires ?directory= query parameter or x-opencorvus-directory header`,
-          })
-        }
-        const directory = Filesystem.resolve(selectedDirectory)
-        if (isTaskCreateRequest(c.req.path, c.req.method)) {
-          const rawHeaderRequestID = c.req.header("x-opencorvus-request-id")
-          if (rawHeaderRequestID !== undefined && rawHeaderRequestID.trim().length === 0) {
-            throw new HTTPException(400, { message: "x-opencorvus-request-id header must not be blank" })
-          }
-          await validateTaskCreateBodyBeforeDirectoryPrepare(c.req.raw)
-          await prepareTaskCreateDirectory({
-            directory,
-            initGit: parseTaskCreateInitGit(c.req.query("init-git")),
-          })
-        }
-        const projectContext = projectRouteContextKind(c.req.path, c.req.method)
-        if (projectContext === "persisted") {
-          return enterBoundedProjectRuntime(() => PersistedProjectContext.provide({ directory, fn: () => next() }))
-        }
-        const persistRegistration = projectRouteAllowsRegistration(c.req.path, c.req.method)
-        if (projectContext === "identity") {
-          return enterBoundedProjectRuntime(() =>
-            Instance.provideProjectIdentity({ directory, persistRegistration, signal: c.req.raw.signal, fn: () => next() }),
-          )
-        }
-        return enterBoundedProjectRuntime(() =>
-          Instance.provide({
-            directory,
-            init: InstanceBootstrap,
-            persistRegistration,
-            signal: c.req.raw.signal,
-            fn: () => next(),
-          }),
-        )
-      })
       .all("*", async (c) => {
         const projectApp = await loadProjectRoutesApp()
         const response = await projectApp.fetch(c.req.raw, c.env)
@@ -253,6 +193,71 @@ export function createHttpApp(
         return response
       }) as unknown as Hono
   )
+}
+
+function runtimeProjectRouter(routes: Hono) {
+  return new Hono()
+    .onError(serverErrorResponse)
+    .use(async (c, next) => {
+      // Hono also matches each mounted router's wildcard middleware. A
+      // method-specific route or a more specific .all() handler owns the request.
+      const matched = matchedRoutes(c).some(({ method, path, basePath }) =>
+        method !== "ALL" || path !== (basePath === "/" ? "/*" : `${basePath}/*`),
+      )
+      if (!matched) throw new HTTPException(404, { message: `Route not found: ${c.req.method} ${c.req.path}` })
+      const selectedDirectory = selectProjectDirectory({
+        queryDirectory: c.req.query("directory"),
+        queryDirectories: c.req.queries("directory"),
+        headerDirectory: c.req.header("x-opencorvus-directory"),
+      })
+      if (!routeRequiresProjectDirectory(c.req.path, c.req.method)) {
+        if (selectedDirectory && isTaskRecordReadRoute(c.req.path, c.req.method)) {
+          const directory = Filesystem.resolve(selectedDirectory)
+          return PersistedProjectContext.provide({
+            directory,
+            fn: () => provideTaskProjectScope(PersistedProjectContext.currentProject().id, () => next()),
+          })
+        }
+        return next()
+      }
+      if (!selectedDirectory) {
+        throw new DirectoryRequiredError({
+          message: `Project-scoped route ${c.req.path} requires ?directory= query parameter or x-opencorvus-directory header`,
+        })
+      }
+      const directory = Filesystem.resolve(selectedDirectory)
+      if (isTaskCreateRequest(c.req.path, c.req.method)) {
+        const rawHeaderRequestID = c.req.header("x-opencorvus-request-id")
+        if (rawHeaderRequestID !== undefined && rawHeaderRequestID.trim().length === 0) {
+          throw new HTTPException(400, { message: "x-opencorvus-request-id header must not be blank" })
+        }
+        await validateTaskCreateBodyBeforeDirectoryPrepare(c.req.raw)
+        await prepareTaskCreateDirectory({
+          directory,
+          initGit: parseTaskCreateInitGit(c.req.query("init-git")),
+        })
+      }
+      const projectContext = projectRouteContextKind(c.req.path, c.req.method)
+      if (projectContext === "persisted") {
+        return enterBoundedProjectRuntime(() => PersistedProjectContext.provide({ directory, fn: () => next() }))
+      }
+      const persistRegistration = projectRouteAllowsRegistration(c.req.path, c.req.method)
+      if (projectContext === "identity") {
+        return enterBoundedProjectRuntime(() =>
+          Instance.provideProjectIdentity({ directory, persistRegistration, signal: c.req.raw.signal, fn: () => next() }),
+        )
+      }
+      return enterBoundedProjectRuntime(() =>
+        Instance.provide({
+          directory,
+          init: InstanceBootstrap,
+          persistRegistration,
+          signal: c.req.raw.signal,
+          fn: () => next(),
+        }),
+      )
+    })
+    .route("/", routes)
 }
 
 export async function openapi() {

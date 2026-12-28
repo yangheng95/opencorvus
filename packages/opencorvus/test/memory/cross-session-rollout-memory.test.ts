@@ -1202,7 +1202,8 @@ describe("Codex V2 progressive cross-session memory", () => {
           const request = provider.requests[0]!.body as { messages: { content: string }[] }
           const active = request.messages.at(-1)!.content.split("ALL CURRENTLY ACTIVE SOURCES:\n").at(-1)
           expect({ observed, active }).toEqual({
-            observed: { pending: 2, note: note.id, statements: 3 },
+            // Global document, notes, live rollouts and one batched Project status read.
+            observed: { pending: 2, note: note.id, statements: 4 },
             active: [
               `- [note:${note.id}] Explicit user global note (${note.id}): Show examples`,
               `- [rollout:${live.id}] Session rollout (prior-review): Use short summaries`,

@@ -37,13 +37,12 @@ export function markUnavailableAndTrimInTransaction(
   const envelope = envelopeInTransaction(db, input.projectID)
   const pending = pendingRows(db, input.projectID)
   const pendingIDs = pending.map((item) => item.entry.occurrenceID)
-  const timeUpdated = input.timeUpdated ?? Date.now()
   if (
     envelope.revision !== input.expectedRevision ||
     !ownsOrganizerLease(envelope, {
       leaseID: input.leaseID,
       expectedRevision: input.expectedRevision,
-      time: timeUpdated,
+      time: input.timeUpdated ?? Date.now(),
     }) ||
     pendingIDs.join("\0") !== input.expectedOccurrenceIDs.join("\0")
   ) {
@@ -66,7 +65,6 @@ export function markUnavailableAndTrimInTransaction(
       organizerLease: undefined,
       droppedPendingCount: envelope.droppedPendingCount + excess,
       notice: legacyUnavailableNotice ? undefined : envelope.notice,
-      timeUpdated,
     }),
   )
   if (legacyUnavailableNotice && !legacyUnavailableNotice.acknowledged) {
@@ -171,7 +169,6 @@ export function commitOrganizationInTransaction(
         ...envelope,
         status,
         organizerLease: undefined,
-        timeUpdated: input.timeUpdated ?? Date.now(),
       })
       if (retry) Bus.publishOwnedInTransaction(OrganizationRequested, { projectID })
       return { status, revision: envelope.revision, tokenCount: envelope.tokenCount, coveredOccurrenceIDs: [] } as const

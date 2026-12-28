@@ -6,6 +6,7 @@ import { ConfigMarkdown } from "@/config/markdown"
 import { InvalidSkillEncodingError } from "./external"
 import { ImportError } from "./manager-bundles"
 import { SkillMarket } from "./market"
+import { defaultSkillRefFromName } from "./default-skill-ref"
 
 type Skills = { paths?: string[]; urls?: string[] }
 type SourceConfig = {
@@ -152,7 +153,7 @@ export function createSkillSources<ConfigInfo extends SourceConfig, Removal>({
   }
 
   function grantPatch(currentProject: SourceConfig, removedNames: ReadonlySet<string>) {
-    const refsToRemove = new Set([...removedNames].map(name => `default/skill/${name}`))
+    const refsToRemove = new Set([...removedNames].map(defaultSkillRefFromName))
     const nextPatch: Record<string, unknown> = {}
     const existingPolicy = currentProject.skill_policy
     if (existingPolicy) {

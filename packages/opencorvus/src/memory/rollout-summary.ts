@@ -1,4 +1,4 @@
-import { memoryPolicy } from "./policy"
+import { memoryPolicy, sessionAllowsPreferences } from "./policy"
 import { ContextBudget } from "@/session/context-budget"
 import { RequestBudget } from "@/session/request-budget"
 import * as RolloutFacts from "./rollout-summary-facts"
@@ -439,14 +439,14 @@ export namespace SessionRolloutMemory {
         const config = await EffectiveConfig.effective(scope)
         const project = await Config.get()
         abort?.throwIfAborted()
-        const policies = [config.experimental?.memory, project.experimental?.memory]
+        const settings = memoryPolicy(config.experimental?.memory, project.experimental?.memory)
         return {
           config,
-          admitted: memoryPolicy(...policies).extraction,
-          globalEnabled: memoryPolicy(...policies).globalEnabled,
+          admitted: settings.extraction,
+          globalEnabled: settings.globalEnabled,
         }
       }
-      const { config, admitted, globalEnabled } = await Config.withConfigGenerationRead(policy)
+      const { config, admitted, globalEnabled: configured } = await Config.withConfigGenerationRead(policy)
       if (!admitted) {
         // A session override may disable extraction inside an enabled project.
         // Defer that source so it cannot monopolize every bounded page.
@@ -462,6 +462,7 @@ export namespace SessionRolloutMemory {
       abort?.throwIfAborted()
 
       const { messages, omittedMessages } = loadRecentChronologicalMessages(candidate.sessionID, candidate.orchestratorSessionID)
+      const globalEnabled = configured && Database.use(db => sessionAllowsPreferences(db, candidate))
       const priorSignalsRaw =
         typeof candidate.existingPreferenceSignals === "string"
           ? (() => {
@@ -506,15 +507,17 @@ export namespace SessionRolloutMemory {
         const decision = parseExtractionDecision(rawResponse)
         if (decision.noop) return finishWithoutSummary()
 
-        const allowGlobal = globalEnabled && current.globalEnabled
-        const safeGlobalSignals = allowGlobal
+        const extractedSignals = globalEnabled && current.globalEnabled
           ? [...new Set(decision.globalPreferenceSignals.map((g) => sanitizeMemoryText(g).trim()).filter(Boolean))]
           : []
+        const signalsForCommit = (db: Database.TxOrDb) =>
+          extractedSignals.length && sessionAllowsPreferences(db, candidate) ? extractedSignals : []
 
         if ("preferencesOnly" in decision && decision.preferencesOnly === true) {
-          if (safeGlobalSignals.length === 0) return finishWithoutSummary()
           const committedPrefsOnly = Database.immediateTransaction(db => {
             abort?.throwIfAborted()
+            const safeGlobalSignals = signalsForCommit(db)
+            if (!safeGlobalSignals.length) return
             const now = Date.now()
             const current = db.select({ status: table.extraction_status }).from(table).where(active(now)).get()
             if (!current) return false
@@ -563,11 +566,12 @@ export namespace SessionRolloutMemory {
             }
             return true
           })
+          if (committedPrefsOnly === undefined) return finishWithoutSummary()
           if (!committedPrefsOnly) return { outcome: "skipped", hasGlobalSignals: false } as const
           log.info("session personal preference signals extracted without project rollout", {
             projectID: candidate.projectID,
             sessionID: candidate.sessionID,
-            globalSignals: safeGlobalSignals.length,
+            globalSignals: extractedSignals.length,
           })
           return { outcome: "noop", hasGlobalSignals: true } as const
         }
@@ -583,6 +587,7 @@ export namespace SessionRolloutMemory {
         const committed = Database.immediateTransaction(db => {
           abort?.throwIfAborted()
           const now = Date.now()
+          const safeGlobalSignals = signalsForCommit(db)
           const updated = db.update(table)
             .set({
               ...released,
@@ -617,7 +622,7 @@ export namespace SessionRolloutMemory {
             pointers: safePointers,
             status: "ready",
           })
-          return true
+          return { globalSignals: safeGlobalSignals.length }
         })
 
         if (!committed) return { outcome: "skipped", hasGlobalSignals: false } as const
@@ -627,9 +632,9 @@ export namespace SessionRolloutMemory {
           slug,
           outcome: decision.outcome,
           tokenCount,
-          globalSignals: safeGlobalSignals.length,
+          globalSignals: committed.globalSignals,
         })
-        return { outcome: "ready", hasGlobalSignals: safeGlobalSignals.length > 0 } as const
+        return { outcome: "ready", hasGlobalSignals: committed.globalSignals > 0 } as const
       })
     } catch (error) {
       if (abort?.aborted) {

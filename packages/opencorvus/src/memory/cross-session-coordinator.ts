@@ -122,6 +122,15 @@ export namespace CrossSessionMemoryCoordinator {
 
         const organized = await ProjectMemoryOrganizer.run({ projectID, abort: input?.abort })
         input?.abort?.throwIfAborted()
+        if (organized.status !== "idle") {
+          const { status, revision } = GlobalUserMemory.read()
+          return {
+            projectID,
+            extraction,
+            projectMemory: { status: organized.status, revision: organized.revision },
+            globalMemory: { status, revision },
+          }
+        }
         let globalOrganized: Awaited<ReturnType<typeof GlobalUserMemory.organize>>
         try {
           globalOrganized = await GlobalUserMemory.organize({

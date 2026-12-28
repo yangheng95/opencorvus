@@ -144,6 +144,7 @@ async function assertSessionInProject(input: { sessionId?: string; projectId: st
 export function definitionReceiptInTransaction(row: typeof EventJobTable.$inferSelect) {
   return {
     id: row.definition_id,
+    sessionId: row.session_id,
     name: row.name,
     eventType: row.event_type,
     oneShot: row.one_shot,
