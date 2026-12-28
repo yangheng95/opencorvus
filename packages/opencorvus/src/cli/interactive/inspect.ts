@@ -47,7 +47,7 @@ export async function inspect(
       if (args && args !== "project" && args !== "user") throw new Error("/memory [project|user]")
       const doc =
         args === "user"
-          ? await runRequest("global.userMemory.get", sdk.global.userMemory.get(options))
+          ? await runRequest("global.userMemory.get", sdk.global.userMemory.get({}, options))
           : await runRequest("experimental.projectMemory.get", sdk.experimental.projectMemory.get({}, options))
       const pending = "notes" in doc ? doc.pendingChanges : doc.pendingCount
       return [
