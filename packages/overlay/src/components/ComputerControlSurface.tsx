@@ -76,7 +76,7 @@ type SharedControl = ReturnType<typeof createControl> & { viewers: number; dispo
 const controls = new Map<string, SharedControl>()
 
 function retainControl(identity: ComputerOwner): SharedControl {
-  const key = JSON.stringify([identity.authority.revision, identity.directory, identity.sessionID, identity.computerID, identity.displayID])
+  const key = JSON.stringify([identity.authority.revision, identity.directory, identity.sessionID, identity.computerID])
   let control = controls.get(key)
   if (!control) {
     control = createRoot((dispose) => ({ ...createControl(identity), viewers: 0, dispose }))
@@ -98,7 +98,6 @@ export function ComputerControlSurface(props: ComputerIdentity) {
     authority: captureApiAuthority(), directory: activeProjectDirectory().trim(),
     sessionID: props.sessionID,
     computerID: props.computerID,
-    displayID: props.displayID,
   }))
   const ownership = () => control().ownership()
 

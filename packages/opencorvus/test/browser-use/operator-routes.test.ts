@@ -4,6 +4,7 @@ import { Hono } from "hono"
 import { type BrowserOperatorInputAction, BrowserOperatorInputActionSchema, DEFAULT_BROWSER_USE_CONFIG } from "@/browser-use/protocol"
 import { getBrowserUseService } from "@/browser-use/service"
 import { Instance } from "@/project/instance"
+import { Session } from "@/session"
 import { BrowserRoutes } from "@/server/routes/browser"
 import { tmpdir } from "../fixture/fixture"
 
@@ -28,16 +29,18 @@ test("operator routes bind the conversation, take over writes, manage tabs and p
   await Instance.provide({ directory: project.path, async fn() {
     const service = getBrowserUseService()
     const app = BrowserRoutes()
-    const sessionID = "ses_operator"
+    const { id: sessionID } = await Session.create({ kind: "assistant" })
     const id = "bs_operator"
     const page = { session_id: id, tab_id: "tab_first", url: "http://127.0.0.1:6150/", title: "Docs" }
     const history = { can_go_back: true, can_go_forward: false }
     const viewport = { width: 800, height: 500 }
     const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    let second = false
+    let selected = page.tab_id
     const worker = spyOn(service.host, "request").mockImplementation(async (owner, method, params = {}) => {
       expect(owner).toBe("session:" + sessionID)
       if (method === "operator_input") {
-        expect(service.getOwnership(id)?.ownership).toBe("human")
+        expect(service.getOwnership(id, sessionID).ownership).toBe("human")
         return { ...page, ...history, url: (params.action as { url: string }).url }
       }
       if (method === "capture_screenshot") {
@@ -47,8 +50,12 @@ test("operator routes bind the conversation, take over writes, manage tabs and p
       if (method === "sync_selection") return { selection: page }
       if (params.action === "close" && !params.tab_id) return { session_id: id, closed: true }
       if (params.action === "open") expect(params).toMatchObject({ _headless: true, _resolvedMode: "isolated", url: page.url })
-      const second = params.action === "new_tab" || params.action === "select"
-      const selected = params.action === "new_tab" ? "tab_second" : page.tab_id
+      if (params.action === "new_tab") {
+        second = true
+        selected = "tab_second"
+      }
+      if (params.action === "select") selected = String(params.tab_id)
+      if (params.action === "close" && params.tab_id === "tab_second") second = false
       const tabs = [{ ...page, active: selected === page.tab_id }]
       if (second) tabs.push({ ...page, tab_id: "tab_second", active: selected === "tab_second" })
       return { ...page, ...history, mode: "isolated", active_tab_id: selected, tabs, viewport }
@@ -62,14 +69,14 @@ test("operator routes bind the conversation, take over writes, manage tabs and p
       return result
     }
     try {
-      expect(await call("POST", "sessions/open", { sessionID, url: page.url })).toMatchObject({
+      expect(await call("POST", "sessions/open", { sessionID, url: page.url, headless: true })).toMatchObject({
         sessionId: id, tabId: page.tab_id, ownership: "human", viewport,
       })
       expect(await call("GET", "tabs")).toMatchObject({ tabs: [{ active: true, tabId: page.tab_id, title: "Docs" }] })
       expect(await call("POST", "tabs", { url: "http://localhost:6150/" })).toMatchObject({ tabId: "tab_second" })
       expect(await call("POST", "tabs/tab_first/select")).toMatchObject({ tabId: page.tab_id })
       expect(await call("DELETE", "tabs/tab_second")).toMatchObject({ tabs: [{ tabId: page.tab_id }] })
-      await service.returnControl(id)
+      expect(await call("POST", "return")).toMatchObject({ ownerSessionID: sessionID, ownership: "agent" })
       const agent = service.host.bindSession(id, sessionID, true)
       const url = "http://[::1]:6150/navigate"
       expect(await call("POST", "input", { action: { kind: "navigate", url } })).toMatchObject({
@@ -98,11 +105,57 @@ test("operator routes bind the conversation, take over writes, manage tabs and p
   } })
 }, 30_000)
 
+test("only discovery can omit the conversation and individual browser controls bind the local Project owner", async () => {
+  await using project = await tmpdir({ git: true })
+  await using other = await tmpdir({ git: true })
+  const app = BrowserRoutes()
+  const sessionID = await Instance.provide({ directory: project.path, async fn() {
+    const { id } = await Session.create({ kind: "assistant" })
+    const peer = await Session.create({ kind: "assistant" })
+    const host = getBrowserUseService().host
+    host.registerSessionOwnership("bs_bound", id, "session:" + id)
+    host.registerSessionOwnership("bs_peer", peer.id, "session:" + peer.id)
+    const list = await app.request("/sessions")
+    expect(await list.json()).toMatchObject({ sessions: [
+      { sessionId: "bs_bound", ownerSessionID: id }, { sessionId: "bs_peer", ownerSessionID: peer.id },
+    ] })
+    const scoped = await app.request("/sessions?sessionID=" + id)
+    expect(await scoped.json()).toEqual({ sessions: [{ sessionId: "bs_bound", ownerSessionID: id, ownership: "agent" }] })
+    for (const [method, path] of [
+      ["GET", "tabs"], ["GET", "devtools"], ["GET", "stream"], ["POST", "takeover"],
+      ["POST", "return"], ["POST", "close"], ["DELETE", "tabs/tab_one"], ["POST", "input"],
+    ] as const) {
+      const response = await app.request("/bs_bound/" + path, { method })
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({
+        data: { message: "Request validation failed" }, error: [{ code: "invalid_type", path: ["sessionID"] }],
+      })
+    }
+    for (const [method, path] of [["GET", "tabs"], ["GET", "stream"], ["POST", "takeover"], ["POST", "return"]] as const) {
+      const response = await app.request("/bs_bound/" + path + "?sessionID=" + peer.id, { method })
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ data: { code: "BROWSER_SESSION_NOT_FOUND" } })
+    }
+    const accepted = await app.request("/bs_bound/takeover?sessionID=" + id, { method: "POST" })
+    expect(await accepted.json()).toMatchObject({ sessionId: "bs_bound", ownerSessionID: id, ownership: "human" })
+    return id
+  } })
+  await Instance.provide({ directory: other.path, async fn() {
+    const { id } = await Session.create({ kind: "assistant" })
+    getBrowserUseService().host.registerSessionOwnership("bs_bound", id, "session:" + id)
+    const response = await app.request("/bs_bound/takeover?sessionID=" + sessionID, { method: "POST" })
+    expect(await response.json()).toMatchObject({ data: { code: "BROWSER_SESSION_NOT_FOUND" } })
+    expect(await (await app.request("/sessions")).json()).toEqual({
+      sessions: [{ sessionId: "bs_bound", ownerSessionID: id, ownership: "agent" }],
+    })
+  } })
+}, 30_000)
+
 test("the generated screencast client receives ready, the latest frame and a clean abort", async () => {
   await using project = await tmpdir()
   await Instance.provide({ directory: project.path, async fn() {
     const host = getBrowserUseService().host
-    const sessionID = "ses_cast"
+    const { id: sessionID } = await Session.create({ kind: "assistant" })
     const browserSessionID = "bs_cast"
     host.registerSessionOwnership(browserSessionID, sessionID, "session:" + sessionID)
     const image = {
@@ -110,7 +163,8 @@ test("the generated screencast client receives ready, the latest frame and a cle
       mimeType: "image/png", width: 100, height: 80, dataBase64: "aW1hZ2U=", timestamp: 2,
     } as const
     const stopped = Promise.withResolvers<string>()
-    const subscription = spyOn(host, "subscribeScreencast").mockImplementation(async (id, emit) => {
+    const subscription = spyOn(host, "subscribeScreencast").mockImplementation(async (id, owner, emit) => {
+      expect(owner).toBe(sessionID)
       emit({ ...image, timestamp: 1 })
       emit(image)
       return async () => stopped.resolve(id)

@@ -1,5 +1,5 @@
 import { Hono } from "hono"
-import { nativeControlPeer } from "../native-control-peer"
+import { ComputerOwnershipInput, nativeControlPeer } from "../native-control-peer"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import { z } from "zod"
@@ -24,14 +24,6 @@ const ComputerHealthReport = z.looseObject({
     data: z.unknown().optional(),
   })),
 }).meta({ ref: "ComputerHealthReport" })
-
-const ComputerOwnershipInput = z
-  .object({
-    sessionID: z.string().trim().min(1),
-    computerID: z.string().trim().min(1).optional(),
-    displayID: z.string().trim().min(1).optional(),
-  })
-  .strict()
 
 const ComputerOwnershipResponse = z
   .object({

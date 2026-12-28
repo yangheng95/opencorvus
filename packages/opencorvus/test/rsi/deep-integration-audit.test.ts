@@ -42,7 +42,7 @@ import {
   verifyGenomeSmokeBoot,
 } from "../../src/rsi/genome-repo"
 import { InvariantVerifier as Verify } from "../../src/rsi/invariant-verifier"
-import { RsiDomainError, type RsiAssetKind, type ScopeRef } from "../../src/rsi/types"
+import { RsiDomainError, RsiSkillActionRequestSchema, type RsiAssetKind, type ScopeRef } from "../../src/rsi/types"
 import { GatewayRsiDaemon as Daemon } from "../../src/rsi/gateway-daemon"
 import { RsiOperationStore as Store } from "../../src/rsi/operation-store"
 import { RsiRecovery } from "../../src/rsi/recovery"
@@ -684,7 +684,7 @@ test("I4 prefix limits cover capacity, 512 tokens and the tier-specific 95th per
   expect(Verify.prefix([prefix(1000)], [prefix(1512)], 4)).toBeCloseTo(51.2)
 })
 
-test("I5 cyclic skill ancestry resolves bounded history and deployed activation settles without model configuration", async () => {
+test("I5 cyclic skill ancestry preserves evidence and both control planes enforce the current skill actions", async () => {
   await reset()
   await deploy(globalScope, new Map([[skillPath, skill.replace("inspect_report", "read")]]))
   const { commitSha } = pointer(globalScope)
@@ -707,16 +707,24 @@ test("I5 cyclic skill ancestry resolves bounded history and deployed activation 
   expect(SkillCrystallizer.listSkills()).toMatchObject([
     { skillName: "round-audit", origin: "unknown", lifecycle: "experimental" },
   ])
-  const response = await createRsiRoutes("global").request("/skills/action", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...command(globalScope), skillName: "round-audit", action: "activate" }),
-  })
-  expect(response.status).toBe(202)
-  const { operationID } = (await response.json()) as { operationID: string }
-  const until = Date.now() + 5000
-  while (["running", "queued"].includes(Store.get(operationID).state) && Date.now() < until) await Bun.sleep(10)
-  expect(Store.get(operationID)).toMatchObject({ state: "noop", reasonCode: "no_changes" })
+  expect(RsiSkillActionRequestSchema.shape.action.options).toEqual(["promote_global", "archive"])
+  const request = { ...command(globalScope), skillName: "round-audit", action: "activate" }
+  for (const surface of ["global", "gateway"] as const) {
+    const response = await createRsiRoutes(surface).request("/skills/action", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(request),
+    })
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ error: { code: "invalid_request", retryable: false } })
+  }
+
+  // Simulate an operation admitted before the contract changed, using the real lease and settlement path.
+  const { op } = Store.enqueue("skill", request)
+  await Store.launch(op, ctx => RsiPublicationAuthority.execute(ctx))
+  expect(Store.get(op.id)).toMatchObject({ state: "rejected", reasonCode: "invalid_request" })
+  expect(Database.use(db => Store.row(db, op.id)).request).toEqual(request)
+  expect(pointer(globalScope)).toEqual(request.expected)
 })
 
 // Use real sealed members, repeat counts, usage links and reservation rows. The

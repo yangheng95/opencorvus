@@ -7,6 +7,7 @@ import path from "node:path"
 import { Readable } from "node:stream"
 import { z } from "zod"
 import { Global } from "@/global"
+import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Log } from "@/util/log"
 import { currentRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
@@ -20,6 +21,13 @@ import {
   BROWSER_EXPRESSION_LIMIT, BrowserDevToolsInput, BrowserDevToolsClearInput, BrowserOperatorEvalInput, BrowserInspectElementInput,
 } from "@/browser-use/protocol"
 
+export const BrowserConversation = z.strictObject({
+  sessionID: Identifier.schema("session").describe("Conversation that owns this browser session in the selected Project."),
+})
+export const ComputerOwnershipInput = z.strictObject({
+  sessionID: z.string().trim().min(1),
+  computerID: z.string().trim().min(1).optional(),
+})
 export const BrowserSessionPath = z.strictObject({ browserSessionID: z.string().regex(/^[\w-]+$/) })
 export const BrowserTabPath = BrowserSessionPath.extend({ tabId: z.string().regex(/^[\w-]+$/) })
 const BrowserCommand = z.discriminatedUnion("action", [
@@ -62,16 +70,14 @@ const Control = z.union([
     inputMessageID: z.string().min(1).nullable(),
     target: ConversationAbortTarget,
   }),
-  z.strictObject({ kind: z.literal("list"), sessionID: z.string().min(1) }),
-  z.strictObject({ kind: z.literal("browserOperator"), sessionID: z.string().min(1), command: BrowserCommand }),
-  z.strictObject({
-    kind: z.literal("browser"), sessionID: z.string().min(1),
-    browserSessionID: z.string().regex(/^[\w-]+$/),
+  BrowserConversation.extend({ kind: z.literal("list") }),
+  BrowserConversation.extend({ kind: z.literal("browserOperator"), command: BrowserCommand }),
+  BrowserConversation.extend({
+    kind: z.literal("browser"), ...BrowserSessionPath.shape,
     action: z.enum(["takeover", "return", "stream"]),
   }),
-  z.strictObject({
-    kind: z.literal("computer"), sessionID: z.string().min(1),
-    computerID: z.string().optional(), displayID: z.string().optional(),
+  ComputerOwnershipInput.extend({
+    kind: z.literal("computer"),
     action: z.enum(["status", "takeover", "return"]),
   }),
 ])
@@ -152,8 +158,8 @@ function requestFor(control: Control, owner: Authority, signal: AbortSignal) {
       : control.target)
   } else if (control.kind === "computer") {
     headers.set("content-type", "application/json")
-    const { sessionID, computerID, displayID } = control
-    body = JSON.stringify({ sessionID, computerID, displayID })
+    const { sessionID, computerID } = control
+    body = JSON.stringify({ sessionID, computerID })
   } else {
     url.searchParams.set("sessionID", control.sessionID)
   }

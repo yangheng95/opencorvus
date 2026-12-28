@@ -26,7 +26,7 @@ import {
 import { GlobalCreationAllocationTable } from "@/project/project.sql"
 import { recoverStartedTaskExecutions } from "@/engine/host-recovery"
 import { BrowserUseService } from "@/browser-use/service"
-import { BrowserUseError } from "@/browser-use/protocol"
+import { BrowserRuntimeHost } from "@/browser-use/runtime-host"
 import { Config } from "@/config/config"
 
 describe("Slices BO–BP + BO-2 backend positive remediation contracts", () => {
@@ -220,37 +220,26 @@ describe("Slices BO–BP + BO-2 backend positive remediation contracts", () => {
     await Instance.provide({
       directory: tmp.path,
       fn: async () => {
-        let ownership: "agent" | "human" = "agent"
-        const hostStub = {
-          ownerKeyForBrowserSession: () => "owner-1",
-          getOwnership: () => ({
-            sessionId: "bs_test",
-            ownerSessionID: "ses_1",
-            ownership,
-            mode: "isolated" as const,
-          }),
-          bindSession: () => new AbortController().signal,
-          request: async (_key: string, method: string, params: Record<string, unknown>) => {
-            if (method === "session" && params.action === "tabs") {
-              return {
-                session_id: "bs_test",
-                tabs: [{ tab_id: "tab_alive", url: "http://127.0.0.1/", title: "Alive", active: true }],
-              }
+        const host = new class extends BrowserRuntimeHost {
+          override async request() {
+            return {
+              session_id: "bs_test",
+              tabs: [{ tab_id: "tab_alive", url: "http://127.0.0.1/", title: "Alive", active: true }],
             }
-            throw new Error(`unexpected worker method ${method}`)
-          },
-          takeover: () => {
-            ownership = "human"
-          },
-          unregisterSessionOwnership: () => {},
+          }
+        }()
+        host.registerSessionOwnership("bs_test", "ses_1", "session:ses_1")
+        const service = new BrowserUseService(host)
+        try {
+          for (const action of ["operatorSelectTab", "operatorCloseTab"] as const) {
+            await expect(service[action]("bs_test", "tab_dead", "ses_1")).rejects.toMatchObject({
+              code: "BROWSER_TAB_NOT_FOUND",
+            })
+            expect(service.getOwnership("bs_test", "ses_1").ownership).toBe("agent")
+          }
+        } finally {
+          await host.dispose()
         }
-        const service = new BrowserUseService(hostStub as never)
-        await expect(service.operatorSelectTab("bs_test", "tab_dead")).rejects.toMatchObject({
-          code: "BROWSER_TAB_NOT_FOUND",
-        })
-        expect(ownership).toBe("agent")
-        await expect(service.operatorCloseTab("bs_test", "tab_dead")).rejects.toBeInstanceOf(BrowserUseError)
-        expect(ownership).toBe("agent")
       },
     })
   })

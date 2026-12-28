@@ -13,7 +13,7 @@ import { SessionRoutes } from "@/server/routes/session"
 import { Session, SessionStatus } from "@/session"
 import { SessionPromptState } from "@/session/prompt/state"
 import { SessionPromptOwner } from "@/session/prompt/owner"
-import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterAll(resetMemoryDatabase)
 
@@ -79,6 +79,31 @@ test("a live peer interrupt cancels the targeted input and rejects a stale input
   } })
 }, 60_000)
 
+test("a prompt owner in another Project cannot authorize even a matching browser ID", async () => {
+  await using first = await memoryProject("peer-source")
+  await using second = await memoryProject("peer-target")
+  const session = await Instance.provide({ directory: first.path, fn: () => Session.create({ kind: "assistant" }) })
+  const claim = SessionPromptOwner.acquire({ sessionID: session.id, projectID: session.projectID, directory: session.directory })
+  if (!claim.acquired) throw new Error("Expected a fresh prompt owner")
+  try {
+    await Instance.provide({ directory: second.path, async fn() {
+      const routes = BrowserRoutes()
+      const local = await Session.create({ kind: "assistant" })
+      getBrowserUseService().host.registerSessionOwnership("bs_shared", local.id, "session:" + local.id)
+      for (const [method, path] of [["GET", "tabs"], ["GET", "stream"], ["POST", "takeover"]] as const) {
+        const response = await routes.request("/bs_shared/" + path + "?sessionID=" + session.id, { method })
+        expect(response.status).toBe(400)
+        expect(await response.json()).toMatchObject({ error: [{ code: "NATIVE_CONTROL_UNAVAILABLE" }] })
+      }
+      expect(await (await routes.request("/sessions")).json()).toEqual({
+        sessions: [{ sessionId: "bs_shared", ownerSessionID: local.id, ownership: "agent" }],
+      })
+    } })
+  } finally {
+    SessionPromptOwner.release(claim.authority)
+  }
+}, 60_000)
+
 test("the exact peer handles scoped ownership, isolation and stream cancellation through a shared listener", async () => {
   await using project = await memoryDirectory()
   await Instance.provide({ directory: project.path, fn: async () => {
@@ -90,6 +115,10 @@ test("the exact peer handles scoped ownership, isolation and stream cancellation
     host.registerSessionOwnership("bs_alpha", session.id, "session:" + session.id, { title: "排序" })
     host.registerSessionOwnership("bs_other", "other", "session:other")
     const operator = spyOn(host, "request").mockImplementation(async (owner, method, params = {}) => {
+      if (method === "session" && params.action === "tabs") {
+        expect([owner, params.session_id]).toEqual(["session:" + session.id, "bs_alpha"])
+        return { tabs: [{ tab_id: "tab_docs" }] }
+      }
       const page = { session_id: "bs_alpha", tab_id: "tab_docs", title: "文档", url: "http://localhost:5173/文档" }
       expect({ owner, session: params.session_id, tab: params.tab_id }).toEqual({
         owner: "session:" + session.id, session: page.session_id, tab: page.tab_id,
@@ -117,7 +146,14 @@ test("the exact peer handles scoped ownership, isolation and stream cancellation
       }
       expect({ owner, method, params }).toEqual({
         owner: "session:" + session.id, method: "operator_input",
-        params: { _trustedLoopbackOrigins: ["http://localhost:5173"], session_id: "bs_alpha", tab_id: "tab_docs", action: { kind: "navigate", url: "http://localhost:5173/文档" } },
+        params: {
+          _networkGeneration: expect.any(Number),
+          _networkPolicy: {
+            allow_private_network: false, allowed_origins: [], blocked_origins: [],
+            trusted_loopback_origins: ["http://localhost:5173"],
+          },
+          session_id: page.session_id, tab_id: page.tab_id, action: { kind: "navigate", url: page.url },
+        },
       })
       return {
         session_id: "bs_alpha", tab_id: "tab_docs", title: "文档", url: "http://localhost:5173/文档",
@@ -129,7 +165,8 @@ test("the exact peer handles scoped ownership, isolation and stream cancellation
       sessionId: "bs_alpha", tabId: "tab_docs", title: "文档", url: "http://localhost:5173/文档",
       mimeType: "image/jpeg", dataBase64: "/9j/2Q==", width: 1300, height: 815, timestamp: 42,
     } as const
-    const screencast = spyOn(host, "subscribeScreencast").mockImplementation(async (id, frame) => {
+    const screencast = spyOn(host, "subscribeScreencast").mockImplementation(async (id, owner, frame) => {
+      expect(owner).toBe(session.id)
       expect(id).toBe(image.sessionId)
       frame(image)
       return async () => cancelled.resolve()
@@ -145,6 +182,9 @@ test("the exact peer handles scoped ownership, isolation and stream cancellation
     const second = retainNativeControlPeer(dispatch)
     release()
     try {
+      const invalid = await routes.request("/browser/bs_alpha/takeover?sessionID=wrong", { method: "POST" })
+      expect(invalid.status).toBe(400)
+      expect(await invalid.json()).toMatchObject({ error: [{ code: "invalid_format", path: ["sessionID"] }] })
       const reply = await runClient(project.path, session.id, "controls")
       expect(reply).toMatchObject({
         list: { sessions: [{ sessionId: "bs_alpha", title: "排序", ownership: "agent" }] },
@@ -153,9 +193,9 @@ test("the exact peer handles scoped ownership, isolation and stream cancellation
         evaluation: { tabId: "tab_docs", ok: true, valuePreview: "界", ownership: "human" },
         nativeViewport: { tabId: "tab_docs", viewport: { width: 1300, height: 815 } },
         attached: { method: "POST", owner: session.id, body: { browserTabId: 17 } },
-        takeover: { sessionId: "bs_alpha", ownership: "human" },
+        takeover: { sessionId: "bs_alpha", ownerSessionID: session.id, ownership: "human" },
         input: { sessionId: "bs_alpha", tabId: "tab_docs", title: "文档", ownership: "human", canGoBack: true },
-        mismatch: [400, { data: { message: "Browser session not found in this conversation." } }],
+        mismatch: [400, { data: { code: "BROWSER_SESSION_NOT_FOUND", message: "Browser session not found in this conversation." } }],
         computer: [400, { error: [{ code: "COMPUTER_SESSION_NOT_FOUND" }] }],
         frames: [
           { event: "ready", data: { sessionId: "bs_alpha", ownerSessionID: session.id, ownership: "human" } },

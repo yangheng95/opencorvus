@@ -75,8 +75,8 @@ const PanelCapabilityRegistry = list(
     description:
       "List or inspect Tasks as structured JSON. Omit taskIDs to list recent Project Tasks, or page through current Mission Tasks using nextCursor as cursor. " +
       "Pass up to 50 taskIDs for canonical activity status (running/inactive), results, and immutable Task observation anchors used in reconciliation. " +
-      "Use include to add board summaries or goals/planning-artifact locators. Listing returns identity/title/status only; " +
-      "inspect explicit IDs before Artifact catalog reads or acceptance. Artifact bodies are read through the Artifact tools.",
+      "Use include to add board summaries, Delivery Slice goals or planning-artifact locators. Listings return identity, title and status. " +
+      "Inspect explicit IDs before Artifact catalog reads or acceptance. Artifact bodies are read through the Artifact tools.",
     kind: "query",
     surfaces: allProjectSurfaces,
     params: {
@@ -423,25 +423,30 @@ const PanelCapabilityRegistry = list(
   }),
   item({
     action: "update_goal",
-    description: "Replace a goal title and its complete structured acceptance contract.",
+    description:
+      "Replace the title and full acceptance contract of a Delivery Slice in a Task plan. " +
+      "The separate create_continuous_goal tool requires explicit user intent. Work uses the chat owner kind. " +
+      "Creation starts active and immediately requests automatic continuation, consuming turn and token budgets as work proceeds.",
     kind: "mutation",
     surfaces: allProjectSurfaces,
     params: {
-      goalID: z.string().describe("Goal ID to update."),
-      title: z.string().min(1).describe("Replacement goal title."),
+      goalID: z.string().describe("Delivery Slice goalID from the Task plan."),
+      title: z.string().min(1).describe("Replacement Delivery Slice title."),
       acceptance_specs: z
         .array(AcceptanceSpecSchema)
         .min(1)
-        .describe("Complete replacement acceptance specs for the goal."),
+        .describe("Complete replacement acceptance specifications for this Delivery Slice."),
     },
   }),
   item({
     action: "delete_goal",
-    description: "Delete a goal.",
+    description:
+      "Remove a Delivery Slice from the Task plan. For a Continuous Goal, update_continuous_goal can pause future automatic turns or complete the goal. " +
+      "Already accepted work can finish in either case.",
     kind: "mutation",
     surfaces: allProjectSurfaces,
     params: {
-      goalID: z.string().describe("Goal ID to delete."),
+      goalID: z.string().describe("Delivery Slice goalID from the Task plan."),
     },
   }),
 )

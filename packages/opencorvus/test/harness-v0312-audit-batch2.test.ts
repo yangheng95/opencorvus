@@ -211,8 +211,8 @@ describe("v0.3.12 271-finding audit Batch 2 P1 root-cause contracts", () => {
       url: "https://example.com",
       title: "Example",
     })
-    await host.takeover("bs_b205")
-    await host.returnControl("bs_b205")
+    await host.takeover("bs_b205", "ses_b205_owner")
+    await host.returnControl("bs_b205", "ses_b205_owner")
     expect(host.getOwnership("bs_b205")?.freshObservationRequired).toBe(true)
 
     const service = new BrowserUseService(host)

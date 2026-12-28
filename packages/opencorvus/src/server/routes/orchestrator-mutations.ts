@@ -146,16 +146,17 @@ export function orchestratorMutations() {
     .patch(
       "/goal/:goalID",
       describeRoute({
-        summary: "Update goal title",
+        summary: "Update a Delivery Slice title",
+        description: "Use the Task's Delivery Slice goalID to revise its title. Its acceptance contract and any Continuous Goal remain unchanged.",
         operationId: "goal.updateTitle",
         responses: {
           200: {
-            description: "Goal updated",
+            description: "Delivery Slice title updated",
             content: { "application/json": { schema: resolver(GoalMutationResult) } },
           },
           ...errors(400, 404),
           409: namedErrorResponse(
-            "Task project or stale goal revision conflict",
+            "Task project or stale Delivery Slice revision conflict",
             "TaskProjectMismatchError",
             "GoalRevisionConflictError",
           ),
@@ -170,16 +171,17 @@ export function orchestratorMutations() {
     .delete(
       "/goal/:goalID",
       describeRoute({
-        summary: "Delete goal",
+        summary: "Delete a Delivery Slice",
+        description: "Use the Delivery Slice goalID to remove it from the Task plan. Any Continuous Goal and its automatic continuation remain unchanged.",
         operationId: "goal.delete",
         responses: {
           200: {
-            description: "Goal deleted",
+            description: "Delivery Slice removed from the Task plan",
             content: { "application/json": { schema: resolver(GoalMutationResult) } },
           },
           ...errors(400, 404),
           409: namedErrorResponse(
-            "Task project or stale goal revision conflict",
+            "Task project or stale Delivery Slice revision conflict",
             "TaskProjectMismatchError",
             "GoalRevisionConflictError",
           ),

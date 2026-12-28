@@ -1,6 +1,6 @@
 import { canonicalWireSha256 } from "@/util/canonical-digest"
 import {
-  RsiDomainError, RsiAssetKindSchema, RsiAssetEditRequestSchema, normalizeModelFamily,
+  RsiDomainError, RsiAssetKindSchema, RsiAssetEditRequestSchema, RsiSkillActionRequestSchema, normalizeModelFamily,
   type DeploymentRef, type ScopeRef, type RsiPolicyUpdateRequest, type RsiEvolveRequest,
   type RsiBudgetResolveRequest, type RsiTier, type RsiMutation, type RsiAssetKind,
   type RsiOperation, type RsiCurationBrief,
@@ -236,14 +236,10 @@ export function createPublicationCommands<
   }
 
   function command(ctx: OperationContext, scope: ScopeRef, req: Command) {
-    const { op, scopeKey } = ctx
-    if (op.kind === "skill" && req.action === "activate") {
-      return publish(ctx, "noop", (db, { expected }) => {
-        if (!tree(scope, expected.commitSha).has(`skills/${req.skillName}/SKILL.md`))
-          throw new RsiDomainError("generation_not_found")
-        Store.finish(db, op, "noop", "no_changes")
-      })
-    }
+    const { op } = ctx
+    // A queued request can predate the current contract. Let the operation owner
+    // settle invalid requests before model resolution or candidate preparation.
+    if (op.kind === "skill") RsiSkillActionRequestSchema.parse(req)
     if (["cancel", "policy", "rollback", "circuit_break", "approve", "budget_resolve"].includes(op.kind))
       return change(ctx, scope, req)
   }

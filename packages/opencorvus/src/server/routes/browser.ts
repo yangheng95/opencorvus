@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono"
-import { BrowserSessionPath, BrowserTabPath, nativeControlPeer, type BrowserCommand } from "../native-control-peer"
+import { BrowserConversation, BrowserSessionPath, BrowserTabPath, nativeControlPeer, type BrowserCommand } from "../native-control-peer"
 import { sseEncodingResponses, streamGlobalSSE } from "../sse"
 import { describeRoute, resolver } from "hono-openapi"
 import { z } from "zod"
@@ -14,11 +14,9 @@ import { BAD_REQUEST_SCHEMA, errors } from "../error"
 import { assertActiveProjectSession } from "../active-project-session"
 import { validator } from "../validator"
 
-const OperatorScope = z.strictObject({
-  sessionID: z.string().trim().min(1).optional().describe("Conversation owning the browser, including on another local service. Omit for this instance only."),
-  directory: z.string().optional(),
-})
-const OpenRequest = BrowserOperatorOpen.extend({ sessionID: z.string().trim().min(1) })
+const OperatorScope = BrowserConversation.extend({ directory: z.string().optional() })
+const DiscoveryScope = OperatorScope.partial({ sessionID: true })
+const OpenRequest = BrowserOperatorOpen.extend(BrowserConversation.shape)
 const DevToolsQuery = OperatorScope.extend(BrowserDevToolsInput.shape)
 const History = { canGoBack: z.boolean(), canGoForward: z.boolean() }
 const MeasuredViewport = z.strictObject({ width: z.number().int().positive(), height: z.number().int().positive() })
@@ -55,16 +53,14 @@ function browserErrors() {
   }
 }
 
-async function operate(c: Context, owner: string | undefined, command: BrowserCommand) {
-  if (owner) {
-    const peer = await nativeControlPeer(c.req.raw, { kind: "browserOperator", sessionID: owner, command })
-    if (peer) return peer
-  }
+async function operate(c: Context, owner: string, command: BrowserCommand) {
+  const peer = await nativeControlPeer(c.req.raw, { kind: "browserOperator", sessionID: owner, command })
+  if (peer) return peer
   const service = getBrowserUseService()
   const signal = c.req.raw.signal
   try {
     signal.throwIfAborted()
-    if (command.action === "open") return c.json(await service.operatorOpen(owner!, command.body, signal))
+    if (command.action === "open") return c.json(await service.operatorOpen(owner, command.body, signal))
     const id = command.browserSessionID
     switch (command.action) {
       case "close": return c.json(await service.operatorClose(id, owner, signal))
@@ -112,12 +108,18 @@ const BrowserSessionListResponse = z
   })
   .strict()
 
-async function control(c: Context, browserSessionID: string, action: "takeover" | "return" | "stream", sessionID?: string) {
-  if (!sessionID) return
-  const result = await nativeControlPeer(c.req.raw, { kind: "browser", action, sessionID, browserSessionID })
-  if (result) return result
-  if (getBrowserUseService().getOwnership(browserSessionID)?.ownerSessionID !== sessionID) {
-    return c.json(failure(new BrowserUseError("BROWSER_SESSION_NOT_FOUND", "Browser session not found in this conversation.")), 400)
+async function control(c: Context, browserSessionID: string, sessionID: string, action: "takeover" | "return") {
+  const peer = await nativeControlPeer(c.req.raw, { kind: "browser", action, sessionID, browserSessionID })
+  if (peer) return peer
+  const service = getBrowserUseService()
+  try {
+    c.req.raw.signal.throwIfAborted()
+    return c.json(action === "takeover"
+      ? await service.takeover(browserSessionID, sessionID)
+      : await service.returnControl(browserSessionID, sessionID, c.req.raw.signal))
+  } catch (error) {
+    if (error instanceof BrowserUseError) return c.json(failure(error), 400)
+    throw error
   }
 }
 
@@ -383,7 +385,8 @@ export function BrowserRoutes() {
     .get(
       "/sessions",
       describeRoute({
-        summary: "List active native Browser Use sessions for a conversation",
+        summary: "Discover browser sessions in the selected Project",
+        description: "Omit sessionID to list only this Project instance's local sessions. Supply sessionID to list one conversation's sessions on its owning process. Individual operations require that conversation ID.",
         operationId: "browser.sessions",
         responses: {
           200: {
@@ -393,7 +396,7 @@ export function BrowserRoutes() {
           ...errors(400, 500),
         },
       }),
-      validator("query", OperatorScope),
+      validator("query", DiscoveryScope),
       async (c) => {
         const { sessionID } = c.req.valid("query")
         if (sessionID) {
@@ -420,19 +423,9 @@ export function BrowserRoutes() {
           ...browserErrors(),
         },
       }),
+      validator("param", BrowserSessionPath),
       validator("query", OperatorScope),
-      async (c) => {
-        const browserSessionID = c.req.param("browserSessionID")
-        const result = await control(c, browserSessionID, "takeover", c.req.valid("query").sessionID)
-        if (result) return result
-        try {
-          c.req.raw.signal.throwIfAborted()
-          return c.json(await getBrowserUseService().takeover(browserSessionID))
-        } catch (error) {
-          if (error instanceof BrowserUseError) return c.json(failure(error), 400)
-          throw error
-        }
-      },
+      (c) => control(c, c.req.valid("param").browserSessionID, c.req.valid("query").sessionID, "takeover"),
     )
     .post(
       "/:browserSessionID/return",
@@ -447,18 +440,9 @@ export function BrowserRoutes() {
           ...browserErrors(),
         },
       }),
+      validator("param", BrowserSessionPath),
       validator("query", OperatorScope),
-      async (c) => {
-        const browserSessionID = c.req.param("browserSessionID")
-        const result = await control(c, browserSessionID, "return", c.req.valid("query").sessionID)
-        if (result) return result
-        try {
-          return c.json(await getBrowserUseService().returnControl(browserSessionID, c.req.raw.signal))
-        } catch (error) {
-          if (error instanceof BrowserUseError) return c.json(failure(error), 400)
-          throw error
-        }
-      },
+      (c) => control(c, c.req.valid("param").browserSessionID, c.req.valid("query").sessionID, "return"),
     )
     .get(
       "/:browserSessionID/stream",
@@ -474,15 +458,20 @@ export function BrowserRoutes() {
           ...browserErrors(),
         },
       }),
+      validator("param", BrowserSessionPath),
       validator("query", OperatorScope),
       async (c) => {
-        const browserSessionID = c.req.param("browserSessionID")
-        const result = await control(c, browserSessionID, "stream", c.req.valid("query").sessionID)
-        if (result) return result
+        const { browserSessionID } = c.req.valid("param")
+        const { sessionID } = c.req.valid("query")
+        const peer = await nativeControlPeer(c.req.raw, { kind: "browser", action: "stream", sessionID, browserSessionID })
+        if (peer) return peer
         const service = getBrowserUseService()
-        const existing = service.getOwnership(browserSessionID)
-        if (!existing) {
-          return c.json(failure(new BrowserUseError("BROWSER_SESSION_NOT_FOUND", `Browser session ${browserSessionID} not found`)), 400)
+        let existing
+        try {
+          existing = service.getOwnership(browserSessionID, sessionID)
+        } catch (error) {
+          if (error instanceof BrowserUseError) return c.json(failure(error), 400)
+          throw error
         }
         return streamGlobalSSE(c, async (stream, bind) => {
           const consumer = new AbortController()
@@ -508,7 +497,7 @@ export function BrowserRoutes() {
             writing = false
           }
           const unsubscribe = await service.subscribeScreencast(
-            browserSessionID,
+            browserSessionID, sessionID,
             bind((frame) => {
               if (closed) return
               pending = frame

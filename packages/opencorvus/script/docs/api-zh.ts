@@ -182,8 +182,8 @@ export const chineseReference: Record<string, { title: string; summaries: Record
   "task": {
     title: "任务与编排",
     summaries: {
-      "goal.delete": "删除目标",
-      "goal.updateTitle": "更新目标标题",
+      "goal.delete": "删除交付切片",
+      "goal.updateTitle": "更新交付切片标题",
       "interaction.reject": "拒绝交互请求",
       "interaction.reply": "回复交互请求",
       "mailbox.deleteMany": "删除选中的收件箱条目",
@@ -312,7 +312,7 @@ export const chineseReference: Record<string, { title: string; summaries: Record
     summaries: {
       "continuousGoal.get": "读取持续目标",
       "continuousGoal.update": "更新持续目标",
-      "continuousGoal.create": "创建持续目标",
+      "continuousGoal.create": "创建活跃持续目标并立即启动自动续跑",
     },
   },
   "coding": {
@@ -369,6 +369,7 @@ export const chineseReference: Record<string, { title: string; summaries: Record
       "attachment.createDirectoryReference": "引用本地目录",
       "attachment.get": "获取任务附件",
       "attachment.reference": "读取已验证的附件引用",
+      "attachment.delete": "删除未被引用的已发布附件",
     },
   },
   "panel": {
@@ -469,7 +470,7 @@ export const chineseReference: Record<string, { title: string; summaries: Record
   "browser": {
     title: "浏览器",
     summaries: {
-      "browser.sessions": "列出对话中活跃的原生浏览器会话",
+      "browser.sessions": "发现所选项目中的浏览器会话",
       "browser.open": "为对话打开浏览器会话",
       "browser.close": "关闭浏览器会话及其受管标签页",
       "browser.devtools": "在保留当前控制权的情况下读取标签页日志、请求和性能数据",

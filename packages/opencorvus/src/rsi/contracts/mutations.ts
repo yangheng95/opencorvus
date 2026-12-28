@@ -211,7 +211,7 @@ export const RsiAssetEditRequestSchema = RsiMutationSchema.extend({
 })
 export const RsiSkillActionRequestSchema = RsiMutationSchema.extend({
   skillName: z.string().regex(/^[a-zA-Z0-9_-]+$/),
-  action: z.enum(["activate", "promote_global", "archive"]),
+  action: z.enum(["promote_global", "archive"]),
   source: DeploymentRefSchema.optional(),
 })
 export const RsiBudgetResolveRequestSchema = RsiMutationSchema.extend({

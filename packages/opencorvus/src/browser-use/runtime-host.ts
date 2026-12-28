@@ -389,27 +389,28 @@ export class BrowserRuntimeHost {
     return this.listAllSessions().filter((state) => state.ownerSessionID === ownerSessionID)
   }
 
-  ownerKeyForBrowserSession(browserSessionId: string, ownerSessionID?: string): string {
+  private ownedSession(browserSessionId: string, ownerSessionID: string) {
     const entry = this.ownership.get(browserSessionId)
-    if (!entry || (ownerSessionID !== undefined && entry.state.ownerSessionID !== ownerSessionID)) {
-      throw browserCancellation("BROWSER_SESSION_NOT_FOUND")
+    if (!entry || entry.state.ownerSessionID !== ownerSessionID) {
+      throw new BrowserUseError("BROWSER_SESSION_NOT_FOUND", "Browser session not found in this conversation.")
     }
-    return entry.ownerKey
+    return entry
+  }
+
+  operatorSession(browserSessionId: string, ownerSessionID: string) {
+    const { ownerKey, state } = this.ownedSession(browserSessionId, ownerSessionID)
+    return { ownerKey, state }
   }
 
   bindSession(browserSessionId: string, ownerSessionID: string, write: boolean, signal?: AbortSignal): AbortSignal {
-    const entry = this.ownership.get(browserSessionId)
-    if (!entry || entry.state.ownerSessionID !== ownerSessionID) {
-      throw new BrowserUseError("BROWSER_SESSION_NOT_FOUND", `Browser session ${browserSessionId} not found.`)
-    }
+    const entry = this.ownedSession(browserSessionId, ownerSessionID)
     if (entry.returning || (write && entry.state.ownership === "human"))
       throw browserCancellation("BROWSER_HUMAN_TAKEOVER")
     return signal ? AbortSignal.any([entry.control.signal, signal]) : entry.control.signal
   }
 
-  async takeover(browserSessionId: string): Promise<BrowserOwnershipState> {
-    const entry = this.ownership.get(browserSessionId)
-    if (!entry) throw browserCancellation("BROWSER_SESSION_NOT_FOUND")
+  async takeover(browserSessionId: string, ownerSessionID: string): Promise<BrowserOwnershipState> {
+    const entry = this.ownedSession(browserSessionId, ownerSessionID)
     const previous = entry.control
     entry.control = new AbortController()
     entry.returning = undefined
@@ -448,9 +449,8 @@ export class BrowserRuntimeHost {
     void refresh()
   }
 
-  async returnControl(browserSessionId: string, signal?: AbortSignal): Promise<BrowserOwnershipState> {
-    const entry = this.ownership.get(browserSessionId)
-    if (!entry) throw browserCancellation("BROWSER_SESSION_NOT_FOUND")
+  async returnControl(browserSessionId: string, ownerSessionID: string, signal?: AbortSignal): Promise<BrowserOwnershipState> {
+    const entry = this.ownedSession(browserSessionId, ownerSessionID)
     if (entry.state.ownership === "agent") return entry.state
     signal?.throwIfAborted()
     if (entry.returning) return awaitWithAbort(entry.returning, signal)
@@ -524,15 +524,13 @@ export class BrowserRuntimeHost {
 
   async subscribeScreencast(
     browserSessionId: string,
+    ownerSessionID: string,
     listener: BrowserScreencastListener,
     onClose?: () => void,
     signal?: AbortSignal,
   ): Promise<() => Promise<void>> {
     signal?.throwIfAborted()
-    const ownerKey = this.ownership.get(browserSessionId)?.ownerKey
-    if (!ownerKey) {
-      throw new BrowserUseError("BROWSER_SESSION_NOT_FOUND", `Browser session ${browserSessionId} not found.`)
-    }
+    const { ownerKey } = this.ownedSession(browserSessionId, ownerSessionID)
     let stream = this.screencasts.get(browserSessionId)
     if (!stream) {
       const closed = new AbortController()

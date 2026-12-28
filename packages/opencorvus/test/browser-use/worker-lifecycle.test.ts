@@ -23,6 +23,7 @@ import { probeWebMcpTools } from "@/browser-use/worker-entry.webtools"
 import { type ManagedSession, type ManagedTab } from "@/browser-use/worker-entry.model"
 import { BrowserRoutes } from "@/server/routes/browser"
 import { Instance } from "@/project/instance"
+import { Session } from "@/session"
 import { FifoPermitPool } from "@/util/queue"
 import { EventEmitter } from "node:events"
 import { tmpdir } from "../fixture/fixture"
@@ -196,7 +197,8 @@ test("the operator boundary returns structured failure facts and forwards reques
     fn: async () => {
       const service = getBrowserUseService()
       const app = BrowserRoutes()
-      const missing = await app.request("/bs_missing/tabs")
+      const { id: sessionID } = await Session.create({ kind: "assistant" })
+      const missing = await app.request("/bs_missing/tabs?sessionID=" + sessionID)
       expect(await missing.json()).toMatchObject({
         success: false,
         data: { code: "BROWSER_SESSION_NOT_FOUND", details: {} },
@@ -216,7 +218,7 @@ test("the operator boundary returns structured failure facts and forwards reques
           method: "POST",
           headers: { "Content-Type": "application/json" },
           signal: abort.signal,
-          body: JSON.stringify({ sessionID: "ses_active", url: "https://example.org/" }),
+          body: JSON.stringify({ sessionID, url: "https://example.org/" }),
         })
         await ready.promise
         abort.abort()

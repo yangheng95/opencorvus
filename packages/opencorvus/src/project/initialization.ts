@@ -47,8 +47,9 @@ export async function initializeProjectCleanupControl(): Promise<void> {
 export const InstanceBootstrap = markConversationCapabilityTransactionalInit(async function InstanceBootstrap() {
   await Global.bootstrap()
   const profile = resolveRuntimeProfile()
-  const { Bus } = await import("../bus")
-  Bus.configureDelivery({ ...profile.features, taskControlPlane: false, memoryOrganizer: false })
+  const { configureDelivery } = await import("../bus/bus-delivery-phases")
+  const { recoverReadyDeliveryOwners } = await import("../bus/bus-durable-runtime")
+  configureDelivery({ ...profile.features, taskControlPlane: false, schedulers: false, memoryOrganizer: false })
   Log.Default.info("bootstrapping", { directory: Instance.directory, runtimeProfile: profile.id })
   const lifecycleContext = {
     directory: Instance.directory,
@@ -180,8 +181,7 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
     await mountIndependentWorkspaceSubsystems()
     await mountIndependentPostGcSubsystems()
     const PermissionAuthority = await import("@/permission/authority-execution")
-    Bus.configureDelivery(profile.features)
-    await Bus.resumeDurablePublications()
+    await recoverReadyDeliveryOwners(profile.features)
     await ProjectOpenLifecycle.stage("permission.reconcile-interrupted-attempts", lifecycleContext, async () => {
       PermissionAuthority.reconcileInterruptedAttempts()
     })
@@ -264,8 +264,7 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
   // Interaction subscribers own the Question/Permission → Interaction
   // locator materialization and therefore must be registered before replay.
   EngineService.init()
-  Bus.configureDelivery(profile.features)
-  await Bus.resumeDurablePublications()
+  await recoverReadyDeliveryOwners(profile.features)
   await ProjectOpenLifecycle.stage("build-observation.reconcile-cleanup", lifecycleContext, () =>
     reconcileBuildObservationCleanups({ projectID: Instance.project.id }),
   )

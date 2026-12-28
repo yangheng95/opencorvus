@@ -24,7 +24,7 @@ import {
   unfinishedPublication,
 } from "./outbox-facts"
 import * as subscriptions from "./bus-subscriptions"
-import * as deliveryPhases from "./bus-delivery-phases"
+import { configureDelivery, deferredPhases, deliveryPhases } from "./bus-delivery-phases"
 import * as durableTargets from "./bus-durable-targets"
 
 const {
@@ -33,7 +33,6 @@ const {
   matchingSubscriptions,
 } = subscriptions
 type OwnedPublication = subscriptions.OwnedPublication
-const { deferredPhases } = deliveryPhases
 const { durableOutboxExists, dispatchDurableTargets } = durableTargets
 type ProcessSettlementScope = {
   token: symbol
@@ -125,12 +124,9 @@ function scheduleOwnedPublicationRetry(entry: OwnedPublication) {
   if (entry.retryTimer) return
   const retryEpoch = ++entry.retryEpoch
   const now = Date.now()
-  let retryAt = entry.unpersistedRetryAt && entry.unpersistedRetryAt > now ? entry.unpersistedRetryAt : now + 250
+  let deadline = entry.unpersistedRetryAt
   try {
-    const persisted = durableAttemptProjection(entry.occurrenceID)?.retry_at
-    if (persisted !== undefined && persisted > now) {
-      retryAt = Math.max(persisted, entry.unpersistedRetryAt ?? 0)
-    }
+    deadline = retryDeadline(entry, durableAttemptProjection(entry.occurrenceID))
   } catch (error) {
     entry.error = error
     log.warn("durable Bus retry schedule metadata read failed", {
@@ -138,6 +134,7 @@ function scheduleOwnedPublicationRetry(entry: OwnedPublication) {
       error: error instanceof Error ? error.message : String(error),
     })
   }
+  const retryAt = deadline && deadline > now ? deadline : now + 250
   entry.retryTimer = setTimeout(
     () => {
       Database.runOutsideContext(() =>
@@ -362,7 +359,22 @@ async function executeDurableRow(row: DurableRow, signal: AbortSignal) {
     return
   }
   Database.use((db) => assertPublicationOwner(db, row))
-  const deferred = deferredPhases(row)
+  let deferred = deferredPhases(row)
+  for (;;) {
+    await dispatchPublicationPhases(row, signal, deferred)
+    if (!deferred.size) return
+    // Bootstrap cannot await a pending drain that may itself be opening the
+    // Project. If its owner mounted during dispatch, close the gap inside the
+    // same reservation and message ordering slot. Each pass must make progress.
+    const current = deferredPhases(row)
+    if (![...deferred].some(phase => !current.has(phase) && !phaseSettled(row, phase))) return
+    signal.throwIfAborted()
+    Database.use(db => assertPublicationOwner(db, row))
+    deferred = current
+  }
+}
+
+async function dispatchPublicationPhases(row: DurableRow, signal: AbortSignal, deferred: ReturnType<typeof deferredPhases>) {
   const payload: Envelope = {
     occurrenceID: row.occurrence_id,
     type: row.event_type,
@@ -413,7 +425,7 @@ async function executeDurableRow(row: DurableRow, signal: AbortSignal) {
       failures.push(error)
     }
   }
-  if (!(["exact", "wildcard", "global"] as const).every((phase) => deferred.has(phase) || phaseSettled(row, phase))) {
+  if (!deliveryPhases.every((phase) => deferred.has(phase) || phaseSettled(row, phase))) {
     failures.push(new Error(`Durable Bus publication ${row.occurrence_id} has unresolved phases`))
   }
   if (failures.length === 1) throw failures[0]
@@ -437,7 +449,7 @@ function executeDurableOccurrence(id: string): Publication {
     const owner = Database.use((db) => publicationOwner(db, row))
     const orderKey = durableMessageOrderingKey(row.project_id, row.event_type, row.properties)
     const runRow = () =>
-      (["exact", "wildcard", "global"] as const).every((phase) => phaseSettled(row, phase))
+      deliveryPhases.every((phase) => phaseSettled(row, phase))
         ? Promise.resolve()
         : owner.kind !== "bound"
           ? preserveUnavailablePublication(row, owner.kind)
@@ -503,9 +515,70 @@ function dormantDurablePublication(id: string): Publication {
   return publication
 }
 
+function retryDeadline(entry: OwnedPublication | undefined, attempt: ReturnType<typeof durableAttemptProjection>) {
+  return Math.max(entry?.unpersistedRetryAt ?? 0, attempt?.retry_at ?? 0) || undefined
+}
+
+/** Inspect the current Project's unfinished obligations in one read snapshot.
+ * Age and count cover the entire backlog, independent of the occurrence cursor. */
+export function inspectDurablePublications(after?: string) {
+  const projectID = Instance.project.id
+  const table = BusPublicationOutboxTable
+  return Database.readSnapshot(db => {
+    const now = Date.now()
+    const scope = and(eq(table.project_id, projectID), unfinishedPublication(db))
+    const totals = db.select({
+      count: sql<number>`count(*)`,
+      oldest: sql<number | null>`min(${table.time_created})`,
+    }).from(table).where(scope).get()!
+    const limit = 64
+    const rows = db.select({ occurrenceID: table.occurrence_id }).from(table)
+      .where(and(scope, after ? sql`${table.occurrence_id} > ${after}` : undefined))
+      .orderBy(asc(table.occurrence_id)).limit(limit + 1).all()
+    // Decode one source at a time. A moved message may hold a full transcript snapshot.
+    const publications = rows.slice(0, limit).map(({ occurrenceID }) => {
+      const row = durableRow(occurrenceID)!
+      const owner = publicationOwner(db, row)
+      const current = owner.kind === "bound" && owner.generation === Instance.projectGeneration
+      const missingPhases = deliveryPhases.filter(phase => !phaseSettled(row, phase))
+      const deferred = current ? deferredPhases(row) : undefined
+      const waiting = missingPhases.filter(phase => deferred?.has(phase))
+      const entry = ownedPublicationOwners.get(occurrenceID)
+      const attempt = durableAttemptProjection(occurrenceID)
+      const retryAt = retryDeadline(entry, attempt)
+      const recovery = entry?.pending ? "running"
+        : processSettlementGate ? "settling"
+        : retryAt !== undefined && retryAt > now ? "retry_wait"
+        : owner.kind !== "bound" ? "retire"
+        : !current ? "generation_changed"
+        : waiting.length === missingPhases.length ? "deferred"
+        : "ready"
+      return {
+        occurrenceID, eventType: row.event_type, ageMs: Math.max(0, now - row.time_created),
+        owner: owner.kind, missingPhases, deferredPhases: waiting,
+        businessOwnersAvailable: current && waiting.length === 0,
+        attempts: attempt?.count ?? 0, retryAt: retryAt ?? null, recovery, recoveryEligible: recovery === "ready",
+      } as const
+    })
+    const { taskControlPlane, memoryOrganizer, schedulers } = state().features
+    return {
+      projectID, unsettledCount: totals.count,
+      owners: { taskControlPlane, memoryOrganizer, schedulers },
+      oldestUnsettledAgeMs: totals.oldest === null ? null : Math.max(0, now - totals.oldest),
+      publications, next: rows.length > limit ? publications.at(-1)!.occurrenceID : null,
+    }
+  })
+}
+
+/** Publish the mounted owner set and reconcile its original durable occurrences together. */
+export function recoverReadyDeliveryOwners(features: Parameters<typeof configureDelivery>[0]) {
+  configureDelivery(features)
+  return resumeDurablePublications()
+}
+
 export function resumeDurablePublications(directory?: string): Promise<void> {
   const table = BusPublicationOutboxTable
-  const scope = directory ? eq(table.directory, directory) : eq(table.project_id, Instance.project.id)
+  const scope = and(eq(table.project_id, Instance.project.id), directory ? eq(table.directory, directory) : undefined)
   return runAsInstanceActivity(async () => {
     let cursor: string | undefined
     const window = 8
@@ -523,13 +596,14 @@ export function resumeDurablePublications(directory?: string): Promise<void> {
 
 function resumeOccurrence(row: { id: string }) {
   const authority = durableRow(row.id)
-  if (!authority || (["exact", "wildcard", "global"] as const).every((phase) => phaseSettled(authority, phase)))
+  if (!authority || deliveryPhases.every((phase) => phaseSettled(authority, phase)))
     return
   const existing = ownedPublicationOwners.get(row.id)
   // An existing owner may itself be waiting for this Project bootstrap.
   if (existing?.pending) return
   const retry = durableAttemptProjection(row.id)
-  if (retry && retry.retry_at > Date.now()) {
+  const retryAt = retryDeadline(existing, retry)
+  if (retryAt !== undefined && retryAt > Date.now()) {
     const entry =
       existing ??
       ({
@@ -538,7 +612,7 @@ function resumeOccurrence(row: { id: string }) {
         current: dormantDurablePublication(row.id),
         retryEpoch: 0,
       } satisfies OwnedPublication)
-    entry.error = new Error(retry.error)
+    if (retry) entry.error = new Error(retry.error)
     ownedPublicationOwners.set(row.id, entry)
     scheduleOwnedPublicationRetry(entry)
     return

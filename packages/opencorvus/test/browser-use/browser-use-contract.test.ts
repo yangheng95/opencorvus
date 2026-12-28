@@ -93,8 +93,8 @@ describe("Next-Gen Native Browser Use contract", () => {
     }()
     host.registerSessionOwnership("bs_qa", "qa", "session:qa", { mode: "isolated", title: "Second" })
     const service = new BrowserUseService(host)
-    await service.takeover("bs_qa")
-    expect(await service.returnControl("bs_qa")).toMatchObject({
+    await service.takeover("bs_qa", "qa")
+    expect(await service.returnControl("bs_qa", "qa")).toMatchObject({
       ownership: "agent", title: "Manually selected", url: "https://example.org/first", freshObservationRequired: true,
     })
     await host.dispose()
@@ -622,7 +622,7 @@ describe("Next-Gen Native Browser Use contract", () => {
     })
     host.registerSessionOwnership("bs_a", "owner", "session:owner", { mode: "isolated" })
     host.registerSessionOwnership("bs_b", "owner", "session:owner", { mode: "attached_chrome" })
-    await service.takeover("bs_b")
+    await service.takeover("bs_b", "owner")
     const result = await status()
     expect(result.metadata).toEqual({ browser: { action: "status", count: 2 } })
     expect(JSON.parse(result.output).sessions).toEqual([
@@ -653,10 +653,10 @@ describe("Next-Gen Native Browser Use contract", () => {
     const agent = { session_id: "bs_a", mode: "isolated", ownership: "agent", fresh_observation_required: false }
     const human = { ...agent, ownership: "human" }
     const returned = { ...agent, fresh_observation_required: true }
-    await service.takeover("bs_a")
+    await service.takeover("bs_a", "owner")
     expect(await status("bs_a")).toEqual({ ...human, ...pages })
     expect((await status()).sessions).toEqual([human])
-    await service.returnControl("bs_a")
+    await service.returnControl("bs_a", "owner")
     expect(await status("bs_a")).toEqual({ ...returned, ...pages })
     await observe("background")
     expect((await status()).sessions).toEqual([returned])
@@ -681,7 +681,7 @@ describe("Next-Gen Native Browser Use contract", () => {
     const service = new BrowserUseService(host)
     const reading = service.session("owner", { action: "status", session_id: "bs_a" }, { config: Config.Info.parse({}) })
     await started.promise
-    await service.takeover("bs_a")
+    await service.takeover("bs_a", "owner")
     response.resolve({ session_id: "bs_a", active_tab_id: "previous", tabs: [] })
     await expect(reading).rejects.toMatchObject({ code: "BROWSER_HUMAN_TAKEOVER" })
     await host.dispose()
@@ -720,8 +720,8 @@ describe("Next-Gen Native Browser Use contract", () => {
     }()
     host.registerSessionOwnership("bs_a", "owner", "session:owner", selected)
     const service = new BrowserUseService(host)
-    await service.takeover("bs_a")
-    await service.returnControl("bs_a")
+    await service.takeover("bs_a", "owner")
+    await service.returnControl("bs_a", "owner")
     const params = BrowserObserveParamsSchema.parse({ session_id: "bs_a", tab_id: "second", mode: "text" })
     const result = await service.observe("owner", params, { config: Config.Info.parse({}) })
     expect(JSON.parse(result.output.split("\n\n")[0]!)).toMatchObject({
@@ -923,21 +923,21 @@ describe("Next-Gen Native Browser Use contract", () => {
     host.registerSessionOwnership("bs_a", "owner", "session:owner")
     host.registerSessionOwnership("bs_b", "other", "session:other")
     const ended: string[] = []
-    const watching = (id: string, name: string) => host.subscribeScreencast(id, () => {}, () => ended.push(name))
-    const leave = await watching("bs_a", "first")
-    await watching("bs_a", "second")
-    await watching("bs_b", "separate")
+    const watching = (id: string, owner: string, name: string) => host.subscribeScreencast(id, owner, () => {}, () => ended.push(name))
+    const leave = await watching("bs_a", "owner", "first")
+    await watching("bs_a", "owner", "second")
+    await watching("bs_b", "other", "separate")
     await leave()
     const close = { session_id: "bs_a", action: "close" } as const
     const receipt = await service.session("owner", { ...close, tab_id: "second" }, options)
     expect(JSON.parse(receipt.output)).toMatchObject({ closed_tab_id: "second", remaining_tabs: 1, active_tab_id: "first" })
-    expect(service.getOwnership("bs_a")).toMatchObject({ title: "One page" })
-    expect(await service.takeover("bs_a")).toMatchObject({ ownership: "human" })
+    expect(service.getOwnership("bs_a", "owner")).toMatchObject({ title: "One page" })
+    expect(await service.takeover("bs_a", "owner")).toMatchObject({ ownership: "human" })
     await expect(service.session("owner", { ...close, action: "select", tab_id: "first" }, options))
       .rejects.toMatchObject({ code: "BROWSER_HUMAN_TAKEOVER" })
-    expect(await service.returnControl("bs_a")).toMatchObject({ ownership: "agent", freshObservationRequired: true })
+    expect(await service.returnControl("bs_a", "owner")).toMatchObject({ ownership: "agent", freshObservationRequired: true })
     await service.observe("owner", BrowserObserveParamsSchema.parse({ session_id: "bs_a" }), options)
-    expect(service.getOwnership("bs_a")).toMatchObject({ freshObservationRequired: false, url: "https://example.org" })
+    expect(service.getOwnership("bs_a", "owner")).toMatchObject({ freshObservationRequired: false, url: "https://example.org" })
     await service.session("owner", close, options)
     expect(ended).toEqual(["second"])
     expect(host.listAllSessions()).toEqual([{ sessionId: "bs_b", ownerSessionID: "other", ownership: "agent" }])
@@ -1107,15 +1107,15 @@ describe("Next-Gen Native Browser Use contract", () => {
     }()
     host.registerSessionOwnership("A", "first", "session:first", { mode: "isolated" })
     host.registerSessionOwnership("B", "second", "session:second", { title: "Independent" })
-    await host.takeover("A")
-    const first = host.returnControl("A")
-    const second = host.returnControl("A")
+    await host.takeover("A", "first")
+    const first = host.returnControl("A", "first")
+    const second = host.returnControl("A", "first")
     change.resolve({ selection: { title: "Selected", url: "https://example.org/selected" } })
     const result = await Promise.allSettled([first, second])
     const returned = { status: "fulfilled", value: { ownership: "agent", title: "Selected", freshObservationRequired: true } }
     expect(result).toMatchObject([returned, returned])
     expect(host.reads).toBe(1)
-    expect(await host.returnControl("A")).toEqual(host.getOwnership("A")!)
+    expect(await host.returnControl("A", "first")).toEqual(host.getOwnership("A")!)
     expect(host.getOwnership("B")).toMatchObject({ title: "Independent", ownership: "agent" })
     await host.dispose()
   })
@@ -1129,10 +1129,10 @@ describe("Next-Gen Native Browser Use contract", () => {
       }
     }()
     host.registerSessionOwnership("A", "owner", "session:owner")
-    await host.takeover("A")
-    await expect(host.returnControl("A")).rejects.toMatchObject({ code: "BROWSER_TAB_NOT_FOUND" })
+    await host.takeover("A", "owner")
+    await expect(host.returnControl("A", "owner")).rejects.toMatchObject({ code: "BROWSER_TAB_NOT_FOUND" })
     expect(host.getOwnership("A")).toMatchObject({ ownership: "human" })
-    expect(await host.returnControl("A")).toMatchObject({ ownership: "agent", title: "Remaining tab" })
+    expect(await host.returnControl("A", "owner")).toMatchObject({ ownership: "agent", title: "Remaining tab" })
     await host.dispose()
   })
 
@@ -1147,8 +1147,8 @@ describe("Next-Gen Native Browser Use contract", () => {
       }
     }()
     host.registerSessionOwnership("A", "owner", "session:owner", { mode: "isolated" })
-    await host.takeover("A")
-    const subscribe = () => host.subscribeScreencast("A", () => {})
+    await host.takeover("A", "owner")
+    const subscribe = () => host.subscribeScreencast("A", "owner", () => {})
     const [first, second] = await Promise.all([subscribe(), subscribe()])
     await first()
     expect(signals).toHaveLength(1)
@@ -1169,9 +1169,9 @@ describe("Next-Gen Native Browser Use contract", () => {
       }
     }()
     host.registerSessionOwnership("bs_a", "owner", "session:owner")
-    await host.takeover("bs_a")
-    const returning = host.returnControl("bs_a")
-    await host.takeover("bs_a")
+    await host.takeover("bs_a", "owner")
+    const returning = host.returnControl("bs_a", "owner")
+    await host.takeover("bs_a", "owner")
     host.updateSessionMetadata("bs_a", { title: "Current page" })
     invalidate.resolve({ selection: { title: "Older page", url: "https://example.org/older" } })
     await expect(returning).rejects.toMatchObject({ code: "BROWSER_HUMAN_TAKEOVER" })
@@ -1189,8 +1189,8 @@ describe("Next-Gen Native Browser Use contract", () => {
       }
     }()
     host.registerSessionOwnership("A", "owner", "session:owner")
-    await host.takeover("A")
-    const clients = Promise.allSettled([host.returnControl("A"), host.returnControl("A")])
+    await host.takeover("A", "owner")
+    const clients = Promise.allSettled([host.returnControl("A", "owner"), host.returnControl("A", "owner")])
     expect(() => host.bindSession("A", "owner", false)).toThrow(
       expect.objectContaining({ code: "BROWSER_HUMAN_TAKEOVER" }),
     )
@@ -1253,7 +1253,7 @@ describe("Next-Gen Native Browser Use contract", () => {
       }
     }()
     host.registerSessionOwnership("bs_stream", "owner", "session:owner")
-    const subscribe = () => host.subscribeScreencast("bs_stream", () => {})
+    const subscribe = () => host.subscribeScreencast("bs_stream", "owner", () => {})
     const results = await Promise.allSettled([subscribe(), subscribe()])
     expect(results).toMatchObject([
       { status: "rejected", reason: { code: "BROWSER_WORKER_ERROR" } },
@@ -1335,7 +1335,7 @@ describe("Next-Gen Native Browser Use contract", () => {
     const okEval = await service.eval("owner", { session_id: "bs_fence", expression: "1" }, { config: Config.Info.parse({}) })
     expect(okEval.title).toBe("Browser eval")
 
-    await service.takeover("bs_fence")
+    await service.takeover("bs_fence", "owner")
     await expect(
       service.eval("owner", { session_id: "bs_fence", expression: "document.title" }, { config: Config.Info.parse({}) }),
     ).rejects.toMatchObject({ code: "BROWSER_HUMAN_TAKEOVER" })

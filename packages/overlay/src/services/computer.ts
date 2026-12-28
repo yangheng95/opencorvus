@@ -4,7 +4,6 @@ import { directoryScopedPath } from "./task-path"
 export type ComputerIdentity = {
   sessionID: string
   computerID?: string
-  displayID?: string
 }
 
 type ComputerActiveTarget = {
@@ -93,12 +92,12 @@ type OwnershipResult =
 
 async function request(path: string, identity: ComputerOwner): Promise<OwnershipResult> {
   try {
-    const { directory, authority, ...target } = identity
+    const { directory, authority, sessionID, computerID } = identity
     const ownership = await apiJson<ComputerOwnership>(directoryScopedPath(`computer/${path}`, directory), {
       authority,
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(target),
+      body: JSON.stringify({ sessionID, computerID }),
     })
     return { kind: "active", ownership }
   } catch (error) {

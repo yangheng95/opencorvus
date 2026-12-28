@@ -3,7 +3,10 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { createHash } from "node:crypto"
 import { Bus } from "@/bus"
-import { BusPublicationPhaseReceiptTable } from "@/bus/bus.sql"
+import { BusPublicationDeliveryReceiptTable, BusPublicationPhaseReceiptTable } from "@/bus/bus.sql"
+import { inspectDurablePublications, recoverReadyDeliveryOwners } from "@/bus/bus-durable-runtime"
+import { durableAttemptProjection } from "@/bus/outbox-facts"
+import { deleteProject } from "@/project/delete"
 import { Global } from "@/global"
 import { Identifier } from "@/id/id"
 import { DefaultLLMActivityPolicy, withLLMActivity, type LLMActivityEvent } from "@/llm/activity"
@@ -11,7 +14,7 @@ import { MemoryRolloutSummaryTable } from "@/memory/memory.sql"
 import { Instance } from "@/project/instance"
 import { ProjectReplayContext } from "@/project/instance-context"
 import { Project } from "@/project/project"
-import { ExtensionHost } from "@/runtime/extension-host"
+import { ExtensionHost, RUNTIME_PROFILES } from "@/runtime/extension-host"
 import { InstanceBootstrap } from "@/project/bootstrap"
 import { createHarnessLiveEventStream, type HarnessTransientLiveEvent } from "@/runtime/harness-protocol"
 import { Session } from "@/session"
@@ -28,7 +31,7 @@ import { RsiOperationTable } from "@/rsi/rsi.sql"
 import { Database, eq, sql } from "@/storage/db"
 import { EngineService } from "@/task-api"
 import { timelineMessageOrderKey, timelinePartOrderKey } from "@/timeline/order"
-import { memoryDirectory, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { configurePermissionProject, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 
 afterEach(resetMemoryDatabase)
@@ -173,7 +176,14 @@ test("a minimal restart preserves exact and wildcard obligations for full recove
   Database.close()
   process.env.OPENCORVUS_RUNTIME_PROFILE = "cli-minimal"
   await Instance.provide({ directory, init: InstanceBootstrap, async fn() {
-    expect(Bus.TestHooks.outbox().map(row => row.occurrence_id).filter(id => ids.includes(id)).sort()).toEqual([...ids].sort())
+    const snapshot = inspectDurablePublications()
+    expect(snapshot.unsettledCount).toBe(ids.length)
+    expect(snapshot.publications.map(row => row.occurrenceID).sort()).toEqual([...ids].sort())
+    expect(snapshot.oldestUnsettledAgeMs).toBe(Math.max(...snapshot.publications.map(row => row.ageMs)))
+    expect(snapshot.publications[0]).toMatchObject({
+      missingPhases: ["exact", "wildcard", "global"], deferredPhases: ["exact", "wildcard", "global"],
+      owner: "bound", businessOwnersAvailable: false, attempts: 0, retryAt: null, recovery: "deferred",
+    })
   } })
   await Instance.disposeAll()
   Database.close()
@@ -193,6 +203,7 @@ test("a minimal restart preserves exact and wildcard obligations for full recove
     }, { durableID: "wave23.message", effect: "idempotent_by_occurrence" })
     await InstanceBootstrap()
   }, fn() {
+    expect(inspectDurablePublications()).toMatchObject({ unsettledCount: 0, oldestUnsettledAgeMs: null })
     expect(wildcard.sort()).toEqual([...ids].sort())
     expect(delivered.sort()).toEqual([...ids].sort())
     expect(peak).toBeLessThanOrEqual(8)
@@ -200,6 +211,125 @@ test("a minimal restart preserves exact and wildcard obligations for full recove
       .where(eq(BusPublicationPhaseReceiptTable.occurrence_id, ids[0]!)).all())).toHaveLength(3)
   } })
 })
+
+const minimal = RUNTIME_PROFILES["cli-minimal"].features
+const full = RUNTIME_PROFILES["studio-full"].features
+const removal = { sessionID: "session", messageID: "message", partID: "part", partType: "text" }
+
+test("F-88 owner readiness during dispatch closes the original phases under one message drain", () => projectTest(async () => {
+  Bus.configureDelivery(minimal)
+  const entered = Promise.withResolvers<void>()
+  const resume = Promise.withResolvers<void>()
+  const deliveries: string[] = []
+  Bus.subscribe(Message.Event.PartRemoved, async event => {
+    deliveries.push("base:" + event.occurrenceID)
+    entered.resolve()
+    await resume.promise
+  }, { durableID: "wave13c.base", effect: "idempotent_by_occurrence" })
+  const publication = Bus.publishOwned(Message.Event.PartRemoved, removal)
+  await entered.promise
+  try {
+    expect(inspectDurablePublications().publications[0]).toMatchObject({
+      occurrenceID: publication.occurrenceID, recovery: "running", deferredPhases: ["exact", "global"],
+    })
+    Bus.subscribe(Message.Event.PartRemoved, event => {
+      deliveries.push("owner:" + event.occurrenceID)
+    }, { durableID: "wave13c.ready", effect: "idempotent_by_occurrence" })
+    await recoverReadyDeliveryOwners(full)
+  } finally {
+    resume.resolve()
+  }
+  await Bus.waitForPendingPublication(publication)
+  expect(deliveries).toEqual(["base:" + publication.occurrenceID, "owner:" + publication.occurrenceID])
+  expect(inspectDurablePublications()).toMatchObject({ unsettledCount: 0, oldestUnsettledAgeMs: null })
+}))
+
+test("F-88 a completed subscriber can unmount while deferred phases await the business owner", () => projectTest(async () => {
+  Bus.configureDelivery(minimal)
+  const delivered: string[] = []
+  const stop = Bus.subscribe(Message.Event.PartRemoved, event => delivered.push(event.occurrenceID),
+    { durableID: "wave13c.once", effect: "idempotent_by_occurrence" })
+  const publication = Bus.publishOwned(Message.Event.PartRemoved, removal)
+  await Bus.waitForPendingPublication(publication)
+  stop()
+  expect(inspectDurablePublications().publications[0]).toMatchObject({
+    missingPhases: ["exact", "global"], deferredPhases: ["exact", "global"], recovery: "deferred",
+  })
+  await recoverReadyDeliveryOwners(full)
+  expect(delivered).toEqual([publication.occurrenceID])
+  expect(inspectDurablePublications().unsettledCount).toBe(0)
+}))
+
+test("F-88 recovery respects a failed attempt deadline and retries the original occurrence", () => projectTest(async () => {
+  Bus.configureDelivery(full)
+  const delivered: string[] = []
+  const retried = Promise.withResolvers<void>()
+  Bus.subscribe(Message.Event.PartRemoved, event => {
+    delivered.push(event.occurrenceID)
+    if (delivered.length === 1) throw new Error("retry this effect")
+    retried.resolve()
+  }, { durableID: "wave13c.retry", effect: "idempotent_by_occurrence" })
+  const publication = Bus.publishOwned(Message.Event.PartRemoved, removal)
+  await Bus.waitForPendingPublication(publication)
+  const attempt = durableAttemptProjection(publication.occurrenceID)!
+  expect(attempt).toMatchObject({ count: 1, error: "Durable Bus publication failed for message.part.removed" })
+  const receipt = BusPublicationDeliveryReceiptTable
+  expect(Database.use(db => db.select().from(receipt).where(eq(receipt.occurrence_id, publication.occurrenceID)).get()))
+    .toMatchObject({ subscriber_id: "wave13c.retry", outcome: "failed", error: "retry this effect" })
+  await recoverReadyDeliveryOwners(full)
+  expect(inspectDurablePublications().publications[0]).toMatchObject({
+    occurrenceID: publication.occurrenceID, missingPhases: ["exact"], deferredPhases: [],
+    businessOwnersAvailable: true, attempts: 1, retryAt: attempt.retry_at, recovery: "retry_wait", recoveryEligible: false,
+  })
+  await retried.promise
+  await Bus.waitForPendingPublication(publication)
+  expect(delivered).toEqual([publication.occurrenceID, publication.occurrenceID])
+  expect(inspectDurablePublications().unsettledCount).toBe(0)
+}))
+
+test("F-88 Project recovery isolates missing subscribers and retires the original generation with a verifier receipt", async () => {
+  await using first = await memoryProject("wave13c-first")
+  await using second = await memoryProject("wave13c-second")
+  const original = await Project.fromDirectory(first.path)
+  const id = "wave13c-retired"
+  const subscription = { durableID: "wave13c.original", effect: "idempotent_by_occurrence" } as const
+  await Instance.provide({ directory: first.path, async fn() {
+    const stop = Bus.subscribe(Message.Event.PartRemoved, () => {}, subscription)
+    Bus.publishOwnedExact(Message.Event.PartRemoved, removal, id)
+    stop()
+    await recoverReadyDeliveryOwners(full)
+    expect(inspectDurablePublications().publications).toMatchObject([{
+      occurrenceID: id, owner: "bound", missingPhases: ["exact"], deferredPhases: ["exact"], recovery: "deferred",
+    }])
+  } })
+  await Instance.provide({ directory: second.path, async fn() {
+    const delivered: string[] = []
+    Bus.subscribe(Message.Event.PartRemoved, event => delivered.push(event.occurrenceID), subscription)
+    Bus.publishOwnedExact(Message.Event.PartRemoved, removal, "wave13c-second")
+    expect(inspectDurablePublications().publications).toMatchObject([{
+      occurrenceID: "wave13c-second", businessOwnersAvailable: true, recoveryEligible: true, recovery: "ready",
+    }])
+    await recoverReadyDeliveryOwners(full)
+    expect(delivered).toEqual(["wave13c-second"])
+    expect(inspectDurablePublications().unsettledCount).toBe(0)
+  } })
+  const deletion = await deleteProject(original.project, {
+    actor: "user", source: "project.delete", surface: "api", requestID: "wave13c-delete", reason: "Test generation retirement",
+  })
+  expect(deletion.status).toBe("committed")
+  await Instance.provide({ directory: first.path, async fn() {
+    expect(inspectDurablePublications().publications).toMatchObject([{
+      occurrenceID: id, owner: "owner_retired", recovery: "retire", recoveryEligible: false, businessOwnersAvailable: false,
+    }])
+    await recoverReadyDeliveryOwners(full)
+    expect(inspectDurablePublications().unsettledCount).toBe(0)
+    const receipt = BusPublicationDeliveryReceiptTable
+    expect(Database.use(db => db.select().from(receipt).where(eq(receipt.occurrence_id, id)).all())).toContainEqual(
+      expect.objectContaining({ subscriber_id: "host:bus-publication-owner", outcome: "ignored",
+        error: "BUS_PUBLICATION_OWNER_RETIRED: original source retained for review" }),
+    )
+  } })
+}, 60_000)
 
 for (const cls of ["external_abort", "total_timeout"] as const) {
   test(`a stalled plugin delivery releases its attempt on ${cls} and fences late writes`, () => projectTest(async () => {
