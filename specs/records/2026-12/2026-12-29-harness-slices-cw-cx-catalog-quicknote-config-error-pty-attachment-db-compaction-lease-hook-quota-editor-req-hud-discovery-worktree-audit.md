@@ -142,6 +142,39 @@
 
 ---
 
-## 五、实施与实机复验结果（待执行后回填）
+## 五、实施与实机复验结果
 
-> 待完成源码提交、OpenAPI/SDK 同步与端口 `18747` 可见 Chromium 实机复验后回填精确提交哈希、测试结果、截图清单与隔离清理记录。
+### 5.1 提交清单（`main`）
+
+1. **`3f8a4bc62`** — 落盘本轮 18 项缺陷（Slices CW、CW-2、CX）的 Recall、根因分析与方案，并精确更新 `specs/README.md` 与 `specs/records/2026-12/README.md`。
+2. **`6d42807cb`** — 完成全部 13 项 Slice CW（`CW-01`..`CW-09`）与 Slice CW-2（`CW2-01`..`CW2-04`）后端/协议/CLI 根因修复（含横向 `session.end` 租约与 `Database.runOutsideContext` 补齐）及正向契约测试 `packages/opencorvus/test/harness-slices-cw-cw2-remediation.test.ts`。
+3. **`0628e6c2f`** — 完成全部 5 项 Slice CX（`CX-01`..`CX-05`）前端视觉与交互根因修复、双语词条 `floating_hud.ctx.cat.unattributed_prefix` 及纯 `.ts` 逻辑单测 `packages/overlay/test/harness-slice-cx-contracts.test.ts`（零 DOM/UI 自动化测试）。
+4. **`1032babe7`** — 基于洁净 `HEAD` 快照同步 `packages/sdk/openapi.json`、`packages/sdk/js/src/gen/types.gen.ts` 与中英文 API 参考文档（`packages/web/src/content/docs/{,zh-cn/}reference/api.mdx`）。
+5. **`eb0d39c09`** — 实机可见 Chromium 复验暴露 `CX-05` 确认弹窗打开时 Popover 关闭导致弹窗关闭瞬间仍短时丢焦至 `BODY`，随即在 `worktree-removal.ts` 与 `runtime-operations.ts` 为 `removeWorktree`/`deleteAllWorktrees` 的 `showAppDialog` 补齐 `returnFocusTarget`（指向 `runtimePanelTrigger`）并在确认后立即兜底校验无丢焦，重编前端并复验通过。
+
+### 5.2 自动化契约测试与静态检查
+
+- `packages/opencorvus/test/harness-slices-cw-cw2-remediation.test.ts`：**9/9 PASS（134 expect()）**
+- 关联回归测试全部通过：`provider-error-redaction.test.ts`（7/7）、`llm/activity.test.ts`（36/36）、`harness-round3-compaction-retry-shell-hooks-subagent.test.ts`（8/8）、`wave31-provider-config-squad-skill-artifact.test.ts`（16/16）、`round17-slices-bm-bp-remediation.test.ts`（11/11）、`round24-backend-astra-remediation.test.ts`（8/8）
+- `packages/overlay/test/harness-slice-cx-contracts.test.ts`：**3/3 PASS（22 expect()，纯 `.ts` 逻辑）**
+- 静态与文档检查全部通过：`packages/opencorvus typecheck`（0 错误）、`check:module-topology`（0 静/动态环）、`packages/overlay typecheck`（0 错误）、`check:i18n`（`ok, 2 locales, 6053 top-level keys`）、`packages/sdk/js build` & `typecheck`、`docs:api`、`api:routes-check`（`7 rules, 73 files, 14 streams`）、`docs:check`（`483 ops, 29 groups`）
+
+### 5.3 端口 `18747` 实机 HTTP / CLI 与可见 Chromium 复验（`pageErrors = 0`）
+
+基于洁净 `HEAD`（`eb0d39c09`）快照现编 `packages/overlay/dist-vite`（`/ui/` 返回 HTTP `200`、`X-Opencorvus-Overlay-Ui-Source: directory`、`assets/main-D172em4S.js` 与 `assets/main-Bee6rjas.css`）完成全量实机复验：
+
+- **CW-01（CLI）**：损坏 `models.json` 下 `oc models` 退出 `1` 并向 stderr 输出 `Error: Failed to read model catalog: ... JSON Parse error: Unexpected EOF`。
+- **CW-02（HTTP）**：项目 `opencorvus.jsonc` 语法错误时，`GET /api/v1/notes` 与 `GET /api/v1/notes/:noteID` 仍返回 HTTP `200`，同时 `GET /config` 准确返回 `409 ConfigJsonError`。
+- **CW-03 & CW-04（HTTP）**：未知配置键在全部 5 条配置读取路由（`GET /config`、`GET /channel`、`GET /skill/issues`、`GET /terminal/profiles`、`POST /pty`）统一返回 `409 ConfigInvalidError`。
+- **CW-06 / CW-07 / CW-08（HTTP）**：额外查询参数（`/export/session/:id?format=md`、`/channel/attachment?format=json`）、非法 Base64/空白附件字段及空白 QuickNote `query`/`noteID` 均严格返回 HTTP `400`。
+- **CW-09（CLI）**：`--format tsv --json`、`--json --format tsv`、`--no-json --format json` 三组矛盾标志均在打开 SQLite 前退出 `1` 并报 `Conflicting output format flags`。
+- **CX-01..CX-05 可见 GUI Chromium（Node.js Playwright `1.65.2`，`headless: false`，`deviceScaleFactor: 1`，`1280×720 @ 110%`，`pageErrors = 0`）与全部 10 张高分辨率（`MediaResolution: "high"`）人工视觉复核结果**：
+  - **CX-01**（`v-en-dark-cx01-split.png`、`v-zh-light-cx01-split.png`）：`Preview → Source → Split` 后在编辑器底部状态条滚轮 `+760px`，`.file-editor-body` `overflow: hidden`、`paneScrollTop = 0`、`paneScrollHeight = paneClientHeight = 299`，CodeMirror 第 1–5 行源码稳固可见无空白滚出。
+  - **CX-02**（`v-en-dark-cx02-req.png`、`v-zh-light-cx02-req.png`）：切换至 `Pending 3` / `未通过 3` 后列表稳定显示 `REQ 02`、`REQ 04`、`REQ 06`，点击引用在输入框精确插入 `Requirement [REQ 02] (pending): ...` 与 `需求 [REQ 02] (待验收): ...`。
+  - **CX-03**（`v-en-dark-cx03-hud.png`、`v-zh-light-cx03-hud.png`）：上下文仪表显示 `22% ~27.5K / 128K`（中文 `~2.8万 / 12.8万`），进度条与明细新增 `Unattributed prefix 21% ~26.9K`（`未归类前缀 21% ~2.7万`），空闲收敛为 `78.5% ~100.5K`（`~10万`）且距压缩 `~84.1K`（`~8.4万`），已用与空闲严格守恒。
+  - **CX-04**（`v-en-dark-cx04-discovery.png`、`v-zh-light-cx04-discovery.png`）：填入 6 个模型 ID 点击 `Discover models` / `发现模型` 失败后，错误提示锚定在模型文本框紧下方、模型卡片列表之上（`fbTop=638..712 < listTop=746`，完全位于视口内），并与按钮通过 `aria-describedby` 绑定。
+  - **CX-05**（`v-en-dark-cx05-wt-focus.png`、`v-zh-light-cx05-wt-focus.png`）：分别在 2→1 与 1→0 真实 `git worktree remove` 完成后，焦点稳定停留于顶部工具栏“环境信息”触发器（`[data-ui="project-runtime-status-dropdown"]`，截图可见清晰焦点环，零 `BODY` 丢焦），继续按 `Tab` 顺移至右侧相邻按钮（`chat-header-rsi-dock-toggle`），不再跳转至左上角折叠侧栏。
+
+### 5.4 清理与隔离核验
+
+- 清理临时验证目录（`verify-home-18747`、`verify-home-cw01`、`verify-work-18747`、`dist-vite-18747`）；核验 `PORT_18747_LISTENERS=0`、`AUTH_FILES=0`，工作区全部兄弟并发改动原样保留无污染。
