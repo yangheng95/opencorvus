@@ -23,6 +23,7 @@ import {
   WorktreeNotGitResponse,
 } from "../error"
 import { Instance } from "@/project/instance"
+import { resolveIdempotentRequestID } from "../error-handler"
 import { archiveTranscript } from "./task-history"
 import { TaskEventStreamRoutes } from "./task-event-stream"
 
@@ -42,15 +43,6 @@ const TaskBindingList = z.array(
     time_updated: z.number().optional(),
   }),
 )
-
-function readTaskRequestIDHeader(raw: string | undefined): string | undefined {
-  if (raw === undefined) return undefined
-  const trimmed = raw.trim()
-  if (!trimmed) {
-    throw new HTTPException(400, { message: "x-opencorvus-request-id header must not be blank" })
-  }
-  return trimmed
-}
 
 export function orchestratorReads() {
   return new Hono()
@@ -91,11 +83,11 @@ export function orchestratorReads() {
       validator("json", PublicCreateTaskInput),
       async (c) => {
         const input = c.req.valid("json")
-        const requestID = readTaskRequestIDHeader(c.req.header("x-opencorvus-request-id"))
+        const requestID = resolveIdempotentRequestID(c, input.requestID)
         const taskID = await EngineService.createTask(
           {
             ...input,
-            requestID: input.requestID ?? requestID,
+            ...(requestID !== undefined ? { requestID } : {}),
           },
           { actor: "user" },
         )
@@ -184,11 +176,11 @@ export function orchestratorReads() {
       validator("json", GlobalTaskCreateInput),
       async (c) => {
         const input = c.req.valid("json")
-        const requestID = readTaskRequestIDHeader(c.req.header("x-opencorvus-request-id"))
+        const requestID = resolveIdempotentRequestID(c, input.requestID)
         return c.json(
           await GlobalTaskService.create({
             ...input,
-            requestID: input.requestID ?? requestID,
+            ...(requestID !== undefined ? { requestID } : {}),
           }),
           202,
         )

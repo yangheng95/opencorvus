@@ -14,6 +14,7 @@ import { taskIDForSession } from "./task-session-lineage"
 import { Event } from "./model"
 import { EngineProtocol } from "./protocol"
 import { findTask } from "./store"
+import { requireExecutableTask } from "./task"
 import { ProtocolStore } from "@/protocol/store"
 
 const log = Log.create({ service: "engine-rewind" })
@@ -65,11 +66,12 @@ function ensureAnchorBelongsToTask(taskID: string, sessionID: string) {
 
 export async function rewindTask(raw: RewindTaskInput): Promise<RewindTaskResult> {
   const input = RewindTaskInput.parse(raw)
-  const result = Database.immediateTransaction(() => {
+  const result = Database.immediateTransaction((db) => {
     const task = findTask(input.taskID)
     if (!task) {
       throw new NotFoundError({ message: `Task not found: ${input.taskID}` })
     }
+    requireExecutableTask(db, input.taskID)
 
     const cursorTime = (() => {
       if (input.anchor.kind === "cursorTime") return input.anchor.cursorTime
@@ -118,9 +120,10 @@ export async function rewindTask(raw: RewindTaskInput): Promise<RewindTaskResult
  * Clear a task's rewind cursor. This restores visibility only.
  */
 export async function clearRewindCursor(taskID: string): Promise<void> {
-  const cleared = Database.immediateTransaction(() => {
+  const cleared = Database.immediateTransaction((db) => {
     const task = findTask(taskID)
     if (!task) throw new NotFoundError({ message: `Task not found: ${taskID}` })
+    requireExecutableTask(db, taskID)
     if (taskRewindCursor(taskID) == null) return false
 
     const now = Date.now()

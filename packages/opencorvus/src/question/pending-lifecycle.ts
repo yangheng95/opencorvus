@@ -37,7 +37,7 @@ export type PendingQuestion = {
  * and the execution listener even when the terminal comes from another client.
  */
 export function takePending(pending: Record<string, PendingQuestion>, requestID: string): PendingQuestion | undefined {
-  const entry = pending[requestID]
+  const entry = Object.hasOwn(pending, requestID) ? pending[requestID] : undefined
   if (!entry) return
   entry.cancelTimer?.()
   entry.detachAbort?.()
@@ -97,7 +97,7 @@ function settleIfCommitted(entry: PendingQuestion): boolean {
 
 export const state = createInstanceState(
   async () => {
-    const pending: Record<string, PendingQuestion> = {}
+    const pending: Record<string, PendingQuestion> = Object.create(null)
 
     return {
       pending,

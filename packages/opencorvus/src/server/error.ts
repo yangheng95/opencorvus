@@ -248,9 +248,16 @@ export const TaskProjectConflict = {
 }
 
 export const TaskCancellationConflict = namedErrorResponse(
-  "Task project binding or cancellation conflict",
+  "Task project binding, execution eligibility, or cancellation conflict",
   "TaskGlobalProjectBindingError",
+  "TaskExecutionIneligibleError",
   "TaskCancellationIncompleteError",
+)
+
+export const TaskMutationConflict = namedErrorResponse(
+  "Task project binding or archive eligibility conflict",
+  "TaskGlobalProjectBindingError",
+  "TaskExecutionIneligibleError",
 )
 
 export const WorktreeNotGitResponse = namedErrorResponse("Worktrees require a Git project", "WorktreeNotGitError")

@@ -7,6 +7,7 @@ import {
 } from "@/agent/session-agent-runtime"
 import { HostAgentRegistry } from "@/agent/host-agent-registry"
 import { PromptProfile } from "@/agent/prompt-profile"
+import { ExpertSquadIDSchema } from "@/expert-squad/id"
 import { ExpertSquadVirtualWorkflowsSchema } from "@/expert-squad/protocol-schema"
 import { Config } from "@/config/config"
 import { SkillReadDiagnostics } from "./read-diagnostics"
@@ -124,7 +125,7 @@ export namespace SkillMount {
   export type Matrix = z.infer<typeof Matrix>
 
   const MutationFields = {
-    expertSquadID: z.string().trim().min(1),
+    expertSquadID: ExpertSquadIDSchema,
     agentID: SkillMountAgentIDSchema,
     defaultSkillRef: DefaultSkillRefSchema,
     override: z.boolean().nullable(),
@@ -137,7 +138,7 @@ export namespace SkillMount {
 
   export const BatchMountInput = z
     .object({
-      expertSquadID: z.string().trim().min(1).optional(),
+      expertSquadID: ExpertSquadIDSchema.optional(),
       defaultSkillRef: DefaultSkillRefSchema,
       override: z.boolean().nullable(),
     })

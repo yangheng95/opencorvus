@@ -117,6 +117,7 @@ export function mcpAuthKey(mcpName: string): string {
 }
 
 export function requireMcpEntry(config: NonNullable<Config.Info["mcp"]>, name: string): McpEntry {
+  if (!Object.hasOwn(config, name)) throw mcpNotFound(name)
   const entry = config[name]
   if (!entry) throw mcpNotFound(name)
   return entry

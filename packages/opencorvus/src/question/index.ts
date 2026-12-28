@@ -104,7 +104,7 @@ export namespace Question {
       if (entry) settlePublishedTerminal(entry, facts.terminal)
       return
     }
-    const existing = s.pending[exact.id]
+    const existing = Object.hasOwn(s.pending, exact.id) ? s.pending[exact.id] : undefined
     if (existing) {
       assertSameQuestionRequest(existing.info, exact)
       return
@@ -156,7 +156,7 @@ export namespace Question {
     if (input.automatic && input.expiry !== undefined) {
       throw new Error(`Question ${id} cannot combine automatic answers with unanswered-question expiry`)
     }
-    const existing = s.pending[id]
+    const existing = Object.hasOwn(s.pending, id) ? s.pending[id] : undefined
     const timeCreated = input.timeCreated !== undefined ? input.timeCreated : existing?.info.timeCreated ?? Date.now()
     const expiry = (() => {
       if (input.expiry !== undefined) return input.expiry === null ? undefined : Expiry.parse(input.expiry)
@@ -240,7 +240,7 @@ export namespace Question {
     const result = Database.immediateTransaction(() => {
       const committed = publication.terminalAt(Instance.project.id, slot)
       if (committed) return { committed, conflict: compareDecision(requestID, committed, answers) }
-      const entry = pending[requestID]
+      const entry = Object.hasOwn(pending, requestID) ? pending[requestID] : undefined
       if (!entry) throw new NotFoundError({ message: `Question request not found: ${requestID}` })
       const { sessionID } = entry.info
       const timeResolved = Date.now()
@@ -299,7 +299,7 @@ export namespace Question {
               continue
             }
             // An interrupted reply can leave a waiter for an immutable result.
-            const entry = pending[request.id]
+            const entry = Object.hasOwn(pending, request.id) ? pending[request.id] : undefined
             if (!entry) continue
             assertSameQuestionRequest(entry.info, request)
             takePending(pending, request.id)
@@ -326,7 +326,7 @@ export namespace Question {
   export async function abandon(input: { requestID: string; error: unknown } | { request: Request; error: unknown }): Promise<void> {
     const s = await state()
     const id = "request" in input ? input.request.id : input.requestID
-    const existing = s.pending[id]
+    const existing = Object.hasOwn(s.pending, id) ? s.pending[id] : undefined
     if ("request" in input) {
       const facts = publicationFacts({ projectID: Instance.project.id, sessionID: input.request.sessionID, requestID: id })
       assertSameQuestionRequest(facts.request, input.request)

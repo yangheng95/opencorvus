@@ -30,6 +30,10 @@ import {
   type LanguageModelProvider,
 } from "./provider-declarations"
 
+function ownEntry<T>(record: Readonly<Record<string, T>> | undefined, key: string): T | undefined {
+  return record && Object.hasOwn(record, key) ? record[key] : undefined
+}
+
 function projectPluginAPI(providerID: string, api: { id: string; npm: string; url?: string }) {
   return {
     ...api,
@@ -83,7 +87,7 @@ async function loadState(
     issues.push(loadIssue("catalog.read", error))
     return {} as ModelsDev.CatalogSnapshot
   })
-  const database: Record<string, Info> = {}
+  const database: Record<string, Info> = Object.create(null)
   const failedProviderIDs = new Set<string>()
   for (const [providerID, provider] of Object.entries(modelsDev)) {
     try {
@@ -188,11 +192,11 @@ async function loadState(
     return true
   }
 
-  const providers: { [providerID: string]: Info } = {}
+  const providers: { [providerID: string]: Info } = Object.create(null)
   const languages = new Map<string, LanguageModel>()
   const modelIDs: {
     [providerID: string]: CustomModelID
-  } = {}
+  } = Object.create(null)
   const sdk = new CanonicalCache<LanguageModelProvider>()
 
   log.info("init")
@@ -201,29 +205,32 @@ async function loadState(
 
   function mergeProvider(providerID: string, provider: Partial<Info>) {
     if (failedProviderIDs.has(providerID)) return
-    const base = providers[providerID] ?? database[providerID]
+    const base = ownEntry(providers, providerID) ?? ownEntry(database, providerID)
     if (base) providers[providerID] = Info.parse(mergeDeep(base, provider))
   }
 
   // extend database from config
   for (const [providerID, provider] of configProviders) {
     try {
-      const existing = database[providerID]
+      const existing = ownEntry(database, providerID)
+      const existingModels: Record<string, Model> = Object.assign(Object.create(null), existing?.models ?? {})
       const parsed: Info = {
         id: providerID,
         name: provider.name ?? existing?.name ?? providerID,
         env: provider.env ?? existing?.env ?? [],
         options: mergeDeep(existing?.options ?? {}, provider.options ?? {}),
         source: "config",
-        models: existing?.models ?? {},
+        models: existingModels,
       }
 
       for (const [modelID, model] of entries((provider.models ?? {}) as NonNullable<Config.Provider["models"]>)) {
         try {
-          const existingModel = parsed.models[model.id ?? modelID]
+          const existingModel = ownEntry(parsed.models, model.id ?? modelID)
+          const savedProviderAuth = ownEntry(savedAuth, providerID)
+          const catalogProvider = ownEntry(modelsDev, providerID)
           if (
             providerID === "github-copilot" &&
-            savedAuth[providerID]?.type === "oauth" &&
+            savedProviderAuth?.type === "oauth" &&
             !options.localOnly &&
             (!existingModel ||
               (model.provider?.protocol ?? provider.protocol ?? existingModel.api.protocol) !==
@@ -247,10 +254,10 @@ async function loadState(
               (provider.protocol
                 ? existingModel?.api.npm && protocolSupportedBySdk(existingModel.api.npm, provider.protocol)
                   ? existingModel.api.npm
-                  : modelsDev[providerID]?.npm && protocolSupportedBySdk(modelsDev[providerID].npm, provider.protocol)
-                    ? modelsDev[providerID].npm
+                  : catalogProvider?.npm && protocolSupportedBySdk(catalogProvider.npm, provider.protocol)
+                    ? catalogProvider.npm
                     : undefined
-                : (existingModel?.api.npm ?? modelsDev[providerID]?.npm)))
+                : (existingModel?.api.npm ?? catalogProvider?.npm)))
           const parsedModel: Model = {
             id: modelID,
             api: {
@@ -264,12 +271,12 @@ async function loadState(
                 catalogProtocol:
                   model.provider?.npm || provider.npm
                     ? undefined
-                    : (existingModel?.api.protocol ?? modelsDev[providerID]?.protocol),
+                    : (existingModel?.api.protocol ?? catalogProvider?.protocol),
               }),
               url:
-                providerID === "github-copilot" && savedAuth[providerID]?.type === "oauth"
+                providerID === "github-copilot" && savedProviderAuth?.type === "oauth"
                   ? existingModel?.api.url
-                  : (model.provider?.api ?? provider?.api ?? existingModel?.api.url ?? modelsDev[providerID]?.api),
+                  : (model.provider?.api ?? provider?.api ?? existingModel?.api.url ?? catalogProvider?.api),
             },
             status: model.status ?? existingModel?.status ?? "active",
             name,
@@ -482,23 +489,24 @@ async function loadState(
     }
 
     credentialSources[providerID] ??= { kind: "provider_loader" }
-    const configProvider = config.provider?.[providerID]
+    const configProvider = ownEntry(config.provider, providerID)
+    const savedProviderAuth = ownEntry(savedAuth, providerID)
 
     for (const [modelID, model] of Object.entries(provider.models)) {
       try {
         model.api.id = model.api.id ?? model.id ?? modelID
-        const override = configProvider?.models?.[modelID]?.provider
-        if (providerID === "google-ai-plan" && savedAuth[providerID]?.type !== "oauth") {
+        const override = ownEntry(configProvider?.models, modelID)?.provider
+        if (providerID === "google-ai-plan" && savedProviderAuth?.type !== "oauth") {
           throw new ProviderProtocolError("PROVIDER_PROTOCOL_AUTH_CONFLICT", "Google AI Ultra requires a plan grant")
         }
         const binding =
-          savedAuth[providerID]?.type === "oauth"
+          savedProviderAuth?.type === "oauth"
             ? LanguageProtocol.optional().parse(provider.options.authProtocol)
             : undefined
         const configured = override?.protocol ?? configProvider?.protocol
         if (
           providerID === "github-copilot" &&
-          savedAuth[providerID]?.type === "oauth" &&
+          savedProviderAuth?.type === "oauth" &&
           configured &&
           configured !== model.api.protocol
         ) {
@@ -535,7 +543,7 @@ async function loadState(
         )
         const baseURL = binding
           ? provider.options.baseURL
-          : providerID === "github-copilot" && savedAuth[providerID]?.type === "oauth"
+          : providerID === "github-copilot" && savedProviderAuth?.type === "oauth"
             ? model.api.url
             : (override?.api ?? provider.options.baseURL ?? configProvider?.api ?? model.api.url)
         model.api.url = loadBaseURL(baseURL, provider.options, env)
@@ -565,7 +573,7 @@ async function loadState(
           model.variants = ProviderTransform.variants(model)
 
         // Filter out disabled variants from config
-        const configVariants = configProvider?.models?.[modelID]?.variants
+        const configVariants = ownEntry(configProvider?.models, modelID)?.variants
         if (configVariants && model.variants) {
           const merged = mergeDeep(model.variants, configVariants) as Record<
             string,
@@ -589,9 +597,9 @@ async function loadState(
 
   const nonemptyKey = (value: unknown): value is string => typeof value === "string" && value.trim() !== ""
   for (const [providerID, declaration] of Object.entries(database)) {
-    const configured = providers[providerID]
-    const auth = savedAuth[providerID]
-    const configKey = options.configAvailable === false ? undefined : config.provider?.[providerID]?.options?.apiKey
+    const configured = ownEntry(providers, providerID)
+    const auth = ownEntry(savedAuth, providerID)
+    const configKey = options.configAvailable === false ? undefined : ownEntry(config.provider, providerID)?.options?.apiKey
     const observedKey =
       declaration.apiKeyConfigured === true ||
       nonemptyKey(configKey) ||

@@ -6,7 +6,7 @@ import { DEFAULT_SERVER_URL } from "./defaults.js"
 import { createClient } from "./gen/client/client.gen.js"
 import { type Config } from "./gen/client/types.gen.js"
 import { OpenCorvusClient as GeneratedOpenCorvusClient } from "./gen/sdk.gen.js"
-import { routeRequiresProjectDirectory } from "./route-policy.js"
+import { isTaskRecordReadRoute, routeRequiresProjectDirectory } from "./route-policy.js"
 
 export class OpenCorvusClient extends GeneratedOpenCorvusClient {
   /** Resolve a resource through this client's actual transport, including its service prefix. */
@@ -31,7 +31,7 @@ function headerBag(headers: Config["headers"]) {
 
 function withDirectoryQuery(request: Request, directory: string, route: string) {
   const url = new URL(request.url)
-  if (!routeRequiresProjectDirectory(route, request.method)) return request
+  if (!routeRequiresProjectDirectory(route, request.method) && !isTaskRecordReadRoute(route, request.method)) return request
   if (url.searchParams.has("directory")) return request
   assertWellFormedUnicode(directory, "project directory")
   url.searchParams.set("directory", directory)

@@ -11,6 +11,11 @@ export const ArchiveTargetChangedError = NamedError.create(
   z.object({ message: z.string(), expectedArchivedAt: z.number(), actualArchivedAt: z.number().nullable() }),
 )
 
+export const ArchivedSessionMutationError = NamedError.create(
+  "ArchivedSessionMutationError",
+  z.object({ message: z.string(), sessionID: z.string(), archivedAt: z.number() }),
+)
+
 export function assertSessionExecutionNotArchived(
   session: { id: string; time: { archived?: number } },
   itemID: string,

@@ -70,7 +70,8 @@ export async function assertProjectOccurrenceCurrent(operation: string): Promise
 
 export async function assertCredentialIdentity(name: string, expected: McpEntry) {
   await assertProjectOccurrenceCurrent(`${name} was connecting`)
-  const current = (await Config.get()).mcp?.[name]
+  const mcp = (await Config.get()).mcp
+  const current = mcp && Object.hasOwn(mcp, name) ? mcp[name] : undefined
   if (!current || authIdentity(current) !== authIdentity(expected)) {
     throw new Error(`MCP credential identity changed while ${name} was connecting`)
   }

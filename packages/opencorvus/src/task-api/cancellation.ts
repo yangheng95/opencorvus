@@ -58,6 +58,7 @@ import { requestTaskAgentLifecycleCancellation } from "@/engine/task-agent-lifec
 import { createDecisionLog } from "@/decision-log"
 import { FifoPermitPool, mapBounded } from "@/util/queue"
 import { type TaskRow, taskDeletedInTransaction } from "@/engine/store"
+import { requireExecutableTask } from "@/engine/task"
 import {
   assertControlLeaseInTransaction,
   releaseControlLeaseInTransaction,
@@ -249,6 +250,8 @@ export function createTaskCancellationService(claimLifecycleLease: ClaimLifecycl
   }
 
   async function requestTaskCancellation(taskID: string, options: CancelTaskOptions) {
+    requireTaskInCurrentProject(taskID)
+    Database.transaction((db) => requireExecutableTask(db, taskID))
     const joined = startTaskCancellationOperation(taskID, options)
     void joined.promise.catch((error) => {
       log.error("accepted Task stop convergence failed", {

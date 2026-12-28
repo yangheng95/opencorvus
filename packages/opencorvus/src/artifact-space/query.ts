@@ -18,7 +18,6 @@ import { Database, NotFoundError, and, eq, sql } from "@/storage/db"
 import { ArtifactSpacePinTable } from "./artifact-space.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { memoryFtsPhrases } from "@/memory/search-text"
-import { sanitizeConversationSearchText } from "@/memory/sanitize-text"
 import { Filesystem } from "@/util/filesystem"
 import { basenameOfPath } from "./classify"
 import { emitArtifactSpaceChangedAfterCommit } from "./events"
@@ -203,7 +202,9 @@ function buildAliveConditions() {
 }
 
 function buildSearchCondition(searchRaw?: string) {
-  const cleaned = sanitizeConversationSearchText(searchRaw ?? "").normalize("NFC").trim()
+  const raw = searchRaw ?? ""
+  if (raw.includes("\0")) return sql`AND 0 = 1`
+  const cleaned = raw.normalize("NFC").trim()
   if (!cleaned) return sql``
   const phrases = memoryFtsPhrases(cleaned, MAX_FTS_TOKENS)
   const globPattern = unicodeCaseInsensitiveGlob(cleaned)

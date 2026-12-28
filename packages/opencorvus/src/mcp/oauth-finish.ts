@@ -420,7 +420,8 @@ async function assertCurrentOAuthFlowIdentity(
   authKey: string,
   owner: PendingOAuthFlow,
 ): Promise<RemoteMcpConfig> {
-  const current = (await Config.get()).mcp?.[mcpName]
+  const mcp = (await Config.get()).mcp
+  const current = mcp && Object.hasOwn(mcp, mcpName) ? mcp[mcpName] : undefined
   if (
     isMcpConfigured(current) &&
     current.type === "remote" &&

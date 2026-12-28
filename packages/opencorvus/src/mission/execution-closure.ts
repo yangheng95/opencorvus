@@ -143,6 +143,15 @@ export async function openMissionExecutionWithWake(input: MissionOperatorWakeIde
   // Stop can finish during model resolution or attachment materialization.
   // Only an input submitted after that stop may reopen the Mission.
   const boundary = message ? undefined : operatorWakeBoundary(input)
+  if (!message && boundary?.state === "closed") {
+    Database.transaction((db) =>
+      assertMissionRetentionAdmissionInTransaction(db, {
+        missionID: input.missionID,
+        sessionID: input.sessionID,
+        closure: boundary,
+      }),
+    )
+  }
   const acceptedInput = MissionOperatorAcceptedInput.parse(
     typeof input.acceptedInput === "function"
       ? await input.acceptedInput(userMessage)

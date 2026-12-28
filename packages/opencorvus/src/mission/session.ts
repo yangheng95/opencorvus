@@ -384,6 +384,7 @@ function findScopedMissionSessionID(db: Database.TxOrDb, input: { missionID: str
         eq(SessionTable.project_id, Instance.project.id),
         eq(SessionTable.directory, input.directory),
         eq(SessionTable.kind, "mission"),
+        sessionNotDeletedSql(SessionTable.id),
         sql`json_extract(${SessionTable.metadata}, '$.mission.id') = ${input.missionID}`,
       ),
     )

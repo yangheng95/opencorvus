@@ -13,7 +13,6 @@ import {
   TraceEventList,
 } from "@/engine/model"
 import { RewindTaskInput } from "@/engine/rewind"
-import { TaskExecutionIneligibleError } from "@/engine/task"
 import { requireTaskInCurrentProject } from "@/engine/task-project-read"
 import { Identifier } from "@/id/id"
 import { abortChildExecutionForSession } from "@/engine/execution-abort"
@@ -28,6 +27,7 @@ import {
   namedErrorResponse,
   operatorSteerRouteErrors,
   TaskMessageBadRequest,
+  TaskMutationConflict,
   TaskProjectConflict,
   TaskCancellationConflict,
 } from "../error"
@@ -70,23 +70,7 @@ export function orchestratorControl() {
       validator("param", z.object({ taskID: Task.shape.id })),
       validator("json", TaskMessageInput),
       async (c) => {
-        try {
-          return c.json(await EngineService.handleTaskMessage(c.req.valid("param").taskID, c.req.valid("json")), 202)
-        } catch (error) {
-          if (error instanceof TaskExecutionIneligibleError) {
-            return c.json(
-              {
-                name: "TaskExecutionIneligibleError" as const,
-                data: {
-                  taskID: error.taskID,
-                  message: error.message,
-                },
-              },
-              409,
-            )
-          }
-          throw error
-        }
+        return c.json(await EngineService.handleTaskMessage(c.req.valid("param").taskID, c.req.valid("json")), 202)
       },
     )
     .post(
@@ -230,7 +214,7 @@ export function orchestratorControl() {
             },
           },
           ...errors(400, 404),
-          409: TaskProjectConflict,
+          409: TaskMutationConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
@@ -262,7 +246,7 @@ export function orchestratorControl() {
             },
           },
           ...errors(404),
-          409: TaskProjectConflict,
+          409: TaskMutationConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),

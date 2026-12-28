@@ -32,20 +32,20 @@ export const stateSource = createInstanceState(
       projectAuthPrefix: McpAuth.projectScopePrefix(Instance.project.id),
       definitions: ((await Config.getProject()).mcp ?? {}) as NonNullable<Config.Info["mcp"]>,
     })
-    const clients: Record<string, MCPClient> = {}
-    const connections: Record<string, McpConnection> = {}
-    const status: Record<string, Status> = {}
-    const statusIdentity: Record<string, string | undefined> = {}
-    const connecting: Record<string, Promise<void> | undefined> = {}
-    const connectingIdentity: Record<string, string | undefined> = {}
-    const durableIdentity: Record<string, string | undefined> = {}
-    const durableGeneration: Record<string, number | undefined> = {}
+    const clients: Record<string, MCPClient> = Object.create(null)
+    const connections: Record<string, McpConnection> = Object.create(null)
+    const status: Record<string, Status> = Object.create(null)
+    const statusIdentity: Record<string, string | undefined> = Object.create(null)
+    const connecting: Record<string, Promise<void> | undefined> = Object.create(null)
+    const connectingIdentity: Record<string, string | undefined> = Object.create(null)
+    const durableIdentity: Record<string, string | undefined> = Object.create(null)
+    const durableGeneration: Record<string, number | undefined> = Object.create(null)
     const connectionAttempts = new Set<Promise<void>>()
     const cleanupPending = new Set<string>()
     const connectionCleanupPending = new Map<string, Set<McpConnection>>()
     const scopedOwners = new Set<ScopedConnectionOwnerState>()
     const reconcilePending = new Set<string>()
-    const runtimeConnectionOverrides: McpState["runtimeConnectionOverrides"] = {}
+    const runtimeConnectionOverrides: McpState["runtimeConnectionOverrides"] = Object.create(null)
     const runtimeControlTails = new Map<string, Promise<void>>()
 
     for (const [key, mcp] of entries(config)) {

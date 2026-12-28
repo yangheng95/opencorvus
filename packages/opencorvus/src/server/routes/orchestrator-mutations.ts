@@ -18,6 +18,7 @@ import {
   namedErrorResponse,
   BAD_REQUEST_SCHEMA,
   TaskCancellationConflict,
+  TaskMutationConflict,
   TaskProjectConflict,
 } from "../error"
 import { requestID as resolveRequestID } from "../error-handler"
@@ -291,7 +292,7 @@ export function orchestratorMutations() {
             content: { "application/json": { schema: resolver(z.literal(true)) } },
           },
           ...errors(400, 404),
-          409: TaskProjectConflict,
+          409: TaskMutationConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
@@ -309,7 +310,7 @@ export function orchestratorMutations() {
         responses: {
           200: { description: "Title updated", content: { "application/json": { schema: resolver(z.literal(true)) } } },
           ...errors(400, 404),
-          409: TaskProjectConflict,
+          409: TaskMutationConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),

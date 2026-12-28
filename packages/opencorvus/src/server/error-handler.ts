@@ -1,6 +1,7 @@
 import { GenomeRepositoryCorruptError, domainError } from "@/rsi/types"
 import { LLMActivityAbortedError } from "@/llm/activity"
 import { SearchPatternTooComplexError } from "@opencorvus-ai/util/unicode-search"
+import { TaskExecutionIneligibleError } from "@/engine/task"
 import { SkillOwnershipError } from "@/skill/installed-inventory"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { ProcessAbortedError } from "@opencorvus-ai/util/process"
@@ -28,6 +29,29 @@ function isNamedErrorLike(err: unknown): err is NamedErrorLike {
   return typeof candidate.name === "string" && typeof candidate.toObject === "function"
 }
 
+export function readExplicitRequestIDHeader(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined
+  const trimmed = raw.trim()
+  if (!trimmed) {
+    throw new HTTPException(400, { message: "x-opencorvus-request-id header must not be blank" })
+  }
+  return trimmed
+}
+
+export function resolveIdempotentRequestID(
+  c: { req: { header(name: string): string | undefined } },
+  bodyRequestID?: string,
+): string | undefined {
+  const headerRequestID = readExplicitRequestIDHeader(c.req.header("x-opencorvus-request-id"))
+  const normalizedBody = bodyRequestID?.trim() || undefined
+  if (headerRequestID && normalizedBody && headerRequestID !== normalizedBody) {
+    throw new HTTPException(400, {
+      message: "Conflicting x-opencorvus-request-id header and requestID body values",
+    })
+  }
+  return normalizedBody ?? headerRequestID
+}
+
 export function requestID(c: { req: { header(name: string): string | undefined }; res: Response }) {
   const honoContext = c as typeof c & {
     get?(key: string): unknown
@@ -46,6 +70,7 @@ export function requestID(c: { req: { header(name: string): string | undefined }
 
 const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<string, ContentfulStatusCode>([
   archiveTargetChangedStatus,
+  ["ArchivedSessionMutationError", 409],
   ["AttachmentMediaTypeConflictError", 409],
   ["AttachmentProjectBoundaryError", 403],
   ["AttachmentInvalidImageError", 422],
@@ -265,6 +290,18 @@ export function serverErrorResponse(err: Error | unknown, c: Context): Response 
   }
   if (err instanceof SearchPatternTooComplexError) {
     return c.json(badRequestBody(err.message), { status: 400 })
+  }
+  if (err instanceof TaskExecutionIneligibleError) {
+    return c.json(
+      {
+        name: "TaskExecutionIneligibleError" as const,
+        data: {
+          taskID: err.taskID,
+          message: err.message,
+        },
+      },
+      { status: 409 },
+    )
   }
   if (err instanceof SkillOwnershipError) {
     return c.json(

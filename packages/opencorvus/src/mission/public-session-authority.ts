@@ -16,6 +16,7 @@ export const MissionPublicSessionOperation = z.enum([
   "session.abort",
   "session.delete",
   "session.archive",
+  "session.update",
   "task_queue.prompt",
   "task_queue.compaction",
 ])
@@ -27,6 +28,7 @@ const MissionCanonicalOperation = z.enum([
   "mission.abort",
   "mission.delete",
   "mission.setArchived",
+  "mission.rename",
 ])
 
 export const MissionSessionAuthorityError = NamedError.create(
@@ -71,6 +73,9 @@ const ROOT_SESSION_EXECUTION_OPERATIONS: ReadonlySet<MissionPublicSessionOperati
   "session.summarize",
   "session.command",
   "session.shell",
+  "session.abort",
+  "session.archive",
+  "session.update",
   "task_queue.prompt",
   "task_queue.compaction",
 ])
@@ -87,6 +92,7 @@ const canonicalOperation: Record<MissionPublicSessionOperation, z.infer<typeof M
   "session.abort": "mission.abort",
   "session.delete": "mission.delete",
   "session.archive": "mission.setArchived",
+  "session.update": "mission.rename",
   "task_queue.prompt": "mission.wake",
   "task_queue.compaction": "mission.wake",
 }

@@ -45,7 +45,7 @@ const deletedForkResponse = {
 
 
 const SessionCopyBadRequest = {
-  description: "Invalid copy request or archived/nested side conversation source",
+  description: "Invalid copy request, or archived/nested source when purpose is side-chat",
   content: {
     "application/json": { schema: resolver(z.union([BAD_REQUEST_SCHEMA, SideChatSourceError.Schema])) },
   },
@@ -321,8 +321,9 @@ export function SessionLifecycleRoutes() {
           },
           ...errors(400, 404),
           409: namedErrorResponse(
-            "Session update conflicts with Mission lifecycle authority or incomplete archive cancellation",
+            "Session update conflicts with Mission or Task lifecycle authority or incomplete archive cancellation",
             "MissionSessionAuthorityError",
+            "RootSessionExecutionAuthorityError",
             "TaskCancellationIncompleteError",
           ),
         },
@@ -375,7 +376,10 @@ export function SessionLifecycleRoutes() {
           }
           return c.json(await Session.setArchived({ sessionID, title: normalizedTitle, time: updates.time.archived }))
         }
-        if (normalizedTitle !== undefined) return c.json(await Session.setTitle({ sessionID, title: normalizedTitle }))
+        if (normalizedTitle !== undefined) {
+          assertPublicSessionOperationAuthority(session, "session.update")
+          return c.json(await Session.setTitle({ sessionID, title: normalizedTitle }))
+        }
         return c.json(session)
       },
     )
@@ -473,6 +477,7 @@ export function SessionLifecycleRoutes() {
           409: namedErrorResponse(
             "Session abort conflicts with Mission or Task lifecycle authority",
             "MissionSessionAuthorityError",
+            "RootSessionExecutionAuthorityError",
             "TaskCancellationIncompleteError",
           ),
         },

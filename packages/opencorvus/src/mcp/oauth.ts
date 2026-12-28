@@ -408,7 +408,8 @@ export async function supportsOAuth(mcpName: string): Promise<boolean> {
  */
 export async function configuredAuthEntry(mcpName: string) {
   await state()
-  const config = (await Config.get()).mcp?.[mcpName]
+  const mcp = (await Config.get()).mcp
+  const config = mcp && Object.hasOwn(mcp, mcpName) ? mcp[mcpName] : undefined
   const identity = configuredCredentialIdentity(config)
   if (!identity || !isMcpConfigured(config) || config.type !== "remote") return
   return (await McpAuth.readForUrl(mcpAuthKey(mcpName), config.url, identity)).credentials

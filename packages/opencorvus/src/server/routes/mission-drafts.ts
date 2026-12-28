@@ -31,6 +31,7 @@ import { enrichStandaloneSessionTranscript } from "@/protocol/session-mirror"
 import { Provider } from "@/provider/provider"
 import { buildMissionProjectArchive, ProjectArchiveUnsupportedProjectError } from "@/engine/task-project-archive"
 import { badRequestBody, badRequestOrNamedErrorResponse, errors, namedErrorResponse } from "../error"
+import { resolveIdempotentRequestID } from "../error-handler"
 import { MissionDurableActivityCursorSchema, readMissionDurableActivity } from "@/engine/durable-activity"
 import { HttpSessionListQuery } from "../query-schema"
 
@@ -106,8 +107,10 @@ export function missionDraftRoutes() {
       validator("json", MissionDraftInput),
       async (c) => {
         const input = c.req.valid("json")
+        const requestID = resolveIdempotentRequestID(c, input.requestID)
         const created = await createMissionDraft({
           ...input,
+          ...(requestID !== undefined ? { requestID } : {}),
           resolveExpertSquadIDs: async () => {
             try {
               return await resolveMissionLaunchExpertSquadIDs({

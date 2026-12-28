@@ -56,9 +56,10 @@ import { Identifier } from "@/id/id"
 import { Task } from "@/engine/model"
 import { Filesystem } from "@/util/filesystem"
 import { listArchivedWorkLedger, listWorkLedger, readWorkLedgerSelection } from "@/work-ledger/projection"
+import { ArchivedSessionMutationError } from "@/session/archive-target"
 import { createSpaceChangeReader } from "@/artifact-space/events"
 import { ArtifactSpace } from "@/artifact-space"
-import { errors, TaskProjectConflict } from "../error"
+import { errors, namedErrorResponse } from "../error"
 import { Event as ServerEvent } from "../event"
 import { sseEncodingResponses, createSerializedSSEWriter, streamGlobalSSE } from "../sse"
 import { isTaskListProjectionEventType, taskListProtocolEvent } from "@/task-api/list-projection"
@@ -362,7 +363,12 @@ export function WorkLedgerRoutes() {
             content: { "application/json": { schema: resolver(WorkLedgerPinResult) } },
           },
           ...errors(400, 404),
-          409: TaskProjectConflict,
+          409: namedErrorResponse(
+            "Task project binding or archived item pin conflict",
+            "TaskGlobalProjectBindingError",
+            "TaskExecutionIneligibleError",
+            "ArchivedSessionMutationError",
+          ),
         },
       }),
       validator(
@@ -406,6 +412,13 @@ export function WorkLedgerRoutes() {
         if (!matchesKind) {
           throw new HTTPException(400, {
             message: `Session ${itemID} is not a Work Ledger ${kind}`,
+          })
+        }
+        if (session.time.archived !== undefined) {
+          throw new ArchivedSessionMutationError({
+            sessionID: session.id,
+            archivedAt: session.time.archived,
+            message: `Archived ${kind} ${itemID} cannot change pin state; restore it first.`,
           })
         }
         const updated = await Session.setPinned({

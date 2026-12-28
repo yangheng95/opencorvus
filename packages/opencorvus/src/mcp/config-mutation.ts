@@ -284,7 +284,7 @@ async function reconcileProjectCredentials(s: McpState, input: ProjectConfigReco
   for (const [key, flow] of pendingOAuthFlows) {
     if (flow.root !== Global.Path.root || !flow.authKey.startsWith(projectAuthPrefix)) continue
     const name = flow.authKey.slice(projectAuthPrefix.length)
-    const definition = definitions[name]
+    const definition = Object.hasOwn(definitions, name) ? definitions[name] : undefined
     if (
       configuredCredentialIdentity(definition) === flow.credentialIdentity &&
       definition &&
@@ -296,8 +296,9 @@ async function reconcileProjectCredentials(s: McpState, input: ProjectConfigReco
     pendingOAuthFlows.delete(key)
   }
   for (const [name, previous] of Object.entries(input.before.mcp ?? {})) {
-    const next = input.after.mcp?.[name]
-    const current = definitions[name]
+    const afterMcp = input.after.mcp
+    const next = afterMcp && Object.hasOwn(afterMcp, name) ? afterMcp[name] : undefined
+    const current = Object.hasOwn(definitions, name) ? definitions[name] : undefined
     if (
       !next ||
       !current ||
@@ -314,7 +315,8 @@ async function reconcileProjectCredentials(s: McpState, input: ProjectConfigReco
       {
         definition: credentialRuntimeDefinition(name, next),
         async isCurrent() {
-          const canonical = (await Config.get()).mcp?.[name]
+          const canonicalMcp = (await Config.get()).mcp
+          const canonical = canonicalMcp && Object.hasOwn(canonicalMcp, name) ? canonicalMcp[name] : undefined
           return (
             input.ownsTransition?.() !== false &&
             !!canonical &&
@@ -334,7 +336,8 @@ async function reconcileProjectCredentials(s: McpState, input: ProjectConfigReco
   const authEntries = await McpAuth.all()
   const staleKeys = Object.entries(authEntries).flatMap(([authKey, entry]) => {
     if (!authKey.startsWith(projectAuthPrefix) || !McpAuth.hasCredentialOrFlowMaterial(entry)) return []
-    const definition = definitions[authKey.slice(projectAuthPrefix.length)]
+    const mcpKey = authKey.slice(projectAuthPrefix.length)
+    const definition = Object.hasOwn(definitions, mcpKey) ? definitions[mcpKey] : undefined
     const identity = configuredCredentialIdentity(definition)
     return identity &&
       definition &&
@@ -364,15 +367,15 @@ async function reconcileProjectConfig(s: McpState, input: { before: Config.Info;
     ]),
   ]
   const changed = initialNames.filter((name) => {
-    const previous = before[name]
-    const next = after[name]
+    const previous = Object.hasOwn(before, name) ? before[name] : undefined
+    const next = Object.hasOwn(after, name) ? after[name] : undefined
     if (!previous || !next) return previous !== next
     return mcpConfigIdentity(previous) !== mcpConfigIdentity(next)
   })
   const removedNames: string[] = []
   for (const name of changed) {
     s.reconcilePending.add(name)
-    const next = after[name]
+    const next = Object.hasOwn(after, name) ? after[name] : undefined
     advanceServerGeneration(s, name, next && mcpConfigIdentity(next))
     delete s.runtimeConnectionOverrides[name]
     invalidatePendingConnection(s, name)
@@ -396,7 +399,9 @@ async function reconcileProjectConfig(s: McpState, input: { before: Config.Info;
   }
   const names = initialNames
   const changedNames = new Set(changed)
-  const retryNames = names.filter((name) => !changedNames.has(name) && s.cleanupPending.has(name) && !after[name])
+  const retryNames = names.filter(
+    (name) => !changedNames.has(name) && s.cleanupPending.has(name) && !Object.hasOwn(after, name),
+  )
   if (
     changed.length === 0 &&
     retryNames.length === 0 &&

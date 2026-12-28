@@ -7,6 +7,7 @@ import { ImportError as SkillImportError } from "@/skill/manager-bundles"
 import { SkillManager } from "@/skill/manager"
 import { PackageUpdateClient } from "@/package-update/client"
 import { SkillMount } from "@/skill/mounts"
+import { ExpertSquadIDSchema } from "@/expert-squad/id"
 import { Identifier } from "@/id/id"
 import { assertActiveProjectSession } from "../active-project-session"
 import { BAD_REQUEST_SCHEMA, SkillMarketInputErrorResponse, badRequestOrNamedErrorResponse, errors, namedErrorResponse } from "../error"
@@ -101,7 +102,7 @@ export function SkillRoutes() {
         "query",
         z.object({
           sessionID: Identifier.schema("session").optional(),
-          expertSquadID: z.string().regex(/\S/, "expertSquadID must not be blank").trim().min(1).optional(),
+          expertSquadID: ExpertSquadIDSchema.optional(),
           refresh: z
             .literal("true")
             .optional()

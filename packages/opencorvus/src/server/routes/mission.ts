@@ -33,10 +33,10 @@ import { resolveAgentModel } from "@/agent/model"
 import { UserUploadList } from "@/engine/model"
 import { materializeUserUploadParts } from "@/engine/user-upload-parts"
 import { AuthReadUnavailableResponse, badRequestBody, badRequestOrNamedErrorResponse, errors, namedErrorResponse } from "../error"
-import { requestID as resolveRequestID } from "../error-handler"
+import { requestID as resolveRequestID, resolveIdempotentRequestID } from "../error-handler"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
 import { NotFoundError } from "@/storage/db"
-import { assertArchiveTarget } from "@/session/archive-target"
+import { ArchivedSessionMutationError, assertArchiveTarget } from "@/session/archive-target"
 import { ArchiveDeleteQuery, ArchiveDeleteBody } from "../query-schema"
 import {
   TaskArchiveRequestBody,
@@ -157,6 +157,7 @@ export function MissionRoutes() {
             content: { "application/json": { schema: resolver(MissionRecord) } },
           },
           ...errors(400, 404),
+          409: namedErrorResponse("Archived Mission cannot be renamed", "ArchivedSessionMutationError"),
         },
       }),
       validator("param", MissionParam),
@@ -164,6 +165,13 @@ export function MissionRoutes() {
       async (c) => {
         const missionID = c.req.valid("param").missionID
         const session = await missionRouteSession(missionID)
+        if (session.time.archived !== undefined) {
+          throw new ArchivedSessionMutationError({
+            sessionID: session.id,
+            archivedAt: session.time.archived,
+            message: `Mission ${missionID} is archived and cannot be renamed; restore it first.`,
+          })
+        }
         const updated = await Session.setTitle({ sessionID: session.id, title: c.req.valid("json").title })
         return c.json(missionRecord({ ...updated, missionID, productPillar: session.productPillar }))
       },
@@ -378,7 +386,7 @@ export function MissionRoutes() {
         const missionID = c.req.valid("param").missionID
         const input = c.req.valid("json")
         const session = await missionRouteSession(missionID)
-        const requestID = input.requestID ?? resolveRequestID(c)
+        const requestID = resolveIdempotentRequestID(c, input.requestID) ?? resolveRequestID(c)
         await dispatchMissionDraft(
           session, requestID, input.model,
           patch => validateNewMissionWakeModel(c, session, patch), error => missionWakeBadRequest(c, error), input.variant,
@@ -431,7 +439,7 @@ export function MissionRoutes() {
       validator("json", MissionWakeInput),
       async (c) => {
         const input = c.req.valid("json")
-        const requestID = input.requestID ?? randomUUID()
+        const requestID = resolveIdempotentRequestID(c, input.requestID) ?? randomUUID()
         const firstLaunch = input.missionID === undefined
         const missionID = input.missionID ?? firstMissionWakeID(requestID)
         const existingSessionID = findExistingMissionSession({ missionID, directory: Instance.directory })
