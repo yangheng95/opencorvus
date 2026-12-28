@@ -496,7 +496,7 @@ export declare const state: typeof currentProjectState & {
                     timeout?: number | undefined;
                 } | {
                     type: "local";
-                    command: string[];
+                    command: [string, ...string[]];
                     environment?: Record<string, string> | undefined;
                     enabled?: boolean | undefined;
                     timeout?: number | undefined;
@@ -1495,7 +1495,7 @@ export declare const state: typeof currentProjectState & {
                         timeout?: number | undefined;
                     } | {
                         type?: "local" | undefined;
-                        command?: string[] | undefined;
+                        command?: [string, ...string[]] | undefined;
                         environment?: {
                             [x: string]: string;
                         } | undefined;
@@ -2389,7 +2389,7 @@ export declare function runtimeIdentity(config: Info): {
         timeout?: number | undefined;
     } | {
         type: "local";
-        command: string[];
+        command: [string, ...string[]];
         environment?: Record<string, string> | undefined;
         enabled?: boolean | undefined;
         timeout?: number | undefined;
@@ -3193,7 +3193,7 @@ export declare function getGlobal(): Promise<{
         timeout?: number | undefined;
     } | {
         type: "local";
-        command: string[];
+        command: [string, ...string[]];
         environment?: Record<string, string> | undefined;
         enabled?: boolean | undefined;
         timeout?: number | undefined;
@@ -3990,7 +3990,7 @@ export declare function getGlobalState(): Promise<{
             timeout?: number | undefined;
         } | {
             type: "local";
-            command: string[];
+            command: [string, ...string[]];
             environment?: Record<string, string> | undefined;
             enabled?: boolean | undefined;
             timeout?: number | undefined;

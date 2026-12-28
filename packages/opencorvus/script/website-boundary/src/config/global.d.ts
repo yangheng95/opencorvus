@@ -495,7 +495,7 @@ export declare const global: (() => Promise<{
         timeout?: number | undefined;
     } | {
         type: "local";
-        command: string[];
+        command: [string, ...string[]];
         environment?: Record<string, string> | undefined;
         enabled?: boolean | undefined;
         timeout?: number | undefined;

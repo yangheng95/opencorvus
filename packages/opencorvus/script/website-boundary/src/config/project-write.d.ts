@@ -700,7 +700,7 @@ export declare function writeProjectPatch(patch: ProjectMergePatch | ((currentPr
                 timeout?: number | undefined;
             } | {
                 type?: "local" | undefined;
-                command?: string[] | undefined;
+                command?: [string, ...string[]] | undefined;
                 environment?: {
                     [x: string]: string;
                 } | undefined;
@@ -1527,7 +1527,7 @@ export declare function writeProjectPatch(patch: ProjectMergePatch | ((currentPr
             timeout?: number | undefined;
         } | {
             type: "local";
-            command: string[];
+            command: [string, ...string[]];
             environment?: Record<string, string> | undefined;
             enabled?: boolean | undefined;
             timeout?: number | undefined;
@@ -2562,7 +2562,7 @@ export declare function updateProjectPatch(patch: ProjectMergePatch, validate?: 
         timeout?: number | undefined;
     } | {
         type: "local";
-        command: string[];
+        command: [string, ...string[]];
         environment?: Record<string, string> | undefined;
         enabled?: boolean | undefined;
         timeout?: number | undefined;
@@ -3564,7 +3564,7 @@ export declare function updateProjectPatchAtomic(resolve: (currentProject: Sourc
                 timeout?: number | undefined;
             } | {
                 type?: "local" | undefined;
-                command?: string[] | undefined;
+                command?: [string, ...string[]] | undefined;
                 environment?: {
                     [x: string]: string;
                 } | undefined;
@@ -4391,7 +4391,7 @@ export declare function updateProjectPatchAtomic(resolve: (currentProject: Sourc
             timeout?: number | undefined;
         } | {
             type: "local";
-            command: string[];
+            command: [string, ...string[]];
             environment?: Record<string, string> | undefined;
             enabled?: boolean | undefined;
             timeout?: number | undefined;
@@ -5188,7 +5188,7 @@ export declare function update(config: Info): Promise<{
         timeout?: number | undefined;
     } | {
         type: "local";
-        command: string[];
+        command: [string, ...string[]];
         environment?: Record<string, string> | undefined;
         enabled?: boolean | undefined;
         timeout?: number | undefined;

@@ -4,9 +4,10 @@ export declare namespace McpConfigSchema {
     const McpEnvName: z.ZodString;
     const McpHeaderName: z.ZodString;
     const McpHeaderValue: z.ZodString;
+    const McpLocalExecutable: z.ZodString;
     const McpLocal: z.ZodObject<{
         type: z.ZodLiteral<"local">;
-        command: z.ZodArray<z.ZodString>;
+        command: z.ZodTuple<[z.ZodString], z.ZodString>;
         environment: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
         enabled: z.ZodOptional<z.ZodBoolean>;
         timeout: z.ZodOptional<z.ZodNumber>;
@@ -56,7 +57,7 @@ export declare namespace McpConfigSchema {
     }, z.core.$strict>;
     const Mcp: z.ZodDiscriminatedUnion<[z.ZodObject<{
         type: z.ZodLiteral<"local">;
-        command: z.ZodArray<z.ZodString>;
+        command: z.ZodTuple<[z.ZodString], z.ZodString>;
         environment: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
         enabled: z.ZodOptional<z.ZodBoolean>;
         timeout: z.ZodOptional<z.ZodNumber>;

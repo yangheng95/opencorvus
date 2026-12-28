@@ -872,7 +872,7 @@ export declare const Event: {
             }, z.core.$strict>>>;
             mcp: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnion<readonly [z.ZodDiscriminatedUnion<[z.ZodObject<{
                 type: z.ZodLiteral<"local">;
-                command: z.ZodArray<z.ZodString>;
+                command: z.ZodTuple<[z.ZodString], z.ZodString>;
                 environment: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
                 enabled: z.ZodOptional<z.ZodBoolean>;
                 timeout: z.ZodOptional<z.ZodNumber>;
@@ -2153,7 +2153,7 @@ export declare const Event: {
             }, z.core.$strict>>>;
             mcp: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnion<readonly [z.ZodDiscriminatedUnion<[z.ZodObject<{
                 type: z.ZodLiteral<"local">;
-                command: z.ZodArray<z.ZodString>;
+                command: z.ZodTuple<[z.ZodString], z.ZodString>;
                 environment: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
                 enabled: z.ZodOptional<z.ZodBoolean>;
                 timeout: z.ZodOptional<z.ZodNumber>;
@@ -3056,7 +3056,7 @@ export declare const Event: {
                 timeout?: number | undefined;
             } | {
                 type: "local";
-                command: string[];
+                command: [string, ...string[]];
                 environment?: Record<string, string> | undefined;
                 enabled?: boolean | undefined;
                 timeout?: number | undefined;
@@ -4059,7 +4059,7 @@ export declare function parseStoredLayer(value: unknown, source: string, base?: 
             timeout?: number | undefined;
         } | {
             type?: "local" | undefined;
-            command?: string[] | undefined;
+            command?: [string, ...string[]] | undefined;
             environment?: {
                 [x: string]: string;
             } | undefined;
@@ -5089,7 +5089,7 @@ export declare function load(text: string, options: ConfigPaths.ParseSource, loa
             timeout?: number | undefined;
         } | {
             type?: "local" | undefined;
-            command?: string[] | undefined;
+            command?: [string, ...string[]] | undefined;
             environment?: {
                 [x: string]: string;
             } | undefined;
@@ -6119,7 +6119,7 @@ export declare function loadParsed(data: unknown, origin: ConfigPaths.ParseSourc
             timeout?: number | undefined;
         } | {
             type?: "local" | undefined;
-            command?: string[] | undefined;
+            command?: [string, ...string[]] | undefined;
             environment?: {
                 [x: string]: string;
             } | undefined;

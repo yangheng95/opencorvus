@@ -489,7 +489,7 @@ export declare function writeGlobalMutation(patch: unknown | ((existing: Source)
         timeout?: number | undefined;
     } | {
         type: "local";
-        command: string[];
+        command: [string, ...string[]];
         environment?: Record<string, string> | undefined;
         enabled?: boolean | undefined;
         timeout?: number | undefined;
@@ -1286,7 +1286,7 @@ export declare function writeGlobal(config: Info): Promise<{
         timeout?: number | undefined;
     } | {
         type: "local";
-        command: string[];
+        command: [string, ...string[]];
         environment?: Record<string, string> | undefined;
         enabled?: boolean | undefined;
         timeout?: number | undefined;
@@ -2082,7 +2082,7 @@ export declare function updateGlobalPatch(patch: ProjectMergePatch): Promise<{
         timeout?: number | undefined;
     } | {
         type: "local";
-        command: string[];
+        command: [string, ...string[]];
         environment?: Record<string, string> | undefined;
         enabled?: boolean | undefined;
         timeout?: number | undefined;
@@ -2878,7 +2878,7 @@ export declare function updateGlobalPatchAtomic(resolve: (currentGlobal: Info, c
         timeout?: number | undefined;
     } | {
         type: "local";
-        command: string[];
+        command: [string, ...string[]];
         environment?: Record<string, string> | undefined;
         enabled?: boolean | undefined;
         timeout?: number | undefined;

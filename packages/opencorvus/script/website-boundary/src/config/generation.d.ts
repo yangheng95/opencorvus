@@ -721,7 +721,7 @@ export declare function loadSourceSnapshot({ text, revision }: SourceSnapshot, o
                 timeout?: number | undefined;
             } | {
                 type?: "local" | undefined;
-                command?: string[] | undefined;
+                command?: [string, ...string[]] | undefined;
                 environment?: {
                     [x: string]: string;
                 } | undefined;

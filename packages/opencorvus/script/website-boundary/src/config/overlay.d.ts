@@ -598,7 +598,7 @@ export declare function previewOverlayUpdate(base: Info, current: Overlay, patch
             timeout?: number | undefined;
         } | {
             type: "local";
-            command: string[];
+            command: [string, ...string[]];
             environment?: Record<string, string> | undefined;
             enabled?: boolean | undefined;
             timeout?: number | undefined;

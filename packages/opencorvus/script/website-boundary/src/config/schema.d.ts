@@ -1236,7 +1236,7 @@ export declare const Info: z.ZodObject<{
     }, z.core.$strict>>>;
     mcp: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnion<readonly [z.ZodDiscriminatedUnion<[z.ZodObject<{
         type: z.ZodLiteral<"local">;
-        command: z.ZodArray<z.ZodString>;
+        command: z.ZodTuple<[z.ZodString], z.ZodString>;
         environment: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
         enabled: z.ZodOptional<z.ZodBoolean>;
         timeout: z.ZodOptional<z.ZodNumber>;

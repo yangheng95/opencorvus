@@ -491,7 +491,7 @@ declare function loadStateOnce(options?: LoadStateOptions): Promise<{
             timeout?: number | undefined;
         } | {
             type: "local";
-            command: string[];
+            command: [string, ...string[]];
             environment?: Record<string, string> | undefined;
             enabled?: boolean | undefined;
             timeout?: number | undefined;
@@ -1490,7 +1490,7 @@ declare function loadStateOnce(options?: LoadStateOptions): Promise<{
                 timeout?: number | undefined;
             } | {
                 type?: "local" | undefined;
-                command?: string[] | undefined;
+                command?: [string, ...string[]] | undefined;
                 environment?: {
                     [x: string]: string;
                 } | undefined;
@@ -2356,7 +2356,7 @@ export declare const stateSource: import("../project/state").State.Accessor<Prom
             timeout?: number | undefined;
         } | {
             type: "local";
-            command: string[];
+            command: [string, ...string[]];
             environment?: Record<string, string> | undefined;
             enabled?: boolean | undefined;
             timeout?: number | undefined;
@@ -3355,7 +3355,7 @@ export declare const stateSource: import("../project/state").State.Accessor<Prom
                 timeout?: number | undefined;
             } | {
                 type?: "local" | undefined;
-                command?: string[] | undefined;
+                command?: [string, ...string[]] | undefined;
                 environment?: {
                     [x: string]: string;
                 } | undefined;

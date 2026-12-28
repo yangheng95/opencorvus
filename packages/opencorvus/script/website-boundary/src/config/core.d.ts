@@ -536,7 +536,7 @@ export declare const managedSecurity: WeakMap<{
         timeout?: number | undefined;
     } | {
         type: "local";
-        command: string[];
+        command: [string, ...string[]];
         environment?: Record<string, string> | undefined;
         enabled?: boolean | undefined;
         timeout?: number | undefined;
@@ -1534,7 +1534,7 @@ export declare const managedSecurity: WeakMap<{
             timeout?: number | undefined;
         } | {
             type?: "local" | undefined;
-            command?: string[] | undefined;
+            command?: [string, ...string[]] | undefined;
             environment?: {
                 [x: string]: string;
             } | undefined;
@@ -2366,7 +2366,7 @@ export declare function recordConfigLayer(result: Info, base: Info, source: Reco
         timeout?: number | undefined;
     } | {
         type: "local";
-        command: string[];
+        command: [string, ...string[]];
         environment?: Record<string, string> | undefined;
         enabled?: boolean | undefined;
         timeout?: number | undefined;
@@ -3162,7 +3162,7 @@ export declare function copyConfigMetadata(base: Info, result: Info): {
         timeout?: number | undefined;
     } | {
         type: "local";
-        command: string[];
+        command: [string, ...string[]];
         environment?: Record<string, string> | undefined;
         enabled?: boolean | undefined;
         timeout?: number | undefined;
@@ -4230,7 +4230,7 @@ export declare function committedMutationReceipt(error: GlobalConfigCommittedRec
                 timeout?: number | undefined;
             } | {
                 type: "local";
-                command: string[];
+                command: [string, ...string[]];
                 environment?: Record<string, string> | undefined;
                 enabled?: boolean | undefined;
                 timeout?: number | undefined;

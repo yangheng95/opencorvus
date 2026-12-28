@@ -488,7 +488,7 @@ export declare function get(): Promise<{
         timeout?: number | undefined;
     } | {
         type: "local";
-        command: string[];
+        command: [string, ...string[]];
         environment?: Record<string, string> | undefined;
         enabled?: boolean | undefined;
         timeout?: number | undefined;
@@ -1284,7 +1284,7 @@ export declare function snapshotForProject(directory: string, globalConfigOverri
         timeout?: number | undefined;
     } | {
         type: "local";
-        command: string[];
+        command: [string, ...string[]];
         environment?: Record<string, string> | undefined;
         enabled?: boolean | undefined;
         timeout?: number | undefined;
@@ -2081,7 +2081,7 @@ export declare function readOnlyProjectSnapshot(directory: string, worktree: str
             timeout?: number | undefined;
         } | {
             type: "local";
-            command: string[];
+            command: [string, ...string[]];
             environment?: Record<string, string> | undefined;
             enabled?: boolean | undefined;
             timeout?: number | undefined;
@@ -3080,7 +3080,7 @@ export declare function readOnlyProjectSnapshot(directory: string, worktree: str
                 timeout?: number | undefined;
             } | {
                 type?: "local" | undefined;
-                command?: string[] | undefined;
+                command?: [string, ...string[]] | undefined;
                 environment?: {
                     [x: string]: string;
                 } | undefined;
@@ -4146,7 +4146,7 @@ export declare function getProject(): Promise<{
             timeout?: number | undefined;
         } | {
             type?: "local" | undefined;
-            command?: string[] | undefined;
+            command?: [string, ...string[]] | undefined;
             environment?: {
                 [x: string]: string;
             } | undefined;
@@ -4973,7 +4973,7 @@ export declare function resolveProjectCandidate(projectConfig: Source): Promise<
         timeout?: number | undefined;
     } | {
         type: "local";
-        command: string[];
+        command: [string, ...string[]];
         environment?: Record<string, string> | undefined;
         enabled?: boolean | undefined;
         timeout?: number | undefined;
@@ -5769,7 +5769,7 @@ export declare function resolveGlobalCandidate(globalConfig: Source): Promise<{
         timeout?: number | undefined;
     } | {
         type: "local";
-        command: string[];
+        command: [string, ...string[]];
         environment?: Record<string, string> | undefined;
         enabled?: boolean | undefined;
         timeout?: number | undefined;
