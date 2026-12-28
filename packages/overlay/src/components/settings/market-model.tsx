@@ -53,18 +53,55 @@ async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
   return Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, "0")).join("")
 }
 
+export interface MarketFeedbackPackageKey {
+  namespace: string
+  id: string
+  scope: ExpertSquadInstallationScope
+}
+
+interface ScopedMarketNotice {
+  feedback: LocalizedFeedback
+  packageKey?: MarketFeedbackPackageKey
+}
+
+interface ScopedMarketFailure {
+  feedback: LocalizedFeedback | { cause: unknown }
+  packageKey?: MarketFeedbackPackageKey
+}
+
+export function matchesMarketFeedbackPackage(
+  packageKey: MarketFeedbackPackageKey | undefined,
+  entry: Pick<ExpertSquadMarketIndexItem, "namespace" | "id"> | null | undefined,
+  scope?: ExpertSquadInstallationScope,
+): boolean {
+  if (!packageKey || !entry) return false
+  if (packageKey.namespace !== entry.namespace || packageKey.id !== entry.id) return false
+  if (scope !== undefined && packageKey.scope !== scope) return false
+  return true
+}
+
 export function createMarketModel() {
   const [installationScope, setInstallationScope] = createSignal<ExpertSquadInstallationScope>("global")
   const [busyAction, setBusyAction] = createSignal<BusyAction | null>(null)
-  const [failure, setError] = createSignal<LocalizedFeedback | { cause: unknown }>()
-  const [message, setNotice] = createSignal<LocalizedFeedback>()
+  const [failure, setError] = createSignal<ScopedMarketFailure>()
+  const [message, setNotice] = createSignal<ScopedMarketNotice>()
   const [localImportNoticeState, setLocalImportNoticeState] = createSignal<LocalizedFeedback>()
   const [localImportFailureState, setLocalImportFailureState] = createSignal<LocalizedFeedback | { cause: unknown }>()
-  const notice = () => feedbackText(message())
-  const error = () => {
-    const value = failure()
+  const formatFailureText = (value: LocalizedFeedback | { cause: unknown } | undefined) => {
     if (!value) return ""
     return "cause" in value ? formatErrorSummary(value.cause) : feedbackText(value)
+  }
+  const notice = () => feedbackText(message()?.feedback)
+  const error = () => formatFailureText(failure()?.feedback)
+  const previewNotice = (entry: Pick<ExpertSquadMarketIndexItem, "namespace" | "id">) => {
+    const current = message()
+    if (!current || !matchesMarketFeedbackPackage(current.packageKey, entry, installationScope())) return ""
+    return feedbackText(current.feedback)
+  }
+  const previewError = (entry: Pick<ExpertSquadMarketIndexItem, "namespace" | "id">) => {
+    const current = failure()
+    if (!current || !matchesMarketFeedbackPackage(current.packageKey, entry, installationScope())) return ""
+    return formatFailureText(current.feedback)
   }
   const localImportNotice = () => feedbackText(localImportNoticeState())
   const localImportError = () => {
@@ -277,7 +314,7 @@ export function createMarketModel() {
       setAppendedCursor(page.next_cursor ?? null)
     } catch (caught) {
       if (!disposed && marketSource() === source && isApiAuthorityCurrent(source.authority)) {
-        setError({ cause: caught })
+        setError({ feedback: { cause: caught } })
       }
     } finally {
       if (!disposed && marketSource() === source && isApiAuthorityCurrent(source.authority)) setLoadingMore(false)
@@ -438,9 +475,9 @@ export function createMarketModel() {
         installationScope: targetScope,
       })
       if (!ownsInstall(captured)) return
-      setNotice({ key: "expert_squad.local_installed", vars: { id: result.after.id } })
+      setNotice({ feedback: { key: "expert_squad.local_installed", vars: { id: result.after.id } } })
     } catch (caught) {
-      if (ownsInstall(captured)) setError({ cause: caught })
+      if (ownsInstall(captured)) setError({ feedback: { cause: caught } })
     } finally {
       finishInstall(captured)
     }
@@ -500,6 +537,11 @@ export function createMarketModel() {
     const captured = captureInstallScope()
     if (!captured) return
     const { targetScope } = captured
+    const packageKey: MarketFeedbackPackageKey = {
+      namespace: entry.namespace,
+      id: entry.id,
+      scope: targetScope,
+    }
     const activeBefore = document.activeElement
     const initiatingButton =
       activeBefore instanceof HTMLButtonElement &&
@@ -507,6 +549,27 @@ export function createMarketModel() {
       activeBefore.dataset.squadNamespace === entry.namespace && activeBefore.dataset.squadId === entry.id
         ? activeBefore
         : null
+    const restorePreviewFocus = () => {
+      if (disposed || settingsScope() !== captured.project || !isApiAuthorityCurrent(captured.authority)) return
+      const currentPreview = previewEntry()
+      if (!currentPreview || !samePackage(currentPreview, entry)) return
+      const dialog = document.getElementById("expertSquadMarketPreviewDialog")
+      if (!dialog) return
+      const active = document.activeElement
+      const lostOrDisabledInstall =
+        !active ||
+        active === document.body ||
+        active === document.documentElement ||
+        (active instanceof HTMLButtonElement &&
+          active.dataset.ui === "expert-squad-market-preview-install" &&
+          active.disabled)
+      if (!lostOrDisabledInstall) return
+      const closeButton = dialog.querySelector<HTMLButtonElement>(
+        '[data-ui="expert-squad-market-preview-close"]:enabled',
+      )
+      const body = dialog.querySelector<HTMLElement>('[data-ui="expert-squad-market-preview-body"]')
+      ;(closeButton ?? body)?.focus({ preventScroll: true })
+    }
     setBusyAction(marketAction(entry))
     setError(undefined)
     setNotice(undefined)
@@ -514,11 +577,20 @@ export function createMarketModel() {
       const outcome = await installExpertSquadMarketPackage(captured.directory, entry, targetScope, captured.authority)
       if (!ownsInstall(captured)) return
       if (outcome.kind === "receipt") {
-        setNotice({ key: "expert_squad.local_installed", vars: { id: outcome.receipt.after.id } })
+        setNotice({
+          feedback: { key: "expert_squad.local_installed", vars: { id: outcome.receipt.after.id } },
+          packageKey,
+        })
       } else if (outcome.kind === "confirmed") {
-        setNotice({ key: "expert_squad.market_install_confirmed_without_receipt", vars: { id: entry.id } })
+        setNotice({
+          feedback: { key: "expert_squad.market_install_confirmed_without_receipt", vars: { id: entry.id } },
+          packageKey,
+        })
       } else {
-        setError({ key: "expert_squad.market_install_unconfirmed", vars: { id: entry.id } })
+        setError({
+          feedback: { key: "expert_squad.market_install_unconfirmed", vars: { id: entry.id } },
+          packageKey,
+        })
       }
       if (outcome.kind === "receipt" || outcome.kind === "confirmed") {
         const installed = (item: ExpertSquadMarketIndexItem): ExpertSquadMarketIndexItem =>
@@ -528,8 +600,12 @@ export function createMarketModel() {
         setAppendedEntries(items => items.map(installed))
         // Refresh the exact detail source even when the gallery no longer contains this package.
         setPreviewEntry(current => current && samePackage(current, entry) ? { ...installed(current) } : current)
+        queueMicrotask(restorePreviewFocus)
       }
       await Promise.resolve(retryMarketRead())
+      if (ownsInstall(captured)) {
+        queueMicrotask(restorePreviewFocus)
+      }
       if (initiatingButton && ownsInstall(captured)) {
         const restoreFocus = () => {
           if (disposed || settingsScope() !== captured.project || !isApiAuthorityCurrent(captured.authority)) return
@@ -541,7 +617,7 @@ export function createMarketModel() {
       }
     } catch (caught) {
       if (ownsInstall(captured)) {
-        setError({ cause: caught })
+        setError({ feedback: { cause: caught }, packageKey })
       }
     } finally {
       finishInstall(captured)
@@ -588,9 +664,17 @@ export function createMarketModel() {
         throw new Error("Exact Expert Squad import receipt does not match the hosted handoff target")
       }
       clearExpertSquadInstallHandoff(handoff)
-      setNotice({ key: "expert_squad.hosted_handoff_installed", vars: { id: result.after.id } })
+      setNotice({
+        feedback: { key: "expert_squad.hosted_handoff_installed", vars: { id: result.after.id } },
+        packageKey: { namespace: handoff.namespace, id: handoff.id, scope: captured.targetScope },
+      })
     } catch (caught) {
-      if (owns()) setError({ cause: caught })
+      if (owns()) {
+        setError({
+          feedback: { cause: caught },
+          packageKey: { namespace: handoff.namespace, id: handoff.id, scope: captured.targetScope },
+        })
+      }
     } finally {
       finishInstall(captured)
     }
@@ -599,7 +683,7 @@ export function createMarketModel() {
   const scopeAvailable = () => settingsScope().kind === "project"
 
   return {
-    refs, installationScope, setInstallationScope, busyAction, error, notice, localImportNotice, localImportError,
+    refs, installationScope, setInstallationScope, busyAction, error, notice, previewError, previewNotice, localImportNotice, localImportError,
     galleryQuery, setGalleryQuery, galleryButtons, deferGalleryArrowIfPending, installing,
     galleryPillar, setGalleryPillar, loadingMore, previewEntry, marketRead, retryMarketRead, marketEntries,
     marketNextCursor, showGallerySection, loadMoreMarketEntries, marketFailure, retryPreviewDetail,

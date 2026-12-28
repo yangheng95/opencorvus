@@ -269,6 +269,7 @@ function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps) {
                         size="icon"
                         tone="danger"
                         data-ui="project-runtime-local-environment-remove-variable"
+                        data-variable-id={String(variable.id)}
                         title={t("project_runtime.local_environment_remove_variable")}
                         aria-label={t("project_runtime.local_environment_remove_variable")}
                         aria-disabled={localEnvironmentBusy() || undefined}

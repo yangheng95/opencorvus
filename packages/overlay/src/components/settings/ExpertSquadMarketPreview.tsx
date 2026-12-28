@@ -18,7 +18,7 @@ import { type createMarketModel, isMarketEntryInstalledInScope } from "./market-
 
 export function ExpertSquadMarketPreview(props: { model: ReturnType<typeof createMarketModel> }) {
   const {
-    refs, installationScope, busyAction, error, notice, previewEntry, retryPreviewDetail, previewDetailLoading,
+    refs, installationScope, busyAction, previewError, previewNotice, previewEntry, retryPreviewDetail, previewDetailLoading,
     currentPreviewDetail, closeMarketPreview, installMarketEntry, scopeAvailable, installing,
   } = props.model
 
@@ -82,7 +82,14 @@ export function ExpertSquadMarketPreview(props: { model: ReturnType<typeof creat
                   {t("expert_squad.market_preview_open_public")}
                 </LinkButton>
                 <div class="expert-squad-market-preview__footer-actions">
-                  <Button type="button" variant="outline" size="md" tone="neutral" onClick={closeMarketPreview}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="md"
+                    tone="neutral"
+                    data-ui="expert-squad-market-preview-close"
+                    onClick={closeMarketPreview}
+                  >
                     {t("common.close")}
                   </Button>
                   <Button
@@ -126,11 +133,15 @@ export function ExpertSquadMarketPreview(props: { model: ReturnType<typeof creat
               aria-label={entry.name || entry.label || entry.id}
               tabIndex={0}
             >
-              <Show when={notice()}>
-                <Feedback tone="success" data-ui="expert-squad-market-preview-feedback">{notice()}</Feedback>
+              <Show when={previewNotice(entry)}>
+                {(text) => (
+                  <Feedback tone="success" data-ui="expert-squad-market-preview-feedback">{text()}</Feedback>
+                )}
               </Show>
-              <Show when={error()}>
-                <Feedback tone="error" data-ui="expert-squad-market-preview-feedback">{error()}</Feedback>
+              <Show when={previewError(entry)}>
+                {(text) => (
+                  <Feedback tone="error" data-ui="expert-squad-market-preview-feedback">{text()}</Feedback>
+                )}
               </Show>
               <div class="expert-squad-market-preview__badges">
                 <For each={entry.product_pillars}>

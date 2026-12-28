@@ -19,6 +19,23 @@ import {
   type LocalEnvironmentFeedback,
 } from "./model"
 
+export type LocalEnvironmentVariableFocusTarget =
+  | { kind: "row"; id: number }
+  | { kind: "add" }
+
+export function selectNextLocalEnvironmentVariableFocus(
+  items: readonly Pick<LocalEnvironmentVariableDraft, "id">[],
+  removedID: number,
+): LocalEnvironmentVariableFocusTarget {
+  const index = items.findIndex((item) => item.id === removedID)
+  if (index < 0) return { kind: "add" }
+  const next = items[index + 1]
+  if (next) return { kind: "row", id: next.id }
+  const previous = items[index - 1]
+  if (previous) return { kind: "row", id: previous.id }
+  return { kind: "add" }
+}
+
 export function createLocalEnvironment(options: {
   dir: () => string
   ownsProject: (authority: ApiAuthority, directory: string, selectionEpoch: number) => boolean
@@ -103,8 +120,51 @@ export function createLocalEnvironment(options: {
 
   function removeLocalEnvironmentVariable(id: number): void {
     if (localEnvironmentBusy()) return
+    const form = document.getElementById(localEnvironmentFormID)
+    const active = document.activeElement
+    const removedButton = form?.querySelector<HTMLButtonElement>(
+      `[data-ui="project-runtime-local-environment-remove-variable"][data-variable-id="${id}"]`,
+    )
+    const removedRow = removedButton?.closest(".project-runtime-local-environment-variable-row")
+    const focusWasInRemovedRow = Boolean(
+      active instanceof HTMLElement &&
+        ((removedButton && (active === removedButton || removedButton.contains(active))) ||
+          (removedRow && removedRow.contains(active))),
+    )
+    const focusTarget = focusWasInRemovedRow
+      ? selectNextLocalEnvironmentVariableFocus(localEnvironmentVariables, id)
+      : undefined
     setLocalEnvironmentVariables(reconcile(localEnvironmentVariables.filter((item) => item.id !== id)))
     setLocalEnvironmentFeedback(undefined)
+    if (!focusTarget) return
+    queueMicrotask(() => {
+      if (!localEnvironmentOpen() || localEnvironmentBusy()) return
+      const currentActive = document.activeElement
+      if (
+        currentActive &&
+        currentActive !== document.body &&
+        currentActive !== document.documentElement &&
+        currentActive.isConnected
+      ) {
+        return
+      }
+      const currentForm = document.getElementById(localEnvironmentFormID)
+      if (!currentForm) return
+      const nextControl =
+        focusTarget.kind === "row"
+          ? currentForm.querySelector<HTMLButtonElement>(
+              `[data-ui="project-runtime-local-environment-remove-variable"][data-variable-id="${focusTarget.id}"]`,
+            )
+          : currentForm.querySelector<HTMLButtonElement>('[data-ui="project-runtime-local-environment-add-variable"]')
+      const fallbackAdd = currentForm.querySelector<HTMLButtonElement>(
+        '[data-ui="project-runtime-local-environment-add-variable"]',
+      )
+      const resolved = nextControl?.isConnected ? nextControl : fallbackAdd
+      if (resolved?.isConnected) {
+        resolved.scrollIntoView({ block: "nearest", behavior: "auto" })
+        resolved.focus({ preventScroll: true })
+      }
+    })
   }
 
   function restoreLocalEnvironmentActionFocus(owns: () => boolean): void {

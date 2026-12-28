@@ -289,8 +289,20 @@
     var(--surface-highlight-bevel);
 }
 .side-chat-composer .quotation-chip {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: hidden;
   margin-bottom: var(--ui-gap-md);
   background: var(--chat-canvas);
+}
+.side-chat-composer .quotation-chip__content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.side-chat-composer .quotation-chip blockquote {
+  flex: 0 1 auto;
+  min-height: 0;
 }
 .side-chat-composer__actions {
   display: flex;
@@ -363,6 +375,7 @@
     padding: 0 var(--ui-gap-md) var(--ui-gap-xs);
   }
   .side-chat-panel__scroll {
+    min-height: 0;
     padding: var(--ui-gap-sm) var(--ui-gap-md);
   }
   .side-chat-history,
@@ -375,9 +388,18 @@
   .side-chat-composer {
     margin: var(--ui-gap-xs) var(--ui-gap-md) var(--ui-gap-sm);
     padding: var(--ui-gap-sm) var(--ui-gap-md);
+    max-height: calc(100cqh - 68px * var(--ui-scale));
+  }
+  .side-chat-composer .quotation-chip {
+    gap: var(--ui-gap-xs);
+    margin-bottom: var(--ui-gap-xs);
+    padding: var(--ui-gap-xs) var(--ui-gap-sm);
+  }
+  .side-chat-composer .quotation-chip blockquote {
+    max-height: calc(40px * var(--ui-scale));
   }
   .side-chat-composer textarea {
-    min-height: calc(38px * var(--ui-scale));
+    min-height: calc(36px * var(--ui-scale));
     max-height: max(calc(36px * var(--ui-scale)), calc(100cqh - 204px * var(--ui-scale)));
   }
 }
@@ -393,15 +415,26 @@
     text-overflow: ellipsis;
   }
   .side-chat-panel__scroll {
+    min-height: 0;
     padding: var(--ui-gap-xs) var(--ui-gap-sm);
   }
   .side-chat-composer {
     margin: var(--ui-gap-3xs) var(--ui-gap-sm) var(--ui-gap-xs);
     padding: var(--ui-gap-xs) var(--ui-gap-sm);
-    max-height: max(calc(104px * var(--ui-scale)), calc(100cqh - 92px * var(--ui-scale)));
+    max-height: calc(100cqh - 56px * var(--ui-scale));
+  }
+  .side-chat-composer .quotation-chip {
+    gap: var(--ui-gap-xs);
+    margin-bottom: var(--ui-gap-3xs);
+    padding: var(--ui-gap-3xs) var(--ui-gap-xs);
+  }
+  .side-chat-composer .quotation-chip blockquote {
+    margin-top: 0;
+    max-height: calc(24px * var(--ui-scale));
+    line-height: 1.3;
   }
   .side-chat-composer textarea {
-    min-height: calc(36px * var(--ui-scale));
-    max-height: max(calc(36px * var(--ui-scale)), calc(100cqh - 196px * var(--ui-scale)));
+    min-height: calc(32px * var(--ui-scale));
+    max-height: max(calc(32px * var(--ui-scale)), calc(100cqh - 196px * var(--ui-scale)));
   }
 }
