@@ -44,6 +44,7 @@ export function panelMessageStreamEventSchema<ResultSchema extends z.ZodType>(re
     z.object({ type: z.literal("start") }).strict(),
     z.object({ type: z.literal("tool"), tool: z.string() }).strict(),
     z.object({ type: z.literal("done"), result }).strict(),
+    z.object({ type: z.literal("error"), message: z.string() }).strict(),
   ])
 }
 

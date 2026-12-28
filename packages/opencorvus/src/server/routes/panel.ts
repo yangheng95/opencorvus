@@ -13,7 +13,7 @@ import { PersistedProjectContext } from "@/server/persisted-project-context"
 import { Log } from "@/util/log"
 import { NotFoundError } from "@/storage/db"
 import { badRequestOrNamedErrorResponse, errors, namedErrorResponse } from "../error"
-import { resolveIdempotentRequestID } from "../error-handler"
+import { publicUnknownStreamError, resolveIdempotentRequestID } from "../error-handler"
 import { HttpEmptyQuery } from "../query-schema"
 
 const log = Log.create({ service: "server.routes.panel" })
@@ -41,6 +41,7 @@ function projectId() {
 }
 
 const PANEL_MEMORY_SEARCH_PREVIEW_CHARS = 1_200
+const panelStreamLifecycle = "Each stream sends start, zero or more tool events, and one terminal done or error event."
 
 export function PanelRoutes() {
   return (
@@ -99,13 +100,13 @@ export function PanelRoutes() {
         describeRoute({
           summary: "Handle desktop panel message with streaming",
           description:
-            "Route a desktop panel message through the control message service, streaming lifecycle and tool progress events (start, tool, done) via SSE. Subscribe to GET /event for incremental assistant text deltas.",
+            `Stream desktop panel lifecycle events (start, tool, done or error) via Server-Sent Events. ${panelStreamLifecycle} Subscribe to GET /event for incremental assistant text.`,
           operationId: "panel.message.stream",
           responses: {
             ...sseEncodingResponses,
             ...PanelMessagePreAdmissionErrors,
             200: {
-              description: "Streaming panel message lifecycle events (start, tool, done)",
+              description: panelStreamLifecycle,
               content: { "text/event-stream": { schema: resolver(PanelMessageStreamEvent) } },
             },
           },
@@ -129,16 +130,19 @@ export function PanelRoutes() {
                 error: error instanceof Error ? error.message : String(error),
               })
             })
-            try {
-              const result = await ControlMessage.executeStream(
-                admission,
-                bind((event) => { void writer.write(JSON.stringify(event)) }),
-                { signal },
-              )
-              if (result) void writer.write(JSON.stringify({ type: "done", result } satisfies PanelMessageStreamEvent))
-            } finally {
-              await writer.idle()
+            // Never pass provider exceptions to Hono's raw error emitter. A shared
+            // execution can also end without a result if its owner disconnected.
+            const result = await ControlMessage.executeStream(
+              admission,
+              bind((event) => { void writer.write(JSON.stringify(event)) }),
+              { signal },
+            ).catch(() => undefined)
+            if (!signal.aborted) {
+              if (!result) stream.markFailed()
+              const terminal = PanelMessageStreamEvent.parse(result ? { type: "done", result } : publicUnknownStreamError())
+              void writer.write(JSON.stringify(terminal))
             }
+            await writer.idle()
           })
         },
       )

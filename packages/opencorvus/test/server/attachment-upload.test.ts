@@ -1,13 +1,45 @@
 import { afterAll, expect, test } from "bun:test"
+import Ajv2020 from "ajv/dist/2020.js"
 import { Hono } from "hono"
 import { createOpenCorvusClient } from "@opencorvus-ai/sdk"
+import { generateOpenApiSpec } from "../../src/cli/cmd/generate"
 import { Instance } from "../../src/project/instance"
 import { AttachmentRoutes } from "../../src/server/routes/attachment"
 import { AttachmentStore } from "../../src/storage/attachment-store"
 import { serverErrorResponse } from "../../src/server/error-handler"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { conforms, operation } from "../fixture/openapi"
 
 afterAll(resetMemoryDatabase)
+
+test("the published Task and Mission requests accept the complete zero-byte upload response", async () => {
+  await using project = await memoryProject()
+  const spec = await generateOpenApiSpec()
+  const response = await Instance.provide({
+    directory: project.path,
+    fn: async () => new Hono().onError(serverErrorResponse).route("/attachment", AttachmentRoutes())
+      .request("/attachment?filename=empty.txt", {
+        method: "POST", headers: { "content-type": "text/plain" }, body: new Uint8Array(0),
+      }),
+  })
+  const receipt = await response.json()
+  expect(response.status).toBe(200)
+  expect(receipt).toMatchObject({ filename: "empty.txt", mime: "text/plain", size: 0 })
+  conforms(spec, "attachment.create", { status: response.status, body: receipt })
+  const ajv = new Ajv2020({ strict: false, allErrors: true, validateFormats: false })
+  for (const [id, body] of [
+    ["task.create", { request: "Read", productPillar: "code", promptProfile: "base" }],
+    ["task.message", { text: "Read", source: "api" }],
+    ["mission.wake", { text: "Read", productPillar: "work" }],
+  ] as const) {
+    const { requestBody } = operation(spec, id).value
+    const schema = requestBody && "content" in requestBody ? requestBody.content["application/json"]?.schema : undefined
+    if (!schema) throw new Error(id + " must publish a JSON request schema")
+    const validate = ajv.compile({ ...schema, components: spec.components })
+    expect({ id, valid: validate({ ...body, attachments: [receipt] }), errors: validate.errors })
+      .toEqual({ id, valid: true, errors: null })
+  }
+})
 
 test("a public media conflict returns its named 409 while the published original remains usable", async () => {
   await using project = await memoryProject()
@@ -109,7 +141,7 @@ for (const input of inputs) {
             url: reference.url,
             mime: reference.mime,
           })
-          expect(stored.bytes).toEqual(input.bytes)
+          expect(stored).toEqual({ reference, bytes: input.bytes })
           const response = await fetch(new URL(reference.url, server.url))
           expect({ status: response.status, length: response.headers.get("content-length") }).toEqual({
             status: 200,

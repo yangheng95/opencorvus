@@ -1,8 +1,10 @@
 import { controlledProviderDefinition, registerFixtureModel } from "./fixture/controlled-streaming-provider"
 import { afterEach, describe, expect, test } from "bun:test"
+import { writeFile } from "node:fs/promises"
 import { sql } from "drizzle-orm"
 import { BusPublicationOutboxTable } from "../src/bus/bus.sql"
 import { EngineTaskRootIngressTable, EngineTaskTable } from "../src/engine/engine.sql"
+import { TaskAccepted, TaskMessageResult } from "../src/engine/model-task"
 import { rewindTask, taskRewindCursor } from "../src/engine/rewind"
 import { requireTask } from "../src/engine/store"
 import { taskRootIngressDispositionInTransaction } from "../src/engine/task-root-ingress-disposition"
@@ -12,12 +14,14 @@ import { Config } from "../src/config/config"
 import { ProtocolEventTable } from "../src/protocol/protocol.sql"
 import { ProtocolStore } from "../src/protocol/store"
 import { Session } from "../src/session"
+import { Server } from "../src/server/server"
 import { Database, and, eq } from "../src/storage/db"
 import { EngineService } from "../src/task-api"
 import { TestHooks as TaskControlTestHooks } from "../src/engine/task-root-ingress-delivery"
 import { InstanceBootstrap } from "../src/project/bootstrap"
 import { AttachmentStore } from "../src/storage/attachment-store"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { request } from "./fixture/openapi"
 
 afterEach(async () => {
   await Instance.disposeAll()
@@ -25,6 +29,82 @@ afterEach(async () => {
 })
 
 describe("Task operator message acceptance is one transaction", () => {
+  test("Task creation and follow-up accept upload receipts and replay the original identities without reopening bytes", async () => {
+    await using project = await memoryProject("receipt-owner")
+    await using other = await memoryProject("other-owner")
+    await registerFixtureModel(project.path, { providerID: "firmware", modelID: "gpt-5" })
+    const upload = async (directory: string, filename: string, body: string) => {
+      const response = await Server.App().request("/attachment?filename=" + filename, {
+        method: "POST", headers: { "x-opencorvus-directory": directory, "content-type": "text/plain" }, body,
+      })
+      expect(response.status).toBe(200)
+      return await response.json() as AttachmentStore.Reference
+    }
+    const original = await upload(project.path, "original.txt", "Task input")
+    const empty = await upload(project.path, "empty.txt", "")
+    const foreign = await upload(other.path, "original.txt", "Task input")
+    expect(empty.size).toBe(0)
+    const minimal = ({ url, mime, filename }: AttachmentStore.Reference) => ({ url, mime, filename })
+    const post = (route: string, body: object) => request(project.path, "POST", route, body)
+    await Instance.provide({
+      directory: project.path,
+      init: InstanceBootstrap,
+      fn: async () => {
+        using runner = TaskControlTestHooks.replaceTaskIngressRunner({ runner: async () => ({}) })
+        const create = {
+          requestID: "receipt-create", request: "Read this", productPillar: "code", model: "firmware/gpt-5", promptProfile: "base",
+        }
+        const created = await post("/task", { ...create, attachments: [original] })
+        expect(created.status).toBe(202)
+        const { task_id: taskID } = TaskAccepted.parse(created.body)
+        const canonical = (receipt: AttachmentStore.Reference) => ({
+          ...receipt, intent: "task_input" as const, source: "user-upload" as const,
+        })
+        expect(requireTask(taskID).attachments).toEqual([canonical(original)])
+
+        const route = "/task/" + taskID + "/message"
+        const followUp = { requestID: "receipt-message", text: "Compare with this", source: "api" }
+        const send = (attachment: object) => post(route, { ...followUp, attachments: [attachment] })
+        for (const [field, value] of [["sha", "0".repeat(64)], ["size", 0]] as const) {
+          const message = "Attachment receipt " + field + " does not match the stored attachment."
+          expect(await send({ ...minimal(original), [field]: value })).toEqual({
+            status: 400, body: { success: false, data: { message }, error: [{ message }] },
+          })
+        }
+        for (const invalid of [{ extra: "unrelated" }, { sha: "x".repeat(64) }, { size: -1 }, { size: 0.5 }]) {
+          expect(await send({ ...original, ...invalid })).toMatchObject({
+            status: 400, body: { success: false, data: { message: "Request validation failed" } },
+          })
+        }
+        expect(await send(foreign)).toMatchObject({
+          status: 403, body: { name: "AttachmentProjectBoundaryError", data: { url: foreign.url, expectedProjectID: Instance.project.id } },
+        })
+        expect(await send({ ...original, mime: "text/markdown" })).toMatchObject({
+          status: 409, body: { name: "AttachmentMediaTypeConflictError", data: { publishedMime: original.mime, requestedMime: "text/markdown" } },
+        })
+
+        const accepted = await send(empty)
+        expect(accepted.status).toBe(202)
+        const note = TaskMessageResult.parse(accepted.body)
+        expect(note.user_message!.parts.filter(part => part.type === "file")).toMatchObject([minimal(empty)])
+        expect(requireTask(taskID).attachments).toEqual([canonical(original), canonical(empty)])
+        for (const receipt of [original, empty]) {
+          const { projectID, name } = AttachmentStore.nameFromUrl(receipt.url)!
+          await writeFile(AttachmentStore.resolveAbsolute(projectID, name)!, "damaged")
+        }
+        for (const attachment of [minimal(original), original]) {
+          expect(await post("/task", { ...create, attachments: [attachment] })).toEqual(created)
+        }
+        for (const attachment of [minimal(empty), empty]) {
+          expect(await send(attachment)).toMatchObject({
+            status: 202,
+            body: { wake_status: "accepted", ingress_id: note.ingress_id, user_message: { info: { id: note.user_message!.info.id } } },
+          })
+        }
+      },
+    })
+  })
+
   test("creation and concurrent follow-up retain every canonical URL with its own display name", async () => {
     await using project = await memoryProject("task-resource-identity")
     await registerFixtureModel(project.path, { providerID: "firmware", modelID: "gpt-5" })

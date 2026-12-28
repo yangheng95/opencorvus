@@ -2,6 +2,7 @@ import { GenomeRepositoryCorruptError, domainError } from "@/rsi/types"
 import { LLMActivityAbortedError } from "@/llm/activity"
 import { SearchPatternTooComplexError } from "@opencorvus-ai/util/unicode-search"
 import { TaskExecutionIneligibleError } from "@/engine/task"
+import { AttachmentReceiptMismatchError } from "@/engine/user-upload-parts"
 import { SkillOwnershipError } from "@/skill/installed-inventory"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { ProcessAbortedError } from "@opencorvus-ai/util/process"
@@ -306,7 +307,7 @@ export function serverErrorResponse(err: Error | unknown, c: Context): Response 
       headers: { "x-opencorvus-request-id": id },
     })
   }
-  if (err instanceof SearchPatternTooComplexError) {
+  if (err instanceof SearchPatternTooComplexError || err instanceof AttachmentReceiptMismatchError) {
     return c.json(badRequestBody(err.message), { status: 400 })
   }
   if (err instanceof TaskExecutionIneligibleError) {

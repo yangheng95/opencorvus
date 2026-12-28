@@ -106,7 +106,7 @@ export function createSerializedSSEWriter(stream: SerializedSSEStream, onFailure
   }
 }
 
-type StreamSSECallback = (stream: SSEStreamingApi, bind: StreamSSEBind) => Promise<void>
+type StreamSSECallback = (stream: SSEStreamingApi & { markFailed(): void }, bind: StreamSSEBind) => Promise<void>
 type StreamSSEErrorHandler = (error: Error, stream: SSEStreamingApi) => Promise<void>
 
 const log = Log.create({ service: "server.sse" })
@@ -188,6 +188,11 @@ function createSSEStream(
   const encoding = responseEncoding(c)
   const completion = Promise.withResolvers<SSEOutcome>()
   let producerFailed = false
+  // A handled failure still needs to drain its typed frame and finish gzip.
+  // Record the outcome here and leave settlement to the reader or abort handler.
+  const markFailed = () => {
+    producerFailed = true
+  }
   const signal = c.req.raw.signal
   const response = honoStreamSSE(
     c,
@@ -204,7 +209,7 @@ function createSSEStream(
           if (Buffer.byteLength(frame) > STREAM_EVENT_MAX_BYTES) throw new StreamEventOverflowError()
           return write(frame)
         }
-        await cb(stream, bind)
+        await cb(Object.assign(stream, { markFailed }), bind)
       }
       stream.onAbort(() => completion.resolve(signal.aborted ? "cancelled" : "failed"))
       const detach = attachRequestAbort(c, stream)
@@ -213,7 +218,7 @@ function createSSEStream(
         await runInScope(run)
       } catch (error) {
         // Hono may turn this failure into an error frame followed by clean EOF.
-        producerFailed = true
+        markFailed()
         throw error
       }
     },

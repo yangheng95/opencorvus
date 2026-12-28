@@ -2,9 +2,11 @@ import "@/application/composition"
 import { afterEach, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
+import { gunzipSync } from "node:zlib"
 import { Bus } from "@/bus"
 import { Config } from "@/config/config"
 import { ControlMessage } from "@/control/message"
+import { PanelMessageStreamEvent } from "@/control/message-schema"
 import { inspectGoalFrontier } from "@/continuous-goal/admission"
 import { reconcileContinuousGoal } from "@/continuous-goal/controller"
 import { appendMissionExecutionClosureInTransaction } from "@/mission/execution-closure-transactions"
@@ -22,6 +24,7 @@ import { Instance } from "@/project/instance"
 import { Question } from "@/question"
 import { persistGenomePin } from "@/rsi/session-pin"
 import { Server } from "@/server/server"
+import { sseCompletion } from "@/server/sse"
 import { Session } from "@/session"
 import { SessionControl } from "@/session/control"
 import { withExternalMutationTransaction } from "@/session/message-mutations"
@@ -295,6 +298,108 @@ test("DI-07 default Mission wake validates the role model before issuing a queue
   } finally { await provider.server.stop(true) }
 })
 
+async function panelStream(directory: string, input: object, encoding = "identity") {
+  const response = await Server.App().request("/panel/message/stream", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-opencorvus-directory": directory, "accept-encoding": encoding },
+    body: JSON.stringify(input),
+  })
+  expect(response.status).toBe(200)
+  return response
+}
+
+async function readPanelEvents(response: Response) {
+  const wire = response.headers.get("content-encoding") === "gzip"
+    ? gunzipSync(await response.arrayBuffer()).toString()
+    : await response.text()
+  const events = wire.trimEnd().split("\n\n").map(frame =>
+    PanelMessageStreamEvent.parse(JSON.parse(frame.replace(/^data: /, ""))),
+  )
+  expect(wire).toBe(events.map(event => "data: " + JSON.stringify(event) + "\n\n").join(""))
+  return events
+}
+
+test("concurrent panel readers share one accepted prompt and cancellation belongs to the disconnecting reader", async () => {
+  await using project = await projectFixture()
+  const provider = startControlledStreamingProvider()
+  const input = { surface: "panel", request_id: "panel-join", text: "Reply once." }
+  try {
+    await configurePermissionProject(project.path, model, provider.apiURL)
+    const owner = await panelStream(project.path, input)
+    await waitFor(() => provider.promptRequests().length === 1, "panel provider request")
+    const joined = await panelStream(project.path, input)
+    const cancelled = await panelStream(project.path, input)
+    const reader = cancelled.body!.getReader()
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe('data: {"type":"start"}\n\n')
+    await reader.cancel()
+    reader.releaseLock()
+    expect(await sseCompletion(cancelled)).toBe("cancelled")
+    provider.promptRequests()[0]!.release()
+    const [first, second] = await Promise.all([readPanelEvents(owner), readPanelEvents(joined)])
+    expect(first).toMatchObject([{ type: "start" }, { type: "done", result: { kind: "panel_response", tool_result_refs: [] } }])
+    expect(second).toEqual(first)
+    expect(await Promise.all([sseCompletion(owner), sseCompletion(joined)])).toEqual(["completed", "completed"])
+    expect(provider.promptRequests()).toHaveLength(1)
+  } finally {
+    for (const prompt of provider.promptRequests()) prompt.release()
+    await provider.server.stop(true)
+  }
+})
+
+test("panel tool progress is ordered between start and the final tool result", async () => {
+  await using project = await projectFixture()
+  const provider = startControlledStreamingProvider({
+    autoRelease: true, promptToolCalls: [{ id: "panel-tool", name: "panel_query_task", arguments: {} }],
+  })
+  try {
+    await configurePermissionProject(project.path, model, provider.apiURL)
+    const response = await panelStream(project.path, { surface: "panel", request_id: "panel-tools", text: "List tasks." })
+    const events = await readPanelEvents(response)
+    expect(events[0]).toEqual({ type: "start" })
+    const progress = events.slice(1, -1)
+    expect(progress.length).toBeGreaterThan(0)
+    for (const event of progress) expect(event).toEqual({ type: "tool", tool: "panel_query_task" })
+    expect(events.at(-1)).toMatchObject({
+      type: "done", result: { tool_result_refs: [{ call_id: "panel-tool", tool_name: "panel_query_task" }] },
+    })
+    expect(await sseCompletion(response)).toBe("completed")
+  } finally { await provider.server.stop(true) }
+})
+
+test("panel provider failure and durable replay each emit one sanitized terminal error and settle failed", async () => {
+  await using project = await projectFixture()
+  const provider = startControlledStreamingProvider({ failPromptFrom: 1 })
+  const input = { surface: "panel" as const, request_id: "panel-failure", text: "Read the report." }
+  const expected: PanelMessageStreamEvent[] = [
+    { type: "start" },
+    { type: "error", message: "Internal server error. See x-opencorvus-request-id for diagnostics." },
+  ]
+  const identity = () => Instance.provide({ directory: project.path, fn: async () => {
+    const admission = await ControlMessage.admit(input)
+    const { control, inputID, replay } = admission
+    expect(replay?.settled.info).toMatchObject({ role: "assistant", parentID: inputID, error: { name: "APIError" } })
+    return { sessionID: control.info.id, inputID, replyID: replay!.settled.info.id }
+  } })
+  try {
+    await configurePermissionProject(project.path, model, provider.apiURL)
+    const live = await panelStream(project.path, input, "gzip")
+    expect(live.headers.get("content-encoding")).toBe("gzip")
+    expect(await readPanelEvents(live)).toEqual(expected)
+    expect(await sseCompletion(live)).toBe("failed")
+    const original = await identity()
+    await Instance.disposeAll()
+    const replay = await panelStream(project.path, input)
+    expect(await readPanelEvents(replay)).toEqual(expected)
+    expect(await sseCompletion(replay)).toBe("failed")
+    expect(await identity()).toEqual(original)
+    expect(provider.promptRequests()).toHaveLength(1)
+    const conflict = await request(project.path, "POST", "/panel/message/stream", { ...input, text: "Changed" })
+    expect(conflict).toMatchObject({
+      status: 409, body: { name: "ControlMessageRequestConflictError", data: { requestID: input.request_id, sessionID: original.sessionID } },
+    })
+  } finally { await provider.server.stop(true) }
+})
+
 test("DI-08, DI-09, DI-10 original control identity survives concurrency, a fork and streaming replay", async () => {
   await using project = await projectFixture()
   const provider = startControlledStreamingProvider({
@@ -338,11 +443,9 @@ test("DI-08, DI-09, DI-10 original control identity survives concurrency, a fork
     const route = "/panel/message/stream"
     const conflict = await request(project.path, "POST", route, { ...payload, text: "Another question" })
     expect(conflict).toMatchObject({ status: 409, body: { name: "ControlMessageRequestConflictError" } })
-    const replay = await Server.App().request(route, { method: "POST", body: JSON.stringify(payload),
-      headers: { "content-type": "application/json", "x-opencorvus-directory": project.path } })
-    expect(replay.status).toBe(200)
-    const events = (await replay.text()).split(/\r?\n/).filter(line => line.startsWith("data:")).map(line => JSON.parse(line.slice(5)))
-    expect(events).toEqual([{ type: "start" }, { type: "done", result: original }])
+    const replay = await panelStream(project.path, payload)
+    expect(await readPanelEvents(replay)).toEqual([{ type: "start" }, { type: "done", result: original }])
+    expect(await sseCompletion(replay)).toBe("completed")
     expect(provider.promptRequests()).toHaveLength(2)
   } finally { await provider.server.stop(true) }
 })

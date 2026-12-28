@@ -1,6 +1,9 @@
 import { afterAll, expect, test } from "bun:test"
 import { Hono } from "hono"
+import { writeFile } from "node:fs/promises"
 import sharp from "sharp"
+import { generateOpenApiSpec } from "../../src/cli/cmd/generate"
+import { AttachmentUploadReceipt } from "../../src/engine/upload-schema"
 import { materializeToolResultInlineAttachments } from "../../src/tool/result-attachment-materialization"
 import { routeRequiresProjectDirectory } from "@opencorvus-ai/transport-protocol"
 import { createOpenCorvusClient } from "@opencorvus-ai/sdk"
@@ -9,8 +12,53 @@ import { AttachmentRoutes } from "../../src/server/routes/attachment"
 import { AttachmentStore } from "../../src/storage/attachment-store"
 import { serverErrorResponse } from "../../src/server/error-handler"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { conforms } from "../fixture/openapi"
 
 afterAll(resetMemoryDatabase)
+
+test("verified reads report damaged bytes through the published 500 contract and recover on republication", async () => {
+  await using project = await memoryProject()
+  const spec = await generateOpenApiSpec()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const app = new Hono().onError(serverErrorResponse).route("/attachment", AttachmentRoutes())
+      const publish = async () => {
+        const response = await app.request("/attachment?filename=original.txt", {
+          method: "POST", headers: { "content-type": "text/plain" }, body: "original",
+        })
+        expect(response.status).toBe(200)
+        return AttachmentUploadReceipt.parse(await response.json())
+      }
+      const receipt = await publish()
+      const { projectID, name } = AttachmentStore.nameFromUrl(receipt.url)!
+      // Equal length exercises content verification even when the file size still matches.
+      await writeFile(AttachmentStore.resolveAbsolute(projectID, name)!, "tampered")
+      expect(await AttachmentStore.readReference(projectID, name)).toEqual(receipt)
+      for (const [id, path] of [
+        ["attachment.reference", receipt.url + "/reference"],
+        ["attachment.get", receipt.url],
+      ] as const) {
+        const response = await app.request(path)
+        const failure = { status: response.status, body: await response.json() }
+        expect(failure).toEqual({
+          status: 500,
+          body: {
+            name: "UnknownError",
+            data: { message: "Internal server error. See x-opencorvus-request-id for diagnostics." },
+          },
+        })
+        conforms(spec, id, failure)
+      }
+      expect(await publish()).toEqual(receipt)
+      const restored = await app.request(receipt.url + "/reference")
+      const actual = { status: restored.status, body: await restored.json() }
+      expect(actual).toEqual({ status: 200, body: receipt })
+      conforms(spec, "attachment.reference", actual)
+      expect(await (await app.request(receipt.url)).text()).toBe("original")
+    },
+  })
+})
 
 test("the public reference projects verified original media, names and bytes for authorized readers", async () => {
   await using project = await memoryProject()

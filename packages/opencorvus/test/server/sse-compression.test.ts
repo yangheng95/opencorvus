@@ -1,8 +1,11 @@
 import { expect, test } from "bun:test"
+import Ajv2020 from "ajv/dist/2020.js"
 import { Hono } from "hono"
 import http from "node:http"
 import { createGunzip, gunzipSync } from "node:zlib"
-import { createSerializedSSEWriter, streamGlobalSSE } from "@/server/sse"
+import { PanelMessageStreamEvent } from "@/control/message-schema"
+import { publicUnknownStreamError } from "@/server/error-handler"
+import { createSerializedSSEWriter, sseCompletion, streamGlobalSSE } from "@/server/sse"
 import { Server } from "@/server/server"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
@@ -119,8 +122,25 @@ test("serialized output delivers the accepted prefix on failure and drains a fre
   }
 })
 
+test("a handled failure drains a single typed error through gzip and settles the encoded response as failed", async () => {
+  const app = new Hono().get("/events", c => streamGlobalSSE(c, async stream => {
+    const writer = createSerializedSSEWriter(stream, stream.markFailed)
+    void writer.write(JSON.stringify(PanelMessageStreamEvent.parse({ type: "start" })))
+    stream.markFailed()
+    void writer.write(JSON.stringify(PanelMessageStreamEvent.parse(publicUnknownStreamError())))
+    await writer.idle()
+  }))
+  const response = await app.request("/events", { headers: { "accept-encoding": "gzip" } })
+  expect(response.headers.get("content-encoding")).toBe("gzip")
+  expect(gunzipSync(await response.arrayBuffer()).toString()).toBe(
+    'data: {"type":"start"}\n\ndata: {"type":"error","message":"Internal server error. See x-opencorvus-request-id for diagnostics."}\n\n',
+  )
+  expect(await sseCompletion(response)).toBe("failed")
+})
+
 test("a producer failure keeps the exact SSE error frame and closes a complete gzip response", async () => {
   const failures: string[] = []
+  let completion: ReturnType<typeof sseCompletion>
   const app = new Hono().get("/events", (c) =>
     streamGlobalSSE(
       c,
@@ -133,13 +153,21 @@ test("a producer failure keeps the exact SSE error frame and closes a complete g
       },
     ),
   )
-  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch })
+  const server = Bun.serve({
+    hostname: "127.0.0.1", port: 0,
+    async fetch(request) {
+      const response = await app.fetch(request)
+      completion = sseCompletion(response)
+      return response
+    },
+  })
   try {
     const response = await rawResponse(new URL("/events", server.url), "gzip")
     expect(gunzipSync(await bytes(response)).toString()).toBe(
       "data: accepted prefix\n\nevent: error\ndata: owned producer failure\n\n",
     )
     expect(failures).toEqual(["owned producer failure"])
+    expect(await completion).toBe("failed")
   } finally {
     await server.stop(true)
   }
@@ -353,7 +381,7 @@ test("public Session gzip streams hydrate exact project history and reconnect th
   }
 }, 30_000)
 
-test("runtime OpenAPI describes automation validation and pre-stream Session errors", async () => {
+test("runtime OpenAPI describes automation validation, pre-stream Session errors and panel terminal errors", async () => {
   const spec = JSON.parse(JSON.stringify(await Server.openapi()))
   type JsonResponse = {
     content: { "application/json": { schema: {
@@ -372,9 +400,18 @@ test("runtime OpenAPI describes automation validation and pre-stream Session err
   }
   for (const stream of ["events", "native-control-events"]) {
     const responses = spec.paths[`/session/{sessionID}/${stream}`].get.responses
-    expect(Object.keys(responses)).toEqual(["200", "400", "404", "406"])
-    expect(schema(responses[400]).$ref).toBe("#/components/schemas/BadRequestError")
+    expect(Object.keys(responses)).toEqual(["200", "400", "401", "404", "406"])
+    expect(schema(responses[400]).anyOf.map(branch => branch.$ref)).toEqual([
+      "#/components/schemas/BadRequestError",
+      "#/components/schemas/DirectoryRequiredError",
+      "#/components/schemas/ProjectDirectoryIntegrityError",
+      "#/components/schemas/ProjectGitDiscoveryError",
+    ])
+    expect(schema(responses[401]).$ref).toBe("#/components/schemas/UnauthorizedError")
     expect(schema(responses[404]).properties.name.const).toBe("NotFoundError")
     expect(responses[200].content["text/event-stream"].schema).toBeObject()
   }
+  const panel = spec.paths["/panel/message/stream"].post.responses[200].content["text/event-stream"].schema
+  const validate = new Ajv2020({ strict: false, validateFormats: false }).compile({ ...panel, components: spec.components })
+  expect({ valid: validate(publicUnknownStreamError()), errors: validate.errors }).toEqual({ valid: true, errors: null })
 })

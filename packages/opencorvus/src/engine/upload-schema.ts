@@ -42,13 +42,21 @@ const UserUploadBytesInput = z
     }
   })
 
-const UserUploadReferenceInput = z
-  .object({
-    /** Canonical reference returned by POST /attachment. */
-    url: z.string().regex(/^\/attachment\/[^/\\?#]+\/[^/\\?#]+$/),
-    mime: z.string().min(1),
-    filename: z.string().optional(),
+/** Canonical publication receipt returned by POST /attachment. */
+export const AttachmentUploadReceipt = z.object({
+  sha: z.string().length(64),
+  url: z.string().min(1),
+  mime: z.string().min(1),
+  size: z.number().int().nonnegative(),
+  filename: z.string().min(1),
+})
+
+const UserUploadReferenceInput = AttachmentUploadReceipt
+  .extend({
+    url: AttachmentUploadReceipt.shape.url.regex(/^\/attachment\/[^/\\?#]+\/[^/\\?#]+$/),
+    sha: AttachmentUploadReceipt.shape.sha.regex(/^[0-9a-f]+$/),
   })
+  .partial({ filename: true, sha: true, size: true })
   .strict()
   .superRefine((attachment, ctx) => {
     if (!parseValidMimeType(attachment.mime)) {

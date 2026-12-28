@@ -6,6 +6,7 @@ import { BAD_REQUEST_SCHEMA, badRequestBody, errors } from "../error"
 import * as fs from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
+import { AttachmentUploadReceipt } from "@/engine/upload-schema"
 import { isPathAllowed } from "@/file/paths"
 import { Instance } from "@/project/instance"
 import { Project } from "@/project/project"
@@ -23,13 +24,10 @@ import { WORK_ARTIFACT_PROFILE_IDS, WorkArtifactProfileRegistry } from "@/work-a
 import { NamedError } from "@opencorvus-ai/util/error"
 import { textContentType } from "@opencorvus-ai/util/text-decoding"
 
-const AttachmentReference = z.object({
-  sha: z.string().length(64),
-  url: z.string().min(1),
-  mime: z.string().min(1),
-  size: z.number().int().nonnegative(),
-  filename: z.string().min(1),
-})
+const attachmentStorageFailure = {
+  description: "Attachment storage failure",
+  content: { "application/json": { schema: resolver(NamedError.Unknown.Schema) } },
+}
 
 const binaryMediaType = "application/octet-stream"
 
@@ -41,7 +39,7 @@ const DirectoryReferenceInput = z.object({
   path: z.string().trim().min(1).max(32_768),
 })
 
-const DirectoryReference = AttachmentReference.extend({
+const DirectoryReference = AttachmentUploadReceipt.extend({
   kind: z.literal("folder"),
   path: z.string().min(1),
 })
@@ -238,7 +236,7 @@ export const AttachmentRoutes = lazy(() =>
         responses: {
           200: {
             description: "Stored attachment reference",
-            content: { "application/json": { schema: resolver(AttachmentReference) } },
+            content: { "application/json": { schema: resolver(AttachmentUploadReceipt) } },
           },
           ...errors(400),
           409: {
@@ -290,7 +288,7 @@ export const AttachmentRoutes = lazy(() =>
         // media type so a subsequent explicit binary upload has the same identity.
         const mime = rawMime === "*/*" ? binaryMediaType : rawMime
         const reference = await AttachmentStore.writeUserUpload(Instance.project.id, bytes, mime, filename, c.req.raw.signal)
-        return c.json(AttachmentReference.parse(reference))
+        return c.json(AttachmentUploadReceipt.parse(reference))
       },
     )
     .get(
@@ -302,7 +300,7 @@ export const AttachmentRoutes = lazy(() =>
         responses: {
           200: {
             description: "Verified original attachment reference",
-            content: { "application/json": { schema: resolver(AttachmentReference) } },
+            content: { "application/json": { schema: resolver(AttachmentUploadReceipt) } },
           },
           304: { description: "Not Modified — current attachment reference matches wildcard precondition" },
           403: {
@@ -317,6 +315,7 @@ export const AttachmentRoutes = lazy(() =>
             description: "Unknown attachment",
             content: { "text/plain": { schema: resolver(z.literal("Not found")) } },
           },
+          500: attachmentStorageFailure,
         },
       }),
       validator("query", AttachmentProjectDirectoryQuery),
@@ -332,7 +331,7 @@ export const AttachmentRoutes = lazy(() =>
           projectID, url: `/attachment/${projectID}/${name}`, signal: c.req.raw.signal,
         })
         if (hasWildcardIfNoneMatch(c.req.header("if-none-match"))) return notModifiedAttachmentResponse()
-        return c.json(AttachmentReference.parse({ ...snapshot.reference, filename: snapshot.reference.filename ?? name }))
+        return c.json(AttachmentUploadReceipt.parse({ ...snapshot.reference, filename: snapshot.reference.filename ?? name }))
       },
     )
     .get(
@@ -379,14 +378,7 @@ export const AttachmentRoutes = lazy(() =>
               },
             },
           },
-          500: {
-            description: "Attachment storage failure",
-            content: {
-              "application/json": {
-                schema: resolver(NamedError.Unknown.Schema),
-              },
-            },
-          },
+          500: attachmentStorageFailure,
         },
       }),
       validator(

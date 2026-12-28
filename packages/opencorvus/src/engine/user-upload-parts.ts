@@ -7,6 +7,14 @@ import type { UserUploadInput } from "./model"
 
 type Upload = z.infer<typeof UserUploadInput>
 
+export class AttachmentReceiptMismatchError extends Error {
+  override readonly name = "AttachmentReceiptMismatchError"
+
+  constructor(readonly field: "sha" | "size") {
+    super("Attachment receipt " + field + " does not match the stored attachment.")
+  }
+}
+
 export async function materializeUserUploads(input: {
   projectID: string
   attachments: readonly Upload[] | undefined
@@ -28,6 +36,13 @@ export async function materializeUserUploads(input: {
             url: attachment.url,
             mime: attachment.mime,
           })
+    if ("url" in attachment) {
+      for (const field of ["sha", "size"] as const) {
+        if (attachment[field] !== undefined && attachment[field] !== reference[field]) {
+          throw new AttachmentReceiptMismatchError(field)
+        }
+      }
+    }
     refs.push({ ...reference, ...(attachment.filename ? { filename: attachment.filename } : {}) })
   }
   return refs
