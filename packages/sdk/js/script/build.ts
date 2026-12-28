@@ -341,7 +341,11 @@ async function patchGeneratedTransport(output: string, openapiPath: string) {
       }
     }
   }
-  if (!binaryDownloadOperations.has("get /task/{taskID}/artifact-read") || !binaryDownloadOperations.has("get /channel/attachment/{id}")) {
+  if (
+    !binaryDownloadOperations.has("post /task/{taskID}/artifact-read") ||
+    !binaryDownloadOperations.has("get /channel/attachment/{id}") ||
+    !binaryDownloadOperations.has("get /attachment/{projectID}/{name}")
+  ) {
     throw new Error("Review generated binary download operations in OpenAPI")
   }
   const sdk = path.join(output, "sdk.gen.ts")
