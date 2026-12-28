@@ -4922,6 +4922,84 @@
         ],
         "type": "object"
       },
+      "ControlExecutionInterruptedError": {
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "properties": {
+              "errorName": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "aborted",
+                  "process_interrupted"
+                ],
+                "type": "string"
+              },
+              "sessionID": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message",
+              "sessionID",
+              "reason",
+              "errorName"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "ControlExecutionInterruptedError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
+      "ControlMessageOwnerDeletedError": {
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "requestID": {
+                "type": "string"
+              },
+              "sessionID": {
+                "type": "string"
+              },
+              "surface": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "requestID",
+              "surface",
+              "sessionID",
+              "message"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "ControlMessageOwnerDeletedError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "ControlProviderError": {
         "properties": {
           "data": {
@@ -42816,6 +42894,26 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProjectConfigDisabledError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -42828,7 +42926,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid Chat capability assignment or project configuration disabled"
           },
           "401": {
             "content": {
@@ -94322,6 +94420,26 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProjectConfigDisabledError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -94334,7 +94452,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid MCP server removal request or project configuration disabled"
           },
           "401": {
             "content": {
@@ -94587,6 +94705,26 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "ProjectConfigDisabledError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "ConfigCandidateValidationError",
                           "type": "string"
                         }
@@ -94610,7 +94748,7 @@
                 }
               }
             },
-            "description": "Invalid MCP server configuration"
+            "description": "Invalid MCP server configuration or project configuration disabled"
           },
           "401": {
             "content": {
@@ -102827,10 +102965,47 @@
                       "type": "object"
                     },
                     {
-                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "SessionInboxEditUnsupportedError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     },
                     {
-                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProjectDirectoryIntegrityError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
                       "$ref": "#/components/schemas/ProjectGitDiscoveryError"
@@ -102839,7 +103014,7 @@
                 }
               }
             },
-            "description": "Invalid panel message request, model configuration, or unavailable provider model"
+            "description": "Invalid panel message request, archived session, missing execution directory, or unavailable provider model"
           },
           "401": {
             "content": {
@@ -102922,12 +103097,25 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ControlExecutionInterruptedError"
                     }
                   ]
                 }
               }
             },
-            "description": "Mission execution authority or control request_id conflict"
+            "description": "Mission execution authority, control request_id conflict, or local execution interruption"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlMessageOwnerDeletedError"
+                }
+              }
+            },
+            "description": "Accepted control conversation for this request_id was deleted"
           },
           "502": {
             "content": {
@@ -103576,10 +103764,47 @@
                       "type": "object"
                     },
                     {
-                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "SessionInboxEditUnsupportedError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     },
                     {
-                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProjectDirectoryIntegrityError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
                       "$ref": "#/components/schemas/ProjectGitDiscoveryError"
@@ -103588,7 +103813,7 @@
                 }
               }
             },
-            "description": "Invalid panel message request, model configuration, or unavailable provider model"
+            "description": "Invalid panel message request, archived session, missing execution directory, or unavailable provider model"
           },
           "401": {
             "content": {
@@ -103698,12 +103923,25 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ControlExecutionInterruptedError"
                     }
                   ]
                 }
               }
             },
-            "description": "Mission execution authority or control request_id conflict"
+            "description": "Mission execution authority, control request_id conflict, or local execution interruption"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlMessageOwnerDeletedError"
+                }
+              }
+            },
+            "description": "Accepted control conversation for this request_id was deleted"
           },
           "502": {
             "content": {
@@ -128243,6 +128481,26 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProjectConfigDisabledError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
                       "$ref": "#/components/schemas/SkillImportError"
                     },
                     {
@@ -128261,7 +128519,7 @@
                 }
               }
             },
-            "description": "Invalid dropped Skill source or archive"
+            "description": "Invalid dropped Skill source/archive or project configuration disabled"
           },
           "401": {
             "content": {
@@ -130666,6 +130924,26 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProjectConfigDisabledError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
                       "$ref": "#/components/schemas/SkillSelectionError"
                     },
                     {
@@ -130721,7 +130999,7 @@
                 }
               }
             },
-            "description": "Invalid skill mount, unavailable skill selection, or unknown prompt profile or reference"
+            "description": "Invalid skill mount, unavailable skill selection, unknown prompt profile/reference, or project configuration disabled"
           },
           "401": {
             "content": {
@@ -131580,6 +131858,26 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProjectConfigDisabledError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
                       "$ref": "#/components/schemas/SkillSelectionError"
                     },
                     {
@@ -131635,7 +131933,7 @@
                 }
               }
             },
-            "description": "Invalid skill mount, unavailable skill selection, or unknown prompt profile or reference"
+            "description": "Invalid skill mount, unavailable skill selection, unknown prompt profile/reference, or project configuration disabled"
           },
           "401": {
             "content": {
@@ -170501,6 +170799,26 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProjectConfigDisabledError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -170513,7 +170831,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid Work capability assignment or project configuration disabled"
           },
           "401": {
             "content": {

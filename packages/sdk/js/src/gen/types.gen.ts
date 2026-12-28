@@ -1426,6 +1426,26 @@ export type ContextOverflowError = {
   name: "ContextOverflowError"
 }
 
+export type ControlExecutionInterruptedError = {
+  data: {
+    errorName: string
+    message: string
+    reason: "aborted" | "process_interrupted"
+    sessionID: string
+  }
+  name: "ControlExecutionInterruptedError"
+}
+
+export type ControlMessageOwnerDeletedError = {
+  data: {
+    message: string
+    requestID: string
+    sessionID: string
+    surface: string
+  }
+  name: "ControlMessageOwnerDeletedError"
+}
+
 export type ControlProviderError = {
   data: {
     errorName: string
@@ -12508,9 +12528,19 @@ export type ChatCapabilityUpdateData = {
 
 export type ChatCapabilityUpdateErrors = {
   /**
-   * Bad request
+   * Invalid Chat capability assignment or project configuration disabled
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProjectConfigDisabledError"
+      }
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -30034,9 +30064,19 @@ export type McpRemoveData = {
 
 export type McpRemoveErrors = {
   /**
-   * Bad request
+   * Invalid MCP server removal request or project configuration disabled
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProjectConfigDisabledError"
+      }
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -30141,10 +30181,16 @@ export type McpAddData = {
 
 export type McpAddErrors = {
   /**
-   * Invalid MCP server configuration
+   * Invalid MCP server configuration or project configuration disabled
    */
   400:
     | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProjectConfigDisabledError"
+      }
     | {
         data: {
           [key: string]: unknown
@@ -32903,7 +32949,7 @@ export type PanelMessageData = {
 
 export type PanelMessageErrors = {
   /**
-   * Invalid panel message request, model configuration, or unavailable provider model
+   * Invalid panel message request, archived session, missing execution directory, or unavailable provider model
    */
   400:
     | BadRequestError
@@ -32925,8 +32971,19 @@ export type PanelMessageErrors = {
         }
         name: "MissingModelConfigError"
       }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SessionInboxEditUnsupportedError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProjectDirectoryIntegrityError"
+      }
     | DirectoryRequiredError
-    | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
@@ -32942,7 +32999,7 @@ export type PanelMessageErrors = {
     name: "NotFoundError"
   }
   /**
-   * Mission execution authority or control request_id conflict
+   * Mission execution authority, control request_id conflict, or local execution interruption
    */
   409:
     | {
@@ -32957,6 +33014,11 @@ export type PanelMessageErrors = {
         }
         name: "ControlMessageRequestConflictError"
       }
+    | ControlExecutionInterruptedError
+  /**
+   * Accepted control conversation for this request_id was deleted
+   */
+  410: ControlMessageOwnerDeletedError
   /**
    * Upstream provider failed while handling control message
    */
@@ -33079,7 +33141,7 @@ export type PanelMessageStreamData = {
 
 export type PanelMessageStreamErrors = {
   /**
-   * Invalid panel message request, model configuration, or unavailable provider model
+   * Invalid panel message request, archived session, missing execution directory, or unavailable provider model
    */
   400:
     | BadRequestError
@@ -33101,8 +33163,19 @@ export type PanelMessageStreamErrors = {
         }
         name: "MissingModelConfigError"
       }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SessionInboxEditUnsupportedError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProjectDirectoryIntegrityError"
+      }
     | DirectoryRequiredError
-    | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
@@ -33127,7 +33200,7 @@ export type PanelMessageStreamErrors = {
     name: "UnknownError"
   }
   /**
-   * Mission execution authority or control request_id conflict
+   * Mission execution authority, control request_id conflict, or local execution interruption
    */
   409:
     | {
@@ -33142,6 +33215,11 @@ export type PanelMessageStreamErrors = {
         }
         name: "ControlMessageRequestConflictError"
       }
+    | ControlExecutionInterruptedError
+  /**
+   * Accepted control conversation for this request_id was deleted
+   */
+  410: ControlMessageOwnerDeletedError
   /**
    * Upstream provider failed while handling control message
    */
@@ -41486,10 +41564,16 @@ export type SkillImportFileData = {
 
 export type SkillImportFileErrors = {
   /**
-   * Invalid dropped Skill source or archive
+   * Invalid dropped Skill source/archive or project configuration disabled
    */
   400:
     | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProjectConfigDisabledError"
+      }
     | SkillImportError
     | SkillInvalidError
     | DirectoryRequiredError
@@ -42067,10 +42151,16 @@ export type SkillSetMountOverrideData = {
 
 export type SkillSetMountOverrideErrors = {
   /**
-   * Invalid skill mount, unavailable skill selection, or unknown prompt profile or reference
+   * Invalid skill mount, unavailable skill selection, unknown prompt profile/reference, or project configuration disabled
    */
   400:
     | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProjectConfigDisabledError"
+      }
     | SkillSelectionError
     | {
         data: {
@@ -42317,10 +42407,16 @@ export type SkillBatchMountOverrideData = {
 
 export type SkillBatchMountOverrideErrors = {
   /**
-   * Invalid skill mount, unavailable skill selection, or unknown prompt profile or reference
+   * Invalid skill mount, unavailable skill selection, unknown prompt profile/reference, or project configuration disabled
    */
   400:
     | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProjectConfigDisabledError"
+      }
     | SkillSelectionError
     | {
         data: {
@@ -53781,9 +53877,19 @@ export type WorkCapabilityUpdateData = {
 
 export type WorkCapabilityUpdateErrors = {
   /**
-   * Bad request
+   * Invalid Work capability assignment or project configuration disabled
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProjectConfigDisabledError"
+      }
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
