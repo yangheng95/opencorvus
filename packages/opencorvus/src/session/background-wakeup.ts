@@ -17,7 +17,7 @@ import {
   inspectSubagentWorktree,
   readSessionDelegationMetadata,
   type SubagentWorktreeSummary,
-} from "./subagent-worktree"
+} from "./subagent-worktree-inspection"
 
 const log = Log.create({ service: "session.background-wakeup" })
 

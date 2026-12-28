@@ -69,6 +69,14 @@ export const SubagentWorktreeSummarySchema = z
 
 export type SubagentWorktreeSummary = z.infer<typeof SubagentWorktreeSummarySchema>
 
+export function readSessionDelegationMetadata(session: { metadata?: Record<string, unknown> }): SessionLocalDelegationMetadata {
+  const rawDelegation =
+    session.metadata && typeof session.metadata === "object" && "delegation" in session.metadata
+      ? (session.metadata as { delegation?: unknown }).delegation
+      : undefined
+  return rawDelegation && typeof rawDelegation === "object" ? (rawDelegation as SessionLocalDelegationMetadata) : {}
+}
+
 export function worktreeBaseline(delegation: SessionLocalDelegationMetadata): Record<string, string> {
   const value = delegation.worktreeBaselineDigests
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, string> : {}

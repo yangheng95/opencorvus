@@ -35,9 +35,9 @@ import { Filesystem } from "@/util/filesystem"
 import { hostGit } from "@/util/git"
 import { Log } from "@/util/log"
 import { rollbackCreatedWorktree } from "@/worktree/rollback"
-import { type SubagentWorktreeState, type SessionLocalDelegationMetadata, type SubagentWorktreeCommit, type SubagentWorktreeSummary, worktreeBaseline, parentBaseline, inspectSubagentWorktree } from "./subagent-worktree-inspection"
+import { type SubagentWorktreeState, type SessionLocalDelegationMetadata, type SubagentWorktreeCommit, type SubagentWorktreeSummary, readSessionDelegationMetadata, worktreeBaseline, parentBaseline, inspectSubagentWorktree } from "./subagent-worktree-inspection"
 
-export { type SubagentWorktreeState, type SessionLocalDelegationMetadata, SubagentWorktreeSummarySchema, type SubagentWorktreeSummary, inspectSubagentWorktree } from "./subagent-worktree-inspection"
+export { type SubagentWorktreeState, type SessionLocalDelegationMetadata, SubagentWorktreeSummarySchema, type SubagentWorktreeSummary, readSessionDelegationMetadata, inspectSubagentWorktree } from "./subagent-worktree-inspection"
 
 const log = Log.create({ service: "session.subagent-worktree" })
 
@@ -81,14 +81,6 @@ export interface SubagentApplyReceipt {
   readonly conflicts: readonly SubagentApplyConflict[]
   readonly worktree_cleaned_up: boolean
   readonly worktree_path: string | null
-}
-
-export function readSessionDelegationMetadata(session: Pick<Session.Info, "metadata">): SessionLocalDelegationMetadata {
-  const rawDelegation =
-    session.metadata && typeof session.metadata === "object" && "delegation" in session.metadata
-      ? (session.metadata as { delegation?: unknown }).delegation
-      : undefined
-  return rawDelegation && typeof rawDelegation === "object" ? (rawDelegation as SessionLocalDelegationMetadata) : {}
 }
 
 function assertChildOwner(parentSessionID: string, child: { id: string; parentID?: string | null }) {
