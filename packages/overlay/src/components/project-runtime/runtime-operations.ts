@@ -560,7 +560,9 @@ export function createRuntimeOperations(props: ProjectRuntimeStatusPanelProps) {
     dir, ownsProject, openRuntimePanel, worktreeDirectory, gitMetadataFresh, gitReadFailure, worktreeRead,
     ownsWorktreeOperation, bulkDeleteBusyFor, setDeleting, deletingWorktrees, setOperationError, setWorktrees,
     cleanup, inventory, canDeleteAll, syncWorktrees,
-    bulkDeleteOperationDirectory, setBulkDeleteOperationDirectory, restoreWorktreeFocus,
+    bulkDeleteOperationDirectory, setBulkDeleteOperationDirectory,
+    returnFocusTarget: () => (props.anchorVisible ? runtimePanelTrigger : undefined),
+    restoreWorktreeFocus,
     worktreeRefresh: () => worktreeRefresh,
   })
 

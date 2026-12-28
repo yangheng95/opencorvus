@@ -61,6 +61,7 @@ export function createWorktreeRemoval(input: {
   worktreeRefresh: () => Promise<void> | undefined
   bulkDeleteOperationDirectory: () => string
   setBulkDeleteOperationDirectory: (directory: string) => void
+  returnFocusTarget?: () => HTMLElement | undefined
   restoreWorktreeFocus?: (target: {
     projectDirectory: string
     occurrenceID?: string
@@ -74,7 +75,7 @@ export function createWorktreeRemoval(input: {
     dir, ownsProject, openRuntimePanel, worktreeDirectory, gitMetadataFresh, gitReadFailure, worktreeRead,
     ownsWorktreeOperation, bulkDeleteBusyFor, setDeleting, deletingWorktrees, setOperationError, setWorktrees,
     cleanup, inventory, canDeleteAll, syncWorktrees,
-    bulkDeleteOperationDirectory, setBulkDeleteOperationDirectory, restoreWorktreeFocus,
+    bulkDeleteOperationDirectory, setBulkDeleteOperationDirectory, returnFocusTarget, restoreWorktreeFocus,
   } = input
 
   async function verifyConfirmedRemoval(
@@ -137,10 +138,20 @@ export function createWorktreeRemoval(input: {
       cancel: true,
       okLabel: t("common.delete"),
       okTone: "danger",
+      returnFocusTarget: () => (ownsProject(authority, projectDirectory, selectionEpoch) ? returnFocusTarget?.() ?? null : null),
     })
     if (!confirmed.confirmed) {
       restoreWorktreeFocus?.({ projectDirectory, occurrenceID: item.occurrenceID, authority, selectionEpoch })
       return
+    }
+    if (shouldRestoreLostWorktreeFocus()) {
+      restoreWorktreeFocus?.({
+        projectDirectory,
+        occurrenceID: fallbackOccurrenceID,
+        postDelete: true,
+        authority,
+        selectionEpoch,
+      })
     }
     if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
     if (deletingWorktrees().has(item.directory) || bulkDeleteBusyFor(projectDirectory)) return
@@ -224,10 +235,20 @@ export function createWorktreeRemoval(input: {
       cancel: true,
       okLabel: t("common.delete"),
       okTone: "danger",
+      returnFocusTarget: () => (ownsProject(authority, projectDirectory, selectionEpoch) ? returnFocusTarget?.() ?? null : null),
     })
     if (!confirmed.confirmed) {
       restoreWorktreeFocus?.({ projectDirectory, bulk: true, authority, selectionEpoch })
       return
+    }
+    if (shouldRestoreLostWorktreeFocus()) {
+      restoreWorktreeFocus?.({
+        projectDirectory,
+        bulk: true,
+        postDelete: true,
+        authority,
+        selectionEpoch,
+      })
     }
     if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
     const directories = targets.map((item) => item.directory)
