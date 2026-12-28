@@ -2,7 +2,7 @@
 
 > **记录日期**：2026-12-28  
 > **审计模式**：三路并行只读 Astra（`gpt-6.3-astra`，`xhigh`）独立环境实机审计（Slice CC 端口 `18591`–`18592` 后端控制面与 CLI 契约 + Slice CC-2 端口 `18593`–`18594` 真实 `deepseek/deepseek-v4-flash` 流式执行/插队/压缩/侧边对话/强杀恢复 + Slice CD 端口 `18595`–`18596` Windows Node.js Playwright 有头可见 Chromium `headless: false` 16 组双语/明暗/缩放全界面与 7 类实时产物实测）  
-> **状态**：方案落盘，准备进入实施与实机复验（25/25 项全部 `[CLEAN]` 零碰撞）
+> **状态**：已实施完成、通过全部自动化与实机 OCV2 `v34 → v35` + 有头可见 Chromium（`headless: false`）双语高分辨率视觉复核，准备合入并推送远端 `origin/main`（25/25 项全部完成）
 
 ---
 
@@ -115,4 +115,53 @@
 
 ## 五、交付台账（Delivery Ledger）
 
-> 待实施与实机复验完成后回填提交哈希、测试门禁回执、实机升级与探针回执及可见 Chromium 视觉复核清单。
+### 1. 提交记录（精确路径提交，0 并行脏文件混入）
+
+| 阶段 | 提交哈希 | 说明 |
+| :--- | :--- | :--- |
+| 方案与 Recall | `030190ac5` | 落盘 Slices CC / CC-2 / CD 25 项根因与改造方案并更新 `specs/` 索引 |
+| 后端修复（共享 5 文件） | `41756a77f` | 并发主工作目录落地 `cli/cmd/session.ts`、`runtime/harness-protocol.ts`、`session/harness-driver.ts`、`session/index.ts`、`server/routes/session/lifecycle.ts`（经 14/14 契约测试核验完整） |
+| 后端修复（主交付 29 文件） | `52d4f7f15` | 根治 `CC-01`–`CC-08` 与 `CC2-01`–`CC2-07`，新增 OCV2 `v35` 迁移 `usage-attribution-dimensions-v35.ts` 与 14 项正向契约测试 `harness-slices-cc-cd-backend-remediation.test.ts` |
+| Overlay UI 修复（25 文件） | `478e250d3` | 根治 `CD-01`–`CD-10`，新增 4 个纯算法模块与 8 项纯 `.ts` 正向单测 `harness-slices-cc-cd-ui-contracts.test.ts`（0 DOM/JSX/Playwright 自动化测试） |
+| OpenAPI / SDK / 双语 API 文档 | `3608065ec` | 从干净 `HEAD` 快照重新生成并同步 `packages/sdk/openapi.json`、`packages/sdk/js/src/gen/types.gen.ts`、`packages/web/src/content/docs/{,zh-cn/}reference/api.mdx` |
+| 视觉复核二次精修（2 文件） | `57aa8112a` | 依据首轮实机截图反馈：延长 Space 引用跨大对话加载的重试窗口（`CD-04`），并收紧 Space Table 检视器头部冗余高度以保证 `1280×720 110%` 非最大化与最大化均保持完整可读行与粘性表头（`CD-08`） |
+
+### 2. 自动化门禁回执
+
+- `bun run --cwd packages/opencorvus test test/harness-slices-cc-cd-backend-remediation.test.ts`：**14 pass / 0 fail / 64 expect() calls**
+- `bun run --cwd packages/opencorvus test test/usage/usage-stats.test.ts`：**30 pass / 0 fail / 238 expect() calls**
+- `bun run --cwd packages/transport-protocol typecheck` & `bun run --cwd packages/opencorvus typecheck`：**exit 0**
+- `bun run --cwd packages/opencorvus check:module-topology`：**ok (`2145 modules, 12583 static edges, static cycles 0`)**
+- `bun run check:database-migrations`：**ok (`OCV2 target version 35, 35 steps replayed with foreign keys checked, 118 Drizzle mappings, 284 indexes, 132 foreign keys`)**
+- `bun run --cwd packages/overlay test:unit test/harness-slices-cc-cd-ui-contracts.test.ts`：**8 pass / 0 fail / 42 expect() calls**
+- `bun run --cwd packages/overlay check:i18n`：**ok (`2 locales, 6052 top-level keys`)**
+- `bun run --cwd packages/overlay typecheck`：**exit 0**
+- 干净 `HEAD` 快照全量校验：`packages/sdk/js build`、`docs:api`（`483 ops, 29 groups`）、`api:routes-check`（`7 rules and route inventory clean across 73 files, 14 streams`）、`docs:check`（`483 ops, 29 groups`）、`packages/overlay build`（`main-Du2HX7SG.js`）与 `check:renderer-surface`：**全部 exit 0**
+
+### 3. 隔离实机 OCV2 `v34 → v35` 保留数据升级与 HTTP 探针回执（端口 `18597`）
+
+- **真实数据升级**：复制 Slice CD 真实数据目录（`PRE_USER_VERSION=34`，`AUTH_FILES=0`）至隔离目录并启动干净快照服务（`127.0.0.1:18597`），自动平滑升级至 **`POST_USER_VERSION=35`**；SQLite 核验 5 个新增列（`provider_usage_event.provider_activity_id`/`step_ordinal`、`provider_unmeasured_attempt.provider_id`/`model_id`/`agent_id`）全部就绪，既有 DeepSeek 对话 `ses_hduAK4baejN0JqjD1Wax` 与 **15 条用量行 / 433,222 tokens** 100% 完整保留。
+- **实时 HTTP 探针**：
+  - `GET /ui/` → `200`（服务最新打包产物 `assets/main-Du2HX7SG.js`）
+  - `CC-02`：`DELETE /coding/chat/session/ses_hduAK4baejN0JqjD1Wax?expectedArchiveAt=12345` → `400`（`unrecognized_keys: expectedArchiveAt`）
+  - `CC-03`：`GET /panel/knowledge/memory/mem_missing?directory=<nonexistent>` → `404`（未复活项目）
+  - `CC-06`：`GET /find?path=README.md&glob=*.ts&pattern=harbor` → `200`，结果条数 `0`
+  - `CC-07`：`GET /global/automations?limit=1&extra=x` → `400`；`DELETE /global/automations/aut_missing?requestId=typo` → `400`
+  - `CC2-07`：`GET /global/usage?period=month&timeZone=Asia/Shanghai` → `200`，`totalTokens=433222`，`deepseek/deepseek-v4-flash` 15 次调用完整呈现
+
+### 4. 有头可见 Chromium（`headless: false`）逐项高分辨率视觉复核清单（`pageerror=0`）
+
+| 编号 | 验证视口与主题 | 复验截图与人工目视结论 |
+| :--- | :--- | :--- |
+| `CD-01` | `1280×720 · en-US · Light · 100%` | `v01-cd01-goal-preserved.png`：背后主输入框已修改为 `Review harbor manifest`，重开的目标弹窗完整保留 `Check all berths before night dispatch`、`Tokens: 18,000` 与 `Automatic turns: 2` |
+| `CD-02` | `1280×720 · en-US · Light · 110%` | `v02-cd02-split-contents-aligned.png` → `v03-cd02-split-bold-on-line30.png`：Split 模式点击目录 `Zone 4` 后，面包屑 `h3 Zone 4`、徽章 `L30` 与页脚 `Ln 30, Col 1` 完全一致；点击 Bold 直接作用于第 30 行（`**Text**### Zone 4`），不再回跳第 15 行 |
+| `CD-03` | `1280×720 · en-US · Light · 110%` | `v04-cd03-stacked-diff-find-revealed.png`：窄右侧停靠堆叠 Diff 中 Modified 侧搜索 `overdueShipments >` 后，命中行第 10 行（`matchBottom=615 < searchTop=627`）清晰显露于底部搜索栏上方，零遮挡 |
+| `CD-04` | `1440×900 · en-US · Light · 100%` | `v05-cd04-space-code-quote-local-draft.png`：Space 中编辑 `code@1`（`// harbor audit draft 77`）显示 `Locally modified`，点击 `Quote in chat` 后输入框清晰呈现 `` `Berth Capacity Forecast...` [art_hrty2l5fKcJsip8Tj84y] (Locally modified) `` 及完整本地代码围栏 |
+| `CD-05` | `1440×900 · zh-CN · Dark · 110%` | `v06-cd05-schedule-incomplete-day-disabled.png`：清空定时任务开始日期`日`段显示 `2026 / 12 / 日` 后，顶部`保存`按钮立即禁用，顶部与字段正下方同步展示`请填写完整的开始日期和时间后再保存。`，日期栏稳居首屏内 |
+| `CD-06` | `1440×900 · en-US · Light · 100%` | `v07-cd06-tree-search-active.png` → `v08-cd06-tree-cleared-collapse-restored.png`：折叠根部后搜索 `H07` 仅临时展开路径分支且不展开无关祖先属性（`openPropsDuringSearch=0`），清空搜索即完整恢复用户手动折叠态 |
+| `CD-07` | `1280×720 · en-US · Light · 110%` | `v09-cd07-timeline-show-selected-full-label.png`：最大化检视器选中末尾事件并点击 `Show selected` 后，完整文案 `Final handover closeout: reconcile East and West berth logs and confirm next-shift actions.`（`573..1173`）完整居中落在画布 `496..1246` 内 |
+| `CD-08` | `1280×720 · en-US · Dark · 110%` | `v10-cd08-table-inspector-sticky-header.png` & `v10b-cd08-table-inspector-maximized-sticky-header.png`：滚至第 50 行 `H50` 时，非最大化（`H47`–`H50`）与最大化（`H42`–`H50`）均保持列头 `Berth identifier / Zone / Load in tonnes` 顶部吸顶、底部分页栏 `Previous 1 / 2 Next` 固定可见 |
+| `CD-09` | `1280×720 · zh-CN · Light · 110%` | `v11-cd09-usage-month-tooltip-clear.png`：`本月`视图悬停 12 月 28 日峰值柱条，`433,222 词元` 浮层稳定贴靠柱条左侧绘图区内（`overlapsPeriodControls=false`），上方`今天/本周/本月/今年`完全无遮挡 |
+| `CD-10` | `1280×720 · en-US · Light · 110%` | `v12-cd10-space-inspector-wrapped-actions.png`：Space 画廊打开 Dashboard 检视器，顶栏筛选（`988/988`）与检视器操作栏（`334/334`）均自然两行换行，零横向滚动条、零按钮裁切 |
+
+- **收尾核查**：服务优雅退出 `SERVER_EXIT=0`，`PORT_18591..18597_LISTEN=0`，`AUTH_FILES=0`，临时快照与复验目录均已清理。
