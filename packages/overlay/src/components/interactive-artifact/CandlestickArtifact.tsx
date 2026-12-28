@@ -175,10 +175,10 @@ function CandlestickChart(props: { series: CandlestickPayload["series"]; height:
         textColor: color("--text-soft"),
         gridColor: color("--border"),
         scaleBorderColor: color("--border-strong"),
-        upColor: color("--good"),
-        downColor: color("--bad"),
-        upVolumeColor: color("--good-dim"),
-        downVolumeColor: color("--bad-dim"),
+        upColor: color("--chart-candle-up"),
+        downColor: color("--chart-candle-down"),
+        upVolumeColor: color("--chart-volume-up"),
+        downVolumeColor: color("--chart-volume-down"),
       }
     }
     const initial = theme()

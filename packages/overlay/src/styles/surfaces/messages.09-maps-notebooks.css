@@ -454,8 +454,8 @@
   }
 
   .msg-artifact-spreadsheet footer > section > div:first-child > div:nth-child(2) {
-    flex: 1 1 auto;
-    min-width: calc(96px * var(--ui-scale));
+    flex: 1 1 0;
+    min-width: 0;
   }
 
   .msg-artifact-spreadsheet footer > section > section > div > div {
@@ -464,8 +464,13 @@
 }
 
 @container artifact-spreadsheet (max-width: 380px) {
+  .msg-artifact-spreadsheet footer > section {
+    gap: var(--ui-gap-2xs);
+    padding-inline: var(--ui-gap-xs);
+  }
+
   .msg-artifact-spreadsheet footer > section > section {
-    flex-shrink: 1;
+    flex-shrink: 0;
     gap: var(--ui-gap-3xs);
   }
 

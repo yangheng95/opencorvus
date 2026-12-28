@@ -5,7 +5,7 @@ import { Feedback } from "./ui/Feedback"
 
 import { createMemo, onCleanup, For, Show } from "solid-js"
 import { localeTag, t } from "../utils/i18n"
-import { apiJson } from "../services/api"
+import { ApiError, apiJson } from "../services/api"
 import { createMemoryReads, type MemoryFile, type MemoryReadScope } from "./MemoryPanel.reads"
 import { nativeMessage } from "../services/app-dialog"
 import { formatErrorDetails, reportError } from "../services/diagnostics"
@@ -34,7 +34,14 @@ function knowledgeSourceLabel(source: MemoryFile["source"]): string {
   }
 }
 
+function isProtectedProjectMemoryError(error: unknown): boolean {
+  if (!(error instanceof ApiError) || !error.body || typeof error.body !== "object") return false
+  const record = error.body as { name?: unknown; data?: { code?: unknown } }
+  return record.name === "ProtectedProjectMemoryError" || record.data?.code === "protected_project_memory"
+}
+
 function memoryDialogErrorMessage(error: unknown): string {
+  if (isProtectedProjectMemoryError(error)) return t("memory.project_document")
   return formatErrorSummary(error)
 }
 
@@ -142,8 +149,15 @@ export function MemoryPanel(props: MemoryPanelProps) {
       }
     } catch (err) {
       if (!sourceMatches(source)) return
+      const protectedMemory = isProtectedProjectMemoryError(err)
       const msg = memoryDialogErrorMessage(err)
       console.error("[MemoryPanel] inline delete failed", err)
+      if (protectedMemory) {
+        const activeQuery = submittedQuery().trim()
+        await (activeQuery ? doSearch(activeQuery) : loadMemory(source)).catch(() => undefined)
+        if (!sourceMatches(source)) return
+        discardDetail(fileId)
+      }
       await showMemoryMessage(
         "delete-failed",
         t("memory.delete_failed", { error: msg }),
@@ -156,10 +170,13 @@ export function MemoryPanel(props: MemoryPanelProps) {
       deleteFocusFrame = window.requestAnimationFrame(() => {
         deleteFocusFrame = 0
         if (disposed || !sourceMatches(source)) return
-        const target = listElement?.querySelector<HTMLButtonElement>(
-          `[data-action="delete-memory"][data-id="${CSS.escape(fileId)}"]`,
-        )
-        if (target?.isConnected && !target.disabled) target.focus()
+        const target =
+          listElement?.querySelector<HTMLButtonElement>(
+            `[data-action="delete-memory"][data-id="${CSS.escape(fileId)}"]`,
+          ) ??
+          listElement?.querySelector<HTMLButtonElement>('[data-ui="memory-row-main"]:enabled') ??
+          searchInput
+        if (target?.isConnected && !target.disabled) target.focus({ preventScroll: true })
       })
     } finally {
       if (!sourceMatches(source)) return

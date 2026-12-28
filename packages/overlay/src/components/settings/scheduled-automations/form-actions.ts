@@ -43,7 +43,7 @@ export function createAutomationFormActions(
   function beginCreate(): void {
     if (loading() || busyAction()) return
     invalidateListNavigation()
-    rememberListFocus()
+    rememberListFocus("create")
     resetForm()
     setSelectedID("")
     setCreating(true)
@@ -73,7 +73,7 @@ export function createAutomationFormActions(
       void load(undefined, { authority: captureApiAuthority(), returnFocusID })
       focusAfterRender(() => refs.listSearchInput)
     } else {
-      void load()
+      void load(undefined, { background: true })
       focusListReturn()
     }
   }

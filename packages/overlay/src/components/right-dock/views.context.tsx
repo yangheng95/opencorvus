@@ -10,6 +10,8 @@ type DockController = ReturnType<typeof createRightDockController>
 export function renderDockContext(controller: DockController, props: RightDockProps) {
   const { contextMenuTarget, setContextMenuTarget, splitTab, contextMenuTab, closeTab, bindings } = controller
   let pendingFocusRestore: { preferredTabID?: string } | null = null
+  let lastOpenedTabID: string | undefined
+  let dismissedByOutsidePointer = false
   const restoreTabFocus = (preferredTabID?: string) => {
     const focusIfLost = () => {
       const active = document.activeElement
@@ -67,7 +69,11 @@ export function renderDockContext(controller: DockController, props: RightDockPr
     <DropdownMenu.Root
       open={Boolean(contextMenuTab())}
       onOpenChange={(open) => {
-        if (!open) setContextMenuTarget(null)
+        if (open) {
+          dismissedByOutsidePointer = false
+          return
+        }
+        setContextMenuTarget(null)
       }}
       placement="bottom-start"
       gutter={2}
@@ -81,6 +87,7 @@ export function renderDockContext(controller: DockController, props: RightDockPr
         <Show when={contextMenuTab()}>
           {(targetTab) => {
             const targetID = () => targetTab().id
+            lastOpenedTabID = targetTab().id
             const isPinned = () => Boolean(targetTab().pinned)
             const otherClosable = () => props.tabs().some((item) => item.id !== targetID() && !item.pinned)
             const rightClosable = () => {
@@ -93,12 +100,24 @@ export function renderDockContext(controller: DockController, props: RightDockPr
               <DropdownMenu.Content
                 class="right-dock-menu"
                 data-ui="right-dock-tab-context-menu"
+                onPointerDownOutside={() => {
+                  dismissedByOutsidePointer = true
+                }}
                 onCloseAutoFocus={(event) => {
                   const restore = pendingFocusRestore
-                  if (!restore) return
+                  const outside = dismissedByOutsidePointer
+                  const openerTabID = lastOpenedTabID
                   pendingFocusRestore = null
-                  event.preventDefault()
-                  restoreTabFocus(restore.preferredTabID)
+                  dismissedByOutsidePointer = false
+                  if (restore) {
+                    event.preventDefault()
+                    restoreTabFocus(restore.preferredTabID)
+                    return
+                  }
+                  if (!outside) {
+                    event.preventDefault()
+                    restoreTabFocus(openerTabID)
+                  }
                 }}
               >
                 <DropdownMenu.Item

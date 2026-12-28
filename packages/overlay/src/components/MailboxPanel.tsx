@@ -29,6 +29,7 @@ export function MailboxPanel(props: MailboxPanelProps) {
     canBrowseSearchResults, messageNavigation, continuationIssue, projectDirectories, projectGroup, projectOpen,
     selectedCount, visibleMessageIDs, allVisibleSelected, someVisibleSelected, setProjectOpen, setMessageSelected,
     setVisibleMessagesSelected, setMessageExpanded, openSearch, closeSearch, mailboxActionPending, refresh,
+    actionIssue, clearActionIssue,
     markAllAsRead, confirmDeleteMessages, deleteSelectedMessages, runOpenTask,
   } = createMailboxModel(props)
 
@@ -203,6 +204,46 @@ export function MailboxPanel(props: MailboxPanelProps) {
               }
             >
               {t(canBrowseMessages() ? "mailbox.refresh_failed_with_messages" : "mailbox.load_failed")}
+            </Feedback>
+          )}
+        </Show>
+        <Show when={appStore.connected && actionIssue()}>
+          {(issue) => (
+            <Feedback
+              tone="error"
+              class="mailbox-panel__load-feedback"
+              data-ui="mailbox-action-error"
+              details={formatErrorDetails(issue().cause)}
+              actions={
+                <>
+                  <Show when={issue().retry}>
+                    {(retry) => (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        tone="neutral"
+                        data-ui="mailbox-action-retry"
+                        onClick={() => retry()()}
+                      >
+                        {t("common.retry")}
+                      </Button>
+                    )}
+                  </Show>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    tone="neutral"
+                    data-ui="mailbox-action-dismiss"
+                    onClick={() => clearActionIssue()}
+                  >
+                    {t("common.dismiss")}
+                  </Button>
+                </>
+              }
+            >
+              {t(issue().titleKey)}
             </Feedback>
           )}
         </Show>
@@ -424,6 +465,7 @@ export function MailboxPanel(props: MailboxPanelProps) {
                                       tone="danger"
                                       class="mailbox-item__delete"
                                       data-ui="mailbox-delete"
+                                      data-id={item().id}
                                       aria-disabled={
                                         (deletePending() ||
                                           openingMessageID() === item().id ||

@@ -11,7 +11,14 @@ import { t } from "../utils/i18n"
 import { openConfigDialog } from "../services/config-dialog-control"
 import { formatErrorDetails, reportError } from "../services/diagnostics"
 import { formatErrorSummary } from "../utils/error-details"
-import { currentPermissionMode, setPermissionMode, type PermissionMode } from "../services/permission-mode"
+import {
+  currentPermissionMode,
+  displayedPermissionMode,
+  pendingPermissionMode,
+  permissionModeWriteIssue,
+  setPermissionMode,
+  type PermissionMode,
+} from "../services/permission-mode"
 
 interface PermissionModeOption {
   value: PermissionMode
@@ -32,7 +39,10 @@ export interface ComposerPermissionControlProps {
 }
 
 export function ComposerPermissionControl(props: ComposerPermissionControlProps): JSX.Element {
-  const mode = createMemo(currentPermissionMode)
+  const confirmedMode = createMemo(currentPermissionMode)
+  const pendingMode = createMemo(pendingPermissionMode)
+  const mode = createMemo(displayedPermissionMode)
+  const writeFailure = createMemo(permissionModeWriteIssue)
   const options = createMemo<PermissionModeOption[]>(() => [
     {
       value: "ask",
@@ -66,7 +76,7 @@ export function ComposerPermissionControl(props: ComposerPermissionControlProps)
   })
 
   function pickMode(value: string): void {
-    if (props.disabled || !mode()) return
+    if (props.disabled || !confirmedMode()) return
     if (value !== "ask" && value !== "workspace_auto" && value !== "full_access") return
     if (value === mode()) return
     setPermissionMode(value)
@@ -104,6 +114,10 @@ export function ComposerPermissionControl(props: ComposerPermissionControlProps)
         class="composer-permission-trigger"
         data-ui="composer-permission-control"
         data-mode={mode()}
+        data-confirmed-mode={confirmedMode()}
+        data-pending-mode={pendingMode()}
+        data-error={writeFailure() ? "true" : undefined}
+        aria-busy={Boolean(pendingMode()) || undefined}
         disabled={props.disabled}
         title={t("chat.permission_mode_title", { mode: activeLabel() })}
         aria-label={t("chat.permission_mode_aria", { mode: activeLabel() })}

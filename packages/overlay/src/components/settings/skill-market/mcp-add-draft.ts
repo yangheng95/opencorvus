@@ -336,17 +336,31 @@ export function createMcpAddDraft(scope: Pick<ResourceScope, "selectedDirectory"
     )
   }
 
+  function focusCloseOrigin(draft: Draft) {
+    const editedName = draft.form.editingOriginalName?.trim()
+    if (editedName) {
+      const rowEdit = refs.mcpList?.querySelector<HTMLButtonElement>(
+        `[data-ui="mcp-connection-entry"][data-mcp-name="${CSS.escape(editedName)}"] [data-ui="mcp-connection-edit"]:enabled`,
+      )
+      if (rowEdit?.isConnected) {
+        rowEdit.focus({ preventScroll: true })
+        return
+      }
+    }
+    if (refs.mcpAddTrigger?.isConnected) refs.mcpAddTrigger.focus({ preventScroll: true })
+  }
+
   function collapseMcpAddForm() {
     const draft = currentDraft()
     if (!draft || !draft.open || loading()) return
-    if (refs.mcpAddTrigger?.isConnected) refs.mcpAddTrigger.focus()
+    focusCloseOrigin(draft)
     update(draft.form, false)
   }
 
   function dismissMcpAddForm() {
     const draft = currentDraft()
     if (!draft || loading()) return
-    if (refs.mcpAddTrigger?.isConnected) refs.mcpAddTrigger.focus()
+    focusCloseOrigin(draft)
     discard(draft)
   }
 

@@ -1,4 +1,4 @@
-import { batch, createEffect, on, onCleanup } from "solid-js"
+import { batch, createEffect, createSignal, on, onCleanup } from "solid-js"
 import {
   acknowledgeMailboxItem,
   deleteMailboxItem,
@@ -74,6 +74,13 @@ export function createMailboxModel(props: MailboxPanelProps) {
     selectedMessageIDs, expandedMessageIDs, currentSearch, hasAcceptedMailbox, baseLoadIssue, continuationUnavailable,
   } = panel
   type Mutation = NonNullable<ReturnType<typeof mutations>>
+  type MailboxActionIssue = {
+    titleKey: "mailbox.action_failed" | "mailbox.delete_failed" | "mailbox.open_failed"
+    cause: unknown
+    retry?: () => void
+  }
+  const [actionIssue, setActionIssue] = createSignal<MailboxActionIssue | null>(null)
+  const clearActionIssue = () => setActionIssue(null)
 
   function setMessageExpanded(item: MailboxItem, expanded: boolean): void {
     const current = expandedMessageIDs()
@@ -249,10 +256,18 @@ export function createMailboxModel(props: MailboxPanelProps) {
 
     const operation = (async () => {
       try {
+        setActionIssue(null)
         await acknowledgeMailboxItem(item.id, action, mutation.authority, mutation.signal)
         if (ownsMutation(mutation)) await refresh()
       } catch (error) {
         if (!ownsMutation(mutation)) return
+        setActionIssue({
+          titleKey: "mailbox.action_failed",
+          cause: error,
+          retry: () => {
+            void applyAction(item, action)
+          },
+        })
         reportError({
           id: `mailbox:${action}:${item.id}`,
           title: t("mailbox.action_failed"),
@@ -284,6 +299,7 @@ export function createMailboxModel(props: MailboxPanelProps) {
         (button && (document.activeElement === button || button.contains(document.activeElement))),
     )
     setMarkAllReadPending(true)
+    setActionIssue(null)
     try {
       await markAllMailboxItemsRead(owner.authority, owner.signal)
       if (ownsMutation(owner)) await refresh()
@@ -311,6 +327,13 @@ export function createMailboxModel(props: MailboxPanelProps) {
       }
     } catch (error) {
       if (!ownsMutation(owner)) return
+      setActionIssue({
+        titleKey: "mailbox.action_failed",
+        cause: error,
+        retry: () => {
+          void markAllAsRead(button)
+        },
+      })
       reportError({
         id: "mailbox:read-all",
         title: t("mailbox.action_failed"),
@@ -327,9 +350,16 @@ export function createMailboxModel(props: MailboxPanelProps) {
     if (!owner || !hasAcceptedMailbox() || !deleteItems.length || deletePending()) return
     const ids = deleteItems.map((item) => item.id)
     const idSet = new Set(ids)
+    const singleID = ids.length === 1 ? ids[0] : undefined
     const beforeItems = items()
     const priorIndex = Math.max(0, beforeItems.findIndex((item) => idSet.has(item.id)))
     const activeBefore = document.activeElement
+    const deleteOrigin =
+      activeBefore instanceof HTMLElement
+        ? activeBefore
+        : bulkOrigin instanceof HTMLElement
+          ? bulkOrigin
+          : undefined
     const hadMailboxFocus = Boolean(
       activeBefore &&
         (activeBefore === bulkOrigin ||
@@ -337,8 +367,10 @@ export function createMailboxModel(props: MailboxPanelProps) {
           refs.searchInput === activeBefore ||
           refs.searchToggle === activeBefore),
     )
+    let deleteFailed = false
     setDeletePending(true)
     setDeletingMessageIDs(new Set(ids))
+    setActionIssue(null)
     try {
       const result = await showAppDialog({
         openingGuard: () => ownsMutation(owner),
@@ -372,7 +404,15 @@ export function createMailboxModel(props: MailboxPanelProps) {
       }
     } catch (error) {
       if (!ownsMutation(owner)) return
+      deleteFailed = true
       const item = deleteItems.length === 1 ? deleteItems[0] : undefined
+      setActionIssue({
+        titleKey: "mailbox.delete_failed",
+        cause: error,
+        retry: () => {
+          void confirmDeleteMessages(deleteItems, bulkOrigin)
+        },
+      })
       reportError({
         id: `mailbox:delete:${ids.join(",")}`,
         title: t("mailbox.delete_failed"),
@@ -386,6 +426,29 @@ export function createMailboxModel(props: MailboxPanelProps) {
       if (ownsMutation(owner)) {
         setDeletePending(false)
         setDeletingMessageIDs(new Set<string>())
+        if (deleteFailed && hadMailboxFocus) {
+          const restoreFailedDeleteFocus = () => {
+            if (disposed || !ownsMutation(owner)) return
+            const active = document.activeElement
+            if (active && active !== document.body && active !== document.documentElement && active.isConnected) return
+            const byID = singleID
+              ? refs.mailboxBody?.querySelector<HTMLButtonElement>(
+                  `[data-ui="mailbox-delete"][data-id="${CSS.escape(singleID)}"]:not(:disabled)`,
+                )
+              : undefined
+            const candidate =
+              (byID?.isConnected ? byID : undefined) ??
+              (deleteOrigin?.isConnected && !deleteOrigin.matches(":disabled") ? deleteOrigin : undefined) ??
+              refs.mailboxBody?.querySelector<HTMLButtonElement>('[data-ui="mailbox-action-retry"]:not(:disabled)') ??
+              refs.searchInput ??
+              refs.searchToggle
+            if (candidate?.isConnected && !candidate.matches(":disabled")) {
+              candidate.focus({ preventScroll: true })
+            }
+          }
+          queueMicrotask(restoreFailedDeleteFocus)
+          window.requestAnimationFrame(restoreFailedDeleteFocus)
+        }
       }
     }
   }
@@ -406,10 +469,16 @@ export function createMailboxModel(props: MailboxPanelProps) {
     const owner = mutations()
     if (!owner || !hasAcceptedMailbox() || openingMessageID() !== null || deletePending()) return
     setOpeningMessageID(item.id)
+    setActionIssue(null)
     void openTask(item, owner)
       .catch((error) => {
         if (!ownsMutation(owner)) return
         if (error instanceof DOMException && error.name === "AbortError") return
+        setActionIssue({
+          titleKey: "mailbox.open_failed",
+          cause: error,
+          retry: () => runOpenTask(item),
+        })
         reportError({
           id: `mailbox:open-task:${item.id}`,
           title: t("mailbox.open_failed"),
@@ -464,6 +533,7 @@ export function createMailboxModel(props: MailboxPanelProps) {
   createEffect(() => {
     const authority = currentAuthority()
     const connected = appStore.connected
+    setActionIssue(null)
     if (refreshTimer) clearTimeout(refreshTimer)
     refreshTimer = undefined
     unsubscribeMailboxChanges?.()
@@ -480,7 +550,7 @@ export function createMailboxModel(props: MailboxPanelProps) {
   })
 
   return {
-    ...panel, setMessageExpanded, refresh,
+    ...panel, actionIssue, clearActionIssue, setMessageExpanded, refresh,
     markAllAsRead, confirmDeleteMessages, deleteSelectedMessages, runOpenTask,
   }
 }

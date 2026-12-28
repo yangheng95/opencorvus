@@ -157,6 +157,7 @@ export interface ScheduledAutomationsController {
   refs: {
     listElement?: HTMLElement
     listSearchInput?: HTMLInputElement
+    createButton?: HTMLButtonElement
     detailBackButton?: HTMLButtonElement
     detailEditButton?: HTMLButtonElement
     formNameInput?: HTMLInputElement

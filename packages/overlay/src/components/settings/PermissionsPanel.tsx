@@ -7,7 +7,18 @@ import { apiJson, captureApiAuthority, isApiAuthorityCurrent } from "../../servi
 import { formatErrorDetails, reportError } from "../../services/diagnostics"
 import { appStore } from "../../store/app"
 import { boardStore } from "../../store/board"
-import { currentPermissionMode, permissionOwnerDirectory, setPermissionMode, refreshPermissionMode, permissionModeIssue } from "../../services/permission-mode"
+import {
+  clearPermissionModeWriteIssue,
+  currentPermissionMode,
+  displayedPermissionMode,
+  pendingPermissionMode,
+  permissionOwnerDirectory,
+  setPermissionMode,
+  refreshPermissionMode,
+  permissionModeIssue,
+  permissionModeWriteIssue,
+  retryPermissionModeWrite,
+} from "../../services/permission-mode"
 import { directoryScopedPath } from "../../services/task-path"
 import { workLedgerProject } from "../../services/work-ledger"
 import { Badge } from "../ui/Badge"
@@ -26,6 +37,9 @@ import {
 
 export function PermissionsSettingsGroup() {
   const mode = createMemo(currentPermissionMode)
+  const displayedMode = createMemo(displayedPermissionMode)
+  const pendingMode = createMemo(pendingPermissionMode)
+  const modeWriteIssue = createMemo(permissionModeWriteIssue)
   const directory = () => permissionOwnerDirectory() || activeProjectDirectory().trim()
   const modeScope = createMemo(() => appStore.connected
     ? { directory: activeProjectDirectory(), authority: captureApiAuthority(), epoch: boardStore.selectEpoch }
@@ -227,18 +241,18 @@ export function PermissionsSettingsGroup() {
         interactive
         title={t("permissions.mode")}
         desc={
-          mode() === undefined
+          displayedMode() === undefined
             ? t("permissions.mode_unavailable_desc")
-            : mode() === "full_access"
+            : displayedMode() === "full_access"
               ? t("permissions.full_access_warning")
-              : mode() === "workspace_auto"
+              : displayedMode() === "workspace_auto"
                 ? t("permissions.workspace_auto_desc")
                 : t("permissions.ask_desc")
         }
         meta={t("permissions.intro")}
         actions={
           <Show
-            when={mode() !== undefined}
+            when={displayedMode() !== undefined}
             fallback={
               <Button
                 size="sm"
@@ -257,13 +271,15 @@ export function PermissionsSettingsGroup() {
               </Button>
             }
           >
-            <div ref={modeControl}>
+            <div ref={modeControl} aria-busy={Boolean(pendingMode()) || undefined} data-pending-mode={pendingMode()}>
               <SegmentedControl
                 ariaLabel={t("permissions.mode")}
                 size="md"
                 options={modeOptions()}
-                value={mode()!}
-                onChange={setPermissionMode}
+                value={displayedMode()!}
+                onChange={(next) => {
+                  if (next !== displayedMode()) setPermissionMode(next)
+                }}
               />
             </div>
           </Show>
@@ -272,6 +288,41 @@ export function PermissionsSettingsGroup() {
       <Show when={modeIssue()}>
         {(issue) => (
           <Feedback tone="error" details={formatErrorDetails(issue().cause)}>
+            {t("permissions.mode_configuration_failed")}
+          </Feedback>
+        )}
+      </Show>
+      <Show when={modeWriteIssue()}>
+        {(issue) => (
+          <Feedback
+            tone="error"
+            data-ui="permissions-mode-write-error"
+            details={formatErrorDetails(issue().cause)}
+            actions={
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  tone="neutral"
+                  data-ui="permissions-mode-write-retry"
+                  onClick={() => retryPermissionModeWrite()}
+                >
+                  {t("common.retry")}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  tone="neutral"
+                  data-ui="permissions-mode-write-dismiss"
+                  onClick={() => clearPermissionModeWriteIssue()}
+                >
+                  {t("common.dismiss")}
+                </Button>
+              </>
+            }
+          >
             {t("permissions.mode_configuration_failed")}
           </Feedback>
         )}

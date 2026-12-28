@@ -129,6 +129,59 @@ export function currentPermissionMode(): PermissionMode | undefined {
   return parsePermissionMode(appStore.config?.permission_mode)
 }
 
+interface PermissionModeScope {
+  activeKey: string
+  authorityRevision: number
+  selectionEpoch: number
+}
+
+interface PendingPermissionModeIntent extends PermissionModeScope {
+  generation: number
+  mode: PermissionMode
+}
+
+export interface PermissionModeWriteIssue extends PermissionModeScope {
+  requestedMode: PermissionMode
+  effectiveMode?: PermissionMode
+  cause: unknown
+}
+
+const [pendingIntent, setPendingIntent] = createSignal<PendingPermissionModeIntent | undefined>()
+const [writeIssue, setWriteIssue] = createSignal<PermissionModeWriteIssue | undefined>()
+
+function matchesCurrentScope(scope: PermissionModeScope | undefined): boolean {
+  if (!scope) return false
+  return (
+    scope.selectionEpoch === boardStore.selectEpoch &&
+    scope.authorityRevision === captureApiAuthority().revision &&
+    scope.activeKey === projectDirectoryKey(activeProjectDirectory())
+  )
+}
+
+export function pendingPermissionMode(): PermissionMode | undefined {
+  const current = pendingIntent()
+  return matchesCurrentScope(current) ? current!.mode : undefined
+}
+
+export function displayedPermissionMode(): PermissionMode | undefined {
+  return pendingPermissionMode() ?? currentPermissionMode()
+}
+
+export function permissionModeWriteIssue(): PermissionModeWriteIssue | undefined {
+  const current = writeIssue()
+  return matchesCurrentScope(current) ? current : undefined
+}
+
+export function clearPermissionModeWriteIssue(): void {
+  setWriteIssue(undefined)
+}
+
+export function retryPermissionModeWrite(): void {
+  const current = permissionModeWriteIssue()
+  if (!current) return
+  setPermissionMode(current.requestedMode)
+}
+
 let permissionWriteTail = Promise.resolve()
 let permissionWriteGeneration = 0
 
@@ -136,13 +189,34 @@ export function setPermissionMode(mode: PermissionMode): void {
   const authority = captureApiAuthority()
   const selectionEpoch = boardStore.selectEpoch
   const activeDir = activeProjectDirectory().trim()
+  const activeKey = projectDirectoryKey(activeDir)
+  const scope: PermissionModeScope = { activeKey, authorityRevision: authority.revision, selectionEpoch }
   const generation = ++permissionWriteGeneration
+  setWriteIssue(undefined)
+  setPendingIntent({ ...scope, generation, mode })
   const ownsResponse = () =>
     permissionWriteGeneration === generation &&
     isApiAuthorityCurrent(authority) &&
     boardStore.selectEpoch === selectionEpoch &&
     activeProjectDirectory().trim() === activeDir
+  const clearOwnPending = () => {
+    setPendingIntent((current) => (current?.generation === generation ? undefined : current))
+  }
+  const recordOverrideIssue = (effectiveMode: PermissionMode) => {
+    const cause = new Error(`Requested ${mode}, effective ${effectiveMode}`)
+    setWriteIssue({ ...scope, requestedMode: mode, effectiveMode, cause })
+    reportWarning({
+      id: "permissions:mode-override",
+      title: t("permissions.title"),
+      message: t("permissions.mode_configuration_failed"),
+      details: cause.message,
+    })
+  }
   permissionWriteTail = permissionWriteTail.then(async () => {
+    if (!ownsResponse()) {
+      clearOwnPending()
+      return
+    }
     try {
       assertApiAuthorityCurrent(authority)
       const diff = { permission_mode: mode }
@@ -164,19 +238,15 @@ export function setPermissionMode(mode: PermissionMode): void {
           const effectiveMode = parsePermissionMode(updated?.permission_mode)
           setLinkedOwner({
             selectionEpoch,
-            activeKey: projectDirectoryKey(activeDir),
+            activeKey,
             authorityRevision: authority.revision,
             ownerDirectory: ownerDir,
             mode: effectiveMode ?? mode,
             ready: true,
           })
+          clearOwnPending()
           if (effectiveMode && effectiveMode !== mode) {
-            reportWarning({
-              id: "permissions:mode-override",
-              title: t("permissions.title"),
-              message: t("permissions.mode_configuration_failed"),
-              details: `Requested ${mode}, effective ${effectiveMode}`,
-            })
+            recordOverrideIssue(effectiveMode)
           }
           return
         }
@@ -187,30 +257,29 @@ export function setPermissionMode(mode: PermissionMode): void {
           ownsResponse,
         })
         if (!ownsResponse()) return
+        clearOwnPending()
         const effectiveMode = parsePermissionMode(updated?.permission_mode)
         if (effectiveMode && effectiveMode !== mode) {
-          reportWarning({
-            id: "permissions:mode-override",
-            title: t("permissions.title"),
-            message: t("permissions.mode_configuration_failed"),
-            details: `Requested ${mode}, effective ${effectiveMode}`,
-          })
+          recordOverrideIssue(effectiveMode)
         }
       } else {
         const updated = await patchGlobalConfig(diff, { ownsResponse, authority })
         if (!ownsResponse()) return
+        clearOwnPending()
         const effectiveMode = parsePermissionMode(updated?.permission_mode)
         if (effectiveMode && effectiveMode !== mode) {
-          reportWarning({
-            id: "permissions:mode-override",
-            title: t("permissions.title"),
-            message: t("permissions.mode_configuration_failed"),
-            details: `Requested ${mode}, effective ${effectiveMode}`,
-          })
+          recordOverrideIssue(effectiveMode)
         }
       }
     } catch (error) {
       if (!ownsResponse()) return
+      clearOwnPending()
+      setWriteIssue({
+        ...scope,
+        requestedMode: mode,
+        effectiveMode: currentPermissionMode(),
+        cause: error,
+      })
       reportError({
         id: "permissions:mode",
         title: t("permissions.title"),

@@ -3,7 +3,7 @@ import { SearchAddon, type ISearchResultChangeEvent } from "@xterm/addon-search"
 import { Terminal, type IDisposable } from "@xterm/xterm"
 import stripAnsi from "strip-ansi"
 import "@xterm/xterm/css/xterm.css"
-import { Show, createEffect, createSignal, onCleanup, onMount } from "solid-js"
+import { Show, createEffect, createSignal, onCleanup, onMount, untrack } from "solid-js"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { localizeTerminal } from "../../utils/terminal-locale"
 import { observeAppliedTheme, resolveTerminalTheme, terminalSearchDecorations } from "../../services/theme"
@@ -190,25 +190,35 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
 
   onCleanup(() => {
     stopWheelGuard?.()
+    stopWheelGuard = undefined
     stopThemeObserver?.()
+    stopThemeObserver = undefined
     resizeObserver?.disconnect()
+    resizeObserver = undefined
     searchResultsSubscription?.dispose()
-    if (terminal && transcriptWritten && hasUsableViewport()) {
-      const currentQuery = query()
-      setArtifactTerminalPosition(
-        owner.id,
-        {
-          ...readingPosition(terminal),
-          ...(currentQuery && activeMatchIndex >= 0
-            ? { searchQuery: currentQuery, searchMatchIndex: activeMatchIndex }
-            : {}),
-        },
-        owner.authority,
-      )
-    }
-    terminal?.dispose()
+    searchResultsSubscription = undefined
+    const activeTerminal = terminal
     terminal = undefined
     search = undefined
+    fit = undefined
+    if (!activeTerminal) return
+    try {
+      if (transcriptWritten && hasUsableViewport()) {
+        const currentQuery = untrack(() => conversationArtifactDisplayState(owner.id)?.query ?? "")
+        setArtifactTerminalPosition(
+          owner.id,
+          {
+            ...readingPosition(activeTerminal),
+            ...(currentQuery && activeMatchIndex >= 0
+              ? { searchQuery: currentQuery, searchMatchIndex: activeMatchIndex }
+              : {}),
+          },
+          owner.authority,
+        )
+      }
+    } finally {
+      activeTerminal.dispose()
+    }
   })
 
   return (

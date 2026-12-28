@@ -466,8 +466,8 @@
   display: block;
   width: 100%;
   height: 100%;
-  background: var(--surface-inset);
-  --poster-color: var(--surface-inset);
+  background: var(--model3d-backdrop);
+  --poster-color: var(--model3d-poster);
 }
 
 .msg-artifact-app {

@@ -24,6 +24,11 @@ import { ComposerCommandMenu } from "./ComposerCommandMenu"
 import { COMPOSER_FILE_ATTACHMENT_LIMIT, COMPOSER_FOLDER_ATTACHMENT_LIMIT } from "@opencorvus-ai/transport-protocol"
 import { composerQuotation, setComposerQuotation } from "../services/composer-draft"
 import { QuotationChip } from "./QuotationChip"
+import {
+  clearPermissionModeWriteIssue,
+  permissionModeWriteIssue,
+  retryPermissionModeWrite,
+} from "../services/permission-mode"
 import { createChatComposerController } from "./ChatComposer.controller"
 import { ChatComposerToolbar } from "./ChatComposer.toolbar"
 import { type ChatComposerProps } from "./ChatComposer.contract"
@@ -138,6 +143,42 @@ export function ChatComposer(props: ChatComposerProps) {
             actions={<Button type="button" variant="outline" size="sm" tone="neutral"
               onClick={() => void retryDraftPersistence().catch(reportDraftFailure)}>{t("common.retry")}</Button>}>
             {t("chat.draft_storage_failed")}
+          </Feedback>
+        )}
+      </Show>
+      <Show when={permissionModeWriteIssue()}>
+        {(issue) => (
+          <Feedback
+            tone="error"
+            data-ui="composer-permission-error"
+            title={t("permissions.title")}
+            details={formatErrorDetails(issue().cause)}
+            actions={
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  tone="neutral"
+                  data-ui="composer-permission-error-retry"
+                  onClick={() => retryPermissionModeWrite()}
+                >
+                  {t("common.retry")}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  tone="neutral"
+                  data-ui="composer-permission-error-dismiss"
+                  onClick={() => clearPermissionModeWriteIssue()}
+                >
+                  {t("common.dismiss")}
+                </Button>
+              </>
+            }
+          >
+            {t("permissions.mode_configuration_failed")}
           </Feedback>
         )}
       </Show>

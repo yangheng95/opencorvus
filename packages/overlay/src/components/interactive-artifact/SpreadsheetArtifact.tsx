@@ -73,10 +73,19 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
   }
 
   let disposed = false
+  let mountStarted = false
+  let bootstrapResizeObserver: ResizeObserver | undefined
   createEffect(() => runtime()?.setLocale(getLocale(), t("common.close")))
-  onMount(() => {
-    if (!host) return
-    stopWheelGuard = attachEmbeddedSurfaceWheelGuard(host)
+  const hasUsableDimensions = () => {
+    if (!host) return false
+    const rect = host.getBoundingClientRect()
+    return rect.width >= 24 && rect.height >= 24
+  }
+  const startMount = () => {
+    if (disposed || mountStarted || !host) return
+    mountStarted = true
+    bootstrapResizeObserver?.disconnect()
+    bootstrapResizeObserver = undefined
     try {
       const owner = { id: props.stateKey, authority: captureApiAuthority() }
       const mounted = mountUniverSpreadsheet(
@@ -114,10 +123,24 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
     } catch (error) {
       renderer.fail(error)
     }
+  }
+  onMount(() => {
+    if (!host) return
+    stopWheelGuard = attachEmbeddedSurfaceWheelGuard(host)
+    if (hasUsableDimensions()) {
+      startMount()
+      return
+    }
+    bootstrapResizeObserver = new ResizeObserver(() => {
+      if (!disposed && !mountStarted && hasUsableDimensions()) startMount()
+    })
+    bootstrapResizeObserver.observe(host)
   })
 
   onCleanup(() => {
     disposed = true
+    bootstrapResizeObserver?.disconnect()
+    bootstrapResizeObserver = undefined
     stopWheelGuard?.()
     stopWheelGuard = undefined
     pending?.dispose()

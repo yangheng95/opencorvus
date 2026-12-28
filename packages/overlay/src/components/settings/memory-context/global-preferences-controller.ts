@@ -115,11 +115,9 @@ export function createGlobalPreferencesController(props: {
   const noteLimitMessage = () => t("dialog.input_too_long", { max: number(GLOBAL_USER_MEMORY_NOTE_MAX_LENGTH) })
   function noteErrorMessage(cause: unknown) {
     if (cause instanceof ApiError && cause.status === 400 && cause.body && typeof cause.body === "object") {
-      const { error, data } = cause.body as { error?: { code?: string; message?: unknown }[]; data?: { message?: unknown } }
+      const { error } = cause.body as { error?: { code?: string; message?: unknown }[] }
       const issue = Array.isArray(error) ? error[0] : undefined
       if (issue?.code === "too_big") return noteLimitMessage()
-      const message = issue?.message ?? data?.message
-      if (typeof message === "string" && message.trim()) return message
     }
     return t("memory.global_note_failed")
   }

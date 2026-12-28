@@ -55,6 +55,12 @@
   --danger-fill: var(--bad);
   --danger-fill-hover: #fca5a5;
   --bad-dim: rgb(248 113 113 / 0.12);
+  --chart-candle-up: #4ade80;
+  --chart-candle-down: #dc2626;
+  --chart-volume-up: #15803d;
+  --chart-volume-down: #d62828;
+  --model3d-backdrop: radial-gradient(circle at 50% 35%, #27272c 0%, #18181b 100%);
+  --model3d-poster: #1e1e22;
   /* Architectural micro-elevation: cards and pills stay flat, while the
    * floating workspace wing and primary Composer carry machined top edge & depth. */
   --shadow: 0 0 0 0 transparent;

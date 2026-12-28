@@ -147,6 +147,9 @@ export function createAutomationViewModel(controller: ScheduledAutomationsContro
         </Show>
         <Show when={!initialLoadError() && !showForm()}>
           <Button
+            ref={(element) => {
+              refs.createButton = element
+            }}
             type="button"
             variant="solid"
             size="md"

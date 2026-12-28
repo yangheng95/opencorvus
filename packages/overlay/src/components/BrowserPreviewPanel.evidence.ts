@@ -132,7 +132,6 @@ export function createBrowserEvidence(
             finalUrl: scope.url,
             embeddable: false,
             blockReason: "self-origin",
-            detail: "Refusing to probe the OpenCorvus server origin.",
           },
         }
       }

@@ -5,7 +5,7 @@ import { publishedCardTreeVersion } from "../store/card-tree"
 import { hasSettledSessionReply } from "../services/tree-writer"
 import { createComposerPrediction } from "../services/composer-prediction"
 import { boardStore } from "../store/board"
-import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
+import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { fileEditorReserved } from "../services/file-workbench"
 import {
   reportDraftFailure, acceptComposerPrediction, captureComposerDraftRevision, clearComposerDraftRevision,
@@ -437,7 +437,15 @@ export function createComposerSubmission(
         acceptedInput,
         outcome: accepted
           ? "accepted"
-          : error instanceof ComposerCommandError
+          : error instanceof ComposerCommandError ||
+              (error instanceof ApiError &&
+                (error.status === 400 ||
+                  error.status === 401 ||
+                  error.status === 403 ||
+                  error.status === 404 ||
+                  error.status === 413 ||
+                  error.status === 422 ||
+                  error.status === 429))
             ? "preparation_failed"
             : dispatched
               ? "receipt_unconfirmed"

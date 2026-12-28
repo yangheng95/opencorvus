@@ -103,6 +103,7 @@ export function createAutomationReads(
   let runRequest: AbortController | undefined
   let projectRequest: AbortController | undefined
   let listReturnFocusElement: HTMLElement | undefined
+  let listReturnFocusAction: "create" | undefined
   let detailReturnFocusElement: HTMLElement | undefined
   let detailReturnFocusAction: "edit" | undefined
   const refs: ScheduledAutomationsController["refs"] = {}
@@ -141,8 +142,14 @@ export function createAutomationReads(
     setScopeFilter("all")
     focusAfterRender(() => refs.listSearchInput)
   }
-  function rememberListFocus(): void {
+  function rememberListFocus(action?: "create"): void {
     const active = document.activeElement
+    if (action === "create" || (active instanceof HTMLElement && active.closest('[data-ui="automation-create"]'))) {
+      listReturnFocusAction = "create"
+      listReturnFocusElement = active instanceof HTMLElement ? active : undefined
+      return
+    }
+    listReturnFocusAction = undefined
     if (active instanceof HTMLElement && refs.listElement?.contains(active)) listReturnFocusElement = active
   }
   function focusAfterRender(resolveTarget: () => HTMLElement | undefined): void {
@@ -157,6 +164,8 @@ export function createAutomationReads(
     focusAfterRender(() => refs.errorFeedbackElement)
   }
   function focusListReturn(preferredID?: string): void {
+    const returnAction = listReturnFocusAction
+    listReturnFocusAction = undefined
     focusAfterRender(() => {
       if (preferredID && refs.listElement) {
         const rows = refs.listElement.querySelectorAll<HTMLElement>(".automation-list-item:not(:disabled)")
@@ -166,6 +175,9 @@ export function createAutomationReads(
       }
       if (listReturnFocusElement?.isConnected && !listReturnFocusElement.matches(":disabled")) {
         return listReturnFocusElement
+      }
+      if (returnAction === "create" && refs.createButton?.isConnected && !refs.createButton.disabled) {
+        return refs.createButton
       }
       return (
         refs.listElement?.querySelector<HTMLElement>(".automation-list-item:not(:disabled)") ??

@@ -119,6 +119,53 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
       ? initialFocus
       : null
   let keyboardNavPending = false
+  let keyboardNavFrame = 0
+  let portalFocusActive = false
+  let lastHostTrigger = null
+  let pendingPortalRestoreTarget = null
+  let portalRestoreObserver = null
+  const cancelPendingPortalRestore = () => {
+    pendingPortalRestoreTarget = null
+    portalRestoreObserver?.disconnect()
+    portalRestoreObserver = null
+  }
+  const isUniverPortalElement = (element) =>
+    element instanceof HTMLElement &&
+    !host.contains(element) &&
+    Boolean(
+      element.closest(
+        "[data-u-comp], [class*='univer-'], [data-radix-popper-content-wrapper], [role='menu'], [role='listbox']",
+      ),
+    )
+  const flushPendingPortalRestore = () => {
+    if (retired || !pendingPortalRestoreTarget) return
+    const current = doc.activeElement
+    if (current && current !== doc.body && current !== doc.documentElement && current.isConnected) {
+      if (!isUniverPortalElement(current)) cancelPendingPortalRestore()
+      return
+    }
+    const target = pendingPortalRestoreTarget
+    cancelPendingPortalRestore()
+    userActivated = true
+    activeSpreadsheetHosts.add(host)
+    if (target.isConnected) target.focus({ preventScroll: true })
+  }
+  const armPortalCloseRestore = (restoreTarget) => {
+    cancelPendingPortalRestore()
+    pendingPortalRestoreTarget = restoreTarget
+    portalRestoreObserver = new MutationObserver(() => flushPendingPortalRestore())
+    portalRestoreObserver.observe(doc.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-state", "style", "class"],
+    })
+    queueMicrotask(flushPendingPortalRestore)
+    window.requestAnimationFrame(() => {
+      flushPendingPortalRestore()
+      window.requestAnimationFrame(flushPendingPortalRestore)
+    })
+  }
   const isExternalElement = (element) =>
     element instanceof HTMLElement &&
     element !== doc.body &&
@@ -126,14 +173,26 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
     !host.contains(element) &&
     !isUniverInternalEditorElement(element)
   const deactivate = () => {
+    cancelPendingPortalRestore()
     userActivated = false
+    portalFocusActive = false
     activeSpreadsheetHosts.delete(host)
   }
   const trackOutsideFocus = (event) => {
     const target = event.target
-    if (retired || !isExternalElement(target)) {
+    if (retired || !(target instanceof HTMLElement)) return
+    if (host.contains(target)) {
+      portalFocusActive = false
+      if (target !== host && !isUniverInternalEditor(target)) {
+        lastHostTrigger = target
+      }
       return
     }
+    if ((userActivated || activeSpreadsheetHosts.has(host)) && isUniverPortalElement(target)) {
+      portalFocusActive = true
+      return
+    }
+    if (!isExternalElement(target)) return
     deactivate()
     lastOutsideFocus = target
   }
@@ -142,13 +201,15 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
     if (retired || !(target instanceof HTMLElement)) return
     if (host.contains(target) || isUniverInternalEditor(target)) return
     // Keep Univer popups/dropdowns attached to document.body interactive while editing.
-    if (target.closest("[data-u-comp], [class*='univer-']")) return
+    if (isUniverPortalElement(target)) return
     deactivate()
   }
   const trackKeyboardNavigation = (event) => {
     if (retired || event.key !== "Tab") return
     keyboardNavPending = true
-    queueMicrotask(() => {
+    if (keyboardNavFrame) window.cancelAnimationFrame(keyboardNavFrame)
+    keyboardNavFrame = window.requestAnimationFrame(() => {
+      keyboardNavFrame = 0
       keyboardNavPending = false
     })
   }
@@ -299,9 +360,15 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
     (host.contains(element) && element.isContentEditable) || isUniverInternalEditorElement(element)
   // Another sheet may use an identical internal editor ID. Track active spreadsheet hosts globally
   // because Univer may portal its hidden internal editor directly onto document.body before layout mounts.
-  const activate = () => {
+  const activate = (event) => {
     userActivated = true
     activeSpreadsheetHosts.add(host)
+    if (event?.target instanceof HTMLElement && host.contains(event.target)) {
+      const trigger = event.target.closest("button, [role='button'], input, [tabindex]")
+      if (trigger instanceof HTMLElement && trigger !== host && host.contains(trigger) && !isUniverInternalEditor(trigger)) {
+        lastHostTrigger = trigger
+      }
+    }
     snapshotAncestorScroll()
   }
   const handleKeydownActivate = (event) => {
@@ -333,7 +400,7 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
       return
     }
     if (!insideHost && activeSpreadsheetHosts.size > 0) return
-    if (insideHost && keyboardNavPending && !internalEditor) {
+    if (insideHost && keyboardNavPending) {
       userActivated = true
       activeSpreadsheetHosts.add(host)
       return
@@ -367,14 +434,32 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
   const releaseFocusScope = (event) => {
     const next = event.relatedTarget
     // Transient null/body focusout happens during internal Univer focus transfers
-    // (e.g. cell editor -> formula bar -> canvas). Only deactivate when focus
-    // explicitly moves to a real element outside the spreadsheet.
-    if (!isExternalElement(next)) return
+    // (e.g. cell editor -> formula bar -> canvas) and portaled sheet menus.
+    // Only deactivate when focus explicitly moves to a real non-Univer external element.
+    if (!isExternalElement(next) || isUniverPortalElement(next)) return
     deactivate()
   }
   const handleEscape = (event) => {
     if (event.key !== "Escape") return
     const active = doc.activeElement
+    const hasPortalOrDismissedFocus =
+      portalFocusActive ||
+      (active instanceof HTMLElement &&
+        isUniverPortalElement(active) &&
+        (userActivated || activeSpreadsheetHosts.has(host))) ||
+      ((userActivated || activeSpreadsheetHosts.has(host)) &&
+        (!active || active === doc.body || active === doc.documentElement) &&
+        lastHostTrigger instanceof HTMLElement &&
+        lastHostTrigger.isConnected)
+    if (hasPortalOrDismissedFocus) {
+      portalFocusActive = false
+      const restoreTarget =
+        lastHostTrigger instanceof HTMLElement && lastHostTrigger.isConnected && host.contains(lastHostTrigger)
+          ? lastHostTrigger
+          : host
+      armPortalCloseRestore(restoreTarget)
+      return
+    }
     if (
       active instanceof HTMLElement &&
       ((host.contains(active) && active !== host) || (userActivated && isUniverInternalEditor(active)))
@@ -385,9 +470,20 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
       host.focus({ preventScroll: true })
     }
   }
+  const handlePortalFocusOut = (event) => {
+    if (retired || !pendingPortalRestoreTarget) return
+    if (!event.relatedTarget || event.relatedTarget === doc.body || event.relatedTarget === doc.documentElement) {
+      queueMicrotask(flushPendingPortalRestore)
+    }
+  }
   const dispose = () => {
     if (retired) return
     retired = true
+    cancelPendingPortalRestore()
+    if (keyboardNavFrame) {
+      window.cancelAnimationFrame(keyboardNavFrame)
+      keyboardNavFrame = 0
+    }
     activeSpreadsheetHosts.delete(host)
     clearSavedScroll()
     accessoryObserver?.disconnect()
@@ -398,6 +494,7 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
     doc.removeEventListener("wheel", clearSavedScroll, true)
     doc.removeEventListener("pointerdown", handleOutsidePointerDown, true)
     doc.removeEventListener("focusin", trackOutsideFocus, true)
+    doc.removeEventListener("focusout", handlePortalFocusOut, true)
     doc.removeEventListener("keydown", trackKeyboardNavigation, true)
     doc.removeEventListener("focusin", guardPassiveFocus, true)
     host.removeEventListener("focusout", releaseFocusScope, true)
@@ -412,6 +509,7 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
     doc.addEventListener("wheel", clearSavedScroll, true)
     doc.addEventListener("pointerdown", handleOutsidePointerDown, true)
     doc.addEventListener("focusin", trackOutsideFocus, true)
+    doc.addEventListener("focusout", handlePortalFocusOut, true)
     doc.addEventListener("keydown", trackKeyboardNavigation, true)
     doc.addEventListener("focusin", guardPassiveFocus, true)
     host.addEventListener("focusout", releaseFocusScope, true)

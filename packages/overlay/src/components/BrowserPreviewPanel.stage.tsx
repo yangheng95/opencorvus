@@ -378,12 +378,20 @@ export function renderBrowserStage(model: BrowserPreviewPanelController, props: 
                     <p class="browser-preview-web-card__reason">
                       {t(webCardReasonMessageKey(probe().blockReason))}
                     </p>
-                    <Show when={probe().detail}>
+                    <Show
+                      when={
+                        probe().detail &&
+                        !(
+                          probe().blockReason === "self-origin" &&
+                          /^refusing to probe the opencorvus server origin\.?$/i.test(probe().detail!.trim())
+                        )
+                      }
+                    >
                       {(detail) => (
                         <Disclosure.Root>
                           <Disclosure.Trigger>{t("common.details")}</Disclosure.Trigger>
                           <Disclosure.Content>
-                            <code class="browser-preview-web-card__detail">{detail()}</code>
+                            <code class="browser-preview-web-card__detail">{probe().detail}</code>
                           </Disclosure.Content>
                         </Disclosure.Root>
                       )}
