@@ -12126,6 +12126,11 @@
             "const": "base64",
             "type": "string"
           },
+          "entryIdentity": {
+            "description": "Physical entry identity of the project file for optimistic concurrency checks.",
+            "minLength": 1,
+            "type": "string"
+          },
           "formatWarning": {
             "type": "string"
           },
@@ -22550,6 +22555,26 @@
           "pid": {
             "type": "number"
           },
+          "size": {
+            "additionalProperties": false,
+            "properties": {
+              "cols": {
+                "maximum": 500,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "rows": {
+                "maximum": 200,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "rows",
+              "cols"
+            ],
+            "type": "object"
+          },
           "status": {
             "enum": [
               "running",
@@ -28084,6 +28109,28 @@
                 "maxItems": 0,
                 "type": "array"
               },
+              "retainedWorktrees": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "directory": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "owner": {
+                      "const": "project_sandbox",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "directory",
+                    "owner"
+                  ],
+                  "type": "object"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
               "sessionHistoryRetained": {
                 "const": false,
                 "type": "boolean"
@@ -28139,6 +28186,28 @@
                   "required": [
                     "path",
                     "message"
+                  ],
+                  "type": "object"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              "retainedWorktrees": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "directory": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "owner": {
+                      "const": "project_sandbox",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "directory",
+                    "owner"
                   ],
                   "type": "object"
                 },
@@ -57016,15 +57085,6 @@
         "operationId": "expertSquad.search",
         "parameters": [
           {
-            "description": "Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.",
-            "in": "query",
-            "name": "directory",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "description": "Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.",
             "in": "header",
             "name": "x-opencorvus-directory",
@@ -57081,6 +57141,13 @@
               "maximum": 20,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -74714,6 +74781,13 @@
               "maximum": 20,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -149694,6 +149768,13 @@
               "maximum": 9007199254740991,
               "minimum": 0,
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
             }
           }
         ],

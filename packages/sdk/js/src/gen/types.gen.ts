@@ -3324,6 +3324,10 @@ export type FileContent = {
    */
   displayName?: string
   encoding?: "base64"
+  /**
+   * Physical entry identity of the project file for optimistic concurrency checks.
+   */
+  entryIdentity?: string
   formatWarning?: string
   mimeType?: string
   patch?: {
@@ -6230,6 +6234,10 @@ export type Pty = {
   cwd: string
   id: string
   pid: number
+  size?: {
+    cols: number
+    rows: number
+  }
   status: "running" | "exited"
   title: string
 }
@@ -7692,6 +7700,10 @@ export type SessionDeleteResult =
         message: string
         path: string
       }>
+      retainedWorktrees?: Array<{
+        directory: string
+        owner: "project_sandbox"
+      }>
       sessionHistoryRetained: false
       sessionID: string
       status: "physically_deleted"
@@ -7703,6 +7715,10 @@ export type SessionDeleteResult =
       residue: Array<{
         message: string
         path: string
+      }>
+      retainedWorktrees?: Array<{
+        directory: string
+        owner: "project_sandbox"
       }>
       sessionHistoryRetained: false
       sessionID: string
@@ -17678,15 +17694,12 @@ export type ExpertSquadSearchData = {
   }
   path?: never
   query?: {
-    /**
-     * Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.
-     */
-    directory?: string
     view?: "effective" | "installations"
     query?: string
     productPillar?: "code" | "work"
     cursor?: string
     limit?: number
+    directory?: string
   }
   url: "/expert-squad/search"
 }
@@ -23544,6 +23557,7 @@ export type GlobalComposerExpertSquadsData = {
     productPillar?: "code" | "work"
     cursor?: string
     limit?: number
+    directory?: string
   }
   url: "/global/composer-expert-squads"
 }
@@ -47695,6 +47709,7 @@ export type TaskConversationEventsData = {
     until?: number
     limit?: number
     since?: number
+    directory?: string
   }
   url: "/task/{taskID}/conversation/events"
 }

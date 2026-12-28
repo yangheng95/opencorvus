@@ -5752,12 +5752,12 @@ export class ExpertSquad extends HeyApiClient {
   public search<ThrowOnError extends boolean = false>(
     parameters?: {
       "x-opencorvus-directory"?: string
-      directory?: string
       view?: "effective" | "installations"
       query?: string
       productPillar?: "code" | "work"
       cursor?: string
       limit?: number
+      directory?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -5767,12 +5767,12 @@ export class ExpertSquad extends HeyApiClient {
         {
           args: [
             { in: "headers", key: "x-opencorvus-directory" },
-            { in: "query", key: "directory" },
             { in: "query", key: "view" },
             { in: "query", key: "query" },
             { in: "query", key: "productPillar" },
             { in: "query", key: "cursor" },
             { in: "query", key: "limit" },
+            { in: "query", key: "directory" },
           ],
         },
       ],
@@ -11112,6 +11112,7 @@ export class Global extends HeyApiClient {
       productPillar?: "code" | "work"
       cursor?: string
       limit?: number
+      directory?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -11125,6 +11126,7 @@ export class Global extends HeyApiClient {
             { in: "query", key: "productPillar" },
             { in: "query", key: "cursor" },
             { in: "query", key: "limit" },
+            { in: "query", key: "directory" },
           ],
         },
       ],
@@ -11647,6 +11649,7 @@ export class Conversation extends HeyApiClient {
       until?: number
       limit?: number
       since?: number
+      directory?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -11660,6 +11663,7 @@ export class Conversation extends HeyApiClient {
             { in: "query", key: "until" },
             { in: "query", key: "limit" },
             { in: "query", key: "since" },
+            { in: "query", key: "directory" },
           ],
         },
       ],
