@@ -193,6 +193,7 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["FileInvalidPathError", 400],
   ["InvalidMemoryKeyError", 400],
   ["InvalidMemoryContentError", 400],
+  ["ProtectedProjectMemoryError", 403],
   ["RipgrepInvalidQueryError", 400],
   ["PermissionDecisionIneligibleError", 400],
   ["PluginServiceNotFoundError", 404],

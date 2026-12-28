@@ -3,9 +3,42 @@ import { executionFlags, executionValues } from "./run-options"
 import { commands } from "./command-info"
 
 const explicit = new Set(["sandbox", "completion", ...Object.values(commands).map((c) => c.command.split(" ")[0])])
-const FORMAT_JSON_COMMANDS = new Set(["task", "mission", "ledger", "permission", "question", "session", "db", "export"])
+const FORMAT_JSON_COMMANDS = new Set(["task", "mission", "ledger", "permission", "question", "export"])
 const DEFAULT_JSON_COMMANDS = new Set(["export"])
-const JSON_FLAG_COMMANDS = new Set(["fork", "resume", "session", "sandbox", "config", "status", "doctor", "db", "auth", "agent", "mcp"])
+const JSON_FLAG_COMMANDS = new Set(["fork", "resume", "config", "status", "doctor"])
+const DB_NAMED_SUBCOMMANDS = new Set(["path", "doctor", "repair", "reset", "converge-project-identities"])
+const FORMAT_JSON_SUBCOMMANDS: Record<string, ReadonlySet<string>> = {
+  session: new Set(["list", "ls"]),
+}
+const JSON_FLAG_SUBCOMMANDS: Record<string, ReadonlySet<string>> = {
+  session: new Set(["fork", "rewind", "rollout", "import-rollout", "context"]),
+  mcp: new Set(["scan"]),
+  auth: new Set(["scan"]),
+  agent: new Set(["list", "ls"]),
+  sandbox: new Set(["check"]),
+  db: new Set(["doctor", "repair"]),
+}
+const SUBCOMMAND_VALUE_FLAGS = new Set([
+  "--dir",
+  "--url",
+  "--attach",
+  "--output",
+  "-o",
+  "--through",
+  "--before",
+  "--max-count",
+  "-n",
+  "--after-seq",
+  "--max-events",
+  "--session",
+  "--title",
+  "--model",
+  "--agent",
+  "--variant",
+  "--timeout",
+  "--format",
+  "--output-format",
+])
 const EXECUTION_BOOLEAN_FLAGS = Object.entries(executionFlags).flatMap(([name, option]) => {
   if (option.type !== "boolean") return []
   const aliases = "alias" in option ? (Array.isArray(option.alias) ? option.alias : [option.alias]) : []
@@ -103,9 +136,26 @@ export function assertValidCliBooleanFlags(args: string[]): void {
   }
 }
 
+function supportsFormatJson(command: string | undefined, subcommand: string | undefined): boolean {
+  if (!command) return false
+  if (command === "db") return !subcommand || !DB_NAMED_SUBCOMMANDS.has(subcommand)
+  if (FORMAT_JSON_COMMANDS.has(command)) return true
+  return Boolean(subcommand && FORMAT_JSON_SUBCOMMANDS[command]?.has(subcommand))
+}
+
+function supportsJsonFlag(command: string | undefined, subcommand: string | undefined): boolean {
+  if (!command) return false
+  if (command === "db") {
+    return !subcommand || !DB_NAMED_SUBCOMMANDS.has(subcommand) || Boolean(JSON_FLAG_SUBCOMMANDS.db?.has(subcommand))
+  }
+  if (JSON_FLAG_COMMANDS.has(command)) return true
+  return Boolean(subcommand && JSON_FLAG_SUBCOMMANDS[command]?.has(subcommand))
+}
+
 /** Resolve root print dispatch and its error protocol before yargs can reject input. */
 export function executionInvocation(args: string[]) {
   let command: string | undefined
+  let subcommand: string | undefined
   let print = -1
   let format: string | undefined
   let formatCount = 0
@@ -145,8 +195,11 @@ export function executionInvocation(args: string[]) {
       }
     } else if (command === undefined && print < 0) {
       if (arg === "-p" || arg === "--print") print = i
-      else if (executionValues.has(arg) && !args[i + 1]?.startsWith("-")) i++
+      else if ((ROOT_VALUE_FLAGS.has(arg) || executionValues.has(arg)) && !args[i + 1]?.startsWith("-")) i++
       else if (!arg.startsWith("-")) command = arg
+    } else if (command !== undefined && subcommand === undefined && print < 0) {
+      if ((ROOT_VALUE_FLAGS.has(arg) || executionValues.has(arg) || SUBCOMMAND_VALUE_FLAGS.has(arg)) && !args[i + 1]?.startsWith("-")) i++
+      else if (!arg.startsWith("-")) subcommand = arg
     }
   }
   const run =
@@ -160,9 +213,9 @@ export function executionInvocation(args: string[]) {
       : formatCount === 0 && command !== undefined && DEFAULT_JSON_COMMANDS.has(command)
         ? true
         : format === "json"
-  const formatJson = effectiveFormatJson && (run || (command !== undefined && FORMAT_JSON_COMMANDS.has(command)))
+  const formatJson = effectiveFormatJson && (run || supportsFormatJson(command, subcommand))
   const effectiveFlagJson = jsonCount > 1 ? sawJsonFlag : json
-  const flagJson = effectiveFlagJson && command !== undefined && JSON_FLAG_COMMANDS.has(command)
+  const flagJson = effectiveFlagJson && supportsJsonFlag(command, subcommand)
   return {
     args: print < 0 ? args : ["run", ...args.slice(0, print), ...args.slice(print + 1)],
     json: formatJson || flagJson,

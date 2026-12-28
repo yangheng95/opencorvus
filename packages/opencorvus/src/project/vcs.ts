@@ -444,7 +444,17 @@ export namespace Vcs {
       try {
         if (action !== "drop") {
           applyAttempted = true
-          const result = await gitSourceEntryGit(["stash", "apply", review.expectedOid], {
+          // Preserve distinct staged-only bytes (stash^2 vs stash^1) so pop/apply
+          // restores both the saved index and working tree losslessly.
+          const indexDelta = await git(["diff", "--quiet", `${review.expectedOid}^1`, `${review.expectedOid}^2`], {
+            cwd,
+            timeoutProfile: "fast",
+          })
+          const applyArgs =
+            indexDelta.exitCode === 1
+              ? ["stash", "apply", "--index", review.expectedOid]
+              : ["stash", "apply", review.expectedOid]
+          const result = await gitSourceEntryGit(applyArgs, {
             cwd,
             timeoutProfile: "default",
           })

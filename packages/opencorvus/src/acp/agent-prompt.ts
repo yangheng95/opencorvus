@@ -1,6 +1,6 @@
 import { RequestError, type CancelNotification, type PromptRequest } from "@agentclientprotocol/sdk"
 import { sleepAbortable } from "@/util/abort"
-import { acpCompactionResponse, acpPromptResponse, cancellationDisposition, type CancellationDisposition } from "./prompt-response"
+import { acpCompactionResponse, acpPromptResponse, cancellationDisposition, type CancellationOutcome } from "./prompt-response"
 import { Identifier } from "../id/id"
 import { Command } from "@/command"
 import { Instance } from "@/project/instance"
@@ -16,7 +16,7 @@ type PromptOccurrence = {
   done: AbortController
   directory?: string
   compactionRequest?: string
-  cancellation?: Promise<CancellationDisposition>
+  cancellation?: Promise<CancellationOutcome>
 }
 
 export const ACP_SUPPORTED_PROMPT_BLOCK_TYPES = ["text", "image", "resource", "resource_link"] as const
@@ -245,7 +245,7 @@ export abstract class AcpPromptAgent extends AcpEvents {
     // Admission can be withdrawn before an assistant exists. Only the
     // acknowledged interrupt for this same input can settle that conflict.
     if (
-      cancellation === "cancelled" &&
+      cancellation?.disposition === "cancelled" &&
       response.error && "name" in response.error &&
       response.error.name === "PublicSessionPromptIdentityConflictError" &&
       response.error.data.sessionID === sessionID &&
@@ -264,7 +264,7 @@ export abstract class AcpPromptAgent extends AcpEvents {
     const listed = await this.sdk.session
       .messages({ sessionID, directory }, { signal: this.eventAbort.signal })
       .catch(() => undefined)
-    return acpPromptResponse({ sessionID, inputMessageID, response, messages: listed?.data })
+    return acpPromptResponse({ sessionID, inputMessageID, response, messages: listed?.data, cancellation })
   }
 
   async cancel(params: CancelNotification) {
@@ -278,23 +278,38 @@ export abstract class AcpPromptAgent extends AcpEvents {
     await occurrence.cancellation
   }
 
-  private async interrupt(sessionID: string, directory: string, occurrence: PromptOccurrence): Promise<CancellationDisposition> {
+  private async interrupt(sessionID: string, directory: string, occurrence: PromptOccurrence): Promise<CancellationOutcome> {
     const { compactionRequest, done } = occurrence
     while (!done.signal.aborted) {
-      const receipt = await this.sdk.session.abort({
-        sessionID, directory,
-        ...(!compactionRequest && { expectedInputMessageID: occurrence.inputMessageID }),
-      }, {
-        throwOnError: true,
-        signal: this.eventAbort.signal,
-        ...(compactionRequest && { headers: { "x-opencorvus-compaction-request": compactionRequest } }),
-      })
-      const result = cancellationDisposition(receipt.data, done.signal.aborted)
-      if (result !== "pending") return result
+      let receipt: { data?: boolean; error?: unknown; response?: { status?: number } }
+      try {
+        receipt = await this.sdk.session.abort({
+          sessionID, directory,
+          ...(!compactionRequest && { expectedInputMessageID: occurrence.inputMessageID }),
+        }, {
+          throwOnError: false,
+          signal: this.eventAbort.signal,
+          ...(compactionRequest && { headers: { "x-opencorvus-compaction-request": compactionRequest } }),
+        })
+      } catch (error) {
+        return {
+          disposition: done.signal.aborted ? "already_settled" : "pending",
+          error,
+        }
+      }
+      if (receipt.error !== undefined) {
+        return {
+          disposition: done.signal.aborted ? "already_settled" : "pending",
+          error: receipt.error,
+          status: receipt.response?.status,
+        }
+      }
+      const result = cancellationDisposition(receipt.data === true, done.signal.aborted)
+      if (result !== "pending") return { disposition: result }
       // The public request may still be admitting this exact input. Never
       // broaden a declined abort to a session-wide interrupt.
       await sleepAbortable(50, done.signal)
     }
-    return "already_settled"
+    return { disposition: "already_settled" }
   }
 }

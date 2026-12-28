@@ -1,4 +1,4 @@
-import { targetDirectory, validateRolloutViewSelection, SessionRolloutCommand, SessionEventsCommand, SessionSubmitCommand, SessionContextCommand } from "./session-history"
+import { targetDirectory, validateRolloutViewSelection, SessionRolloutCommand, SessionImportRolloutCommand, SessionEventsCommand, SessionSubmitCommand, SessionContextCommand } from "./session-history"
 export { targetDirectory, validateRolloutViewSelection }
 import { local, language, number, t } from "../interactive/i18n"
 import { ExitCode } from "../exit"
@@ -59,6 +59,7 @@ export const SessionCommand = cmd({
       .command(SessionContextCommand)
       .command(SessionRewindCommand)
       .command(SessionRolloutCommand)
+      .command(SessionImportRolloutCommand)
       .command(SessionEventsCommand)
       .command(SessionSubmitCommand)
       .demandCommand(),
