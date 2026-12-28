@@ -2,7 +2,10 @@
 
 import fs from "fs"
 import path from "path"
-import { artifactEmbeddedExecutableRelativePaths } from "../packages/opencorvus/script/build-artifact"
+import {
+  artifactBrowserRuntimeFiles,
+  artifactEmbeddedExecutableRelativePaths,
+} from "../packages/opencorvus/script/build-artifact"
 import { WORK_ARTIFACT_RUNTIME_LOCK } from "../packages/opencorvus/script/work-artifact-runtime-lock"
 import {
   WORK_ARTIFACT_TARGET_PACKAGE_MANIFEST,
@@ -115,8 +118,7 @@ if (mode === "cli") {
       requireFile(path.join(root, ...file.path.split("/")))
     }
     requireFile(path.join(root, WORK_ARTIFACT_TARGET_PACKAGE_MANIFEST))
-    requireFile(path.join(root, "browser-runtime-node", "worker.mjs"))
-    requireFile(path.join(root, "browser-runtime-node", "node_modules", "playwright", "package.json"))
+    for (const file of artifactBrowserRuntimeFiles) requireFile(path.join(root, file))
     requireUiBundle(ui)
     if (requireArchives) {
       const archive = path.join(dir, `opencorvus-${platform}.tar.gz`)

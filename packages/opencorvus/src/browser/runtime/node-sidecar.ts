@@ -15,19 +15,28 @@ export interface BrowserNodeSidecarRuntime {
   packaged: boolean
 }
 
+// The host computes <distribution>/browser-runtime-node/node[.exe]. The
+// packaged worker already has that same executable as process.execPath.
+export function packagedPlaywrightPaths(nodeExecutable: string) {
+  const root = path.dirname(path.dirname(nodeExecutable))
+  const playwright = path.join(root, "node_modules", "playwright")
+  return {
+    playwrightRequirePath: path.join(playwright, "index.js"),
+    playwrightImportPath: path.join(playwright, "index.mjs"),
+  }
+}
+
 export function packagedBrowserNodeRuntimePaths(
   input: {
     execPath?: string
     platform?: NodeJS.Platform
   } = {},
 ) {
-  const platform = input.platform ?? process.platform
   const packaged = packagedNodeRuntimePaths(input)
-  const dir = packaged.directory
   return {
     nodeExecutable: packaged.nodeExecutable,
-    playwrightRequirePath: path.join(dir, "node_modules", "playwright", "index.js"),
-    workerBundle: path.join(dir, "worker.mjs"),
+    ...packagedPlaywrightPaths(packaged.nodeExecutable),
+    workerBundle: path.join(packaged.directory, "worker.mjs"),
   }
 }
 
@@ -37,21 +46,20 @@ export async function resolveBrowserNodeSidecarRuntime(
     platform?: NodeJS.Platform
   } = {},
 ): Promise<BrowserNodeSidecarRuntime> {
-  const platform = input.platform ?? process.platform
+  if (isBunExecutable(input.execPath ?? process.execPath)) {
+    return {
+      nodeExecutable: process.env.OPENCORVUS_BROWSER_NODE ?? browserNodeExecutableName(input.platform ?? process.platform),
+      playwrightRequirePath: createRequire(import.meta.url).resolve("playwright"),
+      packaged: false,
+    }
+  }
+
   const packaged = packagedBrowserNodeRuntimePaths(input)
   if ((await pathExists(packaged.nodeExecutable)) && (await pathExists(packaged.playwrightRequirePath))) {
     return {
       nodeExecutable: packaged.nodeExecutable,
       playwrightRequirePath: packaged.playwrightRequirePath,
       packaged: true,
-    }
-  }
-
-  if (isBunExecutable(input.execPath ?? process.execPath)) {
-    return {
-      nodeExecutable: process.env.OPENCORVUS_BROWSER_NODE ?? browserNodeExecutableName(platform),
-      playwrightRequirePath: createRequire(import.meta.url).resolve("playwright"),
-      packaged: false,
     }
   }
 

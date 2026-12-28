@@ -4,8 +4,11 @@ import os from "node:os"
 import path from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import { pathToFileURL } from "node:url"
+import { pathExists } from "@opencorvus-ai/util/node-runtime"
 import { NodeProcess } from "@opencorvus-ai/util/process-node"
+import { isCompiledBinaryRuntime } from "../../runtime/compiled-binary"
 import { openNativeRemoteDebuggingBridge } from "./native-cdp-bridge"
+import { packagedBrowserNodeRuntimePaths, packagedPlaywrightPaths } from "./node-sidecar"
 import * as discoveryApi from "./chrome-discovery"
 
 export namespace BrowserRuntime {
@@ -424,53 +427,25 @@ export namespace BrowserRuntime {
   }
 
   export async function resolvePlaywrightEntry(): Promise<string> {
-    const packaged = path.join(path.dirname(process.execPath), "node_modules", "playwright", "index.mjs")
-    if (await exists(packaged)) return packaged
-
-    if (isPackagedRuntime()) {
-      throw new Error(`Packaged Playwright runtime is missing. Expected ${packaged}`)
+    const worker = process.env.OPENCORVUS_BROWSER_NODE_PACKAGED === "1"
+    if (worker || isCompiledBinaryRuntime()) {
+      const { playwrightImportPath } = worker
+        ? packagedPlaywrightPaths(process.execPath)
+        : packagedBrowserNodeRuntimePaths()
+      if (await pathExists(playwrightImportPath)) return playwrightImportPath
+      throw new Error(`Packaged Playwright runtime is missing. Expected ${playwrightImportPath}`)
     }
 
-    const packageRoot = await sourcePackageRoot()
+    const packageRoot = process.env.OPENCORVUS_BROWSER_NODE_SOURCE_PACKAGE_DIR?.trim() ||
+      path.resolve(import.meta.dirname, "../../..")
     const source = path.join(packageRoot, "node_modules", "playwright", "index.mjs")
-    if (await exists(source)) return source
+    if (await pathExists(source)) return source
     throw new Error(`Source Playwright runtime is missing. Expected ${source}`)
   }
 
   async function loadPlaywright(): Promise<PlaywrightModule> {
     const entry = await resolvePlaywrightEntry()
     return import(pathToFileURL(entry).href) as Promise<PlaywrightModule>
-  }
-
-  async function sourcePackageRoot(): Promise<string> {
-    const explicit = process.env.OPENCORVUS_BROWSER_NODE_SOURCE_PACKAGE_DIR?.trim()
-    if (explicit) return explicit
-
-    let current = import.meta.dir
-    while (true) {
-      if (await exists(path.join(current, "package.json"))) return current
-      const parent = path.dirname(current)
-      if (parent === current) break
-      current = parent
-    }
-
-    throw new Error("Cannot resolve source package root for Playwright runtime")
-  }
-
-  function isPackagedRuntime() {
-    if (process.env.OPENCORVUS_BROWSER_NODE_PACKAGED === "1") return true
-    const executable = path
-      .basename(process.execPath)
-      .toLowerCase()
-      .replace(/\.exe$/, "")
-    return executable !== "bun" && executable !== "node"
-  }
-
-  async function exists(file: string) {
-    return fs
-      .access(file)
-      .then(() => true)
-      .catch(() => false)
   }
 
   function resolveBrowserCommandsFromPath(input?: {

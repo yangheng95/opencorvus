@@ -317,7 +317,8 @@ validate_runtime() {
         if [ "$root" = "$next" ]; then chmod 755 "$root/opencorvus-process-supervisor.exe" || fail "cannot set supervisor permissions"; fi
     fi
     [ -d "$root/node_modules" ] || fail "missing node_modules"
-    for required in package.json browser-runtime-node/worker.mjs browser-runtime-node/node_modules/playwright/package.json \
+    for required in package.json browser-runtime-node/package.json browser-runtime-node/worker.mjs \
+        node_modules/{playwright,playwright-core}/{package.json,index.js,index.mjs} \
         ui/index.html licenses/WORK-ARTIFACT-RUNTIMES-LOCK.json work-artifact-target-package-manifest.json; do
         [ -f "$root/$required" ] || fail "missing $required"
     done

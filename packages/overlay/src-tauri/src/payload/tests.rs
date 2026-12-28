@@ -202,20 +202,17 @@ fn embedded_payload_archive_is_present_and_compressed_when_payload_is_large() {
 }
 
 #[test]
-fn embedded_payload_contains_browser_runtime_node_modules() {
-    assert!(!EMBEDDED_SERVER_FILES.is_empty());
-    for package_json in [
-        "node_modules/playwright/package.json",
-        "node_modules/playwright-core/package.json",
-        "browser-runtime-node/node_modules/playwright/package.json",
-        "browser-runtime-node/node_modules/playwright-core/package.json",
-    ] {
-        assert!(
-            EMBEDDED_SERVER_FILES
+fn embedded_payload_has_one_root_owner_per_playwright_package() {
+    for package in ["playwright", "playwright-core"] {
+        for entry in ["package.json", "index.js", "index.mjs"] {
+            let expected = format!("node_modules/{package}/{entry}");
+            let owners = EMBEDDED_SERVER_FILES
                 .iter()
-                .any(|file| file.path == package_json),
-            "embedded sidecar payload must include {package_json}"
-        );
+                .filter(|file| Path::new(file.path).ends_with(&expected))
+                .map(|file| file.path)
+                .collect::<Vec<_>>();
+            assert_eq!(owners, [expected.as_str()]);
+        }
     }
 }
 

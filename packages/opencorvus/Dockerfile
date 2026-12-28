@@ -46,8 +46,14 @@ RUN rm -rf /opt/opencorvus \
   && test -f /opt/opencorvus/licenses/WORK-ARTIFACT-RUNTIMES-LOCK.json \
   && test -x /opt/opencorvus/browser-runtime-node/node \
   && /opt/opencorvus/browser-runtime-node/node --version \
+  && test -f /opt/opencorvus/browser-runtime-node/package.json \
   && test -f /opt/opencorvus/browser-runtime-node/worker.mjs \
-  && test -f /opt/opencorvus/browser-runtime-node/node_modules/playwright/index.js \
+  && test -f /opt/opencorvus/node_modules/playwright/package.json \
+  && test -f /opt/opencorvus/node_modules/playwright-core/package.json \
+  && (cd /opt/opencorvus && ./browser-runtime-node/node --input-type=module -e '\
+    import cjs from "./node_modules/playwright/index.js"; \
+    import { chromium } from "./node_modules/playwright/index.mjs"; \
+    if (chromium !== cjs.chromium || chromium.name() !== "chromium") process.exit(1)') \
   && node --version \
   && git --version \
   && chromium --version

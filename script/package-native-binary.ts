@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url"
 import { classifyEntryBasename } from "../packages/util/src/entry-basename"
 import {
   artifactBrowserNodeExecutableName,
+  artifactBrowserRuntimeFiles,
   artifactExecutableName,
   artifactRipgrepExecutableName,
 } from "../packages/opencorvus/script/build-artifact"
@@ -195,8 +196,7 @@ export function requiredNativeBundleFiles(
     path.join(artifact.bundleDir, "package.json"),
     ...workArtifactFiles.map((file) => path.join(artifact.bundleDir, ...file.path.split("/"))),
     path.join(artifact.bundleDir, WORK_ARTIFACT_TARGET_PACKAGE_MANIFEST),
-    path.join(artifact.bundleDir, "browser-runtime-node", "worker.mjs"),
-    path.join(artifact.bundleDir, "browser-runtime-node", "node_modules", "playwright", "package.json"),
+    ...artifactBrowserRuntimeFiles.map((file) => path.join(artifact.bundleDir, file)),
     path.join(artifact.bundleDir, "ui", "index.html"),
   ]
 }
@@ -438,6 +438,7 @@ export async function verifyNativeBinaryArchive(
       kind: file.kind,
     })),
     ...manifest.files.map((file) => ({ path: file.path, kind: file.kind })),
+    ...artifactBrowserRuntimeFiles.map((file) => ({ path: file, kind: "data" as const })),
     { path: WORK_ARTIFACT_TARGET_PACKAGE_MANIFEST, kind: "data" as const },
   ].filter((entry, index, all) => all.findIndex((candidate) => candidate.path === entry.path) === index)
   for (const entry of entries) {

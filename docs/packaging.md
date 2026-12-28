@@ -334,6 +334,17 @@ The GUI matrix must report the current host row as `packaged` and stage its
 validated executable plus native installer bundles under
 `packages/overlay/dist-artifacts/<platform>/`.
 
+Native distributions and embedded sidecars keep a single copy of `playwright`
+and `playwright-core` in the distribution root's `node_modules/`. The sibling
+`browser-runtime-node/` directory holds the bundled `node` (`node.exe` on
+Windows), `worker.mjs` and `package.json`. Keep both directories together.
+
+The host passes the absolute path to `<root>/node_modules/playwright/index.js`
+to CommonJS browser scripts. The worker derives `<root>` from its executable
+at `<root>/browser-runtime-node/node` and imports the ECMAScript module
+`<root>/node_modules/playwright/index.mjs`. Source development and execution
+capsules supply their own dependencies.
+
 The Linux single-binary smoke check must copy the runtime bundle to an empty
 directory, run `opencorvus serve`, and fetch `/ui/`. Passing that check proves
 the UI is embedded and Ripgrep comes from the packaged `bin/rg` instead of the
@@ -353,7 +364,12 @@ Container release smoke checks:
 
 ```bash
 docker run --rm opencorvus:local --version
-docker run --rm --entrypoint sh opencorvus:local -lc 'node --version && git --version && chromium --version && /opt/opencorvus/browser-runtime-node/node --version && test -f /opt/opencorvus/browser-runtime-node/worker.mjs && test -f /opt/opencorvus/browser-runtime-node/node_modules/playwright/index.js'
+docker run --rm --entrypoint sh opencorvus:local -lc 'node --version && git --version && chromium --version && cd /opt/opencorvus && ./browser-runtime-node/node --version && test -f browser-runtime-node/worker.mjs && test -f browser-runtime-node/package.json'
+docker run --rm -w /opt/opencorvus --entrypoint /opt/opencorvus/browser-runtime-node/node opencorvus:local --input-type=module -e '
+  import cjs from "./node_modules/playwright/index.js"
+  import { chromium } from "./node_modules/playwright/index.mjs"
+  if (chromium !== cjs.chromium || chromium.name() !== "chromium") process.exit(1)
+'
 docker run --rm -d --name opencorvus-smoke -p 7878:7878 opencorvus:local
 curl -fsS http://127.0.0.1:7878/ui/ | grep -i '<!doctype html'
 docker rm -f opencorvus-smoke

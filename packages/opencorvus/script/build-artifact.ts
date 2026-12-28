@@ -44,6 +44,16 @@ export function artifactBundleOptions(flavor: BuildFlavor) {
   return flavor === "cli" ? { entrypoints, format: "esm" as const, bytecode: true } : { entrypoints }
 }
 
+const playwrightPackages = ["playwright", "playwright-core"] as const
+
+export const artifactBrowserRuntimeFiles = [
+  "browser-runtime-node/package.json",
+  "browser-runtime-node/worker.mjs",
+  ...playwrightPackages.flatMap((name) =>
+    ["package.json", "index.js", "index.mjs"].map((file) => `node_modules/${name}/${file}`),
+  ),
+]
+
 export function artifactExternalModules(): string[] {
   return [
     // Playwright exposes Electron support as an optional runtime path. The
@@ -53,8 +63,7 @@ export function artifactExternalModules(): string[] {
     // Playwright carries runtime package-relative resolution (browser registry,
     // protocol helpers, and optional BiDi modules). Bun compile must leave it as
     // a packaged node_modules dependency instead of flattening it into the exe.
-    "playwright",
-    "playwright-core",
+    ...playwrightPackages,
     "chromium-bidi",
     // AWS SDK credential providers contain dynamic credential-chain imports
     // that Bun can rewrite into missing intermediate chunks during bundling.
@@ -77,10 +86,6 @@ export function artifactExternalModules(): string[] {
 
 export function artifactBrowserNodeExternalModules(): string[] {
   return artifactExternalModules()
-}
-
-export function artifactBrowserNodeRuntimeModules(): ArtifactRuntimeNodeModule[] {
-  return [{ name: "playwright" }]
 }
 
 export async function buildArtifactBrowserNodeBundle(input: {
@@ -159,8 +164,7 @@ export function artifactHostCanProvideNodeRuntime(
 
 export function artifactRuntimeNodeModules(target: ArtifactNodeRuntimeTarget): ArtifactRuntimeNodeModule[] {
   const modules: ArtifactRuntimeNodeModule[] = [
-    { name: "playwright" },
-    { name: "playwright-core" },
+    ...playwrightPackages.map((name) => ({ name })),
     { name: "chromium-bidi" },
     { name: "@aws-sdk/credential-providers" },
     // Expert-squad package tools compile at runtime and need the plugin

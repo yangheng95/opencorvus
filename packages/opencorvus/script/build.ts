@@ -18,7 +18,6 @@ import pkg from "../package.json"
 import { selectBuildTargets, type BuildTarget } from "./build-targets"
 import {
   buildArtifactBrowserNodeBundle,
-  artifactBrowserNodeRuntimeModules,
   artifactBrowserNodeExecutableName,
   artifactCompileDefines,
   artifactBundleOptions,
@@ -337,14 +336,13 @@ for (const item of targets) {
   })
 
   await runTimedStage(`${name} runtime payload`, async () => {
-    const browserRuntimeDir = path.join(dir, "dist", name, "browser-runtime-node")
+    const browserRuntimeDir = path.join(artifactDirectory, "browser-runtime-node")
     await buildBrowserNodeBundle(browserRuntimeDir)
-    await copyRuntimeNodeModules(item, path.join(dir, "dist", name), dir)
+    await copyRuntimeNodeModules(item, artifactDirectory, dir)
     if (buildFlavor === "overlay-server") {
       await copyRuntimeNodeModules(item, path.join(dir, "dist", name), dir, DEFAULT_PACKAGED_PLUGIN_MODULES)
       await stageDefaultPluginManifests(path.join(dir, "dist", name), item.os as PackagedPluginTargetOS)
     }
-    await copyRuntimeNodeModules(item, browserRuntimeDir, dir, artifactBrowserNodeRuntimeModules())
     await copyBrowserNodeRuntime(item, browserRuntimeDir)
     await writePackagedRuntimePackageJson({
       name: `${name}-browser-runtime-node`,

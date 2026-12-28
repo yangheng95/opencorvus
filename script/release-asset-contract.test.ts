@@ -215,14 +215,19 @@ test("CLI archives and overlay signatures must be regular files", () => {
     })
     for (const name of [
       ...artifactEmbeddedExecutableRelativePaths(platform), ...packages.map((file) => file.path),
-      WORK_ARTIFACT_TARGET_PACKAGE_MANIFEST, "browser-runtime-node/worker.mjs",
-      "browser-runtime-node/node_modules/playwright/package.json", "ui/index.html", "ui/app.js", "ui/app.css",
+      WORK_ARTIFACT_TARGET_PACKAGE_MANIFEST, "browser-runtime-node/package.json", "browser-runtime-node/worker.mjs",
+      "node_modules/playwright/package.json", "node_modules/playwright/index.js",
+      "node_modules/playwright-core/package.json", "node_modules/playwright-core/index.js", "node_modules/playwright-core/index.mjs",
+      "ui/index.html", "ui/app.js", "ui/app.css",
     ]) {
       const file = path.join(root, name)
       mkdirSync(path.dirname(file), { recursive: true })
       writeFileSync(file, "asset")
     }
     const cli = () => checkAssets("cli", "--dir", dir, "--platforms", platform, "--require-archives")
+    const workerEntry = path.join(root, "node_modules", "playwright", "index.mjs")
+    expect(cli().error).toContain("Missing required file: " + workerEntry)
+    writeFileSync(workerEntry, "asset")
     const archive = root + ".tar.gz"
     mkdirSync(archive)
     expect(cli().error).toContain("Missing required file: " + archive)
