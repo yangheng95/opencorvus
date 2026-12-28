@@ -1,7 +1,7 @@
-import { existsSync } from "fs"
 import path from "path"
 import type { Config } from "@/config/config"
-import { which } from "@/util/which"
+import { unwrapCommandQuotes } from "@/util/command"
+import { resolveExecutableFile } from "@/util/which"
 
 type TerminalProfileIcon = "terminal" | "powershell" | "command-prompt" | "bash"
 
@@ -25,7 +25,7 @@ interface SystemProfileDefinition {
 export interface SystemProfileOptions {
   platform: NodeJS.Platform
   env: NodeJS.ProcessEnv
-  resolveCommand: (command: string) => string | undefined
+  resolveCommand: (command: string, env: NodeJS.ProcessEnv) => string | undefined
 }
 
 function uniqueStrings(values: Array<string | undefined>): string[] {
@@ -51,7 +51,7 @@ function isGitForWindowsBashPath(command: string): boolean {
 
 function windowsGitBashCommands(options: SystemProfileOptions): string[] {
   const resolvedGitCommands = uniqueStrings(
-    ["git.exe", "git"].map((command) => options.resolveCommand(command)).filter(Boolean) as string[],
+    ["git.exe", "git"].map((command) => options.resolveCommand(command, options.env)).filter(Boolean) as string[],
   )
   const rootsFromGit = resolvedGitCommands.flatMap(windowsGitRootsFromGitCommand)
   return uniqueStrings([
@@ -153,33 +153,9 @@ function systemProfileDefinitions(options: SystemProfileOptions): SystemProfileD
         commands: windowsGitBashCommands(options),
       }
     }
-    const trimmedShell = options.env.SHELL?.trim()
-    if (definition.id === "bash") {
-      return {
-        ...definition,
-        commands: uniqueStrings([
-          trimmedShell?.endsWith("/bash") ? trimmedShell : undefined,
-          ...definition.commands,
-        ]),
-      }
-    }
-    if (definition.id === "zsh") {
-      return {
-        ...definition,
-        commands: uniqueStrings([
-          trimmedShell?.endsWith("/zsh") ? trimmedShell : undefined,
-          ...definition.commands,
-        ]),
-      }
-    }
-    if (definition.id === "fish") {
-      return {
-        ...definition,
-        commands: uniqueStrings([
-          trimmedShell?.endsWith("/fish") ? trimmedShell : undefined,
-          ...definition.commands,
-        ]),
-      }
+    const shell = unwrapCommandQuotes(options.env.SHELL ?? "")
+    if (shell && path.posix.basename(shell) === definition.id) {
+      return { ...definition, commands: uniqueStrings([shell, ...definition.commands]) }
     }
     return { ...definition }
   })
@@ -189,7 +165,7 @@ export function createSystemTerminalProfileConfig(options: SystemProfileOptions)
   const profiles: Record<string, Config.TerminalProfile> = {}
   for (const definition of systemProfileDefinitions(options)) {
     const command = definition.commands
-      .map(options.resolveCommand)
+      .map((command) => options.resolveCommand(command, options.env))
       .find(
         (resolved) => !!resolved && (!definition.acceptResolvedCommand || definition.acceptResolvedCommand(resolved)),
       )
@@ -210,15 +186,10 @@ export function createSystemTerminalProfileConfig(options: SystemProfileOptions)
   }
 }
 
-function resolveAvailableCommand(command: string): string | undefined {
-  if (path.isAbsolute(command)) return existsSync(command) ? command : undefined
-  return which(command) ?? undefined
-}
-
 export function setupDefaultTerminalProfiles(): Config.Terminal | undefined {
   return createSystemTerminalProfileConfig({
     platform: process.platform,
     env: process.env,
-    resolveCommand: resolveAvailableCommand,
+    resolveCommand: resolveExecutableFile,
   })
 }

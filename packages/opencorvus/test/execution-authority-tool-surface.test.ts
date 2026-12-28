@@ -63,13 +63,15 @@ describe("execution authority Tool surfaces", () => {
     const missionTools = AgentToolPool.assignment("mission").global
     const firstMissionPanelLeaf = missionTools.indexOf(MISSION_PANEL_LEAF_TOOL_IDS[0])
 
+    const generalRequiredTools = MISSION_PANEL_LEAF_TOOL_IDS.filter((id) => id !== "panel_multica_catalog")
+
     expect({
       source: parseRequiredTools(sourceText, "source mission skill general"),
       generated: parseRequiredTools(generated.skill, "generated mission skill general"),
       role: missionTools.slice(firstMissionPanelLeaf, firstMissionPanelLeaf + MISSION_PANEL_LEAF_TOOL_IDS.length),
     }).toEqual({
-      source: [...MISSION_PANEL_LEAF_TOOL_IDS],
-      generated: [...MISSION_PANEL_LEAF_TOOL_IDS],
+      source: [...generalRequiredTools],
+      generated: [...generalRequiredTools],
       role: [...MISSION_PANEL_LEAF_TOOL_IDS],
     })
   })
@@ -88,13 +90,13 @@ describe("execution authority Tool surfaces", () => {
         private: [],
       },
       chat: {
-        global: [...primaryTools, ...RIGHT_SIDEBAR_PANEL_LEAF_TOOL_IDS],
+        global: [...primaryTools, ...RIGHT_SIDEBAR_PANEL_LEAF_TOOL_IDS.chat],
         private: [],
       },
       work: {
         global: [
           ...primaryTools,
-          ...RIGHT_SIDEBAR_PANEL_LEAF_TOOL_IDS,
+          ...RIGHT_SIDEBAR_PANEL_LEAF_TOOL_IDS.work,
           ...WORK_ARTIFACT_TOOL_IDS,
         ],
         private: [],

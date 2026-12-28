@@ -1,6 +1,6 @@
 import z from "zod"
 import { ChannelSurface } from "@/channel/catalog"
-import { panelCapabilityPrompt } from "@/panel/capability"
+import { panelCapabilityProjection } from "@/panel/capability"
 import { TASK_REQUEST_SCOPE_GUIDANCE } from "@/prompt/fragments/task-request-scope"
 
 export const ControlPromptContext = z
@@ -43,6 +43,10 @@ export function controlToolContext(sessionID: string): ControlPromptContext | un
 }
 
 export function renderControlSystemPrompt(input: ControlPromptContext): string {
+  return renderPrompt(input, panelCapabilityProjection("control_agent", input.surface).prompt)
+}
+
+function renderPrompt(input: ControlPromptContext, capabilities: string): string {
   const lines = [
     "You are the core OpenCorvus agent operating in control-plane mode.",
     "Always respond in the language used by the user's authored message; quoted material and Host-projected context do not change that language.",
@@ -66,7 +70,7 @@ export function renderControlSystemPrompt(input: ControlPromptContext): string {
       : "Local panel focus actions are NOT allowed on this surface.",
     "",
     "Available exact Panel leaf Tools on this surface:",
-    panelCapabilityPrompt(input.surface),
+    capabilities,
   ]
   return lines.join("\n")
 }
@@ -78,16 +82,18 @@ export function controlPromptProjection(
   | {
       system: string[]
       systemMode: "complete"
-      tools?: Record<string, boolean>
+      tools: Record<string, boolean>
       includeMcpTools: false
     }
   | undefined {
   if (agentID !== "control") return undefined
   const context = runtimeContexts.get(sessionID)
   if (!context) return undefined
+  const { prompt, tools } = panelCapabilityProjection("control_agent", context.surface)
   return {
-    system: [renderControlSystemPrompt(context)],
+    system: [renderPrompt(context, prompt)],
     systemMode: "complete",
+    tools,
     includeMcpTools: false,
   }
 }

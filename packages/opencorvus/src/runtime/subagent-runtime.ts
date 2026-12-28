@@ -431,6 +431,7 @@ export namespace SubagentRuntime {
   export const getManagedRun = managed.getManagedRun
   export const observeManagedRuns = managed.observeManagedRuns
   export const listManagedRuns = managed.listManagedRuns
+  export const listManagedRunPage = managed.listManagedRunPage
   export const waitManagedRuns = managed.waitManagedRuns
   export const bindManagedRunConsumption = managed.bindManagedRunConsumption
   export const cancelManagedRun = managed.cancelManagedRun

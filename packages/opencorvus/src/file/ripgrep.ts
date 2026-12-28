@@ -37,7 +37,7 @@ export namespace Ripgrep {
     bytes_searched: z.number(),
     bytes_printed: z.number(),
     matched_lines: z.number(),
-    matches: z.number(),
+    matches: z.number().int().nonnegative(),
   })
 
   const Begin = z.object({
@@ -134,8 +134,7 @@ export namespace Ripgrep {
   }
   export type ParsedSearchRecord = ParsedMatch & { kind: "match" | "context" }
 
-  function parseSearchRecord(line: string, includeContext = false): ParsedSearchRecord | undefined {
-    const result = WireResult.parse(JSON.parse(line))
+  function parseSearchRecord(result: z.infer<typeof WireResult>, includeContext = false): ParsedSearchRecord | undefined {
     if (result.type !== "match" && !(includeContext && result.type === "context")) return
     const lineBytes = "text" in result.data.lines
       ? Buffer.from(result.data.lines.text, "utf8")
@@ -155,17 +154,24 @@ export namespace Ripgrep {
     }
   }
 
-  export function parseSearchRecords(output: string, options?: { includeContext?: boolean }): ParsedSearchRecord[] {
+  export function parseSearchRecords(output: string, options?: { includeContext?: boolean }) {
     const records: ParsedSearchRecord[] = []
+    let matches: number | undefined
     for (const line of output.split(/\r?\n/)) {
-      const record = line && parseSearchRecord(line, options?.includeContext)
+      if (!line) continue
+      const result = WireResult.parse(JSON.parse(line))
+      if (result.type === "summary") {
+        matches = result.data.stats.matches
+        continue
+      }
+      const record = parseSearchRecord(result, options?.includeContext)
       if (record) records.push(record)
     }
-    return records
+    return { records, matches }
   }
 
   export function parseSearchOutput(output: string): ParsedMatch[] {
-    return parseSearchRecords(output, { includeContext: false }).map(({ data, lineBytes }) => ({ data, lineBytes }))
+    return parseSearchRecords(output).records.map(({ data, lineBytes }) => ({ data, lineBytes }))
   }
 
   export function parseFileList(output: Uint8Array): string[] {
@@ -409,7 +415,7 @@ export namespace Ripgrep {
 
   async function* search(input: FilesRequest, args: string[], source?: string) {
     for await (const line of frames(input, ["--json", "--line-number", ...args], "search", source)) {
-      const record = parseSearchRecord(line)
+      const record = parseSearchRecord(WireResult.parse(JSON.parse(line)))
       if (!record) continue
       record.data.path.text = toProjectWirePath(record.data.path.text)
       yield record

@@ -61,6 +61,9 @@ const DelegateAgentParameters = z
       .enum(["spawn", "resume", "wait", "cancel", "discard", "apply", "list"])
       .optional()
       .describe("Default 'spawn'. Use 'list' for status and 'wait' for results. For truncated results read full_output_path when available or wait by individual session_id for a batch."),
+    offset: numericInput(z.number().int().nonnegative())
+      .optional()
+      .describe("List only. Start at this zero-based position. Continue with next_offset while has_more is true."),
     instruction: z
       .string()
       .trim()
@@ -127,6 +130,7 @@ const DelegateAgentParameters = z
     only(["instruction", "background", "model", "read_only"], "spawn", "resume")
     only(["isolation", "fork_context"], "spawn")
     only(["cleanup"], "apply")
+    only(["offset"], "list")
     if (action === "spawn" && value.isolation === "worktree" && value.read_only === true) {
       ctx.addIssue({
         code: "custom",
@@ -222,6 +226,10 @@ type DelegateAgentMetadata = {
   agent: "coding" | "chat" | "work"
   childSessionID?: string
   count?: number
+  returned?: number
+  offset?: number
+  hasMore?: boolean
+  nextOffset?: number | null
   allSettled?: boolean
   timedOut?: boolean
   background?: boolean
@@ -382,11 +390,12 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
     const action = input.action ?? "spawn"
 
     if (action === "list") {
-      const runs = SubagentRuntime.listManagedRuns(parent.id).map(({ handoff, error, ...summary }) => summary)
+      const { runs, total, returned, offset, hasMore, nextOffset } = SubagentRuntime.listManagedRunPage(parent.id, input.offset)
+      const header = { kind: "subagent_list", count: total, returned, offset, has_more: hasMore, next_offset: nextOffset }
       return {
-        title: `Subagents (${runs.length})`,
-        metadata: { ...owner, count: runs.length },
-        ...subagentBatchOutput({ kind: "subagent_list", count: runs.length }, runs),
+        title: `Subagents (${returned === total ? total : `${returned}/${total}`})`,
+        metadata: { ...owner, count: total, returned, offset, hasMore, nextOffset },
+        ...subagentBatchOutput(header, runs.map(({ handoff, error, ...summary }) => summary)),
       }
     }
 

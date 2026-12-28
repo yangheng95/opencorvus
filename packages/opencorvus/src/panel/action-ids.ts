@@ -77,4 +77,7 @@ const RIGHT_SIDEBAR_PANEL_ACTION_IDS = Object.freeze([
 
 export const MISSION_PANEL_LEAF_TOOL_IDS = Object.freeze(MISSION_PANEL_ACTION_IDS.map(panelLeafToolID))
 export const EXPLORE_PANEL_LEAF_TOOL_IDS = Object.freeze(EXPLORE_PANEL_ACTION_IDS.map(panelLeafToolID))
-export const RIGHT_SIDEBAR_PANEL_LEAF_TOOL_IDS = Object.freeze(RIGHT_SIDEBAR_PANEL_ACTION_IDS.map(panelLeafToolID))
+export const RIGHT_SIDEBAR_PANEL_LEAF_TOOL_IDS = Object.freeze({
+  chat: Object.freeze(RIGHT_SIDEBAR_PANEL_ACTION_IDS.map(panelLeafToolID)),
+  work: Object.freeze(RIGHT_SIDEBAR_PANEL_ACTION_IDS.filter((action) => action !== "wake_work").map(panelLeafToolID)),
+})

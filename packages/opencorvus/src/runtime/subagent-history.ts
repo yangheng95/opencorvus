@@ -179,6 +179,23 @@ export function delegationFlags(delegation?: Record<string, unknown>) {
   return { readOnly: delegation?.readOnly === true, forked: delegation?.forked === true }
 }
 
+export function toManagedSnapshot(entry: ManagedSubagentEntry, title: string): ManagedSubagentRunSnapshot {
+  return {
+    sessionID: entry.sessionID,
+    parentSessionID: entry.parentSessionID,
+    title,
+    agent: entry.handle.agent,
+    model: entry.handle.model,
+    ...delegationFlags(entry.handle.session.metadata?.delegation),
+    status: entry.status,
+    startedAt: entry.startedAt,
+    ...(entry.endedAt !== undefined ? { endedAt: entry.endedAt } : {}),
+    ...(entry.finalMessageID !== undefined ? { finalMessageID: entry.finalMessageID } : {}),
+    ...(entry.handoff !== undefined ? { handoff: entry.handoff } : {}),
+    ...(entry.error !== undefined ? { error: entry.error } : {}),
+  }
+}
+
 export type RunActivity = Pick<ManagedSubagentRunSnapshot, "sessionID" | "agent" | "startedAt"> & {
   status: "running" | "aborted" | "settled"
 }
@@ -204,6 +221,12 @@ type RunQuery = {
   local?: ReadonlyMap<string, ManagedSubagentEntry>
 }
 
+/** The list tool pages sessions, with one current run per persisted identity. */
+export function readPersistedManagedRuns(
+  parentSessionID: string,
+  targetSessionIDs: undefined,
+  options: RunQuery & { pageOffset: number },
+): { total: number; runs: ManagedSubagentRunSnapshot[] }
 /** Recover one turn per child and, for full snapshots, its text in the same transaction. */
 export function readPersistedManagedRuns(
   parentSessionID: string,
@@ -218,8 +241,8 @@ export function readPersistedManagedRuns(
 export function readPersistedManagedRuns(
   parentSessionID: string,
   targetSessionIDs?: readonly string[],
-  options: RunQuery & { activityOnly?: boolean } = {},
-): ObservedRun[] {
+  options: RunQuery & { activityOnly?: boolean; pageOffset?: number } = {},
+): ObservedRun[] | { total: number; runs: ObservedRun[] } {
   if (!options.includeRunning && targetSessionIDs?.length === 0) return []
   const activeProjectID = ProjectInstanceContext.use().project.id
   const scope = and(
@@ -265,7 +288,14 @@ export function readPersistedManagedRuns(
   }
   const selected = targetSessionIDs && [...new Set([...targetSessionIDs, ...active])]
   if (selected?.length === 0) return []
-  const running = active.size ? inArray(SessionTable.id, [...active]) : undefined
+  const paging = options.pageOffset !== undefined
+  const live = new Set(active)
+  if (paging) {
+    for (const [id, entry] of options.local ?? []) {
+      if (entry.status === "running") live.add(id)
+    }
+  }
+  const running = live.size ? inArray(SessionTable.id, [...live]) : undefined
   // A queued follow-up is not a new run. An owner or waiter can already
   // identify its exact input before the assistant commits acceptance.
   const delivered = sql`json_extract(m.data, '$.pendingDelivery') IS NOT 1`
@@ -294,6 +324,10 @@ export function readPersistedManagedRuns(
       liveReplies.size ? and(inArray(sql`m.id`, [...liveReplies.keys()]), assistantAcceptsInputSql(target)) : undefined,
       completedReplyPredicateSql({ ...target, messageID: sql`m.id`, includeFailedReply: true }),
     )
+    // Count the same scoped sessions in this snapshot, including on an exhausted page.
+    const total = paging
+      ? db.select({ count: sql<number>`count(*)` }).from(SessionTable).where(scope).get()!.count
+      : undefined
     const observed = db
       .select({
         id: SessionTable.id,
@@ -373,7 +407,10 @@ export function readPersistedManagedRuns(
       )
       .where(and(scope, selected ? inArray(SessionTable.id, selected) : undefined))
       .orderBy(...(running ? [desc(running)] : []), desc(startedAt), desc(SessionTable.id))
-      .limit(selected?.length ?? MAX_MANAGED_RUNS_PER_PARENT + active.size)
+      .limit(paging
+        ? Math.max(MAX_MANAGED_RUNS_PER_PARENT, options.pageOffset === 0 ? live.size : 0)
+        : selected?.length ?? MAX_MANAGED_RUNS_PER_PARENT + active.size)
+      .offset(options.pageOffset ?? 0)
       .all()
     // Between admitting a correction and opening its assistant step, keep
     // the original waiter only if its input still lacks a settled reply.
@@ -510,6 +547,14 @@ export function readPersistedManagedRuns(
         else chunks.set(id, [text])
       }
     }
-    return runs.map((run) => (typeof run === "function" ? run() : run))
+    const restored = runs.map((run) => (typeof run === "function" ? run() : run))
+    if (total === undefined) return restored
+    // The filtered rows are owned by local handles. Overlay only identities
+    // selected by this page, preserving the database order and current title.
+    const snapshots = new Map(restored.map(run => [run.sessionID, run]))
+    return {
+      total,
+      runs: observed.map(row => snapshots.get(row.id) ?? toManagedSnapshot(options.local!.get(row.id)!, row.title)),
+    }
   })
 }

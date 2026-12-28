@@ -321,9 +321,9 @@ export const runtimeTemplateAssignments = Object.freeze({
 
 export const roleAssignments = Object.freeze({
   coding: createToolPool({ global: codingGlobal }),
-  chat: createToolPool({ global: [...codingGlobal, ...RIGHT_SIDEBAR_PANEL_LEAF_TOOL_IDS] }),
+  chat: createToolPool({ global: [...codingGlobal, ...RIGHT_SIDEBAR_PANEL_LEAF_TOOL_IDS.chat] }),
   work: createToolPool({
-    global: [...codingGlobal, ...RIGHT_SIDEBAR_PANEL_LEAF_TOOL_IDS, ...WORK_ARTIFACT_TOOL_IDS],
+    global: [...codingGlobal, ...RIGHT_SIDEBAR_PANEL_LEAF_TOOL_IDS.work, ...WORK_ARTIFACT_TOOL_IDS],
   }),
   compaction: createToolPool({}),
   title: createToolPool({}),

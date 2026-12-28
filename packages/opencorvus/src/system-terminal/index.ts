@@ -1,12 +1,10 @@
 import { NamedError } from "@opencorvus-ai/util/error"
 import { NodeProcess } from "@opencorvus-ai/util/process-node"
-import { existsSync } from "fs"
-import path from "path"
 import z from "zod"
 import { Plugin } from "@/plugin"
 import { TerminalProfile } from "@/system-terminal/profile"
 import { unwrapCommandQuotes } from "@/util/command"
-import { which } from "@/util/which"
+import { resolveExecutableFile } from "@/util/which"
 
 export namespace SystemTerminal {
   export const ConfigError = NamedError.create(
@@ -44,16 +42,9 @@ export namespace SystemTerminal {
   }
 
   function resolveExecutable(command: string): string {
-    const normalized = unwrapCommandQuotes(command)
-    if (path.isAbsolute(normalized)) {
-      if (!existsSync(normalized)) {
-        throw new ConfigError({ message: `System terminal executable does not exist: ${normalized}` })
-      }
-      return normalized
-    }
-    const resolved = which(normalized)
+    const resolved = resolveExecutableFile(command)
     if (!resolved) {
-      throw new ConfigError({ message: `System terminal executable is not resolvable: ${normalized}` })
+      throw new ConfigError({ message: `System terminal executable is not an executable file: ${command}` })
     }
     return resolved
   }
@@ -132,7 +123,7 @@ export namespace SystemTerminal {
 
   function windowsInteractiveArgv(options: BuildOptions): string[] {
     if (options.profile) return [unwrapCommandQuotes(options.profile.command), ...options.profile.args]
-    return ["cmd.exe", "/k"]
+    return [options.defaultShell ?? "cmd.exe", "/k"]
   }
 
   function cmdCommandLine(argv: string[]): string {
@@ -274,7 +265,9 @@ export namespace SystemTerminal {
       cwd,
       terminalApp: terminalApp(),
       profile,
-      defaultShell: process.env.SHELL,
+      defaultShell: profile ? undefined : resolveExecutable(
+        process.platform === "win32" ? process.env.ComSpec?.trim() || "cmd.exe" : process.env.SHELL?.trim() || "sh",
+      ),
     })
     return await launch(spec, cwd, profile)
   }
@@ -295,7 +288,6 @@ export namespace SystemTerminal {
       command: input.command,
       args: input.args ?? [],
       keepOpen: true,
-      defaultShell: process.env.SHELL,
     })
     return await launch(spec, cwd, profile)
   }

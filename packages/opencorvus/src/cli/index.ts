@@ -1,7 +1,7 @@
 import "@/application/composition"
 import { EOL } from "node:os"
 import { VERSION } from "../installation/version"
-import { FormatError } from "./error"
+import { formatCliFailure } from "./error"
 import { ExitCode } from "./exit"
 import { commandHelp, registerCommands } from "./registry"
 import { renderLogo } from "./logo"
@@ -107,27 +107,13 @@ export async function runCli(args = process.argv.slice(2)) {
         : ExitCode.FAILURE
     const log = await reportFailure?.(error)
     if (invocation.json) return writeRunError(error)
-    const formatted =
-      FormatError(error) ??
-      (error &&
-      typeof error === "object" &&
-      "data" in error &&
-      error.data &&
-      typeof error.data === "object" &&
-      "message" in error.data
-        ? String(error.data.message)
-        : undefined)
-    if (!log) {
-      const message = formatted ?? (error instanceof Error ? error.message : String(error))
-      if (message) process.stderr.write(message + EOL)
-      return
+    const message = formatCliFailure(error, log)
+    if (!message) return
+    if (log) {
+      const { UI } = await import("./ui")
+      UI.error(message)
+    } else {
+      process.stderr.write(message + EOL)
     }
-    const { UI } = await import("./ui")
-    if (formatted !== undefined) {
-      if (formatted) UI.error(formatted)
-      return
-    }
-    UI.error(local("Unexpected error. See the log at ", "发生意外错误，请查看日志 ") + log + EOL)
-    process.stderr.write((error instanceof Error ? error.message : String(error)) + EOL)
   }
 }

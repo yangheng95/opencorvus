@@ -1,10 +1,7 @@
 import { NamedError } from "@opencorvus-ai/util/error"
-import { accessSync, constants, statSync } from "fs"
-import path from "path"
 import z from "zod"
 import { SystemTerminal } from "@/system-terminal"
-import { unwrapCommandQuotes } from "@/util/command"
-import { which } from "@/util/which"
+import { resolveExecutableFile } from "@/util/which"
 
 export namespace CodingCli {
   export const ConfigError = NamedError.create(
@@ -116,42 +113,10 @@ export namespace CodingCli {
     },
   ]
 
-  function isExecutableFile(filePath: string): boolean {
-    let stat
-    try {
-      stat = statSync(filePath)
-    } catch {
-      return false
-    }
-    if (!stat.isFile()) return false
-    if (process.platform === "win32") {
-      const ext = path.extname(filePath).toLowerCase()
-      if (!ext) return false
-      const pathext = (process.env.PATHEXT || ".COM;.EXE;.BAT;.CMD;.PS1")
-        .split(";")
-        .map((entry) => entry.trim().toLowerCase())
-        .filter(Boolean)
-      return pathext.includes(ext)
-    }
-    try {
-      accessSync(filePath, constants.X_OK)
-      return true
-    } catch {
-      return false
-    }
-  }
-
   function resolveCommand(command: string): string {
-    const normalized = unwrapCommandQuotes(command)
-    if (path.isAbsolute(normalized)) {
-      if (!isExecutableFile(normalized)) {
-        throw new ConfigError({ message: `Coding CLI command is not an executable file: ${normalized}` })
-      }
-      return normalized
-    }
-    const resolved = which(normalized)
+    const resolved = resolveExecutableFile(command)
     if (!resolved) {
-      throw new ConfigError({ message: `Coding CLI command is not resolvable: ${normalized}` })
+      throw new ConfigError({ message: `Coding CLI command is not an executable file: ${command}` })
     }
     return resolved
   }

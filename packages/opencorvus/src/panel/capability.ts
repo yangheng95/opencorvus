@@ -558,14 +558,18 @@ export function panelActionSetForActor(actor: PanelActor, surface?: Surface) {
   return new Set(panelCapabilityItemsForActor(actor, surface).map((item) => item.action))
 }
 
-export function panelCapabilityPrompt(surface: Surface) {
-  return panelCapabilities(surface)
-    .actions.map((item) => {
+export function panelCapabilityProjection(actor: PanelActor, surface: Surface) {
+  const allowed = panelActionSetForActor(actor, surface)
+  const tools = Object.fromEntries(PANEL_ACTIONS.map(({ action }) => [panelLeafToolID(action), allowed.has(action)]))
+  const prompt = PanelCapabilityRegistry.filter((item) => allowed.has(item.action))
+    .map((capability) => {
+      const item = view(capability, [actor])
       const local = item.local_only ? " Desktop panel only." : ""
       const action = item.local_action_types?.length
         ? ` Emits local actions: ${item.local_action_types.join(", ")} on ${item.local_action_surfaces?.join(", ")}.`
         : ""
-      return `- ${panelLeafToolID(item.action as PanelActionID)}: ${item.description}${local}${action}`
+      return `- ${panelLeafToolID(capability.action)}: ${item.description}${local}${action}`
     })
     .join("\n")
+  return { prompt, tools }
 }

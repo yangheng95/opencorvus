@@ -1,6 +1,6 @@
 import type { Session } from "@/session"
 import type { SessionPrompt } from "@/session/prompt"
-import { RIGHT_SIDEBAR_PANEL_LEAF_TOOL_IDS } from "@/panel/action-ids"
+import { PANEL_LEAF_TOOL_IDS, RIGHT_SIDEBAR_PANEL_LEAF_TOOL_IDS } from "@/panel/action-ids"
 import z from "zod"
 
 export const RIGHT_SIDEBAR_CHAT_DEFAULT_TITLE = "Chat"
@@ -70,7 +70,6 @@ export const RIGHT_SIDEBAR_CONVERSATION_SOURCE = "right-sidebar-conversation"
 
 const RIGHT_SIDEBAR_CONVERSATION_REQUIRED_TOOLS = [
   "delegate_agent",
-  ...RIGHT_SIDEBAR_PANEL_LEAF_TOOL_IDS,
   "question",
   "bash",
   "read",
@@ -100,14 +99,14 @@ export function applyRightSidebarConversationPromptOverlay<T extends Omit<Sessio
 ): T {
   const { tools, ...rest } = prompt
   const { taskID: _requestedTaskID, ...extra } = prompt.extra ?? {}
-  const forcedTools = Object.fromEntries(RIGHT_SIDEBAR_CONVERSATION_REQUIRED_TOOLS.map((tool) => [tool, true]))
+  const required = [...RIGHT_SIDEBAR_CONVERSATION_REQUIRED_TOOLS, ...RIGHT_SIDEBAR_PANEL_LEAF_TOOL_IDS[context.experience]]
+  const switches = { ...tools }
+  for (const leaf of PANEL_LEAF_TOOL_IDS) delete switches[leaf]
+  for (const tool of required) switches[tool] = true
   return {
     ...rest,
     agent: context.experience,
-    tools: {
-      ...(tools ?? {}),
-      ...forcedTools,
-    },
+    tools: switches,
     extra: {
       ...extra,
       surface: "right-sidebar",

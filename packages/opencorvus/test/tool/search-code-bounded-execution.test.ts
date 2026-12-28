@@ -178,10 +178,19 @@ function completedHandle(input: {
 }
 
 function matchOutput(filename: string, text: string): string {
-  return JSON.stringify({ type: "match", data: {
+  const match = JSON.stringify({ type: "match", data: {
     path: { text: filename }, lines: { text: `${text}\n` }, line_number: 1, absolute_offset: 0,
     submatches: [],
-  } }) + "\n"
+  } })
+  const summary = JSON.stringify({ type: "summary", data: {
+    elapsed_total: { secs: 0, nanos: 0, human: "0s" },
+    stats: {
+      elapsed: { secs: 0, nanos: 0, human: "0s" },
+      searches: 1, searches_with_match: 1, bytes_searched: text.length + 1,
+      bytes_printed: match.length + 1, matched_lines: 1, matches: 1,
+    },
+  } })
+  return `${match}\n${summary}\n`
 }
 
 function sourcePath(source: Message.SourcePayload) {
@@ -190,7 +199,10 @@ function sourcePath(source: Message.SourcePayload) {
 }
 
 function searchMetadata(matches: number, page?: { offset: number; limit: number }) {
-  return { matches, hasMore: matches > 100, truncated: false, ...page }
+  const offset = page?.offset ?? 0
+  const limit = page?.limit ?? 100
+  const returnedSpans = Math.max(0, Math.min(limit, matches - offset))
+  return { matches, spans: matches, returnedSpans, hasMore: offset + returnedSpans < matches, truncated: false, ...page }
 }
 
 function expectedSearchSource(filename: string, line: number, snippet: string, startColumn?: number) {

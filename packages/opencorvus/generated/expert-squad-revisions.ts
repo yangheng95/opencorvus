@@ -120,7 +120,7 @@ export const generatedExpertSquadRevisions: Readonly<
   "seo-geo": { version: "2026.12.21.1", contentDigest: "80b192f9838a620cf17b2546713505200e02e890f8c1750544fc02c7fdf8e29e" },
   "service-reliability-incident-operations": { version: "2026.12.19.1", contentDigest: "77777511d94ef76b6a17cfa74fa2c779f6a39c708afa7c8207ec82d3f481f8d1" },
   "sports-performance-analysis": { version: "2026.10.14.1", contentDigest: "bc285b24f6e45ebc6534e1dd26567b63483b76f1b1fe9e7dca7184e90ed21a51" },
-  "squad-sdk": { version: "2026.12.28.1", contentDigest: "b68ff5be7276f33351fbf9935f97acbf8e611dc62c934b77b08ae5abc7b525c4" },
+  "squad-sdk": { version: "2026.12.28.2", contentDigest: "f5ba5bf5e95da023b8b33bdfdcf54f2d9b050cf3337651146fade66626bf125e" },
   "student-financial-aid-administration": { version: "2026.10.28.1", contentDigest: "fba2870bca98137eb149a22dcd500185b52eca18f1f9c0f8d91ffc0a9b5e40a0" },
   "supply-chain-logistics": { version: "2026.10.14.1", contentDigest: "2c1e07b84f93ce88b1a75a37942237e1b569ffe8b56440bc9299b06f249f57ee" },
   "tax-compliance": { version: "2026.12.21.2", contentDigest: "90e606472c815c50cd122eda98d939d971bf5fe7c868c1e481b4673baf1a5229" },

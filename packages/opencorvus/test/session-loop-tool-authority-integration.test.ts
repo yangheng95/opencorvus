@@ -156,31 +156,22 @@ describe("SessionLoop Tool execution authority integration", () => {
           if (providerStep === 1) {
             expect(Object.keys(input.tools).sort()).toEqual([
               "capability_search",
-              "panel_block_mission",
               "panel_cancel_task",
               "panel_capture_overlay_screenshot",
-              "panel_complete_mission",
               "panel_create_session",
               "panel_create_task",
               "panel_delete_goal",
               "panel_delete_session",
               "panel_expert_squad_inspect",
-              "panel_extend_task_acceptance",
               "panel_fork_session",
               "panel_multica_catalog",
               "panel_query_task",
               "panel_query_task_artifacts",
-              "panel_read_task_artifact",
-              "panel_read_task_dispatch_evidence",
-              "panel_read_task_message",
               "panel_respond_interaction",
-              "panel_resume_task",
               "panel_select_workspace",
               "panel_send_task_message",
               "panel_update_checks",
               "panel_update_goal",
-              "panel_wake_mission",
-              "panel_wake_work",
             ])
             return {
               stream: (async function* () {

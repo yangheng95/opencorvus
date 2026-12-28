@@ -24,7 +24,7 @@ const ComputerDiscoverTool = Tool.define<typeof ComputerDiscoverParamsSchema, Re
   "computer_discover",
   {
     description:
-      "Read-only desktop inventory (`list_windows`, `list_apps`, `desktop_tree`). Returns window handles (exact decimal string `window_id`, `pid`, `app_name`, `title`, `bounds`, `z_index` (higher is in front, null if unknown), `window_kind`, and policy `blocked_reason`) without stealing focus.",
+      "Read-only desktop inventory (`list_windows`, `list_apps`, `desktop_tree`). Filter by `pid` or `on_screen_only`. For `list_apps`, both filters apply together and on-screen requires a visible, non-minimized window owned by that process. `list_windows` returns window handles (exact decimal string `window_id`, `pid`, `app_name`, `title`, `bounds`, `z_index` (higher is in front, null if unknown), `window_kind`, and policy `blocked_reason`) without stealing focus.",
     parameters: ComputerDiscoverParamsSchema,
     previewDirection: "both",
     async execute(params, ctx) {

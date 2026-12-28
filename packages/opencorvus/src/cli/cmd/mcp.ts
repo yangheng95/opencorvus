@@ -92,6 +92,19 @@ function formatLiveMcpStatus(status: MCP.Status | undefined): { statusIcon: stri
   return { statusIcon: "✗", statusText: stateLabel(status.status) }
 }
 
+function mcpListUrl(url?: string, envUrl = process.env.OPENCORVUS_URL) {
+  return url ?? envUrl?.trim()
+}
+
+const listNames = ["list", "ls"] as const
+
+/** Only inspect the validated yargs command path and its canonical option. */
+export function isAttachedMcpList(options: Record<string, unknown>): boolean {
+  const route = options._
+  return Array.isArray(route) && route[0] === commands.mcp.command && listNames.some(name => name === route[1]) &&
+    Boolean(mcpListUrl(typeof options.url === "string" ? options.url : undefined))
+}
+
 /**
  * Resolve MCP servers for `opencorvus mcp list`.
  * When `url` (or `OPENCORVUS_URL`) is provided, queries the target running
@@ -104,7 +117,7 @@ export async function loadMcpListView(options: {
   dir?: string
   envUrl?: string
 } = {}): Promise<McpListView> {
-  const configuredUrl = options.url ?? (options.envUrl !== undefined ? options.envUrl : process.env.OPENCORVUS_URL)?.trim()
+  const configuredUrl = mcpListUrl(options.url, options.envUrl)
   const directory = attachDirectory(options.dir)
 
   if (configuredUrl) {
@@ -182,8 +195,8 @@ export async function loadMcpListView(options: {
 }
 
 const McpListCommand = cmd({
-  command: "list",
-  aliases: ["ls"],
+  command: listNames[0],
+  aliases: listNames.slice(1),
   describe: local("list MCP servers and their status", "列出 MCP 服务器及状态"),
   builder: (yargs) =>
     yargs

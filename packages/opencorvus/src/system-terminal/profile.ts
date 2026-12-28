@@ -1,6 +1,5 @@
 import { sanitizeShellEnvironment } from "@/shell/environment"
 import { NamedError } from "@opencorvus-ai/util/error"
-import { existsSync } from "fs"
 import fs from "fs/promises"
 import os from "os"
 import path from "path"
@@ -8,7 +7,7 @@ import z from "zod"
 import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
 import { Filesystem } from "@/util/filesystem"
-import { which } from "@/util/which"
+import { resolveExecutableFile } from "@/util/which"
 import {
   createSystemTerminalProfileConfig,
   setupDefaultTerminalProfiles,
@@ -84,17 +83,10 @@ export namespace TerminalProfile {
     return Filesystem.normalizeWindowsPath(candidateRealPath)
   }
 
-  function resolveCommand(command: string): string {
-    if (path.isAbsolute(command)) {
-      if (!existsSync(command)) {
-        throw new ConfigError({ message: `Terminal profile command does not exist: ${command}` })
-      }
-      return command
-    }
-
-    const resolved = which(command)
+  function resolveCommand(profile: Config.TerminalProfile): string {
+    const resolved = resolveExecutableFile(profile.command, environment(profile))
     if (!resolved) {
-      throw new ConfigError({ message: `Terminal profile command is not resolvable: ${command}` })
+      throw new ConfigError({ message: `Terminal profile command is not an executable file: ${profile.command}` })
     }
     return resolved
   }
@@ -134,7 +126,7 @@ export namespace TerminalProfile {
     return { defaultProfileID: terminal.default_profile_id, profiles }
   }
 
-  export function environment(profile?: Resolved, overrides: Record<string, string> = {}) {
+  export function environment(profile?: { env?: Record<string, string> }, overrides: Record<string, string> = {}) {
     return sanitizeShellEnvironment(process.env, overrides, profile?.env ?? {})
   }
 
@@ -147,7 +139,7 @@ export namespace TerminalProfile {
     return {
       id: profileID,
       label: profile.label,
-      command: resolveCommand(profile.command),
+      command: resolveCommand(profile),
       args: [...profile.args],
       env: { ...profile.env },
       icon: configuredProfileIcon(profile),
@@ -160,7 +152,7 @@ export namespace TerminalProfile {
       defaultProfileID: result.defaultProfileID,
       profiles: Object.entries(result.profiles).map(([id, profile]) => {
         try {
-          resolveCommand(profile.command)
+          resolveCommand(profile)
           return {
             id,
             label: profile.label,

@@ -108,12 +108,18 @@ export function displayToolDetail(name: string, input: unknown, state: unknown, 
         return instruction || t("tool.delegate.received")
       case "running":
         return instruction || t("tool.delegate.started")
-      case "subagent_list":
-        if (Array.isArray(result.subagents)) {
-          const count = result.subagents.length
-          return tc("tool.delegate.list_count", count, { count: count.toLocaleString(localeTag()) })
+      case "subagent_list": {
+        const { count, returned } = result
+        if (typeof count === "number" && Number.isSafeInteger(count) && count >= 0 &&
+            typeof returned === "number" && Number.isSafeInteger(returned) && returned >= 0 && returned <= count) {
+          const total = count.toLocaleString(localeTag())
+          const label = tc("tool.delegate.list_count", count, { count: total })
+          if (returned === count) return label
+          const page = t("tool.dispatch_collection.returned_count", { returned: returned.toLocaleString(localeTag()), total })
+          return label + t("card.meta_separator") + page
         }
         break
+      }
       case "cancelled":
         return t("tool.delegate.cancel_requested")
     }

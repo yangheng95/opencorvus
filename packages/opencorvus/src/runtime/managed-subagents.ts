@@ -16,7 +16,7 @@ import {
   type ManagedSubagentRunSnapshot,
   type ManagedSubagentEntry,
   MAX_MANAGED_RUNS_PER_PARENT,
-  delegationFlags,
+  toManagedSnapshot,
   type RunActivity,
   type ObservedRun,
   readPersistedManagedRuns,
@@ -30,23 +30,6 @@ interface ManagedSubagentStore {
   readonly bySessionID: Map<string, ManagedSubagentEntry>
   readonly byParentID: Map<string, Set<string>>
   unsubscribeDeleted?: () => void
-}
-
-function toManagedSnapshot(entry: ManagedSubagentEntry, title: string): ManagedSubagentRunSnapshot {
-  return {
-    sessionID: entry.sessionID,
-    parentSessionID: entry.parentSessionID,
-    title,
-    agent: entry.handle.agent,
-    model: entry.handle.model,
-    ...delegationFlags(entry.handle.session.metadata?.delegation),
-    status: entry.status,
-    startedAt: entry.startedAt,
-    ...(entry.endedAt !== undefined ? { endedAt: entry.endedAt } : {}),
-    ...(entry.finalMessageID !== undefined ? { finalMessageID: entry.finalMessageID } : {}),
-    ...(entry.handoff !== undefined ? { handoff: entry.handoff } : {}),
-    ...(entry.error !== undefined ? { error: entry.error } : {}),
-  }
 }
 
 type RunOrder = Pick<ObservedRun, "status" | "startedAt" | "sessionID">
@@ -317,6 +300,14 @@ export function listManagedRuns(
 ): ManagedSubagentRunSnapshot[] {
   const runs = resolveManagedRuns(managedSubagentStore(), parentSessionID, referenced, { includeRunning: true })
   return orderedManagedRuns(snapshotsOf([...runs.values()], "omit"), referenced)
+}
+
+export function listManagedRunPage(parentSessionID: string, offset = 0) {
+  const { local } = selectManagedRuns(managedSubagentStore(), parentSessionID, undefined, true)
+  const { total, runs } = readPersistedManagedRuns(parentSessionID, undefined, { local, pageOffset: offset })
+  const returned = runs.length
+  const hasMore = offset + returned < total
+  return { runs, total, returned, offset, hasMore, nextOffset: hasMore ? offset + returned : null }
 }
 
 export async function waitManagedRuns(

@@ -8,7 +8,7 @@ import { hideBin } from "yargs/helpers"
 import { Log } from "./util/log"
 import { Installation } from "./installation"
 import { NamedError } from "@opencorvus-ai/util/error"
-import { FormatError } from "./cli/error"
+import { formatCliFailure } from "./cli/error"
 import { commandNames } from "./cli/command-info"
 import { EOL } from "os"
 import { installProcessErrorLogging } from "./util/process-error-logging"
@@ -31,7 +31,7 @@ function firstTopLevelCommand(args: readonly string[]): string | undefined {
   return undefined
 }
 const firstPositional = firstTopLevelCommand(rawArgs)
-const [{ DbCommand }, { McpCommand }, { DefaultServeCommand, ServeCommand }] = await Promise.all([
+const [{ DbCommand }, { McpCommand, isAttachedMcpList }, { DefaultServeCommand, ServeCommand }] = await Promise.all([
   import("./cli/cmd/db"),
   import("./cli/cmd/mcp"),
   import("./cli/cmd/serve"),
@@ -59,6 +59,7 @@ const cli = yargs(rawArgs)
     choices: ["DEBUG", "INFO", "WARN", "ERROR"],
   })
   .middleware(async (opts) => {
+    if (isAttachedMcpList(opts)) return
     await Log.init({
       print: process.argv.includes("--print-logs"),
       dev: Installation.isLocal(),
@@ -126,12 +127,9 @@ try {
       importKind: e.importKind,
     })
   }
-  Log.Default.error("fatal", data)
-  const formatted = FormatError(e, knownTopLevelCommands)
-  if (formatted) process.stderr.write(formatted + EOL)
-  if (formatted === undefined) {
-    process.stderr.write("Unexpected error, check log file at " + Log.file() + " for more details" + EOL)
-    process.stderr.write((e instanceof Error ? e.message : String(e)) + EOL)
-  }
+  const log = Log.file()
+  if (log) Log.Default.error("fatal", data)
+  const message = formatCliFailure(e, log, knownTopLevelCommands)
+  if (message) process.stderr.write(message + EOL)
   process.exitCode = 1
 }

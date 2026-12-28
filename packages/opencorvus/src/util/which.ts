@@ -1,6 +1,8 @@
 import { Worker } from "node:worker_threads"
+import { accessSync, constants, statSync } from "node:fs"
 import path from "node:path"
 import whichPkg from "which"
+import { unwrapCommandQuotes } from "./command"
 import { workerURL } from "../runtime/compiled-binary"
 
 function envValue(env: NodeJS.ProcessEnv, name: string): string | undefined {
@@ -35,6 +37,35 @@ export function which(cmd: string, env?: NodeJS.ProcessEnv) {
   const opts = resolveOptions(cmd, env)
   if (!opts) return null
   return lookupExecutable(cmd, opts)
+}
+
+/** Resolve profile commands once, before the launcher changes working directory. */
+export function resolveExecutableFile(command: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const name = unwrapCommandQuotes(command)
+  if (!name) return
+  const opts = resolveOptions(name, env)
+  if (!opts) return
+  // Use the same extension order for lookup and admission, including when
+  // the caller supplied a profile-specific environment.
+  const extensions = process.platform === "win32"
+    ? (envValue(env, "PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").split(";").map(value => value.trim()).filter(Boolean)
+    : undefined
+  if (extensions?.length === 0) return
+  const candidate = path.isAbsolute(name) ? name : lookupExecutable(name, { ...opts, pathExt: extensions?.join(";") })
+  if (!candidate) return
+  const absolute = path.resolve(candidate)
+  try {
+    if (!statSync(absolute).isFile()) return
+    if (extensions) {
+      const ext = path.extname(absolute).toLowerCase()
+      if (!extensions.some(value => value.toLowerCase() === ext)) return
+    } else {
+      accessSync(absolute, constants.X_OK)
+    }
+    return absolute
+  } catch {
+    return undefined
+  }
 }
 
 type LookupOptions = NonNullable<ReturnType<typeof resolveOptions>>

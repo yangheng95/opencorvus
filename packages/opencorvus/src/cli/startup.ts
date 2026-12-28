@@ -1,9 +1,10 @@
 import { Global } from "../global"
+import { commands } from "./command-info"
 import { VERSION, isLocal } from "../installation/version"
 import { installRuntimeProcessShims } from "../runtime/shims"
 import type { Log } from "../util/log"
 
-type StartupOptions = {
+type StartupOptions = Record<string, unknown> & {
   profile?: string
   printLogs?: boolean
   logLevel?: Log.Level
@@ -13,6 +14,13 @@ export async function startRuntime(options: StartupOptions, command: string, fla
   if (options.profile) {
     const { resolveRuntimeProfile } = await import("../runtime/extension-host")
     process.env.OPENCORVUS_RUNTIME_PROFILE = resolveRuntimeProfile(options.profile).id
+  }
+  if (command === commands.mcp.command) {
+    const { isAttachedMcpList } = await import("./cmd/mcp")
+    if (isAttachedMcpList(options)) {
+      installRuntimeProcessShims()
+      return
+    }
   }
   // Only a validated command may initialize directories and refresh caches.
   await Global.bootstrap()

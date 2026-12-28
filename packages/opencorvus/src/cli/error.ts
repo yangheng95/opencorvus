@@ -1,3 +1,4 @@
+import { EOL } from "node:os"
 import { local } from "./interactive/i18n"
 import { commandName, commands, mcpAuthCommand, registeredCommandNames } from "./command-info"
 import type { ConfigMarkdown } from "@/config/markdown"
@@ -27,6 +28,17 @@ type CliError = InstanceType<
 >
 
 const fullCommands = new Set(registeredCommandNames())
+
+export function formatCliFailure(error: unknown, log?: string, available: ReadonlySet<string> = fullCommands) {
+  const formatted = FormatError(error, available)
+  if (formatted !== undefined) return formatted
+  if (error && typeof error === "object" && "data" in error && error.data &&
+      typeof error.data === "object" && "message" in error.data) {
+    return String(error.data.message)
+  }
+  const message = error instanceof Error ? error.message : String(error)
+  return log?.trim() ? local("Unexpected error. See the log at ", "发生意外错误，请查看日志 ") + log + EOL + message : message
+}
 
 export function FormatError(input: unknown, available: ReadonlySet<string> = fullCommands) {
   // yargs wraps option errors before logging starts and does not export YError.

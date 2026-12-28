@@ -167,7 +167,17 @@ export async function discoverTargets(
   }
 
   if (params.action === "list_apps") {
-    const apps = await backend.listApps()
+    const inventory = await backend.listApps()
+    signal.throwIfAborted()
+    const visible = params.on_screen_only
+      ? new Set((await backend.listWindows({ pid: params.pid, onScreenOnly: true }))
+          .filter(win => win.is_on_screen && !win.minimized && win.pid !== undefined)
+          .map(win => win.pid))
+      : undefined
+    const apps = inventory.filter(app =>
+      (params.pid === undefined || app.pid === params.pid) &&
+      (!visible || (typeof app.pid === "number" && visible.has(app.pid))),
+    )
     return {
       title: `Discovered ${apps.length} applications`,
       output: JSON.stringify({ apps }, null, 2),

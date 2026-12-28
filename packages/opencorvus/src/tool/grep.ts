@@ -42,10 +42,10 @@ function parseIncludeFilter(include: string | undefined) {
   }
 }
 
-function noFiles(pattern: string) {
+function noFiles(pattern: string, mode: string) {
   return {
     title: pattern,
-    metadata: { matches: 0, hasMore: false },
+    metadata: { matches: 0, ...(mode === "content" && { spans: 0, returnedSpans: 0 }), hasMore: false },
     output: "No files found",
   }
 }
@@ -75,7 +75,7 @@ export const SearchCodeTool = Tool.define("search_code", {
       .describe(`Maximum items to return per page (default ${DEFAULT_SEARCH_LIMIT}, max ${MAX_SEARCH_LIMIT})`),
     offset: numericInput(z.number().int().min(0))
       .optional()
-      .describe("0-based item offset for pagination (default 0)"),
+      .describe("0-based offset in displayed spans for content or files for other modes (default 0). Multiple occurrences on one line share a span."),
   }).strict(),
   async execute(params, ctx) {
     ctx.abort.throwIfAborted()
@@ -144,6 +144,7 @@ export const SearchCodeTool = Tool.define("search_code", {
     }
     const modeFlagArgs = [
       "--crlf",
+      "--multiline",
       ...(params.fixed_strings ? ["--fixed-strings"] : []),
       ...(params.case_insensitive ? ["--ignore-case"] : []),
     ]
@@ -191,7 +192,7 @@ export const SearchCodeTool = Tool.define("search_code", {
     if (searchStat.isFile()) {
       if (includeFilter && !includeFilter.match(path.basename(searchPath))) {
         await validatePattern()
-        return noFiles(params.pattern)
+        return noFiles(params.pattern, outputMode)
       }
       searchTargets = [[searchPath]]
     } else if (includeFilter?.typeArgs) {
@@ -226,13 +227,14 @@ export const SearchCodeTool = Tool.define("search_code", {
             ),
           )
         }
-        return noFiles(params.pattern)
+        return noFiles(params.pattern, outputMode)
       }
       searchTargets = Ripgrep.batches(candidates, baseSearchArgChars)
     } else {
       searchTargets = [[searchPath]]
     }
 
+    let occurrences = 0
     const recordsByFile = new Map<string, Ripgrep.ParsedSearchRecord[]>()
     const countsByFile = new Map<string, number>()
 
@@ -256,7 +258,10 @@ export const SearchCodeTool = Tool.define("search_code", {
 
       try {
         if (outputMode === "content") {
-          for (const record of Ripgrep.parseSearchRecords(result.stdout.toString(), { includeContext: contextLines > 0 })) {
+          const { records, matches } = Ripgrep.parseSearchRecords(result.stdout.toString(), { includeContext: contextLines > 0 })
+          if (matches === undefined) throw new Error("ripgrep search ended without a summary")
+          occurrences += matches
+          for (const record of records) {
             const file = record.data.path.text
             const existing = recordsByFile.get(file)
             if (existing) existing.push(record)
@@ -279,7 +284,7 @@ export const SearchCodeTool = Tool.define("search_code", {
       if (hasErrors) {
         throw executionError(new Error(partialErrorDetail || "ripgrep search was incomplete and produced no matches"))
       }
-      return noFiles(params.pattern)
+      return noFiles(params.pattern, outputMode)
     }
 
     const skipped = (hasErrors ? "\n\n(Some paths were inaccessible and skipped)" : "") +
@@ -319,27 +324,37 @@ export const SearchCodeTool = Tool.define("search_code", {
     // Project each record once. Prefix calibration changes only the line
     // numbers, so keep just the requested spans and their original LF row.
     const pageEntries: SearchCodeEntry[] = []
-    let totalMatches = 0
+    let spans = 0
     for (const { path } of files) {
       for (const record of recordsByFile.get(path)!) {
         check()
         if (record.kind === "context") continue
         const lines = searchCodeLines(record)
-        const start = Math.max(0, offset - totalMatches)
+        const start = Math.max(0, offset - spans)
         const end = Math.min(lines.length, start + limit - pageEntries.length)
         for (let i = start; i < end; i++) {
           pageEntries.push({ record, line: lines[i]! })
         }
-        totalMatches += lines.length
+        spans += lines.length
       }
     }
 
-    const { hasMore, notice } = searchPage("matches", offset, pageEntries.length, totalMatches)
+    const { hasMore, notice } = searchPage("matches", offset, pageEntries.length, spans)
+    const metadata = { matches: occurrences, spans, returnedSpans: pageEntries.length, hasMore }
+    const summary = occurrences === spans
+      ? notice || `Found ${occurrences} matches`
+      : [
+          `Found ${occurrences} occurrences across ${spans} display spans.`,
+          pageEntries.length
+            ? `Showing spans ${offset + 1}..${offset + pageEntries.length}.`
+            : `No spans at offset=${offset}.`,
+          ...(hasMore ? [`Pass offset=${offset + pageEntries.length} for the next page.`] : []),
+        ].join(" ")
     if (!pageEntries.length) {
       return {
         title: params.pattern,
-        metadata: { matches: totalMatches, offset, limit, hasMore },
-        output: notice + skipped,
+        metadata: { ...metadata, offset, limit },
+        output: summary + skipped,
       }
     }
 
@@ -365,7 +380,7 @@ export const SearchCodeTool = Tool.define("search_code", {
       readPrefixes,
     )
     check()
-    const outputLines = [notice || `Found ${totalMatches} matches`]
+    const outputLines = [summary]
 
     // Reserve only visible lines. Overlapping context windows share their
     // position and cannot replace an adjacent match or split a matched span.
@@ -407,9 +422,8 @@ export const SearchCodeTool = Tool.define("search_code", {
     return {
       title: params.pattern,
       metadata: {
-        matches: totalMatches,
+        ...metadata,
         ...(offset > 0 ? { offset } : {}),
-        hasMore,
       },
       output: outputLines.join("\n") + skipped,
       sources: presentedMatches.map((match) =>
