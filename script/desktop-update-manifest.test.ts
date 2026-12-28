@@ -61,12 +61,14 @@ describe("desktop update publication contract", () => {
   })
 
   test("verifyPublication accepts Astro hex HTML entities matching CHANGELOG.md", async () => {
-    const entry = releaseNotesFor("0.3.12")
+    const entry = releaseNotesFor("0.3.13")
     const rendered = Bun.markdown
       .html(standaloneReleaseNotes(entry, "en-US"))
       .replaceAll("&amp;", "&#x26;")
       .replaceAll("&quot;", "&#x22;")
-    const page = `<html><body><article id="v0.3.12"><time datetime="${entry.date}">${entry.date}</time><div class="release-copy" lang="en-US">${rendered}</div></article></body></html>`
+      .replaceAll("&lt;", "&#x3C;")
+      .replaceAll("&gt;", ">")
+    const page = `<html><body><article id="v0.3.13"><time datetime="${entry.date}">${entry.date}</time><div class="release-copy" lang="en-US">${rendered}</div></article></body></html>`
     await expect(verifyPublication(entry, "en-US", page)).resolves.toBeUndefined()
   })
 

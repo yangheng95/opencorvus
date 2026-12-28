@@ -69,11 +69,16 @@ function collectPackageFileDiagnostics(
     const issue = inventory.add(relativePath)
     if (issue) {
       const { prior, kind } = issue
-      const message = prior.identity === EXPERT_SQUAD_MANIFEST_PATH
-        ? EXPERT_SQUAD_MANIFEST_PATH + " is owned by the expert squad package manifest"
-        : prior.kind === kind
-          ? "case-collides with package " + kind + " " + prior.identity
-          : (kind === "directory" ? "parent directory " : "") + "collides with package " + prior.kind + " " + prior.identity
+      const message =
+        prior.identity === EXPERT_SQUAD_MANIFEST_PATH
+          ? EXPERT_SQUAD_MANIFEST_PATH + " is owned by the expert squad package manifest"
+          : prior.kind === kind
+            ? "case-collides with package " + kind + " " + prior.identity
+            : (kind === "directory" ? "parent directory " : "") +
+              "collides with package " +
+              prior.kind +
+              " " +
+              prior.identity
       diagnostics.push({ path: diagnosticPath, message })
     }
   }

@@ -16,11 +16,6 @@ import {
 } from "../packages/overlay/src/services/desktop-update"
 
 test("startup downloads an update and a successful retry confirms the prepared version and size after a failed check", async () => {
-  const savedWindow = Object.getOwnPropertyDescriptor(globalThis, "window")
-  Object.defineProperty(globalThis, "window", {
-    configurable: true,
-    value: { __TAURI__: { event: { listen: async () => () => undefined } } },
-  })
   const calls: string[] = []
   let failNextCheck = false
   let finishDownload!: () => void
@@ -47,6 +42,7 @@ test("startup downloads an update and a successful retry confirms the prepared v
     openStream: () => {
       throw new Error("Unexpected stream")
     },
+    listen: async () => () => undefined,
     native: async <C extends NativeCommand>(command: C) => {
       calls.push(command.kind)
       if (command.kind === "desktopUpdate.check") {
@@ -101,7 +97,5 @@ test("startup downloads an update and a successful retry confirms the prepared v
   } finally {
     stopDesktopUpdateMonitor()
     __setHostTransportForTest(undefined)
-    if (savedWindow) Object.defineProperty(globalThis, "window", savedWindow)
-    else Reflect.deleteProperty(globalThis, "window")
   }
 })

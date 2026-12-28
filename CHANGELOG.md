@@ -4,6 +4,60 @@
 
 ## 未发布
 
+## 0.3.13 - 2026-12-28
+
+### zh-CN
+
+#### 升级前请读
+
+- 桌面正式版只接收更高版本的正式版，测试版可以接收更高版本的测试版或正式版。安装 0.3.13 后会继续跟随正式通道，更新下载完成后请确认重启以安装。
+- 从 0.3.12 或更早的第二代数据库（OCV2）版本升级时，应用会自动备份原库并执行非破坏性 OCV2 v29–v35 自动升级（涵盖产物空间结构化副标题指标与变更日志、技能基线载荷规范化、事件策略拦截终态回执、引擎产物媒体类型排序规范化、模型用量事件项目与活动步骤归属回填，以及已中止/失败未计量请求持久化与服务商/模型/智能体维度回填），原有会话、任务、模型配置与产物全部保留，无需手动清理数据。
+
+#### 新增
+
+- **产物空间（Artifact Space）结构化指标与直链导航**：新增结构化副标题指标（`subtitle_metrics_json`）与变更 revision 日志（`artifact_space_change`），支持完整 URL 状态持久化、前进/后退历史导航与直连网络态提示，并收紧任务产物定位器与独立会话归档一致性。
+- **Jupyter 预览、整表复制与多格式图表导出**：新增原生 Jupyter Notebook（`.ipynb`）预览支持、CSV 表格一键整表复制、统一图表多格式下载导出以及全局消息搜索与统一快捷键。
+- **模型用量多维归属与未计量尝试透明统计**：用量事件新增持久化 `project_id`、`provider_activity_id` 与 `step_ordinal` 归属索引并自动回填历史记录（OCV2 v33/v35），同时新增未计量尝试表（`provider_unmeasured_attempt`，OCV2 v34/v35）透明记录已中止与失败的模型请求及其服务商/模型/智能体维度，配合桌面端用量页响应卡片呈现。
+- **JavaScript SDK（`@opencorvus-ai/sdk`）二进制下载与跨项目隔离增强**：基于 OpenAPI `format: "binary"` 自动推导 `parseAs: "blob"` 解码并透传二进制请求体，同步为全部 16 个 Task 读取端点透传 `?directory=` 跨项目作用域参数，对齐全量 483 个接口的双语 OpenAPI 参考文档。
+
+#### 调整
+
+- **核心运行时与多代理权威收敛**：全面收口公共会话对 Task 根会话与 Mission 会话的修改、归档与中止权威边界（统一返回 409 冲突）；将归档状态冻结校验前置至模型/附件预检之前；为任务/使命/草稿/唤醒路由统一 `x-opencorvus-request-id` 请求幂等键校验；加固未决权限期间的收件箱唤醒守卫、崩溃安全推理草稿检查点、僵尸待机工作器回收及工作树项目态 MCP 绑定与快照暂存保护。
+- **终端、Rust 监管器与命令行加固**：增强 Windows ConPTY 终端启动期输入缓冲与预提示符捕获；统一 Rust 桌面监管器与 Tauri 伴生进程的 IPv6 / 随机端口绑定、进程存活检测与升级防死锁逻辑；隔离每进程开发日志并收紧命令行（CLI）布尔/JSON 解析与错误输出契约。
+- **桌面界面层级、窄屏适配与键盘无障碍优化**：将自进化（RSI）演进气泡重锚至聊天顶栏下方右上角并提供会话级非破坏性关闭按钮，同时在斜杠/引用菜单激活时提升输入区层级防遮挡；优化窄视口（`410px`–`560px`）下的任务看板、模型用量 2 列堆叠卡片、专家团详情、任务技能调用、Markdown 双栏分屏、表格工具栏与左下角提醒避让；全表面补齐模态框、MCP 表单、新建任务、模型选择器、Git 差异/丢弃抽屉、电子表格公式栏、演示文稿与时间轴的键盘焦点恢复与输入法组合（IME）守卫。
+
+#### 修复
+
+- 修复 Question、Provider、技能挂载与 MCP 运行时字典在保留属性名（如 `toString`、`constructor`、`__proto__`）上发生的原型链查找异常，并为 `/skill/mount*` 路由补齐专家团标识校验；修复已删除 Mission 唤醒泄漏墓碑内部会话 ID 的问题，以及产物空间读取查询被误做凭据脱敏改写和忽略空字节过滤的问题。
+- 修复自定义模型发现、压缩错误/模型校验、受保护记忆 403 契约、工作树分叉产物引用重绑、Git 回退回执按 patch 分片归属、崩溃恢复未闭合文本/推理分片与跨目录文件改写偏移等高危后端缺陷。
+- 修复 MCP 连接卡片因 `<Show>` 布尔强转导致原始上游错误详情无法展开、未改动编辑草稿按 `Escape` 残留、属性删行焦点丢失、模型选择器连按三次 `Escape` 才能关闭且分组头不吸顶、Univer 电子表格被动抢占焦点、非活跃标签与弹窗延迟触发 LSP 悬浮提示、停靠栏标签在 300px 附近换行抖动以及自动生成 SDK 文件的格式漂移问题。
+
+### en-US
+
+#### Before upgrading
+
+- Stable desktop builds receive only newer stable releases, while beta builds can receive newer beta or stable releases. Installing 0.3.13 keeps you on the stable channel; confirm the restart after the download finishes to install the update.
+- Upgrading from 0.3.12 or an earlier OCV2 release automatically backs up your database and performs non-destructive OCV2 v29–v35 migrations (adding Artifact Space structured subtitle metrics and change revision log, canonicalizing historical skill surface baselines, extending event job fire receipts with `policy_blocked`, canonicalizing engine artifact media-type ordering, backfilling per-project and activity/step provider usage attribution while sealing open timed parts, and adding durable unmeasured provider attempt tracking with provider/model/agent dimensions). All existing sessions, tasks, provider configurations, and artifacts are preserved with no manual cleanup required.
+
+#### Added
+
+- **Artifact Space Structured Metrics & Navigation**: Added structured subtitle metrics (`subtitle_metrics_json`), a durable `artifact_space_change` revision log, full URL state persistence, Back/Forward history navigation, direct dashboard/network status handling, and stricter task locator and standalone archive coherence.
+- **Jupyter `.ipynb` Preview, Full CSV Copy & Unified Chart Downloads**: Added native Jupyter notebook (`.ipynb`) previewing, one-click full-table CSV copy, unified multi-format chart exports, and global message search with consistent shortcuts.
+- **Multi-Dimensional Usage Attribution & Unmeasured Attempt Visibility**: Added durable `project_id`, `provider_activity_id`, and `step_ordinal` attribution with automatic backfill on `provider_usage_event` (OCV2 v33/v35) and a new `provider_unmeasured_attempt` table (OCV2 v34/v35) transparently tracking aborted and failed model attempts with provider, model, and agent dimensions across Usage summaries and narrow-viewport cards.
+- **JavaScript SDK (`@opencorvus-ai/sdk`) Binary & Cross-Project Parity**: Automatically derived `parseAs: "blob"` for all OpenAPI `format: "binary"` download endpoints with binary body passthrough, transmitted `?directory=` across all 16 Task record read routes, and synchronized the 483-operation bilingual OpenAPI reference documentation.
+
+#### Changed
+
+- **Runtime Authority & Concurrency Consolidation**: Enforced unified 409 execution authority on Task root and Mission sessions across public `/session/:id` update, archive, and abort endpoints; checked archive freeze gates ahead of model/upload validation; unified `x-opencorvus-request-id` conflict handling across task, mission, draft, and wake endpoints; and hardened inbox wake guards behind undecided permissions, crash-safe reasoning draft checkpointing, dead standby worker cleanup, and worktree project-scoped MCP binding and snapshot staging.
+- **Terminal, Rust Supervisor & CLI Hardening**: Added Windows ConPTY startup input buffering and pre-prompt capture, aligned IPv6 / port-0 binding and liveness/promotion-deadlock fixes across the Rust process supervisor and Tauri sidecar, isolated per-process dev logs, and tightened CLI JSON/boolean/error output contracts.
+- **Desktop Layering, Narrow-Viewport Density & Keyboard Accessibility**: Re-anchored RSI evolution bubbles to the top-right below the chat header with a non-destructive session snooze button while raising the composer above passive bubbles when slash/mention menus are active; eliminated clipping and overlap on narrow viewports (`410px`–`560px`) across Mission Board, Usage Models (2-column stacked metric cards), Expert Squad detail, Mission Skills, Markdown split view, table toolbars, and bottom-left notice clearance; and unified focus restoration and IME guards across dialogs, MCP forms, Mission Create/Draft, Model Selector, Git diff/discard drawers, Spreadsheet formula bars, Presentations, and Timelines.
+
+#### Fixed
+
+- Fixed prototype-chain lookup crashes on reserved property keys (`toString`, `constructor`, `__proto__`) across Question, Provider, Skill Mount, and MCP runtime dictionaries, added `ExpertSquadIDSchema` validation to `/skill/mount*`, prevented tombstoned internal session IDs from leaking on deleted Mission wakes, and removed credential redaction from read-side Artifact Space search while short-circuiting NUL-byte queries.
+- Fixed backend edge cases across compaction error/model validation, protected memory 403 contracts, forked artifact tool-result rebinding, patch-keyed Git rewind receipts, crash-recovered open text/reasoning parts, and CRLF/indented patch offsets.
+- Fixed hidden MCP raw error details caused by `<Show>` boolean coercion, untouched MCP edit drafts persisting on `Escape`, focus loss when deleting MCP property rows, the 3-Escape Model Selector trap and non-sticky provider headers, passive Univer spreadsheet focus theft, delayed LSP hovers leaking onto inactive tabs/dialogs, 300px dock-tab wrap oscillation, and generated SDK formatting drift.
+
 ## 0.3.12 - 2026-12-26
 
 ### zh-CN

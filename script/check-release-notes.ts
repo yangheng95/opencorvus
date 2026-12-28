@@ -32,6 +32,8 @@ async function publicationText(html: string, selector: string) {
     .replace(/&(?:amp|#38|#x26);/gi, "&")
     .replace(/&(?:quot|#34|#x22);|[“”]/gi, '"')
     .replace(/&(?:apos|#39|#x27);|[‘’]/gi, "'")
+    .replace(/&(?:lt|#60|#x3c);/gi, "<")
+    .replace(/&(?:gt|#62|#x3e);/gi, ">")
     .replace(/…/g, "...")
     .replace(/—/g, "---")
     .replace(/–/g, "--")
