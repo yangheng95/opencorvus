@@ -26,7 +26,7 @@ export function WorkLedgerView(props: WorkLedgerProps & {
 }) {
   const {
     refs, missionCounts, busyMissionLanes, oneListGroups, loading, error, directoryCollapse, reload,
-    pinnedProjects, unpinnedGroups, directoryHints, recentGroup, conversationOrdinals, taskDisplayTitles, selected, canLocate,
+    pinnedProjects, unpinnedGroups, directoryHints, recentGroup, conversationOrdinals, itemDisplayTitleParts, selected, canLocate,
     finishLocate, focusFirstExpandedProject, focusExpandedRow, locateCurrentWork, revealGroup, revealRow,
     selectRow, createRowActions, startMulticaImportInCurrentDirectory, startGlobalChat, prepareStartFromScratch,
     finishCreateMenuClose, updateProjectPinned, updateWorkLedgerOrganization, updateWorkLedgerSort,
@@ -54,7 +54,11 @@ export function WorkLedgerView(props: WorkLedgerProps & {
       tooltipInput={tooltipInput}
       group={group()}
       conversationOrdinal={(row) => row.kind === "chat" ? conversationOrdinals().get(row.id) : undefined}
-      taskTitleOverride={(row) => row.kind === "task" ? taskDisplayTitles().get(row.id) : undefined}
+      itemTitleParts={(row) =>
+        row.kind === "task" || row.kind === "mission"
+          ? itemDisplayTitleParts().get(`${row.kind}:${row.id}`)
+          : undefined
+      }
       dataUi={dataUi}
       directoryHint={directoryHints().get(group().directory)}
       directoryCollapse={directoryCollapse}

@@ -8,6 +8,7 @@ import {
 import { isWorkLedgerRowUnread } from "../../services/work-ledger-unread"
 import { t } from "../../utils/i18n"
 import { isImplicitProjectDirectory, projectNameWithDirectoryHint } from "../../utils/project-directory"
+import type { DisambiguatedTitleParts } from "../../utils/task-display-title"
 import { ProgressiveList } from "../ui/ProgressiveList"
 import { type createProjectLedgerGroupCollapseState, ProjectLedgerGroup } from "../ProjectLedgerGroup"
 import {
@@ -24,7 +25,7 @@ export function WorkLedgerProjectGroupView(props: {
   group: WorkLedgerGroup
   tooltipInput: TooltipInputPriority
   conversationOrdinal: (row: WorkLedgerItemRow) => number | undefined
-  taskTitleOverride?: (row: WorkLedgerItemRow) => string | undefined
+  itemTitleParts?: (row: WorkLedgerItemRow) => DisambiguatedTitleParts | undefined
   dataUi?: string
   directoryHint?: string
   directoryCollapse: ReturnType<typeof createProjectLedgerGroupCollapseState>
@@ -79,7 +80,7 @@ export function WorkLedgerProjectGroupView(props: {
           row={row}
           tooltipInput={props.tooltipInput}
           conversationOrdinal={props.conversationOrdinal(row)}
-          taskTitleOverride={props.taskTitleOverride?.(row)}
+          itemTitleParts={props.itemTitleParts}
           selected={props.selected(row)}
           isSelected={props.selected}
           onSelect={props.onSelect}

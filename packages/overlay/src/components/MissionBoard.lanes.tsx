@@ -18,6 +18,7 @@ export function MissionBoardLanes(props: {
   projectLabel?: string
   canBrowse: boolean
   projects: ReadonlyMap<string, ProjectOption>
+  missionDisplayTitle: (mission: MissionRecord) => string
   pendingAction: Accessor<{ kind: "dispatch" | "delete"; missionID: string } | null>
   laneMissions: (lane: MissionBoardLane) => MissionRecord[]
   laneHeadings: Partial<Record<MissionBoardLane, HTMLHeadingElement>>
@@ -140,6 +141,7 @@ export function MissionBoardLanes(props: {
                     {(mission) => (
                       <MissionBoardCard
                         mission={mission}
+                        displayTitle={props.missionDisplayTitle(mission)}
                         project={props.projects.get(projectDirectoryKey(mission.directory))}
                         siblingTitles={props.layout === "board" ? laneMissions(lane).map((item) => item.title) : undefined}
                         searchQuery={props.search}
@@ -160,7 +162,7 @@ export function MissionBoardLanes(props: {
                             sessionID: mission.sessionID,
                             directory: mission.directory,
                             productPillar: mission.productPillar,
-                            title: mission.title,
+                            title: props.missionDisplayTitle(mission),
                             expectedRequest: mission.pendingPrompt!.text,
                           })
                         }

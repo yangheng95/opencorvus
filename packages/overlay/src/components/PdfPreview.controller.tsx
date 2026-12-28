@@ -255,14 +255,35 @@ export function createPdfPreview(props: Parameters<typeof createPdfReading>[0]) 
       { root: element, threshold: [0, 0.001, 0.5, 1] },
     )
     for (const frame of frames.values()) reading.visibility.observe(frame)
-    reading.resizeObserver = new ResizeObserver(([entry]) => {
-      if (entry.target !== reading.viewportHost) return
-      if (!reading.pending) restorePosition()
-      if (!entry.contentRect.width || !entry.contentRect.height) return
-      setViewportSize({ width: Math.floor(entry.contentRect.width), height: Math.floor(entry.contentRect.height) })
+    const outer = element.closest<HTMLElement>(".msg-artifact-file__pdf-preview")
+    const syncViewportSize = () => {
+      if (element !== reading.viewportHost) return
+      const style = getComputedStyle(element)
+      const padX = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0)
+      const padY = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0)
+      const width = Math.floor(Math.max(0, element.clientWidth - padX))
+      const height = Math.floor(Math.max(0, element.clientHeight - padY))
+      if (!width || !height) return
+      let fitHeight = height
+      if (outer && outer.clientHeight > 0) {
+        const findBar = outer.querySelector<HTMLElement>(".msg-artifact-file__find")
+        const stickyHeight = findBar ? findBar.getBoundingClientRect().height : 0
+        const maxOuterVisible = Math.max(0, outer.clientHeight - stickyHeight - padY)
+        if (maxOuterVisible > 0) {
+          fitHeight = Math.min(height, Math.floor(maxOuterVisible))
+        }
+      }
+      setViewportSize({ width, height, fitHeight })
       restoreReading.schedule()
+    }
+    reading.resizeObserver = new ResizeObserver((entries) => {
+      if (!entries.some((entry) => entry.target === reading.viewportHost || entry.target === outer)) return
+      if (!reading.pending) restorePosition()
+      syncViewportSize()
     })
     reading.resizeObserver.observe(element)
+    if (outer) reading.resizeObserver.observe(outer)
+    syncViewportSize()
   }
 
   onCleanup(() => {

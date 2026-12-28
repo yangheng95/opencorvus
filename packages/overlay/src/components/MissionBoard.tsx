@@ -24,7 +24,7 @@ export function MissionBoard(props: MissionBoardProps) {
   const {
     refs, search, setSearch, layout, setSelectedProjectKey, createOpen, setCreateOpen, setSavedDraftReceipt,
     pendingAction, actionError, setActionError, editingDraft, setEditingDraft, laneHeadings, projectContextID,
-    searchHintID, currentSavedDraftReceipt, projectContexts, editingDraftProjectLabel, projectOptions,
+    searchHintID, currentSavedDraftReceipt, missionDisplayTitle, projectContexts, editingDraftProjectLabel, projectOptions,
     selectedProject, projectDirectory, visibleMissions, hasAcceptedBoard, canBrowseSearchResults,
     searchNavigation, laneMissions, filtersActive, resetFilters, readBusy, showReadIssue, openCreateDialog,
     recordDraftSave, saveDraftEdit, refreshRead, retryRead, changeLayout, jumpToLane, dispatchMission,
@@ -142,47 +142,50 @@ export function MissionBoard(props: MissionBoardProps) {
       </div>
 
       <Show when={currentSavedDraftReceipt()}>
-        {(receipt) => (
-          <Feedback
-            class="mission-board__saved"
-            tone="success"
-            actions={
-              <>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  tone="neutral"
-                  ref={refs.openSavedDraftButton}
-                  disabled={Boolean(pendingAction())}
-                  aria-label={t("mission_board.open_mission", { title: receipt().title })}
-                  onClick={() => {
-                    const mission = currentSavedDraftReceipt()
-                    if (mission) void props.onOpenMission(mission)
-                  }}
-                >
-                  {t("mission_board.draft_saved.open")}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  tone="neutral"
-                  onClick={() => {
-                    setSavedDraftReceipt(null)
-                    refs.createButton?.focus({ preventScroll: true })
-                  }}
-                >
-                  {t("common.dismiss")}
-                </Button>
-              </>
-            }
-          >
-            <span class="mission-board__saved-title" title={receipt().title}>
-              {t("mission_board.draft_saved.title", { title: receipt().title })}
-            </span>
-          </Feedback>
-        )}
+        {(receipt) => {
+          const receiptTitle = () => missionDisplayTitle(receipt())
+          return (
+            <Feedback
+              class="mission-board__saved"
+              tone="success"
+              actions={
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    tone="neutral"
+                    ref={refs.openSavedDraftButton}
+                    disabled={Boolean(pendingAction())}
+                    aria-label={t("mission_board.open_mission", { title: receiptTitle() })}
+                    onClick={() => {
+                      const mission = currentSavedDraftReceipt()
+                      if (mission) void props.onOpenMission(mission)
+                    }}
+                  >
+                    {t("mission_board.draft_saved.open")}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    tone="neutral"
+                    onClick={() => {
+                      setSavedDraftReceipt(null)
+                      refs.createButton?.focus({ preventScroll: true })
+                    }}
+                  >
+                    {t("common.dismiss")}
+                  </Button>
+                </>
+              }
+            >
+              <span class="mission-board__saved-title" title={receiptTitle()}>
+                {t("mission_board.draft_saved.title", { title: receiptTitle() })}
+              </span>
+            </Feedback>
+          )
+        }}
       </Show>
       <Show when={actionError()}>
         <Feedback
@@ -230,6 +233,7 @@ export function MissionBoard(props: MissionBoardProps) {
         layout={layout()} search={search()} projectLabel={selectedProject()?.label}
         canBrowse={canBrowseSearchResults()} projects={projectContexts()} pendingAction={pendingAction}
         laneMissions={laneMissions} laneHeadings={laneHeadings} jumpToLane={jumpToLane}
+        missionDisplayTitle={missionDisplayTitle}
         viewportRef={(element) => { refs.lanesElement = element }}
         onKeyDown={searchNavigation.handleResultKeyDown}
         resetFilters={resetFilters} openCreateDialog={openCreateDialog}
@@ -238,6 +242,7 @@ export function MissionBoard(props: MissionBoardProps) {
       />
       <MissionDraftEditDialog
         target={editingDraft()}
+        displayTitle={editingDraft() ? missionDisplayTitle(editingDraft()!) : undefined}
         projectLabel={editingDraftProjectLabel()}
         onClose={() => setEditingDraft(null)}
         onSave={saveDraftEdit}

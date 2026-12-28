@@ -65,9 +65,10 @@ export function createPdfReading(props: {
   const [zoomIntent, setZoomIntent] = createSignal<number | "page">(1)
   const [rotation, setRotation] = createSignal(0)
   const [viewportSize, setViewportSize] = createSignal(
-    { width: 0, height: 0 },
+    { width: 0, height: 0, fitHeight: 0 },
     {
-      equals: (previous, next) => previous.width === next.width && previous.height === next.height,
+      equals: (previous, next) =>
+        previous.width === next.width && previous.height === next.height && previous.fitHeight === next.fitHeight,
     },
   )
   const [error, setError] = createSignal<unknown>()
@@ -114,11 +115,12 @@ export function createPdfReading(props: {
     if (intent !== "page") return intent
     const natural = pageViewport()
     const size = viewportSize()
-    if (!natural || size.width <= 0 || size.height <= 0) return 1
+    const availableHeight = size.fitHeight || size.height
+    if (!natural || size.width <= 0 || availableHeight <= 0) return 1
     return pdfFitZoom({
       viewport: natural,
       availableWidth: size.width,
-      availableHeight: size.height,
+      availableHeight,
       fitScale: size.width / natural.width,
     })
   })
@@ -282,6 +284,19 @@ export function createPdfReading(props: {
     } else {
       viewport.scrollLeft += rect.left - box.left + anchor.x * rect.width
       viewport.scrollTop += rect.top - box.top + anchor.y * rect.height
+      const outer = viewport.closest<HTMLElement>(".msg-artifact-file__pdf-preview")
+      if (outer && outer.scrollHeight > outer.clientHeight) {
+        const outerRect = outer.getBoundingClientRect()
+        const vpRect = viewport.getBoundingClientRect()
+        const findBar = outer.querySelector<HTMLElement>(".msg-artifact-file__find")
+        const stickyBottom = outerRect.top + (findBar?.getBoundingClientRect().height ?? 0)
+        if (vpRect.bottom > outerRect.bottom + 1 && vpRect.top > stickyBottom + 1) {
+          const delta = Math.min(vpRect.top - stickyBottom, vpRect.bottom - outerRect.bottom)
+          outer.scrollTop = Math.min(outer.scrollHeight - outer.clientHeight, outer.scrollTop + delta)
+        } else if (vpRect.top < stickyBottom - 1) {
+          outer.scrollTop = Math.max(0, outer.scrollTop - (stickyBottom - vpRect.top))
+        }
+      }
     }
     if (focus && (document.activeElement === focus || (!focus.isConnected && document.activeElement === document.body)))
       item.host.focus({ preventScroll: true })

@@ -24,7 +24,7 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
   const {
     refs, loading, busyAction, showForm, displayedError, initialLoadError, feedbackRetryPending,
     deletionNeedsRetry, listActionDisabled, automationsByID, selectedID, selected, filteredAutomations,
-    filtersActive, search, setSearch, filter, setFilter, scopeFilter, setScopeFilter, clearFilters, targetLabel,
+    filtersActive, search, setSearch, filter, setFilter, scopeFilter, setScopeFilter, clearFilters, displayName, targetLabel,
     deletionLabel, selectAutomation, beginCreate, beginSuggestion, confirmRemoveAutomation, scope, projectRead, projectSearchIncomplete,
   } = controller
 
@@ -176,7 +176,7 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                                 <Icon name={automation().status === "active" ? "run" : "scheduled"} />
                                 <span class="automation-list-item__copy">
                                   <span class="automation-list-item__top">
-                                    <strong title={automation().name}>{automation().name}</strong>
+                                    <strong title={displayName(automation())}>{displayName(automation())}</strong>
                                     <span title={targetLabel(automation())}>{targetLabel(automation())}</span>
                                   </span>
                                   <span class="automation-list-item__timing">

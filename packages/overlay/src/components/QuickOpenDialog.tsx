@@ -284,7 +284,7 @@ export function QuickOpenDialog() {
                               class="quick-open-item__split-btn"
                               data-ui="quick-open-open-split"
                               title={t("right_dock.split.open_to_side_hint")}
-                              aria-label={`${t("right_dock.split.open_to_side")}: ${item.fileName}`}
+                              aria-label={`${t("right_dock.split.open_to_side")}: ${item.path}`}
                               onFocus={() => setSelectedIndex(index())}
                               onClick={(event) => {
                                 event.stopPropagation()

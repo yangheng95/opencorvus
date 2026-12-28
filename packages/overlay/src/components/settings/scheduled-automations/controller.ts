@@ -180,7 +180,7 @@ export function createScheduledAutomationsController(
     const authority = captureApiAuthority()
     const owns = () => !reads.disposed && props.active && !busyAction() && isApiAuthorityCurrent(authority)
     const visibleRowIDs = list.filteredAutomations().map((item) => item.id)
-    let message = t("automations.delete_confirm", { name: automation.name })
+    let message = t("automations.delete_confirm", { name: list.displayName(automation) })
     if (automation.target.scope === "project") {
       const targets = automation.target.projectIds.map((id) => {
         const project = projectsByID().get(id)

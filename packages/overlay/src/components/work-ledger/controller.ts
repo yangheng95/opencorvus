@@ -21,7 +21,7 @@ import type { PersistedOverlaySettings } from "../../services/persisted-overlay-
 import { saveSettings, settingsStore, setSettingsStore } from "../../store/settings"
 import { t } from "../../utils/i18n"
 import { projectDirectoryHints, projectDirectoryKey } from "../../utils/project-directory"
-import { buildDisambiguatedTaskTitles } from "../../utils/task-display-title"
+import { buildDisambiguatedTitleParts, type DisambiguatedTitleParts } from "../../utils/task-display-title"
 import { createProjectLedgerGroupCollapseState } from "../ProjectLedgerGroup"
 import {
   type WorkLedgerGroup, type RenderWorkLedgerTopLevelItemRow, type WorkLedgerProps, type WorkLedgerController,
@@ -382,17 +382,22 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
     }
   })
   const conversationOrdinals = createMemo(() => workLedgerConversationOrdinals(groups.flatMap((group) => group.items)))
-  const taskDisplayTitles = createMemo(() => {
+  const itemDisplayTitleParts = createMemo(() => {
     const allTasks: Array<{ id: string; title: string }> = []
+    const allMissions: Array<{ id: string; title: string }> = []
     for (const group of groups) {
       for (const item of group.items) {
         if (item.kind === "task") allTasks.push(item)
         else if (item.kind === "mission") {
+          allMissions.push(item)
           for (const task of item.tasks) allTasks.push(task)
         }
       }
     }
-    return buildDisambiguatedTaskTitles(allTasks)
+    const parts = new Map<string, DisambiguatedTitleParts>()
+    for (const [id, entry] of buildDisambiguatedTitleParts(allTasks)) parts.set(`task:${id}`, entry)
+    for (const [id, entry] of buildDisambiguatedTitleParts(allMissions)) parts.set(`mission:${id}`, entry)
+    return parts
   })
 
   function selected(row: WorkLedgerItemRow): boolean {
@@ -619,7 +624,7 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
 
   return {
     refs, missionCounts, busyMissionLanes, oneListGroups, loading, error, directoryCollapse, reload,
-    pinnedProjects, unpinnedGroups, directoryHints, recentGroup, conversationOrdinals, taskDisplayTitles, selected, canLocate,
+    pinnedProjects, unpinnedGroups, directoryHints, recentGroup, conversationOrdinals, itemDisplayTitleParts, selected, canLocate,
     finishLocate, focusFirstExpandedProject, focusExpandedRow, locateCurrentWork, revealGroup, revealRow,
     selectRow, createRowActions, startMulticaImportInCurrentDirectory, startGlobalChat, prepareStartFromScratch,
     finishCreateMenuClose, updateProjectPinned, updateWorkLedgerOrganization, updateWorkLedgerSort,

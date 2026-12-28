@@ -221,8 +221,10 @@ export default function ExpertSquadMarketPanel() {
                         {squadMonogram(entry.name || entry.label || entry.id)}
                       </span>
                       <div class="expert-squad-market-card__identity">
-                        <strong id={titleID()}>{entry.name || entry.label}</strong>
-                        <span>
+                        <strong id={titleID()} title={entry.name || entry.label}>
+                          {entry.name || entry.label}
+                        </strong>
+                        <span title={`${entry.namespace}/${entry.id} · v${entry.version}`}>
                           {entry.namespace}/{entry.id} · v{entry.version}
                         </span>
                       </div>

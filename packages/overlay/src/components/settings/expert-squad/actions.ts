@@ -400,12 +400,17 @@ export function createSquadActions(scope: SquadCatalog) {
   ): Promise<void> {
     const captured = captureCatalogActionScope()
     if (!captured || activeBusy() || uninstallDialogOpen) return
+    const scopeLabel = t(installedScope === "project" ? "expert_squad.package_project" : "expert_squad.package_global")
+    const qualifiedIdentity =
+      installedScope === "project" && captured.scope.directory
+        ? `${id} (${scopeLabel} · ${captured.scope.directory})`
+        : `${id} (${scopeLabel})`
     uninstallDialogOpen = true
     let dialog: Awaited<ReturnType<typeof showAppDialog>>
     try {
       dialog = await showAppDialog({
         title: t("expert_squad.uninstall"),
-        message: t("expert_squad.uninstall_confirm_replace", { id }),
+        message: t("expert_squad.uninstall_confirm_replace", { id: qualifiedIdentity }),
         cancel: true,
         okLabel: t("expert_squad.uninstall"),
         okTone: "danger",

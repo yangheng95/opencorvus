@@ -1,6 +1,7 @@
 import { For, Show } from "solid-js"
 import { Portal } from "solid-js/web"
 import { boardStore } from "../../store/board"
+import { workLedgerDisambiguatedItemTitle } from "../../services/work-ledger"
 import { t } from "../../utils/i18n"
 import { taskActivityStatusOrIdleLabel } from "../../utils/status-labels"
 import { Icon } from "../ui/Icon"
@@ -39,7 +40,9 @@ export function ConversationView(props: ConversationProps & { controller: Conver
               <span class="chat-empty-kicker">
                 {mission().pendingPromptText ? t("mission_board.create.manual_draft") : t("chat.empty")}
               </span>
-              <h2 class="chat-empty-title">{mission().title || t("mission.title")}</h2>
+              <h2 class="chat-empty-title">
+                {mission().title ? workLedgerDisambiguatedItemTitle(mission()) : t("mission.title")}
+              </h2>
               <Show when={mission().pendingPromptText} keyed>
                 {(request) => (
                   <div

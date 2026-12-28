@@ -11,6 +11,8 @@ import { captureApiAuthority } from "../services/api"
 import { formatErrorDetails } from "../services/diagnostics"
 import { localeTag, t } from "../utils/i18n"
 import { isImeKeyboardEvent, isPlainEscapeKey } from "../utils/keyboard"
+import { formatLocalizedSessionTitle } from "../utils/session-title"
+import { buildDisambiguatedTitleParts } from "../utils/task-display-title"
 import { ArtifactSpaceCard } from "./ArtifactSpaceCard"
 import { ArtifactSpaceInspector } from "./ArtifactSpaceInspector"
 import { Button } from "./ui/Button"
@@ -389,27 +391,45 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
               </div>
             </Match>
             <Match when={readState() === "items"}>
-              <div
-                class={layout() === "grid" ? "artifact-space__grid" : "artifact-space__list"}
-                data-layout={layout()}
-              >
-                <Key each={items()} by="id">
-                  {(item) => (
-                    <ArtifactSpaceCard
-                      item={item()}
-                      layout={layout()}
-                      sort={sort()}
-                      selected={selectedID() === item().id}
-                      pinBusy={pinBusy()}
-                      downloadBusy={downloadBusy()}
-                      onSelect={handleSelectItem}
-                      onTogglePin={(entry) => void handleTogglePin(entry)}
-                      onDownload={(entry) => void handleDownload(entry)}
-                      onJumpToSource={(entry) => void props.onJumpToSource(entry)}
-                    />
-                  )}
-                </Key>
-              </div>
+              {(() => {
+                const pinDisambiguators = createMemo(() => {
+                  const parts = buildDisambiguatedTitleParts(
+                    items().map((entry) => ({
+                      id: entry.id,
+                      title: `${entry.title.trim()}\0${formatLocalizedSessionTitle(entry.ownerTitle).trim()}`,
+                    })),
+                  )
+                  const suffixes = new Map<string, string>()
+                  for (const [id, entry] of parts) {
+                    if (entry.suffix) suffixes.set(id, entry.suffix)
+                  }
+                  return suffixes
+                })
+                return (
+                  <div
+                    class={layout() === "grid" ? "artifact-space__grid" : "artifact-space__list"}
+                    data-layout={layout()}
+                  >
+                    <Key each={items()} by="id">
+                      {(item) => (
+                        <ArtifactSpaceCard
+                          item={item()}
+                          layout={layout()}
+                          sort={sort()}
+                          selected={selectedID() === item().id}
+                          pinBusy={pinBusy()}
+                          downloadBusy={downloadBusy()}
+                          pinDisambiguator={pinDisambiguators().get(item().id)}
+                          onSelect={handleSelectItem}
+                          onTogglePin={(entry) => void handleTogglePin(entry)}
+                          onDownload={(entry) => void handleDownload(entry)}
+                          onJumpToSource={(entry) => void props.onJumpToSource(entry)}
+                        />
+                      )}
+                    </Key>
+                  </div>
+                )
+              })()}
               <Show when={nextCursor()}>
                 <div class="artifact-space__load-more">
                   <Button

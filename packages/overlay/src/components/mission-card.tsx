@@ -41,6 +41,7 @@ export { missionSearchParts }
 
 export function MissionBoardCard(props: {
   mission: MissionRecord
+  displayTitle?: string
   project: ProjectOption | undefined
   siblingTitles?: readonly string[]
   searchQuery: string
@@ -106,9 +107,14 @@ export function MissionBoardCard(props: {
     return outcome?.kind === "blocked" ? outcome : undefined
   })
   const summaryLines = createMemo(() => missionCardSummaryLines(props.mission, props.searchQuery))
-  const displayTitle = createMemo(() =>
-    missionCardDisplayTitle(props.mission.title, props.siblingTitles ?? []),
-  )
+  const resolvedTitle = createMemo(() => props.displayTitle ?? props.mission.title)
+  const displayTitle = createMemo(() => {
+    const full = resolvedTitle()
+    const baseShort = missionCardDisplayTitle(props.mission.title, props.siblingTitles ?? [])
+    if (full === props.mission.title) return baseShort
+    const suffix = full.slice(props.mission.title.length)
+    return `${baseShort}${suffix}`
+  })
 
   return (
     <ContextMenu.Root>
@@ -129,8 +135,8 @@ export function MissionBoardCard(props: {
           data-ui="mission-board-card-open"
           id={openLabelID}
           ref={(element) => { openButton = element }}
-          title={props.mission.title}
-          aria-label={t("mission_board.open_mission", { title: props.mission.title })}
+          title={resolvedTitle()}
+          aria-label={t("mission_board.open_mission", { title: resolvedTitle() })}
           aria-labelledby={props.project ? `${openLabelID}${projectLabelRefs()}` : undefined}
           aria-keyshortcuts={props.searchResult ? "ArrowUp ArrowDown PageUp PageDown Escape" : undefined}
           aria-disabled={props.actionBusy || undefined}

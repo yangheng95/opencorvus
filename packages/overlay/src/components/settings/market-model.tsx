@@ -251,7 +251,13 @@ export function createMarketModel() {
     return result?.kind === "ready" ? result.nextCursor : null
   })
   const showGallerySection = createMemo(
-    () => (catalogTotalCount() ?? 0) > 0 || marketEntries().length > 0 || Boolean(galleryQuery().trim()) || galleryPillar() !== "all",
+    () =>
+      Boolean(marketDirectory()) &&
+      (catalogTotalCount() === null ||
+        (catalogTotalCount() ?? 0) > 0 ||
+        marketEntries().length > 0 ||
+        Boolean(galleryQuery().trim()) ||
+        galleryPillar() !== "all"),
   )
   const loadMoreMarketEntries = async () => {
     const source = marketSource()

@@ -287,18 +287,33 @@
 }
 
 .work-row-title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--ui-gap-3xs);
+  flex: 1 1 auto;
   min-width: calc(48px * var(--ui-scale));
   max-width: 100%;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-body);
   line-height: var(--ui-line-height-tight);
 }
 
-.work-row-title {
-  flex: 1 1 auto;
+.work-row-title-base {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.work-row-title-suffix {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
 }
 
 .work-row-pin-mark,

@@ -38,7 +38,7 @@ import { settingsStore, setSettingsStore } from "../store/settings"
 import { conversationSourceExperience, isConversationSource } from "../services/conversation-session"
 import { conversationExperienceFromProductPillar } from "@opencorvus-ai/transport-protocol"
 import { boardStore, activeTaskID, activeSessionID } from "../store/board"
-import { workLedgerActiveItem } from "../services/work-ledger"
+import { workLedgerActiveItem, workLedgerDisambiguatedItemTitle } from "../services/work-ledger"
 import { t } from "../utils/i18n"
 import { Button } from "../components/ui/Button"
 import { sidebarCollapsedForLayout, sidebarNeedsReadingSpace, setNarrowSidebarExpanded } from "./layout"
@@ -178,10 +178,12 @@ export function OverlayRoot() {
               ? t("work.launcher.title")
               : t("coding_assistant.launcher.title")
             : activeItem?.title
-              ? formatLocalizedSessionTitle(activeItem.title, {
-                  experience: activeItem.kind === "chat" ? activeItem.experience : undefined,
-                  pendingDefaultTitle: activeItem.kind === "chat" && isPendingDefaultConversationTitle(activeItem),
-                })
+              ? activeItem.kind === "task" || activeItem.kind === "mission"
+                ? workLedgerDisambiguatedItemTitle(activeItem)
+                : formatLocalizedSessionTitle(activeItem.title, {
+                    experience: activeItem.experience,
+                    pendingDefaultTitle: isPendingDefaultConversationTitle(activeItem),
+                  })
               : (primaryCenterPanel() === "mission"
                 ? t("mission.title")
                 : primaryCenterPanel() === "chat" || isConversationSource()

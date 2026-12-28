@@ -19,6 +19,7 @@ import { formatLocalizedSessionTitle, isPendingDefaultConversationTitle } from "
 import { localeTag, t } from "../utils/i18n"
 import { directoryScopedPath } from "./task-path"
 import { projectDirectoryKey } from "../utils/project-directory"
+import { buildDisambiguatedTaskTitles } from "../utils/task-display-title"
 import type { BoardSource } from "../store/board"
 
 export const WORK_LEDGER_SEARCH_DELAY_MS = 150
@@ -213,6 +214,21 @@ export function workLedgerActiveItem(input: { taskID?: string; sessionID?: strin
   if (input.taskID) return workLedgerTaskExecution(input.taskID)
   if (input.sessionID) return workLedgerSessionExecution(input.sessionID)
   return null
+}
+
+export function workLedgerDisambiguatedItemTitle(
+  item: Pick<WorkLedgerItemRow, "kind" | "id" | "title">,
+): string {
+  if (item.kind !== "task" && item.kind !== "mission") return item.title
+  const peers: Array<{ id: string; title: string }> = []
+  let seenSelf = false
+  for (const row of currentRows().values()) {
+    if (row.kind !== item.kind) continue
+    if (row.id === item.id) seenSelf = true
+    peers.push({ id: row.id, title: row.title })
+  }
+  if (!seenSelf) peers.push({ id: item.id, title: item.title })
+  return buildDisambiguatedTaskTitles(peers).get(item.id) ?? item.title
 }
 
 export function workLedgerPresentationStatus(row: WorkLedgerItemRow): WorkLedgerPresentationStatus {

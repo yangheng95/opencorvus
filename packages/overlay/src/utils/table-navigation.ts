@@ -50,7 +50,12 @@ export function resolveTablePostCommitTarget(
 
 /** Nearest edge on either axis, in scroll-container coordinates. */
 function revealOffset(offset: number, size: number, start: number, end: number, inset: number, padding: number) {
-  const gap = Math.max(0, Math.min(padding, (size - inset - (end - start)) / 2))
+  const available = Math.max(0, size - inset)
+  // When an active cell editor is taller than the visible region beneath the
+  // sticky header, anchor its top edge below the header instead of bottom-aligning
+  // the cell and shoving its first typed line under the header.
+  if (end - start >= available) return Math.max(0, Math.floor(start - inset))
+  const gap = Math.max(0, Math.min(padding, (available - (end - start)) / 2))
   if (start < offset + inset + gap) return Math.max(0, Math.floor(start - inset - gap))
   if (end > offset + size - gap) return Math.max(0, Math.ceil(end - size + gap))
   return offset

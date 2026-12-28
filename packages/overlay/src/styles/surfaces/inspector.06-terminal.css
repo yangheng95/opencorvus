@@ -189,7 +189,7 @@
 }
 
 .terminal-panel__pane {
-  container: terminal-pane / inline-size;
+  container: terminal-pane / size;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -413,6 +413,37 @@
 
   .terminal-panel__search-bar > :last-child {
     margin-inline-start: auto;
+  }
+}
+
+@container terminal-pane (height < 190px) {
+  .terminal-panel__pane-header {
+    min-height: calc(19px * var(--ui-scale));
+    padding-inline: var(--ui-gap-sm) var(--ui-gap-xs);
+  }
+
+  .terminal-panel__search-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: calc(2px * var(--ui-scale)) var(--ui-gap-sm);
+    gap: var(--ui-gap-3xs);
+    --oc-input-height: calc(22px * var(--ui-scale));
+    --oc-button-height: calc(22px * var(--ui-scale));
+  }
+
+  .terminal-panel__search-bar > :first-child {
+    flex: 1 0 calc(140px * var(--ui-scale));
+    flex-basis: calc(140px * var(--ui-scale));
+  }
+
+  .terminal-panel__search-bar > :last-child {
+    margin-inline-start: 0;
+  }
+
+  .terminal-panel__stage {
+    padding: calc(2px * var(--ui-scale)) var(--ui-gap-sm);
+    min-height: calc(28px * var(--ui-scale));
   }
 }
 

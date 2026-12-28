@@ -258,7 +258,7 @@
 }
 
 @container file-editor-pane (max-height: 460px) {
-  .file-editor-body[data-md-split="true"] .file-editor-language {
+  .file-editor-body:is([data-md-split="true"], :has(.cm-search)) .file-editor-language {
     flex-wrap: nowrap;
     overflow-x: auto;
     scrollbar-width: none;
@@ -266,22 +266,22 @@
     column-gap: var(--ui-gap-xs);
   }
 
-  .file-editor-body[data-md-split="true"] .file-editor-language .file-editor-search-feedback {
+  .file-editor-body:is([data-md-split="true"], :has(.cm-search)) .file-editor-language .file-editor-search-feedback {
     flex: 0 0 auto;
     max-block-size: none;
     white-space: nowrap;
   }
 
-  .file-editor-body[data-md-split="true"] .file-editor-code .cm-content {
+  .file-editor-body:is([data-md-split="true"], :has(.cm-search)) .file-editor-code .cm-content {
     padding: var(--ui-gap-xs) var(--ui-gap-sm);
   }
 
-  .file-editor-body[data-md-split="true"] .file-editor-code .cm-panel.cm-search {
+  .file-editor-body:is([data-md-split="true"], :has(.cm-search)) .file-editor-code .cm-panel.cm-search {
     padding: var(--ui-gap-xs) calc(var(--oc-density-icon-button) + var(--ui-gap-xs)) var(--ui-gap-xs) var(--ui-gap-sm);
   }
 
-  .file-editor-body[data-md-split="true"] .file-editor-code .cm-panels:has(.cm-search) {
-    max-height: min(68%, max(calc(44px * var(--ui-scale)), calc(100% - calc(28px * var(--ui-scale)))));
+  .file-editor-body:is([data-md-split="true"], :has(.cm-search)) .file-editor-code .cm-panels:has(.cm-search) {
+    max-height: min(72%, max(calc(48px * var(--ui-scale)), calc(100% - calc(26px * var(--ui-scale)))));
   }
 }
 
@@ -296,13 +296,15 @@
     min-height: 0;
   }
 
+  .right-dock-body[data-split="true"] .file-editor-code .cm-scroller,
   .file-editor-code .cm-scroller {
-    min-height: clamp(calc(24px * var(--ui-scale)), 32%, calc(48px * var(--ui-scale)));
+    min-height: clamp(calc(24px * var(--ui-scale)), 28%, calc(42px * var(--ui-scale)));
   }
 
   .file-editor-code .cm-panels:has(.cm-search) {
     flex: 0 1 auto;
-    max-height: min(66%, max(calc(34px * var(--ui-scale)), calc(100% - calc(26px * var(--ui-scale)))));
+    min-height: min(calc(46px * var(--ui-scale)), 68%);
+    max-height: min(72%, max(calc(46px * var(--ui-scale)), calc(100% - calc(26px * var(--ui-scale)))));
     overflow-y: auto;
     overscroll-behavior: contain;
   }

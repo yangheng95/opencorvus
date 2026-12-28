@@ -135,6 +135,7 @@ interface ArtifactSpaceCardProps {
   selected: boolean
   pinBusy: boolean
   downloadBusy: boolean
+  pinDisambiguator?: string
   onSelect: (item: ArtifactSpaceItem) => void
   onTogglePin: (item: ArtifactSpaceItem) => void
   onDownload: (item: ArtifactSpaceItem) => void
@@ -175,6 +176,8 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
       ownerTitle(),
       forkCopyLabel(),
       props.item.archived !== null ? t("space.badge.archived") : null,
+      props.pinDisambiguator ? artifactSpaceSubtitle(props.item) : null,
+      props.pinDisambiguator ?? null,
     ].filter((value): value is string => Boolean(value && value !== props.item.title))
     return qualifiers.length > 0
       ? `${action}: ${props.item.title} (${qualifiers.join(" · ")})`

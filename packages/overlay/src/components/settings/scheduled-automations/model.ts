@@ -229,6 +229,7 @@ export interface ScheduledAutomationsController {
   scopeFilter: Accessor<AutomationScopeFilter>
   setScopeFilter: Setter<AutomationScopeFilter>
   clearFilters: () => void
+  displayName: (automation: AutomationView) => string
   targetLabel: (automation: AutomationView) => string
   runProjectLabel: (run: AutomationRunView) => string | undefined
   deletionLabel: (automation: AutomationView) => string

@@ -70,7 +70,7 @@ export function AutomationDetail(props: {
   } = view
   const {
     refs, busyAction, runningAutomationID, hasUnconfirmedRun, statusNeedsCheck, deletionNeedsRetry,
-    selectedRunState, runProjectLabel, loadRuns, returnToList, beginEdit, performRun,
+    selectedRunState, displayName, runProjectLabel, loadRuns, returnToList, beginEdit, performRun,
     performStatusChange, confirmRemoveAutomation, openRunSession, projectsByID,
   } = controller
   const acceptedFires = () => selectedRunState()?.fires
@@ -131,7 +131,7 @@ export function AutomationDetail(props: {
     <header class="automation-detail-header">
       <div>
         <div class="automation-detail-heading">
-          <h3>{automation().name}</h3>
+          <h3>{displayName(automation())}</h3>
           <Badge tone={statusNeedsCheck() || deletionNeedsRetry(automation().id) ? "neutral" : statusTone(automation().status)}>
             {t(deletionNeedsRetry(automation().id) ? "automations.deletion_unconfirmed"
               : statusNeedsCheck() ? "automations.status.unconfirmed" : `automations.status.${automation().status}`)}

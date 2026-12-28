@@ -344,6 +344,9 @@ export function createPaletteCommands(
     const taskDisplayTitles = buildDisambiguatedTaskTitles(
       ledger.filter((item): item is Extract<typeof item, { kind: "task" }> => item.kind === "task"),
     )
+    const missionDisplayTitles = buildDisambiguatedTaskTitles(
+      ledger.filter((item): item is Extract<typeof item, { kind: "mission" }> => item.kind === "mission"),
+    )
     for (const row of ledger) {
       cmds.push({
         id: `ledger:${row.kind}:${row.id}`,
@@ -357,7 +360,7 @@ export function createPaletteCommands(
           ? workLedgerConversationTitle(row, conversationOrdinals.get(row.id))
           : row.kind === "task"
             ? taskDisplayTitles.get(row.id) ?? (row.title || row.id)
-            : row.title || row.id,
+            : missionDisplayTitles.get(row.id) ?? (row.title || row.id),
         hint: rowCommandHint(row),
         pendingMissionRequest: row.kind === "mission" ? row.pendingPromptText : undefined,
         group: t("cmdk.group.work"),

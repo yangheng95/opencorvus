@@ -20,6 +20,7 @@ import {
   conversationExperienceLabel,
 } from "../../services/conversation-experience"
 import { projectLedgerDisplayName } from "../../utils/project-directory"
+import type { DisambiguatedTitleParts } from "../../utils/task-display-title"
 import type { IconName } from "../ui/Icon"
 import type { SessionForkIsolation } from "../../services/session-fork"
 import type { createProjectLedgerGroupCollapseState, ProjectLedgerGroupProps } from "../ProjectLedgerGroup"
@@ -98,7 +99,7 @@ export interface WorkLedgerController {
   directoryHints: Accessor<ReadonlyMap<string, string>>
   recentGroup: Accessor<WorkLedgerGroup>
   conversationOrdinals: Accessor<ReadonlyMap<string, number>>
-  taskDisplayTitles: Accessor<ReadonlyMap<string, string>>
+  itemDisplayTitleParts: Accessor<ReadonlyMap<string, DisambiguatedTitleParts>>
   selected: (row: WorkLedgerItemRow) => boolean
   canLocate: Accessor<boolean>
   finishLocate: () => void

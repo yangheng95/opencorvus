@@ -1,5 +1,5 @@
 import { isImeKeyboardEvent, isPlainEscapeKey, resolveClearableSearchEscape } from "../../utils/keyboard"
-import { For, Show } from "solid-js"
+import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
 import { dismissDetectedPort } from "../../services/detected-ports"
 import { formatErrorDetails } from "../../services/diagnostics"
 import { terminalTabState } from "../../services/pty"
@@ -34,6 +34,19 @@ export function TerminalPanel(props: TerminalPanelProps) {
     bindings,
   } = createTerminalPanelController(props)
 
+  const [paneSearchOpen, setPaneSearchOpen] = createSignal<[boolean, boolean]>([false, false])
+  const setSearchOpenForPane = (index: 0 | 1, open: boolean) => {
+    setPaneSearchOpen((prev) => {
+      if (prev[index] === open) return prev
+      return index === 0 ? [open, prev[1]] : [prev[0], open]
+    })
+  }
+  const minTrack = (index: 0 | 1) => {
+    if (wide() || !paneSearchOpen()[index]) return "0"
+    const both = paneSearchOpen()[0] && paneSearchOpen()[1]
+    return `min(${both ? "48%" : "68%"}, calc(88px * var(--ui-scale)))`
+  }
+
   const pane = (index: 0 | 1) => (
     <TerminalPane
       {...props}
@@ -46,6 +59,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
       claimSplitFocus={() => claimSplitFocus(index)}
       panelContainsFocus={panelContainsFocus}
       toggleSplit={toggleSplit}
+      onSearchOpenChange={(open) => setSearchOpenForPane(index, open)}
     />
   )
 
@@ -131,7 +145,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
             split()
               ? {
                   [wide() ? "grid-template-columns" : "grid-template-rows"]:
-                    `minmax(0, ${ratio()}fr) auto minmax(0, ${100 - ratio()}fr)`,
+                    `minmax(${minTrack(0)}, ${ratio()}fr) auto minmax(${minTrack(1)}, ${100 - ratio()}fr)`,
                 }
               : {}
           }
@@ -187,6 +201,13 @@ function TerminalPane(props: TerminalPaneProps) {
     statusLabel, bindings,
   } = controller
 
+  createEffect(() => {
+    props.onSearchOpenChange?.(searchOpen())
+  })
+  onCleanup(() => {
+    props.onSearchOpenChange?.(false)
+  })
+
   return (
     <section
       ref={(element) => { bindings.root = element }}
@@ -194,6 +215,7 @@ function TerminalPane(props: TerminalPaneProps) {
       data-ui="terminal-pane"
       data-pane-index={props.paneIndex}
       data-focused={String(props.focused)}
+      data-search-open={searchOpen() ? "true" : undefined}
       onFocusIn={props.onFocusPane}
       onPointerDown={props.onFocusPane}
       data-status={status()}

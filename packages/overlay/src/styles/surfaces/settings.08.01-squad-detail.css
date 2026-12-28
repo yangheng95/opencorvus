@@ -207,8 +207,9 @@
 
 .expert-squad-market-card__head {
   display: flex;
-  align-items: center;
-  gap: var(--ui-gap-md);
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--ui-gap-sm) var(--ui-gap-md);
   min-width: 0;
 }
 
@@ -239,17 +240,20 @@
   display: flex;
   flex-direction: column;
   gap: var(--ui-gap-3xs);
-  min-width: 0;
-  flex: 1 1 auto;
+  min-width: min(100%, calc(140px * var(--ui-scale)));
+  flex: 1 1 calc(140px * var(--ui-scale));
 }
 
 .expert-squad-market-card__identity strong {
   color: var(--text-strong);
   font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-strong);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .expert-squad-market-card__identity span {

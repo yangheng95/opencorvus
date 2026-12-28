@@ -2,6 +2,7 @@ import { createMemo, createSignal } from "solid-js"
 import { parseAutomationRecurrence } from "../../../services/automation-recurrence"
 import { type AutomationRunView, type AutomationView } from "../../../services/automations"
 import { localeTag, t } from "../../../utils/i18n"
+import { buildDisambiguatedTaskTitles } from "../../../utils/task-display-title"
 import { formatLocalizedSessionTitle } from "../../../utils/session-title"
 import { projectDirectoryHints } from "../../../utils/project-directory"
 import { matchesSearchTerms } from "../../../services/text-search"
@@ -84,15 +85,22 @@ export function createAutomationListProjection(
       ? projectTargetLabel(run.targetProjectId)
       : undefined
   }
+  const displayNames = createMemo(() =>
+    buildDisambiguatedTaskTitles(automations().map((item) => ({ id: item.id, title: item.name }))),
+  )
+  function displayName(automation: AutomationView): string {
+    return displayNames().get(automation.id) ?? automation.name
+  }
   function deletionLabel(automation: AutomationView): string {
+    const name = displayName(automation)
     return automation.target.scope === "global"
-      ? t("automations.delete_named", { name: automation.name })
-      : t("automations.delete_named_in_target", { name: automation.name, target: targetLabel(automation) })
+      ? t("automations.delete_named", { name })
+      : t("automations.delete_named_in_target", { name, target: targetLabel(automation) })
   }
   const filtersActive = createMemo(() => Boolean(searchQuery()) || filter() !== "all" || scopeFilter() !== "all")
 
   return {
     filteredAutomations, filtersActive, search, setSearch, filter, setFilter, scopeFilter, setScopeFilter,
-    targetLabel, runProjectLabel, deletionLabel, projectSearchIncomplete,
+    displayName, targetLabel, runProjectLabel, deletionLabel, projectSearchIncomplete,
   }
 }

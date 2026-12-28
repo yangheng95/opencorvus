@@ -7,6 +7,7 @@ import { missionBoardStore, reloadMissionBoard, resolvePendingMissionDraftReceip
 import { formatErrorDetails } from "../services/diagnostics"
 import { distinctProjectDirectories } from "../services/work-ledger"
 import { projectDirectoryKey, projectDirectoryHints, projectDirectoryLabel, projectNameWithDirectoryHint } from "../utils/project-directory"
+import { buildDisambiguatedTaskTitles } from "../utils/task-display-title"
 import { t } from "../utils/i18n"
 import { type MissionCreateRequest, type MissionManualCreateRequest } from "./MissionCreateDialog"
 import { matchesSearchTerms } from "../services/text-search"
@@ -86,6 +87,21 @@ export function createMissionBoardModel(props: MissionBoardProps) {
     if (!receipt || !isApiAuthorityCurrent(receipt.authority)) return null
     return resolvePendingMissionDraftReceipt(receipt)
   })
+  const missionDisplayTitles = createMemo(() =>
+    buildDisambiguatedTaskTitles(
+      missionBoardStore.records.map((mission) => ({ id: mission.missionID, title: mission.title })),
+    ),
+  )
+  const missionDisplayTitle = (mission: { missionID?: string; sessionID?: string; title: string }): string => {
+    if (mission.missionID) {
+      return missionDisplayTitles().get(mission.missionID) ?? mission.title
+    }
+    if (mission.sessionID) {
+      const record = missionBoardStore.records.find((item) => item.sessionID === mission.sessionID)
+      if (record) return missionDisplayTitles().get(record.missionID) ?? mission.title
+    }
+    return mission.title
+  }
   createEffect(() => {
     if (savedDraftReceipt() && !currentSavedDraftReceipt()) setSavedDraftReceipt(null)
   })
@@ -468,7 +484,7 @@ export function createMissionBoardModel(props: MissionBoardProps) {
   return {
     refs, search, setSearch, layout, setSelectedProjectKey, createOpen, setCreateOpen, setSavedDraftReceipt,
     pendingAction, actionError, setActionError, editingDraft, setEditingDraft, laneHeadings, projectContextID,
-    searchHintID, currentSavedDraftReceipt, projectContexts, editingDraftProjectLabel, projectOptions,
+    searchHintID, currentSavedDraftReceipt, missionDisplayTitle, projectContexts, editingDraftProjectLabel, projectOptions,
     selectedProject, projectDirectory, visibleMissions, hasAcceptedBoard, canBrowseSearchResults,
     searchNavigation, laneMissions, filtersActive, resetFilters, readBusy, showReadIssue, openCreateDialog,
     recordDraftSave, saveDraftEdit, refreshRead, retryRead, changeLayout, jumpToLane, dispatchMission,

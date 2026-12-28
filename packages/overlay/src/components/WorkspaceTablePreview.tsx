@@ -203,6 +203,31 @@ export function WorkspaceTablePreview(props: {
     const cell = editing()
     return cell && (!props.onEdit || !sameTableOwner(cell.owner, props.owner) || cell.doc.source !== props.draft)
   }
+  // When an earlier edit saves while another cell is open untouched, the draft
+  // revision advances without changing the table text. Rebind an untouched cell
+  // to the current owner when the document text is identical, or retire it cleanly
+  // if the underlying document changed, rather than stranding a false conflict.
+  createEffect(() => {
+    const cell = editing()
+    const currentOwner = props.owner
+    const currentDraft = props.draft
+    if (!cell || sameTableOwner(cell.owner, currentOwner)) return
+    if (composing || buffer !== cell.originalValue) return
+    if (!props.onEdit) {
+      cancel()
+      return
+    }
+    if (
+      cell.owner.file === currentOwner.file &&
+      cell.owner.loadGeneration === currentOwner.loadGeneration &&
+      cell.doc.source === currentDraft
+    ) {
+      setEditing({ ...cell, owner: currentOwner })
+      setFailure("")
+      return
+    }
+    cancel()
+  })
   function cancel() {
     input = undefined
     preEditScrollLeft = undefined
