@@ -837,4 +837,28 @@
     - `F-87`（`server/{cors,http-app,stream-socket}.ts` 及对应契约测试）：统一 HTTP、CORS、流票据与 WebSocket 升级来源校验，移除任意回环端口与 `opencorvus.ai` 泛子域默认信任，仅放行精确桌面来源、已验证同源与显式配置来源。
     - 独立验证：`script/package-native-binary.test.ts`（14 pass / 52 assertions）+ `round12-cors-watchdog-wildcard` / `cors-response-headers` / `stream-socket`（47 pass / 149 assertions）+ `package-topology` / `module-topology` / `architecture-index` 全通过。
 - **当前收口总览**：
-  - **已验证关闭 / 核销累计**：初始 `HEAD`（8）+ Astra 基线（22）+ Audit 6B（9）+ Audit 7（3）+ Audit 10（2：`F-115`、`F-165`）= **44 项**；实机交付推送 Batch 1–3 + Wave 4–12（含 Wave 12 新增 9 项）全部闭环；后续继续推进 **Wave 13–14**（剩余 22 项架构合规根因修复），最终仅保留 8 项真正架构/决策锁定项及 macOS 物理签名/混合卷/Seatbelt 实机补测边界。
+  - **已验证关闭 / 核销累计**：初始 `HEAD`（8）+ Astra 基线（22）+ Audit 6B（9）+ Audit 7（3）+ Audit 10（2：`F-115`、`F-165`）= **44 项**；实机交付推送 Batch 1–3 + Wave 4–12（`4841331ce`、`81a33c782`、`3b7cfb6be`，Wave 12 新增 9 项）全部闭环。
+
+### 6.14 Wave 13（10 项核心持久化/安全/归属/契约根因修复交付与验证 — 三路零碰撞并行 + 隔离 `HEAD` 快照文档同步）
+- **Recall（基线 `3b7cfb6be`）**：
+  - **用户要求**：继续用 Astra（`gpt-6.3-astra`, `xhigh`）完成全部剩余可落地根因修复。
+  - **并行工作树隔离**：经 `git status --short` 核实并行任务正在修改 `bus/index.ts`、`continuous-goal/store.ts`、`scheduler/automation/commands.ts`、`server/routes/{global,rsi,project,config,vcs,experimental}.ts` 及 `i18n/*.json` 等文件；Wave 13 全部目标文件均处于 100% 干净状态且三路完全互斥。
+- **Wave 13A（`c967de0d1`，`F-192` P1 + `F-142`，12 个精确文件）**：
+  - `F-192`（`interactive-artifact/{mcp-app-interaction,mcp-app-host,copy,persist}.ts`、`session/{message,message-store,compaction-retained-users,compaction-transcript}.ts`）：在不削弱任何 SQLite 已完结助手不可变触发器且无需数据库迁移的前提下，分离不可变发布归属与后续真实 MCP App 交互轮次（含权限落账、工具调用结果、可替换当前上下文投影及分叉/压缩隔离；注：现有 rollout 导入器对非助手消息工具请求的限制留待后续单独处理）。
+  - `F-142`（`project/project.ts`、`test/project-launch-discovery.test.ts`）：项目发现分离启动目录元数据与托管 worktree 归属，避免托管工作树被重复列为独立项目，同时保留启动根事实与持久沙箱成员。
+  - 独立验证：`batch13a` + `harness-round7-astra-remediation` + `project-launch-discovery` **16 pass / 0 fail（122 assertions）**。
+- **Wave 13B（`78c73afc5`，`F-105` P1 + `F-108` + `F-127`，14 个精确文件）**：
+  - `F-105`（`server/http-app.ts`、`server/routes/global-conversations.ts`）：为持久发布证据敏感读取路径统一应用已认证操作员边界并声明 HTTP 401/403 契约，保留历史原始字节完整读取。
+  - `F-108`（`server/routes/attachment.ts`、`storage/{attachment-store,attachment-retention}.ts`）：新增项目作用域操作员删除 `DELETE /attachment/{projectID}/{name}`（`attachment.delete`），复用 `withAttachmentPairLock`、校验并发绑定与引用保护（已引用返回 409、跨项目 404），返回显式删除/重试清理回执且保持自动垃圾回收语义不变。
+  - `F-127`（`system-terminal/{index,launch}.ts`、`coding-cli/index.ts`、`server/routes/{terminal,coding}.ts`）：以类型化启动回执（含 `processOccurrenceID`、独立命令启动确认与失败/超时处置）替代 300ms 布尔定时推断（Windows 实测真机拉起通过；macOS/Linux 原生终端回执待对应宿主补测）。
+  - 独立验证（干净 `HEAD` 快照 + Windows 进程监管器）：`batch13b` + `bus-publication-owner` + `attachment-publication-retention` + `round37-terminal-env-bus-skilllock` **26 pass / 0 fail（140 assertions）**。
+- **Wave 13C（`f373ca812`，`F-163` + `F-207` + `F-157` + `F-15` + `F-88`，25 个精确文件）**：
+  - `F-163` + `F-207`（`server/routes/{browser,computer}.ts`、`server/native-control-peer.ts`、`browser-use/{service,runtime-host}.ts`、`packages/overlay/src/{components/ComputerControlSurface.tsx,services/computer.ts}`）：全部 16 条单体浏览器操作统一强制权威会话绑定并保留作用域发现；从 3 条桌面控制请求、对等序列化与前端控制缓存移除无用 `displayID`。
+  - `F-157`（`rsi/contracts/mutations.ts`、`rsi/publication-commands.ts`）：退役双控制面永久空操作的公开 `activate` 动作并保留历史操作记录。
+  - `F-15`（`panel/capability.ts`、`server/routes/{orchestrator-mutations,continuous-goal}.ts`）：显式区分遗留 Delivery Slice 目标操作与 Continuous Goal 的即时自动续跑/预算与 Work→Chat 归属契约。
+  - `F-88`（`bus/{bus-delivery-phases,bus-durable-runtime}.ts`、`project/initialization.ts`）：基于既有持久阶段回执派生未决延迟时长、缺失阶段与所有方就绪诊断，并联动业务所有方上线恢复。
+  - 独立验证：`batch13c` + `browser-use/operator-routes` + `server/native-control-peer` + `rsi/deep-integration-audit` **44 pass / 0 fail（543 assertions）**。
+- **Wave 13D（`ba5f066d3`、`fd39bea23` + 隔离 `HEAD` 快照 OpenAPI / JS SDK / 双语文档同步，5 个生成文件 + 本账本）**：
+  - 修复 `packages/sdk/js/script/build.ts` 按 HTTP 方法限定二进制下载 `parseAs: "blob"` 补丁，确保 `GET /attachment/{projectID}/{name}` 保持二进制流而 `DELETE /attachment/{projectID}/{name}` 保持 JSON 响应。
+  - 隔离 `HEAD` 快照重生成并通过 `api:routes-check`（73 文件 14 流）、`docs:check`（485 操作 29 分组）与 `packages/sdk/js` `typecheck`。
+- **当前收口进度**：已交付推送 Wave 12（9 项）+ Wave 13（10 项）= **Audit 10 可修 31 项中已清零 19 项**；剩余 **12 项**进入 **Wave 14**（`F-66` 标题、`F-82`、`F-51`、`F-64`、`F-74`、`F-04`、`F-10`、`F-44`、`F-47`、`F-230`、`F-116`、`F-159`）。

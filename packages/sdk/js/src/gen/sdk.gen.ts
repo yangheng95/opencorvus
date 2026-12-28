@@ -13,6 +13,8 @@ import type {
   AttachmentCreateDirectoryReferenceResponses,
   AttachmentCreateErrors,
   AttachmentCreateResponses,
+  AttachmentDeleteErrors,
+  AttachmentDeleteResponses,
   AttachmentGetErrors,
   AttachmentGetResponses,
   AttachmentReferenceErrors,
@@ -1421,6 +1423,40 @@ export class Attachment extends HeyApiClient {
   }
 
   /**
+   * Delete an unreferenced published attachment
+   *
+   * Requires authenticated operator access and the owning project directory. Retry the same request for pending cleanup.
+   */
+  public delete<ThrowOnError extends boolean = false>(
+    parameters: {
+      "x-opencorvus-directory"?: string
+      projectID: string
+      name: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "headers", key: "x-opencorvus-directory" },
+            { in: "path", key: "projectID" },
+            { in: "path", key: "name" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).delete<AttachmentDeleteResponses, AttachmentDeleteErrors, ThrowOnError>({
+      url: "/attachment/{projectID}/{name}",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
    * Fetch a task attachment
    */
   public get<ThrowOnError extends boolean = false>(
@@ -1550,7 +1586,9 @@ export class Auth extends HeyApiClient {
 
 export class Browser extends HeyApiClient {
   /**
-   * List active native Browser Use sessions for a conversation
+   * Discover browser sessions in the selected Project
+   *
+   * Omit sessionID to list only this Project instance's local sessions. Supply sessionID to list one conversation's sessions on its owning process. Individual operations require that conversation ID.
    */
   public sessions<ThrowOnError extends boolean = false>(
     parameters?: {
@@ -1636,7 +1674,7 @@ export class Browser extends HeyApiClient {
     parameters: {
       "x-opencorvus-directory"?: string
       browserSessionID: string
-      sessionID?: string
+      sessionID: string
       directory?: string
     },
     options?: Options<never, ThrowOnError>,
@@ -1668,7 +1706,7 @@ export class Browser extends HeyApiClient {
     parameters: {
       "x-opencorvus-directory"?: string
       browserSessionID: string
-      sessionID?: string
+      sessionID: string
       directory?: string
       tabId?: string
     },
@@ -1702,7 +1740,7 @@ export class Browser extends HeyApiClient {
     parameters: {
       "x-opencorvus-directory"?: string
       browserSessionID: string
-      sessionID?: string
+      sessionID: string
       directory?: string
       scope?: "console" | "network" | "all"
       tabId?: string
@@ -1747,7 +1785,7 @@ export class Browser extends HeyApiClient {
     parameters: {
       "x-opencorvus-directory"?: string
       browserSessionID: string
-      sessionID?: string
+      sessionID: string
       directory?: string
       expression: string
       tabId?: string
@@ -1788,7 +1826,7 @@ export class Browser extends HeyApiClient {
     parameters: {
       "x-opencorvus-directory"?: string
       browserSessionID: string
-      sessionID?: string
+      sessionID: string
       directory?: string
       action:
         | {
@@ -1888,7 +1926,7 @@ export class Browser extends HeyApiClient {
     parameters: {
       "x-opencorvus-directory"?: string
       browserSessionID: string
-      sessionID?: string
+      sessionID: string
       directory?: string
       selector?: string
       tabId?: string
@@ -1933,7 +1971,7 @@ export class Browser extends HeyApiClient {
     parameters: {
       "x-opencorvus-directory"?: string
       browserSessionID: string
-      sessionID?: string
+      sessionID: string
       directory?: string
     },
     options?: Options<never, ThrowOnError>,
@@ -1965,7 +2003,7 @@ export class Browser extends HeyApiClient {
     parameters: {
       "x-opencorvus-directory"?: string
       browserSessionID: string
-      sessionID?: string
+      sessionID: string
       directory?: string
       fullPage?: boolean
       tabId?: string
@@ -2006,7 +2044,7 @@ export class Browser extends HeyApiClient {
     parameters: {
       "x-opencorvus-directory"?: string
       browserSessionID: string
-      sessionID?: string
+      sessionID: string
       directory?: string
     },
     options?: Options<never, ThrowOnError, BrowserStreamResponse>,
@@ -2038,7 +2076,7 @@ export class Browser extends HeyApiClient {
     parameters: {
       "x-opencorvus-directory"?: string
       browserSessionID: string
-      sessionID?: string
+      sessionID: string
       directory?: string
     },
     options?: Options<never, ThrowOnError>,
@@ -2070,7 +2108,7 @@ export class Browser extends HeyApiClient {
     parameters: {
       "x-opencorvus-directory"?: string
       browserSessionID: string
-      sessionID?: string
+      sessionID: string
       directory?: string
       url?: string
     },
@@ -2109,7 +2147,7 @@ export class Browser extends HeyApiClient {
     parameters: {
       "x-opencorvus-directory"?: string
       browserSessionID: string
-      sessionID?: string
+      sessionID: string
       directory?: string
       browserTabId: number
     },
@@ -2149,7 +2187,7 @@ export class Browser extends HeyApiClient {
       "x-opencorvus-directory"?: string
       browserSessionID: string
       tabId: string
-      sessionID?: string
+      sessionID: string
       directory?: string
     },
     options?: Options<never, ThrowOnError>,
@@ -2183,7 +2221,7 @@ export class Browser extends HeyApiClient {
       "x-opencorvus-directory"?: string
       browserSessionID: string
       tabId: string
-      sessionID?: string
+      sessionID: string
       directory?: string
     },
     options?: Options<never, ThrowOnError>,
@@ -2216,7 +2254,7 @@ export class Browser extends HeyApiClient {
     parameters: {
       "x-opencorvus-directory"?: string
       browserSessionID: string
-      sessionID?: string
+      sessionID: string
       directory?: string
     },
     options?: Options<never, ThrowOnError>,
@@ -2248,7 +2286,7 @@ export class Browser extends HeyApiClient {
     parameters: {
       "x-opencorvus-directory"?: string
       browserSessionID: string
-      sessionID?: string
+      sessionID: string
       directory?: string
       body:
         | {
@@ -3709,7 +3747,6 @@ export class Computer extends HeyApiClient {
       "x-opencorvus-directory"?: string
       directory?: string
       computerID?: string
-      displayID?: string
       sessionID: string
     },
     options?: Options<never, ThrowOnError>,
@@ -3722,7 +3759,6 @@ export class Computer extends HeyApiClient {
             { in: "headers", key: "x-opencorvus-directory" },
             { in: "query", key: "directory" },
             { in: "body", key: "computerID" },
-            { in: "body", key: "displayID" },
             { in: "body", key: "sessionID" },
           ],
         },
@@ -3750,7 +3786,6 @@ export class Computer extends HeyApiClient {
       "x-opencorvus-directory"?: string
       directory?: string
       computerID?: string
-      displayID?: string
       sessionID: string
     },
     options?: Options<never, ThrowOnError>,
@@ -3763,7 +3798,6 @@ export class Computer extends HeyApiClient {
             { in: "headers", key: "x-opencorvus-directory" },
             { in: "query", key: "directory" },
             { in: "body", key: "computerID" },
-            { in: "body", key: "displayID" },
             { in: "body", key: "sessionID" },
           ],
         },
@@ -3791,7 +3825,6 @@ export class Computer extends HeyApiClient {
       "x-opencorvus-directory"?: string
       directory?: string
       computerID?: string
-      displayID?: string
       sessionID: string
     },
     options?: Options<never, ThrowOnError>,
@@ -3804,7 +3837,6 @@ export class Computer extends HeyApiClient {
             { in: "headers", key: "x-opencorvus-directory" },
             { in: "query", key: "directory" },
             { in: "body", key: "computerID" },
-            { in: "body", key: "displayID" },
             { in: "body", key: "sessionID" },
           ],
         },
@@ -4004,7 +4036,7 @@ export class ContinuousGoal extends HeyApiClient {
   /**
    * Read continuous goal
    *
-   * Read the ongoing goal for a Chat Session, Task or Mission Session in the selected Project, including archived owners. Reading does not restore or resume the owner. Separate from Delivery Slice Goals.
+   * Read the Continuous Goal for Chat or Work (kind chat), a Task or a Mission Session, including archived owners. Reading leaves the owner unchanged. Delivery Slices belong to the Task plan.
    */
   public get<ThrowOnError extends boolean = false>(
     parameters: {
@@ -4038,7 +4070,7 @@ export class ContinuousGoal extends HeyApiClient {
   /**
    * Update continuous goal
    *
-   * Pause, explicitly resume, block, complete or change explicit budgets using the exact current goal ID and revision. Usage remains cumulative.
+   * Pause, explicitly resume, block, complete or change budgets using the current Continuous Goal ID and revision. Usage remains cumulative. Pausing stops new automatic turns until resumed. Completion ends the goal. In both cases already accepted work can finish and consume tokens.
    */
   public update<ThrowOnError extends boolean = false>(
     parameters: {
@@ -4093,9 +4125,9 @@ export class ContinuousGoal extends HeyApiClient {
   }
 
   /**
-   * Create continuous goal
+   * Create an active Continuous Goal and start automatic continuation
    *
-   * Explicitly authorize an ongoing goal on an existing owner. requestID is idempotent; one unresolved goal per execution scope.
+   * Use kind chat for standalone Chat and Work conversations. As with create_continuous_goal, creation requires explicit user authorization. The goal starts active and immediately triggers automatic continuation when eligible. Accepted automatic turns consume the turn budget. Token usage includes descendants. Pausing stops new automatic turns until resumed. Completion ends the goal. In both cases already accepted work can finish and consume tokens. Only one unresolved goal is allowed per execution scope. Reuse requestID for idempotent retries.
    */
   public create<ThrowOnError extends boolean = false>(
     parameters: {
@@ -7348,7 +7380,7 @@ export class Control extends HeyApiClient {
           }
         | {
             /**
-             * Complete replacement acceptance specs for the goal.
+             * Complete replacement acceptance specifications for this Delivery Slice.
              */
             acceptance_specs: Array<{
               /**
@@ -7479,18 +7511,18 @@ export class Control extends HeyApiClient {
             }>
             action: "update_goal"
             /**
-             * Goal ID to update.
+             * Delivery Slice goalID from the Task plan.
              */
             goalID: string
             /**
-             * Replacement goal title.
+             * Replacement Delivery Slice title.
              */
             title: string
           }
         | {
             action: "delete_goal"
             /**
-             * Goal ID to delete.
+             * Delivery Slice goalID from the Task plan.
              */
             goalID: string
           }
@@ -8375,7 +8407,7 @@ export class Rsi extends HeyApiClient {
    */
   public skillAction<ThrowOnError extends boolean = false>(
     parameters: {
-      action: "activate" | "promote_global" | "archive"
+      action: "promote_global" | "archive"
       expected: RsiDeploymentRef
       idempotencyKey: string
       projectID: string | null
@@ -9847,6 +9879,8 @@ export class Providers extends HeyApiClient {
 export class Publication extends HeyApiClient {
   /**
    * List durable publication history
+   *
+   * Requires authenticated server operator access, including for retired project generations.
    */
   public list<ThrowOnError extends boolean = false>(
     parameters: {
@@ -9881,6 +9915,8 @@ export class Publication extends HeyApiClient {
 
   /**
    * Read durable publication evidence
+   *
+   * Requires authenticated server operator access. Returns the original stored bytes without redaction.
    */
   public read<ThrowOnError extends boolean = false>(
     parameters: {
@@ -10702,7 +10738,7 @@ export class Rsi2 extends HeyApiClient {
    */
   public skillAction<ThrowOnError extends boolean = false>(
     parameters: {
-      action: "activate" | "promote_global" | "archive"
+      action: "promote_global" | "archive"
       expected: RsiDeploymentRef
       idempotencyKey: string
       projectID: string | null
@@ -13123,7 +13159,9 @@ export class Task extends HeyApiClient {
 
 export class Goal extends HeyApiClient {
   /**
-   * Delete goal
+   * Delete a Delivery Slice
+   *
+   * Use the Delivery Slice goalID to remove it from the Task plan. Any Continuous Goal and its automatic continuation remain unchanged.
    */
   public delete<ThrowOnError extends boolean = false>(
     parameters: {
@@ -13153,7 +13191,9 @@ export class Goal extends HeyApiClient {
   }
 
   /**
-   * Update goal title
+   * Update a Delivery Slice title
+   *
+   * Use the Task's Delivery Slice goalID to revise its title. Its acceptance contract and any Continuous Goal remain unchanged.
    */
   public updateTitle<ThrowOnError extends boolean = false>(
     parameters: {
