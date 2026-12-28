@@ -146,12 +146,49 @@ export function verifyDatabaseMappings(sqlite: SQLite) {
   verifyConstraints("index", expectedIndexes, indexes.map((index) => index.key))
 
   // Scan every migrated table, including historical tables outside collectTables().
-  const keys = queryAllFinalized<{ source: string; target: string; on_update: string; on_delete: string }>(sqlite, `
-    SELECT m.name || '(' || group_concat(f."from", ',' ORDER BY f.seq) || ')' AS source,
-           f."table" || '(' || group_concat(coalesce(f."to", '<primary>'), ',' ORDER BY f.seq) || ')' AS target,
+  // Group composite foreign-key columns in JS rather than `group_concat(... ORDER BY ...)`
+  // so macOS Intel system SQLite (< 3.44) executes the same schema check cleanly.
+  const keyRows = queryAllFinalized<{
+    table_name: string
+    id: number
+    from_col: string
+    to_col: string
+    target_table: string
+    on_update: string
+    on_delete: string
+  }>(sqlite, `
+    SELECT m.name AS table_name, f.id, f."from" AS from_col,
+           coalesce(f."to", '<primary>') AS to_col, f."table" AS target_table,
            f.on_update, f.on_delete
     FROM sqlite_master m JOIN pragma_foreign_key_list(m.name) f
-    WHERE m.type = 'table' GROUP BY m.name, f.id ORDER BY m.name, f.id`)
+    WHERE m.type = 'table' ORDER BY m.name, f.id, f.seq`)
+  const groupedKeys = new Map<
+    string,
+    { tableName: string; targetTable: string; fromCols: string[]; toCols: string[]; onUpdate: string; onDelete: string }
+  >()
+  for (const row of keyRows) {
+    const id = `${row.table_name}\0${row.id}`
+    const current = groupedKeys.get(id)
+    if (current) {
+      current.fromCols.push(row.from_col)
+      current.toCols.push(row.to_col)
+    } else {
+      groupedKeys.set(id, {
+        tableName: row.table_name,
+        targetTable: row.target_table,
+        fromCols: [row.from_col],
+        toCols: [row.to_col],
+        onUpdate: row.on_update,
+        onDelete: row.on_delete,
+      })
+    }
+  }
+  const keys = [...groupedKeys.values()].map((key) => ({
+    source: `${key.tableName}(${key.fromCols.join(",")})`,
+    target: `${key.targetTable}(${key.toCols.join(",")})`,
+    on_update: key.onUpdate,
+    on_delete: key.onDelete,
+  }))
   verifyConstraints("foreign key", expectedKeys, keys.map((key) =>
     foreignKey(key.source, key.target, key.on_update, key.on_delete)))
   return { tables: tables.length, indexes: indexes.length, foreignKeys: keys.length }

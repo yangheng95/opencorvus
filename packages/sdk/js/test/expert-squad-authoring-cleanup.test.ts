@@ -96,8 +96,8 @@ if (!runCleanupFailureCase) {
       files: {
         "README.md": "# Cleanup evidence\n",
         "selector.md": "# Selector\n",
-        "00-written-first.md": "written",
-        "zz-write-failure.md": "not written",
+        "assets/00-written-first.md": "written",
+        "assets/zz-write-failure.md": "not written",
       },
     } satisfies ExpertSquadPackageDefinition
 

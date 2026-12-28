@@ -4,8 +4,10 @@ import os from "node:os"
 import path from "node:path"
 
 const repositoryRoot = path.join(import.meta.dir, "..")
-// Use Bash itself: the bin/ launcher prepends system tools ahead of the fixture PATH.
-const gitBash = "C:\\Program Files\\Git\\usr\\bin\\bash.exe"
+const isWindows = process.platform === "win32"
+// On Windows, invoke Git Bash directly so the bin/ launcher does not prepend system tools ahead of the fixture PATH.
+const bashExecutable = isWindows ? "C:\\Program Files\\Git\\usr\\bin\\bash.exe" : "bash"
+const realGitExecutable = isWindows ? "/mingw64/bin/git" : (Bun.which("git") ?? "/usr/bin/git")
 const temporaryRoots: string[] = []
 
 function run(command: string, args: string[], cwd: string, env?: Record<string, string>) {
@@ -22,6 +24,7 @@ function assertSucceeded(result: ReturnType<typeof run>): void {
 }
 
 function bashPath(value: string): string {
+  if (!isWindows) return value
   return value.replace(/^([A-Za-z]):/, (_, drive: string) => `/${drive.toLowerCase()}`).replaceAll("\\", "/")
 }
 
@@ -75,9 +78,9 @@ printf '%s\\0' "$@" > "$GH_ARGUMENT_LOG"
     `#!/usr/bin/env bash
 set -euo pipefail
 if [[ "$1" == "fetch" ]]; then
-  exec /mingw64/bin/git fetch --quiet "$REAL_GIT_REMOTE" refs/heads/release-source:refs/remotes/origin/release-source
+  exec ${JSON.stringify(realGitExecutable)} fetch --quiet "$REAL_GIT_REMOTE" refs/heads/release-source:refs/remotes/origin/release-source
 fi
-exec /mingw64/bin/git "$@"
+exec ${JSON.stringify(realGitExecutable)} "$@"
 `,
   )
   await fs.chmod(path.join(commands, "bun"), 0o755)
@@ -90,7 +93,7 @@ function dispatch(input: Awaited<ReturnType<typeof fixture>>, env: Record<string
   // Windows process launch can restore the host PATH. Set this fixture's
   // command resolution inside Bash, where these POSIX paths are authoritative.
   return run(
-    gitBash,
+    bashExecutable,
     [
       "-c",
       'export PATH="$RELEASE_CONTRACT_PATH"; exec bash "$@"',
@@ -103,7 +106,9 @@ function dispatch(input: Awaited<ReturnType<typeof fixture>>, env: Record<string
       ...env,
       GH_ARGUMENT_LOG: bashPath(input.log),
       REAL_GIT_REMOTE: bashPath(input.remote),
-      RELEASE_CONTRACT_PATH: `${bashPath(input.commands)}:/mingw64/bin:/usr/bin`,
+      RELEASE_CONTRACT_PATH: isWindows
+        ? `${bashPath(input.commands)}:/mingw64/bin:/usr/bin`
+        : `${input.commands}:${process.env.PATH ?? "/usr/bin:/bin"}`,
     },
   )
 }

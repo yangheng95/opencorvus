@@ -6,7 +6,28 @@ import { loadEmbeddedPackageDeclaration } from "./registry/embedded"
 import { embeddedPackageFileBytes } from "./registry/tree"
 
 export namespace ExpertSquadArchive {
-  export const CANONICAL_DATE = new Date("1980-01-01T00:00:00.000Z")
+  class UtcCanonicalDate extends Date {
+    override getFullYear() {
+      return this.getUTCFullYear()
+    }
+    override getMonth() {
+      return this.getUTCMonth()
+    }
+    override getDate() {
+      return this.getUTCDate()
+    }
+    override getHours() {
+      return this.getUTCHours()
+    }
+    override getMinutes() {
+      return this.getUTCMinutes()
+    }
+    override getSeconds() {
+      return this.getUTCSeconds()
+    }
+  }
+
+  export const CANONICAL_DATE: Date = new UtcCanonicalDate("1980-01-01T00:00:00.000Z")
 
   export interface Entry {
     path: string
