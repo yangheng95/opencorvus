@@ -37,8 +37,39 @@ function modelLocations(input: Record<string, unknown>) {
   return locations
 }
 
+export function modelVariantPath(path: ModelPath): string[] {
+  return [...path.slice(0, -1), "variant"]
+}
+
 export function activeModelReferences(input: Source) {
   return modelLocations(input).map(({ model, ...location }) => ({ ...location, ...parseModelReference(model) }))
+}
+
+function readNodeAtModelPath(input: Record<string, unknown>, path: ModelPath): Record<string, unknown> | undefined {
+  let cursor: unknown = input
+  for (const key of path.slice(0, -1)) {
+    if (!isRecord(cursor)) return undefined
+    cursor = cursor[key]
+  }
+  return isRecord(cursor) ? cursor : undefined
+}
+
+/**
+ * Enumerate variant paths authored in `existing` that belong to a model-bearing
+ * location whose `model` was updated by `appliedPatch` without an explicit
+ * `variant` field (model-only switch).
+ */
+export function modelOnlyVariantClearCandidates(appliedPatch: unknown, existing: Source): string[][] {
+  if (!isRecord(appliedPatch)) return []
+  const candidates: string[][] = []
+  for (const location of modelLocations(appliedPatch)) {
+    const patchNode = readNodeAtModelPath(appliedPatch, location.path)
+    if (!patchNode || Object.hasOwn(patchNode, "variant")) continue
+    const existingNode = readNodeAtModelPath(existing as Record<string, unknown>, location.path)
+    if (!existingNode || typeof existingNode.variant !== "string" || !existingNode.variant) continue
+    candidates.push(modelVariantPath(location.path))
+  }
+  return candidates
 }
 
 export function providerOverlayPaths(overlay: unknown, providerID: string) {

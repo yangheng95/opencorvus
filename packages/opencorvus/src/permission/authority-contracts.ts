@@ -51,11 +51,17 @@ export const LedgerEvent = z
   })
   .passthrough()
 
+export const ActorID = z
+  .string()
+  .regex(/\S/, "actorID must contain a non-whitespace character")
+  .trim()
+  .min(1)
+
 export const Reply = z
   .object({
     requestID: Identity,
     decision: Decision,
-    actorID: z.string().min(1).default("local-operator"),
+    actorID: ActorID.default("local-operator"),
     message: z.string().optional(),
     autoReply: z.boolean().default(false),
   })

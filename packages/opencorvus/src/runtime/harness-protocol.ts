@@ -121,7 +121,7 @@ export const HarnessOpSchema = z
         submissionID: z.string().min(1).optional(),
         requestID: z.string().min(1),
         decision: z.enum(["allow_once", "allow_task", "allow_project", "deny"]),
-        actorID: z.string().min(1).optional(),
+        actorID: z.string().regex(/\S/, "actorID must contain a non-whitespace character").trim().min(1).optional(),
         message: z.string().optional(),
         autoReply: z.boolean().optional(),
         userInput: HarnessUserInputSchema.optional(),

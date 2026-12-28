@@ -2,7 +2,6 @@ import {
   ChannelCatalog,
   channelServiceBase,
   channelState,
-  feishuVerificationError,
   findChannelWebhookListenerConflict,
   resolveChannelWebhookListener,
   type ChannelField,
@@ -14,7 +13,7 @@ import { Provider } from "@/provider/provider"
 import type { Config } from "./config"
 import { ConfigCandidateValidationError } from "./candidate-error"
 import { McpConfigSchema } from "./mcp-schema"
-import { activeModelReferences } from "./model-references"
+import { activeModelReferences, modelVariantPath } from "./model-references"
 
 function assertHttpEndpointUrl(raw: unknown, fieldPath: string): void {
   if (typeof raw !== "string") return
@@ -180,8 +179,8 @@ function validateProviderAndChannelDeclarations(input: Config.Info, root: string
 
     const catalogEntry = ChannelCatalog.find((entry) => entry.id === channelID)
     if (!catalogEntry) continue
-    const resolved = channelState(catalogEntry.id as ChannelName, raw, {})
-    if (resolved.diagnostic && resolved.diagnostic.message !== feishuVerificationError) {
+    const resolved = channelState(catalogEntry.id as ChannelName, raw, process.env)
+    if (resolved.diagnostic) {
       throw new ConfigCandidateValidationError({
         message: `${root}.channel.${channelID}: ${resolved.diagnostic.message}`,
       })
@@ -239,7 +238,8 @@ export async function validateConfigModelReferences(
   input: Config.Info,
   root = "config",
   providerScope: "project" | "global" = "project",
-  explicitVariant = true,
+  explicitVariant: boolean | ReadonlySet<string> = true,
+  unsupportedVariantPaths?: string[][],
 ) {
   validateProviderAndChannelDeclarations(input, root)
   const refs = activeModelReferences(input)
@@ -263,6 +263,18 @@ export async function validateConfigModelReferences(
   for (const ref of refs) {
     const model = Provider.getModelFromCatalog(catalog, ref.providerID, ref.modelID)
     if (ref.variant === undefined) continue
+    const variantPath = modelVariantPath(ref.path)
+    if (explicitVariant instanceof Set) {
+      if (explicitVariant.has(variantPath.join("."))) {
+        if (!resolveModelVariant(model, ref.variant, undefined)) {
+          supported = false
+          unsupportedVariantPaths?.push(variantPath)
+        }
+      } else {
+        resolveModelVariant(model, ref.variant, [root, ...ref.path.slice(0, -1)].join("."))
+      }
+      continue
+    }
     if (ref.path[0] === "model") {
       supported = !!resolveModelVariant(model, ref.variant, explicitVariant ? root : undefined)
     } else {

@@ -241,7 +241,11 @@ const AuthListCommand = cmd({
       snapshot.issues.length > 0
         ? local(` (${snapshot.issues.length} issue${snapshot.issues.length === 1 ? "" : "s"})`, `（${number(snapshot.issues.length)} 个问题）`)
         : ""
-    prompts.outro(number(results.length) + local(" credentials", " 条凭据") + issueSummary)
+    prompts.outro(
+      number(results.length) +
+        local(results.length === 1 ? " credential" : " credentials", " 条凭据") +
+        issueSummary,
+    )
 
     // Environment variables section
     const activeEnvVars: Array<{ provider: string; envVar: string }> = []

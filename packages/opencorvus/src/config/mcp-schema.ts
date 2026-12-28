@@ -1,13 +1,39 @@
 import z from "zod"
 import { parseHttpDestinationUrl } from "@opencorvus-ai/util/http-url"
 
+const MCP_ENV_NAME_RE = /^[^\u0000=]+$/
+const HTTP_HEADER_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
+const HEADER_VALUE_FORBIDDEN_RE = /[\r\n\u0000]/
+const HEADER_VALUE_ALLOWED_RE = /^[^\r\n\u0000]*$/
+const MCP_REMOTE_URL_RE = /^https?:\/\/\S+/i
+
 export namespace McpConfigSchema {
+  export const McpEnvName = z
+    .string()
+    .min(1)
+    .regex(MCP_ENV_NAME_RE, "MCP environment variable name must not be empty or contain '=' or NUL bytes.")
+    .describe("Environment variable name (non-empty, without '=' or NUL bytes)")
+
+  export const McpHeaderName = z
+    .string()
+    .min(1)
+    .regex(HTTP_HEADER_NAME_RE, "Invalid HTTP header name.")
+    .describe("HTTP header name (RFC 7230 token)")
+
+  export const McpHeaderValue = z
+    .string()
+    .regex(HEADER_VALUE_ALLOWED_RE, "Header value must not contain line breaks or NUL bytes.")
+
   export const McpLocal = z
     .object({
       type: z.literal("local").describe("Type of MCP server connection"),
-      command: z.string().array().describe("Command and arguments to run the MCP server"),
+      command: z
+        .string()
+        .array()
+        .min(1, "Local MCP server requires a non-empty command executable.")
+        .describe("Command and arguments to run the MCP server"),
       environment: z
-        .record(z.string(), z.string())
+        .record(McpEnvName, z.string())
         .optional()
         .describe("Environment variables to set when running the MCP server"),
       enabled: z.boolean().optional().describe("Enable or disable the MCP server on startup"),
@@ -62,7 +88,7 @@ export namespace McpConfigSchema {
     z
       .object({
         type: z.literal("header").describe("Place the stored credential in a custom HTTP header"),
-        name: z.string().trim().min(1).describe("HTTP header name"),
+        name: z.string().trim().min(1).regex(HTTP_HEADER_NAME_RE, "Invalid HTTP header name.").describe("HTTP header name"),
       })
       .strict(),
   ])
@@ -71,14 +97,20 @@ export namespace McpConfigSchema {
   export const McpRemote = z
     .object({
       type: z.literal("remote").describe("Type of MCP server connection"),
-      url: z.string().describe("URL of the remote MCP server"),
+      url: z
+        .string()
+        .regex(
+          MCP_REMOTE_URL_RE,
+          "Remote MCP server URL must be an absolute http:// or https:// URL with a valid non-zero service port.",
+        )
+        .describe("URL of the remote MCP server"),
       transport: z
         .enum(["streamable-http", "sse"])
         .describe(
           "Remote MCP transport. Use streamable-http for standard remote MCP endpoints or sse for SSE-only servers.",
         ),
       enabled: z.boolean().optional().describe("Enable or disable the MCP server on startup"),
-      headers: z.record(z.string(), z.string()).optional().describe("Headers to send with the request"),
+      headers: z.record(McpHeaderName, McpHeaderValue).optional().describe("Headers to send with the request"),
       oauth: z
         .union([McpOAuth, z.literal(false)])
         .optional()
@@ -111,9 +143,6 @@ export namespace McpConfigSchema {
   })
   export type Mcp = z.infer<typeof Mcp>
 
-  const HTTP_HEADER_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
-  const HEADER_VALUE_FORBIDDEN_RE = /[\r\n\0]/
-
   export interface McpDefinitionIssue {
     path: string[]
     message: string
@@ -141,6 +170,14 @@ export namespace McpConfigSchema {
           path: ["command"],
           message: "Local MCP server requires a non-empty command executable.",
         })
+      }
+      for (const envName of Object.keys(config.environment ?? {})) {
+        if (!envName || !MCP_ENV_NAME_RE.test(envName)) {
+          issues.push({
+            path: ["environment", envName],
+            message: `Invalid environment variable name: ${JSON.stringify(envName)}. Environment variable names must be non-empty and must not contain '=' or NUL bytes.`,
+          })
+        }
       }
       return issues
     }

@@ -3,6 +3,7 @@ import { Hono } from "hono"
 import { Identifier } from "@/id/id"
 import {
   createSerializedSSEWriter,
+  flushSSEHeaders,
   sseDataFrameBytes,
   sseEncodingResponses,
   streamAbortSignal,
@@ -37,6 +38,8 @@ import { Question } from "@/question"
 import { bridgePeerMessage, bridgePeerPart } from "@/orchestrator/protocol/message-bridge"
 import { CONVERSATION_TAIL_MESSAGE_LIMIT } from "@/conversation/history-window"
 import { sessionLineageIdentity } from "@/engine/task-session-lineage"
+import { Database } from "@/storage/db"
+import { sessionDeletionEventIDInTransaction } from "@/session/retention-read"
 import { conversationTransportEventDisposition, projectConversationTransportTranscript } from "@/conversation/transport"
 import { log } from "./shared"
 import { sessionConversationTailProjection, protocolSessionEvent, pendingPermissionsForConversation } from "./projection"
@@ -122,6 +125,7 @@ export function SessionEventRoutes() {
         },
       }),
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
+      validator("query", z.strictObject({})),
       async (c) => {
         const { sessionID } = c.req.valid("param")
         await assertActiveProjectSession(sessionID)
@@ -201,6 +205,7 @@ export function SessionEventRoutes() {
           sessionID: Identifier.schema("session").meta({ description: "Session ID" }),
         }),
       ),
+      validator("query", z.strictObject({})),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
         const session = await assertActiveProjectSession(sessionID)
@@ -255,7 +260,14 @@ export function SessionEventRoutes() {
             inboxCursor = SessionInbox.cursorForView(parsed.data)
           }
           const receiveProtocolEvent = bind((event: ProtocolEventView) => {
-            if (closed || !event.sessionID || !ownsSession(event.sessionID)) return
+            if (closed) return
+            if (event.type === "session.deleted") {
+              const deletedSessionID = event.sessionID ?? event.aggregateID
+              if (deletedSessionID !== sessionID) return
+              void writeData(JSON.stringify(selectedSessionEvent(event))).finally(() => cleanup({ closeStream: true }))
+              return
+            }
+            if (!event.sessionID || !ownsSession(event.sessionID)) return
             if (conversationTransportEventDisposition(event.type, event.payload) === "omit") return
             if (event.sessionID === sessionID && event.type === SessionInbox.Event.Updated.type) {
               captureInboxCursor(event.payload?.view)
@@ -444,6 +456,32 @@ export function SessionEventRoutes() {
             if (closed) stopPeer()
             stream.onAbort(() => cleanup())
             if (!closed) await refresh(true)
+            if (!closed) {
+              const deletedEventID = Database.use((db) => sessionDeletionEventIDInTransaction(db, sessionID))
+              if (deletedEventID) {
+                const now = Date.now()
+                await writeData(
+                  JSON.stringify(
+                    SessionProtocolEvent.parse({
+                      event_id: deletedEventID,
+                      session_id: sessionID,
+                      orderKey: timelineOrderKey({
+                        domain: "session",
+                        time: session.time.created,
+                        id: sessionID,
+                      }),
+                      type: "session.deleted",
+                      emittedAt: now,
+                      timestamp: now,
+                      sequence: 0,
+                      summary: "Session deleted",
+                      payload: { sessionID },
+                    }),
+                  ),
+                )
+                cleanup({ closeStream: true })
+              }
+            }
             if (closed) {
               await writer.idle()
               return
@@ -512,7 +550,7 @@ export function SessionEventRoutes() {
       ),
       validator(
         "query",
-        z.object({
+        z.strictObject({
           afterSeq: HttpEventCursor.optional(),
           follow: z.enum(["true", "false"]).optional(),
           stopWhenIdle: z.enum(["true", "false"]).optional(),
@@ -531,6 +569,7 @@ export function SessionEventRoutes() {
         return streamProjectSSE(c, directory, async (stream) => {
           const signal = streamAbortSignal(stream)
           try {
+            if (follow) await flushSSEHeaders(stream)
             for await (const frame of port.stream({
               afterSeq: query.afterSeq ?? 0,
               follow,

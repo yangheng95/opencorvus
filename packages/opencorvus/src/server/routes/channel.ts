@@ -114,10 +114,22 @@ export const ChannelRoutes = lazy(() =>
         operationId: "channel.attachment.get",
         responses: {
           200: {
-            description: "Attachment content",
+            description:
+              "Attachment bytes. Responses retain the original uploaded media type in Content-Type and stream raw bytes.",
             content: {
               "application/octet-stream": {
-                schema: resolver(z.string()),
+                schema: {
+                  type: "string",
+                  format: "binary",
+                  description: "Raw attachment bytes when served as binary octet-stream.",
+                },
+              },
+              "*/*": {
+                schema: {
+                  type: "string",
+                  format: "binary",
+                  description: "Raw attachment bytes served with the original attachment media type.",
+                },
               },
             },
           },

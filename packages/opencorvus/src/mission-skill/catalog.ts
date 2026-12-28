@@ -1,6 +1,7 @@
 import path from "path"
 import z from "zod"
 import { ConfigMarkdown } from "@/config/markdown"
+import { parseSkillDocument } from "@/skill/external"
 import { Global } from "@/global"
 import { Instance } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
@@ -167,7 +168,8 @@ export namespace MissionSkillCatalog {
             throw new Error(`Mission Skill path escapes its allowed root (${realRoot}) via symlink to ${realMatch}`)
           }
         }
-        markdown = await ConfigMarkdown.parse(match)
+        const bytes = await Filesystem.readBytes(match)
+        markdown = parseSkillDocument(bytes, match)
         definition = Skill.parseDefinition(markdown.data, match)
       } catch (error) {
         issue({

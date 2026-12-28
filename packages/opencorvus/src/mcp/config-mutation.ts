@@ -66,6 +66,12 @@ export const ConfigureRequest = z
     credentialSecret: z.string().min(1).optional(),
   })
   .strict()
+  .meta({
+    anyOf: [
+      { required: ["credentialSecret"] },
+      { properties: { config: { not: { required: ["credential"] } } } },
+    ],
+  })
 
 export const ConfigureInput = ConfigureRequest.superRefine((input, context) => {
   validateMcpStructure(input.name, input.config, context)

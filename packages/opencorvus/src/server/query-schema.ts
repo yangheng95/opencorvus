@@ -90,7 +90,7 @@ export const HttpGlobalTaskListQuery = HttpTaskListQuery.extend({
 }).superRefine(compoundCursor("cursor", "cursorTaskID"))
 
 export const HttpTaskEventQuery = z
-  .object({
+  .strictObject({
     after: HttpEventCursor.optional().meta({ description: "Resume after this durable task-event sequence." }),
     after_live: HttpEventCursor.optional().meta({
       description: "Resume live projection after this sequence. Omit to skip live replay.",

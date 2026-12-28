@@ -199,10 +199,7 @@ export const ProviderRoutes = lazy(() =>
       validator(
         "param",
         z.object({
-          providerID: z
-            .string()
-            .min(1)
-            .refine((value) => value.trim().length > 0, { message: "providerID must contain non-whitespace characters" }),
+          providerID: z.string().min(1).regex(/\S/, "providerID must contain non-whitespace characters"),
         }),
       ),
       async (c) =>
@@ -280,10 +277,7 @@ export const ProviderRoutes = lazy(() =>
       validator(
         "param",
         z.object({
-          providerID: z
-            .string()
-            .min(1)
-            .refine((value) => value.trim().length > 0, { message: "providerID must contain non-whitespace characters" }),
+          providerID: z.string().min(1).regex(/\S/, "providerID must contain non-whitespace characters"),
         }),
       ),
       async (c) => c.json(await ProviderAccountUsage.read(c.req.valid("param").providerID, await Config.get())),

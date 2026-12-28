@@ -10,7 +10,7 @@ function decimalPositiveInteger(schema: z.ZodNumber) {
   return z.preprocess((value) => (typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value), schema)
 }
 
-export const ConversationHydrationQuery = z.object({
+export const ConversationHydrationQuery = z.strictObject({
   tail_limit: decimalPositiveInteger(z.number().int().min(1).max(2000)).optional(),
 })
 

@@ -293,7 +293,7 @@ async function preserveGeneratedBodyArguments(output: string) {
 }
 
 // Apply transport fixes to the pinned fetch template before compiling and publishing it.
-async function patchGeneratedTransport(output: string) {
+async function patchGeneratedTransport(output: string, openapiPath: string) {
   const file = path.join(output, "core", "serverSentEvents.gen.ts")
   await fs.writeFile(file, patchTransportTemplate("events", await fs.readFile(file, "utf8")))
   const fetchClient = path.join(output, "client", "client.gen.ts")
@@ -301,14 +301,38 @@ async function patchGeneratedTransport(output: string) {
   const requestTypes = path.join(output, "client", "types.gen.ts")
   await fs.writeFile(requestTypes, patchTransportTemplate("requestTypes", await fs.readFile(requestTypes, "utf8")))
 
-  // Byte ranges can bisect text or JSON. The resource Content-Type is metadata only.
-  const sdk = path.join(output, "sdk.gen.ts")
-  const client = await fs.readFile(sdk, "utf8")
-  const artifact = /url:\s*['"]\/task\/\{taskID\}\/artifact-read['"],/
-  if ([...client.matchAll(new RegExp(artifact, "g"))].length !== 1) {
-    throw new Error("Review generated Task artifact byte-range operation")
+  // Raw-file endpoints retain the uploaded or resource Content-Type (e.g. text/plain)
+  // while declaring format: "binary" (Blob | File) in OpenAPI. Force blob decoding
+  // from the OpenAPI contract so every raw-file operation honors its generated type.
+  const spec = JSON.parse(await fs.readFile(openapiPath, "utf8")) as {
+    paths?: Record<string, Record<string, { responses?: Record<string, { content?: Record<string, { schema?: { type?: string; format?: string } }> }> }>>
   }
-  await fs.writeFile(sdk, client.replace(artifact, '$&\nparseAs: "blob",'))
+  const binaryDownloadUrls = new Set<string>()
+  for (const [routePath, methods] of Object.entries(spec.paths ?? {})) {
+    for (const op of Object.values(methods ?? {})) {
+      const content = op?.responses?.["200"]?.content
+      if (!content) continue
+      const entries = Object.values(content)
+      if (entries.length > 0 && entries.every((entry) => entry?.schema?.type === "string" && entry?.schema?.format === "binary")) {
+        binaryDownloadUrls.add(routePath)
+      }
+    }
+  }
+  if (!binaryDownloadUrls.has("/task/{taskID}/artifact-read") || !binaryDownloadUrls.has("/channel/attachment/{id}")) {
+    throw new Error("Review generated binary download operations in OpenAPI")
+  }
+  const sdk = path.join(output, "sdk.gen.ts")
+  let client = await fs.readFile(sdk, "utf8")
+  for (const routePath of [...binaryDownloadUrls].sort()) {
+    const escaped = routePath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    const pattern = new RegExp(`url:\\s*['"]${escaped}['"],`, "g")
+    const matches = [...client.matchAll(pattern)]
+    if (matches.length !== 1) {
+      throw new Error(`Expected 1 SDK call site for binary download route ${routePath}, found ${matches.length}`)
+    }
+    client = client.replace(pattern, '$&\nparseAs: "blob",')
+  }
+  await fs.writeFile(sdk, client)
 }
 
 export function patchTransportTemplate(kind: "events" | "fetch" | "requestTypes", source: string) {
@@ -577,7 +601,7 @@ if (import.meta.main) {
         await generate(transactionOpenapi, transactionGen, `http://${serverDefaults.host}:${serverDefaults.port}`)
         await waitForGeneratedClient(transactionGen)
         await preserveGeneratedBodyArguments(transactionGen)
-        await patchGeneratedTransport(transactionGen)
+        await patchGeneratedTransport(transactionGen, transactionOpenapi)
 
         const prettierBin = await Bun.resolve("prettier/bin/prettier.cjs", dir)
         for (let attempt = 1; attempt <= 5; attempt++) {

@@ -6,6 +6,7 @@ import { BASE_EXPERT_SQUAD_ID } from "@/expert-squad/builtin"
 import { PackageUpdateClient } from "@/package-update/client"
 import { ExpertSquadIDSchema, ExpertSquadNamespaceSchema } from "@/expert-squad/id"
 import { ExpertSquadVersionSchema } from "@/expert-squad/version"
+import { Identifier } from "@/id/id"
 import { decimalCursor } from "../query-schema"
 
 export const ExpertSquadPackageError = NamedError.create(
@@ -91,8 +92,7 @@ export const ExportInput = z
 export const ReleasePayloadInput = z.object({}).strict()
 
 export const CatalogQuery = z.object({
-  sessionID: z
-    .string()
+  sessionID: Identifier.schema("session")
     .optional()
     .meta({ description: "Optional root or child session id for session-effective expert-squad catalog view" }),
 })

@@ -13,6 +13,7 @@ import {
   patchJsonc,
 } from "./parse"
 import { configEffects } from "@/application/execution"
+import { modelOnlyVariantClearCandidates } from "./model-references"
 import { assertNoRedactedSecretsInPatch, log, LiteralPatchProjectionError } from "./core"
 import { type Source, Info, ReadError, CONFIG_SCHEMA_URL } from "./schema"
 
@@ -146,11 +147,23 @@ export async function writeConfigFile<T>(
 
     let candidate = await prepare(patchJsonc(canonical, appliedPatch, [], literalField))
     const selection = appliedPatch as Source
-    // Delete only an incompatible value authored in this file, under the same write lock.
-    if (selection.model !== undefined && selection.variant === undefined && existing.variant) {
+    // Delete only incompatible saved variants authored in this file at paths
+    // whose model changed without an explicit variant, under the same write lock.
+    const implicitVariantPaths = modelOnlyVariantClearCandidates(appliedPatch, existing)
+    if (implicitVariantPaths.length > 0) {
       const effective = await hooks.resolve(candidate.merged)
-      if (!await configEffects.get().validateModels(effective, "config", hooks.scope, false)) {
-        candidate = await prepare(patchJsonc(candidate.text, null, ["variant"]))
+      const unsupported: string[][] = []
+      await configEffects
+        .get()
+        .validateModels(
+          effective,
+          "config",
+          hooks.scope,
+          new Set(implicitVariantPaths.map((p) => p.join("."))),
+          unsupported,
+        )
+      for (const variantPath of unsupported) {
+        candidate = await prepare(patchJsonc(candidate.text, null, variantPath))
       }
     }
     if (Object.keys(candidate.merged).length > 0 && !candidate.merged.$schema) {

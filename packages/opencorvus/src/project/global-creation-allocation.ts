@@ -148,6 +148,8 @@ export namespace GlobalCreationAllocation {
   }) {
     const requestID = input.requestID.trim()
     if (!requestID) throw new Error("Global creation allocation requires a non-empty request ID")
+    if (!requestID.isWellFormed()) throw new Error("Global creation allocation requires well-formed Unicode request ID")
+    const id = `gca_${createHash("sha256").update(`${input.kind}\0${requestID}`).digest("hex")}`
     const existing = Database.use((db) =>
       db
         .select()
@@ -155,7 +157,7 @@ export namespace GlobalCreationAllocation {
         .where(
           and(
             eq(GlobalCreationAllocationTable.kind, input.kind),
-            eq(GlobalCreationAllocationTable.request_id, requestID),
+            eq(GlobalCreationAllocationTable.id, id),
           ),
         )
         .get(),
@@ -172,6 +174,8 @@ export namespace GlobalCreationAllocation {
   }) {
     const requestID = input.requestID.trim()
     if (!requestID) throw new Error("Global creation allocation requires a non-empty request ID")
+    if (!requestID.isWellFormed()) throw new Error("Global creation allocation requires well-formed Unicode request ID")
+    const id = `gca_${createHash("sha256").update(`${input.kind}\0${requestID}`).digest("hex")}`
     const requestContract = canonicalTaskCreationContract(input.requestContract)
     const requestFingerprint = taskCreationContractFingerprint(requestContract)
     return Database.immediateTransaction((db) => {
@@ -181,20 +185,26 @@ export namespace GlobalCreationAllocation {
         .where(
           and(
             eq(GlobalCreationAllocationTable.kind, input.kind),
-            eq(GlobalCreationAllocationTable.request_id, requestID),
+            eq(GlobalCreationAllocationTable.id, id),
           ),
         )
         .get()
       if (existing) {
-        return assertRequestContract(existing, {
-          kind: input.kind,
-          requestID,
-          requestContract,
-        })
+        if (!existing.request_id.isWellFormed() && existing.time_accepted === null) {
+          // Repair a legacy unaccepted row created from an unpaired surrogate whose
+          // storage hash collided with a well-formed requestID (e.g. U+FFFD).
+          db.delete(GlobalCreationAllocationTable).where(eq(GlobalCreationAllocationTable.id, existing.id)).run()
+        } else {
+          return assertRequestContract(existing, {
+            kind: input.kind,
+            requestID,
+            requestContract,
+          })
+        }
       }
       const directory = allocatedDirectory()
       const row = {
-        id: `gca_${createHash("sha256").update(`${input.kind}\0${requestID}`).digest("hex")}`,
+        id,
         kind: input.kind,
         request_id: requestID,
         request_fingerprint: requestFingerprint,

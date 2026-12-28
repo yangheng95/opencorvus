@@ -24,7 +24,14 @@ import { GlobalAutomationRoutes } from "./global-automations"
 
 const GlobalConversationCreateRequest = z
   .object({
-    requestID: z.string().regex(/\S/, "requestID must not be blank").trim().min(1).max(200).optional(),
+    requestID: z
+      .string()
+      .regex(/\S/, "requestID must not be blank")
+      .refine((value) => value.isWellFormed(), "requestID must be well-formed Unicode without unpaired surrogates")
+      .trim()
+      .min(1)
+      .max(200)
+      .optional(),
     model: Config.ModelId.optional(),
     variant: z.string().regex(/\S/, "variant must not be blank").trim().min(1).optional(),
   })

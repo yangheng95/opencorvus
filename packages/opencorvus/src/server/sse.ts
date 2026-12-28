@@ -204,6 +204,11 @@ function createSSEStream(
   return new Response(body, response)
 }
 
+/** Flush HTTP response headers on an idle SSE stream without emitting a data event. */
+export async function flushSSEHeaders(stream: SSEStreamingApi): Promise<void> {
+  await stream.write(": connected\n\n")
+}
+
 export function streamGlobalSSE(c: Context, cb: StreamSSECallback, onError?: StreamSSEErrorHandler): Response {
   return createSSEStream(c, (run) => Database.runOutsideContext(() => runOutsideInstanceContext(run)), cb, onError)
 }

@@ -1,5 +1,5 @@
 import { isRecord } from "@opencorvus-ai/util/is-record"
-import { activeModelReferences, detachOverlayModels, providerOverlayPaths } from "@/config/model-references"
+import { activeModelReferences, detachOverlayModels, modelVariantPath, providerOverlayPaths } from "@/config/model-references"
 import path from "path"
 import { acquireProcessLock } from "@/util/process-lock"
 import fs from "fs/promises"
@@ -175,15 +175,21 @@ export function removalPatch(current: Config.Source, providerID: string) {
   patch.disabled_providers = disabled.length > 0 ? disabled : null
   if (current.enabled_providers) patch.enabled_providers = current.enabled_providers.filter((id) => id !== providerID)
   const dependencies = activeModelReferences(current).filter((ref) => ref.providerID === providerID)
-  for (const { path } of dependencies) {
+  const detachedPaths: string[][] = []
+  for (const ref of dependencies) {
     let node = patch
-    for (const key of path.slice(0, -1)) {
+    for (const key of ref.path.slice(0, -1)) {
       if (!Object.hasOwn(node, key)) node[key] = Object.create(null)
       node = node[key] as Config.ProjectMergePatch
     }
     node.model = null
+    detachedPaths.push(ref.path)
+    if (ref.variant !== undefined) {
+      node.variant = null
+      detachedPaths.push(modelVariantPath(ref.path))
+    }
   }
-  return { patch, dependencies: dependencies.map((ref) => ref.path) }
+  return { patch, dependencies: detachedPaths }
 }
 
 export async function removeProvider(input: {

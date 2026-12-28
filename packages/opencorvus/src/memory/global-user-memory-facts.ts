@@ -293,14 +293,60 @@ export function readForPrompt(): { content: string; revision: number; tokenCount
   })
 }
 
-export function read(options?: { tokenLimit?: number }) {
+export interface GlobalUserMemoryNotesPageOptions {
+  limit?: number
+  cursorTimeCreated?: number
+  cursorNoteID?: string
+  search?: string
+}
+
+export interface GlobalUserMemoryNotesCursor {
+  timeCreated: number
+  noteID: string
+}
+
+export function projectGlobalNotesPage(
+  activeNotes: readonly ReturnType<typeof collectActiveGlobalSources>["notes"][number][],
+  options?: GlobalUserMemoryNotesPageOptions,
+): {
+  notes: GlobalNoteRecord[]
+  notesTotal: number
+  notesNextCursor: GlobalUserMemoryNotesCursor | null
+} {
+  const limit = Math.max(1, Math.min(200, Math.trunc(options?.limit ?? 100)))
+  const search = options?.search?.trim().toLowerCase()
+  const ordered = activeNotes
+    .map(noteRecord)
+    .sort((a, b) => b.timeCreated - a.timeCreated || (b.id < a.id ? -1 : b.id > a.id ? 1 : 0))
+  const filtered = search
+    ? ordered.filter((item) => item.content.toLowerCase().includes(search))
+    : ordered
+  const notesTotal = filtered.length
+  const cursorTime = options?.cursorTimeCreated
+  const cursorID = options?.cursorNoteID
+  const afterCursor =
+    cursorTime !== undefined && cursorID !== undefined
+      ? filtered.filter(
+          (item) => item.timeCreated < cursorTime || (item.timeCreated === cursorTime && item.id < cursorID),
+        )
+      : filtered
+  const slice = afterCursor.slice(0, limit)
+  const hasMore = afterCursor.length > slice.length
+  const last = slice.at(-1)
+  return {
+    notes: slice,
+    notesTotal,
+    notesNextCursor: hasMore && last ? { timeCreated: last.timeCreated, noteID: last.id } : null,
+  }
+}
+
+export function read(options?: { tokenLimit?: number } & GlobalUserMemoryNotesPageOptions) {
   const limit = GlobalMemoryTokenLimit.parse(options?.tokenLimit)
   return Database.transaction((db) => {
     const envelope = readStoredEnvelope(db) ?? initialGlobalEnvelope(0)
     const active = collectActiveGlobalSources(db)
     const diff = diffGlobalSources(envelope.consolidatedSources, active)
-    const notes = active.notes.slice(-100).reverse()
-      .map(noteRecord)
+    const page = projectGlobalNotesPage(active.notes, options)
     return {
       filename,
       scope,
@@ -310,7 +356,9 @@ export function read(options?: { tokenLimit?: number }) {
       tokenLimit: limit,
       status: envelope.status,
       pendingChanges: diff.added.length + diff.updated.length + diff.removed.length,
-      notes,
+      notes: page.notes,
+      notesTotal: page.notesTotal,
+      notesNextCursor: page.notesNextCursor,
       timeCreated: envelope.timeCreated,
       timeUpdated: envelope.timeUpdated,
     }
@@ -369,10 +417,7 @@ export function updateContent(input: {
       manualBaseline: nextMarkdown.length > 0,
       timeUpdated: now,
     })
-    const notes = entries
-      .slice(-100)
-      .reverse()
-      .map(noteRecord)
+    const page = projectGlobalNotesPage(entries)
     return {
       filename,
       scope,
@@ -382,7 +427,9 @@ export function updateContent(input: {
       tokenLimit: limit,
       status: "idle" as const,
       pendingChanges: 0,
-      notes,
+      notes: page.notes,
+      notesTotal: page.notesTotal,
+      notesNextCursor: page.notesNextCursor,
       timeCreated: current.timeCreated,
       timeUpdated: now,
     }
@@ -391,9 +438,9 @@ export function updateContent(input: {
 
 export const globalNoteContent = z
   .string()
-  .trim()
   .min(1)
   .max(GLOBAL_USER_MEMORY_NOTE_MAX_LENGTH)
+  .regex(/\S/, "Note must contain non-whitespace text")
   .refine((value) => value.isWellFormed(), "Content must be well-formed Unicode without unpaired surrogates")
   .refine(
     (value) => !FORBIDDEN_MEMORY_CONTROL_RE.test(value),
@@ -403,6 +450,7 @@ export const globalNoteContent = z
     hasSemanticMemoryContentAfterRedaction,
     "Note must contain non-secret preference text beyond redacted credentials",
   )
+  .transform((value) => value.trim())
 
 export function addNote(input: {
   content: string

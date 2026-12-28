@@ -3,6 +3,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
 import { badRequestBody, errors, namedErrorResponse } from "../error"
+import { compoundCursor, compoundCursorDescription, HttpCursorTime, HttpQueryLimit } from "../query-schema"
 import { GlobalUserMemory } from "@/memory/global-user-memory"
 
 async function settleOrganizer(abort: AbortSignal, changed = true) {
@@ -32,6 +33,33 @@ const GlobalUserMemoryNoteSchema = z
   })
   .strict()
 
+const GlobalUserMemoryNotesCursorSchema = z
+  .object({
+    timeCreated: z.number(),
+    noteID: z.string(),
+  })
+  .strict()
+
+const GlobalUserMemoryReadQuery = z
+  .strictObject({
+    limit: HttpQueryLimit.optional().meta({ description: "Maximum number of preference notes to return (1-200, default 100)." }),
+    cursorTimeCreated: HttpCursorTime.optional().meta({
+      description: compoundCursorDescription("Compound cursor note creation timestamp (milliseconds since epoch)", [
+        "cursorTimeCreated",
+        "cursorNoteID",
+      ]),
+    }),
+    cursorNoteID: z
+      .string()
+      .min(1)
+      .optional()
+      .meta({
+        description: compoundCursorDescription("Compound cursor note ID", ["cursorTimeCreated", "cursorNoteID"]),
+      }),
+    search: z.string().max(200).optional().meta({ description: "Optional case-insensitive substring filter over note content." }),
+  })
+  .superRefine(compoundCursor("cursorTimeCreated", "cursorNoteID"))
+
 const GlobalUserMemoryDocumentSchema = z
   .object({
     filename: z.literal("USER_MEMORY.MD"),
@@ -43,6 +71,8 @@ const GlobalUserMemoryDocumentSchema = z
     status: z.string(),
     pendingChanges: z.number().int().nonnegative(),
     notes: z.array(GlobalUserMemoryNoteSchema),
+    notesTotal: z.number().int().nonnegative(),
+    notesNextCursor: GlobalUserMemoryNotesCursorSchema.nullable(),
     timeCreated: z.number(),
     timeUpdated: z.number(),
   })
@@ -57,17 +87,21 @@ export function GlobalMemoryRoutes() {
         operationId: "global.userMemory.get",
         responses: {
           200: {
-            description: "Personal preferences document and explicit notes",
+            description: "Personal preferences document and paginated explicit notes",
             content: {
               "application/json": {
                 schema: resolver(GlobalUserMemoryDocumentSchema),
               },
             },
           },
+          ...errors(400),
         },
       }),
+      validator("query", GlobalUserMemoryReadQuery),
       async (c) => {
-        return c.json(GlobalUserMemory.read(await GlobalUserMemory.policy()))
+        const query = c.req.valid("query")
+        const policy = await GlobalUserMemory.policy()
+        return c.json(GlobalUserMemory.read({ ...policy, ...query }))
       },
     )
     .put(
