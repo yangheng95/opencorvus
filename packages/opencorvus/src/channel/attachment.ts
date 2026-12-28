@@ -3,7 +3,7 @@ import { currentRuntimeProcessOccurrence, observeRuntimeProcessOccurrence } from
 import { Identifier } from "@/id/id"
 import { Global } from "@/global"
 import { Config } from "@/config/config"
-import { assertRawBase64Payload } from "@/util/base64"
+import { CANONICAL_RAW_BASE64_PATTERN } from "@/util/base64"
 import { isLoopbackHost } from "@/sandbox/network-proxy"
 import { channelServiceBase } from "@opencorvus-ai/channel-config"
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto"
@@ -38,18 +38,21 @@ type CleanupResidue = {
   exists: boolean | null
 }
 
+const NonBlankAttachmentText = (field: "filename" | "mime") =>
+  z
+    .string()
+    .min(1)
+    .regex(/\S/, `Channel attachment ${field} must contain non-whitespace text`)
+    .trim()
+
 const RawBase64 = z
   .string()
-  .min(1)
-  .superRefine((value, ctx) => {
-    try {
-      assertRawBase64Payload(value, "Channel attachment input")
-    } catch (cause) {
-      ctx.addIssue({
-        code: "custom",
-        message: cause instanceof Error ? cause.message : String(cause),
-      })
-    }
+  .min(2)
+  .regex(CANONICAL_RAW_BASE64_PATTERN, "Channel attachment input: invalid base64 payload")
+  .meta({
+    contentEncoding: "base64",
+    description:
+      "Canonical raw base64 payload (standard alphabet, optional canonical '=' or '==' padding, and zeroed trailing bits).",
   })
 
 export namespace ChannelAttachment {
@@ -89,8 +92,8 @@ export namespace ChannelAttachment {
 
   export const Input = z
     .object({
-      filename: z.string().trim().min(1),
-      mime: z.string().trim().min(1),
+      filename: NonBlankAttachmentText("filename"),
+      mime: NonBlankAttachmentText("mime"),
       data: RawBase64,
     })
     .strict()

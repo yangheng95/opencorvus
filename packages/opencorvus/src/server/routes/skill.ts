@@ -10,7 +10,14 @@ import { SkillMount } from "@/skill/mounts"
 import { ExpertSquadIDSchema } from "@/expert-squad/id"
 import { Identifier } from "@/id/id"
 import { assertActiveProjectSession } from "../active-project-session"
-import { BAD_REQUEST_SCHEMA, SkillMarketInputErrorResponse, badRequestOrNamedErrorResponse, errors, namedErrorResponse } from "../error"
+import {
+  BAD_REQUEST_SCHEMA,
+  SkillMarketInputErrorResponse,
+  StoredConfigConflictResponse,
+  badRequestOrNamedErrorResponse,
+  errors,
+  namedErrorResponse,
+} from "../error"
 
 async function assertInputSessionInActiveProject(input: object): Promise<void> {
   if ("sessionID" in input && typeof input.sessionID === "string") {
@@ -124,6 +131,7 @@ export function SkillRoutes() {
             },
           },
           ...errors(400),
+          409: StoredConfigConflictResponse,
         },
       }),
       validator("query", z.object({}).strict()),

@@ -8,6 +8,7 @@ import { CompactionHandoff } from "./compaction-handoff"
 import { ContextBudget } from "./context-budget"
 import { Session } from "./index"
 import { Message } from "./message"
+import { isOrdinaryAssistantInfo } from "./message-schema"
 import { RequestBudget } from "./request-budget"
 import { SessionRuntimeContext } from "./runtime-context"
 import { SystemPrompt } from "./system"
@@ -356,7 +357,7 @@ async function inspect(sessionID: string): Promise<SessionContextDiagnosticsRepo
 
   const session = await Session.get(sessionID).catch(() => undefined)
   const activePrefix = SystemPrompt.activePrefix(sessionID)
-  const agent = activeMessages.findLast(({ info }) => info.role === "assistant" && !info.summary)?.info.agent
+  const agent = activeMessages.findLast(({ info }) => isOrdinaryAssistantInfo(info))?.info.agent
   const toolID = agent === "mission" ? "mission_skill" : "skill"
   const baseline = agent && SessionRuntimeContext.loadSkillSurfaceBaseline(sessionID, agent, toolID)
   const { seeds: subagents, toolTargets: subagentToolTargets } = session

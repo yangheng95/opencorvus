@@ -1,6 +1,8 @@
 import { sql, type SQL } from "drizzle-orm"
 import { Database } from "@/storage/db"
 import { Message } from "./message"
+import { isOrdinaryAssistantInfo } from "./message-schema"
+export { isOrdinaryAssistantInfo } from "./message-schema"
 import { ProcessExecutionInterruptedError, ProcessExecutionInterruptedPhase } from "./process-execution-interrupted-error"
 import { TOOL_RESULT_CONTROL_METADATA_KEY, toolResultControl } from "./tool-result-control"
 
@@ -196,13 +198,11 @@ export function isSettledReplyToUserMessage(
       part.type === "tool" && part.state.status === "completed" && toolResultControl(part.state.metadata) !== undefined,
   )
   return (
-    message.info.role === "assistant" &&
-    message.info.author !== "compaction" &&
+    isOrdinaryAssistantInfo(message.info) &&
     Message.acceptsInputMessage(message.info, userMessageID) &&
     message.info.time.completed !== undefined &&
     Boolean(message.info.finish) &&
-    (message.info.finish !== "tool-calls" || committedTurnControl) &&
-    message.info.summary !== true
+    (message.info.finish !== "tool-calls" || committedTurnControl)
   )
 }
 

@@ -33,10 +33,12 @@ function classify(err: unknown, ctx: ClassifyContext, seen = new Set<unknown>())
   // explicit override path for callers that already extracted it.
   let httpStatus = ctx.httpStatus
   let responseBody = ctx.bodyHead
+  let responseHeaders: Record<string, string> | undefined
   const message = err instanceof Error ? err.message : String(err)
   if (APICallError.isInstance(err)) {
     httpStatus = httpStatus ?? err.statusCode
     responseBody = err.responseBody ?? responseBody
+    responseHeaders = err.responseHeaders
   }
   if (typeof httpStatus === "number") {
     if (httpStatus === 408) return "request_timeout"
@@ -49,6 +51,7 @@ function classify(err: unknown, ctx: ClassifyContext, seen = new Set<unknown>())
       if (
         ProviderError.quotaExhaustedSignal({
           statusCode: httpStatus,
+          responseHeaders,
           responseBody,
           message,
         })

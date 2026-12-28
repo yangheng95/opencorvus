@@ -14,7 +14,7 @@ import { NamedError } from "@opencorvus-ai/util/error"
 import {
   conversationAttachmentWriteChange, decodeReadOutput, MCP_TOOL_RESULT_METADATA_FIELD, mcpToolResultMetadata,
 } from "@opencorvus-ai/transport-protocol"
-import { dispatchPostToolFailureHook, triggerToolBeforeHook } from "./dispatcher"
+import { annotateHookModifiedInput, dispatchPostToolFailureHook, triggerToolBeforeHook } from "./dispatcher"
 import { surfaceToolsOf, type SurfaceBridgedTool } from "./execution-surface"
 import { Tool } from "./tool"
 import { getBuiltinToolManifest } from "./tool-manifest"
@@ -326,20 +326,24 @@ export async function invokeBridgedTool(
   const readPaths = binding.source === "builtin" && builtinName === "read" ? readInputPaths(effectiveArgs) : undefined
   const run = async () => initialized.execute(effectiveArgs as never, bridgedCtx)
   try {
-    const executed = await PermissionAuthority.authorizeAndExecute(
-      {
-        projectID: Instance.project.id,
-        sessionID: ctx.sessionID,
-        messageID: ctx.messageID,
-        toolCallID: bridgedCallID,
-        providerKind: "builtin",
-        providerID: "builtin",
-        toolName: builtinName,
-        args: effectiveArgs,
-      },
-      run,
-      ctx.abort,
-    )
+    const executed = annotateHookModifiedInput({
+      requestedArgs: parsedArgs,
+      effectiveArgs,
+      result: await PermissionAuthority.authorizeAndExecute(
+        {
+          projectID: Instance.project.id,
+          sessionID: ctx.sessionID,
+          messageID: ctx.messageID,
+          toolCallID: bridgedCallID,
+          providerKind: "builtin",
+          providerID: "builtin",
+          toolName: builtinName,
+          args: effectiveArgs,
+        },
+        run,
+        ctx.abort,
+      ),
+    })
     const receipt = readPaths && executed.output
     await Plugin.trigger(
       "tool.execute.after",

@@ -8,7 +8,7 @@ import z from "zod"
 import { Pty } from "@/pty"
 import { TerminalProfile } from "@/system-terminal/profile"
 import { NotFoundError } from "../../storage/db"
-import { badRequestOrNamedErrorResponse, errors, namedErrorResponse } from "../error"
+import { badRequestOrNamedErrorResponse, errors, StoredConfigConflictResponse } from "../error"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { sseEncodingResponses, createSerializedSSEWriter, streamGlobalSSE, type SerializedSSEStream } from "../sse"
 import { Log } from "../../util/log"
@@ -122,10 +122,11 @@ export const PtyRoutes = lazy(() =>
             },
           },
           400: badRequestOrNamedErrorResponse(
-            "Invalid PTY input, project directory mismatch, or unknown terminal profile",
+            "Invalid PTY input, project directory mismatch, unknown terminal profile, or PTY launch failure",
             TerminalProfile.ConfigError.Schema,
+            Pty.CreateFailedError.Schema,
           ),
-          409: namedErrorResponse("Non-canonical configuration file", "NonCanonicalConfigFileError"),
+          409: StoredConfigConflictResponse,
         },
       }),
       validator("query", z.object({}).strict()),

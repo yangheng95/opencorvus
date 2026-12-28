@@ -367,10 +367,140 @@ export namespace ProviderError {
   ]
 
   const TRANSIENT_RATE_WINDOW_PATTERN =
-    /\bper\s+(?:minute|min|second|sec)\b|retry\s+(?:in|after)\s+\d|\b(?:rpm|tpm)\b|tokens\s+per\s+min|requests\s+per\s+min/i
+    /\bper\s+(?:minute|min|second|sec)\b|\b(?:rpm|tpm)\b|tokens\s+per\s+min|requests\s+per\s+min/i
 
   const TRANSIENT_QUOTA_METRIC_PATTERN =
     /per[_ ]?(?:minute|min|second|sec)|requestsperminute|tokensperminute|\b(?:rpm|tpm)\b/i
+
+  const LONG_QUOTA_WINDOW_PATTERN =
+    /per[_ -]?(?:day|month|week|year)|requests[_ -]?per[_ -]?day|tokens[_ -]?per[_ -]?day|\b(?:daily|monthly|weekly|rpd|tpd)\b/i
+
+  const MAX_TRANSIENT_RETRY_DELAY_MS = 5 * 60_000
+  const RETRY_AFTER_MS_RE = /^\d+(?:\.\d+)?$/
+  const RETRY_AFTER_SECONDS_RE = /^\d+$/
+  // RFC 9110 §5.6.7 HTTP-date formats: IMF-fixdate, obsolete RFC 850, and ANSI C asctime.
+  const HTTP_DATE_RE =
+    /^(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT|(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), \d{2}-(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-\d{2} \d{2}:\d{2}:\d{2} GMT|(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?: \d|\d{2}) \d{2}:\d{2}:\d{2} \d{4})$/
+  const PROTOBUF_DURATION_RE = /^(\d+(?:\.\d+)?)(ms|s)$/
+  const RETRY_IN_PHRASE_RE =
+    /\bretry\s+(?:in|after)\s+((?:\d+(?:\.\d+)?\s*(?:d(?:ays?)?|h(?:(?:ou)?rs?)?|m(?:in(?:ute)?s?)?|ms|s(?:ec(?:ond)?s?)?)\s*)+)/i
+  const DURATION_TOKEN_RE = /(\d+(?:\.\d+)?)\s*(ms|d(?:ays?)?|h(?:(?:ou)?rs?)?|m(?:in(?:ute)?s?)?|s(?:ec(?:ond)?s?)?)/gi
+
+  /**
+   * Parse RFC 9110 `Retry-After` (delta-seconds or HTTP-date) and provider
+   * `retry-after-ms` headers into milliseconds. Returns `undefined` when absent,
+   * malformed, or non-positive.
+   */
+  export function parseRetryAfterHeaderMs(headers?: Record<string, string>, now = Date.now()): number | undefined {
+    if (!headers) return undefined
+    let retryAfterMsRaw: string | undefined
+    let retryAfterRaw: string | undefined
+    for (const [key, value] of Object.entries(headers)) {
+      const lower = key.toLowerCase()
+      if (lower === "retry-after-ms") retryAfterMsRaw = value
+      else if (lower === "retry-after") retryAfterRaw = value
+    }
+    if (retryAfterMsRaw !== undefined) {
+      const trimmed = retryAfterMsRaw.trim()
+      if (RETRY_AFTER_MS_RE.test(trimmed)) {
+        const parsed = Number(trimmed)
+        if (Number.isFinite(parsed) && parsed > 0) return Math.ceil(parsed)
+      }
+    }
+    if (retryAfterRaw !== undefined) {
+      const trimmed = retryAfterRaw.trim()
+      if (trimmed.length > 0) {
+        if (RETRY_AFTER_SECONDS_RE.test(trimmed)) {
+          const numericSeconds = Number(trimmed)
+          if (!Number.isFinite(numericSeconds) || numericSeconds <= 0) return undefined
+          const ms = numericSeconds * 1_000
+          return Number.isFinite(ms) ? Math.ceil(ms) : undefined
+        }
+        if (HTTP_DATE_RE.test(trimmed)) {
+          const dateMs = Date.parse(trimmed)
+          if (Number.isFinite(dateMs)) {
+            const delta = dateMs - now
+            return delta > 0 ? Math.ceil(delta) : undefined
+          }
+        }
+      }
+    }
+    return undefined
+  }
+
+  function parseProtobufDurationMs(raw: string): number | undefined {
+    const match = PROTOBUF_DURATION_RE.exec(raw.trim())
+    if (!match) return undefined
+    const amount = Number(match[1])
+    if (!Number.isFinite(amount) || amount <= 0) return undefined
+    const ms = match[2] === "ms" ? amount : amount * 1_000
+    return Number.isFinite(ms) ? Math.ceil(ms) : undefined
+  }
+
+  function parseRetryDelayFromTextMs(text: string): number | undefined {
+    const phrase = RETRY_IN_PHRASE_RE.exec(text)
+    if (!phrase?.[1]) return undefined
+    let totalMs = 0
+    for (const match of phrase[1].matchAll(DURATION_TOKEN_RE)) {
+      const value = Number(match[1])
+      const unit = match[2]!.toLowerCase()
+      if (!Number.isFinite(value) || value < 0) return undefined
+      if (unit === "ms") totalMs += value
+      else if (unit.startsWith("d")) totalMs += value * 86_400_000
+      else if (unit.startsWith("h")) totalMs += value * 3_600_000
+      else if (unit.startsWith("m")) totalMs += value * 60_000
+      else if (unit.startsWith("s")) totalMs += value * 1_000
+    }
+    return Number.isFinite(totalMs) && totalMs > 0 ? Math.ceil(totalMs) : undefined
+  }
+
+  function parseRetryInfoDelayMs(sources: Record<string, unknown>[]): number | undefined {
+    let maxDelay: number | undefined
+    for (const source of sources) {
+      const details = source.details
+      if (!Array.isArray(details)) continue
+      for (const entry of details) {
+        const record = errorObject(entry)
+        if (!record) continue
+        const detailType = stringValue(record["@type"]) ?? ""
+        if (!detailType.includes("RetryInfo")) continue
+        const delay = stringValue(record.retryDelay)
+        const parsed = delay ? parseProtobufDurationMs(delay) : undefined
+        if (parsed !== undefined) {
+          maxDelay = maxDelay === undefined ? parsed : Math.max(maxDelay, parsed)
+        }
+      }
+    }
+    return maxDelay
+  }
+
+  /**
+   * Single-source provider retry delay extractor across HTTP headers
+   * (`Retry-After-Ms`, `Retry-After`), structured `google.rpc.RetryInfo`, and
+   * textual `retry in/after <duration>` hints.
+   */
+  export function parseProviderRetryDelayMs(input: {
+    responseHeaders?: Record<string, string>
+    responseBody?: string
+    message?: string
+    now?: number
+  }): number | undefined {
+    const headerDelay = parseRetryAfterHeaderMs(input.responseHeaders, input.now)
+    if (headerDelay !== undefined) return headerDelay
+    const body = json(input.responseBody)
+    const sources = errorSources(body)
+    const retryInfoDelay = parseRetryInfoDelayMs(sources)
+    if (retryInfoDelay !== undefined) return retryInfoDelay
+    const messages = [
+      input.message,
+      ...sources.flatMap((source) => [stringValue(source.message), stringValue(source.error)]),
+    ].filter((value): value is string => !!value)
+    for (const text of messages) {
+      const parsed = parseRetryDelayFromTextMs(text)
+      if (parsed !== undefined) return parsed
+    }
+    return undefined
+  }
 
   const PAYLOAD_SIZE_CODES = new Set(["request_too_large", "payload_too_large"])
   const RATE_LIMIT_CODES = new Set(["rate_limit_exceeded", "rate_limit_error", "too_many_requests"])
@@ -484,7 +614,13 @@ export namespace ProviderError {
     return false
   }
 
-  function isTransientRateWindow(sources: Record<string, unknown>[], messages: string[]): boolean {
+  function isTransientRateWindow(
+    sources: Record<string, unknown>[],
+    messages: string[],
+    retryDelayMs: number | undefined,
+  ): boolean {
+    let sawShortRetryInfo = false
+    let sawTransientViolation = false
     for (const source of sources) {
       const details = source.details
       if (!Array.isArray(details)) continue
@@ -492,7 +628,9 @@ export namespace ProviderError {
         const record = errorObject(entry)
         if (!record) continue
         const detailType = stringValue(record["@type"]) ?? ""
-        if (detailType.includes("RetryInfo")) return true
+        if (detailType.includes("RetryInfo")) {
+          sawShortRetryInfo = true
+        }
         if (detailType.includes("QuotaFailure") && Array.isArray(record.violations)) {
           for (const violation of record.violations) {
             const violationRecord = errorObject(violation)
@@ -502,16 +640,22 @@ export namespace ProviderError {
               stringValue(violationRecord.quotaId),
               stringValue(violationRecord.description),
             ].filter((value): value is string => !!value)
-            if (fields.some((field) => TRANSIENT_QUOTA_METRIC_PATTERN.test(field))) return true
+            if (fields.some((field) => LONG_QUOTA_WINDOW_PATTERN.test(field))) return false
+            if (fields.some((field) => TRANSIENT_QUOTA_METRIC_PATTERN.test(field))) sawTransientViolation = true
           }
         }
       }
     }
+    if (messages.some((value) => LONG_QUOTA_WINDOW_PATTERN.test(value))) return false
+    if (retryDelayMs !== undefined && retryDelayMs > MAX_TRANSIENT_RETRY_DELAY_MS) return false
+    if (sawTransientViolation || sawShortRetryInfo) return true
+    if (retryDelayMs !== undefined && retryDelayMs <= MAX_TRANSIENT_RETRY_DELAY_MS) return true
     return messages.some((value) => TRANSIENT_RATE_WINDOW_PATTERN.test(value))
   }
 
   export function quotaExhaustedSignal(input: {
     statusCode?: number
+    responseHeaders?: Record<string, string>
     responseBody?: string
     message?: string
   }): string | undefined {
@@ -534,7 +678,12 @@ export namespace ProviderError {
     const hardMatched = messages.find((value) => HARD_QUOTA_EXHAUSTED_PATTERNS.some((pattern) => pattern.test(value)))
     if (hardMatched) return hardMatched
 
-    if (isTransientRateWindow(sources, messages)) return undefined
+    const retryDelayMs = parseProviderRetryDelayMs({
+      responseHeaders: input.responseHeaders,
+      responseBody: input.responseBody,
+      message: input.message,
+    })
+    if (isTransientRateWindow(sources, messages, retryDelayMs)) return undefined
 
     for (const source of sources) {
       const code = stringValue(source.code)?.toLowerCase()
@@ -702,6 +851,7 @@ export namespace ProviderError {
 
     const quota = quotaExhaustedSignal({
       statusCode: input.error.statusCode,
+      responseHeaders: input.error.responseHeaders,
       responseBody: input.error.responseBody,
       message: m,
     })
@@ -713,7 +863,18 @@ export namespace ProviderError {
       }
     }
 
-    const metadata = input.error.url ? { url: redactSensitiveProviderURL(input.error.url) } : undefined
+    const retryAfterMs = parseProviderRetryDelayMs({
+      responseHeaders: input.error.responseHeaders,
+      responseBody: input.error.responseBody,
+      message: rawMessage,
+    })
+    const metadataEntries: Record<string, string> = {}
+    if (input.error.url) metadataEntries.url = redactSensitiveProviderURL(input.error.url)
+    if (retryAfterMs !== undefined) {
+      metadataEntries.retryAfterMs = String(retryAfterMs)
+      metadataEntries.retryAt = new Date(Date.now() + retryAfterMs).toISOString()
+    }
+    const metadata = Object.keys(metadataEntries).length > 0 ? metadataEntries : undefined
     return {
       type: "api_error",
       message: m,

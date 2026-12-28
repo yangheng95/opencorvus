@@ -5,6 +5,11 @@ const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/
 const VALID_TRAILING_2_CHARS = "AQgw"
 const VALID_TRAILING_3_CHARS = "AEIMQUYcgkosw048"
 
+/** Single-source grammar equivalent to `isCanonical`: standard raw base64 alphabet,
+ * optional canonical `=` / `==` padding aligned to 4-character quanta, and zeroed trailing bits. */
+export const CANONICAL_RAW_BASE64_PATTERN =
+  /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{4}|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=?|[A-Za-z0-9+/][AQgw](?:==)?)$/
+
 /** One canonical alphabet, padding and trailing-bit check for both declared
  * binary fields and potential payloads found while scanning ordinary text. */
 function isCanonical(payload: string) {

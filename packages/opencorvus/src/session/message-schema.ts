@@ -362,6 +362,15 @@ export function acceptsInputMessage(message: Assistant, messageID: string): bool
   return acceptedInputMessageIDs(message).includes(messageID)
 }
 
+/**
+ * Single ordinary-reply boundary predicate: excludes user messages, compaction
+ * summaries (`summary === true`), and interrupted/completed compaction control
+ * attempts (`author === "compaction"`).
+ */
+export function isOrdinaryAssistantInfo(info: Info): info is Assistant {
+  return info.role === "assistant" && info.author !== "compaction" && info.summary !== true
+}
+
 export const Info = z.discriminatedUnion("role", [User, Assistant]).meta({
   ref: "Message",
 })

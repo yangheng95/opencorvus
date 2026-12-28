@@ -37,7 +37,12 @@ import {
   type ToolRepeatCallPolicyResolver,
 } from "@/tool/execution-mode"
 import type { Log } from "@/util/log"
-import { dispatchPostToolFailureHook, finalizeStandardToolResult, triggerToolBeforeHook } from "./dispatcher"
+import {
+  annotateHookModifiedInput,
+  dispatchPostToolFailureHook,
+  finalizeStandardToolResult,
+  triggerToolBeforeHook,
+} from "./dispatcher"
 import { prepareProviderTool } from "./provider-tool"
 import type { ResolveToolSurfaceInput } from "./surface-resolver"
 
@@ -266,6 +271,13 @@ export function createRegistryPreparation(
                 }
                 const receipt = call && structuredClone(rawResult.metadata)
                 const attachmentUrl = rawResult.attachments?.[0]?.url
+                const annotatedRawResult = call
+                  ? rawResult
+                  : annotateHookModifiedInput({
+                      requestedArgs: args,
+                      effectiveArgs,
+                      result: rawResult,
+                    })
                 const result = await finalizeStandardToolResult({
                   projectID,
                   sessionID: ctx.sessionID,
@@ -273,7 +285,7 @@ export function createRegistryPreparation(
                   tool: item.id,
                   callID: toolCallID,
                   args: effectiveArgs,
-                  rawResult,
+                  rawResult: annotatedRawResult,
                   abortSignal: ctx.abort,
                   runAfterHook: !integrityOwnedReveal,
                 })

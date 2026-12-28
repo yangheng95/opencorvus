@@ -147,6 +147,19 @@ function supportsJsonFlag(command: string | undefined, subcommand: string | unde
   return Boolean(subcommand && JSON_FLAG_SUBCOMMANDS[command]?.has(subcommand))
 }
 
+export function resolveDbOutputFormat(input: { format?: string; json?: boolean }): "json" | "tsv" {
+  if (input.format !== undefined && input.json !== undefined) {
+    const expected = input.json ? "json" : "tsv"
+    if (input.format !== expected) {
+      throw new TypeError(
+        `Conflicting output format flags: --format ${input.format} cannot be combined with ${input.json ? "--json" : "--no-json"}`,
+      )
+    }
+  }
+  if (input.format === "json" || input.json === true) return "json"
+  return "tsv"
+}
+
 /** Resolve root print dispatch and its error protocol before yargs can reject input. */
 export function executionInvocation(args: string[]) {
   let command: string | undefined
@@ -211,9 +224,21 @@ export function executionInvocation(args: string[]) {
   const formatJson = effectiveFormatJson && (run || supportsFormatJson(command, subcommand))
   const effectiveFlagJson = jsonCount > 1 ? sawJsonFlag : json
   const flagJson = effectiveFlagJson && supportsJsonFlag(command, subcommand)
+  let effectiveJson = formatJson || flagJson
+  if (command === "db" && supportsFormatJson(command, subcommand) && formatCount <= 1 && jsonCount <= 1) {
+    try {
+      effectiveJson =
+        resolveDbOutputFormat({
+          format: formatCount === 1 ? format : undefined,
+          json: jsonCount === 1 ? json : undefined,
+        }) === "json"
+    } catch {
+      effectiveJson = sawFormatJson || sawJsonFlag
+    }
+  }
   return {
     args: print < 0 ? args : ["run", ...args.slice(0, print), ...args.slice(print + 1)],
-    json: formatJson || flagJson,
+    json: effectiveJson,
   }
 }
 

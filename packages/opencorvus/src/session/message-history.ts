@@ -7,6 +7,7 @@ import {
   type CompactionPart,
   acceptedInputMessageIDs,
   compactionContinuationTextParts,
+  isOrdinaryAssistantInfo,
 } from "./message-schema"
 
 export function isPendingInput(message: WithParts): boolean {
@@ -37,7 +38,7 @@ export function retainedUserInputs(input: {
   const existing = new Set(input.included)
   const deliveredAfter = new Set<string>()
   for (const { info } of input.after) {
-    if (info.role !== "assistant" || info.summary) continue
+    if (!isOrdinaryAssistantInfo(info)) continue
     for (const id of acceptedInputMessageIDs(info)) deliveredAfter.add(id)
   }
   const originals = input.before.filter(source => {
@@ -186,7 +187,7 @@ export function createHistoryProjection(projectCompactionAnchor: (anchor: WithPa
       if (chronological.findLast(row => row.info.role === "assistant")?.info.id === marker.info.id) {
         // Only an ordinary assistant can close an input batch. Recover its receipt
         // and the outstanding inputs from the same read, before projecting the summary.
-        const boundary = chronological.findLastIndex(row => row.info.role === "assistant" && !row.info.summary)
+        const boundary = chronological.findLastIndex((row) => isOrdinaryAssistantInfo(row.info))
         inputHistory = chronological.filter((row, index) =>
           index === boundary || (row.info.role === "user" && (index > boundary || isPendingInput(row))),
         )

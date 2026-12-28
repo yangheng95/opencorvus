@@ -1,4 +1,5 @@
 import type { ProviderTransportOptions, LanguageProtocol } from "@/provider/protocol"
+import { ProviderError } from "@/provider/error"
 import type { StreamActivityMonitor } from "@/util/stream-activity"
 
 /**
@@ -211,52 +212,13 @@ export interface LLMActivityPolicy {
   backoffMs(cls: ErrorClass, attempt: number, remainingTotalMs: number, retryAfterMs?: number): number
 }
 
-const RETRY_AFTER_MS_RE = /^\d+(?:\.\d+)?$/
-const RETRY_AFTER_SECONDS_RE = /^\d+$/
-// RFC 9110 §5.6.7 HTTP-date formats: IMF-fixdate, obsolete RFC 850, and ANSI C asctime.
-const HTTP_DATE_RE =
-  /^(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT|(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), \d{2}-(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-\d{2} \d{2}:\d{2}:\d{2} GMT|(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?: \d|\d{2}) \d{2}:\d{2}:\d{2} \d{4})$/
-
 /**
  * Parse RFC 9110 `Retry-After` (delta-seconds or HTTP-date) and provider
- * `retry-after-ms` headers into milliseconds. Returns `undefined` when absent,
- * malformed, or non-positive.
+ * `retry-after-ms` headers into milliseconds. Delegates to ProviderError's
+ * single-source header parser.
  */
 export function parseRetryAfterMs(headers?: Record<string, string>, now = Date.now()): number | undefined {
-  if (!headers) return undefined
-  let retryAfterMsRaw: string | undefined
-  let retryAfterRaw: string | undefined
-  for (const [key, value] of Object.entries(headers)) {
-    const lower = key.toLowerCase()
-    if (lower === "retry-after-ms") retryAfterMsRaw = value
-    else if (lower === "retry-after") retryAfterRaw = value
-  }
-  if (retryAfterMsRaw !== undefined) {
-    const trimmed = retryAfterMsRaw.trim()
-    if (RETRY_AFTER_MS_RE.test(trimmed)) {
-      const parsed = Number(trimmed)
-      if (Number.isFinite(parsed) && parsed > 0) return Math.ceil(parsed)
-    }
-  }
-  if (retryAfterRaw !== undefined) {
-    const trimmed = retryAfterRaw.trim()
-    if (trimmed.length > 0) {
-      if (RETRY_AFTER_SECONDS_RE.test(trimmed)) {
-        const numericSeconds = Number(trimmed)
-        if (!Number.isFinite(numericSeconds) || numericSeconds <= 0) return undefined
-        const ms = numericSeconds * 1_000
-        return Number.isFinite(ms) ? Math.ceil(ms) : undefined
-      }
-      if (HTTP_DATE_RE.test(trimmed)) {
-        const dateMs = Date.parse(trimmed)
-        if (Number.isFinite(dateMs)) {
-          const delta = dateMs - now
-          return delta > 0 ? Math.ceil(delta) : undefined
-        }
-      }
-    }
-  }
-  return undefined
+  return ProviderError.parseRetryAfterHeaderMs(headers, now)
 }
 
 export class LLMActivityError extends Error {

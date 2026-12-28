@@ -110,6 +110,7 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["AuthReadError", 503],
   ["ConfigReadError", 503],
   ["ConfigJsonError", 409],
+  ["ConfigInvalidError", 409],
   ["APIError", 502],
   ["CompactionSummaryInvalidError", 502],
   ["CompactionContinuationMissingError", 502],

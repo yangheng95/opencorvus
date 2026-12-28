@@ -50,7 +50,17 @@ export const ModelsCommand = cmd({
         }
 
         const config = await Config.get()
-        const { providers, database } = await Provider.catalog({ config })
+        const { providers, database, issues } = await Provider.catalog({ config })
+        const catalogIssues = issues.filter((issue) => issue.phase === "catalog.read" || issue.phase.startsWith("catalog."))
+        if (catalogIssues.length > 0) {
+          process.exitCode = ExitCode.FAILURE
+          const summary = catalogIssues
+            .map((issue) => issue.message.trim())
+            .filter(Boolean)
+            .join("; ")
+          UI.error(`Failed to read model catalog: ${summary || "catalog is unreadable"}`)
+          return
+        }
         const { publicModel } = await import("../../provider/provider-declarations")
 
         function printModels(providerID: string, verbose?: boolean) {

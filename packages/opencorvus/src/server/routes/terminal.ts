@@ -4,7 +4,7 @@ import { validator } from "@/server/validator"
 import { HTTPException } from "hono/http-exception"
 import { TerminalProfile } from "@/system-terminal/profile"
 import { SystemTerminal } from "@/system-terminal"
-import { errors, namedErrorResponse } from "../error"
+import { errors, StoredConfigConflictResponse } from "../error"
 import { HttpEmptyQuery } from "../query-schema"
 
 export function TerminalRoutes() {
@@ -25,7 +25,7 @@ export function TerminalRoutes() {
             },
           },
           ...errors(400),
-          409: namedErrorResponse("Non-canonical configuration file", "NonCanonicalConfigFileError"),
+          409: StoredConfigConflictResponse,
         },
       }),
       validator("query", HttpEmptyQuery),

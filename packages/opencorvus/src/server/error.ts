@@ -368,6 +368,17 @@ const CONFIG_READ_ERROR_SCHEMA = z
   })
   .meta({ ref: "ConfigReadError" })
 
+export const STORED_CONFIG_CONFLICT_ERROR_NAMES = [
+  "NonCanonicalConfigFileError",
+  "ConfigJsonError",
+  "ConfigInvalidError",
+] as const
+
+export const StoredConfigConflictResponse = namedErrorResponse(
+  "Non-canonical, syntactically invalid, or schema-invalid stored configuration file",
+  ...STORED_CONFIG_CONFLICT_ERROR_NAMES,
+)
+
 export const ConfigReadUnavailableResponse = {
   description: "Configuration file could not be read from disk",
   content: {

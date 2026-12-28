@@ -68,8 +68,11 @@ const DeleteQuickNoteResponse = z
   })
   .meta({ ref: "DeleteQuickNoteResponse" })
 
+const nonBlankQuickNoteParam = (message: string) =>
+  z.string().min(1).regex(/\S/, message).trim()
+
 const NoteParam = z.object({
-  noteID: z.string().trim().min(1),
+  noteID: nonBlankQuickNoteParam("QuickNote ID must not be empty or whitespace-only"),
 })
 
 const QuickNoteItemQuery = z
@@ -80,17 +83,7 @@ const QuickNoteItemQuery = z
 
 const ListQuickNotesQuery = z
   .object({
-    query: z
-      .string()
-      .superRefine((value, ctx) => {
-        if (value.trim().length === 0) {
-          ctx.addIssue({
-            code: "custom",
-            message: "QuickNote query must not be empty or whitespace-only",
-          })
-        }
-      })
-      .transform((value) => value.trim())
+    query: nonBlankQuickNoteParam("QuickNote query must not be empty or whitespace-only")
       .optional()
       .meta({
         description: "Optional case-insensitive substring filter matched against QuickNote content and summary.",

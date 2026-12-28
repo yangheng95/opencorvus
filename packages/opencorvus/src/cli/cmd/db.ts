@@ -4,7 +4,8 @@ import { commands } from "../command-info"
 import type { Argv } from "yargs"
 import type { Database as BunDatabase } from "bun:sqlite"
 import { UI } from "../ui"
-import { runErrorObject, writeRunError } from "../run-error"
+import { resolveDbOutputFormat, runErrorObject, writeRunError } from "../run-error"
+export { resolveDbOutputFormat } from "../run-error"
 import { coerceSingleChoice } from "./attach-options"
 import { cmd } from "./cmd"
 
@@ -141,16 +142,19 @@ const QueryCommand = cmd({
         type: "string",
         describe: local("SQL query to execute", "要执行的 SQL 查询"),
       })
-      .option("json", jsonOption)
+      .option("json", {
+        type: "boolean",
+        describe: jsonOption.describe,
+      })
       .option("format", {
         type: "string",
         choices: ["json", "tsv"] as const,
-        default: "tsv" as const,
         coerce: coerceSingleChoice(["json", "tsv"] as const, "--format"),
         describe: local("Output format", "输出格式"),
       })
   },
-  handler: async (args: { query?: string; format: string; json: boolean }) => {
+  handler: async (args: { query?: string; format?: string; json?: boolean }) => {
+    const outputFormat = resolveDbOutputFormat({ format: args.format, json: args.json })
     const { Database } = await import("../../storage/db")
     const raw = args.query?.trim() ?? ""
     if (!raw) throw new Error("db query requires a nonempty SQL query")
@@ -201,7 +205,7 @@ const QueryCommand = cmd({
     }
     if (failed) throw failure
 
-    const output = formatDbQueryOutput(columns, rows, args.json || args.format === "json" ? "json" : "tsv")
+    const output = formatDbQueryOutput(columns, rows, outputFormat)
     if (output) console.log(output)
   },
 })

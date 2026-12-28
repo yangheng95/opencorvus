@@ -76,6 +76,7 @@ const PROJECT_IDENTITY_ROUTE_KEYS = new Set([
   "POST /provider/refresh",
   "POST /provider/models/refresh",
   "POST /provider/discover-models",
+  "GET /api/v1/notes",
 ])
 
 const PROJECT_PERSISTED_ROUTE_PATTERNS = [
@@ -135,6 +136,7 @@ const PROJECT_IDENTITY_CONVERSATION_ROUTE_PATTERNS = [
   /^(?:GET|PUT|DELETE) \/pty\/[^/]+$/,
   /^GET \/pty\/[^/]+\/output$/,
   /^POST \/pty\/[^/]+\/input$/,
+  /^GET \/api\/v1\/notes\/[^/]+$/,
 ]
 
 /**

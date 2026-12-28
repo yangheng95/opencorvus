@@ -241,6 +241,13 @@ export function runAsInstanceActivity<R>(fn: () => Promise<R>): Promise<R> {
   return startLeaseActivity(lease, fn)
 }
 
+export function runInActiveInstanceActivityIfPresent<R>(fn: () => Promise<R>): Promise<R> {
+  const lease = leaseContext.tryUse()
+  if (!lease) return fn()
+  assertInheritedLeaseOpen(lease, "start an instance activity")
+  return startLeaseActivity(lease, fn)
+}
+
 export function startLeaseActivity<R>(lease: Lease, fn: () => Promise<R>): Promise<R> {
   const scope: ActivityScope = { lease, closed: false }
   let started!: Promise<R>

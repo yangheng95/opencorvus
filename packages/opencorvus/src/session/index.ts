@@ -25,7 +25,7 @@ import { readInheritedPin } from "./fork-history"
 import { SessionEventLog, sessionGenomePinRefID } from "./event-log"
 import { TodoStore } from "./todo-store"
 import { dispatchLifecycleHook } from "@/hooks/runtime"
-import { Instance } from "../project/instance"
+import { Instance, runInActiveInstanceActivityIfPresent } from "../project/instance"
 import path from "path"
 import { realpathSync } from "node:fs"
 import { Filesystem } from "@/util/filesystem"
@@ -354,12 +354,22 @@ export namespace Session {
     Database.effect(() => {
       log.info("created", result)
       if (origin === "live") {
-        void dispatchLifecycleHook({
-          name: "session.start",
-          projectDir: result.directory,
-          input: { sessionID: result.id },
-          output: {},
-        }).catch(() => undefined)
+        void Database.runOutsideContext(() =>
+          runInActiveInstanceActivityIfPresent(() =>
+            dispatchLifecycleHook({
+              name: "session.start",
+              projectDir: result.directory,
+              input: { sessionID: result.id },
+              output: {},
+            }),
+          ),
+        ).catch((error) => {
+          log.warn("session.start lifecycle hook failed", {
+            sessionID: result.id,
+            directory: result.directory,
+            error: error instanceof Error ? error.message : String(error),
+          })
+        })
       }
     })
     Bus.publishOwnedInTransaction(Event.Created, { info: result })

@@ -17,7 +17,7 @@ import { toolResultFileParts } from "@/tool/result-attachment-materialization"
 import { createMcpAppToolLifecycle, mcpAppAuthorityForRuntimeTool } from "@/interactive-artifact/mcp-app-lifecycle"
 import type { LiveCapabilityCatalog } from "@/capability/catalog-binding"
 import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
-import { runWithMcpAppFailureGuard, triggerToolBeforeHook } from "./dispatcher"
+import { annotateHookModifiedInput, runWithMcpAppFailureGuard, triggerToolBeforeHook } from "./dispatcher"
 import { prepareProviderTool } from "./provider-tool"
 import { createRegistryPreparation } from "./surface-registry"
 import type { ResolveToolSurfaceInput } from "./surface-resolver"
@@ -191,11 +191,16 @@ export function createMcpSurface(
               )
               // Preserve the complete intermediate text for the script to parse.
               const materialized = await materializeMcpToolResult({ projectID, result, signal: abort })
-              const hookOutput = await Plugin.trigger("tool.execute.after", { ...hook, args }, {
-                title: key,
-                output: materialized.text,
-                metadata: { ...materialized.metadata, truncated: false },
+              const annotated = annotateHookModifiedInput({
+                requestedArgs: rawArgs,
+                effectiveArgs: args,
+                result: {
+                  title: key,
+                  output: materialized.text,
+                  metadata: { ...materialized.metadata, truncated: false },
+                },
               })
+              const hookOutput = await Plugin.trigger("tool.execute.after", { ...hook, args }, annotated)
               return {
                 ...hookOutput,
                 attachments: toolResultFileParts(materialized.attachments, { sessionID: hook.sessionID, messageID }),

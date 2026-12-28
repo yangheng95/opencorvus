@@ -9,7 +9,8 @@ import { MessageStore } from "./message-store"
 import { SystemPrompt } from "./system"
 import { FileTime } from "@/file/time"
 import { dispatchLifecycleHook } from "@/hooks/runtime"
-import { Instance } from "../project/instance"
+import { Instance, runInActiveInstanceActivityIfPresent } from "../project/instance"
+import { Log } from "../util/log"
 import { fn } from "@opencorvus-ai/util/fn"
 import { CapabilityRules } from "@/capability/rules"
 import { SessionStatus as SessionStatusLifecycle } from "./status"
@@ -325,12 +326,22 @@ export function deleteExactTreeInProject(
       try {
         SystemPrompt.clearSession(sessionID)
         FileTime.clearSession(sessionID)
-        void dispatchLifecycleHook({
-          name: "session.end",
-          projectDir: directory,
-          input: { sessionID },
-          output: {},
-        }).catch(() => undefined)
+        void Database.runOutsideContext(() =>
+          runInActiveInstanceActivityIfPresent(() =>
+            dispatchLifecycleHook({
+              name: "session.end",
+              projectDir: directory,
+              input: { sessionID },
+              output: {},
+            }),
+          ),
+        ).catch((error) => {
+          Log.Default.warn("session.end lifecycle hook failed", {
+            sessionID,
+            directory,
+            error: error instanceof Error ? error.message : String(error),
+          })
+        })
         SessionStatusLifecycle.release(sessionID)
       } finally {
         await SessionPromptState.release(sessionID, directory)

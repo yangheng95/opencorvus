@@ -60,7 +60,12 @@ const {
   retryRollbackCleanup,
 } = prep
 
-export { runOutsideInstanceContext, registerInstanceHealthCheck, runAsInstanceActivity } from "./instance-leases"
+export {
+  runOutsideInstanceContext,
+  registerInstanceHealthCheck,
+  runAsInstanceActivity,
+  runInActiveInstanceActivityIfPresent,
+} from "./instance-leases"
 
 const projectDeletionAdmissionTokens = new WeakMap<ProjectDeletionAdmission, symbol>()
 

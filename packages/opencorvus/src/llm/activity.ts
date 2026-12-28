@@ -41,7 +41,6 @@ import {
   type LLMActivityEvent,
   type LLMActivityContext,
   type LLMActivityPolicy,
-  parseRetryAfterMs,
   LLMActivityError,
   LLMActivityAbortedError,
   type LLMActivityRun,
@@ -363,10 +362,29 @@ export async function withLLMActivity<T>(
           throw new LLMActivityError(cls, attempt, err)
         }
 
+        const providerRetryAfterMs = ProviderError.parseProviderRetryDelayMs({
+          responseHeaders: apiErr?.responseHeaders,
+          responseBody: apiErr?.responseBody,
+          message: err instanceof Error ? err.message : undefined,
+        })
+        const remainingBeforeRetry = requireBudget()
+        if (
+          providerRetryAfterMs !== undefined &&
+          (cls === "rate_limit" || cls === "server_5xx" || cls === "provider_overload" || cls === "request_timeout") &&
+          providerRetryAfterMs > remainingBeforeRetry
+        ) {
+          emitTerminal("failed", cls, err)
+          throw new LLMActivityError(
+            cls,
+            attempt,
+            err,
+            `LLMActivity failed cls=${cls} attempts=${attempt}: provider requested retry after ${providerRetryAfterMs}ms, exceeding remaining budget ${remainingBeforeRetry}ms`,
+          )
+        }
+
         const retryDelay = () => {
           const remaining = requireBudget()
-          const retryAfterMs = parseRetryAfterMs(apiErr?.responseHeaders)
-          return Math.max(0, Math.min(policy.backoffMs(cls, attempt, remaining, retryAfterMs), remaining))
+          return Math.max(0, Math.min(policy.backoffMs(cls, attempt, remaining, providerRetryAfterMs), remaining))
         }
         const parsedStreamReason = ProviderError.parseStreamError(err)
         const rawRetryReason =

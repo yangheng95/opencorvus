@@ -25,6 +25,7 @@ import {
   ConfigOrAuthReadUnavailableResponse,
   errors,
   namedErrorResponse,
+  StoredConfigConflictResponse,
 } from "../error"
 import { Log } from "../../util/log"
 import { Flag } from "../../flag/flag"
@@ -104,11 +105,7 @@ export const ConfigRoutes = lazy(() =>
             },
           },
           ...errors(400),
-          409: namedErrorResponse(
-            "Non-canonical or syntactically invalid configuration file",
-            "NonCanonicalConfigFileError",
-            "ConfigJsonError",
-          ),
+          409: StoredConfigConflictResponse,
           503: ConfigOrAuthReadUnavailableResponse,
         },
       }),

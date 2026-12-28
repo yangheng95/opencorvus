@@ -16,7 +16,15 @@ import { ChannelRegistry } from "@/channel/registry"
 import { ChannelSupervisor } from "@/channel/supervisor"
 import { ChannelAttachment } from "@/channel/attachment"
 import { lazy } from "@opencorvus-ai/util/lazy"
-import { badRequestOrNamedErrorResponse, committedConfigReceiptSchema, errors, namedErrorResponse } from "../error"
+import {
+  badRequestOrNamedErrorResponse,
+  committedConfigReceiptSchema,
+  errors,
+  namedErrorResponse,
+  STORED_CONFIG_CONFLICT_ERROR_NAMES,
+  StoredConfigConflictResponse,
+} from "../error"
+import { HttpEmptyQuery } from "../query-schema"
 import { formatContentDisposition } from "../content-disposition"
 import z from "zod"
 import { NotFoundError } from "../../storage/db"
@@ -47,6 +55,7 @@ export const ChannelRoutes = lazy(() =>
             },
           },
           ...errors(400),
+          409: StoredConfigConflictResponse,
         },
       }),
       validator("query", z.object({}).strict()),
@@ -103,6 +112,7 @@ export const ChannelRoutes = lazy(() =>
           ),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", ChannelAttachment.Input),
       async (c) => {
         return c.json(await ChannelAttachment.create(c.req.valid("json")))
@@ -248,12 +258,15 @@ export const ChannelRoutes = lazy(() =>
               },
             },
           },
+          ...errors(400),
           409: namedErrorResponse(
-            "Channel runtime failed to reconcile against the committed project configuration",
+            "Non-canonical, syntactically invalid, or schema-invalid stored configuration file, or channel runtime failed to reconcile against the committed project configuration",
+            ...STORED_CONFIG_CONFLICT_ERROR_NAMES,
             committedConfigReceiptSchema("ProjectConfigCommittedReconcileError"),
           ),
         },
       }),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const disabled = ChannelSupervisor.disabledByProfile()
         if (disabled) return c.json(disabled)

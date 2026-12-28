@@ -1,4 +1,6 @@
+import { isDeepStrictEqual } from "node:util"
 import { NamedError } from "@opencorvus-ai/util/error"
+import { ProviderError } from "@/provider/error"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Plugin } from "@/plugin"
@@ -66,6 +68,100 @@ export async function triggerToolBeforeHook<TArgs = unknown>(input: ToolHookInpu
   )
   input.abortSignal?.throwIfAborted()
   return output.args as TArgs
+}
+
+const HOOK_MODIFIED_VALUE_LIMIT = 4_000
+const HOOK_MODIFIED_TOTAL_LIMIT = 8_000
+
+function collectHookModifiedKeys(requested: unknown, effective: unknown): string[] {
+  if (
+    !requested ||
+    !effective ||
+    typeof requested !== "object" ||
+    typeof effective !== "object" ||
+    Array.isArray(requested) ||
+    Array.isArray(effective)
+  ) {
+    return isDeepStrictEqual(requested, effective) ? [] : ["<input>"]
+  }
+  const left = requested as Record<string, unknown>
+  const right = effective as Record<string, unknown>
+  const keys = new Set([...Object.keys(left), ...Object.keys(right)])
+  const changed: string[] = []
+  for (const key of keys) {
+    if (!Object.hasOwn(left, key) || !Object.hasOwn(right, key) || !isDeepStrictEqual(left[key], right[key])) {
+      changed.push(key)
+    }
+  }
+  return changed.sort()
+}
+
+function formatHookModifiedValue(value: unknown): string {
+  const raw = typeof value === "string" ? value : JSON.stringify(value)
+  if (raw === undefined) return "undefined"
+  if (raw.length <= HOOK_MODIFIED_VALUE_LIMIT) return raw
+  return `${raw.slice(0, HOOK_MODIFIED_VALUE_LIMIT)}... [truncated ${raw.length - HOOK_MODIFIED_VALUE_LIMIT} chars]`
+}
+
+/**
+ * Commit one factual receipt onto a completed tool result whenever PreToolUse
+ * rewrote arguments before execution. Keeps the immutable original provider
+ * call in `tool_part_request` while making live UI, persisted transcript,
+ * model replay, and forked sessions truthful about the effective arguments.
+ */
+export function annotateHookModifiedInput<TResult extends { output: string; metadata: Record<string, unknown> }>(input: {
+  requestedArgs: unknown
+  effectiveArgs: unknown
+  result: TResult
+}): TResult {
+  if (isDeepStrictEqual(input.requestedArgs, input.effectiveArgs)) return input.result
+  const keys = collectHookModifiedKeys(input.requestedArgs, input.effectiveArgs)
+  if (keys.length === 0) return input.result
+  const effectiveRecord =
+    input.effectiveArgs && typeof input.effectiveArgs === "object" && !Array.isArray(input.effectiveArgs)
+      ? (input.effectiveArgs as Record<string, unknown>)
+      : undefined
+  const rawFields: Record<string, unknown> = {}
+  for (const key of keys) {
+    if (effectiveRecord && !Object.hasOwn(effectiveRecord, key)) continue
+    rawFields[key] = effectiveRecord ? effectiveRecord[key] : input.effectiveArgs
+  }
+  const safeFields = ProviderError.redactSensitiveProviderValue(cloneToolInputForPersistence(rawFields)) as Record<
+    string,
+    unknown
+  >
+  const lines: string[] = []
+  let totalChars = 0
+  for (const key of keys) {
+    const removed = Boolean(effectiveRecord && !Object.hasOwn(effectiveRecord, key))
+    const value = safeFields[key]
+    const formatted = removed ? "<removed>" : formatHookModifiedValue(value)
+    const rendered = removed ? formatted : typeof value === "string" ? JSON.stringify(formatted) : formatted
+    const entry = `- ${key}: ${rendered}`
+    if (totalChars + entry.length <= HOOK_MODIFIED_TOTAL_LIMIT) {
+      lines.push(entry)
+      totalChars += entry.length
+    } else {
+      lines.push(`- ${key}: [omitted due to size limit]`)
+    }
+  }
+  const note = [
+    `[PreToolUse hook modified tool input before execution; original call arguments were not executed verbatim. Effective arguments applied (${keys.join(", ")}):`,
+    ...lines,
+    "]",
+  ].join("\n")
+  const baseOutput = input.result.output.trimEnd()
+  return {
+    ...input.result,
+    output: baseOutput ? `${baseOutput}\n\n${note}` : note,
+    metadata: {
+      ...input.result.metadata,
+      hookModifiedInput: {
+        modifiedKeys: keys,
+        effectiveInput: safeFields,
+      },
+    },
+  }
 }
 
 // Feedback changes the explanation, while the original error owns the typed diagnostic.

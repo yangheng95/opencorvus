@@ -7,6 +7,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
 import { errors } from "../error"
+import { HttpEmptyQuery } from "../query-schema"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
 import { Identifier } from "@/id/id"
@@ -43,6 +44,7 @@ export const ExportRoutes = lazy(() =>
       },
     }),
     validator("param", z.object({ sessionID: Identifier.schema("session") })),
+    validator("query", HttpEmptyQuery),
     async (c) => {
       const sessionID = c.req.valid("param").sessionID
       const session = await Session.assertLineageInProject({
