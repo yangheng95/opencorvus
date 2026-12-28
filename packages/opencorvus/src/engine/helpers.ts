@@ -19,20 +19,18 @@ export function budgetRow(input?: z.infer<typeof Budget>): EngineBudget | undefi
   return Object.keys(row).length > 0 ? row : undefined
 }
 
-/**
- * Resolve the effective parallel-agent ceiling for a task.
- * Priority: task budget > config (env + jsonc) > DEFAULTS.max_executor_groups.
- *
- * Reads the live `EngineConfig.get()` snapshot so UI-driven updates to
- * opencorvus.jsonc take effect on the next orchestrator tick — no restart,
- * no cache invalidation. Callers must be in async context; the three
- * budget-class helpers here share that contract.
- */
+/** Admission reads the Task override under the writer, after loading the
+ * owning Project's configuration outside the synchronous transaction. */
+export function taskAgentParallelism(
+  task: Pick<TaskRow, "budget">,
+  project: Pick<typeof EngineConfig.defaults, "max_executor_groups">,
+): number {
+  const max = task.budget?.max_executor_groups
+  return typeof max === "number" && max >= 1 ? max : project.max_executor_groups
+}
+
 export async function effectiveMaxAgentParallelism(task: TaskRow): Promise<number> {
-  const budgetMax = (task.budget as EngineBudget | null)?.max_executor_groups
-  if (typeof budgetMax === "number" && budgetMax >= 1) return budgetMax
-  const cfg = await EngineConfig.get()
-  return cfg.max_executor_groups
+  return taskAgentParallelism(task, await EngineConfig.get())
 }
 
 /**

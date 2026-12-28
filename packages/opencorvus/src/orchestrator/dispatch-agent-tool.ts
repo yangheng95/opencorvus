@@ -231,7 +231,12 @@ export function createDispatchAgentTool(input: {
       let openedDispatch: LiveDispatchAgentLineageHandle | undefined
       let cleanupSignalForwarding: (() => void) | undefined
       let detachedExecutionStarted = false
+      const callerSignal = options?.abortSignal
+      const preparationSignal = callerSignal && input.signal
+        ? AbortSignal.any([input.signal, callerSignal])
+        : callerSignal ?? input.signal
       try {
+        preparationSignal?.throwIfAborted()
         const dispatch = await input.openLineage({
           taskID: input.taskID,
           targetAgentID: target,
@@ -243,7 +248,7 @@ export function createDispatchAgentTool(input: {
             : {}),
           coordinationActionID,
           continuationDispatchID,
-          signal: input.signal,
+          signal: preparationSignal,
           toolOptions: options,
           adapterInput: targetInput,
           continuationGuidance,
@@ -262,6 +267,9 @@ export function createDispatchAgentTool(input: {
         const forwardDispatchAbort = () => {
           if (!workerAbortController.signal.aborted) workerAbortController.abort(dispatch.signal.reason)
         }
+        const forwardToolAbort = () => {
+          if (!sessionCommitted) workerAbortController.abort(callerSignal?.reason)
+        }
         const forwardCallerAbort = () => {
           if (!input.signal || workerAbortController.signal.aborted) return
           // Once the detached worker Session commits onto the Task, a single
@@ -273,12 +281,15 @@ export function createDispatchAgentTool(input: {
         cleanupSignalForwarding = () => {
           cleanupSignalForwarding = undefined
           dispatch.signal.removeEventListener("abort", forwardDispatchAbort)
+          callerSignal?.removeEventListener("abort", forwardToolAbort)
           input.signal?.removeEventListener("abort", forwardCallerAbort)
         }
         if (dispatch.signal.aborted) forwardDispatchAbort()
         else dispatch.signal.addEventListener("abort", forwardDispatchAbort, { once: true })
         if (input.signal?.aborted) forwardCallerAbort()
         else input.signal?.addEventListener("abort", forwardCallerAbort, { once: true })
+        if (callerSignal?.aborted) forwardToolAbort()
+        else callerSignal?.addEventListener("abort", forwardToolAbort, { once: true })
         const executionSignal = workerAbortController.signal
         executionSignal.throwIfAborted()
         dispatchID = dispatch.dispatchID
@@ -513,16 +524,16 @@ export function createDispatchAgentTool(input: {
             }
             throw error
           }
-          if (input.signal?.aborted) {
+          if (preparationSignal?.aborted) {
             if (childSessionID) {
-              const origin = isExecutionCancellationError(input.signal.reason)
-                ? { ...input.signal.reason.origin, targetSessionID: childSessionID }
+              const origin = isExecutionCancellationError(preparationSignal.reason)
+                ? { ...preparationSignal.reason.origin, targetSessionID: childSessionID }
                 : createExecutionCancellationOrigin({
                     actor: "orchestrator",
                     source: "dispatch.preparation",
                     surface: "orchestrator",
                     ...(dispatchID ? { requestID: dispatchID } : {}),
-                    reason: cancellationReasonText(input.signal.reason),
+                    reason: cancellationReasonText(preparationSignal.reason),
                     targetSessionID: childSessionID,
                     taskID: input.taskID,
                   })

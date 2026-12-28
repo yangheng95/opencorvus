@@ -1,5 +1,6 @@
 import { ProjectedAgentWorkScopeSchema, type ProjectedAgentWorkScope } from "@/agent/projected-agent-work-scope"
 import { ProjectedWorkerIdentitySchema, type ProjectedWorkerIdentity } from "@/agent/projected-worker-identity"
+import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
 import { insertEngineArtifact } from "@/engine/artifact"
 import {
   EngineArtifactTable,
@@ -22,6 +23,10 @@ import { assertTaskWorkflowPackageInTransaction } from "./workflow-binding-facts
 import { assertCurrentDeliverySliceRevisionIDsInTransaction } from "./delivery-slice-membership-facts"
 import type { DispatchOccurrenceAuthority } from "./dispatch-occurrence-authority"
 import { taskCancellationAuthorityExecutionErrorInTransaction } from "./cancellation-projection"
+import { EngineConfig } from "./config"
+import { taskAgentParallelism } from "./helpers"
+import { taskDispatchOwnershipInTransaction } from "./task-observation"
+import { requireExecutableTask } from "./task"
 import {
   currentTaskIngressEpochInTransaction,
   coordinationStoppedInTransaction,
@@ -349,6 +354,7 @@ export function createDispatchLineageOrigin(
   })
 }
 
+/** Persist an immutable lineage fact. Only claimDispatchLineage grants execution. */
 export function recordDispatchLineage(input: {
   origin: DispatchLineageOrigin
   childSessionID: string
@@ -586,14 +592,27 @@ export function findDispatchLineageByCollectionMember(input: {
   })
 }
 
+function assertCurrentDispatchCreator(
+  db: Database.TxOrDb, taskID: string, dispatchID: string, messageID: string, executionEpoch: number,
+) {
+  const cancellation = taskCancellationAuthorityExecutionErrorInTransaction(db, taskID, "dispatch admission")
+  if (cancellation) throw cancellation
+  const covered = dispatchCoveredByStop(sql`${taskID}`, sql`${messageID}`)
+  if (
+    executionEpoch !== currentTaskIngressEpochInTransaction(db, taskID) ||
+    db.get<{ stopped: number }>(sql`SELECT ${covered} AS stopped`)?.stopped
+  ) {
+    throw new ControlLeaseFenceLostError(`Dispatch ${dispatchID} creator ingress is no longer active`)
+  }
+}
+
 function acquireDispatchPreparation(
   db: Database.TxOrDb, lineage: DispatchLineageRow, ownerProcessOccurrenceID: string, now: number,
   supersedeLeaseID?: string,
 ) {
-  const covered = dispatchCoveredByStop(sql`${lineage.taskID}`, sql`${lineage.payload.orchestrator_message_id}`)
-  if (db.get<{ stopped: number }>(sql`SELECT ${covered} AS stopped`)?.stopped) {
-    throw new ControlLeaseFenceLostError(`Dispatch ${lineage.dispatchID} creator ingress was stopped`)
-  }
+  assertCurrentDispatchCreator(
+    db, lineage.taskID, lineage.dispatchID, lineage.payload.orchestrator_message_id, lineage.payload.execution_epoch,
+  )
   return acquireControlLeaseInTransaction(db, {
     supersedeLeaseID,
     target: "dispatch_admission",
@@ -643,12 +662,51 @@ function dispatchLineageMatchesClaim(input: {
   )
 }
 
+export class TaskDispatchCapacityError extends Error {
+  override readonly name = "TaskDispatchCapacityError"
+  constructor(readonly taskID: string, readonly active: number, readonly limit: number) {
+    super(`Task ${taskID} has ${active} active worker Sessions (limit ${limit})`)
+  }
+}
+
+/** The immediate writer serializes competing processes as well as sibling
+ * Tools. A continuation shares only a still-owned Session. A settled source
+ * must compete for a new slot, including after a budget reduction. */
+function assertDispatchCapacityInTransaction(
+  db: Database.TxOrDb,
+  origin: DispatchLineageOrigin,
+  childSessionID: string,
+  project: Pick<typeof EngineConfig.defaults, "max_executor_groups">,
+) {
+  const { taskID } = origin
+  const task = requireExecutableTask(db, taskID)
+  const executionEpoch = dispatchCreatorExecutionEpochInTransaction(db, origin)
+  assertCurrentDispatchCreator(db, taskID, origin.dispatchID, origin.orchestratorMessageID, executionEpoch)
+  if (origin.continuationOfDispatchID && !origin.coordinationActionID) {
+    // A different Turn may have been accepted while this caller waited.
+    const latest = WorkerTurnDescriptor.latestForSessionInDatabase(db, childSessionID)?.payload.dispatchTurn
+    if (latest && latest.current_dispatch_id !== origin.continuationOfDispatchID) {
+      throw new Error(
+        `dispatch_agent continuation source ${origin.continuationOfDispatchID} is stale for Session ${childSessionID}; exact current dispatch is ${latest.current_dispatch_id}. Use that current dispatch identity explicitly for the successor Turn.`,
+      )
+    }
+  }
+  const { active, owned } = taskDispatchOwnershipInTransaction(db, { taskID, executionEpoch, childSessionID })
+  const limit = taskAgentParallelism(task, project)
+  if (active >= limit && !(origin.continuationOfDispatchID && owned)) {
+    throw new TaskDispatchCapacityError(taskID, active, limit)
+  }
+}
+
 /**
  * Atomically claim one real parent Tool occurrence before any child Session or
  * Provider effect. A concurrent loser resolves the exact immutable winner and
  * never receives authority to create physical work.
  */
-export function claimDispatchLineage(input: { origin: DispatchLineageOrigin; childSessionID: string; now?: number }): {
+export function claimDispatchLineage(
+  input: { origin: DispatchLineageOrigin; childSessionID: string; now?: number },
+  project: Pick<typeof EngineConfig.defaults, "max_executor_groups"> = EngineConfig.defaults,
+): {
   lineage: DispatchLineageRow
   createdNow: boolean
   admission?: DispatchAdmissionOwner
@@ -664,37 +722,18 @@ export function claimDispatchLineage(input: { origin: DispatchLineageOrigin; chi
     )
   }
   return Database.immediateTransaction((db) => {
-    let lineage: DispatchLineageRow
-    let createdNow = false
-    try {
-      lineage = recordDispatchLineage(input)
-      createdNow = true
-    } catch (error) {
-      const winner =
-        input.origin.toolName === "dispatch_agents"
-          ? findDispatchLineageByCollectionMember({
-              taskID: input.origin.taskID,
-              toolPartID: input.origin.toolPartID,
-              toolCallID: input.origin.toolCallID,
-              memberIndex: input.origin.collectionMemberIndex!,
-              memberCount: input.origin.collectionMemberCount!,
-            })
-          : findDispatchLineageByToolExecution({
-              taskID: input.origin.taskID,
-              toolPartID: input.origin.toolPartID,
-              toolCallID: input.origin.toolCallID,
-            })
-      if (!winner) throw error
-      if (
-        !dispatchLineageMatchesClaim({ lineage: winner, origin: input.origin, childSessionID: input.childSessionID })
-      ) {
-        throw new Error(
-          `Dispatch tool occurrence ${input.origin.toolPartID}/${input.origin.toolCallID} claim input drift`,
-          { cause: error },
-        )
-      }
-      lineage = winner
+    const { origin, childSessionID } = input
+    const winner = origin.toolName === "dispatch_agents"
+      ? findDispatchLineageByCollectionMember({
+          ...origin, memberIndex: origin.collectionMemberIndex!, memberCount: origin.collectionMemberCount!,
+        })
+      : findDispatchLineageByToolExecution(origin)
+    if (winner && !dispatchLineageMatchesClaim({ lineage: winner, origin, childSessionID })) {
+      throw new Error(`Dispatch tool occurrence ${origin.toolPartID}/${origin.toolCallID} claim input drift`)
     }
+    if (!winner) assertDispatchCapacityInTransaction(db, origin, childSessionID, project)
+    const lineage = winner ?? recordDispatchLineage(input)
+    const createdNow = !winner
     if (dispatchPreparationFinished(db, lineage)) {
       const current = currentControlLeaseInTransaction(db, "dispatch_admission", lineage.artifactID)
       return {

@@ -10,11 +10,17 @@ import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contra
 import { assertProjectedWorkerContinuationCompatible } from "@/agent/projected-worker-identity"
 import { requirePromptAttachments } from "@/agent/prompt-projection"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
+import { createDispatchRecovery, type DispatchTraversal } from "@/engine/abandoned-dispatch"
+import { EngineConfig } from "@/engine/config"
+import { TASK_CONTROL_HEARTBEAT_MS } from "@/engine/task-control-driver"
+import { reconcileSettledDispatchDelivery, reconcileTerminalAgentLifecycleDelivery } from "@/engine/task-root-ingress-delivery"
+import { currentRuntimeOccurrenceID } from "@/runtime/process-occurrence"
 import { assertTaskEvidenceLocators } from "@/engine/evidence-locator"
 import { isHostRuntimeContextPart } from "@/session/runtime-context-part"
 import { findAgentCoordinationAction, findAgentCoordinationRequest } from "@/engine/agent-coordination"
 import {
   claimDispatchLineage,
+  TaskDispatchCapacityError,
   createDispatchLineageOrigin,
   holdDispatchAdmission,
   releaseDispatchAdmissionOnError,
@@ -28,7 +34,7 @@ import {
 } from "@/engine/dispatch-lineage"
 import { findDispatchSettlementByDispatchID, settleDispatchPreparationFailure } from "@/engine/dispatch-settlement"
 import { ControlLeaseFenceLostError } from "@/engine/control-lease"
-import { isExecutionCancellationError } from "@/session/prompt/cancellation"
+import { cancellationReasonText, isExecutionCancellationError, isTaskWideCancellationReason } from "@/session/prompt/cancellation"
 import { requireTask } from "@/engine/store"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { Identifier } from "@/id/id"
@@ -84,6 +90,29 @@ export function createDispatchMaterializer(options: {
 }) {
   const { input, taskProjectDirectory, internalTool, log } = options
   const { taskID } = input
+  // The active Task scan can itself be awaiting this Tool. A scan hint alone
+  // would coalesce behind it. Advance the same paged abandonment reconciler
+  // while blocked, outside the writer and before taking a preparation lease.
+  const cursors = new Map<string, DispatchTraversal>()
+  const recover = createDispatchRecovery({
+    cursors: () => cursors,
+    log,
+    ownerOccurrenceID: currentRuntimeOccurrenceID,
+    reconcileSettledDispatchDelivery,
+    reconcileTerminalAgentLifecycleDelivery,
+    deliverReadyCollection: reconcileSettledDispatchDelivery,
+  })
+  let nextRecoveryAt = 0
+  const recoverWhileSaturated = async () => {
+    if (Date.now() < nextRecoveryAt) return
+    nextRecoveryAt = Infinity
+    try {
+      const page = await recover(taskID)
+      nextRecoveryAt = page.hasMore ? 0 : Date.now() + TASK_CONTROL_HEARTBEAT_MS
+    } finally {
+      if (nextRecoveryAt === Infinity) nextRecoveryAt = 0
+    }
+  }
   let dispatchAgentToolCache: ReturnType<typeof createDispatchAgentTool> | undefined
   const materializeDispatchAgentTool = () => {
     if (dispatchAgentToolCache) return dispatchAgentToolCache
@@ -299,11 +328,6 @@ export function createDispatchMaterializer(options: {
           const sourceSessionID = sourceLineage.payload.child_session_id
           const latestTurn = WorkerTurnDescriptor.latestForSession(sourceSessionID)?.payload.dispatchTurn
           if (latestTurn) {
-            if (latestTurn.current_dispatch_id !== continuationDispatchID) {
-              throw new Error(
-                `dispatch_agent continuation source ${continuationDispatchID} is stale for Session ${sourceSessionID}; exact current dispatch is ${latestTurn.current_dispatch_id}. Use that current dispatch identity explicitly for the successor Turn.`,
-              )
-            }
             existingSessionID = sourceSessionID
           } else {
             const settlement = findDispatchSettlementByDispatchID({
@@ -498,20 +522,61 @@ export function createDispatchMaterializer(options: {
           admissionClosed = true
           admissionHold?.[Symbol.dispose]()
         }
-        const releaseAdmission = () => {
-          if (admissionClosed) return
-          closeAdmissionHold()
-          releaseDispatchAdmissionOnError(admission!)
-        }
         const settlePreparationFailure = (outcome: z.infer<typeof DispatchOutcomeSchema>) => {
           const settled = settleDispatchPreparationFailure(recordedLineage!, admission!, outcome)
           closeAdmissionHold()
           return settled
         }
+        const failPreparation = (error: unknown) => settlePreparationFailure(
+          DispatchOutcome.infrastructureFailure({
+            operation: "prepare-dispatch-admission",
+            message: error instanceof Error ? error.message : String(error),
+            errorName: error instanceof Error ? error.name : undefined,
+            recoveryAuthority: {
+              occurrence_status: "occurrence_committed",
+              dispatch_id: origin.dispatchID,
+              dispatch_lineage_id: recordedLineage!.artifactID,
+            },
+          }),
+        )
+        const releaseAdmission = () => {
+          if (admissionClosed) return
+          try {
+            // A Tool-local abort has no Task stop wave to retire its claim.
+            // Only the fenced owner may settle an unaccepted preparation.
+            if (
+              signal?.aborted && !isTaskWideCancellationReason(signal.reason) &&
+              !admissionHold?.signal.aborted &&
+              !WorkerTurnDescriptor.findForDispatch({ sessionID: claimedSessionID, dispatchID: origin.dispatchID })
+            ) {
+              failPreparation(new DOMException(cancellationReasonText(signal.reason), "AbortError"))
+            }
+          } finally {
+            if (!admissionClosed) {
+              closeAdmissionHold()
+              releaseDispatchAdmissionOnError(admission!)
+            }
+          }
+        }
         let waitMilliseconds = 10
+        const waitForChange = async () => {
+          await waitForDispatchClaimChange(signal, waitMilliseconds)
+          waitMilliseconds = Math.min(waitMilliseconds * 2, 250)
+        }
         for (;;) {
           signal?.throwIfAborted()
-          const claim = claimDispatchLineage({ origin, childSessionID: claimedSessionID })
+          const project = await EngineConfig.get()
+          signal?.throwIfAborted()
+          let claim: ReturnType<typeof claimDispatchLineage>
+          try {
+            claim = claimDispatchLineage({ origin, childSessionID: claimedSessionID }, project)
+          } catch (error) {
+            if (!(error instanceof TaskDispatchCapacityError)) throw error
+            await waitForChange()
+            signal?.throwIfAborted()
+            await recoverWhileSaturated()
+            continue
+          }
           recordedLineage = claim.lineage
           if (claim.admission) {
             admission = claim.admission
@@ -523,6 +588,7 @@ export function createDispatchMaterializer(options: {
                 projectedAgent,
                 workScope,
               })
+              signal?.throwIfAborted()
               const replay = resolveDispatchReplay(claim.lineage, admission)
               if (replay) {
                 closeAdmissionHold()
@@ -533,18 +599,7 @@ export function createDispatchMaterializer(options: {
                 if (isExecutionCancellationError(error) || error instanceof ControlLeaseFenceLostError) throw error
                 signal?.throwIfAborted()
                 admissionHold.signal.throwIfAborted()
-                settlePreparationFailure(
-                  DispatchOutcome.infrastructureFailure({
-                    operation: "prepare-dispatch-admission",
-                    message: error instanceof Error ? error.message : String(error),
-                    errorName: error instanceof Error ? error.name : undefined,
-                    recoveryAuthority: {
-                      occurrence_status: "occurrence_committed",
-                      dispatch_id: origin.dispatchID,
-                      dispatch_lineage_id: claim.lineage.artifactID,
-                    },
-                  }),
-                )
+                failPreparation(error)
               } finally {
                 releaseAdmission()
               }
@@ -554,8 +609,7 @@ export function createDispatchMaterializer(options: {
           }
           const replay = resolveDispatchReplay(claim.lineage)
           if (replay) return replay
-          await waitForDispatchClaimChange(signal, waitMilliseconds)
-          waitMilliseconds = Math.min(waitMilliseconds * 2, 250)
+          await waitForChange()
         }
         if (!admission || !admissionHold || !recordedLineage) {
           throw new Error(`dispatch_agent ${targetAgentID} failed to acquire its exact admission owner`)

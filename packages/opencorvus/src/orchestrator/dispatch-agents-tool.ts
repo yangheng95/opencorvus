@@ -210,6 +210,8 @@ function createDispatchAgentsToolWithRuntime(
         return write
       }
 
+      // Every member enters the shared transactional Session budget. Do not
+      // queue replays or continuations behind siblings waiting for new slots.
       const settled = await Promise.allSettled(
         members.map(async (member): Promise<DispatchCollectionMemberResult> => {
           const persisted = settledByIndex.get(member.index)
@@ -284,10 +286,10 @@ function createDispatchAgentsToolWithRuntime(
           return result
         }),
       )
+      callerSignal?.throwIfAborted()
       const errors = settled.flatMap((entry) => entry.status === "rejected" ? [entry.reason] : [])
       if (errors.length === 1) throw errors[0]
       if (errors.length) throw new AggregateError(errors, `Dispatch collection ${outer.toolPartID} failed`)
-      callerSignal?.throwIfAborted()
       const results = settled.flatMap((entry) => entry.status === "fulfilled" ? [entry.value] : [])
       const completedCount = results.filter((result) => result.status === "completed").length
       return {

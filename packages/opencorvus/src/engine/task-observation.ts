@@ -11,6 +11,7 @@ import {
 } from "./engine.sql"
 import {
   taskStopBoundaryInTransaction,
+  currentTaskIngressEpochInTransaction,
   dispatchCoveredByStop,
   latestTaskIngressInTransaction,
   listTaskStopWavesInTransaction,
@@ -25,6 +26,39 @@ import {
   type TaskObservationAnchor,
 } from "./task-observation-schema"
 
+/** A write-ahead claim owns its Session through detached execution. Delivery
+ * and collection join are separate obligations after the worker settles. */
+function unsettledDispatch(taskID: string, executionEpoch: number) {
+  const lineage = EngineArtifactTable
+  return and(
+    eq(lineage.task_id, taskID),
+    eq(lineage.kind, "dispatch_lineage"),
+    sql`json_extract(${lineage.payload}, '$.execution_epoch') = ${executionEpoch}`,
+    sql`NOT EXISTS (
+      SELECT 1 FROM engine_artifact settlement
+      WHERE settlement.task_id = ${lineage.task_id}
+        AND settlement.kind = 'dispatch_settlement'
+        AND json_extract(settlement.payload, '$.dispatch_id') = json_extract(${lineage.payload}, '$.dispatch_id')
+    )`,
+    sql`NOT ${dispatchCoveredByStop(sql`${taskID}`, sql`json_extract(${lineage.payload}, '$.orchestrator_message_id')`)}`,
+  )
+}
+
+export function taskDispatchOwnershipInTransaction(
+  db: Database.TxOrDb,
+  input: { taskID: string; executionEpoch: number; childSessionID: string },
+) {
+  const child = sql`json_extract(${EngineArtifactTable.payload}, '$.child_session_id')`
+  return db
+    .select({
+      active: sql<number>`count(distinct ${child})`,
+      owned: sql<number>`count(*) filter (where ${child} = ${input.childSessionID})`,
+    })
+    .from(EngineArtifactTable)
+    .where(unsettledDispatch(input.taskID, input.executionEpoch))
+    .get()!
+}
+
 export function taskHasUnsettledDispatchInTransaction(
   db: Database.TxOrDb,
   taskID: string,
@@ -35,20 +69,12 @@ export function taskHasUnsettledDispatchInTransaction(
     .from(EngineArtifactTable)
     .where(
       and(
-        eq(EngineArtifactTable.task_id, taskID),
-        eq(EngineArtifactTable.kind, "dispatch_lineage"),
+        unsettledDispatch(taskID, currentTaskIngressEpochInTransaction(db, taskID)),
         filter && sql`json_extract(${EngineArtifactTable.payload}, '$.dispatch_id') <> ${filter.excludeDispatchID}`,
         filter && inArray(
           sql<string>`json_extract(${EngineArtifactTable.payload}, '$.projected_worker_identity.dispatchAdapterID')`,
           [...filter.adapterIDs],
         ),
-        sql`NOT EXISTS (
-          SELECT 1 FROM engine_artifact settlement
-          WHERE settlement.task_id = ${EngineArtifactTable.task_id}
-            AND settlement.kind = 'dispatch_settlement'
-            AND json_extract(settlement.payload, '$.dispatch_id') = json_extract(${EngineArtifactTable.payload}, '$.dispatch_id')
-        )`,
-        sql`NOT ${dispatchCoveredByStop(sql`${taskID}`, sql`json_extract(${EngineArtifactTable.payload}, '$.orchestrator_message_id')`)}`,
       ),
     )
     .limit(1)
