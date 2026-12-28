@@ -403,7 +403,7 @@ export function composerMentionAtomicEdit(
 
 export function resolveComposerMentionDirectives(
   text: string,
-  catalog: Pick<ComposerMentionCatalog, "skills" | "missionSkills" | "squads">,
+  catalog: Pick<ComposerMentionCatalog, "skills" | "missionSkills">,
 ): ComposerMentionDirectives {
   const directiveRanges = composerMentionDirectiveRanges(text)
   const parsedStarts = new Set(directiveRanges.map((directive) => directive.start))
@@ -418,7 +418,6 @@ export function resolveComposerMentionDirectives(
   }
   const skillNames = new Set(catalog.skills.map((skill) => skill.id))
   const missionSkillNames = new Set(catalog.missionSkills.map((skill) => skill.id))
-  const squadIDs = new Set(catalog.squads.map((squad) => squad.id))
   const selectedSkills: string[] = []
   const selectedSkillSet = new Set<string>()
   const selectedMissionSkills: string[] = []
@@ -447,9 +446,8 @@ export function resolveComposerMentionDirectives(
       }
       continue
     }
-    if (!squadIDs.has(directive.value)) {
-      throw new ComposerMentionDirectiveError("unknown_squad", directive.value)
-    }
+    // Squad membership belongs to the scoped catalog resolver. The mention
+    // menu contains only the current search page and retained selections.
     if (!selectedSquadSet.has(directive.value)) {
       selectedSquadSet.add(directive.value)
       selectedSquads.push(directive.value)

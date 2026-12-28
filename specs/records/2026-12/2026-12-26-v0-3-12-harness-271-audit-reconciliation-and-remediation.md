@@ -749,11 +749,36 @@
     - 全部 6 份本地解码器与许可证资源（`/ui/model-viewer-decoders/draco/gltf/*`、`/ui/model-viewer-decoders/basis/*`、`/ui/licenses/three/LICENSE`）均由本机返回 `HTTP 200` 及精确 MIME 类型（`application/javascript; charset=utf-8` / `application/wasm`）。
     - 人工核查截图 `01_f236_artifact_space_initial.png`、`02_f236_artifact_space_3d.png`、`03_f236_model_viewer_closeup.png`：已落库的 `model-3d@1` 实体（`Wave 8 Offline 3D Octahedron`，896 B `.glb`）在全外网断开状态下流畅加载并清晰渲染青色金属 3D 八面体（`elementReady: "true"`、`hasShadowCanvas: true`、`554×460`）；运行时实测 `ModelViewerElement.dracoDecoderLocation = "http://127.0.0.1:17897/ui/model-viewer-decoders/draco/gltf/"`、`ktx2TranscoderLocation = "http://127.0.0.1:17897/ui/model-viewer-decoders/basis/"`，`blockedExternalRequests = []`、`consoleErrors = []`，零 `gstatic.com` 请求。
 
-### 6.10 271 项最终收口与遗留阻塞总览
+### 6.10 Wave 9（Astra Audit 7 对 19 项历史遗漏/尾项全量核查 + 7 项无冲突根因修复，31 个精确文件 + 真机可见浏览器双语与重连视觉复核）
+- **Astra Audit 7 核查结论（相对 `31ab8bfcb`）**：
+  - 核销 **3 项**已在当前 `HEAD` 闭环（`F-61`、`F-68`、`F-138`）。
+  - 确认为架构契约或 macOS 原生签名/实体环境边界 **3 项**（`F-163`、`F-192`、`F-89`）。
+  - 确认为并行脏文件或 OpenAPI 契约阻塞 **7 项**（`F-36`、`F-122`、`F-130`、`F-170`、`F-224`、`F-62`、`F-66`）。
+  - 精准挖掘出 **6 项**全新零 OpenAPI / 零 i18n 根因（`F-149`、`F-17`、`F-180`、`F-91`、`F-196`、`F-182`）+ 新解锁 **`F-199` 后端**，分 3 路文件完全互斥的并行波次交付：
+- **Wave 9A（后端 Worktree 重置恢复 / 堆指标 / 非对象结构化输出 / Skill 哈希漂移：`F-149`、`F-17`、`F-180`、`F-199` 后端，12 个精确文件）**：
+  - `F-149`（`worktree/reset.ts`、`test/worktree-readiness-recovery.test.ts`、`test/fixture/worktree-readiness-child.ts`）：按 `operationID` 先于主分支解析定位既有重置意图，未传 `baseRef` 时沿用历史不可变目标引用，支持主工作树切分支、分离 `HEAD` 与进程重启恢复，显式冲突 `baseRef` 返回 `WorktreeResetFailedError`。
+  - `F-17`（`runtime/memory-metrics.ts`、`server/server.ts`、`test/harness-round12-18281-remediation.test.ts`）：在 `runtime/memory-metrics.ts` 定义宿主中性的成对堆采样契约与显式不可用/无效态（不钳制、不伪造分母），在 `server/server.ts` 宿主边界绑定 Bun JavaScriptCore `heapStats()` 成对 `heapSize`/`heapCapacity`，消除 Bun `process.memoryUsage()` 的 `heapUsed > heapTotal` 倒挂。
+  - `F-180`（`runtime/turn-budget.ts`、`provider/schema.ts`、`test/session/structured-output-enforcement.test.ts`、`test/provider-tool-null-values.test.ts`）：构建确定性对象根信封编码/解码计划，支持数组、标量、`false`/`0`/`null`、联合类型与 `$defs` 本地引用并按原始请求 Schema 校验与持久化，保持 `maxSteps` 既有总结步契约不变。
+  - `F-199` 后端（`skill/manager.ts`）：已检视内容哈希漂移由泛化异常改为声明的 HTTP 400 `BadRequestError`（结构化问题码 `skill_market_hash_mismatch`、路径 `["expected_hash"]`）。
+  - 新增正向契约测试 `packages/opencorvus/test/harness-v0312-audit-batch9a-runtime-reset-schema-skill.test.ts`。
+- **Wave 9B（打包侧车单一 Playwright 依赖闭包：`F-91`，12 个精确文件）**：
+  - `packages/opencorvus/script/{build-artifact,build}.ts`、`packages/opencorvus/src/browser/runtime/{index,node-sidecar}.ts`、`script/{package-native-binary,check-release-assets,release-asset-contract.test}.ts`、`install`、`packages/opencorvus/Dockerfile`、`docs/packaging.md`、`packages/opencorvus/test/script/packaged-file-entry.test.ts`、`packages/overlay/src-tauri/src/payload/tests.rs`：移除 `browser-runtime-node/node_modules` 重复 Playwright 复制，统一由分发根目录 `node_modules` 提供 CommonJS 与 ESM 双入口；实测重建 Windows 载荷节省 **19,037,357 字节（176 个重复文件）**。
+- **Wave 9C（Overlay UI MCP App 重连失效同步与 Composer 越页专家团/侧聊斜杠补全：`F-196`、`F-182`，7 个前端精确文件 + 本交付账本）**：
+  - `F-196`（`components/interactive-artifact/McpAppArtifact.runtime.ts`）：将 `mcp-app.connected` 建连/重连统一纳入能力清单失效队列，在桥接初始化前后均能安全合并投递 `tools/list_changed`、`resources/list_changed`、`prompts/list_changed` 并核验 `server.id`。
+  - `F-182`（`app/{expert-catalog,OverlayComposer}.ts[x]`、`components/{ChatComposer.contract,ChatComposer.submission,SideChatPanel}.ts[x]`、`services/composer-mention.ts`）：移除以 20 条初始搜索页缺席即误判 `unknown_squad` 的伪逻辑，改由作用域专家团搜索服务执行精确 ID 成员解析并区分真缺失与目录读取失败；在 `SideChatPanel.tsx` 复用既有斜杠命令解析与 `ComposerCommandMenu`，零新增翻译键补齐 `/goal` 补全交互。
+- **独立验证与全仓门禁**：
+  - 后端与打包测试：`batch9a` + `worktree-readiness-recovery` + `harness-round12-18281-remediation` + `structured-output-enforcement` + `provider-tool-null-values` + `packaged-file-entry` + `script/release-asset-contract.test.ts` 全部通过（0 失败）；Rust `cargo test --manifest-path packages/overlay/src-tauri/Cargo.toml payload::tests` 14/14 通过（含 `embedded_payload_has_one_root_owner_per_playwright_package`）。
+  - 全仓门禁：`packages/opencorvus` 与 `packages/overlay` `typecheck`、`check:i18n`（6,052 键 0 缺失）、Overlay Vite 生产构建、`check:renderer-surface`、`generate-website-boundary.ts --check`、`check:architecture-index`、`module-topology --working-tree`（0 循环依赖）、`check:package-topology`、`check:dead-code`（Knip）全部退出码 0 通过。
+  - **真机可见浏览器双语与真实重连视觉复核（Node.js Playwright `headless: false` + 隔离 `http://127.0.0.1:17898/ui/`，零控制台错误）**：
+    - **`F-196`**（`01_f196_mcp_app_initial.png`、`10_f196_mcp_app_reconnected_2_2_2.png`）：实装 `Wave 9 MCP App Reconnect Probe` 在初次连接收到 `tools/resources/prompts = 1/1/1`；经由 Playwright `routeWebSocket` 断开全部 5 条真实 WebSocket 传输并等待自动重连（`wsBefore: 5 -> wsAfter: 10`）后，iframe 内实时计数自动递增为 **`2/2/2`**。
+    - **`F-182` 越页专家团精确成员校验**（`08_f182_launcher_page2_squad_valid.png`、`09_f182_launcher_unknown_squad_banner.png`）：隔离项目共安装 27 个专家团（首页 `limit=20` 不含 `zz-audit-squad-22`）；在项目启动器输入 `@squad("zz-audit-squad-22")` 后发起 `/expert-squad/search?...&query=zz-audit-squad-22` 且**零误报横幅**，而输入 `@squad("nonexistent-wave9-squad-xyz")` 立即弹出 `"Draft references uninstalled Expert Squad: nonexistent-wave9-squad-xyz [Remove]"` 并完整保留草稿。
+    - **`F-182` 侧聊 `/goal` 中英文斜杠补全**（`05_f182_sidechat_slash_goal_en.png`、`06_f182_sidechat_goal_selected_en.png`、`07_f182_sidechat_slash_goal_zh.png`）：英文下弹出 `Slash commands -> Conversation actions -> /goal Open continuous goal controls [Built-in]` 且回车填入 `/goal `；简体中文下弹出 `斜杠命令 -> 当前对话操作 -> /goal 打开持续目标控制面板 [内置]`。
+
+### 6.11 271 项最终收口与遗留阻塞总览
 - **已验证关闭 / 核心根治累计**：
-  - 初始 `HEAD` 已修复：**8 项** + Astra 基线核销：**22 项** + Audit 6B 核销：**9 项** = **39 项**。
-  - 本任务实机交付并已推送：**Batch 1（26）+ Batch 2（12）+ Batch 3（8）+ Batch 2B UI（4）+ Wave 4A（8）+ Wave 4B（26）+ Wave 4C-1 UI（19）+ Wave 4D（8）+ Wave 5A/5B/5C/5D（7 完整 + 14 专项）+ Wave 6A/6B/6C（12）+ Wave 7A/7B/7C/7D（28）+ Wave 8A/8B/8C（3 完整 + `F-214` 补完）**，全仓全部零冲突、零 OpenAPI / 零 i18n 漂移且非 macOS 专属、非架构锁定的可执行缺陷已 **100% 清零**。
+  - 初始 `HEAD` 已修复：**8 项** + Astra 基线核销：**22 项** + Audit 6B 核销：**9 项** + Audit 7 核销：**3 项** = **42 项**（其中 `F-61`/`F-68`/`F-138` 由初始部分修复确认完整收口）。
+  - 本任务实机交付并已推送：**Batch 1（26）+ Batch 2（12）+ Batch 3（8）+ Batch 2B UI（4）+ Wave 4A（8）+ Wave 4B（26）+ Wave 4C-1 UI（19）+ Wave 4D（8）+ Wave 5A/5B/5C/5D（7 完整 + 14 专项）+ Wave 6A/6B/6C（12）+ Wave 7A/7B/7C/7D（28）+ Wave 8A/8B/8C（3 完整 + `F-214` 补完）+ Wave 9A/9B/9C（6 完整 + `F-199` 后端闭环）**，全仓全部零冲突、零 OpenAPI / 零 i18n 漂移且非 macOS 专属、非架构锁定的可执行缺陷已 **100% 清零**。
 - **明确保留的真实外部阻塞（严格按 `AGENTS.md` 第一节如实列明）**：
-  1. **共享工作区并行脏文件阻塞（含并行任务的路由 / OpenAPI / i18n 改动）**：并行任务正在修改 `packages/opencorvus/src/server/routes/{experimental,vcs,session/messages}.ts`、`packages/overlay/src/i18n/{en-US,zh-CN}.json`、`packages/channel-runtime/src/adapters/matrix.ts`、`packages/sdk/openapi.json` 等文件，客观阻塞依赖 OpenAPI 重新生成的路由契约同步项与依赖新增双语目录键的 UI 项（如 `F-42`、`F-43`、`F-55`、`F-62`、`F-66`、`F-67` UI、`F-74`、`F-98`、`F-242`、`F-268` 及各专项剩余的公开 Schema 扩展）。
-  2. **macOS 原生宿主与签名 / 打包环境阻塞（3 项原生打包 + 1 项物理机复测）**：`F-04`、`F-89`、`F-91`（macOS App Bundle / Mach-O 签名与 TCC 授权打包，需 macOS 宿主环境与签名证书）；`F-152` 代码根因已在 Wave 8B 修复并通过注入卷 ID 单测，物理 macOS 混合大小写卷实机复测留待 macOS 宿主验证。
-  3. **架构既定契约项（33 项）**：`F-10`、`F-12`、`F-15`、`F-21`、`F-23`、`F-25`、`F-44`、`F-47`、`F-51`、`F-53`、`F-57`、`F-64`、`F-78`、`F-82`、`F-87`、`F-88`、`F-105`、`F-108`、`F-109`、`F-115`、`F-116`、`F-123`、`F-127`、`F-136`、`F-142`、`F-157`、`F-159`、`F-165`、`F-180`、`F-194`、`F-207`、`F-209`、`F-230`、`F-255` 等受 `specs/current/architecture/**` 显式契约约束，调整需架构层决策。
+  1. **共享工作区并行脏文件与公开契约阻塞**：并行任务仍保留 `packages/channel-runtime/src/adapters/matrix.ts`、`packages/opencorvus/src/server/routes/{experimental,vcs}.ts` 与 `packages/overlay/src/i18n/{en-US,zh-CN}.json` 等 5 处未提交改动，客观阻塞依赖重生成 OpenAPI 路由契约或新增双语翻译键的剩余项（`F-36`、`F-42`、`F-43`、`F-55`、`F-62`、`F-66`、`F-67` UI、`F-74`、`F-98`、`F-122`、`F-130`、`F-170`、`F-224`、`F-242`、`F-268` 及各专项剩余的公开 Schema 扩展）。
+  2. **macOS 原生宿主与签名 / 打包环境阻塞（2 项原生打包 + 1 项物理机复测）**：`F-04`、`F-89`（macOS App Bundle / Mach-O 部署目标与 Hardened Runtime 签名及 TCC 授权打包，需 macOS 宿主环境与签名证书）；`F-152` 代码根因已在 Wave 8B 修复，物理 macOS 混合大小写卷实机复测留待 macOS 宿主验证。
+  3. **架构既定契约与需跨子系统架构决策项（35 项）**：`F-10`、`F-12`、`F-15`、`F-21`、`F-23`、`F-25`、`F-44`、`F-47`、`F-51`、`F-53`、`F-57`、`F-64`、`F-78`、`F-82`、`F-87`、`F-88`、`F-105`、`F-108`、`F-109`、`F-115`、`F-116`、`F-123`、`F-127`、`F-136`、`F-142`、`F-157`、`F-159`、`F-163`、`F-165`、`F-192`（历史已完成助手消息上再次发起 MCP App 变更调用需新增合法所有权设计）、`F-194`、`F-207`、`F-209`、`F-230`、`F-255` 等受 `specs/current/architecture/**` 显式契约约束，调整需架构层决策。

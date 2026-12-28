@@ -6,7 +6,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js"
 import { createEffect, createSignal, onCleanup, onMount } from "solid-js"
 import { createLifecycleRefresh } from "./lifecycle-refresh"
-import { loadSessionInteractiveArtifact, openMcpAppHostEventStream } from "../../services/interactive-artifact"
+import { loadSessionInteractiveArtifact, openMcpAppHostEventStream, type McpAppHostEvent } from "../../services/interactive-artifact"
 import { assertApiAuthorityCurrent, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
 import type { StreamHandle } from "../../services/host-transport"
 import { getHostTransport } from "../../services/host-transport-runtime"
@@ -359,12 +359,50 @@ export function createMcpRuntime(props: McpAppArtifactProps & { authority: ApiAu
       if (typeof requestedHeight !== "number" || !Number.isFinite(requestedHeight)) return
       setHeight(Math.max(MCP_APP_MIN_HEIGHT, Math.min(Math.ceil(requestedHeight), maximumHeight())))
     }
+    const app = bridge
+    const serverID = props.payload.server.id
+    type ListChange = Extract<McpAppHostEvent, { serverID: string }>["type"]
+    const notifications = new Map<ListChange, () => Promise<void>>([
+      ["tools/list_changed", () => app.sendToolListChanged()],
+      ["resources/list_changed", () => app.sendResourceListChanged()],
+      ["prompts/list_changed", () => app.sendPromptListChanged()],
+    ])
+    const pendingLists = new Set<ListChange>()
+    let flushingLists = false
+    const canNotify = () => owns() && !teardownPromise && streamConnected && appInitialized &&
+      props.payload.server.id === serverID
+    const flushLists = async () => {
+      if (flushingLists || !canNotify() || !pendingLists.size) return
+      flushingLists = true
+      try {
+        // Fold a burst into one pass. Delete before awaiting so a change during
+        // delivery goes back on the end of this same set.
+        await Promise.resolve()
+        for (const type of pendingLists) {
+          if (!canNotify()) return
+          pendingLists.delete(type)
+          try {
+            await notifications.get(type)!()
+          } catch (error) {
+            if (!canNotify()) return
+            AppLog.warn("mcp-app", "Capability list-changed delivery failed", {
+              artifactID: props.artifactID,
+              event: type,
+              error: String(error),
+            })
+          }
+        }
+      } finally {
+        flushingLists = false
+      }
+    }
     bridge.oninitialized = () => {
       if (!owns() || teardownPromise) return
       appInitialized = true
       setBridgeConnected(true)
       setAvailableModes(bridge?.getAppCapabilities()?.availableDisplayModes ?? ["inline"])
       deliverToolLifecycle(lifecyclePayload())
+      void flushLists()
     }
 
     const appTransport = new PostMessageTransport(frame.contentWindow!, frame.contentWindow!)
@@ -378,7 +416,11 @@ export function createMcpRuntime(props: McpAppArtifactProps & { authority: ApiAu
         if (!owns() || teardownPromise) return
         if (event.type === "mcp-app.connected" || event.type === "mcp-app.lifecycle_changed") {
           if (event.type === "mcp-app.lifecycle_changed" && event.artifactID !== owner.artifactID) return
-          if (event.type === "mcp-app.connected") streamConnected = true
+          if (event.type === "mcp-app.connected") {
+            streamConnected = true
+            for (const type of notifications.keys()) pendingLists.add(type)
+            void flushLists()
+          }
           if (!streamConnected) return
           lifecycleRead?.abort()
           const read = new AbortController()
@@ -387,7 +429,7 @@ export function createMcpRuntime(props: McpAppArtifactProps & { authority: ApiAu
             () => loadSessionInteractiveArtifact({ ...owner, signal: read.signal }),
             (artifact) => {
               if (read.signal.aborted) return
-              if (artifact.payload.renderer === "mcp-app@1") {
+              if (artifact.payload.renderer === "mcp-app@1" && artifact.payload.server.id === serverID) {
                 setStreamError(undefined)
                 setRefreshError(undefined)
                 deliverToolLifecycle(artifact.payload)
@@ -404,23 +446,9 @@ export function createMcpRuntime(props: McpAppArtifactProps & { authority: ApiAu
           )
           return
         }
-        if (event.type === "mcp-app.heartbeat" || event.serverID !== props.payload.server.id) return
-        const notification =
-          event.type === "tools/list_changed"
-            ? bridge?.sendToolListChanged()
-            : event.type === "resources/list_changed"
-              ? bridge?.sendResourceListChanged()
-              : event.type === "prompts/list_changed"
-                ? bridge?.sendPromptListChanged()
-                : undefined
-        void notification?.catch((error) => {
-          if (!owns() || teardownPromise) return
-          AppLog.warn("mcp-app", "Capability list-changed delivery failed", {
-            artifactID: props.artifactID,
-            event: event.type,
-            error: String(error),
-          })
-        })
+        if (event.type === "mcp-app.heartbeat" || event.serverID !== serverID) return
+        pendingLists.add(event.type)
+        void flushLists()
       },
       onError(error) {
         if (!owns() || teardownPromise) return

@@ -1,10 +1,15 @@
-import { For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js"
 import { Key } from "@solid-primitives/keyed"
 import { boardStore } from "../store/board"
 import { setConversationDisclosureExpanded } from "../store/conversation-ui"
 import { fileEditorReserved } from "../services/file-workbench"
 import { type SideChatSession } from "../services/side-chat"
-import { ComposerCommandError, formatComposerCommandError } from "../services/composer-command"
+import {
+  applyComposerSlashOption, buildComposerSlashOptions, ComposerCommandError, composerSlashQueryKey,
+  filterComposerSlashOptions, findComposerSlashQuery, formatComposerCommandError, slashOptionRunsOnEnter,
+  type ComposerSlashOption,
+} from "../services/composer-command"
+import { isComposerImeKeyboardEvent } from "../services/composer-keyboard"
 import {
   composerDraftText, composerQuotation, setComposerDraft, setComposerQuotation,
 } from "../services/composer-draft"
@@ -23,6 +28,8 @@ import { Disclosure } from "./ui/Disclosure"
 import { SelectControl } from "./ui/SelectControl"
 import { InteractionCard } from "./InteractionCard"
 import { ContinuousGoalControl } from "./ContinuousGoalControl"
+import { handleComposerSlashKeyDown } from "./ChatComposer.contract"
+import { ComposerCommandMenu } from "./ComposerCommandMenu"
 import { DropdownMenu } from "./ui/DropdownMenu"
 import { createSideChatSession, SideMessage } from "./SideChatPanel.session"
 
@@ -42,6 +49,59 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
     interactions, tracking, hasOverflowBelow, inherited, displayedMessages, history, messages, messageIDs,
     messageByID, rememberReadingPosition, measureOverflowBelow,
   } = transcript
+
+  const [focused, setFocused] = createSignal(false)
+  const [caret, setCaret] = createSignal(0)
+  const [dismissedSlashQueryKey, setDismissedSlashQueryKey] = createSignal("")
+  const [highlightedKey, setHighlightedKey] = createSignal("")
+  const updateCaret = () => setCaret(sessionState.textarea?.selectionStart ?? 0)
+  function resetSlashInteraction() {
+    setDismissedSlashQueryKey("")
+    setHighlightedKey("")
+  }
+  createEffect(on(key, () => {
+    resetSlashInteraction()
+    setFocused(document.activeElement === sessionState.textarea)
+    updateCaret()
+  }))
+  const activeSlashQuery = createMemo(() => {
+    if (!focused() || !selected() || !props.source || !connected() || fileEditorReserved() ||
+      creating() || deleting() || sending() || running() || submittedDraftAccepted()) return null
+    const query = findComposerSlashQuery(composerDraftText(key()), caret())
+    return query && composerSlashQueryKey(query) !== dismissedSlashQueryKey() ? query : null
+  })
+  const slashOptions = createMemo(() => {
+    const query = activeSlashQuery()
+    if (!query) return []
+    return filterComposerSlashOptions(query.query, buildComposerSlashOptions({
+      local: [{ name: "goal", description: t("chat.command.local_goal") }],
+      server: [],
+    }))
+  })
+  const selectedSlashOption = () => slashOptions().find((item) => item.key === highlightedKey()) ?? slashOptions()[0]
+  function moveSlashHighlight(delta: number) {
+    const options = slashOptions()
+    if (!options.length) return
+    const index = options.indexOf(selectedSlashOption())
+    setHighlightedKey(options[(index + delta + options.length) % options.length]!.key)
+  }
+  function selectSlashOption(option: ComposerSlashOption) {
+    const query = activeSlashQuery()
+    const textarea = sessionState.textarea
+    if (!query || !textarea?.isConnected || !slashOptions().includes(option)) return
+    const draftKey = key()
+    const inserted = applyComposerSlashOption(composerDraftText(draftKey), query, option)
+    setComposerDraft(draftKey, inserted.text)
+    setCaret(inserted.caret)
+    resetSlashInteraction()
+    queueMicrotask(() => {
+      if (key() !== draftKey || textarea !== sessionState.textarea || !textarea.isConnected ||
+        textarea.disabled || textarea.readOnly || textarea.value !== inserted.text) return
+      textarea.focus({ preventScroll: true })
+      textarea.setSelectionRange(inserted.caret, inserted.caret)
+    })
+  }
+  const slashMenu = { activeSlashQuery, selectedSlashOption, moveSlashHighlight, selectSlashOption, setDismissedSlashQueryKey }
 
   const selectedVariant = () => (variantState().explicit ? variantState().effectiveVariant : "")
   const reasoningLevel = () => reasoningEffortLabel(variantState().effectiveVariant)
@@ -369,18 +429,44 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
             aria-busy={(sending() || submittedDraftAccepted()) || undefined}
             aria-label={t("side_chat.placeholder")}
             placeholder={t("side_chat.placeholder")}
+            aria-autocomplete="list"
+            aria-expanded={Boolean(activeSlashQuery())}
+            aria-controls={selectedSlashOption() ? "composerSlashListbox" : undefined}
+            aria-activedescendant={selectedSlashOption()
+              ? `composerSlashOption-${encodeURIComponent(selectedSlashOption()!.key)}` : undefined}
+            onFocus={() => {
+              setFocused(true)
+              updateCaret()
+            }}
+            onBlur={() => setFocused(false)}
+            onKeyUp={updateCaret}
+            onSelect={updateCaret}
+            onClick={updateCaret}
             onInput={(event) => {
               if (!fileEditorReserved() && !creating() && !sending() && !submittedDraftAccepted()) {
                 setComposerDraft(key(), event.currentTarget.value)
+                updateCaret()
+                resetSlashInteraction()
               }
             }}
             onKeyDown={(event) => {
+              if (event.defaultPrevented || isComposerImeKeyboardEvent(event)) return
+              if (handleComposerSlashKeyDown(event, slashMenu)) return
               if (isFormSubmitShortcut(event, false)) {
                 event.preventDefault()
                 if (!submittedDraftAccepted()) void send()
               }
             }}
           />
+          <Show when={activeSlashQuery()}>
+            <ComposerCommandMenu
+              options={slashOptions()}
+              selectedKey={selectedSlashOption()?.key ?? ""}
+              enterRunsSelected={slashOptionRunsOnEnter(selectedSlashOption(), activeSlashQuery())}
+              onHighlight={(option) => setHighlightedKey(option.key)}
+              onSelect={selectSlashOption}
+            />
+          </Show>
           <div class="side-chat-composer__actions">
             <div class="side-chat-composer__controls">
               <DropdownMenu.Root placement="top-start" gutter={6} fitViewport>

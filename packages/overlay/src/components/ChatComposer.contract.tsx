@@ -17,9 +17,54 @@ import type { ChatAttachment } from "../services/attachment-reference"
 import type { ComposerIntent, ProductPillar } from "@opencorvus-ai/transport-protocol"
 import type { WorkLedgerKind } from "../services/work-ledger"
 import { ComposerMentionDirectiveError } from "../services/composer-mention"
-import { ComposerCommandError } from "../services/composer-command"
+import {
+  ComposerCommandError, composerSlashQueryKey, slashOptionRunsOnEnter,
+  type ComposerSlashOption, type ComposerSlashQuery,
+} from "../services/composer-command"
+import { isPlainEscapeKey } from "../utils/keyboard"
 
 export type { ChatAttachment }
+
+type ResolvedSquadSelection = { status: "ready"; unavailableIDs: string[] }
+
+export type ComposerSquadSelection =
+  | { status: "pending"; promise?: Promise<ResolvedSquadSelection | undefined> }
+  | { status: "failed"; error: string }
+  | ResolvedSquadSelection
+
+/** Exact zero-argument commands fall through to each surface's normal submit handler. */
+export function handleComposerSlashKeyDown(event: KeyboardEvent, menu: {
+  activeSlashQuery: () => ComposerSlashQuery | null
+  selectedSlashOption: () => ComposerSlashOption | null
+  moveSlashHighlight: (delta: number) => void
+  selectSlashOption: (option: ComposerSlashOption) => void
+  setDismissedSlashQueryKey: (key: string) => void
+}): boolean {
+  const query = menu.activeSlashQuery()
+  if (!query || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault()
+    menu.moveSlashHighlight(event.key === "ArrowDown" ? 1 : -1)
+    return true
+  }
+  if (event.key === "Tab" || event.key === "Enter") {
+    const option = menu.selectedSlashOption()
+    if (event.key === "Enter" && (!option || slashOptionRunsOnEnter(option, query))) {
+      menu.setDismissedSlashQueryKey(composerSlashQueryKey(query))
+      return false
+    }
+    event.preventDefault()
+    if (option) menu.selectSlashOption(option)
+    return true
+  }
+  if (isPlainEscapeKey(event)) {
+    event.preventDefault()
+    event.stopPropagation()
+    menu.setDismissedSlashQueryKey(composerSlashQueryKey(query))
+    return true
+  }
+  return false
+}
 
 export const sameAttachmentReferences = sameDraftAttachments
 
@@ -176,6 +221,7 @@ export interface ChatComposerProps {
   referenceCatalogError?: string
   onReferenceCatalogRetry?: (query: string, selectedExpertSquadIDs: readonly string[]) => void
   expertSquads: ExpertSquadOption[]
+  expertSquadSelection: ComposerSquadSelection
   expertSquadSearch: ComposerExpertSquadSearch
   referenceCatalogKey: string
   referenceCatalogScopeKey: string

@@ -1,3 +1,4 @@
+import { createMemo, Show } from "solid-js"
 import { currentOpenCorvusVariant } from "../services/task"
 import type { createOverlayState } from "./overlay-state"
 import {
@@ -24,16 +25,17 @@ import { boardStore, activeTaskID, activeSessionID, setBoardStore } from "../sto
 import { t } from "../utils/i18n"
 import { requestSideChat, resetCenterWorkbenchToPrimaryPanel } from "./dock"
 import { ChatComposer } from "../components/ChatComposer"
+import { ComposerReferenceFeedback } from "../components/ComposerReferenceFeedback"
 import { canComposeChat, panelMessage, panelSlashCommand } from "../services/chat"
 import { ComposerCommandError, loadServerSlashCommands, requireServerSlashCommand } from "../services/composer-command"
 import { composerReferenceCatalogError } from "../services/composer-expert-squad-catalog"
 import {
   retryComposerReferenceCatalog, searchComposerExpertSquads, searchComposerMarketExpertSquads,
-  installComposerMarketExpertSquad,
+  createComposerSquadSelection, installComposerMarketExpertSquad,
 } from "./expert-catalog"
 import { composerReferenceCatalogRequestKey, composerReferenceCatalogScopeKey } from "../services/expert-squad-scope"
 import { optionalConversationSourceDirectory } from "../services/conversation"
-import { moveComposerDraft, workspaceComposerDraftKey } from "../services/composer-draft"
+import { composerDraftText, moveComposerDraft, workspaceComposerDraftKey } from "../services/composer-draft"
 import { resolveComposerSubmitRoute } from "../services/composer-submit-route"
 import { appStore } from "../store/app"
 import { isMissionSessionSource } from "./work-ledger-stream"
@@ -45,7 +47,23 @@ export function createOverlayComposer(state: ReturnType<typeof createOverlayStat
     selectionUnavailable, selectedArchived, archivedComposerReason, composerUnavailableReason,
     composerExpertSquadCatalog, composerLaunchContext,
   } = state
-  return (onGoal, goalHud) => (
+  const selection = createComposerSquadSelection()
+  const selectionError = () => {
+    const result = selection()
+    return result.status === "failed" ? result.error : undefined
+  }
+  const referenceError = createMemo(() => {
+    const errors = [composerReferenceCatalogError(composerExpertSquadCatalog()), selectionError()]
+    return [...new Set(errors.filter(Boolean))].join("\n")
+  })
+  const squadSearch = createMemo(() => {
+    const search = composerExpertSquadCatalog().search
+    const { status } = selection()
+    // A ready picker labels absent retained entries as uninstalled. Only
+    // expose that state after their membership has actually been settled.
+    return search.status === "ready" && status !== "ready" ? { ...search, status } : search
+  })
+  const renderComposer: AppProps["composer"] = (onGoal, goalHud) => (
     <ChatComposer
       onGoal={onGoal()}
       goalHud={goalHud}
@@ -140,10 +158,11 @@ export function createOverlayComposer(state: ReturnType<typeof createOverlayStat
           : composerExpertSquadCatalog().skills
       }
       missionSkills={composerExpertSquadCatalog().missionSkills}
-      referenceCatalogError={composerReferenceCatalogError(composerExpertSquadCatalog())}
+      referenceCatalogError={referenceError()}
       onReferenceCatalogRetry={retryComposerReferenceCatalog}
       expertSquads={composerExpertSquadCatalog().squads}
-      expertSquadSearch={composerExpertSquadCatalog().search}
+      expertSquadSelection={selection()}
+      expertSquadSearch={squadSearch()}
       referenceCatalogKey={composerReferenceCatalogRequestKey(composerIntent().productPillar)}
       referenceCatalogScopeKey={composerReferenceCatalogScopeKey(composerIntent().productPillar)}
       onExpertSquadQuery={searchComposerExpertSquads}
@@ -373,5 +392,21 @@ export function createOverlayComposer(state: ReturnType<typeof createOverlayStat
         return result
       }}
     />
+  )
+  return (onGoal, goalHud) => (
+    <>
+      <Show when={selectionError()}>
+        <div class="chat-composer-stack">
+          <ComposerReferenceFeedback
+            error={selectionError()}
+            loading={squadSearch().status === "pending"}
+            onRetry={() => retryComposerReferenceCatalog(
+              squadSearch().query, visibleComposerReferences(composerDraftText(panelComposerDraftKey())).expertSquadIDs,
+            )}
+          />
+        </div>
+      </Show>
+      {renderComposer(onGoal, goalHud)}
+    </>
   )
 }

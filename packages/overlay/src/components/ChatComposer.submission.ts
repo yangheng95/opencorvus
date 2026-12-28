@@ -10,7 +10,7 @@ import { fileEditorReserved } from "../services/file-workbench"
 import {
   reportDraftFailure, acceptComposerPrediction, captureComposerDraftRevision, clearComposerDraftRevision,
   type ComposerDraftRevision, composerDraftText, composerQuotation, normalizeComposerDraftKey,
-  sameDraftAttachments, settleAcceptedComposerDraft,
+  sameComposerDraftRevision, sameDraftAttachments, settleAcceptedComposerDraft,
 } from "../services/composer-draft"
 import {
   busyEnterBehavior, entryEditableText, laneForBusyEnterBehavior, sessionInboxEdits,
@@ -20,19 +20,18 @@ import { appStore } from "../store/app"
 import { composerModelBlockReason, composerModelCatalogStatus, loadedConnectedModelIDs, resolveComposerModelState } from "../services/composer-model"
 import { composerPrimaryAction } from "../services/composer-primary-action"
 import { parseComposerCommand } from "../utils/composer-command"
-import { ComposerCommandError, composerSlashQueryKey, slashOptionRunsOnEnter } from "../services/composer-command"
+import { ComposerCommandError } from "../services/composer-command"
 import { isPlainEscapeKey } from "../utils/keyboard"
 import { isComposerImeKeyboardEvent } from "../services/composer-keyboard"
 import {
   ComposerMentionDirectiveError,
-  composerMentionDirectiveRanges,
   composerMentionQueryKey,
   resolveComposerMentionDirectives,
   setComposerMentionDirectiveSelected,
 } from "../services/composer-mention"
 import { formatQuotation, quotedPrompt } from "../services/quotation"
 import {
-  isComposerSubmissionActiveForScope, planAcceptedComposerCleanup,
+  handleComposerSlashKeyDown, isComposerSubmissionActiveForScope, planAcceptedComposerCleanup,
   shouldClearComposerSubmissionErrorOnTextEdit,
   type ActiveComposerSubmission, type ComposerSubmissionCallbacks, type ComposerSubmissionError,
   COMPOSER_STOP_COPY, type ChatComposerProps,
@@ -50,8 +49,7 @@ export function createComposerSubmission(
     busy, text, composerEnabled, mentionMenuOpen, focused, updateCaretFromTextarea, writeDraftText,
     mentionCatalog, writeText, setCaretPosition, resetMentionInteraction, activeMentionQuery,
     moveMentionHighlight, selectedMentionOption, selectMentionOption, setDismissedMentionQueryKey,
-    slashMenuOpen, activeSlashQuery, selectedSlashOption, moveSlashHighlight, selectSlashOption,
-    setDismissedSlashQueryKey, resetSlashInteraction,
+    slashMenuOpen, resetSlashInteraction,
     applyAtomicMentionEdit, applyAtomicMentionNavigation, elements,
   } = catalog
   const { attachments, uploadingCount, clearStagedAttachmentsOnly } = files
@@ -196,14 +194,8 @@ export function createComposerSubmission(
   })
   const showLargeRequestWarning = createMemo(() => utf8ByteLength(text()) > REQUEST_PERFORMANCE_WARNING_BYTES)
   const uninstalledSquadIDs = createMemo(() => {
-    if (props.conversationActive) return []
-    if (props.expertSquadSearch.status !== "ready") return []
-    if (props.expertSquads.length === 0) return []
-    const installedIDs = new Set(props.expertSquads.map((squad) => squad.id))
-    const ids = composerMentionDirectiveRanges(text())
-      .filter((directive) => directive.kind === "squad")
-      .map((directive) => directive.value)
-    return [...new Set(ids.filter((id) => !installedIDs.has(id)))]
+    const selection = props.expertSquadSelection
+    return !props.conversationActive && selection.status === "ready" ? selection.unavailableIDs : []
   })
   function removeUninstalledSquads() {
     let next = text()
@@ -321,6 +313,27 @@ export function createComposerSubmission(
             }
           : undefined
       const directives = resolveComposerMentionDirectives(trimmed, mentionCatalog())
+      if (directives.squadIDs.length) {
+        const selection = props.expertSquadSelection
+        if (selection.status === "pending") {
+          if (!selection.promise) return
+          const requestKey = props.referenceCatalogKey
+          const resolved = await selection.promise
+          // Only this draft's own completion may resume the original submit.
+          if (!resolved || resolved !== props.expertSquadSelection || !ownsScope() ||
+            props.referenceCatalogKey !== requestKey || text() !== authoredText) return
+          const current = captureComposerDraftRevision(submittedDraftKey)
+          if (!authored || !current || !sameComposerDraftRevision(authored, current)) return
+          if (!composerEnabled() || fileEditorReserved() || uploadingCount() ||
+            !modelState().available || parkedEditPending()) return
+        }
+        const result = props.expertSquadSelection
+        if (result.status !== "ready" || authored?.entry.text !== authoredText) return
+        if (result.unavailableIDs.length) {
+          if (props.conversationActive) throw new ComposerMentionDirectiveError("unknown_squad", result.unavailableIDs[0]!)
+          return
+        }
+      }
 
       const queueLane: SessionInboxLane | undefined =
         props.sessionInbox && (busy() || stopping() || sessionInboxHasPending(props.sessionInbox.sessionID))
@@ -460,36 +473,7 @@ export function createComposerSubmission(
 
   function handleKeyDown(e: KeyboardEvent) {
     if (isComposerImeKeyboardEvent(e)) return
-    if (slashMenuOpen()) {
-      const query = activeSlashQuery()
-      const unmodified = !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey
-      if (unmodified && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-        e.preventDefault()
-        moveSlashHighlight(e.key === "ArrowDown" ? 1 : -1)
-        return
-      }
-      const confirmOption = selectedSlashOption()
-      if (unmodified && e.key === "Tab") {
-        e.preventDefault()
-        if (confirmOption) selectSlashOption(confirmOption)
-        return
-      }
-      if (unmodified && e.key === "Enter") {
-        const exactZeroArg = slashOptionRunsOnEnter(confirmOption, query)
-        if (confirmOption && !exactZeroArg) {
-          e.preventDefault()
-          selectSlashOption(confirmOption)
-          return
-        }
-        if (query) setDismissedSlashQueryKey(composerSlashQueryKey(query))
-      }
-      if (isPlainEscapeKey(e)) {
-        e.preventDefault()
-        e.stopPropagation()
-        if (query) setDismissedSlashQueryKey(composerSlashQueryKey(query))
-        return
-      }
-    }
+    if (slashMenuOpen() && handleComposerSlashKeyDown(e, catalog)) return
     if (mentionMenuOpen()) {
       const query = activeMentionQuery()
       const unmodified = !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey
@@ -583,6 +567,11 @@ export function createComposerSubmission(
     if (parkedEditPending() && !localCommand() && !blockedLocalCommand()) return "queue-edit"
     if (!modelState().available && !localCommand() && !blockedLocalCommand()) return "model-required"
     if (uninstalledSquadIDs().length > 0 && !localCommand() && !blockedLocalCommand()) return "uninstalled-squad"
+    if (!localCommand() && !blockedLocalCommand()) {
+      const selection = props.expertSquadSelection
+      if (selection.status === "failed") return "catalog-unavailable"
+      if (selection.status === "pending" && !selection.promise) return "submitting"
+    }
     if (!hasDraft()) return "empty"
     return undefined
   })
@@ -597,6 +586,7 @@ export function createComposerSubmission(
     if (reason === "unavailable") return props.unavailableReason ?? t("chat.disabled_unavailable")
     if (reason === "queue-edit") return t("queue.finish_edit")
     if (reason === "model-required") return composerModelBlockReason(modelState())
+    if (reason === "catalog-unavailable") return t("chat.references.catalog_unavailable")
     if (reason === "uninstalled-squad") {
       return t("chat.disabled_uninstalled_squad", { ids: uninstalledSquadIDs().join(", ") })
     }
