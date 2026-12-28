@@ -380,6 +380,26 @@ export function assertCheckpointMutable(db: Database.TxOrDb, input: {
   )
 }
 
+/** Side-conversation inherited history forms an immutable reference prefix. */
+export function assertSideChatInheritedMutable(
+  db: Database.TxOrDb,
+  input: { sessionID: string; messageID: string; partID?: string },
+) {
+  const inherited = db.get<{ id: string }>(sql`
+    SELECT i.value AS id
+    FROM session s
+    JOIN json_each(s.metadata, '$.sideChat.inheritedMessageIDs') i
+    WHERE s.id = ${input.sessionID} AND i.value = ${input.messageID}
+    LIMIT 1
+  `)
+  if (inherited) {
+    throw new ImmutableContentError(
+      `Side conversation inherited reference history requires ${input.partID ?? input.messageID}`,
+      input.partID ? "immutable_part" : "immutable_message",
+    )
+  }
+}
+
 export function updatePartRow(
   part: Message.Part,
   options: TransactionPartWriteOptions & {

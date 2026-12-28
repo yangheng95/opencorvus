@@ -134,7 +134,7 @@ export type AutomationRunView = {
     productPillar: ProductPillar | null
   } | null
   outcome: (typeof AutomationRunOutcomes)[number]
-  disposition: "mission_closed" | "target_deleted" | "superseded" | "owner_unresolved" | null
+  disposition: "mission_closed" | "target_deleted" | "target_archived" | "superseded" | "owner_unresolved" | null
   closureEventID: string | null
   fireStartedAt: number
   startedAt: number
@@ -148,7 +148,7 @@ type AutomationFireRunReceipt = {
   targetProjectId: string | null
   sessionId: string | null
   outcome: (typeof AutomationRunOutcomes)[number]
-  disposition: "mission_closed" | "target_deleted" | "superseded" | "owner_unresolved" | null
+  disposition: "mission_closed" | "target_deleted" | "target_archived" | "superseded" | "owner_unresolved" | null
   closureEventID: string | null
   startedAt: number
   completedAt: number | null

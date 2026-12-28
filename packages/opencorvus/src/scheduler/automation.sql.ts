@@ -278,7 +278,7 @@ export const AutomationRunReceiptTable = sqliteTable(
       .notNull()
       .references(() => AutomationRunTable.id, { onDelete: "cascade" }),
     outcome: text({ enum: ["retry_wait", "succeeded", "failed", "disposition"] }).notNull(),
-    disposition: text({ enum: ["mission_closed", "target_deleted", "superseded", "owner_unresolved"] }),
+    disposition: text({ enum: ["mission_closed", "target_deleted", "target_archived", "superseded", "owner_unresolved"] }),
     closure_event_id: text().references(() => ProtocolEventTable.id, { onDelete: "restrict" }),
     retry_at: integer(),
     error: text(),
@@ -296,7 +296,7 @@ export const AutomationRunReceiptTable = sqliteTable(
       OR (${table.outcome}='succeeded' AND ${table.disposition} IS NULL AND ${table.closure_event_id} IS NULL AND ${table.retry_at} IS NULL AND ${table.error} IS NULL)
       OR (${table.outcome}='failed' AND ${table.disposition} IS NULL AND ${table.closure_event_id} IS NULL AND ${table.retry_at} IS NULL AND ${table.error} IS NOT NULL)
       OR (${table.outcome}='disposition' AND ${table.disposition}='mission_closed' AND ${table.closure_event_id} IS NOT NULL AND ${table.retry_at} IS NULL AND ${table.error} IS NULL)
-      OR (${table.outcome}='disposition' AND ${table.disposition} IN ('target_deleted','superseded','owner_unresolved') AND ${table.closure_event_id} IS NULL AND ${table.retry_at} IS NULL AND ${table.error} IS NULL)
+      OR (${table.outcome}='disposition' AND ${table.disposition} IN ('target_deleted','target_archived','superseded','owner_unresolved') AND ${table.closure_event_id} IS NULL AND ${table.retry_at} IS NULL AND ${table.error} IS NULL)
     `,
     ),
   ],

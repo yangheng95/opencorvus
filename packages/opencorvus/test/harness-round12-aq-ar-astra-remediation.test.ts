@@ -407,7 +407,7 @@ describe("Round 12 Astra Slices AQ & AR backend contract remediation", () => {
       "fire_round12_ar05",
     )
     expect(targets).toEqual([
-      { scope: "session", projectID: null, sessionID: liveID, disposition: "target_deleted" },
+      { scope: "session", projectID: null, sessionID: liveID, disposition: "target_archived" },
     ])
 
     const ptyUnknown = await app.request(`/pty?directory=${encodeURIComponent(project.path)}`, {

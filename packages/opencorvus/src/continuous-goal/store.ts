@@ -1,7 +1,7 @@
 import { Database, and, desc, eq, inArray, sql } from "@/storage/db"
 import { Instance } from "@/project/instance"
 import { setSessionTitleFromGoalInTransaction } from "@/session/first-message-title"
-import { MessageTable } from "@/session/session.sql"
+import { MessageTable, ToolPartRequestTable } from "@/session/session.sql"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { EngineTaskTable } from "@/engine/engine.sql"
@@ -47,7 +47,45 @@ export function createContinuousGoal(candidate: GoalOwnerInput, raw: z.input<typ
   })
 }
 
-export function updateContinuousGoal(candidate: GoalOwnerInput, raw: z.input<typeof ContinuousGoalUpdate>, author: string) {
+function originatingTurnAuthorInTransaction(db: Database.TxOrDb, sessionID: string, toolPartID?: string): string | undefined {
+  const assistantID = toolPartID
+    ? db
+        .select({ messageID: ToolPartRequestTable.message_id })
+        .from(ToolPartRequestTable)
+        .where(eq(ToolPartRequestTable.id, toolPartID))
+        .get()?.messageID
+    : undefined
+  if (assistantID) {
+    const parentID = db
+      .select({ parentID: sql<string | null>`json_extract(${MessageTable.data}, '$.parentID')` })
+      .from(MessageTable)
+      .where(eq(MessageTable.id, assistantID))
+      .get()?.parentID
+    if (parentID) {
+      const parentAuthor = db
+        .select({ author: sql<string | null>`json_extract(${MessageTable.data}, '$.author')` })
+        .from(MessageTable)
+        .where(eq(MessageTable.id, parentID))
+        .get()?.author
+      if (typeof parentAuthor === "string") return parentAuthor
+    }
+  }
+  const latestUserAuthor = db
+    .select({ author: sql<string | null>`json_extract(${MessageTable.data}, '$.author')` })
+    .from(MessageTable)
+    .where(and(eq(MessageTable.session_id, sessionID), sql`json_extract(${MessageTable.data}, '$.role') = 'user'`))
+    .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
+    .limit(1)
+    .get()?.author
+  return typeof latestUserAuthor === "string" ? latestUserAuthor : undefined
+}
+
+export function updateContinuousGoal(
+  candidate: GoalOwnerInput,
+  raw: z.input<typeof ContinuousGoalUpdate>,
+  author: string,
+  options?: { originatingToolPartID?: string },
+) {
   const input = ContinuousGoalUpdate.parse(raw)
   return Database.immediateTransaction((db) => {
     const owner = resolveGoalOwner(candidate)
@@ -58,6 +96,30 @@ export function updateContinuousGoal(candidate: GoalOwnerInput, raw: z.input<typ
     if (!current || current.id !== input.goalID || current.revision !== input.expectedRevision)
       return goalError("revision_conflict", "Read the current goal revision before updating it.")
     if (current.status === "complete") return goalError("inactive", "This goal has already completed.")
+    if (author !== "user" && author !== "owner-control") {
+      const hasBudgetMutation = input.tokenBudget !== undefined || input.turnBudget !== undefined
+      if ((input.status === "blocked" || input.status === "complete") && hasBudgetMutation) {
+        return goalError(
+          "owner_forbidden",
+          "Continuous-goal blocked/complete evidence reports cannot set or modify tokenBudget or turnBudget.",
+        )
+      }
+      const turnAuthor = originatingTurnAuthorInTransaction(db, author, options?.originatingToolPartID)
+      if (turnAuthor === "goal-controller") {
+        if (hasBudgetMutation) {
+          return goalError(
+            "owner_forbidden",
+            "Automatic continuous-goal turns cannot set or modify tokenBudget or turnBudget; only explicit user instructions may change budgets.",
+          )
+        }
+        if (input.status !== "blocked" && input.status !== "complete") {
+          return goalError(
+            "owner_forbidden",
+            "Automatic continuous-goal turns may only report blocked or complete evidence; only explicit user instructions may pause or resume a goal.",
+          )
+        }
+      }
+    }
     if (input.status === "active" && goalOwnerBoundary(owner))
       return goalError("owner_unavailable", "Resume the owner explicitly before resuming its continuous goal.")
     if (input.status === "active") assertExclusiveGoalScope(owner)

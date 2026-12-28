@@ -44,7 +44,9 @@ export const AutomationView = z
   .strict()
 
 export const AutomationCreated = AutomationView.pick({ id: true, revisionId: true, name: true, nextRun: true })
-const AutomationDisposition = z.enum(["mission_closed", "target_deleted", "superseded", "owner_unresolved"]).nullable()
+const AutomationDisposition = z
+  .enum(["mission_closed", "target_deleted", "target_archived", "superseded", "owner_unresolved"])
+  .nullable()
 
 const AutomationRunViewSchema = z
   .object({

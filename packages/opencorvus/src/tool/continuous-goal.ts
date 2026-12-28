@@ -26,7 +26,7 @@ const descriptors = {
   update_continuous_goal: {
     parameters: ContinuousGoalUpdate.omit({ requestID: true }),
     description:
-      "Use the current goal ID and revision. Complete with evidence or block with an external dependency and unmet work. Pause, resume or change limits only on explicit request. Task and Mission completion are separate.",
+      "Use the current goal ID and revision. Complete with evidence or block with an external dependency and unmet work without setting tokenBudget or turnBudget. Pause, resume or change limits only on explicit user request, never during an automatic goal-controller turn. Task and Mission completion are separate.",
   },
 }
 
@@ -40,7 +40,7 @@ function goalValue(id: GoalToolID, args: unknown, sessionID: string, requestID: 
     return createContinuousGoal(owner, { ...input, requestID }, sessionID)
   }
   const input = descriptors.update_continuous_goal.parameters.parse(args)
-  return updateContinuousGoal(owner, { ...input, requestID }, sessionID)
+  return updateContinuousGoal(owner, { ...input, requestID }, sessionID, { originatingToolPartID: requestID })
 }
 
 function execute(id: GoalToolID, args: unknown, sessionID: string, requestID: unknown) {

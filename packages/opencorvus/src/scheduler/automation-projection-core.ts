@@ -126,7 +126,7 @@ export type AutomationRunRow = typeof AutomationRunTable.$inferSelect & {
   session_id: string | null
   owner: string | null
   outcome: "running" | "retry_wait" | "succeeded" | "failed" | "disposition"
-  disposition: "mission_closed" | "target_deleted" | "superseded" | "owner_unresolved" | null
+  disposition: "mission_closed" | "target_deleted" | "target_archived" | "superseded" | "owner_unresolved" | null
   closure_event_id: string | null
   completed_at: number | null
   error: string | null

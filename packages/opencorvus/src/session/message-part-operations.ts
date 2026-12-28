@@ -6,7 +6,7 @@ import {
   assertMutationOwner,
   withMutationTransaction,
 } from "./tool-result-writes"
-import { upsertMessageRow, updatePartRow, assertCheckpointMutable, assertTaskRootMessageMutable } from "./message-row-writers"
+import { upsertMessageRow, updatePartRow, assertCheckpointMutable, assertSideChatInheritedMutable, assertTaskRootMessageMutable } from "./message-row-writers"
 import { Bus } from "@/bus"
 import z from "zod"
 import { Identifier } from "../id/id"
@@ -40,6 +40,7 @@ export const removeMessage = fn(
       if (!current) throw new NotFoundError({ message: `Message not found: ${input.messageID}` })
       assertTaskRootMessageMutable(db, input.messageID)
       assertCheckpointMutable(db, input)
+      assertSideChatInheritedMutable(db, input)
       const info = MessageStore.messageWithPersistedCreated(
         { ...current.data, id: input.messageID, sessionID: input.sessionID } as Message.Info,
         current.timeCreated,
@@ -95,6 +96,7 @@ export function removePartInTransaction(
   if (!target.partID && !target.toolID) throw new NotFoundError({ message: `Part not found: ${input.partID}` })
   assertTaskRootMessageMutable(db, input.messageID)
   assertCheckpointMutable(db, input)
+  assertSideChatInheritedMutable(db, input)
   if (target.messageRole === "assistant" && target.messageCompleted !== null && target.messageCompleted !== undefined) {
     throw new ImmutableContentError(`Part ${input.partID} is immutable after assistant completion`)
   }

@@ -15,7 +15,18 @@ export type ExecutionTarget = {
   generation?: string
   allocation?: ReturnType<typeof GlobalCreationAllocation.reserve>
   sessionID?: string
-  disposition?: "target_deleted"
+  disposition?: "target_deleted" | "target_archived"
+}
+
+export function classifySessionTarget(session: {
+  kind: string
+  timeArchived: number | null | undefined
+  projectID?: string
+} | undefined, expectedProjectID?: string | null): "target_deleted" | "target_archived" | undefined {
+  if (!session || session.kind === "root") return "target_deleted"
+  if (expectedProjectID && session.projectID !== expectedProjectID) return "target_deleted"
+  if (session.timeArchived !== null && session.timeArchived !== undefined) return "target_archived"
+  return undefined
 }
 
 export async function executionTargets(job: AutomationRow, fireID: string): Promise<ExecutionTarget[]> {
@@ -27,8 +38,10 @@ export async function executionTargets(job: AutomationRow, fireID: string): Prom
       if (error instanceof NotFoundError) return undefined
       throw error
     })
-    const eligible = session && session.kind !== "root" && session.time.archived === undefined
-    return eligible
+    const disposition = classifySessionTarget(
+      session ? { kind: session.kind, timeArchived: session.time.archived, projectID: session.projectID } : undefined,
+    )
+    return !disposition && session
       ? [
           {
             scope: "session",
@@ -45,7 +58,7 @@ export async function executionTargets(job: AutomationRow, fireID: string): Prom
             ),
           },
         ]
-      : [{ scope: "session", projectID: null, sessionID: target.sessionId, disposition: "target_deleted" }]
+      : [{ scope: "session", projectID: null, sessionID: target.sessionId, disposition: disposition ?? "target_deleted" }]
   }
   if (target.scope === "global") {
     const runID = deterministicAutomationID("atr", fireID, "global")

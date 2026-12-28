@@ -1,14 +1,27 @@
 import { Session } from "@/session"
-import { SessionTable } from "@/session/session.sql"
+import { MessageTable, SessionTable } from "@/session/session.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
-import { Database, and, eq, isNull, desc, sql } from "@/storage/db"
+import { Database, and, eq, inArray, isNull, desc, sql } from "@/storage/db"
 import { Instance } from "@/project/instance"
 import { sideChatIdentity, sideChatInstructions } from "./side-chat-identity"
+
+function survivingInheritedCount(sessionID: string, inheritedMessageIDs: readonly string[]): number {
+  if (inheritedMessageIDs.length === 0) return 0
+  return Database.use((db) => {
+    const row = db
+      .select({ count: sql<number>`count(*)` })
+      .from(MessageTable)
+      .where(and(eq(MessageTable.session_id, sessionID), inArray(MessageTable.id, [...inheritedMessageIDs])))
+      .get()
+    return Number(row?.count ?? 0)
+  })
+}
 
 export async function sideChatSystem(sessionID?: string): Promise<string[]> {
   if (!sessionID) return []
   const identity = sideChatIdentity((await Session.get(sessionID)).metadata)
-  return identity ? [sideChatInstructions(identity)] : []
+  if (!identity) return []
+  return [sideChatInstructions(identity, survivingInheritedCount(sessionID, identity.inheritedMessageIDs))]
 }
 
 export async function listSideChats(sourceSessionID: string): Promise<Session.Info[]> {

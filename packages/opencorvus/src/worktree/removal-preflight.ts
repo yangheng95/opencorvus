@@ -298,11 +298,16 @@ export function removalPreflight<Plan extends {
     projectGeneration: string
     occurrenceID?: string
     forceDirtyDigest?: string
+    confirmationMode?: "single" | "project_map"
   }) {
     const occurrenceID = input.occurrenceID ??
       await worktreeOccurrenceID(input.directory, input.branch, input.projectGeneration)
     const dirty = await inspectDirtyWorktree(input.directory, occurrenceID)
     if (!dirty.dirty || input.forceDirtyDigest === dirty.dirtyDigest) return
+    const confirmationHint =
+      input.confirmationMode === "project_map"
+        ? `forceDirtyWorktrees[${JSON.stringify(input.directory)}]=${JSON.stringify(dirty.dirtyDigest)}`
+        : `forceDirtyDigest=${dirty.dirtyDigest}`
     throw new WorktreeDirtyError({
       directory: input.directory,
       dirtyDigest: dirty.dirtyDigest,
@@ -310,7 +315,7 @@ export function removalPreflight<Plan extends {
       truncated: dirty.truncated,
       message:
         `Refusing to remove worktree with uncommitted or untracked changes (${dirty.dirtyPaths.length}${dirty.truncated ? "+" : ""} path(s)). ` +
-        `Commit, stash, or confirm discard with forceDirtyDigest=${dirty.dirtyDigest}.`,
+        `Commit, stash, or confirm discard with ${confirmationHint}.`,
     })
   }
 
@@ -319,6 +324,7 @@ export function removalPreflight<Plan extends {
     projectGeneration: string
     directories: readonly string[]
     digestFor: (directory: string) => string | undefined
+    confirmationMode?: "single" | "project_map"
   }) {
     let registry: Registration[] | undefined
     for (const directory of input.directories) {
@@ -329,6 +335,7 @@ export function removalPreflight<Plan extends {
       await assertRemovalAuthorized({
         directory: entry.path, branch: entry.branch, projectGeneration: input.projectGeneration,
         forceDirtyDigest: input.digestFor(entry.path),
+        confirmationMode: input.confirmationMode,
       })
     }
   }

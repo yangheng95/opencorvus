@@ -104,6 +104,7 @@ export function createSessionFork({
           message: "Cannot open a side chat in an isolated worktree.",
         })
       }
+      const requestedSettledOnly = side || input.settledOnly === true
       const requestedBoundaryMode: z.output<typeof ForkBoundaryMode> = input.throughMessageID
         ? "through_message"
         : input.messageID
@@ -133,8 +134,19 @@ export function createSessionFork({
           const automatic = requestedIsolation === "worktree" && !input.directory
           const isolation = Project.samePath(destination, original.directory) ? requestedIsolation : "worktree"
           const priorTitle = (prior.session.metadata?.fork as { requestedTitle?: string } | undefined)?.requestedTitle
+          const priorSettledOnly =
+            typeof event?.settled_only === "boolean"
+              ? event.settled_only
+              : event?.purpose === "side-chat" || event?.boundary_mode === "settled"
+                ? true
+                : event?.boundary_mode === "full"
+                  ? false
+                  : undefined
+          const settledIntentChanged =
+            priorSettledOnly === undefined ? requestedSettledOnly : priorSettledOnly !== requestedSettledOnly
           const intentChanged = !event || event.source_session_id !== original.id || event.purpose !== purpose ||
             (event.implicit_boundary === true ? "full" : event.boundary_mode) !== requestedBoundaryMode ||
+            settledIntentChanged ||
             (requestedForkPoint !== undefined && event.fork_point_message_id !== requestedForkPoint) ||
             event.isolation !== isolation || (event.generated_worktree === true) !== automatic ||
             typeof event.directory !== "string" || (!automatic && !Project.samePath(event.directory, destination)) ||
@@ -423,6 +435,7 @@ export function createSessionFork({
               source_session_id: original.id,
               root_session_id: forkLineage?.rootSessionID ?? original.id,
               boundary_mode: boundaryMode,
+              settled_only: requestedSettledOnly,
               ...(boundaryMode !== requestedBoundaryMode && { implicit_boundary: true }),
               ...(createdWorktree && { generated_worktree: true }),
               ...(forkPointMessageID ? { fork_point_message_id: forkPointMessageID } : {}),

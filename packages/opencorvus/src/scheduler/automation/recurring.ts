@@ -199,6 +199,7 @@ export async function executeRecurring(
     | { kind: "already_failed" }
     | { kind: "succeeded"; sessionID: string }
     | { kind: "target_deleted" }
+    | { kind: "target_archived" }
     | { kind: "owner_unresolved" }
     | { kind: "superseded" }
     | Extract<MissionSchedulerOccurrenceDisposition, { kind: "mission_closed" }>
@@ -294,6 +295,7 @@ export async function executeRecurring(
           if (reserved?.outcome === "disposition") {
             if (
               reserved.disposition === "target_deleted" ||
+              reserved.disposition === "target_archived" ||
               reserved.disposition === "owner_unresolved" ||
               reserved.disposition === "superseded"
             )

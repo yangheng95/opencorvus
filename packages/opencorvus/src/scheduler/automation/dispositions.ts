@@ -10,6 +10,7 @@ import { Database, and, eq } from "@/storage/db"
 import { SessionTable } from "@/session/session.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { schedulerProjectDisposition } from "../project-owner"
+import { classifySessionTarget } from "./targets"
 import { ownedControlLeaseInTransaction, releaseControlLeaseInTransaction } from "@/engine/control-lease"
 import { AutomationRunningConflictError } from "./contracts"
 import { appendAutomationTombstoneInTransaction } from "./tombstone"
@@ -58,13 +59,9 @@ export function reservedTargetDisposition(run: AutomationRunRow) {
         .from(SessionTable)
         .where(and(eq(SessionTable.id, run.session_id), sessionNotDeletedSql(SessionTable.id)))
         .get()
-      if (
-        !target ||
-        target.kind === "root" ||
-        target.timeArchived !== null ||
-        (run.project_id && target.projectID !== run.project_id)
-      ) {
-        return { kind: "target_deleted" as const }
+      const sessionDisposition = classifySessionTarget(target, run.project_id)
+      if (sessionDisposition) {
+        return { kind: sessionDisposition }
       }
     }
     const kind = schedulerProjectDisposition(db, {

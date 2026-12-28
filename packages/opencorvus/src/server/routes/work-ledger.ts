@@ -87,7 +87,7 @@ const WorkLedgerListQuery = z
   .strict()
   .superRefine(compoundCursor(...WORK_LEDGER_CURSOR_KEYS))
 
-const WorkLedgerPinInput = z.object({ pinned: z.boolean() })
+const WorkLedgerPinInput = z.strictObject({ pinned: z.boolean() })
 const WorkLedgerPinResult = z.object({ pinned: z.boolean() })
 
 function isMissionWorkLedgerSession(info: Session.Info): boolean {

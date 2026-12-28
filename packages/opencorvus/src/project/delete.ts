@@ -220,6 +220,7 @@ async function projectRootRemovalPreflightBeforeManagedChildSettlement(
   }
   await Worktree.preflightManagedRemoval({
     primaryDirectory: project.worktree, projectGeneration, directories: [...managed], digestFor,
+    confirmationMode: "project_map",
   })
   return projectRootRemovalPlans({ ...project, sandboxes: retainedRoots })
 }

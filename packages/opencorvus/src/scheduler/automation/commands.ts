@@ -458,13 +458,42 @@ export const CreateAutomationBody = definition
       toOpenApiBranchSchema(createLocalDefinitionWithModel),
     ],
   })
-export const UpdateAutomationBody = definition.partial().extend({
-  expectedRevisionId: nonBlank,
-  requestID,
-  model: automationModel.nullable().optional(),
-  reasoningEffort: nonBlank.nullable().optional(),
-  status: z.enum(["active", "paused"]).optional(),
-}).superRefine((input, ctx) => validateDefinition(input, ctx, false))
+const AUTOMATION_EDITABLE_KEYS = [
+  "name",
+  "target",
+  "recurrence",
+  "executionMode",
+  "model",
+  "reasoningEffort",
+  "prompt",
+  "status",
+] as const
+
+export const UpdateAutomationBody = definition
+  .partial()
+  .extend({
+    expectedRevisionId: nonBlank,
+    requestID,
+    model: automationModel.nullable().optional(),
+    reasoningEffort: nonBlank.nullable().optional(),
+    status: z.enum(["active", "paused"]).optional(),
+  })
+  .strict()
+  .superRefine((input, ctx) => {
+    const hasEditableField = AUTOMATION_EDITABLE_KEYS.some((key) => input[key] !== undefined)
+    if (!hasEditableField) {
+      ctx.addIssue({
+        code: "custom",
+        path: [],
+        message: "Automation update requires at least one editable field",
+      })
+      return
+    }
+    validateDefinition(input, ctx, false)
+  })
+  .meta({
+    anyOf: AUTOMATION_EDITABLE_KEYS.map((key) => ({ required: [key] })),
+  })
 
 function invalidEffort(message: string): never {
   throw new z.ZodError([{ code: "custom", path: ["reasoningEffort"], message }])

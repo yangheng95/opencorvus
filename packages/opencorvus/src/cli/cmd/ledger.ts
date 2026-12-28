@@ -24,7 +24,12 @@ export const LedgerCommand = cmd({
 })
 
 const listOptions = <T>(yargs: Argv<T>) =>
-  withAttachOptions(yargs)
+  withAttachOptions(yargs, {
+    dirDescribe: local(
+      "filter Work Ledger rows to one project directory on the server (default: all projects)",
+      "按服务端单个项目目录筛选工作账本记录（默认列出全部项目）",
+    ),
+  })
     .option("search", {
       type: "string",
       describe: local(

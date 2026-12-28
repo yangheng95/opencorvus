@@ -41,6 +41,7 @@ import {
   compactionRequestControlID,
   compactionRequestKey,
   compactionRequests,
+  readCompactionRequestHeader,
   log,
   MissionSessionAuthorityConflict,
 } from "./shared"
@@ -367,17 +368,17 @@ export function SessionLifecycleRoutes() {
             title: Session.TitleSchema.optional(),
             time: z
               .object({
-                archived: SessionArchiveTimestamp.nullable().optional(),
+                archived: SessionArchiveTimestamp.nullable(),
               })
               .strict()
-              .refine((value) => value.archived !== undefined, {
-                message: "time must include archived",
-              })
               .optional(),
           })
           .strict()
-          .refine((value) => value.title !== undefined || value.time?.archived !== undefined, {
+          .refine((value) => value.title !== undefined || value.time !== undefined, {
             message: "Session update requires title or time.archived",
+          })
+          .meta({
+            anyOf: [{ required: ["title"] }, { required: ["time"] }],
           }),
       ),
       async (c) => {
@@ -454,26 +455,56 @@ export function SessionLifecycleRoutes() {
             settledOnly: Session.fork.schema.shape.settledOnly,
             title: Session.TitleSchema.optional().describe("Custom title for a forked session; rejected when purpose is side-chat"),
           })
-          .strict(),
+          .strict()
+          .superRefine((body, ctx) => {
+            if (body.messageID && body.throughMessageID) {
+              ctx.addIssue({
+                code: "custom",
+                path: ["throughMessageID"],
+                message: "session.fork accepts either messageID (exclusive) or throughMessageID (inclusive), not both",
+              })
+            }
+            if (body.purpose === "side-chat" && body.isolation === "worktree") {
+              ctx.addIssue({
+                code: "custom",
+                path: ["isolation"],
+                message: "Cannot open a side chat in an isolated worktree.",
+              })
+            }
+            if (body.purpose === "side-chat" && body.title !== undefined) {
+              ctx.addIssue({
+                code: "custom",
+                path: ["title"],
+                message: "Side chats derive their title from the source conversation and do not accept title.",
+              })
+            }
+          })
+          .meta({
+            allOf: [
+              { not: { required: ["messageID", "throughMessageID"] } },
+              {
+                not: {
+                  required: ["purpose", "isolation"],
+                  properties: {
+                    purpose: { const: "side-chat" },
+                    isolation: { const: "worktree" },
+                  },
+                },
+              },
+              {
+                not: {
+                  required: ["purpose", "title"],
+                  properties: {
+                    purpose: { const: "side-chat" },
+                  },
+                },
+              },
+            ],
+          }),
       ),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
         const body = c.req.valid("json")
-        if (body.messageID && body.throughMessageID) {
-          return c.json(
-            badRequestBody("session.fork accepts either messageID (exclusive) or throughMessageID (inclusive), not both"),
-            400,
-          )
-        }
-        if (body.purpose === "side-chat" && body.isolation === "worktree") {
-          return c.json(badRequestBody("Cannot open a side chat in an isolated worktree."), 400)
-        }
-        if (body.purpose === "side-chat" && body.title !== undefined) {
-          return c.json(
-            badRequestBody("Side chats derive their title from the source conversation and do not accept title."),
-            400,
-          )
-        }
         const session = await assertActiveProjectSession(sessionID)
         if (body.purpose !== "side-chat") {
           assertPublicSessionOperationAuthority(session, "session.fork")
@@ -532,9 +563,7 @@ export function SessionLifecycleRoutes() {
         const session = await assertActiveProjectSession(sessionID)
         assertPublicSessionOperationAuthority(session, "session.abort")
         const { clearInbox, stopBackground, expectedInputMessageID } = abortBody
-        const rawCompactionRequestID = c.req.header("x-opencorvus-compaction-request")
-        const compactionRequestID = rawCompactionRequestID?.trim() || undefined
-        if (rawCompactionRequestID !== undefined && !compactionRequestID) return c.json(false)
+        const compactionRequestID = readCompactionRequestHeader(c.req.header("x-opencorvus-compaction-request"))
         const pending = compactionRequestID
           ? compactionRequests.get(compactionRequestKey(sessionID, compactionRequestID))
           : undefined

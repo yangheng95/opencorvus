@@ -7,6 +7,10 @@ import {
   migrateUsageAttributionDimensionsV35,
 } from "./usage-attribution-dimensions-v35"
 import {
+  AUTOMATION_ARCHIVE_AND_SIDE_CHAT_INHERITED_V36_DDL,
+  migrateAutomationArchiveAndSideChatInheritedV36,
+} from "./automation-archive-and-side-chat-inherited-v36"
+import {
   PROVIDER_USAGE_PROJECT_ATTRIBUTION_V33_DDL,
   migrateProviderUsageProjectAttributionV33,
 } from "./provider-usage-project-attribution-v33"
@@ -218,5 +222,11 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
     name: "Persist provider activity step identity on usage events and non-content model dimensions on unmeasured attempts",
     sql: USAGE_ATTRIBUTION_DIMENSIONS_V35_DDL,
     migrate: migrateUsageAttributionDimensionsV35,
+  },
+  {
+    version: 36,
+    name: "Record distinct target_archived automation dispositions and reconcile dangling side-chat inherited message IDs",
+    sql: AUTOMATION_ARCHIVE_AND_SIDE_CHAT_INHERITED_V36_DDL,
+    migrate: migrateAutomationArchiveAndSideChatInheritedV36,
   },
 ]

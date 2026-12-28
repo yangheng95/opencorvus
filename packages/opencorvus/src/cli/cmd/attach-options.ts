@@ -159,8 +159,11 @@ const options = {
 
 export type AttachOptions = InferredOptionTypes<typeof options>
 
-export function withAttachOptions<T>(yargs: Argv<T>) {
-  return yargs.options(options).middleware(async (args) => {
+export function withAttachOptions<T>(yargs: Argv<T>, config?: { dirDescribe?: string }) {
+  const effective = config?.dirDescribe
+    ? { ...options, dir: { ...options.dir, describe: config.dirDescribe } }
+    : options
+  return yargs.options(effective).middleware(async (args) => {
     if (args.url || process.env.OPENCORVUS_URL?.trim()) return
     const { configuredListener } = await import("../network")
     Object.assign(args, { url: await configuredListener() })
