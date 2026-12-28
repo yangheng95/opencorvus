@@ -132,7 +132,8 @@
   flex: 1 1 0;
   min-height: 0;
   min-width: 0;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
   user-select: text;
   -webkit-user-select: text;
 }
@@ -141,6 +142,14 @@
 .file-editor-table-preview .msg-artifact-table__footer-notes,
 .file-editor-table-preview .msg-artifact-table__pagination {
   flex: 0 0 auto;
+}
+
+.file-editor-table-preview .msg-artifact-table__pagination {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: var(--surface);
+  border-top: var(--oc-border-width) solid var(--divider-soft);
 }
 
 .file-editor-table-preview .msg-artifact-table__toolbar .search-field {
@@ -154,7 +163,7 @@
 .file-editor-table-preview .msg-artifact-table__scroll {
   flex: 1 1 0;
   max-height: none;
-  min-height: 0;
+  min-height: calc(136px * var(--ui-scale));
   overscroll-behavior: contain;
 }
 

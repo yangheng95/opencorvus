@@ -93,3 +93,17 @@ export function resolveTableCancelScrollLeft(input: {
   }
   return input.currentScrollLeft
 }
+
+/**
+ * When a compact embedded table pane scrolled down to reach lower controls,
+ * paging/sorting/filtering must bring the table reading region (sticky header
+ * and first data row) back to the top of the pane without disturbing tall panes
+ * that are already positioned at or above the table header.
+ */
+export function resolveTableAncestorRevealTop(input: {
+  outerScrollTop: number
+  regionOffsetTop: number
+}): number {
+  const targetTop = Math.max(0, Math.floor(input.regionOffsetTop))
+  return input.outerScrollTop > targetTop ? targetTop : input.outerScrollTop
+}

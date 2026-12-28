@@ -12,7 +12,11 @@ import {
 } from "@tanstack/solid-table"
 import { For, Show, createEffect, createMemo, on, type JSX } from "solid-js"
 import type { TableCell } from "../../utils/delimited-text-edit"
-import { computeScrollRevealTop, computeTableAppendRevealState } from "../../utils/table-navigation"
+import {
+  computeScrollRevealTop,
+  computeTableAppendRevealState,
+  resolveTableAncestorRevealTop,
+} from "../../utils/table-navigation"
 import { observeSelection, type DocumentSelectionController } from "../DocumentSelectionActions"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import type { ArtifactExport } from "../../services/artifact-export"
@@ -155,7 +159,19 @@ export function TableArtifact(props: TableArtifactProps) {
   createEffect(on([filter, sorting, pageIndex], (_current, previous) => {
     if (!previous || editing()) return
     queueMicrotask(() => {
-      if (region && !editing()) region.scrollTop = 0
+      if (!region || editing()) return
+      region.scrollTop = 0
+      const outer = region.closest<HTMLElement>(".file-editor-table-preview")
+      if (!outer || outer.scrollHeight <= outer.clientHeight) return
+      const regionOffsetTop =
+        region.getBoundingClientRect().top - outer.getBoundingClientRect().top + outer.scrollTop
+      const nextOuterTop = resolveTableAncestorRevealTop({
+        outerScrollTop: outer.scrollTop,
+        regionOffsetTop,
+      })
+      if (nextOuterTop !== outer.scrollTop) {
+        outer.scrollTop = nextOuterTop
+      }
     })
   }))
   createEffect(() => {

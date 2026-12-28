@@ -6,6 +6,7 @@ import {
   selectedNetworkNodeStyle,
 } from "../src/components/interactive-artifact/network-style"
 import { handleProviderRowEscape } from "../src/components/settings/inline-form-escape"
+import { resolveTableAncestorRevealTop } from "../src/utils/table-navigation"
 
 describe("Slices CO-CP pure UI contract remediation", () => {
   test("CP-01: buildChartArtifactExports streams direct PNG Blobs at 2x scale without data-URL parsing", async () => {
@@ -134,6 +135,12 @@ describe("Slices CO-CP pure UI contract remediation", () => {
       },
     )
     expect(handledWithPopup).toBe(false)
+  })
+
+  test("CP-03: resolveTableAncestorRevealTop snaps scrolled split table panes back to header and first row while preserving tall pane offsets", () => {
+    expect(resolveTableAncestorRevealTop({ outerScrollTop: 140, regionOffsetTop: 84.6 })).toBe(84)
+    expect(resolveTableAncestorRevealTop({ outerScrollTop: 0, regionOffsetTop: 84 })).toBe(0)
+    expect(resolveTableAncestorRevealTop({ outerScrollTop: 40, regionOffsetTop: 84 })).toBe(40)
   })
 
   test("CP-06: mermaidThemeCSS generates opaque surface-matched edge-label backing CSS", () => {
