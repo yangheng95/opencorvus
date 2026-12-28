@@ -2947,6 +2947,35 @@ export type EventWorktreeRecoveryPreserved = {
   type: "worktree.recovery_preserved"
 }
 
+export type EventJobValidationError = {
+  data: {
+    message: string
+    path: string
+  }
+  name: "EventJobValidationError"
+}
+
+export type EventJobView = {
+  cooldownMs: number
+  enabled: boolean
+  eventType: string
+  failureCount: number
+  id: string
+  lastError: string | null
+  lastEvent: string | null
+  lastRun: number | null
+  match: {
+    [key: string]: string | number | boolean
+  }
+  name: string
+  oneShot: boolean
+  prompt: string
+  /**
+   * Configured session target, or null to allocate a session per fire.
+   */
+  sessionId: string | null
+}
+
 /**
  * Global physical execution limits. These bound resource use without owning scheduling, retry, or completion state.
  */
@@ -8357,6 +8386,19 @@ export type TaskMessageUserInfo = {
 
 export type TaskMessageUserPart = Part & {
   orderKey: string
+}
+
+export type TaskPlanTask = {
+  goal: string
+  id: string
+  notes: string | null
+  parentID: string | null
+  priority: number
+  progressPct: number
+  sessionID: string
+  status: "pending" | "in_progress" | "completed" | "blocked" | "cancelled"
+  timeCreated: number
+  timeUpdated: number
 }
 
 export type TaskStreamControlFrame = {
@@ -14399,20 +14441,7 @@ export type ExperimentalEventscheduleListResponses = {
   /**
    * Event-triggered tasks
    */
-  200: Array<{
-    cooldownMs: number
-    enabled: boolean
-    eventType: string
-    id: string
-    lastEvent: string | null
-    lastRun: number | null
-    match: {
-      [key: string]: string | number | boolean
-    }
-    name: string
-    oneShot: boolean
-    prompt: string
-  }>
+  200: Array<EventJobView>
 }
 
 export type ExperimentalEventscheduleListResponse =
@@ -14421,6 +14450,7 @@ export type ExperimentalEventscheduleListResponse =
 export type ExperimentalEventscheduleCreateData = {
   body: {
     cooldownMs?: number
+    enabled?: boolean
     eventType: string
     match?: {
       [key: string]: string | number | boolean
@@ -14448,9 +14478,14 @@ export type ExperimentalEventscheduleCreateData = {
 
 export type ExperimentalEventscheduleCreateErrors = {
   /**
-   * Bad request
+   * Invalid event task input or lifecycle transition
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | EventJobValidationError
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -14473,11 +14508,7 @@ export type ExperimentalEventscheduleCreateResponses = {
   /**
    * Created event task
    */
-  200: {
-    eventType: string
-    id: string
-    name: string
-  }
+  200: EventJobView
 }
 
 export type ExperimentalEventscheduleCreateResponse =
@@ -14534,6 +14565,63 @@ export type ExperimentalEventscheduleDeleteResponses = {
 
 export type ExperimentalEventscheduleDeleteResponse =
   ExperimentalEventscheduleDeleteResponses[keyof ExperimentalEventscheduleDeleteResponses]
+
+export type ExperimentalEventscheduleUpdateData = {
+  body: {
+    enabled: boolean
+  }
+  headers?: {
+    /**
+     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     */
+    "x-opencorvus-directory"?: string
+  }
+  path: {
+    id: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/experimental/event-schedule/{id}"
+}
+
+export type ExperimentalEventscheduleUpdateErrors = {
+  /**
+   * Invalid event task input or lifecycle transition
+   */
+  400:
+    | BadRequestError
+    | EventJobValidationError
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
+   * Not found
+   */
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
+}
+
+export type ExperimentalEventscheduleUpdateError =
+  ExperimentalEventscheduleUpdateErrors[keyof ExperimentalEventscheduleUpdateErrors]
+
+export type ExperimentalEventscheduleUpdateResponses = {
+  /**
+   * Updated event task
+   */
+  200: EventJobView
+}
+
+export type ExperimentalEventscheduleUpdateResponse =
+  ExperimentalEventscheduleUpdateResponses[keyof ExperimentalEventscheduleUpdateResponses]
 
 export type ExperimentalMemoryGetData = {
   body?: never
@@ -14952,19 +15040,17 @@ export type ExperimentalResourceListData = {
   }
   path?: never
   query?: {
-    /**
-     * Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.
-     */
     directory?: string
+    name?: string
   }
   url: "/experimental/resource"
 }
 
 export type ExperimentalResourceListErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -15037,15 +15123,9 @@ export type ExperimentalTaskplanListError = ExperimentalTaskplanListErrors[keyof
 
 export type ExperimentalTaskplanListResponses = {
   /**
-   * Tasks
+   * Read-only historical task plans
    */
-  200: Array<{
-    goal: string
-    id: string
-    parentID: string | null
-    progressPct: number
-    status: string
-  }>
+  200: Array<TaskPlanTask>
 }
 
 export type ExperimentalTaskplanListResponse =

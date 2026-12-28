@@ -10460,6 +10460,116 @@
         ],
         "type": "object"
       },
+      "EventJobValidationError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "message"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "EventJobValidationError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
+      "EventJobView": {
+        "properties": {
+          "cooldownMs": {
+            "type": "number"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "eventType": {
+            "type": "string"
+          },
+          "failureCount": {
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lastError": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lastEvent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lastRun": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "match": {
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "name": {
+            "type": "string"
+          },
+          "oneShot": {
+            "type": "boolean"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "sessionId": {
+            "description": "Configured session target, or null to allocate a session per fire.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "eventType",
+          "match",
+          "prompt",
+          "sessionId",
+          "enabled",
+          "oneShot",
+          "cooldownMs",
+          "lastRun",
+          "lastEvent",
+          "failureCount",
+          "lastError"
+        ],
+        "type": "object"
+      },
       "ExecutionCapacityConfig": {
         "additionalProperties": false,
         "description": "Global physical execution limits. These bound resource use without owning scheduling, retry, or completion state.",
@@ -30323,6 +30433,66 @@
           }
         ]
       },
+      "TaskPlanTask": {
+        "properties": {
+          "goal": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parentID": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "priority": {
+            "type": "number"
+          },
+          "progressPct": {
+            "type": "number"
+          },
+          "sessionID": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "in_progress",
+              "completed",
+              "blocked",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "timeCreated": {
+            "type": "number"
+          },
+          "timeUpdated": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "sessionID",
+          "parentID",
+          "goal",
+          "status",
+          "priority",
+          "notes",
+          "progressPct",
+          "timeCreated",
+          "timeUpdated"
+        ],
+        "type": "object"
+      },
       "TaskStreamControlFrame": {
         "properties": {
           "emittedAt": {
@@ -47467,67 +47637,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "properties": {
-                      "cooldownMs": {
-                        "type": "number"
-                      },
-                      "enabled": {
-                        "type": "boolean"
-                      },
-                      "eventType": {
-                        "type": "string"
-                      },
-                      "id": {
-                        "type": "string"
-                      },
-                      "lastEvent": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      },
-                      "lastRun": {
-                        "type": [
-                          "number",
-                          "null"
-                        ]
-                      },
-                      "match": {
-                        "additionalProperties": {
-                          "type": [
-                            "string",
-                            "number",
-                            "boolean"
-                          ]
-                        },
-                        "propertyNames": {
-                          "type": "string"
-                        },
-                        "type": "object"
-                      },
-                      "name": {
-                        "type": "string"
-                      },
-                      "oneShot": {
-                        "type": "boolean"
-                      },
-                      "prompt": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "id",
-                      "name",
-                      "eventType",
-                      "match",
-                      "prompt",
-                      "enabled",
-                      "oneShot",
-                      "cooldownMs",
-                      "lastRun",
-                      "lastEvent"
-                    ],
-                    "type": "object"
+                    "$ref": "#/components/schemas/EventJobView"
                   },
                   "type": "array"
                 }
@@ -47578,6 +47688,7 @@
         ]
       },
       "post": {
+        "description": "Create a task that matches events immediately unless enabled is false.",
         "operationId": "experimental.eventschedule.create",
         "parameters": [
           {
@@ -47609,6 +47720,9 @@
                     "maximum": 9007199254740991,
                     "minimum": 0,
                     "type": "integer"
+                  },
+                  "enabled": {
+                    "type": "boolean"
                   },
                   "eventType": {
                     "type": "string"
@@ -47655,23 +47769,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "eventType": {
-                      "type": "string"
-                    },
-                    "id": {
-                      "type": "string"
-                    },
-                    "name": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "name",
-                    "eventType"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/EventJobView"
                 }
               }
             },
@@ -47686,6 +47784,9 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "$ref": "#/components/schemas/EventJobValidationError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -47698,7 +47799,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid event task input or lifecycle transition"
           },
           "401": {
             "content": {
@@ -47861,6 +47962,137 @@
           {
             "lang": "js",
             "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.experimental.eventschedule.delete({\n  ...\n})"
+          }
+        ]
+      },
+      "patch": {
+        "description": "Pausing stops future matches. Already accepted fires continue on their original revision. Completed one-shot tasks cannot resume.",
+        "operationId": "experimental.eventschedule.update",
+        "parameters": [
+          {
+            "description": "Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.",
+            "in": "header",
+            "name": "x-opencorvus-directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "enabled"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventJobView"
+                }
+              }
+            },
+            "description": "Updated event task"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EventJobValidationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectGitDiscoveryError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Invalid event task input or lifecycle transition"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedError"
+                }
+              }
+            },
+            "description": "Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NotFoundError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not found"
+          }
+        },
+        "summary": "Pause or resume an event-triggered task",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.experimental.eventschedule.update({\n  ...\n})"
           }
         ]
       }
@@ -48964,24 +49196,30 @@
     },
     "/experimental/resource": {
       "get": {
-        "description": "Get all available MCP resources from connected servers. Optionally filter by name.",
+        "description": "Get resources from connected MCP servers. The optional name filter matches resource.name exactly and is case-sensitive. Surrounding whitespace is trimmed.",
         "operationId": "experimental.resource.list",
         "parameters": [
-          {
-            "description": "Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.",
-            "in": "query",
-            "name": "directory",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "description": "Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.",
             "in": "header",
             "name": "x-opencorvus-directory",
             "required": false,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "name",
+            "schema": {
+              "minLength": 1,
               "type": "string"
             }
           }
@@ -49009,6 +49247,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -49021,7 +49262,7 @@
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -49107,40 +49348,13 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "properties": {
-                      "goal": {
-                        "type": "string"
-                      },
-                      "id": {
-                        "type": "string"
-                      },
-                      "parentID": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      },
-                      "progressPct": {
-                        "type": "number"
-                      },
-                      "status": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "id",
-                      "goal",
-                      "status",
-                      "parentID",
-                      "progressPct"
-                    ],
-                    "type": "object"
+                    "$ref": "#/components/schemas/TaskPlanTask"
                   },
                   "type": "array"
                 }
               }
             },
-            "description": "Tasks"
+            "description": "Read-only historical task plans"
           },
           "400": {
             "content": {
@@ -49203,7 +49417,7 @@
             "description": "Not found"
           }
         },
-        "summary": "List tasks for a session",
+        "summary": "List historical task plans for a session",
         "x-codeSamples": [
           {
             "lang": "js",

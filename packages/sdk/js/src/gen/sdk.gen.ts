@@ -166,6 +166,8 @@ import type {
   ExperimentalEventscheduleDeleteResponses,
   ExperimentalEventscheduleListErrors,
   ExperimentalEventscheduleListResponses,
+  ExperimentalEventscheduleUpdateErrors,
+  ExperimentalEventscheduleUpdateResponses,
   ExperimentalMemoryGetErrors,
   ExperimentalMemoryGetResponses,
   ExperimentalProjectMemoryAcknowledgeNoticeErrors,
@@ -4209,12 +4211,15 @@ export class Eventschedule extends HeyApiClient {
 
   /**
    * Create event-triggered task
+   *
+   * Create a task that matches events immediately unless enabled is false.
    */
   public create<ThrowOnError extends boolean = false>(
     parameters: {
       "x-opencorvus-directory"?: string
       directory?: string
       cooldownMs?: number
+      enabled?: boolean
       eventType: string
       match?: {
         [key: string]: string | number | boolean
@@ -4234,6 +4239,7 @@ export class Eventschedule extends HeyApiClient {
             { in: "headers", key: "x-opencorvus-directory" },
             { in: "query", key: "directory" },
             { in: "body", key: "cooldownMs" },
+            { in: "body", key: "enabled" },
             { in: "body", key: "eventType" },
             { in: "body", key: "match" },
             { in: "body", key: "name" },
@@ -4291,6 +4297,49 @@ export class Eventschedule extends HeyApiClient {
       url: "/experimental/event-schedule/{id}",
       ...options,
       ...params,
+    })
+  }
+
+  /**
+   * Pause or resume an event-triggered task
+   *
+   * Pausing stops future matches. Already accepted fires continue on their original revision. Completed one-shot tasks cannot resume.
+   */
+  public update<ThrowOnError extends boolean = false>(
+    parameters: {
+      "x-opencorvus-directory"?: string
+      id: string
+      directory?: string
+      enabled: boolean
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "headers", key: "x-opencorvus-directory" },
+            { in: "path", key: "id" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "enabled" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).patch<
+      ExperimentalEventscheduleUpdateResponses,
+      ExperimentalEventscheduleUpdateErrors,
+      ThrowOnError
+    >({
+      url: "/experimental/event-schedule/{id}",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
     })
   }
 }
@@ -4550,12 +4599,13 @@ export class Resource extends HeyApiClient {
   /**
    * Get MCP resources
    *
-   * Get all available MCP resources from connected servers. Optionally filter by name.
+   * Get resources from connected MCP servers. The optional name filter matches resource.name exactly and is case-sensitive. Surrounding whitespace is trimmed.
    */
   public list<ThrowOnError extends boolean = false>(
     parameters?: {
       "x-opencorvus-directory"?: string
       directory?: string
+      name?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -4566,6 +4616,7 @@ export class Resource extends HeyApiClient {
           args: [
             { in: "headers", key: "x-opencorvus-directory" },
             { in: "query", key: "directory" },
+            { in: "query", key: "name" },
           ],
         },
       ],
@@ -4584,7 +4635,7 @@ export class Resource extends HeyApiClient {
 
 export class Taskplan extends HeyApiClient {
   /**
-   * List tasks for a session
+   * List historical task plans for a session
    */
   public list<ThrowOnError extends boolean = false>(
     parameters: {
