@@ -34,10 +34,9 @@ export function SkillSearch(input: { model: SkillModel }) {
   let reviewTriggerEl: HTMLButtonElement | undefined
   let resultsSectionEl: HTMLElement | undefined
 
-  const closeMarketDetail = (restoreFocus = true) => {
-    setMarketDetail(undefined)
-    if (!restoreFocus) return
+  const focusReview = () => {
     queueMicrotask(() => {
+      if (!skillPanelActive() || marketDetail() || document.activeElement !== document.body) return
       if (reviewTriggerEl?.isConnected && !reviewTriggerEl.disabled) {
         reviewTriggerEl.focus({ preventScroll: true })
         return
@@ -46,10 +45,16 @@ export function SkillSearch(input: { model: SkillModel }) {
     })
   }
 
+  const closeMarketDetail = (restoreFocus = true) => {
+    setMarketDetail(undefined)
+    if (restoreFocus) focusReview()
+  }
+
   createEffect(
     on(
       marketDetail,
       (detail, previous) => {
+        if (previous && !detail && marketLoading()) focusReview()
         if (!detail || detail === previous) return
         const active = document.activeElement
         const shouldHandOff =

@@ -1,6 +1,6 @@
-import { createEffect, createMemo, createResource, createSignal, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, createResource, createSignal, For, onCleanup, Show } from "solid-js"
 import { appStore } from "../store/app"
-import { getProviderAccountUsage, sessionConfigRefreshToken, type ProviderAccountUsageResponse, type ProviderMonetaryBalanceUsage, type ProviderRateLimitsUsage } from "../services/config"
+import { getProviderAccountUsage, sessionConfigRefreshToken, type ProviderAccountUsageResponse } from "../services/config"
 import { providerUsagePollDelay } from "../services/config-load"
 import { ApiError, ApiAuthorityChangedError, captureApiAuthority, type ApiAuthority } from "../services/api"
 import { activeDirectory } from "../services/workspace"
@@ -8,6 +8,7 @@ import { formatErrorSummary } from "../utils/error-details"
 import { createVisibilityInterval } from "../utils/visibility-interval"
 import { providerAccountUsageCapability, providerLabel } from "../services/llm"
 import { localeTag, t } from "../utils/i18n"
+import { formatDuration } from "../utils/time"
 
 interface ModelParts {
   provider: string
@@ -115,67 +116,71 @@ function parseProviderAccountUsageKey(key: string): ProviderAccountUsageResource
   }
 }
 
-function formatUsagePercent(value: number): string {
-  return new Intl.NumberFormat(localeTag(), { maximumFractionDigits: 1 }).format(value)
-}
-
 export function ProviderAccountUsageTooltip(props: {
   providerID: string
   response: ProviderAccountUsageResponse | undefined
   loading: boolean
   error: unknown
 }) {
-  const usage = createMemo(() => (props.response?.ok ? props.response.usage : undefined))
-  const monetary = createMemo(() => {
-    const value = usage()
-    return value?.kind === "monetary_balance" ? (value as ProviderMonetaryBalanceUsage) : undefined
-  })
-  const rateLimits = createMemo(() => {
-    const value = usage()
-    return value?.kind === "rate_limits" ? (value as ProviderRateLimitsUsage) : undefined
-  })
   const providerError = createMemo(() => {
     const response = props.response
     return response?.ok === false ? response.error.message : ""
   })
   const transportError = createMemo(() => usageErrorMessage(props.error))
   const errorDetail = createMemo(() => providerError() || transportError())
-  const balance = createMemo(() => {
-    const monetaryValue = monetary()
-    if (monetaryValue) {
-      return `${monetaryValue.currency} ${formatUsageAmount(monetaryValue.remaining)} / ${formatUsageAmount(monetaryValue.limit)}`
+  const balances = createMemo(() => {
+    const rows: { label: string; value: string; exceeded: boolean }[] = []
+    if (props.loading || !props.response?.ok) return rows
+    const usage = props.response.usage
+    if (usage.kind === "monetary_balance") {
+      rows.push({
+        label: t("model_selector.account_usage_balance"),
+        value: `${usage.currency} ${formatUsageAmount(usage.remaining)} / ${formatUsageAmount(usage.limit)}`,
+        exceeded: usage.exceeded,
+      })
+      return rows
     }
-    const rateLimitValue = rateLimits()
-    const window = rateLimitValue?.primary ?? rateLimitValue?.secondary
-    if (!window) return ""
-    return `${formatUsagePercent(window.remainingPercent)}% / 100%`
+    const percent = new Intl.NumberFormat(localeTag(), { style: "percent", maximumFractionDigits: 1 })
+    for (const window of [usage.primary, usage.secondary]) {
+      if (!window) continue
+      rows.push({
+        label: formatDuration(window.windowMinutes * 60_000),
+        value: percent.format(window.remainingPercent / 100),
+        exceeded: window.remainingPercent <= 0,
+      })
+    }
+    const credits = usage.credits?.balance?.trim()
+    if (credits) rows.push({ label: t("usage.credits_remaining"), value: credits, exceeded: false })
+    return rows
   })
   return (
     <div
       class="composer-model-usage-card"
       data-ui="composer-model-account-usage"
       data-loading={props.loading ? "true" : "false"}
-      data-exceeded={monetary()?.exceeded ? "true" : "false"}
+      data-exceeded={balances().some((row) => row.exceeded) ? "true" : "false"}
       role="status"
       aria-live="polite"
       aria-label={t("model_selector.account_usage_title", { provider: providerLabel(props.providerID) })}
     >
-      <span class="composer-model-usage-label">{t("model_selector.account_usage_balance")}</span>
-      <Show when={props.loading}>
-        <span class="composer-model-usage-message">{t("model_selector.account_usage_loading")}</span>
-      </Show>
-      <Show when={!props.loading && balance()} keyed>
-        {(value) => <strong class="composer-model-usage-value">{value}</strong>}
-      </Show>
-      <Show when={!props.loading && !balance() && errorDetail()} keyed>
-        {(detail) => (
-          <span class="composer-model-usage-message composer-model-usage-error" title={detail}>
-            {t("model_selector.account_usage_error")}
-          </span>
+      <For each={balances()}>
+        {(row) => (
+          <>
+            <span class="composer-model-usage-label">{row.label}</span>
+            <strong class="composer-model-usage-value" data-exceeded={row.exceeded}>{row.value}</strong>
+          </>
         )}
-      </Show>
-      <Show when={!props.loading && !balance() && !errorDetail()}>
-        <span class="composer-model-usage-message">{t("model_selector.account_usage_empty")}</span>
+      </For>
+      <Show when={!balances().length}>
+        <span class="composer-model-usage-label">{t("model_selector.account_usage_balance")}</span>
+        <span
+          class="composer-model-usage-message"
+          classList={{ "composer-model-usage-error": !props.loading && !!errorDetail() }}
+          title={props.loading ? undefined : errorDetail() || undefined}
+        >
+          {props.loading ? t("model_selector.account_usage_loading")
+            : errorDetail() ? t("model_selector.account_usage_error") : t("model_selector.account_usage_empty")}
+        </span>
       </Show>
     </div>
   )

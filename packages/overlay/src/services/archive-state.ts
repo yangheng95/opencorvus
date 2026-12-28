@@ -1,3 +1,4 @@
+import type { SessionDeleteResult } from "@opencorvus-ai/sdk"
 import { apiJson, serverSettledRequest, type ApiAuthority } from "./api"
 import { settleMutationReceipt } from "./mutation-receipt"
 
@@ -27,6 +28,8 @@ export function settleArchiveState<T>(input: {
 export type ArchiveDeletionOptions = { expectedArchivedAt?: number; requestID?: string }
 
 /** All deletion routes already carry a project query. Only Task and Mission accept provenance. */
+export function requestDeletion(path: string, authority: ApiAuthority, options: ArchiveDeletionOptions): Promise<SessionDeleteResult>
+export function requestDeletion(path: string, authority: ApiAuthority, options: ArchiveDeletionOptions, provenance: object): Promise<boolean>
 export function requestDeletion(
   path: string,
   authority: ApiAuthority,
@@ -37,7 +40,7 @@ export function requestDeletion(
     if (!Number.isSafeInteger(expectedArchivedAt) || expectedArchivedAt < 0) throw new Error("Invalid archive timestamp")
     path += `&expectedArchivedAt=${expectedArchivedAt}`
   }
-  return apiJson<unknown>(path, serverSettledRequest({
+  return apiJson<SessionDeleteResult | boolean>(path, serverSettledRequest({
     authority,
     method: "DELETE",
     headers: {

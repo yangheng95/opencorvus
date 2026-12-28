@@ -5,7 +5,24 @@
 // nativeSelect — show a select-option dialog
 // nativeOpen — open a URL or filesystem path via the Tauri plugin
 
-import { showAppDialog } from "../services/app-dialog"
+import { createComputed, createRoot } from "solid-js"
+import { showAppDialog, type AppDialogOpenOptions } from "../services/app-dialog"
+
+// Retire a pending input when its project or connection changes, even after
+// the shared dialog has finished opening.
+function showInputDialog(options: AppDialogOpenOptions) {
+  const guard = options.openingGuard
+  if (!guard) return showAppDialog(options)
+  const lifetime = new AbortController()
+  const dispose = createRoot((dispose) => {
+    createComputed(() => {
+      if (!guard()) lifetime.abort()
+    })
+    return dispose
+  })
+  const signal = options.signal ? AbortSignal.any([lifetime.signal, options.signal]) : lifetime.signal
+  return showAppDialog({ ...options, signal }).finally(dispose)
+}
 
 // ── nativeConfirm ──
 // Shows a confirm dialog and returns true when the user clicked OK.
@@ -51,9 +68,12 @@ export async function nativePrompt(
     inputRequired?: boolean
     inputRequiredMessage?: string
     link?: { url: string; label: string }
+    openingGuard?: () => boolean
+    signal?: AbortSignal
+    onConfirm?: AppDialogOpenOptions["onConfirm"]
   },
 ): Promise<string | null> {
-  const result = await showAppDialog({
+  const result = await showInputDialog({
     title: options?.title,
     message,
     kind: options?.kind || "info",
@@ -68,6 +88,10 @@ export async function nativePrompt(
     inputRequired: options?.inputRequired === true,
     inputRequiredMessage: options?.inputRequiredMessage,
     link: options?.link,
+    openingGuard: options?.openingGuard,
+    signal: options?.signal,
+    onConfirm: options?.onConfirm,
+    cancelWhileSubmitting: !!options?.onConfirm,
   })
   return result?.confirmed ? (result.value ?? null) : null
 }
@@ -90,6 +114,7 @@ export async function nativeSelect(
     selectLabel?: string
     selectValue: string
     options?: SelectOption[]
+    openingGuard?: () => boolean
   },
 ): Promise<string | null> {
   const list = Array.isArray(options?.options) ? options!.options : []
@@ -101,7 +126,7 @@ export async function nativeSelect(
   if (!list.some((item) => item.value === selectValue)) {
     throw new Error(`nativeSelect selectValue ${JSON.stringify(selectValue)} is not in options`)
   }
-  const result = await showAppDialog({
+  const result = await showInputDialog({
     title: options?.title,
     message,
     kind: options?.kind || "info",
@@ -112,6 +137,7 @@ export async function nativeSelect(
     selectLabel: options?.selectLabel,
     selectOptions: list,
     selectValue,
+    openingGuard: options?.openingGuard,
   })
   return result?.confirmed ? (result.value ?? null) : null
 }

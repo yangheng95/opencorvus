@@ -8,7 +8,7 @@ import { manualRunFailure } from "../src/services/automations"
 import { captureMissionDeletion, confirmMissionDeletion } from "../src/services/mission-deletion"
 import { deleteMission } from "../src/services/mission"
 import { captureProjectOrganization } from "../src/services/project-memory"
-import { createSkillMatrixOrder, hasEffectiveSkillGrant } from "../src/services/skill-matrix-order"
+import { createSkillMatrixOrder, defaultSkillMountRef, hasEffectiveSkillGrant } from "../src/services/skill-matrix-order"
 import { createRevision } from "../src/utils/operation-revision"
 import { createLifecycleRefresh } from "../src/components/interactive-artifact/lifecycle-refresh"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
@@ -95,15 +95,19 @@ test("mount observations serialize writes, isolate projects and publish the newe
 })
 
 test("mount eligibility requires a usable effective grant for the exact default skill", () => {
-  const ref = "default/skill/review"
+  const ref = defaultSkillMountRef([
+    { name: "review", projection_source: "package", ref: "package/skill/review" },
+    { name: "review", projection_source: "default", ref: "default/skill/external-review" },
+  ], "review")
+  expect(ref).toBe("default/skill/external-review")
   const grants = [
     { ref, effective: false, enabled: null },
     { ref, effective: true, enabled: false },
     { ref: "package/skill/review", effective: true, enabled: true },
   ]
-  expect(hasEffectiveSkillGrant([], "review")).toBe(false)
-  expect(hasEffectiveSkillGrant([{ grants }], "review")).toBe(false)
-  expect(hasEffectiveSkillGrant([{ grants }, { grants: [{ ref, effective: true, enabled: true }] }], "review")).toBe(
+  expect(hasEffectiveSkillGrant([], ref)).toBe(false)
+  expect(hasEffectiveSkillGrant([{ grants }], ref)).toBe(false)
+  expect(hasEffectiveSkillGrant([{ grants }, { grants: [{ ref, effective: true, enabled: true }] }], ref)).toBe(
     true,
   )
 })
@@ -215,7 +219,8 @@ test("skill mount service accepts both ordered writes over an older inventory re
     const inventory = loadSkillMountMatrix(options)
     await reading.promise
     await Promise.all(
-      ["a", "b"].map((skillName) => batchMountSkillToSquad({ skillName, expertSquadID: "squad" }, options)),
+      ["default/skill/a", "default/skill/b"].map((defaultSkillRef) =>
+        batchMountSkillToSquad({ defaultSkillRef, expertSquadID: "squad" }, options)),
     )
     stale.resolve()
     await inventory

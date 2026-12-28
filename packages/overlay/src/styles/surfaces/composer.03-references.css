@@ -414,10 +414,11 @@
 
 .composer-model-usage-card {
   display: grid;
-  grid-template-columns: max-content max-content;
+  grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
   align-items: center;
-  min-width: calc(176px * var(--ui-scale));
-  gap: var(--ui-gap-xl);
+  min-width: min(100%, calc(176px * var(--ui-scale)));
+  gap: var(--ui-gap-sm) var(--ui-gap-xl);
+  overflow-wrap: anywhere;
 }
 
 .composer-model-usage-label,
@@ -434,17 +435,17 @@
   font-variant-numeric: tabular-nums;
   font-weight: var(--ui-font-weight-strong);
   line-height: var(--ui-line-height-tight);
-  white-space: nowrap;
+  text-align: end;
 }
 
-.composer-model-usage-card[data-exceeded="true"] .composer-model-usage-value,
+.composer-model-usage-value[data-exceeded="true"],
 .composer-model-usage-error {
   color: var(--bad);
 }
 
 .composer-model-usage-message {
   justify-self: end;
-  white-space: nowrap;
+  text-align: end;
 }
 
 .composer-model-selector-popover {

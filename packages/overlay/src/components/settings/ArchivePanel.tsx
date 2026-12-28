@@ -1,6 +1,7 @@
+import type { SessionDeleteResult } from "@opencorvus-ai/sdk"
 import { Feedback } from "../ui/Feedback"
 import { For, Show, batch, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js"
-import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent, mergeAbortSignals, type ApiAuthority } from "../../services/api"
+import { ApiAuthorityChangedError, ApiError, captureApiAuthority, isApiAuthorityCurrent, mergeAbortSignals, type ApiAuthority } from "../../services/api"
 import {
   WORK_LEDGER_SEARCH_DELAY_MS, archiveDeletionChanged, normalizeWorkLedgerSearch,
   requireCurrentArchiveDeletionTarget, type WorkLedgerCursor, type WorkLedgerItemRow,
@@ -13,7 +14,7 @@ import { deleteMission } from "../../services/mission"
 import { deleteTask } from "../../services/task"
 import { deleteConversationSession } from "../../services/conversation-session"
 import { subscribeWorkLedgerChanges, type WorkLedgerStreamEvent } from "../../services/sse"
-import { formatErrorDetails, reportSuccess, runPostCommitUiEffect } from "../../services/diagnostics"
+import { formatErrorDetails, reportSuccess, reportWarning, runPostCommitUiEffect } from "../../services/diagnostics"
 import { t } from "../../utils/i18n"
 import { revealRenderedListRow } from "../../utils/rendered-list-navigation"
 import { Button } from "../ui/Button"
@@ -27,6 +28,19 @@ import {
   ArchiveFailureFeedback, archiveProjectContext, archiveDisplayTitle, reportArchiveError, createArchiveRows,
   archivedAt, kindLabel, archiveProjectName,
 } from "./ArchivePanel.rows"
+
+type ArchiveCommit = { action: "restore" | "delete"; title: string; receipt?: SessionDeleteResult }
+
+function commitFeedback({ action, title, receipt }: ArchiveCommit) {
+  const warning = receipt && receipt.status !== "physically_deleted"
+  return {
+    title: action === "restore" ? t("archive.restore_succeeded")
+      : receipt?.status === "physically_deleted" ? t("archive.delete_succeeded") : t("archive.title"),
+    message: warning ? `${title} · ${receipt.status}` : title,
+    details: receipt && JSON.stringify(receipt, null, 2),
+    tone: warning ? "warning" as const : "success" as const,
+  }
+}
 
 export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRow, trigger: HTMLButtonElement) => Promise<void> }) {
   const [search, setSearch] = createSignal("")
@@ -44,7 +58,11 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
   const [busyID, setBusyID] = createSignal("")
   const [failure, setFailure] = createSignal<ArchiveFailure>()
   const [unconfirmedDeletions, setUnconfirmedDeletions] = createSignal(new Map<string, UnconfirmedDeletion>())
-  const [committedAction, setCommittedAction] = createSignal<{ action: "restore" | "delete"; title: string }>()
+  const [committedAction, setCommittedAction] = createSignal<ArchiveCommit>()
+  const feedback = createMemo(() => {
+    const result = committedAction()
+    return result && commitFeedback(result)
+  })
   let requestGeneration = 0
   let controller: AbortController | undefined
   let panelElement: HTMLDivElement | undefined
@@ -260,6 +278,7 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
     setFailure(undefined)
     setCommittedAction(undefined)
     let committed = false
+    let receipt: SessionDeleteResult | undefined
     try {
       if (pending) {
         const recheck = new AbortController()
@@ -279,7 +298,7 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
           },
         )
       } else if (row.kind === "chat") {
-        await deleteConversationSession({
+        receipt = await deleteConversationSession({
           sessionID: row.sessionID,
           directory: row.directory,
           experience: row.experience,
@@ -300,7 +319,7 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
     } catch (cause) {
       if (!ownsAction() || cause instanceof ApiAuthorityChangedError) return
       const id = `settings:archive:${action}:${row.kind}:${row.id}`
-      const changed = deletion && archiveDeletionChanged(cause)
+      const changed = deletion && (archiveDeletionChanged(cause) || (cause instanceof ApiError && cause.status === 404))
       if (changed) {
         retirePending()
         refreshRequested = true
@@ -320,6 +339,7 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
       return
     }
 
+    const displayTitle = archiveDisplayTitle(row, rows())
     runPostCommitUiEffect(
       {
         id: `settings:archive:${action}:projection:${row.kind}:${row.id}`,
@@ -327,7 +347,7 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
       },
       () => {
         if (pending) retirePending()
-        setCommittedAction({ action, title: archiveDisplayTitle(row) })
+        setCommittedAction({ action, title: displayTitle, receipt })
         setRows((current) => current.filter((item) => archiveRowKey(item) !== rowKey))
       },
     )
@@ -360,12 +380,11 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
             id: `settings:archive:${action}:notification:${row.kind}:${row.id}`,
             title: "Archive action committed",
           },
-          () =>
-            reportSuccess({
-              id: `settings:archive:${action}:${row.kind}:${row.id}`,
-              title: action === "restore" ? t("archive.restore_succeeded") : t("archive.delete_succeeded"),
-              message: archiveDisplayTitle(row),
-            }),
+          () => {
+            const { tone, ...result } = commitFeedback({ action, title: displayTitle, receipt })
+            const report = tone === "warning" ? reportWarning : reportSuccess
+            report({ id: `settings:archive:${action}:${row.kind}:${row.id}`, ...result })
+          },
         )
       }
       focusAfterAction(rowKey, previousIndex, previousFocus, committed, ownsAction)
@@ -420,8 +439,9 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
       if (currentDelete?.isConnected) return currentDelete
       return searchInput?.isConnected ? searchInput : null
     }
+    const confirmTitle = archiveDisplayTitle(row, rows())
     const message = [
-      t("archive.delete_confirm", { title: archiveDisplayTitle(row) }),
+      t("archive.delete_confirm", { title: confirmTitle }),
       "",
       `${kindLabel(row)} · ${archiveProjectName(row)}`,
       row.directory,
@@ -504,13 +524,10 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
 
   return (
     <SettingsPanel ref={panelElement} data-ui="archive-panel" aria-busy={loading() || !!busyID() ? "true" : undefined}>
-      <Show when={committedAction()}>
+      <Show when={feedback()}>
         {(result) => (
-          <Feedback
-            tone="success"
-            title={result().action === "restore" ? t("archive.restore_succeeded") : t("archive.delete_succeeded")}
-          >
-            {result().title}
+          <Feedback tone={result().tone} title={result().title} details={result().details}>
+            {result().message}
           </Feedback>
         )}
       </Show>

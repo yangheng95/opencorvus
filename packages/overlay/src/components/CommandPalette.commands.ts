@@ -5,7 +5,8 @@ import { themeOptionsForCurrentHost } from "../services/theme-registry"
 import { activeDirectory, browseDirectory, closeProject } from "../services/workspace"
 import { getHostTransport } from "../services/host-transport-runtime"
 import { usesNativeMacosMenu } from "../services/native-menu"
-import { resolveFileShortcut } from "./titlebar/TitlebarMenubar.items"
+import { resolveFileShortcut, DOCK_SHORTCUTS, dockPanelShortcut } from "./titlebar/file-shortcuts"
+import { QUICK_OPEN_SHORTCUT } from "../solid/hotkey"
 import { matchesSearchTerms } from "../services/text-search"
 import { conversationExperienceIcon, conversationExperienceLabel } from "../services/conversation-experience"
 import {
@@ -25,6 +26,7 @@ import { boardStore } from "../store/board"
 import { isConversationForkPendingForSession, pendingConversationFork } from "../store/conversation-fork"
 import { localeOptions, t } from "../utils/i18n"
 import { type IconName } from "./ui/Icon"
+import { buildDisambiguatedTaskTitles } from "../utils/task-display-title"
 import { projectLedgerDisplayName } from "../utils/project-directory"
 import { presentCommandPaletteEntries } from "./command-palette-grouping"
 
@@ -107,7 +109,7 @@ export function createPaletteCommands(
         id: "workspace:quick-open",
         label: t("quick_open.title"),
         hint: t("quick_open.hint"),
-        shortcut: "Ctrl+P",
+        shortcut: QUICK_OPEN_SHORTCUT.display,
         group: t("cmdk.group.commands"),
         keywords: "quick open file jump go to file switcher 快速打开 跳转 文件",
         icon: "file-code",
@@ -122,7 +124,7 @@ export function createPaletteCommands(
         id: "workspace:files",
         label: t("explorer.browse_project_files"),
         hint: t("cmdk.files_hint"),
-        shortcut: "Ctrl+Shift+E",
+        shortcut: dockPanelShortcut("explorer"),
         group: t("cmdk.group.commands"),
         keywords: "files explorer browse project workspace directory 文件 浏览 目录",
         icon: "folder",
@@ -137,7 +139,7 @@ export function createPaletteCommands(
         id: "right-dock:search",
         label: t("cmdk.right_dock.search"),
         hint: t("right_dock.tool.search_desc"),
-        shortcut: "Ctrl+Shift+F",
+        shortcut: dockPanelShortcut("search"),
         group: t("cmdk.group.commands"),
         keywords: "search find grep text code workspace content 搜索 查找 全文",
         icon: "search",
@@ -152,7 +154,7 @@ export function createPaletteCommands(
         id: "right-dock:terminal",
         label: t("cmdk.right_dock.terminal"),
         hint: t("right_dock.tool.terminal_desc"),
-        shortcut: "Ctrl+`",
+        shortcut: dockPanelShortcut("terminal"),
         group: t("cmdk.group.commands"),
         keywords: "terminal shell pty console bash powershell cmd 终端 命令行",
         icon: "terminal",
@@ -166,7 +168,7 @@ export function createPaletteCommands(
       cmds.push({
         id: "right-dock:toggle",
         label: t(rightDockOpen() ? "chat.right_dock_close" : "chat.right_dock_open"),
-        shortcut: "Ctrl+Alt+B",
+        shortcut: DOCK_SHORTCUTS.toggle.display,
         group: t("cmdk.group.commands"),
         keywords: "right dock panel sidebar toggle show hide 右侧栏 面板 切换",
         icon: "panel-right",
@@ -175,7 +177,7 @@ export function createPaletteCommands(
       cmds.push({
         id: "right-dock:expand",
         label: t(rightDockExpanded() ? "right_dock.restore" : "right_dock.expand"),
-        shortcut: "Ctrl+Alt+M",
+        shortcut: DOCK_SHORTCUTS.expand.display,
         group: t("cmdk.group.commands"),
         keywords: "right dock expand maximize restore fullscreen focus 右侧栏 展开 最大化 还原",
         icon: rightDockExpanded() ? "restore" : "maximize",
@@ -268,7 +270,7 @@ export function createPaletteCommands(
         cmds.push({
           id: "right-dock:reopen-closed",
           label: t("right_dock.tab.reopen_closed"),
-          shortcut: "Ctrl+Alt+T",
+          shortcut: DOCK_SHORTCUTS.reopen.display,
           group: t("cmdk.group.commands"),
           keywords: "reopen undo closed tab right dock 重新打开 恢复 标签",
           icon: "rewind",
@@ -339,6 +341,9 @@ export function createPaletteCommands(
 
     const ledger = ledgerRows()
     const conversationOrdinals = workLedgerConversationOrdinals(ledger)
+    const taskDisplayTitles = buildDisambiguatedTaskTitles(
+      ledger.filter((item): item is Extract<typeof item, { kind: "task" }> => item.kind === "task"),
+    )
     for (const row of ledger) {
       cmds.push({
         id: `ledger:${row.kind}:${row.id}`,
@@ -350,7 +355,9 @@ export function createPaletteCommands(
           implicitProjectName: t("work_ledger.implicit_project_row"),
         }) : row.kind === "chat"
           ? workLedgerConversationTitle(row, conversationOrdinals.get(row.id))
-          : row.title || row.id,
+          : row.kind === "task"
+            ? taskDisplayTitles.get(row.id) ?? (row.title || row.id)
+            : row.title || row.id,
         hint: rowCommandHint(row),
         pendingMissionRequest: row.kind === "mission" ? row.pendingPromptText : undefined,
         group: t("cmdk.group.work"),
@@ -422,7 +429,7 @@ export function createPaletteCommands(
       id: "rsi-dock:toggle",
       label: t(rsiDockOpen() ? "rsi.dock.close" : "rsi.dock.open"),
       hint: t("rsi.title"),
-      shortcut: "Ctrl+Alt+E",
+      shortcut: DOCK_SHORTCUTS.evolution.display,
       group: t("cmdk.group.commands"),
       keywords:
         "rsi evolution self-evolution genome skill crystallize expert squad workflow rollback dock 自进化 基因组 演化 技能沉淀 专家团 工作流 停靠栏",
@@ -448,7 +455,7 @@ export function createPaletteCommands(
         id: `settings:${section.id}`,
         label: t(section.labelKey),
         hint: t("config.title"),
-        shortcut: general ? "Ctrl+," : undefined,
+        shortcut: general ? resolveFileShortcut("settings", shortcutHost)?.display : undefined,
         group: t("cmdk.group.commands"),
         keywords: `${settingKeywords} ${configSectionSearchText(section, t)}`,
         icon: "config-general",

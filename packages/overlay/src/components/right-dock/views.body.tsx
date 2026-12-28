@@ -1,6 +1,8 @@
 import { MIN_SPLIT_RATIO, MAX_SPLIT_RATIO } from "../../store/right-dock"
 import { For, Show, createMemo, onCleanup } from "solid-js"
 import { t } from "../../utils/i18n"
+import { QUICK_OPEN_SHORTCUT } from "../../solid/hotkey"
+import { dockPanelShortcut } from "../titlebar/file-shortcuts"
 import { isImeKeyboardEvent } from "../../utils/keyboard"
 import { Icon } from "../ui/Icon"
 import { Button } from "../ui/Button"
@@ -64,7 +66,7 @@ export function renderDockBody(controller: DockController, props: RightDockProps
                 >
                   <Icon name="search" size="compact" />
                   <span class="right-dock-empty__quick-open-label">{t("quick_open.title")}</span>
-                  <kbd class="right-dock-empty__shortcut">Ctrl+P</kbd>
+                  <kbd class="right-dock-empty__shortcut">{QUICK_OPEN_SHORTCUT.display}</kbd>
                 </Button>
               )}
             </Show>
@@ -98,7 +100,7 @@ export function renderDockBody(controller: DockController, props: RightDockProps
                               {(key) => <span class="right-dock-empty__desc">{t(key())}</span>}
                             </Show>
                           </span>
-                          <Show when={meta.shortcut}>
+                          <Show when={dockPanelShortcut(meta.id)}>
                             {(shortcut) => <kbd class="right-dock-empty__shortcut">{shortcut()}</kbd>}
                           </Show>
                         </Button>

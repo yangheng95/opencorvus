@@ -199,8 +199,17 @@ test("conversation deletion preserves another experience and its projected model
   const replacement = { ...session, experience: "work" } as const
   setBoardStore("selectedSource", replacement)
   setAppStore("composerModel", "local/replacement")
-  pending.resolve(response(true))
-  expect(await receipt).toBe(true)
+  const deletedReceipt = {
+    ok: true,
+    sessionID,
+    status: "physically_deleted",
+    sessionHistoryRetained: false,
+    authorizationAuditRetained: true,
+    cleanupOperationID: "cleanup_db",
+    residue: [],
+  } as const
+  pending.resolve(response(deletedReceipt))
+  expect(await receipt).toEqual(deletedReceipt)
   expect([boardStore.selectedSource, appStore.composerModel]).toEqual([replacement, "local/replacement"])
 })
 
@@ -214,8 +223,17 @@ for (const action of ["archive", "delete", "activation"] as const) {
       respond = () => failure
       await expect(selectConversationSession({ ...target, selectionEpoch: 15 })).rejects.toBeInstanceOf(ApiError)
     } else if (action === "delete") {
-      respond = () => response(true)
-      expect(await deleteConversationSession(target)).toBe(true)
+      const deletedReceipt = {
+        ok: true,
+        sessionID,
+        status: "physically_deleted",
+        sessionHistoryRetained: false,
+        authorizationAuditRetained: true,
+        cleanupOperationID: "cleanup_db",
+        residue: [],
+      } as const
+      respond = () => response(deletedReceipt)
+      expect(await deleteConversationSession(target)).toEqual(deletedReceipt)
     } else {
       respond = () => response({ session: {
         id: sessionID, kind: "assistant", directory, time: { updated: 10, archived: 10 },

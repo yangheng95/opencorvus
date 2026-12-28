@@ -9,6 +9,8 @@ import {
 import { DocumentSelectionActions } from "./DocumentSelectionActions"
 import { DocumentOutputActions } from "./DocumentOutputActions"
 import { MarkdownWritingToolbar } from "./MarkdownWritingToolbar"
+import { markdownWritingMode } from "./FileEditorPane.draft-actions"
+import { matchesPrimaryModifier } from "../solid/hotkey"
 import { MarkdownPreviewFind } from "./MarkdownPreviewFind"
 import { boardStore } from "../store/board"
 import { localeTag, t } from "../utils/i18n"
@@ -266,7 +268,7 @@ export function FileEditorPane(props: FileEditorPaneProps) {
         if (props.active()) selectFileTab(props.tabID)
       }}
       onKeyDown={(event) => {
-        if (event.defaultPrevented || isImeKeyboardEvent(event) || !(event.ctrlKey || event.metaKey)) return
+        if (event.defaultPrevented || isImeKeyboardEvent(event) || !matchesPrimaryModifier(event)) return
         const key = event.key.toLowerCase()
         if (tableFormat() && previewVisible() && !event.altKey && (key === "z" || key === "y") &&
           !(event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement) &&
@@ -471,7 +473,7 @@ export function FileEditorPane(props: FileEditorPaneProps) {
             </Show>
           </div>
         </Show>
-        <Show when={previewableFile() === "markdown" && writable() && contentTarget()} keyed>
+        <Show when={previewableFile() === "markdown" && writable() && markdownWritingMode(textView()) && contentTarget()} keyed>
           <MarkdownWritingToolbar apply={applyWriting} insertImages={insertImages} uploading={uploading()}
             disabled={!canWriteMarkdown()} />
         </Show>
@@ -520,13 +522,25 @@ export function FileEditorPane(props: FileEditorPaneProps) {
                 })()
                 explicitMarkdownFragment = decoded
                 setActiveMarkdownFragment(decoded)
-                navigation().revealSection(fragment)
                 const splitLine = resolveMarkdownSplitOutlineTargetLine({
                   splitVisible: markdownSplitVisible(),
                   fragment: decoded,
                   sections: navigation().sections,
                   symbols: documentSymbols(),
                 })
+                const paneHeight = preview.closest<HTMLElement>(".file-editor-pane")?.clientHeight ?? 0
+                if (paneHeight > 0 && paneHeight <= 460) {
+                  setMarkdownOutlineOpen(false)
+                  requestAnimationFrame(() => {
+                    if (!preview.isConnected || !ownsRenderedPreview(preview) || markdownNavigation() !== navigation()) return
+                    navigation().revealSection(fragment)
+                    if (splitLine !== undefined) {
+                      editorNavigation()?.revealLine(splitLine)
+                    }
+                  })
+                  return
+                }
+                navigation().revealSection(fragment)
                 if (splitLine !== undefined) {
                   editorNavigation()?.revealLine(splitLine)
                 }

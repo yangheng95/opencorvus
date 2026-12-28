@@ -693,11 +693,49 @@
     - **`F-99`**（`01_f99_scheduled_fire_history_en.png`、`04_f99_fire_history_scrolled_expanded.png`）：`Scheduled tasks -> Wave 6 Fire History Check` 的 `Run history` 准确呈现两条历史记录——顶部零 Run 失败 Fire（`Failed · Manual run · 5 s`，展开 `Details` 完整显示 `Zero-run pre-dispatch validation failure`）与下方成功定时 Fire（`Succeeded · Scheduled · 9 s · ui-verify-repo-6`）。
     - **`F-206` / `F-85`**（`02_f206_missing_task_retired.png`、`03_f85_missions_board.png`、`05_f206_stale_task_query_retired.png`）：打开失效任务链接清晰呈现中性错误横幅 `"Could not open this workspace link"`（无虚假“历史已保留”文案且零控制台报错），Missions 面板渲染干净正常。
 
-### 6.8 271 项最终收口与遗留阻塞总览
+### 6.8 Wave 7（Audit 6A + 6B 全量清扫后零 OpenAPI / 零 i18n 波次：28 项全栈收敛，91 个精确文件 + 真机可见浏览器视觉复核）
+- **Astra Audit 6A + 6B 全量清扫结论（相对 `1918515c9`）**：
+  - 核销 **9 项**已在当前 `HEAD` 闭环（`F-35`、`F-48`、`F-49`、`F-54`、`F-133`、`F-153`、`F-191`、`F-222`、`F-239`）。
+  - 挖掘出 **28 项**零冲突、零 OpenAPI / 零 i18n 漂移的真实根因（79 个源码/生成文件全部验证干净），分为 4 路文件完全互斥的并行波次交付：
+- **Wave 7A（后端 Memory / Skill / HTTP 准入 / Event Scheduler：`F-02`、`F-60`、`F-63`、`F-17`、`F-18`、`F-38`、`F-146` 后端，16 个精确文件）**：
+  - `F-02` + `F-60`（`memory/{policy,rollout-summary,global-user-memory-facts,global-user-memory,cross-session-coordinator,project-memory-organizer}.ts`）：共享匿名项目偏好资格策略并在提取前、持久化前及聚合阶段一致性执行；由持久化 Project Organizer 状态作为新偏好准入门禁并保留暂缓证据以供修复后恢复。
+  - `F-63`（`memory/project/{lease,commit}.ts`）：仅已提交语义修订版本更新 `timeUpdated`，租约/重试/失效/确认保持原时间戳。
+  - `F-17`（`tool/skill.ts`）：`skill` 与 `mission_skill` 在省略或空白查询时按挂载序返回全部兼容技能，仅非空模糊搜索应用 5 项上限。
+  - `F-18`（`server/http-app.ts`）：在运行时项目路由内按实际命中路由执行项目目录准入，未知路径优先返回具名 `404 NotFoundError`。
+  - `F-38`（`scheduler/{schedule-operation,event-definitions}.ts`、`tool/schedule.ts`）：为 `schedule` 工具 `create_event` 恢复可选 `sessionId` 目标及内部重放回执（保持公开 3 字段 HTTP 响应不变）。
+  - `F-146` 后端（`skill/manager-sources.ts`）：源移除统一使用 `defaultSkillRefFromName`。
+- **Wave 7B（后端 Runtime Capacity / MCP / Channel Supervisor / Browser Extension：`F-24`、`F-33`、`F-65`、`F-202`、`F-32`，8 个精确文件）**：
+  - `F-24`（`runtime/durable-execution-capacity.ts`）：租约获取与续期在即时事务内共享活跃租约谓词，阻断延迟续期复活已过期高槽位。
+  - `F-33`（`mcp/{connection-factory,inventory}.ts`）：分离传输连接与已验证清单就绪态，由权威清单提交统一发布工具计数。
+  - `F-65`（`mcp/{host-session-runtime,instance-state}.ts`）：按权威归档/删除事实与外部库唤醒退役匹配会话的配置型 MCP 子进程，保留独立外部客户端与活跃兄弟会话。
+  - `F-202`（`channel/supervisor.ts`）：在串行化 Supervisor 边界统一规整清理/停机/启动/回滚异常为既有类型化错误与 409 契约。
+  - `F-32`（`browser-use/extension/background.js`）：初始握手与后续刷新共用修订绑定发布路径，异步枚举标签页后复验 Socket 代际与暂停态再发包。
+- **Wave 7C（后端 Capability Surface / CLI / Search / Subagent / Computer Use / Squad SDK：`F-09`、`F-14`、`F-20`、`F-41`、`F-75`、`F-185`、`F-214`、`F-245`，34 个精确文件）**：
+  - `F-09` + `F-14`（`panel/{capability,action-ids}.ts`、`control/prompt.ts`、`agent/tool-pool-data.ts`、`chat/identity.ts`）：Control 提示词与工具开关统一使用与派发一致的角色/表面谓词；侧栏能力按体验区分（`wake_work` 仅归 Chat）。
+  - `F-20`（`util/which.ts`、`coding-cli/index.ts`、`system-terminal/{default-profiles,profile,index}.ts`）：统一可执行文件准入、引号解析与跨平台查找。
+  - `F-41`（`cli/{cmd/mcp,startup,index,error}.ts`、`overlay-server.ts`）：附着式 `mcp list` 免本地写初始化；共享 CLI 报错格式化在无日志文件时不输出空路径。
+  - `F-75`（`expert-squads/builtin/squad-sdk/**` + 重生成 `generated/expert-squad-revisions.ts` 与 `packages/web/src/content/expert-squad-distribution.generated.ts`）：对齐蓝图生产/消费提示词与咨询式调度契约，122 个专家团拓扑/能力检查通过。
+  - `F-185`（`file/ripgrep.ts`、`tool/grep.ts`）：保留 ripgrep 权威总命中次数 `matches` 并与显示分页跨度 `spans`/`returnedSpans` 明确分离（同步补齐 `search-code-bounded-execution.test.ts` 的真实 `summary` 帧与元数据契约）。
+  - `F-214`（`runtime/{subagent-history,managed-subagents,subagent-runtime}.ts`、`tool/delegate-agent.ts`、`packages/overlay/src/utils/tool.details.ts`）：子代理列表返回精确作用域总数、返回数与分页偏移元数据。
+  - `F-245`（`computer-use/{observation-reader,tools}.ts`）：`computer_discover(action="list_apps")` 落实 `pid` 与基于原生可见窗口清单的 `on_screen_only` 过滤。
+- **Wave 7A + 7B + 7C 独立验证与全仓门禁**：
+  - `harness-v0312-audit-batch7a`（11 pass）+ `batch7b`（7 pass）+ `batch7c`（14 pass）+ `execution-authority-tool-surface`（6 pass）= **38 pass / 0 fail（360 expect）**；相关既有测试（`durable-execution-capacity`、`host-session-runtime`、`channel-supervisor-start-receipt`、`browser-extension-relay`、`squad-sdk-package`、`computer-use-contract`、`search-code-bounded-execution` 受影响 9 项）全部通过。
+  - `generate-website-boundary.ts --check`、`check:architecture-index`、`check:module-topology --working-tree`（0 循环依赖）、`check:package-topology`、`check:dead-code`（Knip）全部退出码 0 通过。
+- **Wave 7D（Overlay UI 9 项零 i18n 冲突整改：`F-46`、`F-144`、`F-146` UI、`F-199` UI、`F-241`、`F-247` UI、`F-52`、`F-187`、`F-240`，32 个精确文件含 3 份纯服务单测更新 + 真机可见浏览器视觉复核）**：
+  - 保留并校验 `SessionDeleteResult` 三态回执并诚实透传 404（`F-46`）；展示双限额窗口、本地化周期与独立额度余额（`F-144`）；复用权威默认源矩阵 `ref`（`F-146` UI）；安装失败退役审批返回 Review（`F-199` UI）；复用双语 `files.filter_keyboard_hint`（`F-241`）；Saved approvals 与 Operation history 按需独立加载（`F-247` UI）；保留 Provider 认证问题回执与可取消粘贴支持（`F-52`）；Markdown Preview 模式隐藏编辑工具栏（`F-187`）；全表面统一宿主感知主键快捷键匹配与显示（`F-240`）。
+  - 构建与校验：`packages/overlay` `typecheck`、`check:i18n`（468/468 双语键 0 缺失）、Vite 生产构建、`check:renderer-surface` 退出码 0 通过；纯服务单测 `provider-auth-authority.test.ts`（13/13）与 `wave27-overlay-authority-and-state.test.ts`（11/11）全通过。
+  - **真机可见浏览器视觉复核（Node.js Playwright `headless: false` + 隔离 `http://127.0.0.1:17896/ui/`，零控制台错误）**：
+    - **`F-241`**（`01_f241_model_selector_hint.png`）：模型选择器清晰展示 `"Up / Down to browse · Enter to select"`，无重复提示。
+    - **`F-240`**（`02_f240_command_palette.png`、`06_f240_about_keyboard_shortcuts.png`）：`Ctrl+K` 正常唤起命令面板且 About → Keyboard Shortcuts 一致展示 Windows 宿主快捷键（`Ctrl+K`、`Ctrl+,`、`Ctrl+Alt+N` 等）。
+    - **`F-187`**（`04_f187_markdown_preview_no_toolbar.png`）：`NOTES.md` 在 `Preview` 模式完全隐藏 Markdown 写作工具栏，仅保留 `Source | Split | Preview`、`Output` 与 `Contents`。
+    - **`F-247`**（`05_f247_permissions_independent_load.png`）：展开 `Approvals & history` 时 `Saved approvals` 与 `Operation history` 保持独立折叠且不触发预加载网络请求（`0` 次提前请求）。
+    - **`F-46`**（`07_f46_archive_panel.png`）：Archive 面板渲染干净，零控制台错误。
+
+### 6.9 271 项最终收口与遗留阻塞总览
 - **已验证关闭 / 核心根治累计**：
-  - 初始 `HEAD` 已修复：**8 项** + Astra 基线核销已修复：**22 项** = **30 项**。
-  - 本任务实机交付并已推送：**Batch 1（26 项）+ Batch 2（12 项）+ Batch 3（8 项）+ Batch 2B UI（4 项）+ Wave 4A（8 项）+ Wave 4B（26 项）+ Wave 4C-1 UI（19 项）+ Wave 4D（8 项）+ Wave 5A/5B/5C/5D（7 项完整 + 14 项运行时/UI）+ Wave 6A/6B/6C（12 项全栈收敛）**，所有零冲突、零 OpenAPI / 零 i18n 阻塞的干净项及独立运行时/UI 专项已全面清零。
+  - 初始 `HEAD` 已修复：**8 项** + Astra 基线核销：**22 项** + Audit 6B 核销：**9 项** = **39 项**。
+  - 本任务实机交付并已推送：**Batch 1（26）+ Batch 2（12）+ Batch 3（8）+ Batch 2B UI（4）+ Wave 4A（8）+ Wave 4B（26）+ Wave 4C-1 UI（19）+ Wave 4D（8）+ Wave 5A/5B/5C/5D（7 完整 + 14 专项）+ Wave 6A/6B/6C（12）+ Wave 7A/7B/7C/7D（28）**，全仓全部零冲突、零 OpenAPI / 零 i18n 漂移且非 macOS 专属、非架构锁定的可执行缺陷已 **100% 清零**。
 - **明确保留的真实外部阻塞（严格按 `AGENTS.md` 第一节如实列明）**：
-  1. **共享工作区并行脏文件阻塞**：并行任务仍在修改 `packages/opencorvus/src/server/routes/{experimental,vcs}.ts`、`packages/overlay/src/i18n/{en-US,zh-CN}.json` 与 `packages/channel-runtime/src/adapters/matrix.ts`（以及正在准备版本发布的一组 `package.json`/`Cargo.toml`/`CHANGELOG.md`），客观阻塞依赖 OpenAPI 重新生成的路由契约同步项与依赖新增双语目录键的 UI 项。
-  2. **macOS 原生宿主与签名 / TCC 环境阻塞**：`F-04`、`F-32` #1/#2、`F-89`、`F-91` 需在 macOS 宿主打包、代码签名并实测系统权限。
-  3. **架构既定契约项**：`F-15`、`F-21`、`F-87`（CORS 本机来源策略）、`F-136`（引用式 Control 响应边界）、`F-165`、`F-194` 等需产品架构层显式修订 `specs/current/architecture/**` 后实施。
+  1. **共享工作区并行脏文件阻塞（含 Round 24 `Slices CS-CT` 及 5 个长期脏文件）**：并行任务正在修改 `packages/opencorvus/src/server/routes/{experimental,vcs}.ts`、`packages/overlay/src/i18n/{en-US,zh-CN}.json`、`packages/channel-runtime/src/adapters/matrix.ts`、`packages/opencorvus/src/session/rewind.ts`（阻塞 `F-30`）、`packages/sdk/openapi.json` 等文件，客观阻塞依赖 OpenAPI 重新生成的路由契约同步项与依赖新增双语目录键的 UI 项（如 `F-30`、`F-42`、`F-43`、`F-55`、`F-62`、`F-66`、`F-67` UI、`F-74`、`F-98`、`F-242`、`F-268` 及各专项剩余的公开 Schema 扩展）。
+  2. **macOS 原生宿主与签名 / 打包环境阻塞（5 项）**：`F-04`、`F-89`、`F-91`、`F-152`（Darwin 混合卷大小写缓存实测）、`F-236`（离线解码器分发打包验证）。
+  3. **架构既定契约项（33 项）**：`F-10`、`F-12`、`F-15`、`F-21`、`F-23`、`F-25`、`F-44`、`F-47`、`F-51`、`F-53`、`F-57`、`F-64`、`F-78`、`F-82`、`F-87`、`F-88`、`F-105`、`F-108`、`F-109`、`F-115`、`F-116`、`F-123`、`F-127`、`F-136`、`F-142`、`F-157`、`F-159`、`F-165`、`F-180`、`F-194`、`F-207`、`F-209`、`F-230`、`F-255` 等受 `specs/current/architecture/**` 显式契约约束，调整需架构层决策。

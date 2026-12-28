@@ -1,3 +1,4 @@
+import type { SessionDeleteResult } from "@opencorvus-ai/sdk"
 import { t } from "../utils/i18n"
 import { batch } from "solid-js"
 import { clearBoard, setBoardStore, setSelectedSource, boardStore, type BoardSource } from "../store/board"
@@ -16,7 +17,6 @@ import { resetSelectedLiveCursor } from "./selected-stream-cursor"
 import { settleArchiveState, requestDeletion, type ArchiveDeletionOptions } from "./archive-state"
 import {
   apiJson,
-  ApiError,
   serverSettledRequest,
   captureApiAuthority,
   isApiAuthorityCurrent,
@@ -134,7 +134,16 @@ export async function stopConversationSession(target: ConversationStopTarget & {
   }
 }
 
-export async function deleteConversationSession(target: ConversationSessionActionTarget & ArchiveDeletionOptions): Promise<boolean> {
+function confirmedDeletion(receipt: SessionDeleteResult, id: string): boolean {
+  if (receipt?.ok !== true || receipt.sessionID !== id || receipt.authorizationAuditRetained !== true ||
+      !Array.isArray(receipt.residue)) return false
+  if (receipt.status === "tombstoned") return receipt.sessionHistoryRetained === true
+  if (receipt.sessionHistoryRetained !== false || !receipt.cleanupOperationID?.trim()) return false
+  return (receipt.status === "physically_deleted" && receipt.residue.length === 0) ||
+    (receipt.status === "physically_deleted_with_residue" && receipt.residue.length > 0)
+}
+
+export async function deleteConversationSession(target: ConversationSessionActionTarget & ArchiveDeletionOptions): Promise<SessionDeleteResult> {
   const authority = target.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
   const id = target.sessionID.trim()
@@ -146,18 +155,15 @@ export async function deleteConversationSession(target: ConversationSessionActio
   const cached = conversationSessionStore.sessions.find((item) => item.id === id)
   const standalone = isStandaloneConversationTarget(target, cached, boardStore.selectedSource)
   try {
-    try {
-      await requestDeletion(standalone ? canonicalSessionPath(target) : conversationSessionPath(target), authority, target)
-    } catch (error) {
-      if (!(error instanceof ApiError && error.status === 404)) throw error
-    }
-    if (!owns()) return true
+    const receipt = await requestDeletion(standalone ? canonicalSessionPath(target) : conversationSessionPath(target), authority, target)
+    if (!confirmedDeletion(receipt, id)) throw new Error(t("archive.delete_unconfirmed"))
+    if (!owns()) return receipt
     reconcileSessionAfterCommit(id, "delete", () => {
       const epoch = selection.cleanupEpoch()
       if (epoch !== undefined) retireSelectedConversation(epoch, "delete")
       removeSessionRow(id)
     })
-    return true
+    return receipt
   } catch (error) {
     if (owns()) console.error("[conversation-session] delete failed", { sessionID: id, error })
     throw error

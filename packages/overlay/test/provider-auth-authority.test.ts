@@ -40,7 +40,7 @@ for (const directory of ["", "D:/dummy-project"]) {
   test(`API authentication preserves one entry token and exact body in ${directory || "global"} scope`, async () => {
     const authority = captureApiAuthority()
     __setHostTransportForTest(localTransport((r) => r.path.endsWith("prompts") ? [] : { ok: true }))
-    expect(await authenticateSelectedProvider("dummy", dialogs(), { directory, authority })).toBe(true)
+    expect(await authenticateSelectedProvider("dummy", dialogs(), { directory, authority })).toEqual({ ok: true })
     expect(requests.map((r) => ({ path: r.path, authority: r.authority, query: r.query, body: r.body }))).toEqual([
       { path: directory ? "provider/dummy/auth/prompts" : "global/providers/dummy/auth/prompts", authority, query: directory ? { directory } : undefined, body: { kind: "json", value: { method: 0, inputs: {} } } },
       { path: directory ? "provider/dummy/auth/execute" : "global/providers/dummy/auth/execute", authority, query: directory ? { directory } : undefined, body: { kind: "json", value: { method: 0, inputs: { key: "DUMMY_NON_CREDENTIAL" } } } },
@@ -89,7 +89,7 @@ test("current OAuth device callback joins the exact authorize occurrence", async
   setAppStore({ providerAuth: { dummy: [{ type: "oauth", label: "Dummy device" }] } })
   const authority = captureApiAuthority()
   __setHostTransportForTest(localTransport((r) => r.path.endsWith("prompts") ? [] : r.path.endsWith("authorize") ? { url: "https://dummy.invalid", method: "auto", flowID: "dummy-exact-flow" } : { ok: true }))
-  expect(await authorizeProvider("dummy", 0, dialogs(), { authority })).toBe(true)
+  expect(await authorizeProvider("dummy", 0, dialogs(), { authority })).toEqual({ ok: true })
   expect(requests[2]).toMatchObject({ authority, path: "global/providers/dummy/oauth/callback", body: { kind: "json", value: { method: 0, flowID: "dummy-exact-flow" } } })
 })
 
@@ -137,7 +137,7 @@ test("external auth method executes collected prompts directly with the captured
       dialogs({ nativeSelect: async () => "dev" }),
       { authority },
     ),
-  ).toBe(true)
+  ).toEqual({ ok: true })
   expect(requests.map((r) => ({ path: r.path, authority: r.authority, body: r.body }))).toEqual([
     {
       path: "global/providers/amazon-bedrock/auth/prompts",
@@ -183,11 +183,11 @@ test("OAuth notice is delivered alongside instructions and disconnect calls DELE
       dialogs({ showLlmNotice: (message) => notices.push(message) }),
       { authority },
     ),
-  ).toBe(true)
+  ).toEqual({ ok: true })
   expect(notices).toEqual(["Subject to Google terms.\n\nComplete sign-in in your browser."])
 
   requests.length = 0
-  expect(await disconnectProviderAuth("google", { authority })).toBe(true)
+  expect(await disconnectProviderAuth("google", { authority })).toEqual({ ok: true })
   expect(requests).toEqual([
     expect.objectContaining({
       path: "auth/google",

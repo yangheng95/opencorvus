@@ -22,7 +22,9 @@ import {
   providerAuthMethods,
   runProviderAuthMethod,
   type AuthDialogCallbacks,
+  type ProviderAuthReceipt,
 } from "./llm"
+import { settleProviderSaveFollowups } from "./provider-save"
 import { onProviderMutation, publishProviderMutation, type ProviderMutation } from "./provider-mutation"
 import { activeDirectory } from "./workspace"
 import { formatErrorDetails } from "../utils/error-details"
@@ -133,10 +135,12 @@ async function refreshAfterActivation(
   const mutation: ProviderMutation = { authority, scope: { kind: "global" }, providerIDs: [providerID] }
   publishProviderMutation(mutation)
   const sequence = scanSequence
-  const [, report] = await Promise.all([loadProviderInfo(undefined, { authority, directory }), mutationScans.get(mutation)])
-  if (!accepted() || !report || sequence !== scanSequence || report !== currentDiscoveryReport()) return
-  const receipt = activationReceipt(report, providerID, loadedConnectedModelIDs())
-  if (receipt) setActivationReceipts(previous => new Map(previous).set(providerID, receipt))
+  const [issues, report] = await Promise.all([loadProviderInfo(undefined, { authority, directory }), mutationScans.get(mutation)])
+  if (accepted() && report && sequence === scanSequence && report === currentDiscoveryReport()) {
+    const receipt = activationReceipt(report, providerID, loadedConnectedModelIDs())
+    if (receipt) setActivationReceipts(previous => new Map(previous).set(providerID, receipt))
+  }
+  return issues
 }
 
 function ensureMutationSubscription(): void {
@@ -297,21 +301,22 @@ export async function activateDiscoveredProvider(
 
 function buildDiscoveryAuthCallbacks(owns: () => boolean): AuthDialogCallbacks {
   return {
-    nativePrompt: (message, opts) => nativePrompt(message, opts),
+    nativePrompt: (message, opts) => nativePrompt(message, { ...opts, openingGuard: owns }),
     nativeSelect: (message, opts) =>
       nativeSelect(message, {
         ...opts,
+        openingGuard: owns,
         options: opts.options.map((entry) => ({
           value: entry.value,
           label: entry.hint ? `${entry.label} - ${entry.hint}` : entry.label,
         })),
       }),
-    nativeConfirm: (message, opts) => nativeConfirm(message, opts),
+    nativeConfirm: (message, opts) => nativeConfirm(message, { ...opts, openingGuard: owns }),
     nativeOpen,
     externalUrlNeedsUserGesture: getHostTransport().capabilities.ui.externalUrlNeedsUserGesture,
     showLlmNotice: (message, tone = "info", _duration, link) => {
       if (!owns()) return
-      void nativeMessage(message, { title: t("llm.title"), kind: tone, link }).catch((error) => {
+      void nativeMessage(message, { title: t("llm.title"), kind: tone, link, openingGuard: owns }).catch((error) => {
         if (owns()) setDiscoveryError({ cause: error })
       })
     },
@@ -321,7 +326,7 @@ function buildDiscoveryAuthCallbacks(owns: () => boolean): AuthDialogCallbacks {
   }
 }
 
-export async function authenticateDiscoveredProvider(item: ProviderDiscoveryItem): Promise<boolean> {
+export async function authenticateDiscoveredProvider(item: ProviderDiscoveryItem): Promise<ProviderAuthReceipt | false> {
   if (busyProviderIDs().has(item.providerID)) return false
   const { authority, directory, owns: ownsScope } = discoveryScope()
   const selectionEpoch = boardStore.selectEpoch
@@ -337,7 +342,7 @@ export async function authenticateDiscoveredProvider(item: ProviderDiscoveryItem
 
     if (!owns()) return false
     const methods = providerAuthMethods(item.providerID)
-    let authenticated = false
+    let receipt: ProviderAuthReceipt | false = false
 
     if (item.providerID === GOOGLE_AI_PLAN && !methods.some((method) => method.type === "oauth")) {
       setDiscoveryError({ key: "provider.google_ai_plan.unavailable" })
@@ -349,20 +354,22 @@ export async function authenticateDiscoveredProvider(item: ProviderDiscoveryItem
       const targetMethod =
         explicitIndex !== undefined ? methods.find((m) => m.index === explicitIndex) : undefined
       if (targetMethod && methods.length === 1) {
-        authenticated = await runProviderAuthMethod(
+        receipt = await runProviderAuthMethod(
           item.providerID,
           targetMethod,
           callbacks,
-          { directory, authority },
+          { directory, authority, isCurrentDirectory: owns },
         )
       } else {
-        authenticated = await authenticateSelectedProvider(item.providerID, callbacks, {
+        receipt = await authenticateSelectedProvider(item.providerID, callbacks, {
           directory,
           authority,
+          isCurrentDirectory: owns,
         })
       }
     } else {
       const enteredKey = await nativePrompt(t("provider.api_key.label"), {
+        openingGuard: owns,
         title: item.providerName,
         inputLabel: t("provider.api_key.label"),
         inputPlaceholder: t("provider.api_key.placeholder_empty"),
@@ -373,19 +380,32 @@ export async function authenticateDiscoveredProvider(item: ProviderDiscoveryItem
       assertApiAuthorityCurrent(authority)
       if (!owns()) return false
       if (enteredKey && enteredKey.trim()) {
-        await apiJson(`auth/${encodeURIComponent(item.providerID)}`, {
+        receipt = await apiJson<ProviderAuthReceipt>(`auth/${encodeURIComponent(item.providerID)}`, {
           authority,
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ type: "api", key: enteredKey.trim() }),
         })
-        authenticated = true
       }
     }
 
-    if (!authenticated || !owns()) return false
-    await refreshAfterActivation(item.providerID, authority, directory, owns)
-    return true
+    if (!receipt) return false
+    if (!owns()) {
+      publishProviderMutation({ authority, scope: { kind: "global" }, providerIDs: [item.providerID] })
+      return receipt
+    }
+    const refreshIssues = await settleProviderSaveFollowups([
+      { phase: "provider.reload", run: () => refreshAfterActivation(item.providerID, authority, directory, owns) },
+    ], owns)
+    if (owns() && (receipt.issues.length || refreshIssues.length)) {
+      const details = JSON.stringify([...receipt.issues, ...refreshIssues], null, 2)
+      void nativeMessage(t("provider.auth.completed_with_issues"), {
+        title: item.providerName, kind: "warning", details, openingGuard: owns,
+      }).catch(() => {
+        if (owns()) setDiscoveryError({ key: "provider.auth.completed_with_issues", diagnostic: details })
+      })
+    }
+    return receipt
   } catch (error) {
     if (owns()) {
       setDiscoveryError({ cause: error })

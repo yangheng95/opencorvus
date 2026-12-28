@@ -34,6 +34,10 @@ import { sameFileResourceTarget } from "./FileEditorPane.io"
 import type { createFileDocumentPreview } from "./FileEditorPane.document-preview"
 import type { createFilePersistence } from "./FileEditorPane.persistence"
 
+export function markdownWritingMode(view: "source" | "split" | "preview" | null) {
+  return view === "source" || view === "split"
+}
+
 export function createFileLeaveDecisions(preview: ReturnType<typeof createFileDocumentPreview>) {
   const { isBusy, commitCell, target, draftRevision } = preview
 
@@ -312,7 +316,7 @@ export function createFileDraftActions(
       loaded.target.directory === activeDirectory().trim() && ownsFileTarget(loaded.target) && isApiAuthorityCurrent(loaded.readerAuthority) &&
       loaded.value.resourceID === savedBaseline()?.resourceID && !!editorNavigation()
   }
-  const canWriteMarkdown = () => canToggleMarkdownTask() && textView() !== "preview"
+  const canWriteMarkdown = () => canToggleMarkdownTask() && markdownWritingMode(textView())
   function applyWriting(command: MarkdownCommand | { kind: "check"; task: TaskMarker }, expected = draft()) {
     if (
       canApplyMarkdownWritingCommand({
@@ -361,7 +365,7 @@ export function createFileDraftActions(
     const controller = upload = new AbortController()
     const current = () => !controller.signal.aborted && upload === controller && loaded === acceptedContent() &&
       generation === preview.refs.loadGeneration && revision === draftRevision() && baseline === savedBaseline() &&
-      canWriteMarkdown() && editor === editorNavigation() && cursor === editor.selectionKey() && textView() !== "preview" &&
+      canWriteMarkdown() && editor === editorNavigation() && cursor === editor.selectionKey() &&
       preview.refs.readerFrame.isConnected && !preview.refs.readerFrame.closest("[inert],[hidden]") &&
       (document.activeElement === document.body || preview.refs.readerFrame.contains(document.activeElement))
     const targets: (ReturnType<typeof markdownImageTarget> & { bytes: number })[] = []

@@ -24,7 +24,7 @@ import {
   importSkillPackage,
   type SkillUpdateSource,
 } from "../../../services/extensions"
-import { hasEffectiveSkillGrant } from "../../../services/skill-matrix-order"
+import { defaultSkillMountRef, hasEffectiveSkillGrant } from "../../../services/skill-matrix-order"
 import { matchesSearchTerms } from "../../../services/text-search"
 import { createSearchResultNavigation } from "../../ui/SearchField"
 import { type ResourceScope } from "./scope"
@@ -91,7 +91,7 @@ export function createSkillController(scope: ResourceScope) {
   const canMutateSkills = () => skillInventoryCurrent() && skillInventoryWritable() && !loading()
   const poolSkills = createMemo(() => (skillInventoryCurrent() ? (appStore.skills as SkillItem[]) : []))
   const [installedSkillQuery, setInstalledSkillQuery] = createSignal("")
-  const [mountingSkillNames, setMountingSkillNames] = createSignal<Set<string>>(new Set())
+  const [mountingSkills, setMountingSkills] = createSignal<Set<string>>(new Set())
   const matchingInstalledSkills = createMemo(() => {
     const skills = poolSkills()
     const query = installedSkillQuery().trim()
@@ -183,28 +183,37 @@ export function createSkillController(scope: ResourceScope) {
     return read && !read.pending && !read.failure ? appStore.skillMounts : undefined
   }
 
-  function isSkillMountedInActiveSquad(skillName: string): boolean {
-    return hasEffectiveSkillGrant(currentMatrix()?.matrix ?? [], skillName)
+  function skillMountTarget(name: string) {
+    const matrix = currentMatrix()
+    if (!matrix?.active_profile) return
+    const defaultSkillRef = defaultSkillMountRef(matrix.skills, name)
+    if (!defaultSkillRef) return
+    const expertSquadID = matrix.active_profile
+    const key = JSON.stringify([expertSquadID, defaultSkillRef])
+    return {
+      expertSquadID, defaultSkillRef, key,
+      mounted: hasEffectiveSkillGrant(matrix.matrix, defaultSkillRef),
+      mounting: mountingSkills().has(key),
+    }
   }
 
   async function handleMountSkillToActiveSquad(item: SkillItem) {
     const owner = skillScope()
     if (!owner || !canMutateSkills()) return
     const { directory } = owner
-    const expertSquadID = currentMatrix()?.active_profile
-    if (!directory || !expertSquadID || mountingSkillNames().has(item.name)) return
-    setMountingSkillNames((prev) => new Set(prev).add(item.name))
+    const target = skillMountTarget(item.name)
+    if (!directory || !target || target.mounted || target.mounting || item.policy === "deny") return
+    const { expertSquadID, defaultSkillRef, key } = target
+    const ownsTarget = () => skillScope() === owner && skillMountTarget(item.name)?.key === key
+    setMountingSkills((prev) => new Set(prev).add(key))
     setNotice(undefined)
     try {
       const matrix = await batchMountSkillToSquad(
-        { skillName: item.name, expertSquadID, override: true },
-        {
-          ...owner,
-          isCurrentDirectory: () => skillScope() === owner && appStore.skillMounts?.active_profile === expertSquadID,
-        },
+        { defaultSkillRef, expertSquadID, override: true },
+        { ...owner, isCurrentDirectory: ownsTarget },
       )
-      if (skillScope() === owner && appStore.skillMounts?.active_profile === expertSquadID) {
-        if (!hasEffectiveSkillGrant(matrix.matrix, item.name)) {
+      if (ownsTarget() && matrix.active_profile === expertSquadID) {
+        if (!hasEffectiveSkillGrant(matrix.matrix, defaultSkillRef)) {
           setPanelNotice("skill.mount_unavailable", {
             tone: "warning",
             vars: () => ({ name: item.name, squad: expertSquadID }),
@@ -218,12 +227,12 @@ export function createSkillController(scope: ResourceScope) {
         notifyResourceChange()
       }
     } catch (error) {
-      if (skillScope() === owner) setPanelError(error)
+      if (ownsTarget()) setPanelError(error)
     } finally {
       if (skillScope() === owner)
-        setMountingSkillNames((prev) => {
+        setMountingSkills((prev) => {
           const next = new Set(prev)
-          next.delete(item.name)
+          next.delete(key)
           return next
         })
     }
@@ -380,7 +389,7 @@ export function createSkillController(scope: ResourceScope) {
     retireSkillInventory(owner)
     await refreshSkillLibrary(directory)
   }, () => {
-    setMountingSkillNames(new Set<string>())
+    setMountingSkills(new Set<string>())
     setSkillDragActive(false)
   })
 
@@ -477,14 +486,12 @@ export function createSkillController(scope: ResourceScope) {
     poolSkills,
     installedSkillQuery,
     setInstalledSkillQuery,
-    mountingSkillNames,
     matchingInstalledSkills,
     installedSkillSearchHintID,
     hasInstalledSkillResults,
     hasInstalledSkillQuery,
     installedSkillNavigation,
-    currentMatrix,
-    isSkillMountedInActiveSquad,
+    skillMountTarget,
     handleMountSkillToActiveSquad,
     handleRemoveSkill,
     handleUpdateSkill,

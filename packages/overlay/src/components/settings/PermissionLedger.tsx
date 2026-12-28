@@ -1,12 +1,15 @@
-import { For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js"
 import { displayMcpName } from "@opencorvus-ai/util/mcp-name"
 import { localeTag, t } from "../../utils/i18n"
 import { permissionEffectLabel } from "../../utils/permission-effect-label"
 import { describePermissionGrantScope, permissionGrantScopeSummary } from "../../utils/permission-grant-scope"
-import { apiJson, type ApiAuthority } from "../../services/api"
+import { apiJson, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
+import { formatErrorDetails } from "../../services/diagnostics"
 import type { PermissionMode } from "../../services/permission-mode"
 import { directoryScopedPath } from "../../services/task-path"
 import type { BadgeTone } from "../ui/Badge"
+import { Button } from "../ui/Button"
+import { Feedback } from "../ui/Feedback"
 import { Disclosure } from "../ui/Disclosure"
 import type { SegmentedControlOption } from "../ui/SegmentedControl"
 
@@ -133,30 +136,113 @@ export function PermissionScope(props: { scope: Record<string, unknown> | null |
   )
 }
 export type PermissionRecordScope = { directory: string; authority: ApiAuthority }
-type PermissionRecords = { grants: PermissionLedgerEvent[]; history: PermissionLedgerEvent[] }
+type PermissionRecords = PermissionLedgerEvent[]
 type PermissionRecordFailure = { error: unknown }
-export type PermissionRecordRead = { scope: PermissionRecordScope } & (
+type PermissionRecordRead = { scope: PermissionRecordScope } & (
   | { kind: "loading"; accepted?: PermissionRecords; failure?: PermissionRecordFailure }
   | { kind: "failed"; accepted?: PermissionRecords; failure: PermissionRecordFailure }
   | { kind: "ready"; accepted: PermissionRecords }
 )
 
-export async function permissionRecords(
-  { directory, authority }: PermissionRecordScope,
-  signal?: AbortSignal,
-): Promise<PermissionRecords> {
-  const [grants, history] = await Promise.all([
-    apiJson<PermissionLedgerEvent[]>(directoryScopedPath("permission/grants", directory, "permission grants"), {
-      authority,
-      signal,
-    }),
-    apiJson<PermissionLedgerEvent[]>(directoryScopedPath("permission/history", directory, "permission history"), {
-      authority,
-      signal,
-    }),
-  ])
-  return { grants, history }
+export function createPermissionRecords(
+  resource: "grants" | "history",
+  scope: () => PermissionRecordScope | undefined,
+  expanded: () => boolean,
+) {
+  const [read, setRead] = createSignal<PermissionRecordRead>()
+  const current = () => read()?.scope === scope() ? read() : undefined
+  const accepted = createMemo(() => current()?.accepted)
+  const busy = () => current()?.kind === "loading"
+  const failure = () => {
+    const state = current()
+    return state?.kind === "failed" || state?.kind === "loading" ? state.failure : undefined
+  }
+  let pending: AbortController | undefined
+  let refreshButton: HTMLButtonElement | undefined
+  let feedback: HTMLDivElement | undefined
+
+  async function refresh(invalidate = false) {
+    if (invalidate) {
+      pending?.abort()
+      setRead(undefined)
+    }
+    const owner = scope()
+    if (!owner || !expanded() || busy()) return
+    const controller = new AbortController()
+    pending = controller
+    const owns = () => !controller.signal.aborted && pending === controller && expanded() &&
+      scope() === owner && isApiAuthorityCurrent(owner.authority)
+    const previous = accepted()
+    setRead({ kind: "loading", scope: owner, accepted: previous, failure: failure() })
+    try {
+      const records = await apiJson<PermissionRecords>(
+        directoryScopedPath(`permission/${resource}`, owner.directory, `permission ${resource}`),
+        { authority: owner.authority, signal: controller.signal },
+      )
+      if (!owns()) return
+      if (refreshButton?.isConnected && feedback?.contains(document.activeElement)) {
+        refreshButton.focus({ preventScroll: true })
+      }
+      setRead({ kind: "ready", scope: owner, accepted: records })
+    } catch (error) {
+      if (owns()) setRead({ kind: "failed", scope: owner, accepted: previous, failure: { error } })
+    } finally {
+      if (pending === controller) pending = undefined
+    }
+  }
+
+  createEffect(on([scope, expanded], ([owner, open], previous) => {
+    if (owner !== previous?.[0]) setRead(undefined)
+    if (owner && open) void refresh()
+    onCleanup(() => {
+      pending?.abort()
+      pending = undefined
+      const state = current()
+      if (state?.kind !== "loading") return
+      if (state.failure) setRead({ ...state, kind: "failed", failure: state.failure })
+      else if (state.accepted) setRead({ kind: "ready", scope: state.scope, accepted: state.accepted })
+      else setRead(undefined)
+    })
+  }))
+
+  function Toolbar(props: { description: string }) {
+    return (
+      <>
+        <div class="permission-records-toolbar">
+          <p class="permission-record-hint">{props.description}</p>
+          <Button
+            size="sm"
+            variant="outline"
+            tone="neutral"
+            data-ui={`permissions-${resource}-refresh`}
+            disabled={!scope()}
+            aria-disabled={busy() || undefined}
+            aria-busy={busy() || undefined}
+            ref={refreshButton}
+            onClick={() => void refresh()}
+          >
+            {t(busy()
+              ? failure() ? "common.retrying" : "common.loading"
+              : failure() ? "common.retry" : "common.refresh")}
+          </Button>
+        </div>
+        <Show when={busy() && !failure()}>
+          <Feedback>{t(accepted() ? "permissions.refreshing_records" : "permissions.loading")}</Feedback>
+        </Show>
+        <Show when={failure()}>
+          {(issue) => (
+            <Feedback ref={feedback} tone="error" details={formatErrorDetails(issue().error)}>
+              {t(accepted() ? "permissions.refresh_records_failed" : "permissions.load_failed")}
+            </Feedback>
+          )}
+        </Show>
+      </>
+    )
+  }
+
+  return { current, accepted, refresh, Toolbar }
 }
+
 export function operationStatus(events: PermissionLedgerEvent[]): { label: string; tone: BadgeTone } {
   // Each request has one execution attempt. Reconciliation settles an unknown outcome.
   const facts = new Map<string, PermissionLedgerEvent>()

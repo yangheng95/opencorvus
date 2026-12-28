@@ -32,7 +32,7 @@ import { SettingsEmpty, SettingsGroup, SettingsRow } from "./layout"
 import { SettingsProjectScope } from "./SettingsProjectScope"
 import { createSettingsProjectFolderPicker, SettingsProjectFolderButton } from "./SettingsProjectFolderButton"
 import {
-  type PermissionLedgerEvent, type PermissionRecordScope, type PermissionRecordRead, permissionRecords, operationStatus,
+  type PermissionLedgerEvent, type PermissionRecordScope, createPermissionRecords, operationStatus,
   permissionProviderLabel, eventLabel, effectLabel, scopeLabel, formatTime, modeOptions, PermissionScope,
 } from "./PermissionLedger"
 
@@ -92,11 +92,15 @@ export function PermissionsSettingsGroup() {
   }
 
   const [recordsOpen, setRecordsOpen] = createSignal(false)
+  const [grantsOpen, setGrantsOpen] = createSignal(false)
+  const [historyOpen, setHistoryOpen] = createSignal(false)
+  let historyTrigger: HTMLElement | undefined
   createEffect(() => {
     if (!dialogStore.config.open || dialogStore.config.pendingSection !== "permission-history") return
     setRecordsOpen(true)
+    setHistoryOpen(true)
     const frame = requestAnimationFrame(() => {
-      const target = directory() ? recordsTrigger : projectRow?.querySelector("button")
+      const target = directory() ? historyTrigger : projectRow?.querySelector("button")
       if (!target?.isConnected) return
       target.scrollIntoView({ block: "start" })
       target.focus({ preventScroll: true })
@@ -104,97 +108,29 @@ export function PermissionsSettingsGroup() {
     })
     onCleanup(() => cancelAnimationFrame(frame))
   })
-  const [visibleCount, setVisibleCount] = createSignal(6)
+  const historyPageSize = 6
+  const [visibleCount, setVisibleCount] = createSignal(historyPageSize)
   const [revoking, setRevoking] = createSignal("")
   const [revokeError, setRevokeError] = createSignal("")
   const recordsScope = createMemo<PermissionRecordScope | undefined>(() => {
     const path = directory()
     return path && appStore.connected ? { directory: path, authority: captureApiAuthority() } : undefined
   })
-  const [recordRead, setRecordRead] = createSignal<PermissionRecordRead>()
-  let recordsRefreshButton: HTMLButtonElement | undefined
+  const grants = createPermissionRecords("grants", recordsScope, () => recordsOpen() && grantsOpen())
+  const history = createPermissionRecords("history", recordsScope, () => recordsOpen() && historyOpen())
   let grantsSection: HTMLDetailsElement | undefined
   let grantsTrigger: HTMLElement | undefined
-  let recordFeedback: HTMLDivElement | undefined
-  let recordsController: AbortController | undefined
-  let readSequence = 0
   let revokeGeneration = 0
-  const abortRecordsRead = () => {
-    recordsController?.abort()
-    recordsController = undefined
-  }
-  onCleanup(() => {
-    readSequence++
+  createEffect(on(recordsScope, () => {
     revokeGeneration++
-    abortRecordsRead()
-  })
-
-  const currentRecordRead = () => {
-    const read = recordRead()
-    return read?.scope === recordsScope() ? read : undefined
-  }
-  const currentRecords = () => currentRecordRead()?.accepted
-  const recordsBusy = () => currentRecordRead()?.kind === "loading"
-  const recordFailure = () => {
-    const read = currentRecordRead()
-    return read?.kind === "failed" || read?.kind === "loading" ? read.failure : undefined
-  }
-
-  async function refreshRecords(scope = recordsScope(), retireAccepted = false): Promise<void> {
-    if (!scope || scope !== recordsScope() || (recordsBusy() && !retireAccepted)) return
-    abortRecordsRead()
-    const controller = new AbortController()
-    recordsController = controller
-    const sequence = ++readSequence
-    const owns = () =>
-      modeMounted &&
-      sequence === readSequence &&
-      !controller.signal.aborted &&
-      recordsScope() === scope &&
-      isApiAuthorityCurrent(scope.authority)
-    const accepted = retireAccepted ? undefined : currentRecords()
-    const failure = retireAccepted ? undefined : recordFailure()
-    setRecordRead({ kind: "loading", scope, accepted, failure })
-    try {
-      const records = await permissionRecords(scope, controller.signal)
-      if (!owns()) return
-      if (recordsOpen() && recordsRefreshButton?.isConnected && recordFeedback?.contains(document.activeElement)) {
-        recordsRefreshButton.focus({ preventScroll: true })
-      }
-      setRecordRead({ kind: "ready", scope, accepted: records })
-    } catch (error) {
-      if (owns()) setRecordRead({ kind: "failed", scope, accepted, failure: { error } })
-    } finally {
-      if (recordsController === controller) recordsController = undefined
-    }
-  }
-
-  createEffect(on([recordsScope, recordsOpen], ([scope, open], previous) => {
-    if (scope !== previous?.[0]) {
-      revokeGeneration++
-      setVisibleCount(6)
-      setRevoking("")
-      setRevokeError("")
-      setRecordRead(undefined)
-    }
-    if (scope && open) {
-      void refreshRecords(scope)
-      return
-    }
-    readSequence++
-    abortRecordsRead()
-    setRecordRead((current) => {
-      if (!current || current.kind !== "loading") return current
-      if (current.failure) {
-        return { kind: "failed", scope: current.scope, accepted: current.accepted, failure: current.failure }
-      }
-      if (current.accepted) return { kind: "ready", scope: current.scope, accepted: current.accepted }
-      return undefined
-    })
+    setVisibleCount(historyPageSize)
+    setRevoking("")
+    setRevokeError("")
   }))
+
   const operations = createMemo(() => {
     const grouped = new Map<string, PermissionLedgerEvent[]>()
-    for (const event of currentRecords()?.history ?? []) {
+    for (const event of history.accepted() ?? []) {
       const events = grouped.get(event.request_id)
       if (events) events.push(event)
       else grouped.set(event.request_id, [event])
@@ -205,12 +141,11 @@ export function PermissionsSettingsGroup() {
       owner: events.find((event) => event.event_type === "requested"),
     }))
   })
-  const owners = createMemo(() => new Map(operations().map((operation) => [operation.id, operation.owner])))
   const title = (owner: PermissionLedgerEvent | undefined) =>
     owner?.tool_name || owner?.summary || t("permissions.unknown_operation")
   const revoke = async (grantID: string, origin?: HTMLButtonElement) => {
     const scope = recordsScope()
-    if (!scope || revoking() || currentRecordRead()?.kind !== "ready") return
+    if (!scope || revoking() || grants.current()?.kind !== "ready") return
     const hadFocus = origin !== undefined && document.activeElement === origin
     const generation = ++revokeGeneration
     const ownsRevoke = () =>
@@ -226,16 +161,11 @@ export function PermissionsSettingsGroup() {
         authority: scope.authority,
       })
       if (ownsRevoke()) {
-        await refreshRecords(scope, true)
-        if (ownsRevoke() && hadFocus && (!origin?.isConnected || document.activeElement === document.body)) {
+        void history.refresh(true)
+        await grants.refresh(true)
+        if (ownsRevoke() && recordsOpen() && grantsOpen() && hadFocus && document.activeElement === document.body) {
           const nextRevoke = grantsSection?.querySelector<HTMLButtonElement>('button[data-ui="permissions-grant-revoke"]:enabled')
-          const target = nextRevoke?.isConnected
-            ? nextRevoke
-            : grantsTrigger?.isConnected
-              ? grantsTrigger
-              : recordsRefreshButton?.isConnected
-                ? recordsRefreshButton
-                : undefined
+          const target = nextRevoke?.isConnected ? nextRevoke : grantsTrigger
           target?.focus({ preventScroll: true })
         }
       }
@@ -368,220 +298,203 @@ export function PermissionsSettingsGroup() {
                 directory={directory()}
                 customName={workLedgerProject(directory())?.title}
               />
-              <Button
-                size="sm"
-                variant="outline"
-                tone="neutral"
-                data-ui="permissions-records-refresh"
-                disabled={!recordsScope()}
-                aria-disabled={recordsBusy() || undefined}
-                aria-busy={recordsBusy() || undefined}
-                ref={recordsRefreshButton}
-                onClick={() => {
-                  if (!recordsBusy()) void refreshRecords()
-                }}
-              >
-                {t(recordsBusy()
-                  ? recordFailure() ? "common.retrying" : "common.loading"
-                  : recordFailure() ? "common.retry" : "common.refresh")}
-              </Button>
             </div>
             <Show when={!recordsScope()}>
               <Feedback tone="info">{t("permissions.records_disconnected")}</Feedback>
             </Show>
-            <Show when={recordsBusy() && !recordFailure()}>
-              <Feedback>{t(currentRecords() ? "permissions.refreshing_records" : "permissions.loading")}</Feedback>
-            </Show>
-            <Show when={recordFailure()}>
-              {(failure) => (
-                <Feedback ref={recordFeedback} tone="error" details={formatErrorDetails(failure().error)}>
-                  {t(currentRecords() ? "permissions.refresh_records_failed" : "permissions.load_failed")}
-                </Feedback>
-              )}
-            </Show>
-            <Show when={currentRecords()}>
-              <Disclosure.Root class="permission-grants" ref={grantsSection}>
-                <Disclosure.Trigger indicatorPosition="end" ref={(element) => (grantsTrigger = element)}>
-                  <span>{t("permissions.active_grants")}</span>
-                  <Badge size="sm">{formatNumber(currentRecords()?.grants.length ?? 0)}</Badge>
-                </Disclosure.Trigger>
-                <Disclosure.Content>
-                  <p class="permission-record-hint">{t("permissions.active_grants_desc")}</p>
-                  <Show
-                    when={currentRecords()?.grants.length}
+            <Disclosure.Root class="permission-grants" ref={grantsSection} open={grantsOpen()} onOpenChange={setGrantsOpen}>
+              <Disclosure.Trigger indicatorPosition="end" ref={(element) => (grantsTrigger = element)}>
+                <span>{t("permissions.active_grants")}</span>
+                <Show when={grants.accepted()}>{(rows) => <Badge size="sm">{formatNumber(rows().length)}</Badge>}</Show>
+              </Disclosure.Trigger>
+              <Disclosure.Content>
+                <grants.Toolbar description={t("permissions.active_grants_desc")} />
+                <Show when={grants.accepted()}>
+                  <For
+                    each={grants.accepted()}
                     fallback={<p class="permission-record-hint">{t("permissions.no_active_grants")}</p>}
                   >
-                    <For each={currentRecords()?.grants}>
-                      {(grant) => {
-                        const grantScopeObject = () => grant.scope ?? owners().get(grant.request_id)?.scope
-                        const grantScopeSummary = () => permissionGrantScopeSummary(grantScopeObject())
+                    {(grant) => (
+                      <SettingsRow
+                        title={title(grant)}
+                        desc={[
+                          effectLabel(grant.effect_class),
+                          scopeLabel(grant.decision_scope),
+                          permissionGrantScopeSummary(grant.scope),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                        meta={formatTime(grant.time_created)}
+                        actions={
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            tone="danger"
+                            data-ui="permissions-grant-revoke"
+                            aria-disabled={(!!revoking() || grants.current()?.kind !== "ready") || undefined}
+                            aria-busy={revoking() === grant.id || undefined}
+                            onClick={(event) => {
+                              if (!revoking() && grants.current()?.kind === "ready") {
+                                void revoke(grant.id, event.currentTarget)
+                              }
+                            }}
+                          >
+                            {revoking() === grant.id ? t("permissions.revoking") : t("permissions.revoke")}
+                          </Button>
+                        }
+                      >
+                        <Disclosure.Root>
+                          <Disclosure.Trigger>{t("permissions.exact_scope")}</Disclosure.Trigger>
+                          <Disclosure.Content>
+                            <PermissionScope scope={grant.scope} />
+                          </Disclosure.Content>
+                        </Disclosure.Root>
+                      </SettingsRow>
+                    )}
+                  </For>
+                </Show>
+                <Show when={revokeError()}>
+                  <Feedback tone="error">{revokeError()}</Feedback>
+                </Show>
+              </Disclosure.Content>
+            </Disclosure.Root>
+            <Disclosure.Root open={historyOpen()} onOpenChange={setHistoryOpen}>
+              <Disclosure.Trigger indicatorPosition="end" ref={(element) => (historyTrigger = element)}>
+                <span>{t("permissions.recent_history")}</span>
+                <Show when={history.accepted()}>
+                  <span>{tc("permissions.operation_count", operations().length, { count: formatNumber(operations().length) })}</span>
+                </Show>
+              </Disclosure.Trigger>
+              <Disclosure.Content>
+                <history.Toolbar description={t("permissions.recent_history_desc")} />
+                <Show when={history.accepted()}>
+                  <Show when={operations().length} fallback={<SettingsEmpty>{t("permissions.no_history")}</SettingsEmpty>}>
+                    <For each={operations().slice(0, visibleCount())}>
+                      {(operation) => {
+                        const [operationOpen, setOperationOpen] = createSignal(false)
+                        const originalScope = history.current()!.scope
+                        const status = () => operationStatus(operation.events)
+                        const approval = () => {
+                          const retiredGrant = operation.events.find(
+                            (event) => event.event_type === "revoked" || event.event_type === "expired",
+                          )
+                          if (retiredGrant) return eventLabel(retiredGrant)
+                          const decidedByWorkspaceAuto = operation.events.some(
+                            (event) => event.event_type === "allowed_once" && event.actor_id === "workspace-auto-policy",
+                          )
+                          if (decidedByWorkspaceAuto) return t("permissions.mode_workspace_auto")
+                          return operation.owner?.mode === "full_access"
+                            ? t("permissions.mode_full_access")
+                            : scopeLabel(
+                                operation.events.find((event) =>
+                                  ["allowed_once", "grant_created", "grant_used", "denied"].includes(event.event_type),
+                                )?.decision_scope ?? null,
+                              )
+                        }
                         return (
-                        <SettingsRow
-                          title={title(owners().get(grant.request_id) ?? grant)}
-                          desc={[
-                            effectLabel(owners().get(grant.request_id)?.effect_class ?? grant.effect_class),
-                            scopeLabel(grant.decision_scope),
-                            grantScopeSummary(),
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
-                          meta={formatTime(grant.time_created)}
-                          actions={
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              tone="danger"
-                              data-ui="permissions-grant-revoke"
-                              aria-disabled={(!!revoking() || currentRecordRead()?.kind !== "ready") || undefined}
-                              aria-busy={revoking() === grant.id || undefined}
-                              onClick={(event) => {
-                                if (!revoking() && currentRecordRead()?.kind === "ready") {
-                                  void revoke(grant.id, event.currentTarget)
-                                }
-                              }}
-                            >
-                              {revoking() === grant.id ? t("permissions.revoking") : t("permissions.revoke")}
-                            </Button>
-                          }
-                        >
-                          <Disclosure.Root>
-                            <Disclosure.Trigger>{t("permissions.exact_scope")}</Disclosure.Trigger>
-                            <Disclosure.Content>
-                              <PermissionScope scope={grantScopeObject()} />
+                          <Disclosure.Root class="permission-operation" onOpenChange={setOperationOpen}>
+                            <Disclosure.Trigger indicatorPosition="end" class="permission-operation-trigger">
+                              <span class="permission-record-copy">
+                                <strong>{title(operation.owner)}</strong>
+                                <span>
+                                  {[effectLabel(operation.owner?.effect_class), approval()].filter(Boolean).join(" · ")}
+                                </span>
+                              </span>
+                              <span class="permission-record-result">
+                                <Badge size="sm" tone={status().tone}>
+                                  {status().label}
+                                </Badge>
+                                <time
+                                  dateTime={new Date(
+                                    operation.owner?.time_created ?? operation.events[0].time_created,
+                                  ).toISOString()}
+                                >
+                                  {formatTime(operation.owner?.time_created ?? operation.events[0].time_created)}
+                                </time>
+                              </span>
+                            </Disclosure.Trigger>
+                            <Disclosure.Content class="permission-operation-details">
+                              <Show when={recordsOpen() && historyOpen() && operationOpen()}>
+                                <div class="permission-request">
+                                  <PermissionOperation source={{
+                                    authority: originalScope.authority,
+                                    directory: originalScope.directory,
+                                    sessionID: operation.owner?.session_id,
+                                    messageID: operation.owner?.message_id,
+                                    callID: operation.owner?.tool_call_id,
+                                    toolName: operation.owner?.tool_name,
+                                    scope: operation.owner?.scope,
+                                  }} />
+                                </div>
+                              </Show>
+                              <ol class="permission-timeline">
+                                <For each={[...operation.events].reverse()}>
+                                  {(event) => (
+                                    <li>
+                                      <div>
+                                        <span>{eventLabel(event)}</span>
+                                        <time title={new Date(event.time_created).toLocaleString(localeTag())} dateTime={new Date(event.time_created).toISOString()}>
+                                          {new Date(event.time_created).toLocaleTimeString(localeTag())}
+                                        </time>
+                                      </div>
+                                      <Show when={event.decision_scope}>
+                                        <small>{scopeLabel(event.decision_scope)}</small>
+                                      </Show>
+                                    </li>
+                                  )}
+                                </For>
+                              </ol>
+                              <Disclosure.Root>
+                                <Disclosure.Trigger>{t("permissions.technical_details")}</Disclosure.Trigger>
+                                <Disclosure.Content>
+                                  <dl class="permission-facts">
+                                    <dt>{t("permissions.request_id")}</dt>
+                                    <dd>{operation.id}</dd>
+                                    <dt>{t("permissions.provider")}</dt>
+                                    <dd class="mcp-connection-name">{permissionProviderLabel(operation.owner)}</dd>
+                                    <dt>{t("permissions.session")}</dt>
+                                    <dd>{operation.owner?.task_id || operation.owner?.session_id}</dd>
+                                    <For each={[...operation.events].reverse()}>
+                                      {(event) => (
+                                        <Show when={event.reason}>
+                                          <dt>
+                                            {t("permissions.recorded_reason")} · {eventLabel(event)}
+                                          </dt>
+                                          <dd title={event.id}>{event.reason}</dd>
+                                        </Show>
+                                      )}
+                                    </For>
+                                  </dl>
+                                  <pre class="permission-scope">{JSON.stringify(operation.owner?.scope, null, 2)}</pre>
+                                </Disclosure.Content>
+                              </Disclosure.Root>
                             </Disclosure.Content>
                           </Disclosure.Root>
-                        </SettingsRow>
                         )
                       }}
                     </For>
+                    <Show when={operations().length > visibleCount()}>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        tone="neutral"
+                        onClick={(event) => {
+                          const first = visibleCount()
+                          const focused = document.activeElement === event.currentTarget
+                          setVisibleCount(Math.min(first + historyPageSize, operations().length))
+                          if (focused) {
+                            const section = historyTrigger?.closest("details")
+                            section?.querySelectorAll<HTMLElement>(".permission-operation-trigger")[first]?.focus()
+                          }
+                        }}
+                      >
+                        {t("permissions.show_more", { count: formatNumber(operations().length - visibleCount()) })}
+                      </Button>
+                    </Show>
                   </Show>
-                  <Show when={revokeError()}>
-                    <Feedback tone="error">{revokeError()}</Feedback>
-                  </Show>
-                </Disclosure.Content>
-              </Disclosure.Root>
-              <div class="permission-history-heading">
-                <strong>{t("permissions.recent_history")}</strong>
-                <span>{tc("permissions.operation_count", operations().length, { count: operations().length.toLocaleString(localeTag()) })}</span>
-              </div>
-              <p class="permission-record-hint">{t("permissions.recent_history_desc")}</p>
-              <Show when={operations().length} fallback={<SettingsEmpty>{t("permissions.no_history")}</SettingsEmpty>}>
-                <For each={operations().slice(0, visibleCount())}>
-                  {(operation) => {
-                    const [operationOpen, setOperationOpen] = createSignal(false)
-                    const originalScope = currentRecordRead()!.scope
-                    const status = () => operationStatus(operation.events)
-                    const approval = () => {
-                      const retiredGrant = operation.events.find(
-                        (event) => event.event_type === "revoked" || event.event_type === "expired",
-                      )
-                      if (retiredGrant) return eventLabel(retiredGrant)
-                      const decidedByWorkspaceAuto = operation.events.some(
-                        (event) => event.event_type === "allowed_once" && event.actor_id === "workspace-auto-policy",
-                      )
-                      if (decidedByWorkspaceAuto) return t("permissions.mode_workspace_auto")
-                      return operation.owner?.mode === "full_access"
-                        ? t("permissions.mode_full_access")
-                        : scopeLabel(
-                            operation.events.find((event) =>
-                              ["allowed_once", "grant_created", "grant_used", "denied"].includes(event.event_type),
-                            )?.decision_scope ?? null,
-                          )
-                    }
-                    return (
-                      <Disclosure.Root class="permission-operation" onOpenChange={setOperationOpen}>
-                        <Disclosure.Trigger indicatorPosition="end" class="permission-operation-trigger">
-                          <span class="permission-record-copy">
-                            <strong>{title(operation.owner)}</strong>
-                            <span>
-                              {[effectLabel(operation.owner?.effect_class), approval()].filter(Boolean).join(" · ")}
-                            </span>
-                          </span>
-                          <span class="permission-record-result">
-                            <Badge size="sm" tone={status().tone}>
-                              {status().label}
-                            </Badge>
-                            <time
-                              dateTime={new Date(
-                                operation.owner?.time_created ?? operation.events[0].time_created,
-                              ).toISOString()}
-                            >
-                              {formatTime(operation.owner?.time_created ?? operation.events[0].time_created)}
-                            </time>
-                          </span>
-                        </Disclosure.Trigger>
-                        <Disclosure.Content class="permission-operation-details">
-                          <Show when={operationOpen()}>
-                            <div class="permission-request">
-                              <PermissionOperation source={{
-                                authority: originalScope.authority,
-                                directory: originalScope.directory,
-                                sessionID: operation.owner?.session_id,
-                                messageID: operation.owner?.message_id,
-                                callID: operation.owner?.tool_call_id,
-                                toolName: operation.owner?.tool_name,
-                                scope: operation.owner?.scope,
-                              }} />
-                            </div>
-                          </Show>
-                          <ol class="permission-timeline">
-                            <For each={[...operation.events].reverse()}>
-                              {(event) => (
-                                <li>
-                                  <div>
-                                    <span>{eventLabel(event)}</span>
-                                    <time title={new Date(event.time_created).toLocaleString(localeTag())} dateTime={new Date(event.time_created).toISOString()}>
-                                      {new Date(event.time_created).toLocaleTimeString(localeTag())}
-                                    </time>
-                                  </div>
-                                  <Show when={event.decision_scope}>
-                                    <small>{scopeLabel(event.decision_scope)}</small>
-                                  </Show>
-                                </li>
-                              )}
-                            </For>
-                          </ol>
-                          <Disclosure.Root>
-                            <Disclosure.Trigger>{t("permissions.technical_details")}</Disclosure.Trigger>
-                            <Disclosure.Content>
-                              <dl class="permission-facts">
-                                <dt>{t("permissions.request_id")}</dt>
-                                <dd>{operation.id}</dd>
-                                <dt>{t("permissions.provider")}</dt>
-                                <dd class="mcp-connection-name">{permissionProviderLabel(operation.owner)}</dd>
-                                <dt>{t("permissions.session")}</dt>
-                                <dd>{operation.owner?.task_id || operation.owner?.session_id}</dd>
-                                <For each={[...operation.events].reverse()}>
-                                  {(event) => (
-                                    <Show when={event.reason}>
-                                      <dt>
-                                        {t("permissions.recorded_reason")} · {eventLabel(event)}
-                                      </dt>
-                                      <dd title={event.id}>{event.reason}</dd>
-                                    </Show>
-                                  )}
-                                </For>
-                              </dl>
-                              <pre class="permission-scope">{JSON.stringify(operation.owner?.scope, null, 2)}</pre>
-                            </Disclosure.Content>
-                          </Disclosure.Root>
-                        </Disclosure.Content>
-                      </Disclosure.Root>
-                    )
-                  }}
-                </For>
-                <Show when={operations().length > visibleCount()}>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    tone="neutral"
-                    onClick={() => setVisibleCount((count) => count + 6)}
-                  >
-                    {t("permissions.show_more", { count: formatNumber(operations().length - visibleCount()) })}
-                  </Button>
                 </Show>
-              </Show>
-            </Show>
+              </Disclosure.Content>
+            </Disclosure.Root>
           </Disclosure.Content>
         </Disclosure.Root>
       </Show>

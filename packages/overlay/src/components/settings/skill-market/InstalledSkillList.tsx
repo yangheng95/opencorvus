@@ -1,6 +1,6 @@
 import { Disclosure } from "../../ui/Disclosure"
 import { Feedback } from "../../ui/Feedback"
-import { For, Show } from "solid-js"
+import { createMemo, For, Show } from "solid-js"
 import { t } from "../../../utils/i18n"
 import { builtinSkillDescription } from "../../../utils/builtin-skill-description"
 import { formatErrorDetails } from "../../../services/diagnostics"
@@ -62,14 +62,12 @@ export function InstalledSkillList(input: { model: SkillModel }) {
     poolSkills,
     installedSkillQuery,
     setInstalledSkillQuery,
-    mountingSkillNames,
     matchingInstalledSkills,
     installedSkillSearchHintID,
     hasInstalledSkillResults,
     hasInstalledSkillQuery,
     installedSkillNavigation,
-    currentMatrix,
-    isSkillMountedInActiveSquad,
+    skillMountTarget,
     handleMountSkillToActiveSquad,
     handleRemoveSkill,
     handleUpdateSkill,
@@ -216,8 +214,9 @@ export function InstalledSkillList(input: { model: SkillModel }) {
                 const policyDenied = () => item.policy === "deny"
                 const mergedLocations = () =>
                   (item as SkillItem & { merged_locations?: string[] }).merged_locations ?? []
-                const mounting = () => mountingSkillNames().has(item.name)
-                const mounted = () => isSkillMountedInActiveSquad(item.name)
+                const target = createMemo(() => skillMountTarget(item.name))
+                const mounting = () => target()?.mounting
+                const mounted = () => target()?.mounted
                 const localizedDesc = () => builtinSkillDescription(item)
                 return (
                   <Disclosure.Root
@@ -288,7 +287,7 @@ export function InstalledSkillList(input: { model: SkillModel }) {
                                 size="sm"
                                 tone={mounted() ? "neutral" : "accent"}
                                 data-ui="skill-mount-to-squad"
-                                disabled={!currentMatrix() || !canMutateSkills() || mounting() || mounted() || policyDenied()}
+                                disabled={!target() || !canMutateSkills() || mounting() || mounted() || policyDenied()}
                                 aria-busy={mounting() || undefined}
                                 aria-label={`${
                                   mounting()

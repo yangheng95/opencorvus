@@ -12,9 +12,8 @@ import { settingsStore } from "../store/settings"
 import { activeProjectDirectory } from "../services/project-directory"
 import { type ConfigDialogTab } from "../store/dialog"
 import { usesNativeMacosMenu } from "../services/native-menu"
-import { resolveFileShortcut } from "./titlebar/TitlebarMenubar.items"
-import { MACOS_SEARCH_SHORTCUT, SEARCH_SHORTCUT } from "./titlebar/file-shortcuts"
-import { COMMAND_PALETTE_SHORTCUT } from "./CommandPalette"
+import { DOCK_SHORTCUTS, dockPanelShortcut, MACOS_SEARCH_SHORTCUT, SEARCH_SHORTCUT, resolveFileShortcut } from "./titlebar/file-shortcuts"
+import { COMMAND_PALETTE_SHORTCUT, primaryShortcut, QUICK_OPEN_SHORTCUT } from "../solid/hotkey"
 import { getHostTransport } from "../services/host-transport-runtime"
 import { desktopUpdateSupported } from "../services/desktop-update"
 import { formatErrorDetails } from "../services/diagnostics"
@@ -315,21 +314,21 @@ export function createConfigPanels(props: {
                     <SettingsRow align="center" title={t("about.shortcut_devtools")} actions={<kbd>F12</kbd>} />
                   </Show>
                   <Show when={capabilities.ui.overlayZoomHotkeys}>
-                    <SettingsRow align="center" title={t("about.shortcut_zoom_in")} actions={<kbd>Ctrl +</kbd>} />
-                    <SettingsRow align="center" title={t("about.shortcut_zoom_out")} actions={<kbd>Ctrl -</kbd>} />
-                    <SettingsRow align="center" title={t("about.shortcut_zoom_reset")} actions={<kbd>Ctrl 0</kbd>} />
+                    <SettingsRow align="center" title={t("about.shortcut_zoom_in")} actions={<kbd>{primaryShortcut("=").display}</kbd>} />
+                    <SettingsRow align="center" title={t("about.shortcut_zoom_out")} actions={<kbd>{primaryShortcut("-").display}</kbd>} />
+                    <SettingsRow align="center" title={t("about.shortcut_zoom_reset")} actions={<kbd>{primaryShortcut("0").display}</kbd>} />
                   </Show>
                   <Show when={newChatShortcut}>
                     {(shortcut) => (
                       <SettingsRow align="center" title={t("titlebar.file.new_chat")} actions={<kbd>{shortcut().display}</kbd>} />
                     )}
                   </Show>
-                  <SettingsRow align="center" title={t("command_palette.label")} actions={<kbd>{isMacosNativeMenu ? "⌘K" : COMMAND_PALETTE_SHORTCUT.display}</kbd>} />
+                  <SettingsRow align="center" title={t("command_palette.label")} actions={<kbd>{COMMAND_PALETTE_SHORTCUT.display}</kbd>} />
                   <SettingsRow align="center" title={t("titlebar.edit.search")} actions={<kbd>{isMacosNativeMenu ? MACOS_SEARCH_SHORTCUT.display : SEARCH_SHORTCUT.display}</kbd>} />
-                  <SettingsRow align="center" title={t("quick_open.title")} actions={<kbd>Ctrl+P</kbd>} />
-                  <SettingsRow align="center" title={t("explorer.browse_project_files")} actions={<kbd>Ctrl+Shift+E</kbd>} />
-                  <SettingsRow align="center" title={t("cmdk.right_dock.search")} actions={<kbd>Ctrl+Shift+F</kbd>} />
-                  <SettingsRow align="center" title={t("cmdk.right_dock.terminal")} actions={<kbd>Ctrl+`</kbd>} />
+                  <SettingsRow align="center" title={t("quick_open.title")} actions={<kbd>{QUICK_OPEN_SHORTCUT.display}</kbd>} />
+                  <SettingsRow align="center" title={t("explorer.browse_project_files")} actions={<kbd>{dockPanelShortcut("explorer")}</kbd>} />
+                  <SettingsRow align="center" title={t("cmdk.right_dock.search")} actions={<kbd>{dockPanelShortcut("search")}</kbd>} />
+                  <SettingsRow align="center" title={t("cmdk.right_dock.terminal")} actions={<kbd>{dockPanelShortcut("terminal")}</kbd>} />
                   <Show when={settingsShortcut}>
                     {(shortcut) => (
                       <SettingsRow align="center" title={t("cmdk.suggested.settings")} actions={<kbd>{shortcut().display}</kbd>} />
@@ -337,8 +336,8 @@ export function createConfigPanels(props: {
                   </Show>
                   <SettingsRow align="center" title={t("about.shortcut_send")} actions={<kbd>Enter</kbd>} />
                   <SettingsRow align="center" title={t("about.shortcut_newline")} actions={<kbd>Shift+Enter</kbd>} />
-                  <SettingsRow align="center" title={t("about.shortcut_toggle_dock")} actions={<kbd>Ctrl+Alt+B</kbd>} />
-                  <SettingsRow align="center" title={t("about.shortcut_expand_dock")} actions={<kbd>Ctrl+Alt+M</kbd>} />
+                  <SettingsRow align="center" title={t("about.shortcut_toggle_dock")} actions={<kbd>{DOCK_SHORTCUTS.toggle.display}</kbd>} />
+                  <SettingsRow align="center" title={t("about.shortcut_expand_dock")} actions={<kbd>{DOCK_SHORTCUTS.expand.display}</kbd>} />
                   <SettingsRow align="center" title={t("about.shortcut_close")} actions={<kbd>Esc</kbd>} />
                 </SettingsSurface>
               </Disclosure.Content>

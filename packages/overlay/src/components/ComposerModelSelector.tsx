@@ -387,7 +387,7 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
             />
             <Show when={filteredGroups().length > 0}>
               <p id={searchKeyboardHintID} class="settings-search-keyboard-hint">
-                {t("model_selector.search_keyboard_hint")}
+                {t("files.filter_keyboard_hint")}
               </p>
             </Show>
           </div>

@@ -13,7 +13,7 @@ import { activeDirectory } from "../services/workspace"
 import { workLedgerProject } from "../services/work-ledger"
 import { t } from "../utils/i18n"
 import { useDisclosure } from "../solid/disclosure"
-import { useHotkey } from "../solid/hotkey"
+import { QUICK_OPEN_SHORTCUT, useHotkey } from "../solid/hotkey"
 import { hasBlockingModalLayer } from "../utils/top-layer"
 import { extractDocumentSymbols, filterDocumentSymbols, type DocumentSymbol } from "../utils/document-symbols"
 import { projectDirectoryKey, projectLedgerDisplayName } from "../utils/project-directory"
@@ -446,10 +446,7 @@ export function createQuickOpenController() {
   })
 
   useHotkey({
-    key: "p",
-    cmdOrCtrl: true,
-    alt: false,
-    shift: false,
+    ...QUICK_OPEN_SHORTCUT,
     target: "window",
     capture: true,
     when: () => Boolean(directory()) && (disclosure.open() || !hasBlockingModalLayer()),

@@ -90,15 +90,12 @@ export interface DirectoryOwnedRequestOptions {
 function stabilizeSkillOrder(matrix: AgentSkillMountMatrix): AgentSkillMountMatrix {
   const previousSkills = appStore.skillMounts?.skills
   if (!previousSkills?.length) return matrix
-  const order = new Map<string, number>()
-  previousSkills.forEach((skill: SkillDescriptor, index: number) => {
-    if (typeof skill?.name === "string" && !order.has(skill.name)) order.set(skill.name, index)
-  })
+  const order = new Map(previousSkills.map((skill, index) => [skill.ref, index] as const))
   const sortedSkills = matrix.skills
     .map((skill, index) => ({ skill, index }))
     .sort((left, right) => {
-      const leftOrder = order.get(left.skill.name)
-      const rightOrder = order.get(right.skill.name)
+      const leftOrder = order.get(left.skill.ref)
+      const rightOrder = order.get(right.skill.ref)
       if (leftOrder !== undefined && rightOrder !== undefined) return leftOrder - rightOrder
       if (leftOrder !== undefined) return -1
       if (rightOrder !== undefined) return 1
@@ -252,18 +249,17 @@ export async function loadSkillMountMatrix(options: SkillMountRequestOptions = {
 }
 
 export async function batchMountSkillToSquad(
-  input: { skillName: string; expertSquadID?: string; override?: boolean | null },
+  input: { defaultSkillRef: string; expertSquadID?: string; override?: boolean | null },
   options: DirectoryOwnedRequestOptions & { commit?: boolean } = {},
 ): Promise<AgentSkillMountMatrix> {
   options = { ...options, authority: options.authority ?? captureApiAuthority() }
-  const defaultSkillRef = `default/skill/${input.skillName.trim()}`
   return requestSkillMatrix(options, "write", () =>
     apiJson<AgentSkillMountMatrix>(directoryOwnedPath("skill/mount/batch", options), {
       authority: options.authority,
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        defaultSkillRef,
+        defaultSkillRef: input.defaultSkillRef,
         ...(input.expertSquadID ? { expertSquadID: input.expertSquadID } : {}),
         override: input.override === undefined ? true : input.override,
       }),

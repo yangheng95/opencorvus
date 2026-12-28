@@ -1,18 +1,18 @@
 import { t } from "../../../utils/i18n"
 import { dismissProviderAuth } from "../../../store/app"
-import { ApiError } from "../../../services/api"
+import { settleProviderSaveFollowups } from "../../../services/provider-save"
 import { publishProviderMutation } from "../../../services/provider-mutation"
 import { modelTestTarget, type ProviderFormValues } from "../../../services/provider-form"
 import { activeDirectory } from "../../../services/workspace"
 import {
   authenticateSelectedProvider, disconnectProviderAuth, providerAuthMethods, testProviderConnection,
-  type AuthDialogCallbacks,
+  authExchangeActive, type AuthDialogCallbacks, type ProviderAuthReceipt,
 } from "../../../services/llm"
 import { nativeConfirm, nativeOpen, nativePrompt, nativeSelect } from "../../../utils/native"
 import { nativeMessage } from "../../../services/app-dialog"
 import { getHostTransport } from "../../../services/host-transport-runtime"
 import { formatErrorDetails } from "../../../utils/error-details"
-import { feedback } from "./model"
+import { describeProviderIssue, feedback } from "./model"
 import type { createProviderScope } from "./provider-scope"
 
 function formatAuthMethodSelectLabel(item: { label: string; hint?: string }): string {
@@ -108,10 +108,11 @@ export function createProviderConnectionActions(
   }
 
   const authCallbacks = (owns: () => boolean): AuthDialogCallbacks => ({
-    nativePrompt: (message, opts) => nativePrompt(message, opts),
+    nativePrompt: (message, opts) => nativePrompt(message, { ...opts, openingGuard: owns }),
     nativeSelect: (message, opts) =>
       nativeSelect(message, {
         ...opts,
+        openingGuard: owns,
         options: opts.options.map((item) => ({
           value: item.value,
           label: formatAuthMethodSelectLabel(item),
@@ -131,6 +132,28 @@ export function createProviderConnectionActions(
     },
   })
 
+  async function showAuthResult(
+    receipt: ProviderAuthReceipt,
+    options: ReturnType<typeof providerLoadOptions>,
+    successKey: "llm.status.connected" | "llm.auth_disconnected",
+  ) {
+    const owns = () => options.isCurrentDirectory(options.directory)
+    const issues = await settleProviderSaveFollowups([
+      { phase: "provider.reload", run: () => refreshProviderDetails(options) },
+    ], owns)
+    if (!owns()) return
+    const diagnostics = [...receipt.issues, ...issues].map(describeProviderIssue)
+    if (diagnostics.length) {
+      setFormError(feedback("provider.auth.completed_with_issues", diagnostics.join("\n")))
+      return
+    }
+    try {
+      await nativeMessage(t(successKey), { title: t("llm.title"), kind: "success", openingGuard: owns })
+    } catch (error) {
+      if (owns()) setFormError(feedback("provider.auth.completed_with_issues", formatErrorDetails(error)))
+    }
+  }
+
   async function handleAuth(providerId: string) {
     if (!providerAuthMethods(providerId).length || providerMutationBusy(providerId)) return
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
@@ -140,26 +163,14 @@ export function createProviderConnectionActions(
     setFormError(null)
     setAuthing((prev) => new Set(prev).add(providerId))
     try {
-      const ok = await authenticateSelectedProvider(providerId, authCallbacks(owns), options)
-      if (ok) publishProviderMutation({ authority: options.authority, scope: { kind: "global" }, providerIDs: "all" })
-      if (ok && owns()) {
-        try {
-          await refreshProviderDetails(options)
-          if (!owns()) return
-          await nativeMessage(t("llm.status.connected"), {
-            title: t("llm.title"),
-            kind: "success",
-            openingGuard: owns,
-          })
-        } catch (error) {
-          if (owns()) setFormError(feedback("provider.auth.completed_with_issues", formatErrorDetails(error)))
-        }
-      }
+      const receipt = await authenticateSelectedProvider(providerId, authCallbacks(owns), options)
+      if (!receipt) return
+      publishProviderMutation({ authority: options.authority, scope: { kind: "global" }, providerIDs: "all" })
+      await showAuthResult(receipt, options, "llm.status.connected")
     } catch (e) {
       if (!owns()) return
-      const body = e instanceof ApiError ? e.body : undefined
       setFormError(
-        body && typeof body === "object" && "name" in body && body.name === "ProviderAuthOAuthExchangeActiveError"
+        authExchangeActive(e)
           ? feedback("provider.auth.in_progress", formatErrorDetails(e))
           : feedback("provider.auth.failed", formatErrorDetails(e)),
       )
@@ -203,21 +214,11 @@ export function createProviderConnectionActions(
     setFormError(null)
     setDisconnecting((prev) => new Set(prev).add(providerId))
     try {
-      await disconnectProviderAuth(providerId, options)
+      const receipt = await disconnectProviderAuth(providerId, options)
       publishProviderMutation({ authority: options.authority, scope: { kind: "global" }, providerIDs: [providerId] })
       if (!owns()) return
       if (submittedEdit()) clearApiKeyInput(providerId)
-      try {
-        await refreshProviderDetails(options)
-        if (!owns()) return
-        await nativeMessage(t("llm.auth_disconnected"), {
-          title: t("llm.title"),
-          kind: "success",
-          openingGuard: owns,
-        })
-      } catch (error) {
-        if (owns()) setFormError(feedback("provider.form.error.reload_failed", formatErrorDetails(error)))
-      }
+      await showAuthResult(receipt, options, "llm.auth_disconnected")
     } catch (e) {
       if (!owns()) return
       setFormError(feedback("llm.auth_disconnect_failed", formatErrorDetails(e)))

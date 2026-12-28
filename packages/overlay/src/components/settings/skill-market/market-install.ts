@@ -1,5 +1,6 @@
 import { createSignal, onCleanup } from "solid-js"
 import { t } from "../../../utils/i18n"
+import { formatErrorDetails, runPostCommitUiEffect } from "../../../services/diagnostics"
 import type { SkillInventoryScope } from "../../../store/app"
 import { nativeConfirm } from "../../../utils/native"
 import {
@@ -77,7 +78,7 @@ export function createMarketInstall(
 
   async function handleMarketInstall(detail: SkillMarketDetail) {
     const owner = skillScope()
-    if (!owner || marketLoading() || marketConfirmOpen || marketDetail() !== detail) return
+    if (!owner || detail.installed || marketLoading() || marketConfirmOpen || marketDetail() !== detail) return
     const { directory, authority } = owner
     const { id, hash } = detail
     const policy = marketPolicy()
@@ -99,15 +100,21 @@ export function createMarketInstall(
     } finally {
       marketConfirmOpen = false
     }
-    if (!approved || !owns() || marketLoading() || marketDetail() !== detail) return
+    if (!approved || !owns() || marketLoading() || marketDetail() !== detail || marketPolicy() !== policy) return
     setMarketLoading(true)
+    setMarketDetail(undefined)
     setNotice(undefined)
     try {
-      const installed = await installSkillMarket(id, hash, policy, authority)
+      let installed: Awaited<ReturnType<typeof installSkillMarket>>
+      try {
+        installed = await installSkillMarket(id, hash, policy, authority)
+      } catch (error) {
+        if (owns()) setPanelError(error)
+        return
+      }
       if (!owns()) return
-      if (directory) await refreshSkillLibrary(directory)
-      if (!owns()) return
-      setPanelNotice("skill.market_install_success", { vars: () => ({ name: installed.name }), tone: "success" })
+      const vars = () => ({ name: installed.name })
+      setPanelNotice("skill.market_install_success", { vars, tone: "success" })
       setMarketDetail({ ...detail, installed: true })
       setMarketSearchResult((result) => {
         if (!result) return
@@ -116,9 +123,12 @@ export function createMarketInstall(
           items: result.items.map((item) => (item.id === detail.id ? { ...item, installed: true } : item)),
         }
       })
-      notifyResourceChange()
-    } catch (error) {
-      if (owns()) setPanelError(error)
+      try {
+        if (directory) await refreshSkillLibrary(directory)
+      } catch (error) {
+        if (owns()) setPanelNotice("skill.market_install_success", { vars, tone: "warning", details: formatErrorDetails(error) })
+      }
+      if (owns()) runPostCommitUiEffect({ title: t("skill.market_install_success", vars()) }, notifyResourceChange)
     } finally {
       if (owns()) setMarketLoading(false)
     }

@@ -1,5 +1,7 @@
 import { For, Show } from "solid-js"
 import { t } from "../../utils/i18n"
+import { QUICK_OPEN_SHORTCUT } from "../../solid/hotkey"
+import { DOCK_SHORTCUTS, dockPanelShortcut } from "../titlebar/file-shortcuts"
 import { Icon } from "../ui/Icon"
 import { Button } from "../ui/Button"
 import { DropdownMenu } from "../ui/DropdownMenu"
@@ -66,7 +68,7 @@ export function renderDockAdd(controller: DockController, props: RightDockProps)
                   >
                     <Icon name="file-code" size="compact" />
                     <span class="right-dock-add-item__label">{t("quick_open.title")}</span>
-                    <kbd class="right-dock-menu-shortcut">Ctrl+P</kbd>
+                    <kbd class="right-dock-menu-shortcut">{QUICK_OPEN_SHORTCUT.display}</kbd>
                   </DropdownMenu.Item>
                   <DropdownMenu.Separator />
                 </>
@@ -103,7 +105,7 @@ export function renderDockAdd(controller: DockController, props: RightDockProps)
                               aria-hidden="true"
                             />
                           </Show>
-                          <Show when={item.shortcut}>
+                          <Show when={dockPanelShortcut(item.id)}>
                             {(shortcut) => <kbd class="right-dock-menu-shortcut">{shortcut()}</kbd>}
                           </Show>
                         </DropdownMenu.Item>
@@ -126,7 +128,7 @@ export function renderDockAdd(controller: DockController, props: RightDockProps)
               >
                 <Icon name="rewind" size="compact" />
                 <span class="right-dock-add-item__label">{t("right_dock.tab.reopen_closed")}</span>
-                <kbd class="right-dock-menu-shortcut">Ctrl+Alt+T</kbd>
+                <kbd class="right-dock-menu-shortcut">{DOCK_SHORTCUTS.reopen.display}</kbd>
               </DropdownMenu.Item>
             </Show>
           </DropdownMenu.Content>

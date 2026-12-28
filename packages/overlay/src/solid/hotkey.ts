@@ -11,19 +11,42 @@
 // (textarea onKeyDown, button onKeyDown) stay as JSX props — those
 // are idiomatic Solid and don't benefit from the abstraction.
 //
-// `cmdOrCtrl: true` matches metaKey OR ctrlKey (cross-platform
-// Cmd+/Ctrl+ shortcut).  It is mutually exclusive with the individual
-// `meta`/`ctrl` modifiers; mixing them is a no-op.
+// Primary shortcuts use Command on Apple hosts and Control elsewhere.
 
 import { onCleanup } from "solid-js"
+import { getHostTransport } from "../services/host-transport-runtime"
+import { detectBrowserExtensionShortcutPlatform } from "../utils/browser-extension"
 import { isImeKeyboardEvent } from "../utils/keyboard"
+
+// A browser may be running on a different platform from the build machine.
+const commandHost = getHostTransport().kind === "browser"
+  ? detectBrowserExtensionShortcutPlatform() === "mac"
+  : __OPENCORVUS_BUILD_PLATFORM__ === "darwin"
+
+export function matchesPrimaryModifier(event: Pick<KeyboardEvent, "ctrlKey" | "metaKey">) {
+  return event.metaKey === commandHost && event.ctrlKey === !commandHost
+}
+
+export function primaryShortcut(key: string, { alt = false, shift = false, command = commandHost } = {}) {
+  const label = key.toUpperCase()
+  const modifiers = [...(alt ? ["Alt"] : []), ...(shift ? ["Shift"] : [])]
+  return {
+    key: key.toLowerCase(), ctrl: !command, meta: command, alt, shift,
+    display: command
+      ? `${alt ? "⌥" : ""}${shift ? "⇧" : ""}⌘${label}`
+      : ["Ctrl", ...modifiers, label].join("+"),
+    aria: [command ? "Meta" : "Control", ...modifiers, label].join("+"),
+  }
+}
+
+export const COMMAND_PALETTE_SHORTCUT = primaryShortcut("k")
+export const QUICK_OPEN_SHORTCUT = primaryShortcut("p")
 
 export type HotkeySpec = {
   /** Key to match (e.key). Case-insensitive for single ASCII letters. */
   key: string
   /**
-   * Shorthand for "metaKey OR ctrlKey".  Mutually exclusive with `meta`
-   * and `ctrl` — when set, those two are ignored.
+   * Require the host's primary modifier alone, or neither modifier when false.
    */
   cmdOrCtrl?: boolean
   /** Require exact metaKey state. Ignored when `cmdOrCtrl` is set. */
@@ -51,17 +74,18 @@ export type HotkeySpec = {
 type HotkeyEventLike = Pick<
   KeyboardEvent,
   "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"
-> & Partial<Pick<KeyboardEvent, "isComposing" | "keyCode">>
+> & Partial<Pick<KeyboardEvent, "code" | "isComposing" | "keyCode">>
 
 export function matchesHotkey(
   spec: Pick<HotkeySpec, "key" | "cmdOrCtrl" | "meta" | "ctrl" | "alt" | "shift">,
   e: HotkeyEventLike,
 ): boolean {
   if (isImeKeyboardEvent(e)) return false
-  if (e.key !== spec.key && e.key.toLowerCase() !== spec.key.toLowerCase()) return false
+  // Option can produce a dead key even for a Command shortcut.
+  const key = e.metaKey && e.altKey && e.code?.startsWith("Key") ? e.code.slice(3) : e.key
+  if (key !== spec.key && key.toLowerCase() !== spec.key.toLowerCase()) return false
   if (spec.cmdOrCtrl !== undefined) {
-    if (spec.cmdOrCtrl && !(e.metaKey || e.ctrlKey)) return false
-    if (!spec.cmdOrCtrl && (e.metaKey || e.ctrlKey)) return false
+    if (spec.cmdOrCtrl ? !matchesPrimaryModifier(e) : e.metaKey || e.ctrlKey) return false
   } else {
     if (spec.meta !== undefined && e.metaKey !== spec.meta) return false
     if (spec.ctrl !== undefined && e.ctrlKey !== spec.ctrl) return false

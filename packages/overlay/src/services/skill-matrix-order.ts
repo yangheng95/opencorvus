@@ -2,8 +2,13 @@ import type { SkillMountsResponse } from "@opencorvus-ai/sdk"
 
 type Grant = Pick<SkillMountsResponse["matrix"][number]["grants"][number], "ref" | "effective" | "enabled">
 
-export function hasEffectiveSkillGrant(rows: readonly { grants: readonly Grant[] }[], skillName: string) {
-  const ref = `default/skill/${skillName.trim()}`
+type PoolSkill = Pick<SkillMountsResponse["skills"][number], "name" | "projection_source" | "ref">
+
+export function defaultSkillMountRef(skills: readonly PoolSkill[], name: string) {
+  return skills.find((skill) => skill.projection_source === "default" && skill.name === name)?.ref
+}
+
+export function hasEffectiveSkillGrant(rows: readonly { grants: readonly Grant[] }[], ref: string) {
   return rows.some((row) => row.grants.some((grant) => grant.ref === ref && grant.effective && grant.enabled === true))
 }
 

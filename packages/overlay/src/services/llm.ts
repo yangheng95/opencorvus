@@ -2,8 +2,11 @@ import { directoryOwnedPath } from "./task-path"
 // This module reads provider state from appStore; it does NOT write to appStore
 // directly — callers are responsible for store mutations after API calls.
 
-import { apiJson, assertApiAuthorityCurrent, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "./api"
-import type { ProviderAuthPrompt, ProviderConnectionTestResult, ProviderDiscoverModelsData, ProviderDiscoverModelsResponse, ProviderTestData } from "@opencorvus-ai/sdk"
+import { ApiError, apiJson, assertApiAuthorityCurrent, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "./api"
+import type {
+  ProviderAuthAuthorization, ProviderAuthExecuteResponse, ProviderAuthPrompt, ProviderConnectionTestResult,
+  ProviderDiscoverModelsData, ProviderDiscoverModelsResponse, ProviderTestData,
+} from "@opencorvus-ai/sdk"
 import type { LanguageProtocol } from "./provider-form"
 import { t } from "../utils/i18n"
 import {
@@ -37,6 +40,11 @@ export {
 type ProviderRequestOptions = {
   directory?: string
   authority?: ApiAuthority
+  isCurrentDirectory?: (directory: string) => boolean
+}
+
+function authScopeCurrent(options: ProviderRequestOptions) {
+  return !options.isCurrentDirectory || options.isCurrentDirectory(options.directory ?? "")
 }
 
 function providerOperationPath(projectPath: string, globalPath: string, options: ProviderRequestOptions = {}): string {
@@ -55,6 +63,12 @@ function providerAuthPath(providerID: string, operation: string, options: Provid
 // ── Types ──
 
 export type ProviderTestResult = ProviderConnectionTestResult
+export type ProviderAuthReceipt = ProviderAuthExecuteResponse
+type AuthResult = ProviderAuthReceipt | false
+
+export function authExchangeActive(error: unknown) {
+  return error instanceof ApiError && record(error.body) && error.body.name === "ProviderAuthOAuthExchangeActiveError"
+}
 
 export const providerTestMessages = {
   connected: "provider.test.success",
@@ -97,6 +111,9 @@ export interface AuthDialogCallbacks {
       inputLabel: string
       inputPlaceholder: string
       inputType?: "text" | "password"
+      inputRequired?: boolean
+      signal?: AbortSignal
+      onConfirm?: (value: string | null) => Promise<void>
       okLabel: string
       cancelLabel: string
       link?: { url: string; label: string }
@@ -272,7 +289,7 @@ export async function providerAuthInputs(
     }
 
     assertApiAuthorityCurrent(authority)
-    if (value == null) return null
+    if (value == null || !authScopeCurrent(options)) return null
     if (prompt.type === "select" && !prompt.options.some((option) => option.value === value))
       throw new TypeError("Invalid provider auth selection")
     inputs[prompt.key] = prompt.type === "select" ? value : value.trim()
@@ -283,24 +300,23 @@ export async function providerAuthInputs(
 
 /**
  * Send collected auth inputs to the server for a given provider/method.
- * Returns true on success.
+ * A committed credential can carry cache invalidation issues.
  */
 export async function executeProviderAuth(
   providerID: string,
   methodIndex: number,
   inputs: Record<string, string>,
   options: ProviderRequestOptions = {},
-): Promise<true> {
+): Promise<ProviderAuthReceipt> {
   const authority = options.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
-  await apiJson(providerAuthPath(providerID, "auth/execute", options), {
+  return apiJson<ProviderAuthReceipt>(providerAuthPath(providerID, "auth/execute", options), {
     authority,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ method: methodIndex, inputs }),
     timeoutMilliseconds: 300_000,
   })
-  return true
 }
 
 /**
@@ -309,28 +325,27 @@ export async function executeProviderAuth(
 export async function disconnectProviderAuth(
   providerID: string,
   options: ProviderRequestOptions = {},
-): Promise<true> {
+): Promise<ProviderAuthReceipt> {
   const authority = options.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
-  await apiJson(`auth/${encodeURIComponent(providerID)}`, {
+  return apiJson<ProviderAuthReceipt>(`auth/${encodeURIComponent(providerID)}`, {
     authority,
     method: "DELETE",
   })
-  return true
 }
 
 // ── OAuth authorization flow ──
 
 /**
  * Run the full OAuth authorization flow for a provider.
- * Returns true on success, false if the user cancelled.
+ * Returns the mutation receipt on success, false if the user cancelled.
  */
 export async function authorizeProvider(
   providerID: string,
   methodIndex: number | undefined,
   callbacks: AuthDialogCallbacks,
   options: ProviderRequestOptions = {},
-): Promise<boolean> {
+): Promise<AuthResult> {
   const authority = options.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
   options = { ...options, authority }
@@ -351,7 +366,7 @@ export async function authorizeProvider(
       },
     )
     assertApiAuthorityCurrent(authority)
-    if (!confirmed) {
+    if (!confirmed || !authScopeCurrent(options)) {
       callbacks.onAuthCancelled(providerID)
       return false
     }
@@ -359,12 +374,12 @@ export async function authorizeProvider(
 
   const collected = await providerAuthInputs(providerID, match.index, callbacks, options)
   assertApiAuthorityCurrent(authority)
-  if (collected == null) {
+  if (collected == null || !authScopeCurrent(options)) {
     callbacks.onAuthCancelled(providerID)
     return false
   }
 
-  const authorization = await apiJson(providerAuthPath(providerID, "oauth/authorize", options), {
+  const authorization = await apiJson<ProviderAuthAuthorization>(providerAuthPath(providerID, "oauth/authorize", options), {
     authority,
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -375,7 +390,7 @@ export async function authorizeProvider(
   if (
     !record(authorization) ||
     typeof authorization.url !== "string" ||
-    typeof authorization.method !== "string" ||
+    (authorization.method !== "auto" && authorization.method !== "code") ||
     typeof authorization.flowID !== "string" ||
     !authorization.flowID
   ) {
@@ -391,14 +406,15 @@ export async function authorizeProvider(
   const authLink = callbacks.externalUrlNeedsUserGesture
     ? { url: authorization.url, label: t("llm.auth_open_page") }
     : undefined
+  const identity = { method: match.index, flowID: authorization.flowID }
   const cancel = () =>
     apiJson(providerAuthPath(providerID, "oauth/cancel", options), {
       authority,
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ method: match.index, flowID: authorization.flowID }),
+      body: JSON.stringify(identity),
     })
-  if (!authLink) {
+  if (!authLink && authScopeCurrent(options)) {
     try {
       const opened = await callbacks.nativeOpen(authorization.url)
       assertApiAuthorityCurrent(authority)
@@ -416,48 +432,80 @@ export async function authorizeProvider(
     }
   }
 
+  if (!authScopeCurrent(options)) {
+    await cancel()
+    return false
+  }
   const noticeLines = [authorization.notice, authorization.instructions].filter(
     (item): item is string => typeof item === "string" && item.trim().length > 0,
   )
 
-  if (authorization.method === "code") {
-    const code = await callbacks.nativePrompt(
-      [...noticeLines, authorization.url].filter(Boolean).join("\n\n"),
-      {
-        title: t("llm.title"),
-        inputLabel: match.label,
-        inputPlaceholder: t("llm.auth_code_placeholder"),
-        okLabel: t("common.submit"),
-        cancelLabel: t("common.cancel"),
-        link: authLink,
-      },
-    )
-    assertApiAuthorityCurrent(authority)
-    if (code == null) {
-      await cancel()
-      callbacks.onAuthCancelled(providerID)
-      return false
-    }
-    await apiJson(providerAuthPath(providerID, "oauth/callback", options), {
+  const complete = (code?: string) =>
+    apiJson<ProviderAuthReceipt>(providerAuthPath(providerID, "oauth/callback", options), {
       authority,
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ method: match.index, code, flowID: authorization.flowID }),
+      body: JSON.stringify({ ...identity, code }),
       timeoutMilliseconds: 300_000,
     })
-    return true
+  const prompt = (signal?: AbortSignal, onConfirm?: (value: string | null) => Promise<void>) =>
+    callbacks.nativePrompt([...noticeLines, authorization.url].filter(Boolean).join("\n\n"), {
+      title: t("llm.title"),
+      inputLabel: match.label,
+      inputPlaceholder: t("llm.auth_code_placeholder"),
+      inputRequired: authorization.method === "code",
+      okLabel: t("common.submit"),
+      cancelLabel: t("common.cancel"),
+      link: authLink,
+      signal,
+      onConfirm,
+    })
+
+  if (authorization.method === "code") {
+    const code = await prompt()
+    assertApiAuthorityCurrent(authority)
+    if (code !== null && authScopeCurrent(options)) return complete(code.trim())
+    await cancel()
+    callbacks.onAuthCancelled(providerID)
+    return false
   }
 
-  // Implicit / device-code flow: show instructions (plus any legal/terms notice) and wait for server callback
-  callbacks.showLlmNotice(noticeLines.join("\n\n") || authorization.url, "warn", 0, authLink)
-  await apiJson(providerAuthPath(providerID, "oauth/callback", options), {
-    authority,
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ method: match.index, flowID: authorization.flowID }),
-    timeoutMilliseconds: 300_000,
+  if (!authorization.supportsPaste) {
+    callbacks.showLlmNotice(noticeLines.join("\n\n") || authorization.url, "warn", 0, authLink)
+    return complete()
+  }
+
+  // The first callback owns completion. Submitting a redirect joins the same
+  // server exchange. Keep the prompt available for correction if paste fails.
+  const dialog = new AbortController()
+  const completion = complete().finally(() => dialog.abort())
+  let submitted: Promise<ProviderAuthReceipt> | undefined
+  const input = prompt(dialog.signal, async (value) => {
+    const code = value?.trim()
+    if (!code || dialog.signal.aborted || !authScopeCurrent(options)) return
+    assertApiAuthorityCurrent(authority)
+    submitted = complete(code)
+    await submitted
   })
-  return true
+  const result = await Promise.race([completion, input])
+  if (result === null && !dialog.signal.aborted) {
+    assertApiAuthorityCurrent(authority)
+    try {
+      await cancel()
+      if (!dialog.signal.aborted) {
+        callbacks.onAuthCancelled(providerID)
+        return false
+      }
+    } catch (error) {
+      if (!authExchangeActive(error)) throw error
+      if (!dialog.signal.aborted) callbacks.showLlmNotice(t("provider.auth.in_progress"), "warn")
+    }
+  }
+  const receipt = await completion
+  if (!submitted) return receipt
+  const [paste] = await Promise.allSettled([submitted])
+  if (paste.status === "rejected") return receipt
+  return { ok: true, issues: [...receipt.issues, ...paste.value.issues] }
 }
 
 // ── Run a single auth method ──
@@ -473,7 +521,7 @@ export async function runProviderAuthMethod(
   method: AuthMethodItem,
   callbacks: AuthDialogCallbacks,
   options: ProviderRequestOptions = {},
-): Promise<boolean> {
+): Promise<AuthResult> {
   const authority = options.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
   options = { ...options, authority }
@@ -482,13 +530,12 @@ export async function runProviderAuthMethod(
   }
   const inputs = await providerAuthInputs(providerID, method.index, callbacks, options)
   assertApiAuthorityCurrent(authority)
-  if (inputs == null) {
+  if (inputs == null || !authScopeCurrent(options)) {
     callbacks.onAuthCancelled(providerID)
     return false
   }
   if (method.type === "external") {
-    await executeProviderAuth(providerID, method.index, inputs, options)
-    return true
+    return executeProviderAuth(providerID, method.index, inputs, options)
   }
   const key = await callbacks.nativePrompt(t("provider.api_key.label"), {
     title: providerLabel(providerID),
@@ -499,7 +546,7 @@ export async function runProviderAuthMethod(
     cancelLabel: t("common.cancel"),
   })
   assertApiAuthorityCurrent(authority)
-  if (key == null) {
+  if (key == null || !authScopeCurrent(options)) {
     callbacks.onAuthCancelled(providerID)
     return false
   }
@@ -507,8 +554,7 @@ export async function runProviderAuthMethod(
   if (!apiKey) {
     throw new Error(`${providerLabel(providerID)} API key is required`)
   }
-  await executeProviderAuth(providerID, method.index, { ...inputs, key: apiKey }, options)
-  return true
+  return executeProviderAuth(providerID, method.index, { ...inputs, key: apiKey }, options)
 }
 
 // ── Authenticate the currently selected provider ──
@@ -522,7 +568,7 @@ export async function authenticateSelectedProvider(
   providerID: string,
   callbacks: AuthDialogCallbacks,
   options: ProviderRequestOptions = {},
-): Promise<boolean> {
+): Promise<AuthResult> {
   const authority = options.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
   options = { ...options, authority }
@@ -532,8 +578,7 @@ export async function authenticateSelectedProvider(
   if (methods.length === 1) {
     const method = methods.at(0)
     if (!method) return false
-    const result = await runProviderAuthMethod(providerID, method, callbacks, options)
-    return result === true
+    return runProviderAuthMethod(providerID, method, callbacks, options)
   }
 
   const value = await callbacks.nativeSelect(t("llm.auth_choose_method"), {
@@ -553,10 +598,9 @@ export async function authenticateSelectedProvider(
   })
 
   assertApiAuthorityCurrent(authority)
-  if (value == null) return false
+  if (value == null || !authScopeCurrent(options)) return false
   const method = methods.find((m) => String(m.index) === value)
   if (!method) return false
 
-  const result = await runProviderAuthMethod(providerID, method, callbacks, options)
-  return result === true
+  return runProviderAuthMethod(providerID, method, callbacks, options)
 }
