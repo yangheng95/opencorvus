@@ -105,6 +105,43 @@
 
 ---
 
-## 五、交付台账（实施与复验完成后回填）
+## 五、交付台账（已完成实机复验与高清审图）
 
-> 待全部提交、实机验证、高清审图与推送完成后回填精确提交哈希、验证结果与截图清单。
+### 5.1 精确提交清单（共享工作区零污染）
+
+| 序号 | 提交哈希 | 范围与内容 |
+| ---: | --- | --- |
+| 1 | `76429b3e7` | `docs(specs)`: 写入本轮 Recall、共享机制横向审计与 14 项根因修复方案并登记 `specs/README.md` 与 `specs/records/2026-12/README.md`。 |
+| 2 | `0fa02d66e` | `fix(opencorvus)`: 落地后端、OCV2 `v36` 迁移与 CLI 全部 9 项修复（`CK-01`–`CK-07`、`CK2-01`–`CK2-02`）及 11 项正向契约测试。 |
+| 3 | `b63787c6e` | `fix(opencorvus)`: 精确剥离 `HEAD` 中混入的并发兄弟 `readCompactionRequestHeader` 2 行改动，完整保留兄弟工作区内容。 |
+| 4 | `437adabaa` | `chore(sdk)`: 基于隔离 `HEAD` 快照同步 `packages/sdk/openapi.json`（仅合入本轮 104 行非重叠 hunk，完整保留兄弟 5 处改动）、`packages/sdk/js/src/gen/{types,sdk}.gen.ts` 与 `cli/{execution/session,interactive/slash}.ts`。 |
+| 5 | `0e925e9ca` | `fix(overlay)`: 落地前端 5 项工作台根因修复（`CL-01`–`CL-05`）、`CK-02` 归档处置徽章与纯逻辑正向契约单测（14 文件，零改脏 i18n 文件）。 |
+| 6 | `ff83ad21d` | `fix(overlay)`: 修复端口 `18677` 实机 GUI 复验暴露的 `TextDiffView` `createEffect` 自订阅递归（`untrack(versionLoadState)`）并在 `DiffPreviewPanel` 提升稳定 `completeVersionSource`。 |
+
+### 5.2 自动化校验、迁移与构建结果
+
+- **后端正向契约与回归测试**：`packages/opencorvus/test/harness-slices-ck-cl-backend-remediation.test.ts` + `test/harness-round12-aq-ar-astra-remediation.test.ts` **11/11 PASS（148 `expect()`）**；`test/cli/interactive-contracts.test.ts` **24/24 PASS（104 `expect()`）**。
+- **版本化数据库迁移与拓扑检查**：`bun run check:database-migrations` **PASS（OCV2 v36，36 steps，118 Drizzle 映射，284 索引，132 外键）**；`bun run check:module-topology` **PASS（0 cycles）**；隔离快照 `packages/opencorvus typecheck`、`packages/sdk/js typecheck`、`packages/overlay typecheck` **全部 0 错误**。
+- **接口、文档与产物构建**：隔离快照 `packages/sdk/js build`、`docs:api`、`api:routes-check`（73 files / 14 streams clean）、`docs:check`（483 ops / 29 groups ok）与 `packages/overlay build`（生成 `main-Crv3kIzM.js` + `main-B5lks0Pl.css`，`check:renderer-surface` 通过）全部通过；`packages/overlay test:unit test/harness-slices-ck-cl-ui-contracts.test.ts` **3/3 PASS（25 `expect()`）**，`check:i18n` **PASS（6,052 keys）**，`check:css-tokens` 改动文件 0 未解析 token。
+
+### 5.3 端口 `18677` 实机与可见 GUI Chromium（`headless: false`）验收结论
+
+- **实机服务与产物核验**：使用隔离家目录 `verify-home-cl`（复制 `home-cl`，`AUTH_FILES=0`）在 `http://127.0.0.1:18677/ui/` 加载实际构建产物 `main-Crv3kIzM.js` / `main-B5lks0Pl.css` / `DiffArtifact-CRiodMF2.js` / `TableArtifact-CJe_I2Yn.js` / `ScheduledAutomationsPanel-B-FFRdFO.js`；**`pageErrors=0`、`consoleErrors=0`**；`POST /shutdown` 返回 `200 { ok: true }`。
+- **真实库自动升级**：`home-cl` 真实 SQLite 数据库自动完成 OCV2 `v35 → v36` 迁移（`PRAGMA user_version = 36`，`automation_run_receipt` 含 `target_archived` 约束）。
+- **后端实机 HTTP/CLI 逐项通过**：
+  - `CK-01`：同参数重放返回相同 fork ID（200），切换 `settledOnly: false → true` 返回 `409 SessionForkReplayConflictError`。
+  - `CK-02`：归档会话目标手动运行返回 `200` `outcome: "disposition", disposition: "target_archived"`；设置页历史记录渲染琥珀色 `Archived` 徽章（`verify-ck02-archived-badge.png`）。
+  - `CK-03`：仅传 `expectedRevisionId` 空 PATCH 返回 `400`（`Automation update requires at least one editable field`）。
+  - `CK-04`：脏受管 worktree 触发 `DELETE /project/current` 返回 `409 WorktreeDirtyError`，指引 `forceDirtyWorktrees["<dir>"]="<digest>"`（不含旧字段 `forceDirtyDigest`）。
+  - `CK-05`：`ledger list --help` 与 `ledger archive --help` 均明确说明 `--dir` 默认 `all projects`。
+  - `CK-06`：项目与条目 pin 接口附加未声明字段均返回 `400 unrecognized_keys`。
+  - `CK-07`：5 种非法 `PATCH /session/:id` 与 `POST /session/:id/fork` 负载全返回 `400`，实时 `/doc` OpenAPI 分别包含 `anyOf` 与 `allOf`。
+  - `CK2-01`：操作员 HTTP `PATCH /continuous-goal/chat/:id` 在 `blocked` 状态下可显式更新 `tokenBudget: 50000`（200）；工具路径由单元测试正向验证自动续跑与 `blocked`/`complete` 预算拦截。
+  - `CK2-02`：删除侧聊继承消息返回 `400 ImmutableContentError`（`immutable_message`）。
+- **可见 GUI 8 张高清人工审图截图全通过（目录 `scratch/slices-ck-cl/verify-shots-cl/`）**：
+  - `CL-01`（`verify-cl01-git-full-find.png`、`verify-cl01-git-original-find.png`）：暂存 `src/scheduler.ts` 修改后与原始版本查找 `scheduleRegion07` 均精准命中第 33 行；两侧下载文件与 `git show HEAD:src/scheduler.ts`、`git show :src/scheduler.ts` 均为 92 行、18 个函数、100% 字节级一致。
+  - `CL-02`（`verify-cl02-split-find.png`）：`1280×720` `110%`（`--ui-scale: 1.100`）双编辑器分屏（`paneBodyH: 177px`）打开查找 `delay`，`.cm-scroller` 保持 `59px` 可读高度、清晰展示第 68–70 行与匹配高亮，查找栏自身内部滚动。
+  - `CL-03`（`verify-cl03-svg-pair.png`）：纯 `viewBox` `assets/diagram.svg` 与显式尺寸 `assets/sized.svg` 均以 `372×273px` 等比清晰铺满预览区。
+  - `CL-04`（`verify-cl04-diff-stacked.png`）：窄右栏 `diff@1`（`Scheduler refactor`，`data-diff-layout="stacked"`，`410px`）11 处 `.cm-mergeSpacer` 可见高度均为 `0px`（`visibleSpacers: 0, maxSpacerH: 0`），第 2 行与第 3 行间零留白断层。
+  - `CL-05`（`verify-cl05-table-right.png`、`verify-cl05-table-left.png`）：窄右栏 `1280×720` `110%` `table@1`（`Edge budgets`），`Route`（`token`）`154px` 自然折行，`Notes`（`prose`）`242px`（原 `99px` 的 2.44 倍），首行高由 `337px` 降至 `121px`，左侧短列统一 `vertical-align: top` 顶对齐。
+  - `CK-02`（`verify-ck02-archived-badge.png`）：定时任务详情页运行历史明确展示 `Archived` 警示徽章。
