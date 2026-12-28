@@ -19,7 +19,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import { sseEncodingResponses, createSerializedSSEWriter, streamGlobalSSE } from "../sse"
 import z from "zod"
-import { OwnedPromptControllersResponse, errors, namedErrorResponse } from "../error"
+import { badRequestBody, OwnedPromptControllersResponse, errors, namedErrorResponse } from "../error"
 import { ProjectRoutes } from "./project"
 import { ConfigRoutes } from "./config"
 import { ExperimentalRoutes, resetExperimentalRouteFactoriesForOpenApi } from "./experimental"
@@ -425,6 +425,25 @@ export function AppRoutes() {
       }),
       validator("query", z.object({ catalog: HttpQueryBoolean.optional() })),
       async (c) => {
+        const resolveHeader = c.req.header("x-opencorvus-command-resolve")
+        if (resolveHeader !== undefined) {
+          let requested: string
+          try {
+            requested = decodeURIComponent(resolveHeader).trim()
+          } catch {
+            return c.json(badRequestBody("Invalid x-opencorvus-command-resolve header"), 400)
+          }
+          if (!requested) {
+            return c.json(badRequestBody("x-opencorvus-command-resolve header must not be blank"), 400)
+          }
+          const definition = await Command.get(requested)
+          if (definition.source !== "mcp") {
+            const { worktree: _worktree, ...info } = definition
+            return c.json([info])
+          }
+          const { readTemplate: _readTemplate, ...info } = definition
+          return c.json([info])
+        }
         return c.json(c.req.valid("query").catalog ? await Command.catalog() : await Command.list())
       },
     )

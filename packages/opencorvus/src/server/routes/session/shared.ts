@@ -5,10 +5,31 @@ import { namedErrorResponse } from "@/server/error"
 import { NotFoundError } from "@/storage/db"
 import { rightSidebarConversationSelectedTaskID } from "@/chat/session"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
+import { Identifier } from "@/id/id"
 
-// A live summarize request joins its harness-created control. The durable
-// control and execution lease remain the authority for interrupt admission.
-export const compactionRequests = new Map<string, { sessionID: string; controlID?: string }>()
+export type CompactionRequestOutcome =
+  | { status: 200; body: boolean }
+  | { status: 409 | 502; body: Record<string, unknown> }
+
+export type PendingCompactionRequest = {
+  sessionID: string
+  controlID: string
+  fingerprint: string
+  promise: Promise<CompactionRequestOutcome>
+}
+
+export function compactionRequestKey(sessionID: string, requestID: string): string {
+  return `${sessionID}\0${requestID}`
+}
+
+export function compactionRequestControlID(sessionID: string, requestID: string): string {
+  return Identifier.deterministic("session_control", JSON.stringify(["public_summarize", sessionID, requestID]))
+}
+
+// Live summarize requests are scoped per (sessionID, requestID) and bound to a
+// deterministic SessionControl ID so retries join or replay without re-billing
+// and unrelated sessions/projects never collide.
+export const compactionRequests = new Map<string, PendingCompactionRequest>()
 
 export const log = Log.create({ service: "server" })
 

@@ -232,7 +232,10 @@ export async function selectSession(
     }
     const session = await runRequest(
       "session.create",
-      target.sdk.session.create({ kind: "assistant", title: options.title }, { signal }),
+      target.sdk.session.create(
+        { kind: "assistant", title: options.title },
+        options.requestId ? { signal, headers: { "x-opencorvus-request-id": options.requestId } } : { signal },
+      ),
     )
     return { target: target.at(session.directory), session }
   }

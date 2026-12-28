@@ -102,6 +102,7 @@ export const HarnessOpSchema = z
         clearInbox: z.boolean().optional(),
         stopBackground: z.boolean().optional(),
         expectedInputMessageID: z.string().min(1).optional(),
+        expectedControlID: z.string().min(1).optional(),
         surface: z.string().min(1).optional(),
       })
       .strict(),
@@ -109,6 +110,7 @@ export const HarnessOpSchema = z
       .object({
         type: z.literal("compact"),
         submissionID: z.string().min(1).optional(),
+        controlID: z.string().min(1).optional(),
         auto: z.boolean().optional(),
         focus: z.string().min(1).optional(),
         model: HarnessModelRefSchema.optional(),
@@ -138,7 +140,7 @@ export const HarnessOpSchema = z
         directory: z.string().min(1).optional(),
         isolation: z.enum(["shared", "worktree"]).optional(),
         settledOnly: z.boolean().optional(),
-        title: z.string().min(1).max(200).optional(),
+        title: z.string().trim().min(1).max(200).optional(),
       })
       .strict(),
     z

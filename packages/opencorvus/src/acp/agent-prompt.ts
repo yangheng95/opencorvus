@@ -9,6 +9,7 @@ import { sendUsageUpdate } from "./agent-usage"
 import { effectiveAcpSelection, resolveAcpPrimaryMode, parseAcpSessionID, type AcpPrimarySurface } from "./agent-options"
 import { parseUri, isHttpUri } from "./agent-content"
 import { AcpEvents } from "./agent-events"
+import { mapAcpInvalidParamsError } from "./session"
 
 type PromptOccurrence = {
   inputMessageID: string
@@ -220,11 +221,24 @@ export abstract class AcpPromptAgent extends AcpEvents {
       signal.throwIfAborted()
       if (block.type === "blob") {
         const { filename, mime, bytes } = block
-        const { data: reference } = await this.sdk.attachment.create(
+        const uploaded = await this.sdk.attachment.create(
           { directory, filename, body: new Blob([bytes], { type: mime }) },
-          { headers: { "Content-Type": mime }, throwOnError: true, signal },
+          { headers: { "Content-Type": mime }, throwOnError: false, signal },
         )
-        parts.push({ type: "file", url: reference.url, filename, mime })
+        if (uploaded.error !== undefined || !uploaded.data) {
+          const uploadContext = { sessionID, index, field: "blob", filename, mime }
+          const mappedInvalid = mapAcpInvalidParamsError(
+            uploaded.error,
+            uploadContext,
+            uploaded.response?.status,
+          )
+          if (mappedInvalid) throw mappedInvalid
+          throw RequestError.internalError(
+            { ...uploadContext, error: uploaded.error },
+            "OpenCorvus attachment upload failed",
+          )
+        }
+        parts.push({ type: "file", url: uploaded.data.url, filename, mime })
       } else if (!cmd || params.prompt[index]!.type !== "text") parts.push(block)
     }
 

@@ -3422,6 +3422,8 @@ export declare function readOnlyProjectSnapshot(directory: string, worktree: str
     hookSourceFailures: string[];
     projectHookSourceFailures: string[];
     commandDiagnostics: Record<string, import("./plugins").CommandLoadDiagnostic>;
+    directory: string;
+    worktree: string;
     discovery: {
         project: boolean;
         extra: string | undefined;

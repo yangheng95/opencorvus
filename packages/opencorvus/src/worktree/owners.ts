@@ -9,8 +9,9 @@ import { ProjectGitLock } from "@/worktree/git-lock"
 import { Project } from "../project/project"
 import { Ownership } from "@/engine/ownership"
 import { releaseManagedWorktreeSessionOwner as releaseManagedSessionOwner } from "@/worktree/managed-session-owner"
-import { Database, eq } from "../storage/db"
+import { Database, and, eq } from "../storage/db"
 import { SessionTable } from "@/session/session.sql"
+import { sessionNotDeletedSql } from "@/session/retention-predicate"
 import { activeTaskProcessBindingRoots } from "@/engine/task-execution-capsule-binding"
 import { findTask } from "@/engine/store"
 import fs from "fs/promises"
@@ -37,7 +38,7 @@ export function listProjectWorktreeOwnerDirectories(input: {
     db
       .select({ directory: SessionTable.directory })
       .from(SessionTable)
-      .where(eq(SessionTable.project_id, input.projectID))
+      .where(and(eq(SessionTable.project_id, input.projectID), sessionNotDeletedSql(SessionTable.id)))
       .all(),
   ).map((row) => row.directory)
   const bindings = activeTaskProcessBindingRoots({

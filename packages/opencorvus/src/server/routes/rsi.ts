@@ -2,9 +2,10 @@ import { decimalCursor, HttpEventCursor, HttpOptionalDirectoryQuery, HttpQueryBo
 import { sseEncodingResponses, createSerializedSSEWriter, streamGlobalSSE } from "../sse"
 import { RsiConversation } from "@/rsi/conversation"
 import { RsiEventFeed } from "@/rsi/event-feed"
-import { Hono, type Context, type Next } from "hono"
+import { Hono, type Context, type MiddlewareHandler, type Next } from "hono"
 import { HTTPException } from "hono/http-exception"
 import { describeRoute, resolver } from "hono-openapi"
+import { findDuplicateJsonObjectKey } from "../json-duplicate-key"
 import z from "zod"
 import { Instance } from "@/project/instance"
 import { Project } from "@/project/project"
@@ -114,8 +115,10 @@ const errors = Object.fromEntries(
     { description: "RSI domain error", content: { "application/json": { schema: resolver(ErrorSchema) } } },
   ]),
 )
+const rsiFatalUtf8Decoder = new TextDecoder("utf-8", { fatal: true })
+
 function validator<T extends "json" | "query" | "param", S extends z.ZodType>(target: T, schema: S) {
-  return validate(target, schema, (result, c) => {
+  const inner = validate(target, schema, (result, c) => {
     if (result.success) return
     const data = result.data as Record<string, unknown> | undefined
     return handleRsiDomainError(
@@ -129,6 +132,31 @@ function validator<T extends "json" | "query" | "param", S extends z.ZodType>(ta
       ),
     )
   })
+  if (target !== "json") return inner
+  const wrapped: MiddlewareHandler = async (c, next) => {
+    let text: string
+    try {
+      const bytes = await c.req.raw.clone().arrayBuffer()
+      text = rsiFatalUtf8Decoder.decode(bytes)
+    } catch (error) {
+      if (error instanceof TypeError) {
+        return handleRsiDomainError(c, new RsiDomainError("invalid_request", {}, "Request body must be valid UTF-8 JSON"))
+      }
+      throw error
+    }
+    const duplicateKey = text ? findDuplicateJsonObjectKey(text) : undefined
+    if (duplicateKey) {
+      return handleRsiDomainError(
+        c,
+        new RsiDomainError("invalid_request", {}, `Duplicate JSON object key at "${duplicateKey}"`),
+      )
+    }
+    return inner(c, next)
+  }
+  for (const symbol of Object.getOwnPropertySymbols(inner)) {
+    ;(wrapped as unknown as Record<symbol, unknown>)[symbol] = (inner as unknown as Record<symbol, unknown>)[symbol]
+  }
+  return wrapped as typeof inner
 }
 
 const OverviewQuerySchema = z.strictObject({

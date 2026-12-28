@@ -14,6 +14,7 @@ import { ProjectDirectoryAdmission } from "@/project/directory-admission"
 import { Database } from "../storage/db"
 import { ProjectTable } from "../project/project.sql"
 import { SessionTable } from "@/session/session.sql"
+import { sessionNotDeletedSql } from "@/session/retention-predicate"
 
 export async function retireMissingManagedWorktree(input: {
   directory: string
@@ -143,7 +144,11 @@ export function hasExternalDurableDirectoryOwner(directory: string, allowProject
       if (allowProjectSandboxID && row.id === allowProjectSandboxID) continue
       if (row.sandboxes.some((sandbox) => ProjectDirectoryAdmission.keySync(sandbox) === key)) return true
     }
-    for (const row of db.select({ directory: SessionTable.directory }).from(SessionTable).all()) {
+    for (const row of db
+      .select({ directory: SessionTable.directory })
+      .from(SessionTable)
+      .where(sessionNotDeletedSql(SessionTable.id))
+      .all()) {
       if (ProjectDirectoryAdmission.keySync(row.directory) === key) return true
     }
     return false
@@ -158,7 +163,11 @@ function assertNoExternalDurableDirectoryOwner(directory: string, allowProjectSa
       if (row.sandboxes.some((sandbox) => ProjectDirectoryAdmission.keySync(sandbox) === key))
         throw new RemoveFailedError({ message: `Durable sandbox owns ${directory}` })
     }
-    for (const row of db.select({ directory: SessionTable.directory }).from(SessionTable).all()) {
+    for (const row of db
+      .select({ directory: SessionTable.directory })
+      .from(SessionTable)
+      .where(sessionNotDeletedSql(SessionTable.id))
+      .all()) {
       if (ProjectDirectoryAdmission.keySync(row.directory) === key)
         throw new RemoveFailedError({ message: `Durable Session owns ${directory}` })
     }

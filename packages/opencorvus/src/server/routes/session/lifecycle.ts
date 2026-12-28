@@ -17,7 +17,7 @@ import {
   SessionForkConflict,
   WorktreeNotGitResponse,
 } from "@/server/error"
-import { requestID as resolveRequestID } from "@/server/error-handler"
+import { readExplicitRequestIDHeader, requestID as resolveRequestID } from "@/server/error-handler"
 import { sessionAbortPeer } from "@/server/native-control-peer"
 import { assertActiveProjectSession, getActiveProjectSession } from "@/server/active-project-session"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
@@ -36,7 +36,14 @@ import { SessionPromptState } from "@/session/prompt/state"
 import { Question } from "@/question"
 import { awaitSessionPromptFinishedInScope, cancelSessionPromptInScope } from "@/engine/cancellation-scope"
 import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
-import { compactionRequests, log, MissionSessionAuthorityConflict } from "./shared"
+import {
+  compactionRequestControlID,
+  compactionRequestKey,
+  compactionRequests,
+  log,
+  MissionSessionAuthorityConflict,
+} from "./shared"
+import { PublicSessionPromptIdentityConflictError } from "./execution-replay"
 
 const deletedForkResponse = {
   description: "Previously forked session for this request ID was deleted",
@@ -193,6 +200,10 @@ export function SessionLifecycleRoutes() {
         responses: {
           200: { description: "Provisioned session", content: { "application/json": { schema: resolver(Session.Info) } } },
           ...errors(400),
+          409: namedErrorResponse(
+            "Provision requestID was already used with different creation input",
+            "SessionProvisionReplayConflictError",
+          ),
           410: {
             description: "Provisioned session was deleted",
             content: { "application/json": { schema: resolver(ProjectConversationCreationUnavailableError.Schema) } },
@@ -234,8 +245,22 @@ export function SessionLifecycleRoutes() {
       async (c) => {
         const input = c.req.valid("json")
         assertPublicSessionCreateAuthority(input.kind)
-        const session = await Session.create(input)
-        return c.json(session)
+        const explicitRequestID = readExplicitRequestIDHeader(c.req.header("x-opencorvus-request-id"))
+        if (!explicitRequestID) {
+          return c.json(await Session.create(input))
+        }
+        try {
+          return c.json(await Session.createWithRequestID({ ...input, requestID: explicitRequestID }))
+        } catch (error) {
+          if (error instanceof Session.MessageOccurrenceClaimConflictError) {
+            throw new PublicSessionPromptIdentityConflictError({
+              sessionID: error.existingSessionID,
+              messageID: error.messageID,
+              message: `Message ${error.messageID} is already bound to another Session`,
+            })
+          }
+          throw error
+        }
       },
     )
     .delete(
@@ -508,10 +533,16 @@ export function SessionLifecycleRoutes() {
         const session = await assertActiveProjectSession(sessionID)
         assertPublicSessionOperationAuthority(session, "session.abort")
         const { clearInbox, stopBackground, expectedInputMessageID } = parsedAbortBody.data
-        const requestID = c.req.header("x-opencorvus-compaction-request")
-        const pending = requestID ? compactionRequests.get(requestID) : undefined
-        if (requestID !== undefined && (pending?.sessionID !== sessionID || !pending.controlID)) return c.json(false)
-        const expectedControlID = pending?.controlID ?? parsedAbortBody.data.expectedControlID
+        const rawCompactionRequestID = c.req.header("x-opencorvus-compaction-request")
+        const compactionRequestID = rawCompactionRequestID?.trim() || undefined
+        if (rawCompactionRequestID !== undefined && !compactionRequestID) return c.json(false)
+        const pending = compactionRequestID
+          ? compactionRequests.get(compactionRequestKey(sessionID, compactionRequestID))
+          : undefined
+        const expectedControlID =
+          pending?.controlID ??
+          (compactionRequestID ? compactionRequestControlID(sessionID, compactionRequestID) : undefined) ??
+          parsedAbortBody.data.expectedControlID
         const peer = sessionAbortPeer(c.req.raw, sessionID, "session", clearInbox, expectedInputMessageID, undefined, expectedControlID, stopBackground === true)
         if (peer) return peer
         const port = await Plugin.openHarnessPort(session.id)
@@ -524,7 +555,7 @@ export function SessionLifecycleRoutes() {
           if (
             control?.sessionID !== sessionID ||
             control.status !== "pending" ||
-            control.kind !== "manual_summarize" ||
+            (control.kind !== "manual_summarize" && control.kind !== "compaction_request") ||
             !lease || lease.expires_at <= Date.now() ||
             lease.owner_occurrence_id !== owner?.generation ||
             owner.generation !== SessionPromptState.localOwnerGeneration(sessionID, session.directory)
@@ -536,6 +567,7 @@ export function SessionLifecycleRoutes() {
           surface: "session",
           reason: "session aborted",
           expectedInputMessageID,
+          ...(expectedControlID ? { expectedControlID } : {}),
           clearInbox: clearInbox === true,
           ...(stopBackground === true ? { stopBackground: true } : {}),
         })

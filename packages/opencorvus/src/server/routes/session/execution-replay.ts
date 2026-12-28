@@ -48,7 +48,7 @@ export async function lookupExecutionSession(sessionID: string) {
   }
 }
 
-const PublicSessionPromptIdentityConflictError = NamedError.create(
+export const PublicSessionPromptIdentityConflictError = NamedError.create(
   "PublicSessionPromptIdentityConflictError",
   z.object({
     sessionID: z.string(),

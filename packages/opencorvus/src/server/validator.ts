@@ -8,6 +8,7 @@ import {
 } from "@opencorvus-ai/transport-protocol"
 import type z from "zod"
 import { badRequestBody } from "./error"
+import { findDuplicateJsonObjectKey } from "./json-duplicate-key"
 
 function schemaDeclaresQueryKey(schema: unknown, key: string): boolean {
   let current: unknown = schema
@@ -82,6 +83,12 @@ export async function validateJsonRequestBody<S extends z.ZodType>(request: Requ
     }
     throw error
   }
+  const duplicateKey = text ? findDuplicateJsonObjectKey(text) : undefined
+  if (duplicateKey) {
+    throw new HTTPException(400, {
+      res: Response.json(badRequestBody(`Duplicate JSON object key at "${duplicateKey}"`), { status: 400 }),
+    })
+  }
   let body: unknown
   try {
     body = JSON.parse(text)
@@ -108,14 +115,19 @@ export function validator<
   })
   if (target === "json") {
     const wrapped: MiddlewareHandler = async (c, next) => {
+      let text: string
       try {
         const bytes = await c.req.raw.clone().arrayBuffer()
-        fatalUtf8Decoder.decode(bytes)
+        text = fatalUtf8Decoder.decode(bytes)
       } catch (error) {
         if (error instanceof TypeError) {
           return c.json(badRequestBody("Request body must be valid UTF-8 JSON"), 400)
         }
         throw error
+      }
+      const duplicateKey = text ? findDuplicateJsonObjectKey(text) : undefined
+      if (duplicateKey) {
+        return c.json(badRequestBody(`Duplicate JSON object key at "${duplicateKey}"`), 400)
       }
       return inner(c, next)
     }

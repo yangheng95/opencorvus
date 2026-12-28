@@ -13,10 +13,11 @@ import { bindReplaySession, persistGenomePin } from "@/rsi/session-pin"
 import { Slug } from "@opencorvus-ai/util/slug"
 import { Bus } from "@/bus"
 import z from "zod"
+import { NamedError } from "@opencorvus-ai/util/error"
 import { Identifier } from "../id/id"
 import { Installation } from "../installation"
 import { Database, NotFoundError, eq } from "../storage/db"
-import { SessionTable } from "./session.sql"
+import { MessageTable, SessionTable } from "./session.sql"
 import { Project } from "../project/project"
 import { Log } from "../util/log"
 import { Message } from "./message"
@@ -100,6 +101,42 @@ export namespace Session {
 
   export const TitleSchema = z.string().trim().min(1).max(200)
 
+  export const ProvisionReplayConflictError = NamedError.create(
+    "SessionProvisionReplayConflictError",
+    z
+      .object({
+        message: z.string(),
+        sessionID: z.string(),
+        requestID: z.string(),
+      })
+      .strict(),
+  )
+
+  function assertProvisionReplayIntent(
+    session: Info,
+    requestID: string,
+    normalizedTitle: string | undefined,
+  ): Info {
+    const provision = session.metadata?.provision
+    if (
+      provision &&
+      typeof provision === "object" &&
+      !Array.isArray(provision) &&
+      Object.prototype.hasOwnProperty.call(provision, "requestedTitle")
+    ) {
+      const recorded = (provision as Record<string, unknown>).requestedTitle
+      const expected = normalizedTitle ?? null
+      if (recorded !== expected) {
+        throw new ProvisionReplayConflictError({
+          message: `Provision requestID "${requestID}" was already used with different creation input.`,
+          sessionID: session.id,
+          requestID,
+        })
+      }
+    }
+    return session
+  }
+
   export async function provisionWorktree({ requestID, title }: { requestID: string; title?: string }) {
     const normalizedTitle = title === undefined ? undefined : TitleSchema.parse(title)
     const projectID = Instance.project.id
@@ -122,7 +159,7 @@ export namespace Session {
         if (sessionDeletionEventIDInTransaction(db, id)) return { status: "deleted" as const }
         return { status: "absent" as const }
       })
-      if (prior.status === "live") return prior.session
+      if (prior.status === "live") return assertProvisionReplayIntent(prior.session, requestID, normalizedTitle)
       if (prior.status === "deleted") {
         throw new ProjectConversationCreationUnavailableError({
           message: "The provisioned session was deleted.",
@@ -136,11 +173,11 @@ export namespace Session {
       try {
         return await createNext({
           id, directory, title: normalizedTitle, kind: "assistant",
-          metadata: { provision: { requestID, occurrenceID } },
+          metadata: { provision: { requestID, occurrenceID, requestedTitle: normalizedTitle ?? null } },
         }, existing)
       } catch (error) {
         const committed = Database.use(existing)
-        if (committed) return committed
+        if (committed) return assertProvisionReplayIntent(committed, requestID, normalizedTitle)
         const deleted = Database.use((db) => Boolean(sessionDeletionEventIDInTransaction(db, id)))
         const mapped = deleted
           ? new ProjectConversationCreationUnavailableError({
@@ -172,6 +209,55 @@ export namespace Session {
       })
     },
   )
+
+  export async function createWithRequestID(input: z.infer<typeof create.schema> & { requestID: string }): Promise<Info> {
+    const parsed = create.schema.parse(input)
+    const requestID = input.requestID.trim()
+    if (!requestID) return create(parsed)
+    const projectID = Instance.project.id
+    const directory = Instance.directory
+    const id = Identifier.deterministic("session", JSON.stringify(["session_create", projectID, requestID]))
+    const existing = (db: Database.TxOrDb): Info | undefined => {
+      try {
+        const live = readLiveInTransaction(db, { sessionID: id, projectID })
+        if (live.kind !== parsed.kind || live.parentID !== parsed.parentID || live.directory !== directory) {
+          throw new Error(`Session request ID ${requestID} is already bound to different session creation semantics`)
+        }
+        return live
+      } catch (error) {
+        if (!(error instanceof NotFoundError)) throw error
+      }
+      if (sessionDeletionEventIDInTransaction(db, id)) {
+        throw new ProjectConversationCreationUnavailableError({
+          message: "The session created for this request ID was deleted.",
+          sessionID: id,
+        })
+      }
+      if (Identifier.isCanonical("message", requestID)) {
+        const claimed = db
+          .select({ session_id: MessageTable.session_id })
+          .from(MessageTable)
+          .where(eq(MessageTable.id, requestID))
+          .get()
+        if (claimed && claimed.session_id !== id) {
+          throw new MessageOccurrenceClaimConflictError(id, requestID, claimed.session_id)
+        }
+      }
+      return undefined
+    }
+    return createNext(
+      {
+        id,
+        kind: parsed.kind,
+        parentID: parsed.parentID,
+        directory,
+        title: parsed.title,
+        permission: parsed.permission,
+        metadata: parsed.metadata,
+      },
+      existing,
+    )
+  }
 
   export const fork = createSessionFork({ prepareNext, persistPreparedNextInTransaction, writeMessageContent: bundle.writeMessageContent })
 

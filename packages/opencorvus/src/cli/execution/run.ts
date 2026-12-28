@@ -69,7 +69,7 @@ function validateAutomation(args: Options) {
       throw new TypeError(
         "--" + name + local(" requires a positive integer up to 2147483647", " 需要不超过 2147483647 的正整数"),
       )
-  if (args.requestId !== undefined && !Identifier.schema("message").safeParse(args.requestId).success)
+  if (args.requestId !== undefined && !Identifier.isCanonical("message", args.requestId))
     throw new TypeError(local("--request-id needs a message ID (msg_…)", "--request-id 需要消息标识（msg_…）"))
   if (
     args.appendSystemPrompt !== undefined &&
@@ -118,17 +118,28 @@ export async function validateExecutionSubmissionPreflight(
   let commandModel: string | undefined
   let commandAgent: string | undefined
   if (input.command !== undefined) {
-    const entries = await runRequest("command.list", target.sdk.command.list({ catalog: "true" }, { signal }))
-    if (!entries.some((entry) => entry.name === input.command)) {
+    const entries = await runRequest(
+      "command.list",
+      target.sdk.command.list(
+        { catalog: "true" },
+        { signal, headers: { "x-opencorvus-command-resolve": encodeURIComponent(input.command) } },
+      ),
+    )
+    const matched = entries.find((entry) => entry.name === input.command) as
+      | { name: string; model?: string; agent?: string }
+      | undefined
+    if (!matched) {
       throw new NotFoundError({ message: `Command not found: ${input.command}` })
     }
-    if (input.variant !== undefined && input.model === undefined) {
+    commandModel = matched.model
+    commandAgent = matched.agent
+    if (input.variant !== undefined && input.model === undefined && commandModel === undefined && commandAgent === undefined) {
       const detailed = await runRequest("command.list", target.sdk.command.list({}, { signal }))
-      const matched = detailed.find((entry) => entry.name === input.command) as
+      const detailedMatch = detailed.find((entry) => entry.name === input.command) as
         | { model?: string; agent?: string }
         | undefined
-      commandModel = matched?.model
-      commandAgent = matched?.agent
+      commandModel = detailedMatch?.model
+      commandAgent = detailedMatch?.agent
     }
   }
   if (input.model !== undefined) {

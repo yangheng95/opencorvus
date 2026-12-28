@@ -37,9 +37,11 @@ async function loadStableGlobalState(): Promise<{ config: Info; revision: Source
 }
 
 export async function currentGlobalState() {
+  await assertGlobalConfigFile()
   const cached = await globalState
   if (cached && (await sourceRevisionsAreCurrent([cached.revision]))) return cached
   await using _owner = await Lock.write("config-global-source-cache")
+  await assertGlobalConfigFile()
   const current = await globalState
   if (current && (await sourceRevisionsAreCurrent([current.revision]))) return current
   const next = loadStableGlobalState()

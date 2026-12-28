@@ -1832,6 +1832,8 @@ declare function loadStateOnce(options?: LoadStateOptions): Promise<{
     hookSourceFailures: string[];
     projectHookSourceFailures: string[];
     commandDiagnostics: Record<string, CommandLoadDiagnostic>;
+    directory: string;
+    worktree: string;
     discovery: {
         project: boolean;
         extra: string | undefined;
@@ -3695,6 +3697,8 @@ export declare const stateSource: import("../project/state").State.Accessor<Prom
     hookSourceFailures: string[];
     projectHookSourceFailures: string[];
     commandDiagnostics: Record<string, CommandLoadDiagnostic>;
+    directory: string;
+    worktree: string;
     discovery: {
         project: boolean;
         extra: string | undefined;

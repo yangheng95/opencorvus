@@ -297,6 +297,8 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
     hookSourceFailures: [...hookSourceFailures],
     projectHookSourceFailures: [...projectHookSourceFailures],
     commandDiagnostics,
+    directory,
+    worktree,
     discovery,
     managedDir: currentManagedDir,
     deps,
@@ -307,6 +309,14 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
 }
 
 export async function projectSourcesAreCurrent(state: LoadedState): Promise<boolean> {
+  await assertGlobalConfigFile()
+  if (state.discovery.project) {
+    await ConfigPaths.assertCanonicalProject(state.directory, state.worktree)
+  }
+  if (state.discovery.extra) {
+    await ConfigPaths.assertCanonicalDirectory(state.discovery.extra)
+  }
+  await ConfigPaths.assertCanonicalDirectory(state.managedDir)
   return (
     isDeepStrictEqual(state.authGeneration, await Auth.generations()) &&
     isDeepStrictEqual(state.discovery, ConfigPaths.discovery()) &&

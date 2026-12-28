@@ -132,18 +132,26 @@ const SessionForkCommand = cmd({
       )
     }
     if (args.through !== undefined) {
-      const parsedThrough = Identifier.schema("message").safeParse(args.through)
-      if (!parsedThrough.success) {
-        throw new TypeError(`Invalid --through message ID: ${parsedThrough.error.issues[0]?.message ?? "Invalid canonical message identifier"}`)
+      if (!Identifier.isCanonical("message", args.through)) {
+        throw new TypeError("Invalid --through message ID: Invalid canonical message identifier")
       }
     }
     if (args.before !== undefined) {
-      const parsedBefore = Identifier.schema("message").safeParse(args.before)
-      if (!parsedBefore.success) {
-        throw new TypeError(`Invalid --before message ID: ${parsedBefore.error.issues[0]?.message ?? "Invalid canonical message identifier"}`)
+      if (!Identifier.isCanonical("message", args.before)) {
+        throw new TypeError("Invalid --before message ID: Invalid canonical message identifier")
       }
     }
     const { Session } = await import("../../session")
+    let validatedTitle: string | undefined
+    if (args.title !== undefined) {
+      const parsedTitle = Session.TitleSchema.safeParse(args.title)
+      if (!parsedTitle.success) {
+        throw new TypeError(
+          `Invalid --title: ${parsedTitle.error.issues[0]?.message ?? "Title must be 1 to 200 non-blank characters"}`,
+        )
+      }
+      validatedTitle = parsedTitle.data
+    }
     const { Plugin } = await import("@/plugin")
     const { bootstrap } = await import("../bootstrap")
     await bootstrap(targetDirectory(args.dir), async () => {
@@ -152,7 +160,7 @@ const SessionForkCommand = cmd({
         type: "fork",
         ...(args.before !== undefined ? { messageID: args.before } : {}),
         ...(args.through !== undefined ? { throughMessageID: args.through } : {}),
-        ...(args.title ? { title: args.title } : {}),
+        ...(validatedTitle !== undefined ? { title: validatedTitle } : {}),
         ...(args.worktree ? { isolation: "worktree" as const } : {}),
         ...(args.settledOnly ? { settledOnly: true } : {}),
       })
@@ -266,12 +274,12 @@ const SessionRewindCommand = cmd({
   },
 })
 
-export function deletionCandidates(list: typeof Session.listGlobal, projectID: string) {
+export function deletionCandidates(list: typeof Session.listGlobal, projectID: string, directory?: string) {
   const roots: Session.Info[] = []
   let cursor: { cursorUpdated: number; cursorSessionID: string } | undefined
   const limit = 500
   for (;;) {
-    const page = [...list({ roots: true, archived: true, limit, ...cursor })]
+    const page = [...list({ roots: true, archived: true, limit, ...cursor, ...(directory ? { directory } : {}) })]
     roots.push(...page.filter((s) => s.projectID === projectID))
     const last = page.at(-1)
     if (!last || page.length < limit) return roots
@@ -346,7 +354,7 @@ const SessionDeleteCommand = cmd({
     const { EngineService } = await import("@/task-api")
     await bootstrap(targetDirectory(args.dir), async () => {
       const { Instance } = await import("../../project/instance")
-      const roots = args.sessionID ? [] : deletionCandidates(Session.listGlobal, Instance.project.id)
+      const roots = args.sessionID ? [] : deletionCandidates(Session.listGlobal, Instance.project.id, Instance.directory)
       const term = args.search?.toLowerCase()
       const filtered =
         term === undefined

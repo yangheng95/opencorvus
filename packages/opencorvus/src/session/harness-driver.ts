@@ -72,7 +72,11 @@ export namespace SessionHarnessDriver {
     }
 
     function busy() {
-      return SessionInboxRunner.isDraining(sessionID) || SessionInbox.isSessionActive(sessionID)
+      return (
+        SessionInboxRunner.isDraining(sessionID) ||
+        SessionInbox.isSessionActive(sessionID) ||
+        SessionPromptState.hasPendingCancellationSettlement(sessionID)
+      )
     }
 
     function eventSource(): HarnessEventStreamSource {
@@ -92,11 +96,16 @@ export namespace SessionHarnessDriver {
           }
         },
         subscribeWake: (listener) => {
-          return SessionWakeHub.subscribe({
+          const stopHub = SessionWakeHub.subscribe({
             sessionID,
             sources: ["event_log", "status", "inbox"],
             onWake: () => listener(),
           })
+          const stopCancellation = SessionPromptState.subscribeCancellationSettled(sessionID, () => listener())
+          return () => {
+            stopCancellation()
+            stopHub()
+          }
         },
         subscribeExternalWake: (listener) => SessionWakeHub.subscribeExternalDatabase(listener),
         isBusy: busy,
@@ -280,8 +289,14 @@ export namespace SessionHarnessDriver {
             if (!op.expectedInputMessageID && !SessionPromptState.localOwnerGeneration(sessionID, session.directory)) {
               Database.immediateTransaction((db) => {
                 const controlIDs = SessionControl.pending(sessionID)
-                  .filter(control => control.kind === "manual_summarize")
-                  .map(control => control.id)
+                  .filter(
+                    (control) =>
+                      control.kind === "manual_summarize" ||
+                      (op.expectedControlID !== undefined &&
+                        control.id === op.expectedControlID &&
+                        control.kind === "compaction_request"),
+                  )
+                  .map((control) => control.id)
                 const cancelMessage = origin.reason || "Compaction cancelled"
                 SessionControl.cancelPendingUnleasedInTransaction(db, {
                   sessionID,
@@ -340,6 +355,7 @@ export namespace SessionHarnessDriver {
               await Provider.getModel(op.model.providerID, op.model.modelID, { config })
             }
             const control = await SessionCompaction.create({
+              ...(op.controlID ? { id: op.controlID } : {}),
               sessionID,
               source: lastUser.info,
               auto: op.auto ?? false,
@@ -457,7 +473,7 @@ export namespace SessionHarnessDriver {
               ...(op.directory ? { directory: op.directory } : {}),
               ...(op.isolation ? { isolation: op.isolation } : {}),
               ...(op.settledOnly !== undefined ? { settledOnly: op.settledOnly } : {}),
-              ...(op.title ? { title: op.title } : {}),
+              ...(op.title !== undefined ? { title: op.title } : {}),
             })
             return {
               submissionID,

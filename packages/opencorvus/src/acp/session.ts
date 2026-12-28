@@ -53,7 +53,10 @@ export function mapAcpInvalidParamsError(
     name === "CommandArgumentsError" ||
     name === "ValidationError" ||
     name === "ZodError" ||
-    status === 400
+    name === "AttachmentInvalidImageError" ||
+    name === "AttachmentMediaTypeConflictError" ||
+    status === 400 ||
+    status === 422
   ) {
     return RequestError.invalidParams(
       {
