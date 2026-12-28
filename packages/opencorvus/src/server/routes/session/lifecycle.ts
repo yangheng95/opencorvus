@@ -2,7 +2,7 @@ import { Hono } from "hono"
 import { listSideChats } from "@/chat/side-chat"
 import { SideChatSourceError } from "@/chat/side-chat-identity"
 import { describeRoute, resolver } from "hono-openapi"
-import { validator } from "@/server/validator"
+import { validateOptionalJsonRequestBody, validator } from "@/server/validator"
 import z from "zod"
 import { Session } from "@/session"
 import { Plugin } from "@/plugin"
@@ -33,6 +33,7 @@ import { SessionControl } from "@/session/control"
 import { currentControlLease } from "@/engine/control-lease"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { SessionPromptState } from "@/session/prompt/state"
+import { PermissionAuthority } from "@/permission/authority"
 import { Question } from "@/question"
 import { awaitSessionPromptFinishedInScope, cancelSessionPromptInScope } from "@/engine/cancellation-scope"
 import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
@@ -361,14 +362,23 @@ export function SessionLifecycleRoutes() {
       ),
       validator(
         "json",
-        z.object({
-          title: Session.TitleSchema.optional(),
-          time: z
-            .object({
-              archived: SessionArchiveTimestamp.nullable().optional(),
-            })
-            .optional(),
-        }),
+        z
+          .object({
+            title: Session.TitleSchema.optional(),
+            time: z
+              .object({
+                archived: SessionArchiveTimestamp.nullable().optional(),
+              })
+              .strict()
+              .refine((value) => value.archived !== undefined, {
+                message: "time must include archived",
+              })
+              .optional(),
+          })
+          .strict()
+          .refine((value) => value.title !== undefined || value.time?.archived !== undefined, {
+            message: "Session update requires title or time.archived",
+          }),
       ),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
@@ -398,6 +408,7 @@ export function SessionLifecycleRoutes() {
               sessionIDs: [session.id],
               reason: "Session archived",
             })
+            await PermissionAuthority.cancelPendingForSessions([session.id], "Session archived", "user")
           }
           return c.json(await Session.setArchived({ sessionID, title: normalizedTitle, time: updates.time.archived }))
         }
@@ -515,24 +526,12 @@ export function SessionLifecycleRoutes() {
       ),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
-        const rawBody = await c.req.text()
-        let payload: unknown = {}
-        try {
-          if (rawBody.trim()) payload = JSON.parse(rawBody)
-        } catch {
-          return c.json(badRequestBody("Invalid session abort payload"), 400)
-        }
-        const parsedAbortBody = AbortBody.safeParse(payload)
-        if (!parsedAbortBody.success) {
-          const detail = parsedAbortBody.error.issues[0]?.message
-          return c.json(
-            badRequestBody(detail ? `Invalid session abort payload: ${detail}` : "Invalid session abort payload"),
-            400,
-          )
-        }
+        const abortBody = await validateOptionalJsonRequestBody(c.req.raw, AbortBody, {
+          invalidMessage: "Invalid session abort payload",
+        })
         const session = await assertActiveProjectSession(sessionID)
         assertPublicSessionOperationAuthority(session, "session.abort")
-        const { clearInbox, stopBackground, expectedInputMessageID } = parsedAbortBody.data
+        const { clearInbox, stopBackground, expectedInputMessageID } = abortBody
         const rawCompactionRequestID = c.req.header("x-opencorvus-compaction-request")
         const compactionRequestID = rawCompactionRequestID?.trim() || undefined
         if (rawCompactionRequestID !== undefined && !compactionRequestID) return c.json(false)
@@ -542,7 +541,7 @@ export function SessionLifecycleRoutes() {
         const expectedControlID =
           pending?.controlID ??
           (compactionRequestID ? compactionRequestControlID(sessionID, compactionRequestID) : undefined) ??
-          parsedAbortBody.data.expectedControlID
+          abortBody.expectedControlID
         const peer = sessionAbortPeer(c.req.raw, sessionID, "session", clearInbox, expectedInputMessageID, undefined, expectedControlID, stopBackground === true)
         if (peer) return peer
         const port = await Plugin.openHarnessPort(session.id)
@@ -620,29 +619,15 @@ export function SessionLifecycleRoutes() {
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
-        const rawBody = await c.req.text()
-        let payload: unknown = {}
-        try {
-          if (rawBody.trim()) payload = JSON.parse(rawBody)
-        } catch {
-          return c.json(badRequestBody("Invalid side conversation request payload"), 400)
-        }
-        const parsedBody = SideChatCreateBody.safeParse(payload)
-        if (!parsedBody.success) {
-          const detail = parsedBody.error.issues[0]?.message
-          return c.json(
-            badRequestBody(
-              detail ? `Invalid side conversation request payload: ${detail}` : "Invalid side conversation request payload",
-            ),
-            400,
-          )
-        }
+        const sideChatBody = await validateOptionalJsonRequestBody(c.req.raw, SideChatCreateBody, {
+          invalidMessage: "Invalid side conversation request payload",
+        })
         await assertActiveProjectSession(sessionID)
         const port = await Plugin.openHarnessPort(sessionID)
         const receipt = await port.submit({
           type: "fork",
           submissionID: resolveRequestID(c),
-          ...(parsedBody.data.requestID ? { requestID: parsedBody.data.requestID } : {}),
+          ...(sideChatBody.requestID ? { requestID: sideChatBody.requestID } : {}),
           purpose: "side-chat",
         })
         return c.json(receipt.detail?.session as Session.Info)

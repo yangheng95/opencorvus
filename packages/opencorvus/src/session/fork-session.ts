@@ -66,8 +66,8 @@ export function createSessionFork({
     z.object({
       sessionID: Identifier.schema("session"),
       requestID: z.string().trim().min(1).optional(),
-      messageID: Identifier.schema("message").optional(),
-      throughMessageID: Identifier.schema("message").optional(),
+      messageID: Identifier.canonicalSchema("message").optional(),
+      throughMessageID: Identifier.canonicalSchema("message").optional(),
       purpose: SessionForkPurpose.optional(),
       signal: z.instanceof(AbortSignal).optional(),
       directory: z.string().min(1).optional(),
@@ -298,7 +298,26 @@ export function createSessionFork({
 
         const overlay = !subagent ? await EffectiveConfig.overlay({ sessionID: original.id }) : undefined
         const sourceExperience = rightSidebarConversationExperience(original)
-        const sourceSelectedTaskID = rightSidebarConversationSelectedTaskID(original)
+        const rawSelectedTaskID = rightSidebarConversationSelectedTaskID(original)
+        const sourceSelectedTaskID =
+          purpose === "fork" && sourceExperience && rawSelectedTaskID
+            ? Database.use((db) => {
+                const live = db.get<{ id: string }>(sql`
+                  SELECT t.id
+                  FROM engine_task t
+                  WHERE t.id = ${rawSelectedTaskID}
+                    AND t.project_id = ${original.projectID}
+                    AND NOT EXISTS (
+                      SELECT 1 FROM protocol_event pe
+                      WHERE pe.aggregate_type = 'task'
+                        AND pe.aggregate_id = t.id
+                        AND pe.type = 'task.deleted'
+                    )
+                  LIMIT 1
+                `)
+                return live?.id
+              })
+            : undefined
         const inheritedConversation =
           purpose === "fork" && sourceExperience
             ? {

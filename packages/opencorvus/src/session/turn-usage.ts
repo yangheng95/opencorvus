@@ -18,6 +18,7 @@ type AssistantLike = {
   id: string
   role: string
   parentID?: string
+  summary?: unknown
   acceptedInputMessageIDs?: readonly string[]
   tokens?: {
     total?: number
@@ -38,6 +39,7 @@ type MessageLike = {
 
 function assistantBelongsToInput(info: AssistantLike, inputMessageID: string): boolean {
   if (info.role !== "assistant") return false
+  if (info.summary === true) return false
   if (info.parentID === inputMessageID) return true
   return Array.isArray(info.acceptedInputMessageIDs) && info.acceptedInputMessageIDs.includes(inputMessageID)
 }

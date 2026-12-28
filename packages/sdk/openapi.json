@@ -108948,8 +108948,10 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "time": {
+                    "additionalProperties": false,
                     "properties": {
                       "archived": {
                         "anyOf": [
@@ -118028,8 +118030,7 @@
                     "type": "string"
                   },
                   "messageID": {
-                    "format": "starts_with",
-                    "pattern": "^msg.*",
+                    "pattern": "^msg_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                     "type": "string"
                   },
                   "purpose": {
@@ -118047,8 +118048,7 @@
                     "type": "boolean"
                   },
                   "throughMessageID": {
-                    "format": "starts_with",
-                    "pattern": "^msg.*",
+                    "pattern": "^msg_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                     "type": "string"
                   },
                   "title": {

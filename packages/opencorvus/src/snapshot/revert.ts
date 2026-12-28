@@ -24,11 +24,18 @@ export function gitdir() {
   return ProjectRuntimePaths.snapshotCacheRoot(project.worktree, project.id)
 }
 
-export function snapshotArgs(git: string) {
+export function snapshotArgs(git: string, cwd = currentProject().directory) {
+  let effectiveGitDir = git
+  if (cwd && path.isAbsolute(git) && path.isAbsolute(cwd)) {
+    const relative = path.relative(cwd, git)
+    if (relative && !path.isAbsolute(relative) && relative.length < git.length) {
+      effectiveGitDir = relative
+    }
+  }
   return [
     "-c", "core.fsmonitor=false",
     "-c", `core.symlinks=${coreSymlinks}`,
-    "--git-dir", git, "--work-tree", currentProject().worktree,
+    "--git-dir", effectiveGitDir, "--work-tree", currentProject().worktree,
   ]
 }
 
@@ -161,7 +168,7 @@ export async function checkpointFiles(patch: StepPatch) {
   const steps = await resolvePatch(git, patch, true)
   const files: RewindFile[] = []
   const read = (changes: Pick<Change, "before" | "after">[]) => inspectGitBlobs({
-    cwd, prefix: snapshotArgs(git), changes,
+    cwd, prefix: snapshotArgs(git, cwd), changes,
     contents: {
       maxBytes: MAX_SNAPSHOT_CAT_FILE_BATCH_BYTES,
       select(blobs) {
@@ -255,7 +262,7 @@ async function applyRevert(git: string, changes: Map<string, Change>, mode: "exa
 
   await withRevertJournal({ root, git, targets: eligible }, async publish => {
     const restores = eligible.filter((change): change is Change & { before: TreeEntry } => Boolean(change.before))
-    const source = { cwd: root, prefix: snapshotArgs(git) }
+    const source = { cwd: root, prefix: snapshotArgs(git, root) }
     for (const batch of gitPathBatches(restores, change => change.file, MAX_SNAPSHOT_PATHS)) {
       const changes = batch.map(({ before }) => ({ before }))
       const sizes = await inspectGitBlobs({ ...source, changes })
@@ -313,7 +320,7 @@ async function worktreeEntries(git: string, changes: Change[]) {
     // Compare physical bytes, without rewriting them through a clean filter or
     // storing the user's later edits in the snapshot repository.
     const text = await gitText(
-      runGit([...snapshotArgs(git), "hash-object", "--no-filters", "--", ...files],
+      runGit([...snapshotArgs(git, root), "hash-object", "--no-filters", "--", ...files],
         { cwd: root, timeoutProfile: "default" }),
       "snapshot compare worktree",
     )
@@ -329,7 +336,7 @@ async function treeObjects(git: string, hash: string, files: string[]) {
   for (const chunk of gitPathBatches(files, file => file, MAX_SNAPSHOT_PATHS)) {
     const text = await gitText(
       runGit(
-        [...snapshotArgs(git), "--literal-pathspecs", "ls-tree", "-r", "-z", hash, "--", ...chunk],
+        [...snapshotArgs(git, currentProject().worktree), "--literal-pathspecs", "ls-tree", "-r", "-z", hash, "--", ...chunk],
         { cwd: currentProject().worktree, timeoutProfile: "default" },
       ),
       "snapshot ls-tree",

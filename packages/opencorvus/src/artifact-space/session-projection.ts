@@ -62,6 +62,7 @@ function resolveSessionOwnerContextInTransaction(
   let cursor: string | undefined = sessionID
   const visited = new Set<string>()
   let projectID: string | undefined
+  let sideChatFallback: SessionOwnerContext | undefined
   while (cursor && !visited.has(cursor)) {
     visited.add(cursor)
     // Join every durable Task first. Filtering tombstones in the join would
@@ -77,11 +78,16 @@ function resolveSessionOwnerContextInTransaction(
       LEFT JOIN engine_task t ON t.session_id=s.id
       WHERE s.id=${cursor} AND p.replay_run_id IS NULL LIMIT 2`)
     const row = nodes[0]
-    if (!row || nodes.length !== 1 || row.deleted || row.kind === "system") return null
+    if (!row || nodes.length !== 1 || row.deleted || row.kind === "system") {
+      return sideChatFallback ?? null
+    }
     projectID ??= row.projectID
-    if (row.projectID !== projectID || (row.taskID && row.taskProject !== projectID)) return null
+    if (row.projectID !== projectID || (row.taskID && row.taskProject !== projectID)) {
+      return sideChatFallback ?? null
+    }
     const metadata = row.metadata ? asRecord(JSON.parse(row.metadata)) : undefined
-    const parent = row.parentID ?? sideChatSourceSessionID(metadata)
+    const sideSource = !row.parentID ? sideChatSourceSessionID(metadata) : undefined
+    const parent = row.parentID ?? sideSource
     if (row.taskID || !parent) {
       return {
         projectID, directory: row.directory, sessionID, taskID: row.taskID,
@@ -91,9 +97,70 @@ function resolveSessionOwnerContextInTransaction(
         isForkCopy: message.isForkCopy,
       }
     }
+    // An independently retained side chat is its own root session. When its
+    // historical source is deleted/tombstoned, original artifacts authored in
+    // the surviving side chat retain live ownership under that side chat while
+    // inherited copies continue obeying retired source visibility.
+    if (cursor === sessionID && sideSource && !message.isForkCopy) {
+      sideChatFallback = {
+        projectID, directory: row.directory, sessionID, taskID: null,
+        ownerID: row.id,
+        ownerKind: ownerKindFromSession({ kind: row.kind, metadata, taskID: null }),
+        ownerTitle: row.title || row.id,
+        isForkCopy: 0,
+      }
+    }
     cursor = parent
   }
-  return null
+  return sideChatFallback ?? null
+}
+
+export function rehomeLiveSideChatArtifactsOnSourceDeletionInTransaction(
+  db: Database.TxOrDb,
+  sourceSessionID: string,
+  projectID: string,
+): number {
+  const candidates = db.all<{
+    entryID: string
+    sessionID: string
+    kind: string
+    title: string
+    metadata: string | null
+    searchText: string
+  }>(sql`
+    SELECT e.id AS entryID, s.id AS sessionID, s.kind AS kind, s.title AS title,
+           s.metadata AS metadata, e.search_text AS searchText
+    FROM artifact_space_entry e
+    JOIN session s ON s.id = e.session_id
+    WHERE e.project_id = ${projectID}
+      AND e.owner_id = ${sourceSessionID}
+      AND e.session_id != ${sourceSessionID}
+      AND e.is_fork_copy = 0
+      AND s.parent_id IS NULL
+      AND json_extract(s.metadata, '$.sideChat.sourceSessionID') = ${sourceSessionID}
+      AND NOT EXISTS (
+        SELECT 1 FROM protocol_event pe
+        WHERE pe.aggregate_type = 'session' AND pe.aggregate_id = s.id AND pe.type = 'session.deleted'
+      )
+  `)
+  for (const row of candidates) {
+    const metadata = row.metadata ? asRecord(JSON.parse(row.metadata)) : undefined
+    const ownerKind = ownerKindFromSession({ kind: row.kind, metadata, taskID: null })
+    const ownerTitle = row.title || row.sessionID
+    const newline = row.searchText.indexOf("\n")
+    const body = newline >= 0 ? row.searchText.slice(newline + 1) : row.searchText
+    const nextSearch = ownerSearchText(ownerTitle, body)
+    db.run(sql`
+      UPDATE artifact_space_entry
+      SET owner_kind = ${ownerKind},
+          owner_id = ${row.sessionID},
+          owner_title = ${ownerTitle},
+          task_id = NULL,
+          search_text = ${nextSearch}
+      WHERE id = ${row.entryID}
+    `)
+  }
+  return candidates.length
 }
 
 function fileIdentity(db: Database.TxOrDb, ctx: SessionOwnerContext, url: string, size?: number) {

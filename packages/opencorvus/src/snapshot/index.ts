@@ -180,9 +180,10 @@ export namespace Snapshot {
 
   export async function diff(hash: string) {
     return withSnapshotIndex(async (git, indexFile) => {
+      const worktree = currentProject().worktree
       return await gitText(
-        runGit([...snapshotArgs(git), "-c", "core.quotepath=false", "diff", "--no-ext-diff", hash, "--", "."], {
-          cwd: currentProject().worktree,
+        runGit([...snapshotArgs(git, worktree), "-c", "core.quotepath=false", "diff", "--no-ext-diff", hash, "--", "."], {
+          cwd: worktree,
           env: { GIT_INDEX_FILE: indexFile },
           timeoutProfile: "default",
         }),
@@ -202,7 +203,8 @@ export namespace Snapshot {
     if (!ranges.length) return []
     const git = gitdir()
     const project = currentProject()
-    const prefix = snapshotArgs(git)
+    const prefix = snapshotArgs(git, project.directory)
+    const worktreePrefix = snapshotArgs(git, project.worktree)
     try {
       // Independent steps keep their own endpoints but share one body budget.
       const rows: GitTreeChange[] = []
@@ -217,7 +219,7 @@ export namespace Snapshot {
       const included = new Set<GitTreeChange>()
       const blobs = await inspectGitBlobs({
         cwd: project.worktree,
-        prefix,
+        prefix: worktreePrefix,
         changes: candidates,
         contents: {
           maxBytes: MAX_SNAPSHOT_CAT_FILE_BATCH_BYTES,

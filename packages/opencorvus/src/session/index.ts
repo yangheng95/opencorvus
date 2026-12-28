@@ -448,9 +448,9 @@ export namespace Session {
       info: Info,
       messages: z.array(Message.WithParts).superRefine((messages, ctx) => {
         const seen = new Set<string>()
-        const sessionIDSchema = Identifier.schema("session")
-        const messageIDSchema = Identifier.schema("message")
-        const partIDSchema = Identifier.schema("part")
+        const sessionIDSchema = Identifier.canonicalSchema("session")
+        const messageIDSchema = Identifier.canonicalSchema("message")
+        const partIDSchema = Identifier.canonicalSchema("part")
         for (const [index, { info, parts }] of messages.entries()) {
           if (seen.has(info.id)) {
             ctx.addIssue({ code: "custom", path: [index, "info", "id"], message: "Duplicate message ID in session snapshot" })

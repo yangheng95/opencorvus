@@ -4,6 +4,7 @@ import z from "zod"
 import { Bus } from "@/bus"
 import { clearRewindCursorForSession } from "@/engine/rewind"
 import { PermissionAuthority } from "@/permission/authority"
+import { Question } from "@/question"
 import { Instance } from "@/project/instance"
 import { provideInitializedProjectExecution } from "@/project/independent-project-execution"
 import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
@@ -323,6 +324,19 @@ export namespace SessionHarnessDriver {
               stopBackground: op.stopBackground === true,
               expectedInputMessageID: op.expectedInputMessageID,
             })
+            let cancelledPermissions = 0
+            if (aborted.aborted && !op.expectedInputMessageID && !op.expectedControlID) {
+              await Question.cancelPendingForSessions({
+                projectID: session.projectID,
+                sessionIDs: [session.id],
+                reason: origin.reason,
+              })
+              cancelledPermissions = await PermissionAuthority.cancelPendingForSessions(
+                [session.id],
+                origin.reason,
+                "user",
+              )
+            }
             return {
               submissionID,
               sessionID,
@@ -330,7 +344,7 @@ export namespace SessionHarnessDriver {
               acceptedAt,
               latestSeq: SessionEventLog.latestSeq(sessionID),
               detail: {
-                interrupted: (!op.expectedInputMessageID && wasActive) || aborted.interrupted,
+                interrupted: (!op.expectedInputMessageID && wasActive) || aborted.interrupted || cancelledPermissions > 0,
                 aborted: aborted.aborted,
                 inboxRevision: aborted.view.revision,
               },

@@ -13,6 +13,8 @@ import { Config } from "@/config/config"
 import { validateConfigModelReferences } from "@/config/model-reference-validation"
 import { EngineService, SessionDeleteResult } from "@/task-api"
 import { NotFoundError } from "@/storage/db"
+import { PermissionAuthority } from "@/permission/authority"
+import { Question } from "@/question"
 import { awaitSessionPromptFinishedInScope, cancelSessionPromptInScope } from "@/engine/cancellation-scope"
 import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import { requestID as resolveRequestID } from "../error-handler"
@@ -25,6 +27,7 @@ import {
   isRightSidebarConversationSession,
   listRightSidebarConversationSessions,
   rightSidebarConversationExperience,
+  rightSidebarConversationSelectedTaskID,
   setRightSidebarConversationSelectedTask,
   type ConversationExperience,
 } from "@/chat/session"
@@ -95,6 +98,28 @@ async function assertRightSidebarConversationSession(
   return session
 }
 
+async function sanitizeRightSidebarConversationSession(session: Session.Info): Promise<Session.Info> {
+  const selectedTaskID = rightSidebarConversationSelectedTaskID(session)
+  if (!selectedTaskID) return session
+  let live = false
+  try {
+    const task = await EngineService.getTask(selectedTaskID)
+    live = task.projectID === session.projectID && task.directory === session.directory
+  } catch (error) {
+    if (!(error instanceof NotFoundError)) throw error
+  }
+  if (live) return session
+  const metadata = session.metadata && typeof session.metadata === "object" ? { ...session.metadata } : {}
+  const conversation =
+    metadata.conversation && typeof metadata.conversation === "object"
+      ? { ...(metadata.conversation as Record<string, unknown>), selectedTaskID: null }
+      : metadata.conversation
+  return {
+    ...session,
+    metadata: { ...metadata, ...(conversation ? { conversation } : {}) },
+  }
+}
+
 async function closeRightSidebarConversationSession(
   session: Session.Info,
   experience: ConversationExperience,
@@ -114,6 +139,12 @@ async function closeRightSidebarConversationSession(
   })
   cancelSessionPromptInScope({ session, origin, settleBeforeReuse: true })
   await awaitSessionPromptFinishedInScope({ session, handle, publishTerminalStatus })
+  await Question.cancelPendingForSessions({
+    projectID: session.projectID,
+    sessionIDs: [session.id],
+    reason,
+  })
+  await PermissionAuthority.cancelPendingForSessions([session.id], reason, "user")
 }
 
 export function RightSidebarConversationRoutes(experience: ConversationExperience) {
@@ -193,7 +224,11 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
       validator("query", ConversationSessionQuery),
       async (c) => {
         const input = c.req.valid("query")
-        return c.json(await listRightSidebarConversationSessions({ ...input, experience }))
+        const page = await listRightSidebarConversationSessions({ ...input, experience })
+        return c.json({
+          ...page,
+          sessions: await Promise.all(page.sessions.map(sanitizeRightSidebarConversationSession)),
+        })
       },
     )
     .get(
@@ -217,7 +252,7 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
       async (c) => {
         const session = await assertRightSidebarConversationSession(c.req.valid("param").sessionID, experience)
-        return c.json({ session })
+        return c.json({ session: await sanitizeRightSidebarConversationSession(session) })
       },
     )
     .patch(

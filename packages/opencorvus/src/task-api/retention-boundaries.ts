@@ -1,5 +1,6 @@
 import fs from "node:fs/promises"
 import { emitArtifactSpaceChangedAfterCommit } from "@/artifact-space/events"
+import { rehomeLiveSideChatArtifactsOnSourceDeletionInTransaction } from "@/artifact-space/session-projection"
 import { Bus } from "@/bus"
 import { ProtocolStore } from "@/protocol/store"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
@@ -54,6 +55,13 @@ export function appendTaskDeletedBoundaryInTransaction(db: Database.TxOrDb, task
     { taskID: task.id, summary: "Task deleted by explicit operator action" },
     { source: "task.delete" },
   )
+  // Clear stale right-sidebar conversation Task selections atomically with Task retirement.
+  db.run(sql`
+    UPDATE session
+    SET metadata = json_set(metadata, '$.conversation.selectedTaskID', NULL)
+    WHERE project_id = ${task.project_id}
+      AND json_extract(metadata, '$.conversation.selectedTaskID') = ${task.id}
+  `)
   const project = db
     .select({ id: ProjectTable.id, directory: ProjectTable.worktree })
     .from(ProjectTable)
@@ -88,13 +96,15 @@ export function appendSessionDeletedBoundaryInTransaction(db: Database.TxOrDb, s
     )
     .get()
   if (existing) return
+  const sessionRow = db.select().from(SessionTable).where(eq(SessionTable.id, sessionID)).get()
+  const sessionInfo = sessionRow ? Session.fromRow(sessionRow) : undefined
   ProtocolStore.appendEventInTransaction({
     kind: "event",
     type: "session.deleted",
     aggregate: "session",
     aggregate_id: sessionID,
     source: "session.delete",
-    payload: null,
+    payload: sessionInfo ? { info: sessionInfo } : null,
   })
   // Logical deletion retains Parts, so the physical delete trigger will not run.
   db.run(sql`DELETE FROM conversation_user_fts WHERE rowid IN (
@@ -103,8 +113,57 @@ export function appendSessionDeletedBoundaryInTransaction(db: Database.TxOrDb, s
   )`)
 }
 
+export function readLatestSessionDeletionRowID(): number {
+  return Database.use(
+    (db) =>
+      db.get<{ maxRowID: number }>(sql`
+        SELECT COALESCE(MAX(rowid), 0) AS maxRowID
+        FROM protocol_event
+        WHERE aggregate_type = 'session' AND type = 'session.deleted'
+      `)?.maxRowID ?? 0,
+  )
+}
+
+export function readSessionDeletionBoundariesSince(afterRowID: number, limit = 64): Array<{
+  rowid: number
+  sessionID: string
+  info?: Session.Info
+}> {
+  const rows = Database.use((db) =>
+    db.all<{ rowid: number; aggregateID: string; payload: string | null }>(sql`
+      SELECT rowid, aggregate_id AS aggregateID, payload
+      FROM protocol_event
+      WHERE rowid > ${afterRowID}
+        AND aggregate_type = 'session'
+        AND type = 'session.deleted'
+      ORDER BY rowid ASC
+      LIMIT ${limit}
+    `),
+  )
+  return rows.map((row) => {
+    let info: Session.Info | undefined
+    if (row.payload) {
+      try {
+        const parsed = JSON.parse(row.payload) as { info?: unknown }
+        const checked = Session.Info.safeParse(parsed?.info)
+        if (checked.success) info = checked.data
+      } catch {
+        // Fall back to retained Session row if present.
+      }
+    }
+    if (!info) {
+      const persisted = Database.use((db) =>
+        db.select().from(SessionTable).where(eq(SessionTable.id, row.aggregateID)).get(),
+      )
+      if (persisted) info = Session.fromRow(persisted)
+    }
+    return { rowid: row.rowid, sessionID: row.aggregateID, info }
+  })
+}
+
 export function publishSessionDeletionInTransaction(db: Database.TxOrDb, session: Session.Info): void {
   const owner = { projectID: session.projectID, directory: session.directory }
+  rehomeLiveSideChatArtifactsOnSourceDeletionInTransaction(db, session.id, session.projectID)
   Bus.publishProjectOwnedInTransaction(Session.Event.Deleted, { info: session }, owner)
   emitArtifactSpaceChangedAfterCommit({
     projectID: session.projectID,

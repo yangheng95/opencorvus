@@ -19,6 +19,7 @@ import { updateGlobalConfigPatchAtomic } from "@/config/update-global"
 import { BASE_EXPERT_SQUAD_ID } from "@/expert-squad/builtin"
 import { ExpertSquadIDSchema } from "@/expert-squad/id"
 import { taskPackageRevisionForSession } from "@/engine/task-package-projection"
+import { findDuplicateJsonObjectKey } from "../json-duplicate-key"
 import { ExpertSquadPackageError, CatalogQuery, ReleasePayloadInput } from "./squad-route-contracts"
 
 export async function resolvedCatalog(query: z.output<typeof CatalogQuery>) {
@@ -213,6 +214,12 @@ export async function assertEmptyJsonBody(
 ) {
   const raw = (await input.text()).trim()
   if (raw.length === 0) return
+  const duplicateKey = findDuplicateJsonObjectKey(raw)
+  if (duplicateKey) {
+    throw new ExpertSquadPackageError({
+      message: `${label} rejected duplicate JSON object key at "${duplicateKey}"`,
+    })
+  }
   let body: unknown
   try {
     body = JSON.parse(raw)

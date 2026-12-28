@@ -10,7 +10,7 @@ import { withKeyedLock } from "../util/lock"
 import { FileTime } from "./time"
 import { Format } from "../format"
 import { log } from "./contracts"
-import { assertAllowedFilePath, realpathIfExists, fileNotFound, normalizeCanonicalPath, statReadableFile, fileInvalidPath, entryStamp, basenameForEntry, assertExistingParent, fileConflict, nodeForPath, assertFileMutationPaths, checkEntry, isMissingPathError, isPathTooLongError, assertMoveDestinationIndependent, assertRelocatedSymlinkTargetsAllowed, recheckEntry, canonicalPath, isWithin, validateCopiedTree, isPathAllowed, assertUploadFileName, entryNameKey, writeFileConflict, decodeUploadedBase64, relativePathFor } from "./paths"
+import { assertAllowedFilePath, realpathIfExists, fileNotFound, normalizeCanonicalPath, statReadableFile, fileInvalidPath, entryStamp, basenameForEntry, assertExistingParent, fileConflict, nodeForPath, assertFileMutationPaths, checkEntry, fileEntryChanged, isObservedFileEntryChangedError, isMissingPathError, isPathTooLongError, assertMoveDestinationIndependent, assertRelocatedSymlinkTargetsAllowed, recheckEntry, canonicalPath, isWithin, validateCopiedTree, isPathAllowed, assertUploadFileName, entryNameKey, writeFileConflict, decodeUploadedBase64, relativePathFor } from "./paths"
 import { assertLosslessEditableText, readResolvedContent, readOnlyFile } from "./read"
 import * as Contracts from "./contracts"
 import * as Read from "./read"
@@ -216,10 +216,17 @@ export namespace File {
       throw error
     })
     if (destination) {
-      const [sourceAddress, destinationAddress] = await Promise.all([
-        readFileEntry(sourceFull, sourceEntry),
-        readFileEntry(targetFull, destination),
-      ])
+      let sourceAddress: FileEntry
+      let destinationAddress: FileEntry
+      try {
+        ;[sourceAddress, destinationAddress] = await Promise.all([
+          readFileEntry(sourceFull, sourceEntry),
+          readFileEntry(targetFull, destination),
+        ])
+      } catch (error) {
+        if (isObservedFileEntryChangedError(error)) throw fileEntryChanged({ path: source })
+        throw error
+      }
       // Case aliases of one directory entry still use the native no-replace rename.
       if (path.basename(sourceFull) === path.basename(targetFull) || !sameFileEntry(sourceAddress, destinationAddress)) {
         throw fileConflict({ path: target })
@@ -232,7 +239,13 @@ export namespace File {
       targetFull,
       targetFile: target,
     })
-    const relocation = await observeRelocationTree(sourceFull, sourceEntry)
+    let relocation: Awaited<ReturnType<typeof observeRelocationTree>>
+    try {
+      relocation = await observeRelocationTree(sourceFull, sourceEntry)
+    } catch (error) {
+      if (isObservedFileEntryChangedError(error)) throw fileEntryChanged({ path: source })
+      throw error
+    }
     await assertRelocatedSymlinkTargetsAllowed({ file: source, tree: relocation, phase: "source" })
     await assertRelocatedSymlinkTargetsAllowed({
       file: source,
@@ -288,7 +301,13 @@ export namespace File {
     if (await Filesystem.exists(targetFull)) {
       throw fileConflict({ path: target })
     }
-    const relocation = await observeRelocationTree(sourceFull, sourceEntry)
+    let relocation: Awaited<ReturnType<typeof observeRelocationTree>>
+    try {
+      relocation = await observeRelocationTree(sourceFull, sourceEntry)
+    } catch (error) {
+      if (isObservedFileEntryChangedError(error)) throw fileEntryChanged({ path: source })
+      throw error
+    }
     await assertRelocatedSymlinkTargetsAllowed({ file: source, tree: relocation, phase: "source" })
 
     const stagingPath = path.join(path.dirname(targetFull), `.opencorvus-copy-${randomUUID()}.staging`)

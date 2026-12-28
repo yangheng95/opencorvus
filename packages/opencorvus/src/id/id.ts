@@ -66,9 +66,13 @@ export namespace Identifier {
     return canonicalPattern(prefix).test(input)
   }
 
+  export function canonicalSchema(prefix: Kind) {
+    return z.string().regex(canonicalPattern(prefix), { message: `Invalid canonical ${prefix} identifier` })
+  }
+
   export function schema(prefix: keyof typeof prefixes) {
     if (prefix === "task" || prefix === "session") {
-      return z.string().regex(canonicalPattern(prefix), { message: `Invalid canonical ${prefix} identifier` })
+      return canonicalSchema(prefix)
     }
     return z.string().startsWith(prefixes[prefix])
   }

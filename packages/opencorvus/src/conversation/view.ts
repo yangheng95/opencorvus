@@ -317,6 +317,25 @@ export function conversationMessageHasDisplay(message: TranscriptMessage): boole
   return Array.isArray(message?.parts) && message.parts.some(conversationPartHasDisplay)
 }
 
+const CANONICAL_DISPATCH_PREVIEW_HEADINGS: readonly RegExp[] = [
+  /^#{1,3}\s+Current(?:\s+\w+)*\s+guidance\s*$/i,
+  /^#{1,3}\s+Delegated instruction\s*$/i,
+  /^#{1,3}\s+Why this was dispatched\s*$/i,
+  /^#{1,3}\s+Request\s*$/i,
+]
+
+function slicePreviewForAuthoredObjective(text: string): string {
+  const lines = text.split(/\r?\n/)
+  for (const headingPattern of CANONICAL_DISPATCH_PREVIEW_HEADINGS) {
+    const idx = lines.findIndex((line) => headingPattern.test(line.trim()))
+    if (idx >= 0) {
+      const sliced = lines.slice(idx).join("\n").trim()
+      if (sliced) return sliced
+    }
+  }
+  return text
+}
+
 function userMessageInputPreview(message: TranscriptMessage): ConversationSessionView["inputPreview"] | undefined {
   if (String(message?.info?.role || "") !== "user") return undefined
   const messageID = String(message?.info?.id || "")
@@ -325,7 +344,9 @@ function userMessageInputPreview(message: TranscriptMessage): ConversationSessio
     .flatMap(part => part.type === "text" ? [part.text.trim()] : [])
     .filter(Boolean)
     .join("\n\n")
-  return text ? { text: Array.from(text.slice(0, 720)).slice(0, 360).join(""), messageID, observedAt, source: "user_message" } : undefined
+  if (!text) return undefined
+  const previewSource = slicePreviewForAuthoredObjective(text)
+  return { text: Array.from(previewSource.slice(0, 720)).slice(0, 360).join(""), messageID, observedAt, source: "user_message" }
 }
 
 export function projectConversationView(input: {

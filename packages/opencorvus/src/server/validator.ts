@@ -106,6 +106,53 @@ export async function validateJsonRequestBody<S extends z.ZodType>(request: Requ
   return parsed.data
 }
 
+export async function validateOptionalJsonRequestBody<S extends z.ZodType>(
+  request: Request,
+  schema: S,
+  options?: { defaultValue?: unknown; invalidMessage?: string },
+): Promise<z.output<S>> {
+  let text: string
+  try {
+    const bytes = await request.arrayBuffer()
+    text = fatalUtf8Decoder.decode(bytes)
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new HTTPException(400, {
+        res: Response.json(badRequestBody("Request body must be valid UTF-8 JSON"), { status: 400 }),
+      })
+    }
+    throw error
+  }
+  let body: unknown = options?.defaultValue ?? {}
+  if (text.trim().length > 0) {
+    const duplicateKey = findDuplicateJsonObjectKey(text)
+    if (duplicateKey) {
+      throw new HTTPException(400, {
+        res: Response.json(badRequestBody(`Duplicate JSON object key at "${duplicateKey}"`), { status: 400 }),
+      })
+    }
+    try {
+      body = JSON.parse(text)
+    } catch {
+      throw new HTTPException(400, {
+        res: Response.json(badRequestBody(options?.invalidMessage ?? "Malformed JSON in request body"), { status: 400 }),
+      })
+    }
+  }
+  const parsed = schema.safeParse(body)
+  if (!parsed.success) {
+    const detail = parsed.error.issues[0]?.message
+    const prefix = options?.invalidMessage ?? "Request validation failed"
+    throw new HTTPException(400, {
+      res: Response.json(
+        badRequestBody(detail ? `${prefix}: ${detail}` : prefix, parsed.error.issues),
+        { status: 400 },
+      ),
+    })
+  }
+  return parsed.data
+}
+
 export function validator<
   Target extends Parameters<typeof openapiValidator>[0],
   Schema extends Parameters<typeof openapiValidator>[1],

@@ -566,6 +566,17 @@ export function checkEntry(input: DeleteRequest, entry: fs.BigIntStats) {
     throw new EntryChangedError({ path: input.path, message: `File entry changed since selection: ${input.path}` })
 }
 
+export function isObservedFileEntryChangedError(error: unknown): boolean {
+  return Boolean(error && typeof error === "object" && (error as { code?: unknown }).code === "ERR_FILE_ENTRY_CHANGED")
+}
+
+export function fileEntryChanged(input: { path: string; message?: string }) {
+  return new EntryChangedError({
+    path: input.path,
+    message: input.message ?? `File entry changed since selection: ${input.path}`,
+  })
+}
+
 export async function recheckEntry(input: DeleteRequest, full: string) {
   const entry = await fs.promises.lstat(full, { bigint: true }).catch((error) => {
     if (isMissingPathError(error)) throw fileNotFound({ path: input.path })

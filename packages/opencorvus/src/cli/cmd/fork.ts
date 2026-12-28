@@ -1,5 +1,6 @@
 import { local } from "../interactive/i18n"
 import type { Argv } from "yargs"
+import { Identifier } from "../../id/id"
 import { commands } from "../command-info"
 import { cmd } from "./cmd"
 import { continuationOptions } from "./resume"
@@ -19,6 +20,10 @@ export const ForkCommand = cmd({
       })
       .conflicts("through", "before"),
   handler: async (args) => {
+    const boundary = args.through ?? args.before
+    if (boundary !== undefined && !Identifier.isCanonical("message", boundary)) {
+      throw new Error(`Invalid canonical message identifier: ${boundary}`)
+    }
     const { interactive } = await import("./interactive")
     await interactive({ ...args, fork: true }, true)
   },

@@ -112,18 +112,20 @@ export function SessionQueryRoutes() {
       }),
       validator(
         "query",
-        z.object({
-          directory: z.string().optional().meta({ description: "Filter sessions by project directory" }),
-          roots: HttpQueryBoolean.optional().meta({ description: "Only return root sessions (no parentID)" }),
-          start: HttpCursorTime
-            .optional()
-            .meta({ description: "Filter sessions updated on or after this timestamp (milliseconds since epoch)" }),
-          search: z.string().optional().meta({ description: "Filter sessions by title (case-insensitive)" }),
-          limit: HttpQueryLimit.optional().meta({ description: "Maximum number of sessions to return" }),
-          archived: HttpQueryBoolean.optional().meta({
-            description: "Include archived sessions (defaults to true on project list; pass false for active sessions only)",
-          }),
-        }),
+        z
+          .object({
+            directory: z.string().optional().meta({ description: "Filter sessions by project directory" }),
+            roots: HttpQueryBoolean.optional().meta({ description: "Only return root sessions (no parentID)" }),
+            start: HttpCursorTime
+              .optional()
+              .meta({ description: "Filter sessions updated on or after this timestamp (milliseconds since epoch)" }),
+            search: z.string().optional().meta({ description: "Filter sessions by title (case-insensitive)" }),
+            limit: HttpQueryLimit.optional().meta({ description: "Maximum number of sessions to return" }),
+            archived: HttpQueryBoolean.optional().meta({
+              description: "Include archived sessions (defaults to true on project list; pass false for active sessions only)",
+            }),
+          })
+          .strict(),
       ),
       async (c) => {
         const query = c.req.valid("query")

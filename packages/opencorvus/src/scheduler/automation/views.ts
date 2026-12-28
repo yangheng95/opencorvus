@@ -142,7 +142,7 @@ export function listFireHistory(id: string, page: HistoryPage = {}): AutomationF
     const scope = and(eq(AutomationTable.definition_id, id), activeOrExecutedFire)
     const cursor = page.cursor
       ? query()
-          .where(and(scope, eq(f.id, page.cursor)))
+          .where(and(eq(AutomationTable.definition_id, id), eq(f.id, page.cursor)))
           .get()?.fire
       : undefined
     if (page.cursor && !cursor) throw new RangeError("Unknown Automation Fire cursor")
