@@ -29238,6 +29238,10 @@ export type MailboxReadAllData = {
 
 export type MailboxReadAllErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
@@ -35031,9 +35035,9 @@ export type QuestionListData = {
 
 export type QuestionListErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -35333,6 +35337,10 @@ export type SessionCreateData = {
      * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
      */
     "x-opencorvus-directory"?: string
+    /**
+     * Optional idempotency key for safely retrying standalone session creation with matching semantics.
+     */
+    "x-opencorvus-request-id"?: string
   }
   path?: never
   query?: {
@@ -35368,14 +35376,31 @@ export type SessionCreateErrors = {
     name: "NotFoundError"
   }
   /**
-   * Mission execution and lifecycle are owned by the canonical Mission API
+   * Session creation conflicts with managed ownership or an existing request ID
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "MissionSessionAuthorityError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "PublicSessionOperationAuthorityError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SessionCreateReplayConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "PublicSessionPromptIdentityConflictError"
+      }
+  /**
+   * Previously created session for this request ID was deleted
+   */
+  410: ProjectConversationCreationUnavailableError
 }
 
 export type SessionCreateError = SessionCreateErrors[keyof SessionCreateErrors]

@@ -17520,6 +17520,7 @@ export class Session4 extends HeyApiClient {
   public create<ThrowOnError extends boolean = false>(
     parameters: {
       "x-opencorvus-directory"?: string
+      "x-opencorvus-request-id"?: string
       directory?: string
       kind:
         | "root"
@@ -17559,6 +17560,7 @@ export class Session4 extends HeyApiClient {
         {
           args: [
             { in: "headers", key: "x-opencorvus-directory" },
+            { in: "headers", key: "x-opencorvus-request-id" },
             { in: "query", key: "directory" },
             { in: "body", key: "kind" },
             { in: "body", key: "metadata" },
