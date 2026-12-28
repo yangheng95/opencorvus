@@ -5,6 +5,8 @@ import { decodeMcpInitialization } from "./mcp-initialize"
 import { splitCommandArgs } from "../argv"
 import { local, number, stateLabel } from "../interactive/i18n"
 import { commands } from "../command-info"
+import { ExitCode } from "../exit"
+import { importMcpDiscoveryBatches, isActionableMcpDiscoveryItem, mcpDiscoveryTarget } from "@opencorvus-ai/transport-protocol"
 import { cmd } from "./cmd"
 import { coerceSingleString, serverAddress } from "./attach-options"
 import { attachDirectory } from "./attach"
@@ -484,22 +486,20 @@ const McpScanCommand = cmd({
       directory: process.cwd(),
       async fn() {
         const report = await McpDiscovery.scan({ scope: "project", refresh: true })
-        const importableItems = report.items.filter(
-          (item) => item.status === "importable" || item.status === "name_conflict",
-        )
+        const importableItems = report.items.filter(isActionableMcpDiscoveryItem)
+        const importAll = async () => {
+          const receipt = await importMcpDiscoveryBatches(
+            { items: importableItems.map(mcpDiscoveryTarget), targetScope: args.scope },
+            request => McpDiscovery.importItems({ scope: "project", request }),
+            error => error instanceof Error ? error.message : String(error),
+          )
+          if (receipt.partial) process.exitCode = ExitCode.FAILURE
+          return receipt
+        }
 
         if (args.json) {
           if (args.importAll && importableItems.length > 0) {
-            const receipt = await McpDiscovery.importItems({
-              scope: "project",
-              request: {
-                items: importableItems.map((item) => ({
-                  targetID: item.id,
-                  targetName: item.status === "name_conflict" ? item.suggestedTargetName : item.name,
-                })),
-                ...(args.scope ? { targetScope: args.scope } : {}),
-              },
-            })
+            const receipt = await importAll()
             process.stdout.write(`${JSON.stringify({ report, importReceipt: receipt }, null, 2)}\n`)
             return
           }
@@ -522,8 +522,9 @@ const McpScanCommand = cmd({
         }
 
         for (const item of report.items) {
-          const badge =
-            item.status === "importable"
+          const badge = item.dismissed
+            ? local("○ dismissed", "○ 已忽略")
+            : item.status === "importable"
               ? local("✓ importable", "✓ 可导入")
               : item.status === "name_conflict"
                 ? local("⚠ conflict → ", "⚠ 名称冲突 → ") + item.suggestedTargetName
@@ -537,22 +538,24 @@ const McpScanCommand = cmd({
         }
 
         if (args.importAll && importableItems.length > 0) {
-          const receipt = await McpDiscovery.importItems({
-            scope: "project",
-            request: {
-              items: importableItems.map((item) => ({
-                targetID: item.id,
-                targetName: item.status === "name_conflict" ? item.suggestedTargetName : item.name,
-              })),
-              ...(args.scope ? { targetScope: args.scope } : {}),
-            },
-          })
-          prompts.log.success(
+          const receipt = await importAll()
+          if (receipt.imported.length) prompts.log.success(
             local("Imported ", "已导入 ") +
               number(receipt.imported.length) +
               " · " +
               receipt.imported.map((entry) => entry.name + " (" + stateLabel(entry.targetScope) + ")").join(", "),
           )
+          for (const skipped of receipt.skipped) {
+            prompts.log.warn(local("Skipped ", "已跳过 ") + skipped.targetID + " · " + skipped.reason)
+          }
+          if (receipt.partial) {
+            const { failedTargetIDs, unattemptedTargetIDs, message } = receipt.partial
+            prompts.log.error(local("Import stopped", "导入中断") + " · " + message)
+            prompts.log.warn(local("Failed batch", "失败批次") + " · " + failedTargetIDs.join(", "))
+            if (unattemptedTargetIDs.length) {
+              prompts.log.warn(local("Not attempted", "尚未尝试") + " · " + unattemptedTargetIDs.join(", "))
+            }
+          }
         } else if (importableItems.length > 0) {
           prompts.log.info(
             local("Import with ", "导入命令 ") + "opencorvus mcp scan --import-all · " + number(importableItems.length),

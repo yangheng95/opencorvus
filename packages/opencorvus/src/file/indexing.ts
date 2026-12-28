@@ -12,6 +12,7 @@ import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import { unicodeFuzzySearchKey } from "@opencorvus-ai/util/unicode-search"
 import { toProjectWirePath } from "../project/vcs-porcelain"
 import { Vcs } from "../project/vcs"
+import { statusRows } from "../project/vcs-status"
 import { FileWatcher } from "./watcher"
 import { Event, FILE_INDEX_CACHE_TTL_MS, Info, ListingNode, log } from "./contracts"
 import { assertAllowedFilePath, isPathAllowed, fileInvalidPath, isMissingPathError, fileNotFound, createIgnoreMatcher, nodeForEntry } from "./paths"
@@ -138,14 +139,24 @@ const state = createInstanceState(
 
 export async function status() {
   if (!Project.isGitRepo(Instance.directory)) return []
-  return (await Vcs.diff("git", { patch: false }))
-    .map(({ file, status, additions, deletions }): Info => ({
-      path: toProjectWirePath(file),
-      status,
-      added: additions,
-      removed: deletions,
-    }))
-    .toSorted((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+  const rows = await statusRows()
+  if (!rows.length) return []
+  // Porcelain owns membership. A staged edit can have zero net lines against HEAD.
+  const stats = new Map((await Vcs.diff("git", { patch: false })).map(diff => [diff.file, diff]))
+  const paths = new Map<string, Info>()
+  for (const row of rows) {
+    const diff = stats.get(row.path)
+    const status = row.worktreeStatus === "D" || row.indexStatus === "D" ? "deleted"
+      : row.untracked || row.indexStatus === "A" || row.worktreeStatus === "A" ? "added" : "modified"
+    paths.set(row.path, {
+      path: row.path,
+      // A staged deletion and an untracked replacement share one physical path.
+      status: paths.has(row.path) ? "modified" : status,
+      added: diff?.additions ?? 0,
+      removed: diff?.deletions ?? 0,
+    })
+  }
+  return [...paths.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
 }
 
 export async function list(dir?: string) {

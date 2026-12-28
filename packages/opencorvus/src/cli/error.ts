@@ -1,4 +1,5 @@
 import { local } from "./interactive/i18n"
+import { commandName, commands, mcpAuthCommand, registeredCommandNames } from "./command-info"
 import type { ConfigMarkdown } from "@/config/markdown"
 import type { Config } from "../config/config"
 import type { MCP } from "../mcp"
@@ -25,7 +26,9 @@ type CliError = InstanceType<
   | typeof UI.CancelledError
 >
 
-export function FormatError(input: unknown) {
+const fullCommands = new Set(registeredCommandNames())
+
+export function FormatError(input: unknown, available: ReadonlySet<string> = fullCommands) {
   // yargs wraps option errors before logging starts and does not export YError.
   if (input instanceof Error && input.name === "YError") return input.message
   if (input instanceof BusyError) {
@@ -74,7 +77,7 @@ export function FormatError(input: unknown) {
       // The fetch client reports an unreachable host as a synthesized 5xx, so
       // an absent status is not the only shape a "nothing is listening" failure
       // takes. Offer the same recovery for both.
-      ...(status === undefined || status >= 502
+      ...((status === undefined || status >= 502) && available.has(commands.serve.command)
         ? [
             local(
               `Is a server running there? Start one with \`opencorvus serve\`, or pass --url.`,
@@ -92,23 +95,30 @@ export function FormatError(input: unknown) {
         : []),
     ].join("\n")
   }
-  if (error.name === "MCPFailed")
-    return local(
-      `MCP server "${error.data.name}" failed. Check its configuration and run \`opencorvus mcp auth\` if authentication is required.`,
-      "MCP 服务器 " + error.data.name + " 连接失败。请检查配置，需要认证时运行 opencorvus mcp auth。",
+  if (error.name === "MCPFailed") {
+    const message = local(
+      `MCP server "${error.data.name}" failed. Check its configuration.`,
+      "MCP 服务器 " + error.data.name + " 连接失败。请检查配置。",
     )
+    if (!available.has(commands.mcp.command)) return message
+    const auth = `opencorvus ${commands.mcp.command} ${commandName(mcpAuthCommand)}`
+    return local(
+      message + ` Run \`${auth}\` if authentication is required.`,
+      message + `需要认证时运行 ${auth}。`,
+    )
+  }
   if (error.name === "ProviderModelNotFoundError") {
     const { providerID, modelID, suggestions } = error.data
+    const models = commandName(commands.models.command)
     return [
       local(`Model not found: ${providerID}/${modelID}`, "未找到模型 " + providerID + "/" + modelID),
       ...(Array.isArray(suggestions) && suggestions.length
         ? [local("Did you mean: ", "可能的模型：") + suggestions.join(", ")]
         : []),
-      local(`Try: \`opencorvus models\` to list available models`, "运行 opencorvus models 查看可用模型。"),
-      local(
-        `Or check your config (opencorvus.jsonc) provider/model names`,
-        "或检查 opencorvus.jsonc 中的服务商和模型名称。",
-      ),
+      ...(available.has(models)
+        ? [local(`Run \`opencorvus ${models}\` to list available models.`, `运行 opencorvus ${models} 查看可用模型。`)]
+        : []),
+      local("Check the provider and model names in opencorvus.jsonc.", "请检查 opencorvus.jsonc 中的服务商和模型名称。"),
     ].join("\n")
   }
   if (error.name === "ProviderInitError") {

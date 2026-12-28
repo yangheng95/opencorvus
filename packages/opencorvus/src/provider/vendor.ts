@@ -446,8 +446,7 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
     const apiKey = input.options.apiKey ?? environment?.value ?? (auth?.type === "api" ? auth.key : undefined)
     if (!apiKey && accountId && gateway) {
       throw new Error(
-        "CLOUDFLARE_API_TOKEN (or CF_AIG_TOKEN) is required for Cloudflare AI Gateway. " +
-          "Set it via environment variable or run `opencorvus auth cloudflare-ai-gateway`.",
+        "Cloudflare AI Gateway requires an API key. Set CLOUDFLARE_API_TOKEN or CF_AIG_TOKEN in the environment.",
       )
     }
     if (!apiKey) return { autoload: false }

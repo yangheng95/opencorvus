@@ -12,9 +12,12 @@ export interface FileGitStatusEntry {
 }
 
 export interface ProjectGitStatusIndex {
-  readonly fileStatusByKey: ReadonlyMap<string, FileGitStatus>
-  readonly directoryStatusByKey: ReadonlyMap<string, FileGitStatus>
+  readonly children: ReadonlyMap<string, ReadonlyMap<string, IndexedGitPath>>
   readonly totalChanged: number
+}
+
+interface IndexedGitPath extends ResolvedExplorerGitStatus {
+  path: string
 }
 
 export interface ResolvedExplorerGitStatus {
@@ -23,8 +26,7 @@ export interface ResolvedExplorerGitStatus {
 }
 
 export const EMPTY_PROJECT_GIT_STATUS: ProjectGitStatusIndex = {
-  fileStatusByKey: new Map(),
-  directoryStatusByKey: new Map(),
+  children: new Map(),
   totalChanged: 0,
 }
 
@@ -73,30 +75,36 @@ export function indexProjectGitStatus(
   if (!trimmedDirectory || entries.length === 0) return EMPTY_PROJECT_GIT_STATUS
 
   const windows = isWindowsPath(trimmedDirectory)
-  const fileStatusByKey = new Map<string, FileGitStatus>()
-  const directoryStatusByKey = new Map<string, FileGitStatus>()
+  const children = new Map<string, Map<string, IndexedGitPath>>()
+  const key = (path: string) => windows ? path.toLowerCase() : path
+  let totalChanged = 0
 
   for (const entry of entries) {
     if (!entry || typeof entry.path !== "string" || !isFileGitStatus(entry.status)) continue
     const normalized = normalizeProjectFilePath(entry.path, trimmedDirectory)
     if (!normalized || normalized === "." || normalized === ".." || normalized.startsWith("../")) continue
 
-    const fileKey = windows ? normalized.toLowerCase() : normalized
-    fileStatusByKey.set(fileKey, higherPriorityStatus(fileStatusByKey.get(fileKey), entry.status))
-
-    for (let ancestor = parentProjectPath(normalized, trimmedDirectory); ancestor; ancestor = parentProjectPath(ancestor, trimmedDirectory)) {
-      if (ancestor === "." || ancestor === ".." || ancestor.startsWith("../")) break
-      const dirKey = windows ? ancestor.toLowerCase() : ancestor
-      directoryStatusByKey.set(dirKey, higherPriorityStatus(directoryStatusByKey.get(dirKey), entry.status))
+    for (let path = normalized; path;) {
+      const parent = parentProjectPath(path, trimmedDirectory)
+      const kind = path === normalized ? "file" : "directory"
+      const parentKey = key(parent)
+      const siblings = children.get(parentKey) ?? new Map<string, IndexedGitPath>()
+      const itemKey = kind + ":" + key(path)
+      const previous = siblings.get(itemKey)
+      const status = higherPriorityStatus(previous?.status, entry.status)
+      if (previous?.status === status) break
+      if (kind === "file" && !previous) totalChanged++
+      siblings.set(itemKey, { path, kind, status })
+      children.set(parentKey, siblings)
+      path = parent
     }
   }
 
-  if (fileStatusByKey.size === 0) return EMPTY_PROJECT_GIT_STATUS
-  return {
-    fileStatusByKey,
-    directoryStatusByKey,
-    totalChanged: fileStatusByKey.size,
-  }
+  return { children, totalChanged }
+}
+
+export function changedChildren(index: ProjectGitStatusIndex, parent: string, directory: string) {
+  return index.children.get(statusLookupKey(parent, directory))?.values() ?? []
 }
 
 export function lookupExplorerGitStatus(
@@ -108,12 +116,9 @@ export function lookupExplorerGitStatus(
   if (index.totalChanged === 0 || !relativePath || !directory.trim()) return undefined
   const key = statusLookupKey(relativePath, directory)
   if (!key) return undefined
-  if (isDirectory) {
-    const status = index.directoryStatusByKey.get(key)
-    return status ? { status, kind: "directory" } : undefined
-  }
-  const status = index.fileStatusByKey.get(key)
-  return status ? { status, kind: "file" } : undefined
+  const parent = parentProjectPath(key, directory)
+  const kind = isDirectory ? "directory" : "file"
+  return index.children.get(parent)?.get(kind + ":" + key)
 }
 
 export async function loadProjectGitStatus(

@@ -6,6 +6,7 @@
 export * from "./stream-socket"
 export * from "./attachment-resource"
 export * from "./mcp-tool-result"
+export * from "./mcp-discovery"
 export { decodeProviderStreamError } from "./provider-stream-error"
 
 export { ProductPillarSchema } from "@opencorvus-ai/util/product-pillar"
@@ -21,6 +22,16 @@ export * from "./tool-results"
 export * from "./task-requests"
 export * from "./visible-mentions"
 export * from "./stream-contracts"
+
+export const PTY_INPUT_MAX_CODE_UNITS = 65_536
+
+/** A trailing high surrogate belongs to the next write, even across input events. */
+export function ptyInputPrefix(text: string): string {
+  const end = Math.min(text.length, PTY_INPUT_MAX_CODE_UNITS)
+  const last = text.charCodeAt(end - 1)
+  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? end - 1 : end)
+}
+
 export * from "./work-ledger"
 export * from "./artifact-space"
 export * from "./project-worktree"

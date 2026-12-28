@@ -1,4 +1,7 @@
 import { discoveryScope, discoverySignal, updateDismissal } from "./discovery-state"
+import {
+  importMcpDiscoveryBatches, isActionableMcpDiscoveryItem, type McpDiscoveryImportOutcome, type McpDiscoveryReceipt,
+} from "@opencorvus-ai/transport-protocol"
 import { batch, createSignal } from "solid-js"
 import { appStore } from "../store/app"
 import { settingsStore } from "../store/settings"
@@ -11,6 +14,7 @@ import {
 import { loadMcpStatus, loadProjectMcpStatus } from "./extensions"
 import { activeDirectory } from "./workspace"
 import { formatErrorDetails } from "../utils/error-details"
+import { t } from "../utils/i18n"
 import { AppLog } from "../utils/log"
 
 export type ExternalMcpEcosystem = "claude" | "codex" | "dsh" | "cursor"
@@ -55,10 +59,20 @@ export interface ExternalMcpDiscoveryReport {
   issues: Array<{ sourcePath: string; message: string }>
 }
 
-export interface ExternalMcpImportResult {
-  imported: Array<{ targetID: string; name: string; targetScope: "global" | "project" }>
-  skipped: Array<{ targetID: string; reason: string }>
+export interface ExternalMcpImportResult extends McpDiscoveryImportOutcome {
   refreshIssues: string[]
+}
+
+export function externalMcpImportDetails({ skipped, partial }: McpDiscoveryImportOutcome): string {
+  const details: string[] = []
+  if (partial) {
+    details.push(t("mcp.discovery.import_failed"), partial.message, partial.failedTargetIDs.join(", "))
+    if (partial.unattemptedTargetIDs.length) {
+      details.push(t("rsi.plan.not_started") + " · " + partial.unattemptedTargetIDs.join(", "))
+    }
+  }
+  for (const entry of skipped) details.push(`${entry.targetID}: ${entry.reason}`)
+  return details.join("\n")
 }
 
 interface ExternalMcpSnapshot {
@@ -141,9 +155,7 @@ export function selectBannerExternalMcpSummary(
   report: ExternalMcpDiscoveryReport | null,
 ): BannerExternalMcpSummary | null {
   if (!report) return null
-  const actionable = report.items.filter(
-    (item) => !item.dismissed && (item.status === "importable" || item.status === "name_conflict"),
-  )
+  const actionable = report.items.filter(isActionableMcpDiscoveryItem)
   if (actionable.length === 0) return null
 
   const ecosystems = Array.from(new Set(actionable.map((item) => ecosystemDisplayLabel(item.ecosystem))))
@@ -265,15 +277,15 @@ export async function importDiscoveredExternalMcp(input: {
   }
 
   try {
-    const result = (await apiJson(mcpDiscoveryScopedPath("discovery/import", directory), {
-      authority,
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        items: input.items,
-        ...(input.targetScope ? { targetScope: input.targetScope } : {}),
-      }),
-    })) as Omit<ExternalMcpImportResult, "refreshIssues">
+    const result = await importMcpDiscoveryBatches(input, request => {
+      if (!owns()) throw new DOMException("Aborted", "AbortError")
+      return apiJson<McpDiscoveryReceipt>(mcpDiscoveryScopedPath("discovery/import", directory), {
+        authority,
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(request),
+      })
+    }, formatErrorDetails)
 
     if (!owns()) return null
     const owner = { directory, authority, isCurrentDirectory: owns }
@@ -284,6 +296,7 @@ export async function importDiscoveredExternalMcp(input: {
     if (!owns()) return null
     const refreshIssues = statuses.flatMap(status =>
       status.status === "rejected" ? [formatErrorDetails(status.reason)] : [])
+    if (result.partial) setExternalMcpError(externalMcpImportDetails(result))
     return { ...result, refreshIssues }
   } catch (error) {
     if (owns()) {

@@ -13,7 +13,6 @@ import { NamedError } from "@opencorvus-ai/util/error"
 import { createHarnessGrantSet, harnessLeafAccess } from "@/capability/harness-projection"
 import { capabilityRef, CapabilityRefCodec, type CapabilityRef } from "@opencorvus-ai/util/capability-ref"
 import { canonicalDigestSource, compareCanonicalStrings } from "@/util/canonical-digest"
-import { lazy } from "@opencorvus-ai/util/lazy"
 import { joinAll } from "@/util/queue"
 
 const CONVERSATION_AGENT_IDS = ["chat", "work"] as const
@@ -333,43 +332,35 @@ export namespace ConversationCapability {
     return resolved.effective_server_refs
   }
 
+  function missingReference(agentID: ConversationAgentID, domain: keyof DeclaredAgentCapabilities, ref: string) {
+    const reason = domain === "skills" ? "an uninstalled Skill" : "an unknown MCP server"
+    return new InvalidAssignmentError({ message: `${agentID} ${domain} references ${reason}: ${ref}` })
+  }
+
   export async function assertConfig(
     config: Config.Info,
     loadSkills: () => Promise<readonly { name: string }[]>,
     options?: { previousConfig?: Config.Info; allowExternallyRemovedSkills?: boolean },
   ) {
-    const perAgent = CONVERSATION_AGENT_IDS.map((agentID) => ({
-      agentID,
-      declared: declared(config, agentID),
-    }))
-    const previousSkillRefs = new Set<string>()
-    if (options?.previousConfig) {
-      for (const agentID of CONVERSATION_AGENT_IDS) {
-        const prior = declared(options.previousConfig, agentID)
-        for (const ref of [...prior.skills.enabled, ...prior.skills.disabled]) {
-          previousSkillRefs.add(`${agentID}:${ref}`)
-        }
-      }
-    }
     const skillRefsToCheck: Array<{ agentID: ConversationAgentID; ref: string }> = []
-    for (const { agentID, declared: caps } of perAgent) {
-      const enabledSkills = unique(caps.skills.enabled, `${agentID} skills.enabled`)
-      const disabledSkills = unique(caps.skills.disabled, `${agentID} skills.disabled`)
-      assertDisjoint(enabledSkills, disabledSkills, `${agentID} skills`)
-      if (!options?.allowExternallyRemovedSkills) {
-        for (const ref of [...enabledSkills, ...disabledSkills]) {
-          if (options?.previousConfig && previousSkillRefs.has(`${agentID}:${ref}`)) continue
-          skillRefsToCheck.push({ agentID, ref })
-        }
-      }
-      const enabledMcp = unique(caps.mcp_servers.enabled, `${agentID} mcp_servers.enabled`)
-      const disabledMcp = unique(caps.mcp_servers.disabled, `${agentID} mcp_servers.disabled`)
-      assertDisjoint(enabledMcp, disabledMcp, `${agentID} mcp_servers`)
-      for (const ref of [...enabledMcp, ...disabledMcp]) {
-        if (!Object.hasOwn(config.mcp ?? {}, ref)) {
-          throw new InvalidAssignmentError({
-            message: `${agentID} mcp_servers references an unknown MCP server: ${ref}`,
-          })
+    for (const agentID of CONVERSATION_AGENT_IDS) {
+      const caps = declared(config, agentID)
+      const prior = options?.previousConfig && declared(options.previousConfig, agentID)
+      for (const domain of ["skills", "mcp_servers"] as const) {
+        const label = `${agentID} ${domain}`
+        const { enabled, disabled } = caps[domain]
+        assertDisjoint(unique(enabled, `${label}.enabled`), unique(disabled, `${label}.disabled`), label)
+        for (const state of ["enabled", "disabled"] as const) {
+          const previous = new Set(prior?.[domain][state])
+          for (const ref of caps[domain][state]) {
+            if (domain === "skills") {
+              if (!options?.allowExternallyRemovedSkills && !previous.has(ref)) skillRefsToCheck.push({ agentID, ref })
+            } else if (!Object.hasOwn(config.mcp ?? {}, ref)) {
+              // A change that removes a referenced server creates a new invalid assignment.
+              if (previous.has(ref) && !Object.hasOwn(options?.previousConfig?.mcp ?? {}, ref)) continue
+              throw missingReference(agentID, domain, ref)
+            }
+          }
         }
       }
     }
@@ -377,11 +368,7 @@ export namespace ConversationCapability {
       await withSkillCatalogReferenceRead(async () => {
         const installed = new Set((await loadSkills()).map((skill) => skill.name))
         for (const { agentID, ref } of skillRefsToCheck) {
-          if (!installed.has(ref)) {
-            throw new InvalidAssignmentError({
-              message: `${agentID} skills references an uninstalled Skill: ${ref}`,
-            })
-          }
+          if (!installed.has(ref)) throw missingReference(agentID, "skills", ref)
         }
       })
     }
@@ -470,12 +457,10 @@ export namespace ConversationCapability {
   export async function settings(agentID: ConversationAgentID, inputConfig?: Config.Info): Promise<Settings> {
     return withSkillCatalogReferenceRead(async () => {
       const config = inputConfig ?? (await Config.get())
-      const inventory = lazy(() => SkillManager.installed())
-      await assertConfig(config, inventory, { allowExternallyRemovedSkills: true })
       const agent = await PrimaryAssistantRegistry.get(agentID, { config })
       const allowedToolIDs = AgentToolPool.visibleToolIDs(agent.tools)
       const [installed, effectiveMcp] = await joinAll([
-        inventory(),
+        SkillManager.installed(),
         resolveEffectiveMcpServers({ config, agentID }),
       ])
       const effectiveSkills = resolveEffectiveSkills({
@@ -604,13 +589,20 @@ export namespace ConversationCapability {
 
   export async function update(agentID: ConversationAgentID, raw: z.input<typeof Update>) {
     const mutation = Update.parse(raw)
-    const { effective } = await Config.updateProjectPatchAtomic((currentProject) => {
+    const { effective } = await Config.updateProjectPatchAtomic(async (currentProject) => {
       const existingAgent = currentProject.primary_assistant_capabilities?.[agentID]
       if (mutation.kind === "policy") {
         return { primary_assistant_capabilities: { [agentID]: { [mutation.domain]: { policy: mutation.policy } } } }
       }
       const targetDomain = mutation.kind === "skill" ? "skills" : "mcp_servers"
       const otherDomain = mutation.kind === "skill" ? "mcp_servers" : "skills"
+      // An explicit repeat is indistinguishable from an untouched reference in the merged candidate.
+      if (mutation.state !== "inherit" && existingAgent?.[targetDomain]?.[mutation.state]?.includes(mutation.ref)) {
+        const available = mutation.kind === "skill"
+          ? (await SkillManager.installed()).some(skill => skill.name === mutation.ref)
+          : Object.hasOwn((await Config.get()).mcp ?? {}, mutation.ref)
+        if (!available) throw missingReference(agentID, targetDomain, mutation.ref)
+      }
       const domainPatch = buildDomainItemPatch(existingAgent?.[targetDomain], mutation.ref, mutation.state)
       if (domainPatch === null && existingAgent?.[otherDomain] === undefined) {
         return {

@@ -1,9 +1,7 @@
+import { ptyInputPrefix } from "@opencorvus-ai/transport-protocol"
 import { ApiAuthorityChangedError, isApiAuthorityCurrent } from "../../services/api"
 import { type TerminalLaunch, writePtyInput } from "../../services/pty"
-
-// Bound queued keystrokes during PTY startup so early typing stays responsive
-// without unbounded memory growth if a shell takes longer to initialize.
-const MAX_PENDING_INPUT_CHARS = 65_536
+import { t } from "../../utils/i18n"
 
 export function createTerminalInput(options: {
   activeSession: () => TerminalLaunch | undefined
@@ -15,99 +13,74 @@ export function createTerminalInput(options: {
 }) {
   const { activeSession, disposed, running } = options
   const accepting = options.accepting ?? running
-  let pendingInputBuffer = ""
-  let pendingInputScheduled = false
-  let inputGeneration = 0
-  let inputWriteTail = Promise.resolve()
-
-  function flushInputQueue() {
-    pendingInputScheduled = false
-    if (disposed() || !accepting()) {
-      pendingInputBuffer = ""
-      return
-    }
-    const target = activeSession()
-    if (!pendingInputBuffer || !target || !running() || !isApiAuthorityCurrent(target.authority)) return
-    const chunk = pendingInputBuffer
-    pendingInputBuffer = ""
-    const generation = inputGeneration
-    inputWriteTail = inputWriteTail
-      .then(async () => {
-        if (
-          disposed() ||
-          !running() ||
-          generation !== inputGeneration ||
-          activeSession() !== target ||
-          !isApiAuthorityCurrent(target.authority)
-        ) {
-          return
-        }
-        await options.beforeWrite?.()
-        if (
-          disposed() ||
-          !running() ||
-          generation !== inputGeneration ||
-          activeSession() !== target ||
-          !isApiAuthorityCurrent(target.authority)
-        ) {
-          return
-        }
-        await writePtyInput({
-          directory: target.directory,
-          ptyID: target.ptyID,
-          data: chunk,
-          authority: target.authority,
-        })
-      })
-      .catch((error) => {
-        if (
-          disposed() ||
-          !running() ||
-          generation !== inputGeneration ||
-          activeSession() !== target ||
-          !isApiAuthorityCurrent(target.authority) ||
-          error instanceof ApiAuthorityChangedError
-        ) {
-          return
-        }
-        options.onError(error)
-      })
-  }
+  // A launch owns both its unsubmitted suffix and the one write awaiting a receipt.
+  const newQueue = () => ({
+    owner: undefined as TerminalLaunch | undefined,
+    pending: "",
+    outstanding: "",
+    scheduled: false,
+    blocked: false,
+  })
+  let queue = newQueue()
 
   function scheduleFlush() {
-    if (!pendingInputBuffer || pendingInputScheduled) return
-    pendingInputScheduled = true
-    queueMicrotask(flushInputQueue)
+    const current = queue
+    const target = activeSession()
+    if (!target || current.scheduled || current.blocked || !running() || disposed()) return
+    current.owner ??= target
+    const owns = () => queue === current && current.owner === target && activeSession() === target &&
+      !disposed() && !target.exited && isApiAuthorityCurrent(target.authority)
+    if (!owns()) return
+    current.scheduled = true
+    queueMicrotask(async () => {
+      try {
+        while (owns() && running() && (current.outstanding || current.pending)) {
+          if (!current.outstanding) {
+            current.outstanding = ptyInputPrefix(current.pending)
+            if (!current.outstanding) break
+            current.pending = current.pending.slice(current.outstanding.length)
+          }
+          await options.beforeWrite?.()
+          if (!owns() || !running()) return
+          const accepted = await writePtyInput({
+            directory: target.directory,
+            ptyID: target.ptyID,
+            data: current.outstanding,
+            authority: target.authority,
+          })
+          if (!accepted) throw new Error(t("terminal.stream_error"))
+          current.outstanding = ""
+        }
+      } catch (error) {
+        if (!owns() || !running() || error instanceof ApiAuthorityChangedError) return
+        // Never replay an uncertain write on the next keystroke. Retry is explicit.
+        current.blocked = true
+        options.onError(error)
+      } finally {
+        current.scheduled = false
+      }
+    })
   }
 
   function enqueueInput(data: string) {
     if (!data || disposed() || !accepting()) return
-    const remaining = MAX_PENDING_INPUT_CHARS - pendingInputBuffer.length
-    if (remaining > 0) {
-      pendingInputBuffer += data.length <= remaining ? data : data.slice(0, remaining)
-    }
-    if (running() && activeSession()) scheduleFlush()
+    queue.pending += data
+    scheduleFlush()
   }
 
   function prependInput(data: string) {
     if (!data || disposed() || !accepting()) return
-    const combined = data + pendingInputBuffer
-    pendingInputBuffer =
-      combined.length <= MAX_PENDING_INPUT_CHARS ? combined : combined.slice(0, MAX_PENDING_INPUT_CHARS)
-    if (running() && activeSession()) scheduleFlush()
+    queue.pending = data + queue.pending
+    scheduleFlush()
   }
 
-  function flushPendingInput() {
-    if (disposed() || !accepting()) {
-      pendingInputBuffer = ""
-      return
-    }
-    if (pendingInputBuffer && running() && activeSession()) scheduleFlush()
+  function flushPendingInput(retry = false) {
+    if (retry) queue.blocked = false
+    if (queue.pending || queue.outstanding) scheduleFlush()
   }
 
   function resetInput() {
-    inputGeneration += 1
-    pendingInputBuffer = ""
+    queue = newQueue()
   }
 
   return { enqueueInput, prependInput, flushPendingInput, resetInput }

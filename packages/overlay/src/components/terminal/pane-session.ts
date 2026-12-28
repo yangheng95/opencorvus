@@ -162,6 +162,12 @@ export function createPaneSession(props: TerminalPaneProps) {
   }
 
   function retrySession() {
+    if (status() === "running" && state.activeSessionRef) {
+      setErrorKey("")
+      setErrorDetails("")
+      flushPendingInput(true)
+      return Promise.resolve(state.activeSessionRef)
+    }
     const intent: TerminalIntent = status() === "disconnected" && state.activeSessionRef
       ? { kind: "reconnect", launch: state.activeSessionRef }
       : state.pendingBinding ? { kind: "attach", ptyID: state.pendingBinding } : { kind: "create" }
@@ -311,12 +317,6 @@ export function createPaneSession(props: TerminalPaneProps) {
           return
         }
         state.pendingBinding = undefined
-        if (outcome.kind === "exited") {
-          setSession(outcome.session)
-          retainOutput("exited")
-          publishTabState("exited")
-          return
-        }
         boundSession = outcome.session
       } else {
         const profileLabel = customTitle() || availableProfiles.find((p) => p.id === defaultProfileID)?.label
@@ -341,27 +341,32 @@ export function createPaneSession(props: TerminalPaneProps) {
         ptyID: boundSession.id,
         directory,
         authority,
-        exited: false,
+        exited: boundSession.status === "exited",
       }
       state.activeSessionRef = sessionRef
       setSession(boundSession)
       if (!customTitle() && boundSession.title) setCustomTitle(boundSession.title)
-      if (!reconnect) {
-        setStatus("running")
-        publishTabState("running")
-        flushPendingInput()
-      }
       if (primary)
         props.onSessionBound?.({
           ptyID: boundSession.id,
           title: customTitle() || boundSession.title,
           profileID: defaultProfileID,
         })
+      if (sessionRef.exited) {
+        retainOutput("exited")
+        publishTabState("exited")
+        return
+      }
+      if (!reconnect) {
+        setStatus("running")
+        publishTabState("running")
+        flushPendingInput()
+      }
       if (pane.terminal) {
         const icon = availableProfiles.find((item) => item.id === defaultProfileID)?.icon
         pane.terminal.options.windowsPty = resolveTerminalWindowsPty({
           command: boundSession.command,
-          cwd: boundSession.cwd || directory,
+          cwd: boundSession.cwd,
           profileIcon: icon,
         })
       }
@@ -390,6 +395,7 @@ export function createPaneSession(props: TerminalPaneProps) {
         const outcome = terminalStreamOutcome(event, remoteStatus)
         if (outcome.status === "exited") {
           sessionRef.exited = true
+          resetInput()
           endCapture()
           setErrorKey("")
           setErrorDetails("")

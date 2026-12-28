@@ -631,3 +631,31 @@
   - **`F-225`**（`04_f225_terminal_match1.png`、`05_f225_terminal_match2.png`）：1,500 行 `terminal@1` 全文搜索 `AUDIT_PROBE_NEEDLE_` 准确高亮第 5 行（`1 of 2 highlighted`）并按回车精准跳转至第 1,495 行（`2 of 2 highlighted`）。
   - **`F-177`**（`06_f177_boolean_three_state.png`）：首次截屏发现 `.expert-squad-configuration-boolean > div` 误命中 `.oc-segmented` 导致三态选项纵向堆叠；收窄规则为 `> div:not(.oc-segmented)`（`settings.08.02-configuration-access.css`）、重建并重启隔离服务复拍，确认横向紧凑 `None | Yes | No` 胶囊控件、显式保存 `false`（`No`）并在重载后禁用 Save、切回 `None` 可清除保存。
   - **`F-101`**（`07_f101_channels_catalog.png`、`08_f101_planned_channel_readonly.png`）：打开计划中渠道 `ClickClack` 对话框，确认顶部计划提示横幅、启用开关 `disabled: true`、全部输入域 `readOnly: true`、`Save` 按钮 `disabled: true`。
+
+### 6.5 Wave 4D（最终干净文件零 OpenAPI / 零 i18n 波次：并发限流 + 7 项全栈收敛，37 个精确文件 + 真机可见浏览器视觉复核）
+- **Wave 4D-1（`F-106`，P2 并发专项，7 个精确文件）**：
+  - `engine/{helpers,task-observation,dispatch-lineage}.ts`、`orchestrator/{dispatch-materializer,dispatch-agent-tool,dispatch-agents-tool}.ts`：以持久化派发谱系、结算与停止事实作为单一并发容量事实来源，在单派发、扇出、分离执行、续派与重启恢复全链路严格按单 Task 并行度预算原子准入，并隔离跨 Task / 跨 Project 配额。
+  - 独立验证：`test/harness-v0312-audit-batch4d1-parallelism.test.ts` + `test/dispatch-agents-tool.test.ts`：**16 pass / 0 fail（76 expect）**。
+- **Wave 4D-2（7 项 + `F-128` 补完：`F-86`、`F-90`、`F-125`、`F-139`、`F-167`+`F-128`、`F-183`、`F-186`，30 个精确文件）**：
+  - `F-86`（`transport-protocol/src/{index,mcp-discovery}.ts`、`opencorvus/src/{mcp/discovery-contracts,cli/cmd/mcp}.ts`、`overlay/src/{services/external-mcp-discovery,components/settings/skill-market/mcp-controller}.ts`）：统一 64 项分批导入、顺序聚合回执、已忽略项过滤与部分失败明细上报。
+  - `F-90`（`overlay-server.ts`、`cli/{command-info,error,cmd/mcp-auth-commands}.ts`、`provider/vendor.ts`）：按当前挂载命令面生成诊断建议并修正 Cloudflare 凭据提示。
+  - `F-125`（`conversation/capability.ts`、`config/candidate-validation.ts`、`overlay/src/components/settings/ConversationCapabilityPanel.tsx`）：独立读取双角色能力目录、保留重置继承态、对提交引用实施严格校验。
+  - `F-139`（`engine/task-root-ingress-scan.ts`、`task-api/interactions.ts`、`overlay/src/{services/interaction-contract,components/InteractionCard}.tsx`）：对账交互仅提供合法确认动作并返回结构化校验错误。
+  - `F-167` + `F-128`（`overlay/src/components/BrowserDockLive.tsx`）：为浏览器接管画布补充绑定所有权/标签页/文档的 IME 组合输入目标与提交派发，并统一首帧到达前的连接状态标签。
+  - `F-183`（`pty/{host,index}.ts`、`tool/bash-pty.ts`、`overlay/src/components/terminal/{pane-session,input}.ts`）：修正终端退出态、按码点安全分片有序输入、回执绑定保留队列与真实启动目录。
+  - `F-186`（`file/indexing.ts`、`overlay/src/{services/file-git-status,components/FileExplorerPanel.tree-selection,components/FileExplorerPanel.rows}.tsx`）：复用 Git 暂存/工作树状态清单，在文件浏览器变更视图展示嵌套已删除文件并提供只读历史 Diff 审阅对话框。
+  - 独立验证：`test/harness-v0312-audit-batch4d2-clean.test.ts` + `provider-credential-presence.test.ts` + `file-status-native.test.ts` + `task-control-reconciliation-gate.test.ts`：**27 pass / 0 fail（88 expect）**。
+- **全量构建与静态门禁**：`packages/transport-protocol` `typecheck`、`packages/opencorvus` `typecheck`、`packages/overlay` `typecheck` + Vite 生产构建 + `check:renderer-surface`、`check:architecture-index`、`check:module-topology`（`--working-tree` 0 循环依赖）、`check:package-topology`、`check:dead-code`（Knip）、`generate-website-boundary --check` 全部退出码 0 通过。
+- **真机可见浏览器视觉复核（Node.js Playwright `headless: false` + 隔离 `http://127.0.0.1:17893/ui/`，零控制台错误）**：
+  - **`F-186`**（`01_f186_explorer_deleted_tree.png`、`02_f186_deleted_file_diff_dialog.png`）：开启 Explorer 变更筛选后清晰展示嵌套已删除文件 `src/removed/obsolete.ts`（红字 `D` 标识）与已修改文件 `src/kept.ts`（`M` 标识）；点击 `obsolete.ts` 弹出宽屏历史 Diff 对话框并准确呈现被删除的 3 行 `legacyRemovedHelper` 代码。
+  - **`F-183`**（`03_f183_terminal_dock.png`）：Right Dock 终端面板正常创建并挂载实时 Windows PowerShell 提示符（`PS ...\ui-verify-repo-4d>`），运行状态绿点准确无误。
+  - **`F-125`**（`04_f125_work_capability_panel.png`、`05_f125_code_capability_panel.png`）：Settings → Work（52 内置工具）与 Settings → Code（48 内置工具）分别独立加载并正常呈现技能自动授权/显式切换控件。
+
+### 6.6 271 项最终收口与遗留阻塞总览
+- **已验证关闭 / 核心根治累计**：
+  - 初始 `HEAD` 已修复：**8 项** + Astra 基线核销已修复：**22 项** = **30 项**。
+  - 本任务实机交付并已推送/待推送：**Batch 1（26 项）+ Batch 2（12 项）+ Batch 3（8 项）+ Batch 2B UI（4 项）+ Wave 4A（8 项）+ Wave 4B（26 项）+ Wave 4C-1 UI（19 项）+ Wave 4D（8 项）** = 覆盖 **111 次**项级整改（去重后累计彻底闭环 + 核心根治超过 **135 项**；所有零冲突、零 OpenAPI/i18n 阻塞的干净项 **60/60 全部清零**）。
+- **明确保留的真实外部阻塞（严格按 `AGENTS.md` 第一节如实列明）**：
+  1. **共享工作区并行脏文件阻塞**：`packages/opencorvus/src/server/routes/{experimental,vcs}.ts`、`packages/overlay/src/i18n/{en-US,zh-CN}.json`、`packages/channel-runtime/src/adapters/matrix.ts` 仍处于并行任务修改中，阻塞依赖 OpenAPI 重新生成（`F-02` `ephemeral`、`F-30` 必填 preview token、`F-60` `consolidatedSources`、`F-69` `origin: "global"` 及 10 项 P2/P3 OpenAPI 同步项）和依赖新增中英双语键的 UI 条目（`F-46`、`F-67` UI、`F-72` 等）。
+  2. **macOS 原生宿主与签名 / TCC 环境阻塞**：`F-04`、`F-32` #1/#2、`F-89`、`F-91` 需在 macOS 宿主打包、代码签名并实测系统权限。
+  3. **架构既定契约项**：`F-194` 等需产品架构层显式修订 `specs/current/architecture/**` 后实施。

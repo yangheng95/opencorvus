@@ -3,12 +3,13 @@ import { installProcessShims } from "@/runtime/shims"
 
 installProcessShims()
 
-import yargs from "yargs"
+import yargs, { type CommandModule } from "yargs"
 import { hideBin } from "yargs/helpers"
 import { Log } from "./util/log"
 import { Installation } from "./installation"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { FormatError } from "./cli/error"
+import { commandNames } from "./cli/command-info"
 import { EOL } from "os"
 import { installProcessErrorLogging } from "./util/process-error-logging"
 import { errorDiagnostic } from "./util/error-diagnostics"
@@ -39,12 +40,6 @@ const WorkArtifactAcceptanceDebugCommand =
   firstPositional === "debug"
     ? (await import("./cli/cmd/debug/work-artifact")).WorkArtifactAcceptanceDebugCommand
     : undefined
-const knownTopLevelCommands = new Set([
-  "serve",
-  "mcp",
-  "db",
-  ...(WorkArtifactAcceptanceDebugCommand ? ["debug"] : []),
-])
 const hasHelpFlag = rawArgs.includes("--help") || rawArgs.includes("-h")
 
 const cli = yargs(rawArgs)
@@ -75,8 +70,16 @@ const cli = yargs(rawArgs)
       args: process.argv.slice(2),
     })
   })
-cli.command(DefaultServeCommand).command(ServeCommand).command(McpCommand).command(DbCommand)
-if (WorkArtifactAcceptanceDebugCommand) cli.command(WorkArtifactAcceptanceDebugCommand)
+const knownTopLevelCommands = new Set<string>()
+function mount<Output>(command: CommandModule<{}, Output>) {
+  cli.command(command)
+  for (const name of commandNames([command])) knownTopLevelCommands.add(name)
+}
+mount(DefaultServeCommand)
+mount(ServeCommand)
+mount(McpCommand)
+mount(DbCommand)
+if (WorkArtifactAcceptanceDebugCommand) mount(WorkArtifactAcceptanceDebugCommand)
 
 cli
   .fail((msg, err) => {
@@ -124,7 +127,7 @@ try {
     })
   }
   Log.Default.error("fatal", data)
-  const formatted = FormatError(e)
+  const formatted = FormatError(e, knownTopLevelCommands)
   if (formatted) process.stderr.write(formatted + EOL)
   if (formatted === undefined) {
     process.stderr.write("Unexpected error, check log file at " + Log.file() + " for more details" + EOL)

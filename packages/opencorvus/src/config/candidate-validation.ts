@@ -81,7 +81,7 @@ export async function validateConfigCandidate(input: {
         },
         {
           previousConfig: input.previousConfig,
-          allowExternallyRemovedSkills: input.allowExternallyRemovedSkills,
+          allowExternallyRemovedSkills: input.allowExternallyRemovedSkills && !input.previousConfig,
         },
       ),
     )

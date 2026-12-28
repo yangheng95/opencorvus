@@ -1,6 +1,7 @@
 import { isMcpConfigured } from "@/mcp/identity"
 import { redactRemoteUrlSummary } from "@/mcp/discovery-candidate"
 import { ExitCode } from "../exit"
+import { mcpAuthCommand } from "../command-info"
 import { language, stateLabel, t } from "../interactive/i18n"
 import { cmd } from "./cmd"
 import { UI } from "../ui"
@@ -54,7 +55,7 @@ export function isMcpRemote(config: McpEntry): config is McpRemote {
 }
 
 export const McpAuthCommand = cmd({
-  command: "auth [name]",
+  command: mcpAuthCommand,
   describe: t("mcpAuthHelp"),
   builder: (yargs) =>
     yargs

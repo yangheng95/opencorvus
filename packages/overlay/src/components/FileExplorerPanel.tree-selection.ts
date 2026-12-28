@@ -3,13 +3,13 @@ import {
 } from "solid-js"
 import { type VirtualizerHandle } from "virtua/solid"
 import { captureApiAuthority } from "../services/api"
-import { lookupExplorerGitStatus } from "../services/file-git-status"
+import { changedChildren, lookupExplorerGitStatus } from "../services/file-git-status"
 import { boardStore } from "../store/board"
 import {
   cancelFileExplorerFolderReveal, completeFileExplorerFolderRequest, fileExplorerFolderRequest,
   selectedFileTarget, type FileExplorerFolderRequest, type FileListingNode,
 } from "../services/file-workbench"
-import { isWindowsPath, shortestDistinctPathSuffixLengths } from "../utils/server-path"
+import { isWindowsPath, projectFileLocation, shortestDistinctPathSuffixLengths } from "../utils/server-path"
 import { projectDirectoryKey } from "../utils/project-directory"
 import { virtualListPageIndex } from "../utils/virtual-list-navigation"
 import { isImeKeyboardEvent } from "../utils/keyboard"
@@ -20,6 +20,8 @@ import {
 import { scaledExplorerRowHeight } from "./FileExplorerPanel.entries"
 import type { createExplorerListing } from "./FileExplorerPanel.listing"
 import { createSelectionActions, createTreeSignals, type TreeActions } from "./FileExplorerPanel.selection-actions"
+
+export type ExplorerTreeRow = ExplorerRow & { historical?: boolean }
 
 export function createExplorerTreeSelection(
   props: FileExplorerPanelProps,
@@ -43,6 +45,8 @@ export function createExplorerTreeSelection(
     setDropTargetPath, dropTargetRowPath, setDropTargetRowPath, dropStatus, setDropStatus,
   } = signals
   const [focusedRowKey, setFocusedRowKey] = createSignal<string | null>(null)
+  // Absent directories cannot own filesystem reads or expanded listing subscriptions.
+  const [collapsedHistory, setCollapsedHistory] = createSignal(new Set<string>())
   const rowElements = new Map<string, HTMLButtonElement>()
   let explorerElement: HTMLElement | undefined
   let listElement: HTMLDivElement | undefined
@@ -61,6 +65,7 @@ export function createExplorerTreeSelection(
     ++expansionIntent
     setSelectedItems(new Map())
     setSelectionAnchorPath("")
+    setCollapsedHistory(new Set<string>())
     clearExplorerDrag()
   })
 
@@ -152,13 +157,13 @@ export function createExplorerTreeSelection(
       case "ArrowRight":
         if (row.kind !== "node") return
         if (row.node.directoryTarget) {
-          if (!row.expanded) toggleDirectory(row.node.path)
+          if (!row.expanded) toggleDirectory(row.node.path, visible[index]?.historical)
           else if (visible[index + 1]?.depth > row.depth) next = visible[index + 1]
         }
         break
       case "ArrowLeft":
         if (row.kind !== "node") return
-        if (row.node.directoryTarget && row.expanded) toggleDirectory(row.node.path)
+        if (row.node.directoryTarget && row.expanded) toggleDirectory(row.node.path, visible[index]?.historical)
         else next = visible.find((entry) => entry.kind === "node" && entry.node.path === parentPath(row.node.path))
         break
       default: return
@@ -258,7 +263,7 @@ export function createExplorerTreeSelection(
     }
     return hints
   })
-  const rows = createMemo<ExplorerRow[]>(() => {
+  const rows = createMemo<ExplorerTreeRow[]>(() => {
     const scopeKey = rowScopeKey()
     const search = deferredQuery()
     if (search) {
@@ -277,24 +282,49 @@ export function createExplorerTreeSelection(
     const filterChanged = changedOnly()
     const gitIndex = gitStatusIndex()
     const dir = directory()
-    const output: ExplorerRow[] = []
-    const pushChildren = (path: string, depth: number) => {
-      for (const node of children.get(path) ?? []) {
-        if (filterChanged && !lookupExplorerGitStatus(gitIndex, node.path, node.directoryTarget, dir)) {
-          continue
+    const windows = isWindowsPath(dir)
+    const key = (path: string) => windows ? path.toLowerCase() : path
+    const output: ExplorerTreeRow[] = []
+    const pushChildren = (path: string, depth: number, historicalParent = false) => {
+      const listed = historicalParent ? [] : children.get(path) ?? []
+      const visible: { node: FileListingNode; historical: boolean }[] = []
+      if (filterChanged) {
+        const physical = new Map(listed.map(node => [key(node.path), node]))
+        for (const entry of changedChildren(gitIndex, path, dir)) {
+          const directoryTarget = entry.kind === "directory"
+          const node = physical.get(key(entry.path))
+          if (node && node.directoryTarget === directoryTarget && (directoryTarget || entry.status !== "deleted")) {
+            visible.push({ node, historical: false })
+          } else if (entry.status === "deleted") {
+            visible.push({
+              historical: true,
+              node: {
+                path: entry.path, name: fileName(entry.path), type: entry.kind, entryKind: entry.kind,
+                entryIdentity: "absent", directoryTarget, ignored: false,
+                absolute: projectFileLocation({ path: entry.path, directory: dir }),
+              },
+            })
+          }
         }
-        const nodeExpanded = node.directoryTarget && expanded.has(node.path)
+        visible.sort((a, b) => Number(b.node.directoryTarget) - Number(a.node.directoryTarget) ||
+          a.node.name.localeCompare(b.node.name))
+      } else {
+        for (const node of listed) visible.push({ node, historical: false })
+      }
+      for (const { node, historical } of visible) {
+        const nodeExpanded = node.directoryTarget && (historical ? !collapsedHistory().has(node.path) : expanded.has(node.path))
         output.push({
           kind: "node",
-          key: JSON.stringify([scopeKey, "node", node.type, node.path]),
+          key: JSON.stringify([scopeKey, historical ? "history" : "node", node.type, node.path]),
+          historical,
           node,
           depth,
           expanded: nodeExpanded,
-          loading: loading.has(node.path),
-          error: errors.get(node.path) ?? null,
-          empty: nodeExpanded && children.get(node.path)?.length === 0,
+          loading: !historical && loading.has(node.path),
+          error: historical ? null : errors.get(node.path) ?? null,
+          empty: !filterChanged && nodeExpanded && children.get(node.path)?.length === 0,
         })
-        if (nodeExpanded) pushChildren(node.path, depth + 1)
+        if (nodeExpanded) pushChildren(node.path, depth + 1, historical)
       }
     }
     pushChildren("", 0)
@@ -481,7 +511,8 @@ export function createExplorerTreeSelection(
   } = createSelectionActions(listing, signals, actions, {
     invalidateExpansion: () => { ++expansionIntent },
     focusSearch: () => searchInput?.focus({ preventScroll: true }),
-    rows, ownsFolderReveal, returnFocusFromDirectoryFailure, clearExplorerDrag, setSingleSelection,
+    rows: () => rows().filter(row => !row.historical),
+    ownsFolderReveal, returnFocusFromDirectoryFailure, clearExplorerDrag, setSingleSelection,
     selectedItemPathSet, selectedItemList, searchSelection, acceptedSearchPaths,
   })
 
@@ -492,9 +523,17 @@ export function createExplorerTreeSelection(
     setDropStatus("move")
   }
 
-  const toggleDirectory = (path: string) => {
+  const toggleDirectory = (path: string, historical = false) => {
     ++expansionIntent
     const normalizedPath = normalizeExplorerPath(path)
+    if (historical) {
+      setCollapsedHistory(prev => {
+        const next = new Set(prev)
+        if (!next.delete(normalizedPath)) next.add(normalizedPath)
+        return next
+      })
+      return
+    }
     setExpandedPaths((prev) => {
       const next = new Set(prev)
       if (next.has(normalizedPath)) next.delete(normalizedPath)
@@ -506,6 +545,8 @@ export function createExplorerTreeSelection(
 
   function collapseAllFolders(): void {
     ++expansionIntent
+    setCollapsedHistory(new Set(rows().flatMap(row =>
+      row.kind === "node" && row.historical && row.node.directoryTarget ? [row.node.path] : [])))
     setExpandedPaths(new Set<string>([""]))
   }
 
@@ -544,12 +585,13 @@ export function createExplorerTreeSelection(
     const next = !changedOnly()
     setChangedOnly(next)
     if (next) {
+      setCollapsedHistory(new Set<string>())
       setQuery("")
       const scope = currentOperationScope()
       if (!scope) return
       const owns = () => intent === expansionIntent && active() && changedOnly() && !query() && ownsExplorerOperation(scope)
       const index = gitStatusIndex()
-      const dirsToExpand = Array.from(index.directoryStatusByKey.keys()).slice(0, 40)
+      const dirsToExpand = [...index.children.keys()].filter(Boolean).slice(0, 40)
       if (dirsToExpand.length > 0) {
         void (async () => {
           const loadedDirs: string[] = [""]
@@ -579,7 +621,8 @@ export function createExplorerTreeSelection(
     }
   }
 
-  const hasExpandedSubfolders = createMemo(() => expandedPaths().size > 1)
+  const hasExpandedSubfolders = createMemo(() =>
+    expandedPaths().size > 1 || rows().some(row => row.kind === "node" && row.historical && row.expanded))
 
   const refs = {
     get explorerElement() { return explorerElement },

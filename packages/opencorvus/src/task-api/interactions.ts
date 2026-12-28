@@ -11,6 +11,7 @@ import {
   UserReplyInteractionInput,
 } from "@/engine/model"
 import { requestTaskControlScanInBackground } from "@/engine/task-root-ingress-delivery"
+import { ACTIVITY_RECONCILIATION_ANSWER } from "@/engine/task-root-ingress-scan"
 import { requireTaskInCurrentProject } from "@/engine/task-project-read"
 import { requireInteraction, viewInteraction, type InteractionRow } from "@/engine/store"
 
@@ -42,36 +43,7 @@ export async function replyInteraction(interactionID: string, raw: z.input<typeo
       actorID: "local-operator",
     })
   }
-  if (row.request_type === "question") {
-    const answers = input.answers ?? answersFromMessage(input.message)
-    if (!answers) {
-      throw new Question.AnswerValidationError({
-        questionNumber: 1,
-        reason: "is required",
-        message: "answers or message are required for question replies",
-      })
-    }
-    if ((row.payload as { activity_reconciliation?: unknown }).activity_reconciliation) {
-      if (answers.length !== 1 || answers[0]?.length !== 1 || answers[0][0] !== "acknowledge_unknown") {
-        throw new Question.AnswerValidationError({
-          questionNumber: 1,
-          reason: "must be acknowledge_unknown",
-          message: "Activity reconciliation requires the exact acknowledge_unknown answer",
-        })
-      }
-      Database.immediateTransaction((db) =>
-        resolveEngineInteractionRequest(db, {
-          row,
-          status: "answered",
-          response: { answers },
-          eventSource: "task-control.activity-reconciliation",
-        }),
-      )
-      requestTaskControlScanInBackground(row.task_id, "activity-reconciliation-reply")
-    } else {
-      await Question.reply({ requestID: row.external_id, answers })
-    }
-  }
+  if (row.request_type === "question") await answerQuestion(row, input)
   return viewInteraction(requireInteractionInCurrentProject(interactionID))
 }
 
@@ -88,7 +60,7 @@ export async function rejectInteraction(interactionID: string, raw: z.input<type
     })
   }
   if (row.request_type === "question") {
-    assertInteractionIsRejectable(row, interactionID)
+    assertReconciliationAnswer(row)
     await Question.reject(row.external_id)
   }
   return viewInteraction(requireInteractionInCurrentProject(interactionID))
@@ -105,12 +77,43 @@ export async function rejectInteraction(interactionID: string, raw: z.input<type
  * ingress to `reconcile_required` with no pending Interaction at all, which
  * is a stall with no surface. The gate has exactly one exit.
  */
-function assertInteractionIsRejectable(row: { payload: unknown }, interactionID: string): void {
-  if (!(row.payload as { activity_reconciliation?: unknown }).activity_reconciliation) return
-  throw new Error(
-    `Interaction ${interactionID} reconciles an external effect of unknown outcome and cannot be rejected. ` +
-      `Answer it with acknowledge_unknown to let the Task continue.`,
+function assertReconciliationAnswer(row: InteractionRow, answers?: string[][]) {
+  if (!row.payload.activity_reconciliation) return
+  if (answers?.length === 1 && answers[0]?.length === 1 && answers[0][0] === ACTIVITY_RECONCILIATION_ANSWER) return
+  throw new Question.AnswerValidationError({
+    questionNumber: 1,
+    reason: `must be ${ACTIVITY_RECONCILIATION_ANSWER}`,
+    message: `Interaction ${row.id} requires the exact ${ACTIVITY_RECONCILIATION_ANSWER} answer to reconcile the unknown outcome.`,
+  })
+}
+
+async function answerQuestion(
+  row: InteractionRow,
+  input: z.output<typeof ReplyInteractionInput> | z.output<typeof UserReplyInteractionInput>,
+) {
+  const answers = input.answers ?? answersFromMessage(input.message)
+  assertReconciliationAnswer(row, answers)
+  if (!answers) {
+    throw new Question.AnswerValidationError({
+      questionNumber: 1,
+      reason: "is required",
+      message: "answers or message are required for question replies",
+    })
+  }
+  const userInput = "userInput" in input ? input.userInput : undefined
+  if (!row.payload.activity_reconciliation) {
+    await Question.reply({ requestID: row.external_id, answers, userInput })
+    return
+  }
+  Database.immediateTransaction((db) =>
+    resolveEngineInteractionRequest(db, {
+      row,
+      status: "answered",
+      response: { answers, ...(userInput && { user_input: userInput }) },
+      eventSource: "task-control.activity-reconciliation",
+    }),
   )
+  requestTaskControlScanInBackground(row.task_id, userInput ? "activity-reconciliation-user-reply" : "activity-reconciliation-reply")
 }
 
 export async function replyUserInteraction(interactionID: string, raw: z.input<typeof UserReplyInteractionInput>) {
@@ -126,36 +129,7 @@ export async function replyUserInteraction(interactionID: string, raw: z.input<t
       userInput: input.userInput,
     })
   }
-  if (row.request_type === "question") {
-    const answers = input.answers ?? answersFromMessage(input.message)
-    if (!answers) {
-      throw new Question.AnswerValidationError({
-        questionNumber: 1,
-        reason: "is required",
-        message: "answers or message are required for question replies",
-      })
-    }
-    if ((row.payload as { activity_reconciliation?: unknown }).activity_reconciliation) {
-      if (answers.length !== 1 || answers[0]?.length !== 1 || answers[0][0] !== "acknowledge_unknown") {
-        throw new Question.AnswerValidationError({
-          questionNumber: 1,
-          reason: "must be acknowledge_unknown",
-          message: "Activity reconciliation requires the exact acknowledge_unknown answer",
-        })
-      }
-      Database.immediateTransaction((db) =>
-        resolveEngineInteractionRequest(db, {
-          row,
-          status: "answered",
-          response: { answers, user_input: input.userInput },
-          eventSource: "task-control.activity-reconciliation",
-        }),
-      )
-      requestTaskControlScanInBackground(row.task_id, "activity-reconciliation-user-reply")
-    } else {
-      await Question.reply({ requestID: row.external_id, answers, userInput: input.userInput })
-    }
-  }
+  if (row.request_type === "question") await answerQuestion(row, input)
   return viewInteraction(requireInteractionInCurrentProject(interactionID))
 }
 
@@ -172,7 +146,7 @@ export async function rejectUserInteraction(interactionID: string, raw: z.input<
     })
   }
   if (row.request_type === "question") {
-    assertInteractionIsRejectable(row, interactionID)
+    assertReconciliationAnswer(row)
     await Question.reject(row.external_id, input.userInput)
   }
   return viewInteraction(requireInteractionInCurrentProject(interactionID))

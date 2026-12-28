@@ -11,6 +11,7 @@ import { ProviderError } from "@/provider/error"
 import { Filesystem } from "@/util/filesystem"
 import { redactCommandArgs } from "@/util/inline-credential"
 import { NamedError } from "@opencorvus-ai/util/error"
+import { PTY_INPUT_MAX_CODE_UNITS } from "@opencorvus-ai/transport-protocol"
 
 export namespace Pty {
   export const Size = z
@@ -65,7 +66,7 @@ export namespace Pty {
 
   export const Input = z
     .object({
-      data: z.string().max(65_536),
+      data: z.string().max(PTY_INPUT_MAX_CODE_UNITS),
     })
     .strict()
 
@@ -109,7 +110,7 @@ export namespace Pty {
       title: info.title ?? "Pseudo Terminal",
       command,
       args: redactPublicArgs(command, info.args ?? []),
-      cwd: info.directory ?? Instance.directory,
+      cwd: info.cwd,
       status: info.status === "running" ? "running" : "exited",
       pid: info.pid ?? 0,
       ...(info.rows !== null && info.cols !== null ? { size: { rows: info.rows, cols: info.cols } } : {}),
@@ -179,7 +180,10 @@ export namespace Pty {
       if (!mapped) throw new Error("PTY session was not created")
       await Bus.publish(Event.Created, { info: mapped })
       created = true
-      if (pendingExit) await Bus.publish(Event.Exited, pendingExit)
+      if (pendingExit) {
+        await Bus.publish(Event.Exited, pendingExit)
+        return { ...mapped, status: "exited" as const }
+      }
       return mapped
     } catch (error) {
       let cleanupMessage = ""

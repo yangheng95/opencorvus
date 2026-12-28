@@ -17,6 +17,16 @@ export { createDockBrowser, type BrowserTargetMode } from "./BrowserDockLive.ses
 
 type Dock = ReturnType<typeof createDockBrowser>
 
+function dockStatus(live: Dock) {
+  return live.error() ? "error" : live.frame() || live.ready() ? "connected" : "connecting"
+}
+
+const frameStatusLabel = {
+  error: "browser.live.unavailable",
+  connected: "browser_preview.live.connected",
+  connecting: "browser.live.connecting",
+} as const
+
 function modifiers(event: MouseEvent | KeyboardEvent) {
   return (["Alt", "Control", "Meta", "Shift"] as const).filter((key) => event.getModifierState(key))
 }
@@ -132,8 +142,19 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
       deltaY: (wheel?.deltaY ?? 0) + event.deltaY * unit }
     wheelTimer ??= setTimeout(flushWheel, 50)
   }
+  const inputDocument = createMemo(() =>
+    live.state()?.ownership === "human" && !live.switchingOwnership() && !tools.inspectMode()
+      ? live.frameDocument()
+      : undefined,
+  )
+  let editor: HTMLTextAreaElement | undefined
+  let composing: DocumentOwner
+  function cancelComposition() {
+    composing = undefined
+    if (editor) editor.value = ""
+  }
   function keydown(event: KeyboardEvent) {
-    if (event.key === "Tab" || isImeKeyboardEvent(event) || ["Control", "Meta", "Shift", "Alt", "Dead", "Process"].includes(event.key)) return
+    if (event.key === "Tab" || composing || isImeKeyboardEvent(event) || ["Control", "Meta", "Shift", "Alt", "Dead", "Process"].includes(event.key)) return
     const inspecting = tools.inspectMode()
     const owner = displayedDocument()
     if (!owner && !(inspecting && isPlainEscapeKey(event))) return
@@ -172,9 +193,11 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
       data-inspecting={tools.inspectMode()}
       role="application" aria-label={t("browser_preview.live.canvas")}
       on:wheel={scroll} on:keydown={keydown}
+      on:focus={() => editor?.focus({ preventScroll: true })}
       onPointerDown={(event) => {
         event.preventDefault()
-        event.currentTarget.focus({ preventScroll: true })
+        const focusTarget = editor ?? event.currentTarget
+        focusTarget.focus({ preventScroll: true })
         const at = point(event)
         press = at ? pointerOwner : undefined
         if (!at || tools.inspectMode()) return
@@ -219,7 +242,54 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
         if (at) void sendPointer({ kind: "click", button: "right", ...at })
       }}
     >
-      <Show when={live.frame()} fallback={<span>{t(live.error() ? "browser.live.unavailable" : "browser.live.connecting")}</span>}>
+      <Show when={inputDocument()} keyed>{(owner) => {
+        let input: HTMLTextAreaElement
+        window.addEventListener("blur", cancelComposition)
+        onCleanup(() => {
+          window.removeEventListener("blur", cancelComposition)
+          if (editor === input) {
+            cancelComposition()
+            editor = undefined
+          }
+        })
+        return (
+          <textarea
+            ref={(element) => {
+              input = editor = element
+              queueMicrotask(() => {
+                if (element.isConnected && element.parentElement === element.ownerDocument.activeElement) {
+                  element.focus({ preventScroll: true })
+                }
+              })
+            }}
+            aria-label={t("browser_preview.live.canvas")}
+            tabIndex={-1}
+            autocomplete="off"
+            spellcheck={false}
+            style={{ position: "absolute", left: "0", bottom: "0", width: "1px", height: "1px", opacity: 0, "pointer-events": "none" }}
+            on:blur={cancelComposition}
+            on:compositionstart={() => {
+              if (editor === input && input.ownerDocument.activeElement === input && owner === displayedDocument()) {
+                composing = owner
+              }
+            }}
+            on:compositionend={(event) => {
+              if (editor !== input || composing !== owner) return
+              cancelComposition()
+              if (!event.data || input.ownerDocument.activeElement !== input ||
+                  owner !== inputDocument() || owner !== displayedDocument()) return
+              flushClick()
+              void live.input({ kind: "type", text: event.data }, owner.tabId, owner)
+            }}
+            onInput={(event) => {
+              if (!composing) event.currentTarget.value = ""
+            }}
+          />
+        )
+      }}</Show>
+      <Show when={live.frame()} fallback={
+        <span>{t(frameStatusLabel[dockStatus(live)])}</span>
+      }>
         {(frame) => <img ref={image} data-ui="browser-live-frame" draggable={false}
           onLoad={() => {
             loadedFrame = frame()
@@ -250,7 +320,7 @@ export function BrowserLiveChrome(props: {
 }) {
   const live = props.live
   const tools = live.devtools
-  const status = () => live.error() ? "error" : live.frame() ? "connected" : "connecting"
+  const status = () => dockStatus(live)
   let tabsRowRef: HTMLDivElement | undefined
   const handleCloseTab = (tabId: string, origin: HTMLButtonElement) => {
     const ownedFocus =

@@ -1,6 +1,6 @@
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
-
+import { MCP_DISCOVERY_IMPORT_LIMIT } from "@opencorvus-ai/transport-protocol"
 
 export interface McpDiscoveryProbeEnv {
   readonly home?: string
@@ -85,7 +85,7 @@ export const ImportRequestItem = z
 
 export const ImportInput = z
   .object({
-    items: z.array(ImportRequestItem).min(1).max(64),
+    items: z.array(ImportRequestItem).min(1).max(MCP_DISCOVERY_IMPORT_LIMIT),
     targetScope: Scope.optional(),
   })
   .strict()

@@ -71,6 +71,7 @@ export function InteractionCard(props: InteractionCardProps) {
   const iconName = () => (isPermission() ? "interaction-permission" : "interaction-question")
   const iconLabel = () => (isPermission() ? t("interaction.icon.permission") : t("interaction.icon.question"))
   const title = () => props.interaction.title
+  const reconciliation = () => Boolean(props.interaction.payload?.activity_reconciliation)
   const domIDPrefix = createMemo(() => `interaction-${domID(instanceID)}-${domID(props.interaction.id)}`)
 
   const questions = createMemo<InteractionQuestion[]>(() => {
@@ -124,7 +125,7 @@ export function InteractionCard(props: InteractionCardProps) {
   })
   const note = createMemo(() => isPermission() ? permissionDraft(replyTarget(), replyEndpoint()) : undefined)
   const draftOwner = createMemo(() => isPermission() ? undefined : questionDraft(props.interaction, replyTarget().directory))
-  const customText = () => draftOwner()?.read().customText ?? []
+  const customText = () => reconciliation() ? [] : draftOwner()?.read().customText ?? []
 
   function getSelected(qIdx: number): string[] {
     return draftOwner()?.read().selected[qIdx] ?? []
@@ -371,7 +372,7 @@ export function InteractionCard(props: InteractionCardProps) {
               {(q, qIdx) => {
                 let questionElement: HTMLFieldSetElement | undefined
                 const multi = q.multiple === true
-                const allowCustom = q.custom !== false
+                const allowCustom = () => !reconciliation() && q.custom !== false
                 const opts = Array.isArray(q.options) ? q.options : []
                 const questionID = () => `${domIDPrefix()}-question-${qIdx()}`
                 const questionText = () => questionLabel(q)
@@ -422,7 +423,7 @@ export function InteractionCard(props: InteractionCardProps) {
                     <Show when={opts.length > 0}>
                       <p id={`${questionID()}-mode`} class="interaction-card__question-hint">
                         {t(multi ? "interaction.select_multiple" : "interaction.select_single")}
-                        <Show when={allowCustom}>
+                        <Show when={allowCustom()}>
                           {" "}{t("interaction.custom_answer_hint")}
                         </Show>
                       </p>
@@ -494,7 +495,7 @@ export function InteractionCard(props: InteractionCardProps) {
                         </div>
                       </Show>
                     </Show>
-                    <Show when={allowCustom}>
+                    <Show when={allowCustom()}>
                       <TextField.Root variant="multiline" class="interaction-card__custom-field">
                         <AutoGrowTextarea
                           class="interaction-card__custom-input"
@@ -561,21 +562,23 @@ export function InteractionCard(props: InteractionCardProps) {
               >
                 {t("interaction.answer")}
               </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="md"
-                tone="neutral"
-                data-action="skip"
-                disabled={automaticExpired()}
-                aria-disabled={busy() || undefined}
-                aria-busy={busy() || undefined}
-                onClick={() => {
-                  if (!busy() && !automaticExpired()) void reject()
-                }}
-              >
-                {t("interaction.skip")}
-              </Button>
+              <Show when={!reconciliation()}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="md"
+                  tone="neutral"
+                  data-action="skip"
+                  disabled={automaticExpired()}
+                  aria-disabled={busy() || undefined}
+                  aria-busy={busy() || undefined}
+                  onClick={() => {
+                    if (!busy() && !automaticExpired()) void reject()
+                  }}
+                >
+                  {t("interaction.skip")}
+                </Button>
+              </Show>
             </>
           }
         >

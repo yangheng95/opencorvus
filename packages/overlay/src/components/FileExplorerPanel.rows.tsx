@@ -1,4 +1,4 @@
-import { createMemo, Show, untrack, type Accessor } from "solid-js"
+import { createMemo, createResource, createSignal, onCleanup, Show, untrack, type Accessor } from "solid-js"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import { fileIconName } from "../utils/file-icon"
 import { ContextMenu } from "./ui/ContextMenu"
@@ -8,11 +8,37 @@ import {
 import { createDirtyPathLookup, dirtyOpenFilePathsForDirectory, requestFileExplorerFolder } from "../services/file-workbench"
 import { t } from "../utils/i18n"
 import { Button } from "./ui/Button"
+import { Dialog } from "./ui/Dialog"
+import { DiffView } from "./DiffView"
+import { loadVcsDiffChangeGroups } from "../services/diff"
 import { FileRowContent } from "./ui/FileRow"
-import { type ExplorerRow, EXPLORER_ROW_KEY_SHORTCUTS } from "./FileExplorerPanel.contract"
+import { type ExplorerOperationScope, type ExplorerRow, EXPLORER_ROW_KEY_SHORTCUTS } from "./FileExplorerPanel.contract"
+import type { ExplorerTreeRow } from "./FileExplorerPanel.tree-selection"
 import type { FileExplorerPanelController } from "./FileExplorerPanel.controller"
 import { explorerDirectoryDisplayPath } from "./FileExplorerPanel.feedback"
 import type { createExplorerMenus } from "./FileExplorerPanel.menus"
+
+function DeletedFileReview(props: { scope: ExplorerOperationScope; path: string; close: () => void }) {
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  const [deletion] = createResource(async () => {
+    const groups = await Promise.all((["staged", "unstaged"] as const).map(mode =>
+      loadVcsDiffChangeGroups({ ...props.scope, mode, signal: controller.signal })))
+    return groups.flat().flatMap(group => group.changes)
+      .find(change => change.file === props.path && change.status === "deleted")
+  })
+  return (
+    <Dialog open wide title={filePathLabel(props.path)} onClose={props.close}>
+      <Show when={!deletion.loading} fallback={t("diff.loading")}>
+        <Show when={!deletion.error} fallback={t("diff.load_failed")}>
+          <Show when={deletion()} fallback={t("diff.no_preview")}>
+            {item => <DiffView item={item()} />}
+          </Show>
+        </Show>
+      </Show>
+    </Dialog>
+  )
+}
 
 export function createExplorerRows(
   model: FileExplorerPanelController,
@@ -79,7 +105,7 @@ export function createExplorerRows(
     </Show>
   )
 
-  const renderRow = (current: Accessor<ExplorerRow>) => {
+  const renderRow = (current: Accessor<ExplorerTreeRow>) => {
     if (untrack(current).kind === "search") {
       const row = () => current() as Extract<ExplorerRow, { kind: "search" }>
       const item = () => selectionFromRow(row())
@@ -192,6 +218,51 @@ export function createExplorerRows(
     const row = () => current() as Extract<ExplorerRow, { kind: "node" }>
     const node = () => row().node
     const isDirectory = () => node().directoryTarget
+    if (untrack(current).historical) {
+      const [review, setReview] = createSignal<ExplorerOperationScope>()
+      const gitStatus = () => lookupExplorerGitStatus(gitStatusIndex(), node().path, isDirectory(), directory())
+      const title = () => [filePathLabel(node().path), t("files.status.deleted")].join(" · ")
+      return (
+        <>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            tone="neutral"
+            class="oc-file-row file-explorer-row"
+            ref={(element) => registerRowElement(row, element)}
+            onFocus={() => setFocusedRowKey(row().key)}
+            onKeyDown={(event) => handleRowKeyDown(event, row())}
+            data-ui="file-explorer-row"
+            data-kind={node().type}
+            data-git-status={gitStatus()?.status}
+            data-git-status-scope={gitStatus()?.kind}
+            aria-expanded={isDirectory() ? row().expanded : undefined}
+            aria-haspopup={isDirectory() ? undefined : "dialog"}
+            aria-label={title()}
+            style={{ "--file-explorer-row-depth": String(row().depth) }}
+            title={title()}
+            onClick={() => {
+              if (isDirectory()) toggleDirectory(node().path, true)
+              else setReview(currentOperationScope())
+            }}
+          >
+            <FileRowContent
+              name={filePathLabel(node().name)}
+              icon={isDirectory() ? (row().expanded ? "folder-open" : "folder") : fileIconName(node().name)}
+              expandable={isDirectory()}
+              expanded={row().expanded}
+              trailing={renderGitStatusBadge(gitStatus)}
+            />
+          </Button>
+          <Show when={review()} keyed>
+            {scope => <Show when={ownsExplorerOperation(scope)}>
+              <DeletedFileReview scope={scope} path={node().path} close={() => setReview(undefined)} />
+            </Show>}
+          </Show>
+        </>
+      )
+    }
     const item = () => selectionFromNode(node())
     const gitStatus = () => lookupExplorerGitStatus(gitStatusIndex(), item().path, isDirectory(), directory())
     const isRowDirty = () => dirtyLookup()(item().path, isDirectory())

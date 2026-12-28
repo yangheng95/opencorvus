@@ -69,6 +69,8 @@ import {
   recordAbsorbingTaskRootIngressDisposition,
 } from "./task-root-disposition"
 
+export const ACTIVITY_RECONCILIATION_ANSWER = "acknowledge_unknown"
+
 export type TaskIngressRunResult = { finalMessageID?: string }
 export type TaskIngressRunner = (input: {
   taskID: string
@@ -165,10 +167,11 @@ export function createIngressScanner(deps: {
             questions: [
               {
                 header: "结果确认",
+                custom: false,
                 question: "是否确认该外部操作的最终结果无法从权威来源确定，并允许会话以“结果未知”继续？",
                 options: [
                   {
-                    value: "acknowledge_unknown",
+                    value: ACTIVITY_RECONCILIATION_ANSWER,
                     label: "确认结果未知",
                     description: "不会重放外部操作；保留未知结果事实并继续决策。",
                   },

@@ -22,6 +22,11 @@ export interface InteractionData {
     tool?: { messageID: string; callID: string }
     choices?: Array<PermissionDecision | "deny">
     questions?: InteractionQuestion[]
+    activity_reconciliation?: {
+      ingress_id: string
+      request_id: string
+      assistant_message_id: string
+    }
     expiry?: { timeExpires: number }
     automatic?: {
       answers?: string[][]

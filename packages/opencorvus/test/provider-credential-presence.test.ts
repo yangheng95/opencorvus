@@ -475,7 +475,7 @@ describe.serial("Provider API-key configuration presence", () => {
             phase: "provider.loader",
             providerID: "cloudflare-ai-gateway",
             message:
-              "CLOUDFLARE_API_TOKEN (or CF_AIG_TOKEN) is required for Cloudflare AI Gateway. Set it via environment variable or run `opencorvus auth cloudflare-ai-gateway`.",
+              "Cloudflare AI Gateway requires an API key. Set CLOUDFLARE_API_TOKEN or CF_AIG_TOKEN in the environment.",
           },
         ],
       })

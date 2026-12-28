@@ -37,15 +37,29 @@ export const externalCommands = {
   completion: { command: "completion", describe: "generate shell completion script" },
 } as const
 
-export function registeredCommandNames(): string[] {
-  const names = new Set<string>([
-    externalCommands.completion.command,
-    externalCommands.sandbox.command.split(" ")[0]!,
-  ])
-  for (const [key, { command }] of Object.entries(commands)) {
-    if (key === "interactive") continue
-    names.add(command.split(" ")[0]!)
-    if (key === "run") names.add("exec")
+export const mcpAuthCommand = "auth [name]"
+
+type MountedCommand = { command?: string | readonly string[]; aliases?: string | readonly string[] }
+
+export function commandName(spec: string) {
+  return spec.split(" ")[0]!
+}
+
+export function commandNames(modules: readonly MountedCommand[]) {
+  const names = new Set<string>()
+  for (const { command, aliases } of modules) {
+    for (const value of [command, aliases]) {
+      for (const spec of typeof value === "string" ? [value] : value ?? []) {
+        const name = commandName(spec)
+        if (name && name !== "$0") names.add(name)
+      }
+    }
   }
+  return names
+}
+
+export function registeredCommandNames(): string[] {
+  const names = commandNames([...Object.values(commands), ...Object.values(externalCommands)])
+  names.add("exec")
   return [...names].sort()
 }

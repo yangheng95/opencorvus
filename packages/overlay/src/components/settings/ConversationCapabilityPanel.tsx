@@ -214,8 +214,12 @@ export default function ConversationCapabilityPanel(props: {
     }
   }
 
+  function skillAssignable(item: ConversationCapabilitySettings["skills"]["items"][number] | undefined) {
+    return !!item && item.source !== "policy_denied" && item.source !== "incompatible"
+  }
+
   function toggleSkill(name: string, checked: boolean) {
-    if (settings()?.skills.items.find((entry) => entry.ref === name)?.source === "policy_denied") return
+    if (!skillAssignable(settings()?.skills.items.find((entry) => entry.ref === name))) return
     void mutateAssignment({
       kind: "skill",
       ref: name,
@@ -415,9 +419,8 @@ export default function ConversationCapabilityPanel(props: {
                         <Key each={filteredSkills()} by="name">
                           {(skill) => {
                             const item = () => current().skills.items.find((entry) => entry.ref === skill().name)
-                            const effective = () => item()?.effective ?? current().skills.effective_refs.includes(skill().name)
+                            const effective = () => item()?.effective === true
                             const override = () => item()?.override ?? "inherit"
-                            const policyDenied = () => item()?.source === "policy_denied"
                             const badge = () => sourceBadge(item()?.source ?? (effective() ? "default_inherited" : "unassigned"))
                             const localizedDesc = () => builtinSkillDescription(skill())
                             let description: HTMLDetailsElement | undefined
@@ -477,7 +480,7 @@ export default function ConversationCapabilityPanel(props: {
                                     </Show>
                                     <Checkbox
                                       checked={effective()}
-                                      disabled={policyDenied()}
+                                      disabled={!skillAssignable(item())}
                                       readOnly={assignmentLocked()}
                                       aria-keyshortcuts={skillResultKeyShortcuts()}
                                       aria-label={t("settings.product.skill_toggle", {

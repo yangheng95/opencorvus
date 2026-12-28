@@ -187,7 +187,7 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
       pid: ptyInfo.pid ?? null,
       command,
       description,
-      cwd,
+      cwd: ptyInfo.cwd,
       tty: true,
       writeInput: async (data, options) => {
         if (ptyExited) {

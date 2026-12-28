@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createUniqueId, on, onCleanup } from "solid-js"
+import { isActionableMcpDiscoveryItem, mcpDiscoveryTarget } from "@opencorvus-ai/transport-protocol"
 import { createMcpStatus } from "./mcp-status"
 import { createMcpAddDraft } from "./mcp-add-draft"
 import { localeTag, t } from "../../../utils/i18n"
@@ -6,7 +7,7 @@ import { captureApiAuthority, onAuthChange } from "../../../services/api"
 import { createVisibilityInterval } from "../../../utils/visibility-interval"
 import {
   currentExternalMcpDiscoveryReport, currentExternalMcpError, importDiscoveredExternalMcp, scanExternalMcp,
-  type ExternalMcpDiscoveryItem,
+  externalMcpImportDetails, type ExternalMcpDiscoveryItem,
 } from "../../../services/external-mcp-discovery"
 import { bumpMcpCatalogRevision } from "../../../services/mcp"
 import { createSearchResultNavigation } from "../../ui/SearchField"
@@ -67,7 +68,7 @@ export function createMcpController(scope: ResourceScope) {
   )
   const externalMcpItems = createMemo(() => externalMcpReport()?.items ?? [])
   const actionableExternalMcpItems = createMemo(() =>
-    externalMcpItems().filter((item) => item.status === "importable" || item.status === "name_conflict"),
+    externalMcpItems().filter(isActionableMcpDiscoveryItem),
   )
 
   async function handleImportDiscoveredMcp(items: readonly ExternalMcpDiscoveryItem[]) {
@@ -78,10 +79,7 @@ export function createMcpController(scope: ResourceScope) {
     const result = await importDiscoveredExternalMcp({
       ...owner,
       targetScope: directory ? "project" : "global",
-      items: items.map((item) => ({
-        targetID: item.id,
-        ...(item.status === "name_conflict" ? { targetName: item.suggestedTargetName } : {}),
-      })),
+      items: items.map(mcpDiscoveryTarget),
     })
     if (!ownsMcpScope(owner)) return
     if (!result) {
@@ -89,20 +87,20 @@ export function createMcpController(scope: ResourceScope) {
       if (details) setPanelNotice("mcp.discovery.import_failed", { details })
       return
     }
-    const { imported, skipped, refreshIssues } = result
+    const { imported, skipped, refreshIssues, partial } = result
     const key = !imported.length
       ? "mcp.discovery.import_skipped"
-      : skipped.length
+      : skipped.length || partial
         ? "mcp.discovery.import_partial"
         : "mcp.discovery.import_success"
     setPanelNotice(key, {
-      tone: skipped.length || !imported.length ? "warning" : "success",
+      tone: skipped.length || partial || !imported.length ? "warning" : "success",
       vars: () => ({
         count: marketNumber(imported.length),
         skipped: marketNumber(skipped.length),
         names: new Intl.ListFormat(localeTag()).format(imported.map((entry) => entry.name)),
       }),
-      details: skipped.map((entry) => `${entry.targetID}: ${entry.reason}`).join("\n") || undefined,
+      details: externalMcpImportDetails(result) || undefined,
       refreshIssues,
     })
     if (imported.length) {
