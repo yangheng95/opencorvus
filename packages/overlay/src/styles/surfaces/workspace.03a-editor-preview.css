@@ -132,13 +132,13 @@
   flex: 1 1 0;
   min-height: 0;
   min-width: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
+  overflow: hidden;
   user-select: text;
   -webkit-user-select: text;
 }
 
 .file-editor-table-preview .msg-artifact-table__toolbar,
+.file-editor-table-preview .msg-artifact-table__footer-notes,
 .file-editor-table-preview .msg-artifact-table__pagination {
   flex: 0 0 auto;
 }
@@ -154,7 +154,7 @@
 .file-editor-table-preview .msg-artifact-table__scroll {
   flex: 1 1 0;
   max-height: none;
-  min-height: calc(156px * var(--ui-scale));
+  min-height: 0;
   overscroll-behavior: contain;
 }
 

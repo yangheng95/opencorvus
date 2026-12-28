@@ -4,24 +4,8 @@ import { artifactExports, artifactLabelFilename, type ArtifactExport } from "../
 export type ChartArtifactPayload = Extract<InteractiveArtifactPayload, { renderer: "chart@1" }>
 
 export interface ChartVegaExporter {
-  toImageURL(type: "png", scaleFactor?: number): Promise<string>
+  toPngBlob(scaleFactor?: number): Promise<Blob>
   toSVG(): Promise<string>
-}
-
-export function dataUrlToBlob(dataUrl: string, fallbackMime: string): Blob {
-  const comma = dataUrl.indexOf(",")
-  if (comma < 0) throw new Error("Invalid chart data URL")
-  const header = dataUrl.slice(0, comma)
-  const payload = dataUrl.slice(comma + 1)
-  const mimeMatch = /^data:([^;,]+)/i.exec(header)
-  const mime = mimeMatch?.[1] || fallbackMime
-  if (/;base64$/i.test(header)) {
-    const binary = atob(payload)
-    const bytes = new Uint8Array(binary.length)
-    for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index)
-    return new Blob([bytes], { type: mime })
-  }
-  return new Blob([decodeURIComponent(payload)], { type: mime })
 }
 
 /**
@@ -39,7 +23,7 @@ export function buildChartArtifactExports(
     {
       filename: `${stem}.png`,
       mime: "image/png",
-      blob: async () => dataUrlToBlob(await exporter.toImageURL("png", 2), "image/png"),
+      blob: () => exporter.toPngBlob(2),
     },
     {
       filename: `${stem}.svg`,

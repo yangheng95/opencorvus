@@ -25,6 +25,7 @@ import { isImeKeyboardEvent } from "../../utils/keyboard"
 import { Button } from "../ui/Button"
 import { SearchField } from "../ui/SearchField"
 import { ArtifactFrame } from "./ArtifactFrame"
+import { readableNetworkLabelFontSize, selectedNetworkNodeStyle } from "./network-style"
 import { artifactVisualTheme } from "./theme-color"
 import { attachArtifactWheelZoomGuard } from "./wheel-zoom-guard"
 
@@ -94,12 +95,16 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
   let appliedLabelFontSize = 12
   const syncReadableLabelFont = (elements: ReturnType<NonNullable<typeof graph>["elements"]>, padding: number) => {
     if (!graph) return
-    const zoom = graph.zoom()
-    const targetFontSize = zoom > 0 && zoom < 0.9 ? Math.min(36, Math.max(12, Math.round(11 / zoom))) : 12
+    const targetFontSize = readableNetworkLabelFontSize(graph.zoom())
     if (targetFontSize === appliedLabelFontSize) return
     appliedLabelFontSize = targetFontSize
     graph.style().selector("node").style("font-size", targetFontSize).update()
+    // Cytoscape caches rendered labelWidth/labelBounds in rstyle until an
+    // uncached bounding-box calculation runs; refresh it before fit/render so
+    // larger labels are never clipped to their initial 12px measurement.
+    elements.boundingBox({ useCache: false })
     graph.fit(elements, padding)
+    graph.forceRender()
   }
   const fitGraph = (scope: "all" | "search", animated = false) => {
     fittingScope = scope
@@ -222,7 +227,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
       .selector(":selected")
       .style({ opacity: 1 })
       .selector("node:selected")
-      .style({ "border-width": 4, "border-color": theme.textStrong })
+      .style(selectedNetworkNodeStyle(theme))
       .selector("edge:selected")
       .style({
         "line-color": theme.textStrong,
@@ -231,6 +236,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
         width: 4,
       })
       .update()
+    graph.elements().boundingBox({ useCache: false })
   }
 
   onMount(() =>

@@ -6,7 +6,7 @@ import { appliedColorScheme, observeAppliedTheme } from "../../services/theme"
 import { ArtifactFrame } from "./ArtifactFrame"
 import { randomUUID } from "../../utils/random-id"
 import { artifactVisualTheme } from "./theme-color"
-import { mermaidPieThemeVariables } from "./diagram-theme"
+import { mermaidPieThemeVariables, mermaidThemeCSS } from "./diagram-theme"
 import {
   captureDiagramScrollAnchor,
   resolveDiagramDisplayMetrics,
@@ -190,6 +190,7 @@ export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: stri
     const generation = ++renderGeneration
     setError("")
     const dark = appliedColorScheme() === "dark"
+    const visualTheme = artifactVisualTheme(viewport)
     mermaid.initialize({
       startOnLoad: false,
       securityLevel: "strict",
@@ -197,8 +198,12 @@ export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: stri
       maxTextSize: INTERACTIVE_DIAGRAM_MAX_SOURCE_LENGTH,
       htmlLabels: false,
       theme: dark ? "dark" : "neutral",
-      themeVariables: { ...mermaidPieThemeVariables(dark) },
-      fontFamily: artifactVisualTheme(viewport).font,
+      themeVariables: {
+        ...mermaidPieThemeVariables(dark),
+        edgeLabelBackground: visualTheme.surface,
+      },
+      themeCSS: mermaidThemeCSS(visualTheme.surface),
+      fontFamily: visualTheme.font,
       flowchart: { useMaxWidth: true },
     })
     cleanupRenderHost()

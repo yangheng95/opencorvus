@@ -31,3 +31,46 @@ export function handleInlineFormEscape(
   if (!busy) onDismiss()
   return true
 }
+
+export interface ProviderRowEscapeEventLike extends InlineFormEscapeEventLike {
+  target?: { closest?: (selector: string) => unknown } | EventTarget | null
+}
+
+/**
+ * Consume plain Escape inside a provider configuration region so expanded
+ * catalog controls collapse cleanly and return focus to search (or the row's
+ * Configure toggle) instead of dismissing the entire Settings dialog.
+ */
+export function handleProviderRowEscape(
+  event: ProviderRowEscapeEventLike,
+  options: {
+    expanded: boolean
+    collapse: () => void
+    returnToSearch: () => boolean
+    returnToConfigure: () => boolean
+  },
+): boolean {
+  if (event.defaultPrevented || !isPlainEscapeKey(event)) {
+    return false
+  }
+  const target = event.target as { closest?: (selector: string) => unknown } | null | undefined
+  if (
+    typeof target?.closest === "function" &&
+    target.closest('[aria-expanded="true"][aria-haspopup], [role="listbox"], :popover-open')
+  ) {
+    return false
+  }
+  if (!options.expanded) {
+    if (!options.returnToSearch()) return false
+    event.preventDefault()
+    event.stopPropagation()
+    return true
+  }
+  event.preventDefault()
+  event.stopPropagation()
+  options.collapse()
+  if (!options.returnToSearch()) {
+    options.returnToConfigure()
+  }
+  return true
+}

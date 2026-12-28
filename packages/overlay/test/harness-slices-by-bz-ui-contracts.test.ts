@@ -9,7 +9,7 @@ import {
   missionCardSummaryLines,
 } from "../src/components/mission-card-summary"
 import { resolveDiagramDisplayMetrics } from "../src/components/interactive-artifact/diagram-layout"
-import { buildChartArtifactExports, dataUrlToBlob } from "../src/components/interactive-artifact/chart-exports"
+import { buildChartArtifactExports } from "../src/components/interactive-artifact/chart-exports"
 import { buildReleaseNoteSearchExcerpt } from "../src/utils/release-notes-search"
 
 describe("Harness Slices BY-BZ overlay pure contracts", () => {
@@ -89,9 +89,9 @@ describe("Harness Slices BY-BZ overlay pure contracts", () => {
       spec: { mark: "bar", encoding: { x: { field: "port" }, y: { field: "units" } } },
       data: [{ port: "上海", units: 42 }],
     }
-    const pngBase64 = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).toString("base64")
+    const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])
     const exports = buildChartArtifactExports(payload, {
-      toImageURL: async () => `data:image/png;base64,${pngBase64}`,
+      toPngBlob: async () => new Blob([pngBytes], { type: "image/png" }),
       toSVG: async () => '<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>',
     })
     expect(exports.map((item) => item.filename)).toEqual([
@@ -105,6 +105,7 @@ describe("Harness Slices BY-BZ overlay pure contracts", () => {
       const blob = await pngItem.blob()
       expect(blob.type).toBe("image/png")
       expect(blob.size).toBe(8)
+      expect(Array.from(new Uint8Array(await blob.arrayBuffer()))).toEqual(Array.from(pngBytes))
     }
     const svgItem = exports[1]!
     expect("blob" in svgItem).toBe(true)
@@ -112,8 +113,6 @@ describe("Harness Slices BY-BZ overlay pure contracts", () => {
       const blob = await svgItem.blob()
       expect(await blob.text()).toContain("<svg")
     }
-    const decoded = dataUrlToBlob(`data:image/png;base64,${pngBase64}`, "image/png")
-    expect(decoded.size).toBe(8)
   })
 
   test("BZ-09: Release notes search excerpt centers and highlights late-sentence matches like Quick Open", () => {

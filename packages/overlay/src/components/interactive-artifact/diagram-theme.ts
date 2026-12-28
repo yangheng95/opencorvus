@@ -65,3 +65,8 @@ const LIGHT_MERMAID_PIE_THEME: MermaidPieThemeVariables = Object.freeze({
 export function mermaidPieThemeVariables(dark: boolean): MermaidPieThemeVariables {
   return dark ? DARK_MERMAID_PIE_THEME : LIGHT_MERMAID_PIE_THEME
 }
+
+/** Opaque edge-label backing shared by live Mermaid rendering and SVG export. */
+export function mermaidThemeCSS(surfaceColor: string): string {
+  return `.edgeLabel rect, .edgeLabel rect.background { fill: ${surfaceColor} !important; opacity: 1 !important; }`
+}

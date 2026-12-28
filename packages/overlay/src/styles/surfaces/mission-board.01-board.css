@@ -389,6 +389,11 @@ body {
   box-shadow: none;
 }
 
+.mission-board-card:has(> .mission-board-card__open:focus-visible) {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 var(--oc-border-width) var(--accent);
+}
+
 .mission-board-card[data-deleting="true"] {
   opacity: var(--ui-opacity-disabled);
 }
@@ -430,8 +435,7 @@ body {
 }
 
 .mission-board-card__open.oc-button:focus-visible {
-  outline: var(--oc-border-width) solid var(--accent);
-  outline-offset: calc(-1 * var(--oc-border-width));
+  outline: none;
   box-shadow: none;
 }
 

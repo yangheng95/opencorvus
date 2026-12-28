@@ -121,7 +121,7 @@ export function createInlineVegaView(input: {
   error: (message: string) => void
   ready?: (host: HTMLElement, ready: boolean) => void
   actions?: false
-  onViewChange?: (view: Result["view"] | undefined) => void
+  onViewChange?: (view: LocalizedVegaView | undefined) => void
 }) {
   const owner = { id: input.stateKey, authority: captureApiAuthority() }
   let position = artifactVegaPosition(owner.id, owner.authority)
@@ -399,7 +399,7 @@ export function createInlineVegaView(input: {
           hideKeyboardPoint()
         }
         input.error("")
-        input.onViewChange?.(current.view)
+        input.onViewChange?.(current.view instanceof LocalizedVegaView ? current.view : undefined)
         input.ready?.(host, true)
       }
     } catch (reason) {

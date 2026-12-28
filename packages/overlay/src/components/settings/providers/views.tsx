@@ -11,6 +11,7 @@ import { Badge } from "../../ui/Badge"
 import { Button } from "../../ui/Button"
 import { ArmedConfirmButton } from "../../ui/ArmedConfirmButton"
 import { SettingsDetailSection, SettingsEmpty, SettingsGroup, SettingsPanel, SettingsRow } from "../layout"
+import { handleProviderRowEscape } from "../inline-form-escape"
 import {
   activateDiscoveredProvider, authenticateDiscoveredProvider, clearDiscoveryError, currentDiscoveryError,
   discoveryAuthMethodLabel, isDiscoveryProviderBusy, useDiscoveredModel,
@@ -47,6 +48,13 @@ export function ProvidersView(props: { controller: ProvidersController }) {
   const authLabel = (id: string) => id === GOOGLE_AI_PLAN
     ? t(providerConnected(id) ? "provider.google_ai_plan.reconnect" : "provider.google_ai_plan.connect")
     : t("llm.auth_connect")
+  const focusProviderSearch = () => {
+    if (!hasProviderSearch()) return false
+    const search = controller.refs.providerSearchInput
+    if (!search || !search.isConnected || search.disabled || search.readOnly) return false
+    search.focus()
+    return true
+  }
   return (
     <SettingsPanel class="general-panel provider-panel" ref={(element) => { elements.panel = element }}>
       <SettingsGroup class="provider-settings-flat">
@@ -439,7 +447,17 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                             </Feedback>
                           )}
                         </Show>
-                        <div class="provider-row-key">
+                        <div
+                          class="provider-row-key"
+                          onKeyDown={(event) => {
+                            handleProviderRowEscape(event, {
+                              expanded: false,
+                              collapse: () => {},
+                              returnToSearch: focusProviderSearch,
+                              returnToConfigure: () => false,
+                            })
+                          }}
+                        >
                           <ApiKeyEditor providerId={providerID} />
                         </div>
                         <Show when={!testResults().get(providerID)?.targetModelID && testResults().get(providerID)}>
@@ -549,6 +567,22 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                           </Show>
                           <div
                             class="provider-row-key"
+                            onKeyDown={(event) => {
+                              const row = event.currentTarget.closest(".provider-settings-row")
+                              handleProviderRowEscape(event, {
+                                expanded: true,
+                                collapse: () => setExpandedCatalogProviderID(""),
+                                returnToSearch: focusProviderSearch,
+                                returnToConfigure: () => {
+                                  const button = row?.querySelector<HTMLButtonElement>(
+                                    'button[data-ui="provider-catalog-configure"]',
+                                  )
+                                  if (!button || !button.isConnected || button.disabled) return false
+                                  button.focus({ preventScroll: true })
+                                  return true
+                                },
+                              })
+                            }}
                             ref={(el) => {
                               queueMicrotask(() => {
                                 if (!el.isConnected) return

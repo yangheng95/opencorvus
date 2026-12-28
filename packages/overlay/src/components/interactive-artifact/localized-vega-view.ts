@@ -5,16 +5,19 @@ import { fillTemplate, localeTag, t, translationTemplate } from "../../utils/i18
 export class LocalizedVegaView extends vega.View {
   readonly ariaLocale = snapshotAriaLocale()
 
-  override async toImageURL(type: string, scaleFactor?: number): Promise<string> {
-    if (type !== "png") return super.toImageURL(type, scaleFactor)
+  async toPngBlob(scaleFactor?: number): Promise<Blob> {
     const canvas = await this.toCanvas(scaleFactor)
-    const blob = await new Promise<Blob>((resolve, reject) => {
+    return new Promise<Blob>((resolve, reject) => {
       canvas.toBlob(value => {
         if (value) resolve(value)
         else reject(new DOMException("Canvas image encoding failed", "EncodingError"))
       }, "image/png")
     })
-    return URL.createObjectURL(blob)
+  }
+
+  override async toImageURL(type: string, scaleFactor?: number): Promise<string> {
+    if (type !== "png") return super.toImageURL(type, scaleFactor)
+    return URL.createObjectURL(await this.toPngBlob(scaleFactor))
   }
 
   override initialize(...args: Parameters<InstanceType<typeof vega.View>["initialize"]>) {
