@@ -205,7 +205,7 @@ export function promptFiles(ops: PromptFileTypes["operations"]) {
                     part.url,
                     `SessionPrompt.createUserMessage data URL file part ${part.filename ?? part.mime}`,
                   )
-                  const fileRef = await AttachmentStore.write(
+                  const fileRef = await AttachmentStore.writeUserUpload(
                     requireByteMaterializationProjectID(input, `data URL file part ${part.filename ?? part.mime}`),
                     bytes,
                     part.mime,
@@ -308,7 +308,7 @@ export function promptFiles(ops: PromptFileTypes["operations"]) {
                   }
 
                   const bytes = await AttachmentStore.readBoundedLocalFile(filepath, undefined, signal)
-                  const fileRef = await AttachmentStore.write(
+                  const fileRef = await AttachmentStore.writeUserUpload(
                     requireByteMaterializationProjectID(input, `binary file part ${part.filename ?? filepath}`),
                     bytes,
                     part.mime,

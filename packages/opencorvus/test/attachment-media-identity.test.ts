@@ -142,7 +142,7 @@ test("each input verifies a stored original once and retains the names and posit
         }
         await expect(materializeUserUploads({
           projectID, label: "design", attachments: [attachments[0]!, { url, mime: "image/jpeg" }],
-        })).rejects.toThrow(`attachment MIME does not match canonical metadata: ${url}`)
+        })).rejects.toThrow(AttachmentStore.MediaTypeConflictError)
       } finally {
         AttachmentStore.TestHooks.afterVerifiedBlobStat = previous
       }

@@ -6,6 +6,7 @@ import type { InteractiveArtifactRecord } from "@/interactive-artifact/schema"
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { AttachmentStore } from "@/storage/attachment-store"
+import { sameMimeIdentity } from "@/storage/attachment-names"
 import type { Message } from "./message"
 
 export const SESSION_SNAPSHOT_SCHEMA_VERSION = 1 as const
@@ -77,7 +78,14 @@ export function collectSnapshotAttachmentReferences(
     if (!located) return
     if (located.projectID !== projectID) invalid(candidate.url, "Attachment belongs to another project")
     const existing = byUrl.get(candidate.url)
-    for (const key of ["mime", "sha", "size"] as const) {
+    if (
+      existing?.mime !== undefined &&
+      candidate.mime !== undefined &&
+      !sameMimeIdentity(existing.mime, candidate.mime)
+    ) {
+      invalid(candidate.url, "Conflicting attachment mime")
+    }
+    for (const key of ["sha", "size"] as const) {
       if (existing?.[key] !== undefined && candidate[key] !== undefined && existing[key] !== candidate[key])
         invalid(candidate.url, `Conflicting attachment ${key}`)
     }
@@ -118,7 +126,7 @@ export function collectSnapshotAttachmentReferences(
 }
 
 export function assertSnapshotReference(ref: SnapshotAttachmentReference, file: { mime: string; sha: string; size: number }) {
-  if ((ref.mime !== undefined && ref.mime !== file.mime) || (ref.size !== undefined && ref.size !== file.size) ||
+  if ((ref.mime !== undefined && !sameMimeIdentity(ref.mime, file.mime)) || (ref.size !== undefined && ref.size !== file.size) ||
       (ref.sha !== undefined && ref.sha !== file.sha) || !ref.name.startsWith(file.sha + "."))
     invalid(ref.url, "Attachment media type, size or content identity mismatch")
 }
@@ -157,7 +165,7 @@ export async function materializeSnapshotAttachments(input: {
       if (
         existing.sha !== item.sha ||
         existing.size !== item.size ||
-        existing.mime !== item.mime ||
+        !sameMimeIdentity(existing.mime, item.mime) ||
         existing.base64 !== item.base64
       ) {
         invalidUrls.push(item.url)

@@ -289,6 +289,48 @@ async function checkpointsForMessages(
   return records.filter((record) => messageIDs.has(record.messageID))
 }
 
+export type RewindPathState =
+  | { kind: "absent" }
+  | { kind: "file"; hash: string; baseName?: string; mode?: number }
+  | { kind: "other"; entryType: "directory" | "symlink" | "oversized" | "other"; size?: number; mtimeNs?: string; mode?: number }
+
+async function observePathState(filePath: string): Promise<RewindPathState> {
+  const stat = await lstat(filePath, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") return undefined
+    throw error
+  })
+  if (!stat) return { kind: "absent" }
+  const mode = process.platform !== "win32" ? Number(stat.mode) & 0o777 : undefined
+  if (stat.isFile() && stat.size <= BigInt(MAX_SINGLE_FILE_BYTES)) {
+    const bytes = await readFile(filePath).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT" || error.code === "ENOTDIR") return undefined
+      throw error
+    })
+    if (!bytes) return { kind: "absent" }
+    const baseName = await exactBaseNameOnDisk(filePath)
+    return {
+      kind: "file",
+      hash: sha256(bytes),
+      ...(baseName !== undefined ? { baseName } : {}),
+      ...(mode !== undefined ? { mode } : {}),
+    }
+  }
+  const entryType = stat.isFile()
+    ? "oversized"
+    : stat.isDirectory()
+      ? "directory"
+      : stat.isSymbolicLink()
+        ? "symlink"
+        : "other"
+  return {
+    kind: "other",
+    entryType,
+    ...(stat.isFile() ? { size: Number(stat.size) } : {}),
+    mtimeNs: stat.mtimeNs.toString(),
+    ...(mode !== undefined ? { mode } : {}),
+  }
+}
+
 async function observeTarget(filePath: string) {
   const directory = await existingRewindDirectory(filePath)
   if (!directory) return
@@ -672,6 +714,7 @@ export const FileCheckpoints = {
   MAX_SINGLE_FILE_BYTES,
   afterImage,
   atRewindTarget,
+  observePathState,
   record: recordFileCheckpoint,
   recordCommitted,
   list: listSessionCheckpoints,

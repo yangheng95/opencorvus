@@ -17,7 +17,7 @@ export async function materializeUserUploads(input: {
   for (const attachment of input.attachments ?? []) {
     const reference =
       "data" in attachment
-        ? await AttachmentStore.write(
+        ? await AttachmentStore.writeUserUpload(
             input.projectID,
             decodeRawBase64Payload(attachment.data, `${input.label} ${attachment.filename ?? attachment.mime}`),
             attachment.mime,

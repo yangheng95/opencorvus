@@ -559,9 +559,12 @@ describe("SOTA Harness context, Byte-0 KV invariance, native parallel OpenAI cal
         )
 
         expect(result.title).toBe(
-          ["Success. Updated the following files:", "A src/created.ts", "M src/modern.ts", "D src/obsolete.ts"].join(
-            "\n",
-          ),
+          [
+            "Success. Updated the following files:",
+            "A src/created.ts",
+            "R src/legacy.ts -> src/modern.ts",
+            "D src/obsolete.ts",
+          ].join("\n"),
         )
         expect(result.metadata.files.map((file) => [file.type, file.relativePath])).toEqual([
           ["add", "src/created.ts"],

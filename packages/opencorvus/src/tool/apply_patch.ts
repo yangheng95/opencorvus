@@ -117,9 +117,14 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
             throw new Error(`apply_patch verification failed: ${error}`)
           }
           assertWellFormedUnicode(newContent, `apply_patch update ${filePath}`)
-          assertTextBytesNotBinary(Buffer.from(newContent, "utf8"), filePath)
+          const nextBytes = Buffer.from(newContent, "utf8")
+          assertTextBytesNotBinary(nextBytes, filePath)
 
           const movePath = hunk.move_path ? resolvePatchTargetPath(hunk.move_path) : undefined
+          if (!movePath && oldBytes.equals(nextBytes)) {
+            physicalTargets.delete(filePath)
+            break
+          }
           if (movePath) {
             const moveKey = FileTime.revisionKey(movePath)
             if (seenDestPaths.has(moveKey) || seenSourcePaths.has(moveKey)) {
@@ -199,7 +204,12 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
     }
 
     function comparison(change: (typeof fileChanges)[number]) {
-      const { diff, comparison } = toolTextChange(change.filePath, change.oldContent, change.newContent)
+      const { diff, comparison } = toolTextChange(
+        change.filePath,
+        change.oldContent,
+        change.newContent,
+        change.movePath,
+      )
       return {
         filePath: change.filePath,
         relativePath: path.relative(Instance.worktree, change.movePath ?? change.filePath).replaceAll("\\", "/"),
@@ -207,6 +217,14 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
         diff,
         ...comparison,
         movePath: change.movePath,
+      }
+    }
+
+    if (fileChanges.length === 0) {
+      return {
+        title: "No changes to apply.",
+        metadata: { files: [] as ReturnType<typeof comparison>[], diff: "" },
+        output: "No changes to apply.",
       }
     }
 
@@ -362,8 +380,12 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
       if (change.type === "delete") {
         return `D ${path.relative(Instance.worktree, change.filePath).replaceAll("\\", "/")}`
       }
-      const target = change.movePath ?? change.filePath
-      return `M ${path.relative(Instance.worktree, target).replaceAll("\\", "/")}`
+      if (change.type === "move" && change.movePath) {
+        const from = path.relative(Instance.worktree, change.filePath).replaceAll("\\", "/")
+        const to = path.relative(Instance.worktree, change.movePath).replaceAll("\\", "/")
+        return `R ${from} -> ${to}`
+      }
+      return `M ${path.relative(Instance.worktree, change.filePath).replaceAll("\\", "/")}`
     })
     const header = `Success. Updated the following files:\n${summaryLines.join("\n")}`
     const diffSnippet = boundedEditDiffSnippet(metadata.diff)

@@ -2,6 +2,7 @@ import crypto from "node:crypto"
 import path from "node:path"
 import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
+import { parseValidMimeType } from "./attachment-names"
 import type { AttachmentStore } from "./attachment-store"
 
 let cachedDatabasePathRaw: string | undefined
@@ -49,6 +50,7 @@ export function parseReferenceMetadata(text: string, input: { projectID: string;
     !/^[0-9a-f]{64}$/.test(sha) ||
     !input.name.startsWith(`${sha}.`) ||
     !mime ||
+    !parseValidMimeType(mime) ||
     !Number.isFinite(size) ||
     size < 0 ||
     located?.projectID !== input.projectID ||

@@ -42,7 +42,9 @@ const MIME_TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
 /**
  * Parse and validate an RFC 9110 media type string (e.g. `text/plain` or
  * `text/plain; charset=utf-8`). Returns the canonical comparison key with
- * lowercased `type/subtype` and parameter names, or `undefined` when invalid.
+ * lowercased `type/subtype`, lowercased parameter names, sorted parameters,
+ * normalized quoting, and case-insensitive `charset` values, or `undefined`
+ * when invalid.
  */
 export function parseValidMimeType(raw: string): string | undefined {
   const trimmed = raw.trim()
@@ -57,7 +59,7 @@ export function parseValidMimeType(raw: string): string | undefined {
   const essence = `${type.toLowerCase()}/${subtype.toLowerCase()}`
   if (semicolon === -1) return essence
   if (semicolon + 1 >= trimmed.length) return undefined
-  const normalizedParams: string[] = []
+  const normalizedParams: Array<[string, string]> = []
   const seenParams = new Set<string>()
   let idx = semicolon + 1
   while (idx < trimmed.length) {
@@ -76,23 +78,32 @@ export function parseValidMimeType(raw: string): string | undefined {
     if (idx >= trimmed.length) return undefined
     let value: string
     if (trimmed[idx] === '"') {
-      const valStart = idx
       idx++ // opening quote
       let closed = false
+      let unquoted = ""
       while (idx < trimmed.length) {
-        if (trimmed[idx] === "\\") {
+        const ch = trimmed[idx]!
+        if (ch === "\\") {
+          if (idx + 1 >= trimmed.length) return undefined
+          const escaped = trimmed[idx + 1]!
+          const code = escaped.charCodeAt(0)
+          if (code !== 9 && (code < 0x20 || code === 0x7f)) return undefined
+          unquoted += escaped
           idx += 2
           continue
         }
-        if (trimmed[idx] === '"') {
+        if (ch === '"') {
           idx++
           closed = true
           break
         }
+        const code = ch.charCodeAt(0)
+        if (code !== 9 && (code < 0x20 || code === 0x7f)) return undefined
+        unquoted += ch
         idx++
       }
       if (!closed) return undefined
-      value = trimmed.slice(valStart, idx)
+      value = unquoted
       while (idx < trimmed.length && (trimmed[idx] === " " || trimmed[idx] === "\t")) idx++
       if (idx < trimmed.length) {
         if (trimmed[idx] !== ";") return undefined
@@ -109,9 +120,17 @@ export function parseValidMimeType(raw: string): string | undefined {
         if (idx >= trimmed.length) return undefined
       }
     }
-    normalizedParams.push(`${lowerName}=${value}`)
+    const normalizedValue = lowerName === "charset" ? value.toLowerCase() : value
+    const serializedValue =
+      normalizedValue && MIME_TOKEN_RE.test(normalizedValue)
+        ? normalizedValue
+        : `"${normalizedValue.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`
+    normalizedParams.push([lowerName, serializedValue])
   }
-  return normalizedParams.length > 0 ? `${essence}; ${normalizedParams.join("; ")}` : essence
+  normalizedParams.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+  return normalizedParams.length > 0
+    ? `${essence}; ${normalizedParams.map(([k, v]) => `${k}=${v}`).join("; ")}`
+    : essence
 }
 
 export function sameMimeIdentity(a: string, b: string): boolean {

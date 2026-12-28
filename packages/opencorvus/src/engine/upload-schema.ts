@@ -5,6 +5,7 @@ import {
   DIRECTORY_REFERENCE_MIME,
 } from "@opencorvus-ai/transport-protocol"
 import { decodeRawBase64Payload } from "@/session/text-mime"
+import { parseValidMimeType } from "@/storage/attachment-names"
 
 /**
  * API-boundary attachment payload. Callers that cannot upload out-of-band (HTTP
@@ -23,6 +24,13 @@ const UserUploadBytesInput = z
   })
   .strict()
   .superRefine((attachment, ctx) => {
+    if (!parseValidMimeType(attachment.mime)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["mime"],
+        message: `Invalid attachment media type: ${attachment.mime}`,
+      })
+    }
     try {
       decodeRawBase64Payload(attachment.data, `attachment ${attachment.filename ?? attachment.mime}`)
     } catch (error) {
@@ -42,6 +50,15 @@ const UserUploadReferenceInput = z
     filename: z.string().optional(),
   })
   .strict()
+  .superRefine((attachment, ctx) => {
+    if (!parseValidMimeType(attachment.mime)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["mime"],
+        message: `Invalid attachment media type: ${attachment.mime}`,
+      })
+    }
+  })
 
 /**
  * User upload ingress has one durable destination: AttachmentStore. Clients

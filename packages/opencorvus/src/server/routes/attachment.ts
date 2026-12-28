@@ -282,8 +282,7 @@ export const AttachmentRoutes = lazy(() =>
         // The upload contract's wildcard denotes opaque bytes. Persist a concrete
         // media type so a subsequent explicit binary upload has the same identity.
         const mime = rawMime === "*/*" ? binaryMediaType : rawMime
-        await AttachmentStore.validateUploadImageBytes(bytes, mime)
-        const reference = await AttachmentStore.write(Instance.project.id, bytes, mime, filename, c.req.raw.signal)
+        const reference = await AttachmentStore.writeUserUpload(Instance.project.id, bytes, mime, filename, c.req.raw.signal)
         return c.json(AttachmentReference.parse(reference))
       },
     )

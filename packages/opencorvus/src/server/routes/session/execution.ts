@@ -3,6 +3,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
 import { assertValidDataUrlBase64 } from "@/session/text-mime"
+import { parseValidMimeType } from "@/storage/attachment-names"
 import { PredictionRequest, PredictionResponse, predictNextMessage } from "@/session/composer-prediction"
 import { SessionInitializer } from "@/session/initialize"
 import { EffectiveConfig } from "@/config/effective"
@@ -146,13 +147,21 @@ async function preparePublicSessionPrompt(
     }
   }
   for (const part of prompt.parts) {
-    if (part.type === "file" && typeof part.url === "string" && part.url.trim().toLowerCase().startsWith("data:")) {
-      try {
-        assertValidDataUrlBase64(part.url, "session.prompt file part")
-      } catch (error) {
+    if (part.type === "file") {
+      if (!parseValidMimeType(part.mime)) {
         return {
           ok: false as const,
-          message: error instanceof Error ? error.message : String(error),
+          message: `Invalid attachment media type: ${part.mime}`,
+        }
+      }
+      if (typeof part.url === "string" && part.url.trim().toLowerCase().startsWith("data:")) {
+        try {
+          assertValidDataUrlBase64(part.url, "session.prompt file part")
+        } catch (error) {
+          return {
+            ok: false as const,
+            message: error instanceof Error ? error.message : String(error),
+          }
         }
       }
     }

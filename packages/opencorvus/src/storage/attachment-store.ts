@@ -9,7 +9,7 @@ import { Filesystem } from "@/util/filesystem"
 import { ATTACHMENT_IMAGE_DISPLAY_VARIANT } from "@opencorvus-ai/transport-protocol"
 import { Project } from "@/project/project"
 import { attachmentNamespace, metadataPath, parseReferenceMetadata } from "./attachment-metadata"
-import { Database } from "@/storage/db"
+import { Database, NotFoundError } from "@/storage/db"
 import { ATTACHMENT_WRITE_URL_PATTERN } from "@opencorvus-ai/transport-protocol"
 import { ConversationHistory } from "@/memory/conversation-history"
 import * as content from "./attachment-content"
@@ -114,9 +114,49 @@ export namespace AttachmentStore {
     signal?.throwIfAborted()
     if (!mime) throw new Error("AttachmentStore.write requires a non-empty mime type")
     const declaredMime = mime.trim()
+    if (!parseValidAttachmentMimeType(declaredMime)) {
+      throw new Error(`AttachmentStore.write requires a valid RFC 9110 media type: ${declaredMime}`)
+    }
     const content = data instanceof PreparedContent ? data : await prepareContent(data, undefined, signal)
     const { name, reference } = describe(projectID, content, declaredMime, displayName)
     return publish(projectID, name, reference, content.bytes, signal)
+  }
+
+  /**
+   * Canonical user-supplied byte materialization boundary. Enforces RFC 9110
+   * media-type syntax and raster image decode integrity before publication so
+   * raw uploads, inline data URLs, and task/mission byte attachments share one
+   * validation contract.
+   */
+  export function writeUserUpload(
+    projectID: string,
+    data: Buffer | PreparedContent,
+    mime: string,
+    displayName: { generatedStem: string },
+    signal?: AbortSignal,
+  ): Promise<Reference & { filename: string }>
+  export function writeUserUpload(
+    projectID: string,
+    data: Buffer | PreparedContent,
+    mime: string,
+    filename?: string,
+    signal?: AbortSignal,
+  ): Promise<Reference>
+  export async function writeUserUpload(
+    projectID: string,
+    data: Buffer | PreparedContent,
+    mime: string,
+    displayName?: string | { generatedStem: string },
+    signal?: AbortSignal,
+  ): Promise<Reference> {
+    signal?.throwIfAborted()
+    const declaredMime = mime.trim()
+    if (!parseValidAttachmentMimeType(declaredMime)) {
+      throw new Error(`Invalid attachment media type: ${declaredMime || mime}`)
+    }
+    const bytes = data instanceof PreparedContent ? data.bytes : data
+    await validateUploadImageBytes(bytes, declaredMime)
+    return write(projectID, data, declaredMime, displayName as string | undefined, signal)
   }
 
   /** Restore only the original resource. A display name may have a different extension. */
@@ -340,7 +380,21 @@ export namespace AttachmentStore {
     const abs = resolveAbsolute(located.projectID, located.name)
     if (!abs) throw new Error(`attachment ${located.projectID}/${located.name} is not resolvable`)
     const read = async () => {
-      const reference = await readReferenceUnlocked(located.projectID, located.name, abs)
+      let reference: Reference
+      try {
+        reference = await readReferenceUnlocked(located.projectID, located.name, abs)
+      } catch (error) {
+        if (hasNodeErrorCode(error, "ENOENT") || hasNodeErrorCode(error, "ENOTDIR")) {
+          const blobMissing = await fs
+            .lstat(abs)
+            .then(() => false)
+            .catch((blobError) => hasNodeErrorCode(blobError, "ENOENT") || hasNodeErrorCode(blobError, "ENOTDIR"))
+          if (blobMissing) {
+            throw new NotFoundError({ message: `Attachment not found: ${input.url}` })
+          }
+        }
+        throw error
+      }
       const handle = await fs.open(abs, "r")
       let bytes: Buffer
       try {
@@ -362,7 +416,12 @@ export namespace AttachmentStore {
       }
       await prepareContent(bytes, reference, input.signal)
       if (input.mime !== undefined && !sameMimeIdentity(input.mime, reference.mime)) {
-        throw new Error(`attachment MIME does not match canonical metadata: ${input.url}`)
+        throw new MediaTypeConflictError({
+          url: reference.url,
+          publishedMime: reference.mime,
+          requestedMime: input.mime,
+          message: `Attachment ${reference.url} is already published as ${reference.mime}; requested ${input.mime}.`,
+        })
       }
       return { reference, bytes }
     }

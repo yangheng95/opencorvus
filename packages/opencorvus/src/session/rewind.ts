@@ -21,6 +21,13 @@ import { Filesystem } from "@/util/filesystem"
 import { Session } from "./index"
 import { RewindPreviewStaleError, SessionRewindApplyError } from "./fork-errors"
 
+const SessionRewindFileOperationSchema = z.object({
+  path: z.string(),
+  operation: z.enum(["delete", "restore", "recreate"]),
+})
+
+export type SessionRewindFileOperation = z.infer<typeof SessionRewindFileOperationSchema>
+
 const SessionRewindResultSchema = z.object({
   previewToken: z.string().min(1),
   completeness: z.enum(["complete", "partial"]),
@@ -31,6 +38,7 @@ const SessionRewindResultSchema = z.object({
   patchCount: z.number().int().nonnegative(),
   checkpointCount: z.number().int().nonnegative().optional(),
   affectedFiles: z.array(z.string()),
+  affectedFileOperations: z.array(SessionRewindFileOperationSchema).optional(),
   skippedFiles: z.array(z.string()).optional(),
   filesReverted: z.boolean(),
   forkedSession: Session.Info.optional(),
@@ -55,6 +63,7 @@ interface SessionRewindPlan {
   patchCount: number
   checkpointCount: number
   affectedFiles: string[]
+  affectedFileOperations: SessionRewindFileOperation[]
   steps: (GitRewindStep | FileCheckpointRecord)[]
   resolvedGitSteps: Map<string, RewindFile[]>
   mixed: Map<string, string>
@@ -221,18 +230,25 @@ async function planRewind(sessionID: string, targetMessageID: string, inspectPen
     }
   }
 
-  // Bind the inclusive fork boundary, every later message, and the exact
-  // disk-filtered pending file set shown for approval so newly eligible paths
-  // cannot be mutated under a stale preview token. An application receipt
-  // still reports the full boundary (`paths`), while a preview reports only
-  // currently pending paths (`pendingAffectedFiles`).
+  // Bind the inclusive fork boundary, every later message, the disk-filtered
+  // pending file set, and each affected path's observed disk revision so any
+  // edit (including same-path edits that leave the path pending) invalidates a
+  // stale preview token before mutation or fork. An application receipt still
+  // reports the full boundary (`paths`), while a preview reports only currently
+  // pending paths (`pendingAffectedFiles`).
   const { priorBoundaries, priorRestores } = priorRewindHistory(sessionID, worktree, offsets, steps)
   const paths = [...affectedFiles].sort()
   const resolvedGitSteps = new Map<string, RewindFile[]>()
-  const pendingAffectedFiles = await filterPendingAffectedFiles(steps, paths, worktree, resolvedGitSteps)
+  const { pendingAffectedFiles, affectedFileOperations, pathObservations } = await inspectRewindPendingState(
+    steps,
+    paths,
+    worktree,
+    resolvedGitSteps,
+  )
   const previewToken = sha256(Buffer.from(JSON.stringify([
     sessionID, targetMessageID, messages.map(m => [m.info.id, m.parts.map(p => p.id)]),
-    matched.map(record => record.id), steps, eviction, [...priorBoundaries], [...priorRestores], pendingAffectedFiles,
+    matched.map(record => record.id), steps, eviction, [...priorBoundaries], [...priorRestores],
+    pendingAffectedFiles, pathObservations,
   ])))
   return {
     previewToken,
@@ -244,6 +260,7 @@ async function planRewind(sessionID: string, targetMessageID: string, inspectPen
     patchCount,
     checkpointCount: matched.length,
     affectedFiles: inspectPending ? pendingAffectedFiles : paths,
+    affectedFileOperations,
     steps,
     resolvedGitSteps,
     mixed,
@@ -256,13 +273,19 @@ function preview(sessionID: string, targetMessageID: string) {
   return planRewind(sessionID, targetMessageID, true)
 }
 
-async function filterPendingAffectedFiles(
+async function inspectRewindPendingState(
   steps: SessionRewindPlan["steps"],
   affectedFiles: string[],
   worktree: string,
   resolvedGitSteps: Map<string, RewindFile[]>,
-): Promise<string[]> {
-  if (affectedFiles.length === 0) return []
+): Promise<{
+  pendingAffectedFiles: string[]
+  affectedFileOperations: SessionRewindFileOperation[]
+  pathObservations: Array<[string, Awaited<ReturnType<typeof FileCheckpoints.observePathState>>]>
+}> {
+  if (affectedFiles.length === 0) {
+    return { pendingAffectedFiles: [], affectedFileOperations: [], pathObservations: [] }
+  }
   const firstByKey = new Map<string, RewindFile>()
   // Resuming a partial application changes the expected after image only.
   // The earliest before image always defines the preview target.
@@ -281,12 +304,28 @@ async function filterPendingAffectedFiles(
   for (const [key, first] of firstByKey) {
     if (await FileCheckpoints.atRewindTarget(first)) alreadyAtTarget.add(key)
   }
-  if (alreadyAtTarget.size === 0) return affectedFiles
-  return affectedFiles.filter((displayPath) => {
+  const pendingAffectedFiles: string[] = []
+  const affectedFileOperations: SessionRewindFileOperation[] = []
+  const pathObservations: Array<[string, Awaited<ReturnType<typeof FileCheckpoints.observePathState>>]> = []
+  for (const displayPath of affectedFiles) {
     const resolved = path.isAbsolute(displayPath) ? path.resolve(displayPath) : path.resolve(worktree, displayPath)
     const key = Filesystem.normalizeForCompare(resolved)
-    return !alreadyAtTarget.has(key)
-  })
+    const first = firstByKey.get(key)
+    const observedPath = first ? path.resolve(first.filePath) : resolved
+    const state = await FileCheckpoints.observePathState(observedPath)
+    pathObservations.push([displayPath, state])
+    if (alreadyAtTarget.has(key)) continue
+    pendingAffectedFiles.push(displayPath)
+    if (first) {
+      const operation: SessionRewindFileOperation["operation"] = !first.existedBefore
+        ? "delete"
+        : state.kind === "absent"
+          ? "recreate"
+          : "restore"
+      affectedFileOperations.push({ path: displayPath, operation })
+    }
+  }
+  return { pendingAffectedFiles, affectedFileOperations, pathObservations }
 }
 
 function formatRewindDisplayPath(file: string, baseDir: string): string {
@@ -463,6 +502,7 @@ async function rewindAndFork(input: {
     patchCount: plan.patchCount,
     checkpointCount: plan.checkpointCount,
     affectedFiles: plan.affectedFiles,
+    ...(plan.affectedFileOperations.length ? { affectedFileOperations: plan.affectedFileOperations } : {}),
     ...(skippedFiles.length ? { skippedFiles } : {}),
     filesReverted: applied,
     ...(forkedSession ? { forkedSession } : {}),

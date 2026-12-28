@@ -26,7 +26,7 @@ function sample(text: string, start: number, end: number, mismatch: number): str
   return (from > start ? "…" : "") + snippet + (to < end ? "…" : "")
 }
 
-function replacementPatch(file: string, block: ReturnType<typeof wholeTextReplacement>) {
+function replacementPatch(oldFile: string, newFile: string, block: ReturnType<typeof wholeTextReplacement>) {
   const { prefix, removed, inserted, suffix } = block
   const head = prefix.slice(-4)
   const tail = suffix.slice(0, 4)
@@ -43,7 +43,7 @@ function replacementPatch(file: string, block: ReturnType<typeof wholeTextReplac
   append("+", inserted)
   append(" ", tail)
   return {
-    oldFileName: file, newFileName: file,
+    oldFileName: oldFile, newFileName: newFile,
     oldHeader: undefined, newHeader: undefined,
     hunks: [{
       oldStart: start, newStart: start,
@@ -54,10 +54,10 @@ function replacementPatch(file: string, block: ReturnType<typeof wholeTextReplac
   }
 }
 
-function inlinePatch(file: string, before: string, after: string) {
+function inlinePatch(oldFile: string, before: string, after: string, newFile = oldFile) {
   const block = directLineReplacement(before, after)
-  if (block) return replacementPatch(file, block)
-  return structuredPatch(file, file, before, after, undefined, undefined, { maxEditLength: MAX_LINE_EDITS })
+  if (block) return replacementPatch(oldFile, newFile, block)
+  return structuredPatch(oldFile, newFile, before, after, undefined, undefined, { maxEditLength: MAX_LINE_EDITS })
 }
 
 function counts(patch: ReturnType<typeof inlinePatch>) {
@@ -77,7 +77,7 @@ export function formattingFeedback(file: string, submitted: string, committed: s
   if (submitted === committed) return ""
   if (submitted.length + committed.length > MAX_INLINE_DIFF_CHARS)
     return "Formatted on disk. " + toolTextChange(file, submitted, committed).diff
-  const patch = inlinePatch(file, submitted, committed) ?? replacementPatch(file, wholeTextReplacement(submitted, committed))
+  const patch = inlinePatch(file, submitted, committed) ?? replacementPatch(file, file, wholeTextReplacement(submitted, committed))
   return formatPatch({ ...patch, oldHeader: "submitted", newHeader: "committed" })
 }
 
@@ -118,15 +118,15 @@ function largeComparison(before: string, after: string) {
   return { excerpt, ...counts(changes) }
 }
 
-export function toolTextChange(file: string, before: string, after: string) {
+export function toolTextChange(file: string, before: string, after: string, newFile = file) {
   if (before.length + after.length > MAX_INLINE_DIFF_CHARS) {
     const comparison = largeComparison(before, after)
     const { firstLine, beforeLines, afterLines } = comparison.excerpt
-    const diff = before === after ? "" :
+    const diff = before === after && file === newFile ? "" :
       `[Inline diff omitted for large file (${beforeLines} -> ${afterLines} lines, first change at line ${firstLine})]`
     return { diff, comparison }
   }
-  const patch = inlinePatch(file, before, after)
+  const patch = inlinePatch(file, before, after, newFile)
   const comparison = { comparisonKind: "text" as const, before, after, ...counts(patch) }
   const diff = patch ? trimDiff(formatPatch(patch)) : "[Line alignment budget exceeded. Both file versions are recorded.]"
   return { comparison, diff }
