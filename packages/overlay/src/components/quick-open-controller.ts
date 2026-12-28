@@ -6,6 +6,7 @@ import {
 import { normalizeProjectFilePath } from "../utils/server-path"
 import { createQuickOpenFileSearch, type QuickOpenProjectScope } from "../services/quick-open-search"
 import { closeConfigDialog } from "../services/config-dialog-control"
+import { captureModalOpener, handoffClosingModalOpener } from "./ui/Dialog"
 import { reportError } from "../services/diagnostics"
 import { dialogStore } from "../store/dialog"
 import { activeDirectory } from "../services/workspace"
@@ -314,14 +315,12 @@ export function createQuickOpenController() {
     if (!directory() || disclosure.open() || hasBlockingModalLayer()) return
     cancelEditorFocusHandoff()
     openingTarget = false
-    priorFocus =
-      returnFocusTarget?.isConnected
-        ? returnFocusTarget
-        : ((document.activeElement as HTMLElement | null) ?? null)
+    priorFocus = captureModalOpener(returnFocusTarget)
     disclosure.openIt()
   }
 
   function close() {
+    if (!openingTarget) handoffClosingModalOpener(priorFocus)
     disclosure.close()
   }
 
@@ -333,6 +332,7 @@ export function createQuickOpenController() {
     activatingWorkspace = true
     try {
       await closeConfigDialog()
+      if (dialogStore.config.open) return false
     } catch (error) {
       reportError({
         id: "quick-open-activate-workspace",

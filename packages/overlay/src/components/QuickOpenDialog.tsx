@@ -4,7 +4,7 @@ import { localeTag, t } from "../utils/i18n"
 import { isImeKeyboardEvent, isPlainEscapeKey, resolveClearableSearchEscape } from "../utils/keyboard"
 import { splitHighlightSegments } from "../utils/quick-open-query"
 import { Button } from "./ui/Button"
-import { Dialog } from "./ui/Dialog"
+import { clearPendingModalOpener, Dialog, handoffClosingModalOpener, hasActiveModalDialog } from "./ui/Dialog"
 import { Feedback } from "./ui/Feedback"
 import { Icon } from "./ui/Icon"
 import { SearchField } from "./ui/SearchField"
@@ -47,7 +47,15 @@ export function QuickOpenDialog() {
         const skipRestore = controller.openingTarget
         controller.priorFocus = null
         controller.openingTarget = false
-        if (skipRestore) return
+        if (skipRestore) {
+          clearPendingModalOpener(target)
+          return
+        }
+        if (hasActiveModalDialog()) {
+          handoffClosingModalOpener(target)
+          return
+        }
+        clearPendingModalOpener(target)
         if (target?.isConnected && target.getClientRects().length > 0) {
           target.focus({ preventScroll: true })
         }
@@ -166,6 +174,22 @@ export function QuickOpenDialog() {
           aria-label={t("quick_open.title")}
           onKeyDown={(event) => {
             if (event.defaultPrevented || isImeKeyboardEvent(event)) return
+            if (
+              event.altKey &&
+              !event.ctrlKey &&
+              !event.metaKey &&
+              !event.shiftKey &&
+              event.key === "Enter" &&
+              parsedQuery().mode === "file"
+            ) {
+              const target = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('[data-ui="quick-open-item"]') : null
+              if (target) {
+                event.preventDefault()
+                event.stopPropagation()
+                selectActiveIndex(true)
+                return
+              }
+            }
             const plainNav = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
             if (!plainNav) return
             if (event.key === "ArrowDown") {

@@ -1,5 +1,5 @@
 import { Key } from "@solid-primitives/keyed"
-import { For, Show, createEffect, createResource, createSignal, onCleanup } from "solid-js"
+import { For, Show, createEffect, createResource, createSignal, createUniqueId, onCleanup } from "solid-js"
 import { fetchRsiOperation, type RsiEvolveResponse, type RsiOverviewResponse } from "../../services/rsi-genome"
 import { captureApiAuthority } from "../../services/api"
 import { localeTag, t } from "../../utils/i18n"
@@ -13,6 +13,7 @@ export default function RsiOperationDetails(props: {
   planID?: string
 }) {
   const [open, setOpen] = createSignal(false)
+  const regionID = `rsi-operation-trace-${createUniqueId()}`
   let activeFetch: AbortController | undefined
   function abortActiveFetch() {
     activeFetch?.abort(new DOMException("RSI operation details request aborted", "AbortError"))
@@ -45,10 +46,19 @@ export default function RsiOperationDetails(props: {
   const micro = (n: number) => t("rsi.trace.micro", { amount: n.toLocaleString(localeTag()) })
   return (
     <div class="rsi-operation-details">
-      <Button type="button" size="sm" variant="ghost" tone="neutral" aria-expanded={open()} onClick={() => setOpen((v) => !v)}>
-        {open() ? t("rsi.logs.hide_details") : t("rsi.trace.title")}
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        tone="neutral"
+        aria-expanded={open()}
+        aria-controls={regionID}
+        onClick={() => setOpen((v) => !v)}
+      >
+        {t("rsi.trace.title")}
       </Button>
       <Show when={open()}>
+        <div id={regionID}>
         <Show when={data.error}>
           <Feedback tone="error">{t("rsi.action_failed")}</Feedback>
         </Show>
@@ -196,6 +206,7 @@ export default function RsiOperationDetails(props: {
             </div>
           )}
         </Show>
+        </div>
       </Show>
     </div>
   )

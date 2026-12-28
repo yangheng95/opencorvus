@@ -26,7 +26,7 @@ export function createTerminalSearch(options: {
   addon: () => SearchAddon | undefined
   input: () => HTMLInputElement | undefined
   captureFocusOwner: () => () => boolean
-  restoreTerminalFocus: () => void
+  restoreTerminalFocus: (owns?: () => boolean) => void
   onSearchJump?: (run: () => void) => void
   onClearSearchSelection?: () => void
 }) {
@@ -100,11 +100,11 @@ export function createTerminalSearch(options: {
   }
 
   function toggleSearch() {
+    const owns = options.captureFocusOwner()
     const next = !searchOpen()
     setSearchOpen(next)
     if (next) {
       refreshSearchHighlights()
-      const owns = options.captureFocusOwner()
       queueMicrotask(() => {
         if (!owns() || !searchOpen()) return
         const input = options.input()
@@ -112,7 +112,7 @@ export function createTerminalSearch(options: {
       })
     } else {
       resetSearchMatches()
-      options.restoreTerminalFocus()
+      options.restoreTerminalFocus(owns)
     }
   }
 

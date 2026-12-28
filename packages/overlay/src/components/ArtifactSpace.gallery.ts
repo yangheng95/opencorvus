@@ -187,22 +187,25 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
     const seq = ++fetchSequence
     const current = () => owns(owner) && seq === fetchSequence && !controller.signal.aborted
     setLoadingMore(false)
-    if (!preserveItems || !items().length) setLoading(true)
+    if (!preserveItems) setLoading(true)
     setError(null)
     const baseParams = queryParams()
     const goal = preserveItems ? Math.max(baseParams.limit, items().length) : baseParams.limit
-    let recoveredFocusPlan: { entryID: string; index: number } | null = null
+    let recoveredFocusPlan: { entryID: string; index: number } | { emptyAction: true } | null = null
     try {
       const page = await readArtifactSpaceWindow(baseParams, goal, { authority, signal: controller.signal })
       if (!current()) return
       const activeEl = document.activeElement instanceof HTMLElement ? document.activeElement : null
       const activeEntryEl = activeEl && canvas?.contains(activeEl) ? activeEl.closest<HTMLElement>("[data-entry-id]") : null
       const activeEntryID = activeEntryEl?.getAttribute("data-entry-id") ?? null
+      const activeInEmpty = Boolean(activeEl && canvas?.contains(activeEl) && activeEl.closest('[data-ui="artifact-space-empty"]'))
       recoveredFocusPlan =
         pendingCanvasFocus ??
         (activeEntryID
           ? { entryID: activeEntryID, index: Math.max(0, items().findIndex((row) => row.id === activeEntryID)) }
-          : null)
+          : activeInEmpty
+            ? { emptyAction: true }
+            : null)
       const top = canvas?.scrollTop
       batch(() => {
         setItems(page.items)
@@ -233,12 +236,14 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
               pendingCanvasFocus = null
               const surviving = items()
               const sameEntry =
-                triggerFor(plan.entryID) ??
-                canvas?.querySelector<HTMLElement>(
-                  `[data-entry-id="${CSS.escape(plan.entryID)}"] button:not([disabled])`,
-                )
+                "entryID" in plan
+                  ? triggerFor(plan.entryID) ??
+                    canvas?.querySelector<HTMLElement>(
+                      `[data-entry-id="${CSS.escape(plan.entryID)}"] button:not([disabled])`,
+                    )
+                  : undefined
               const adjacentEntry =
-                surviving.length > 0
+                "entryID" in plan && surviving.length > 0
                   ? triggerFor(surviving[Math.min(plan.index, surviving.length - 1)]!.id)
                   : undefined
               const emptyAction = canvas?.querySelector<HTMLElement>('[data-ui="artifact-space-empty"] button:not([disabled])')

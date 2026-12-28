@@ -340,9 +340,11 @@
 .automation-detail-header,
 .automation-form-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--ui-gap-lg);
+  min-width: 0;
 }
 
 .automation-detail-header {
@@ -350,14 +352,29 @@
   border-bottom: var(--oc-border-width) solid var(--border);
 }
 
+.automation-detail-header > div:first-child,
+.automation-form-heading > div:first-child {
+  flex: 1 1 calc(240px * var(--ui-scale));
+  min-width: 0;
+  max-width: 100%;
+}
+
 .automation-detail-heading {
-  gap: var(--ui-gap-lg);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  gap: var(--ui-gap-sm) var(--ui-gap-lg);
 }
 
 .automation-detail-heading h3,
 .automation-form-heading h3,
 .automations-welcome h3 {
   margin: 0;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   color: var(--text-strong);
   font-size: var(--ui-font-emphasis);
   font-weight: var(--ui-font-weight-strong);
@@ -373,7 +390,10 @@
 
 .automation-detail-actions,
 .automation-form-heading > div + div {
+  display: flex;
+  flex: 0 1 auto;
   flex-wrap: wrap;
+  max-width: 100%;
   justify-content: flex-end;
   gap: var(--ui-gap-sm);
 }

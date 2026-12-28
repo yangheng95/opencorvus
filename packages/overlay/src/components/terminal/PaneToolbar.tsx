@@ -32,6 +32,7 @@ export function PaneToolbar(input: {
   } = input.controller
 
   let pendingCloseFocus: "rename" | "terminal" | null = null
+  let moreMenuContentEl: HTMLElement | undefined
 
   return (
     <Show when={props.focused}>
@@ -359,6 +360,9 @@ export function PaneToolbar(input: {
               </DropdownMenu.Trigger>
               <DropdownMenu.Portal>
                 <DropdownMenu.Content
+                  ref={(el: HTMLElement) => {
+                    moreMenuContentEl = el
+                  }}
                   class="right-dock-menu"
                   data-ui="terminal-more-list"
                   onCloseAutoFocus={(event) => {
@@ -374,7 +378,17 @@ export function PaneToolbar(input: {
                         target.select()
                         return
                       }
-                      if (props.focused) bindings.restoreTerminalFocus()
+                      if (!props.active() || !props.focused) return
+                      const active = document.activeElement
+                      const focusOwnedByMenuOrIdle =
+                        !active ||
+                        active === document.body ||
+                        active === document.documentElement ||
+                        Boolean(moreMenuContentEl?.contains(active)) ||
+                        props.toolbar.contains(active)
+                      if (focusOwnedByMenuOrIdle) {
+                        bindings.restoreTerminalFocus(undefined, { explicit: true })
+                      }
                     })
                   }}
                 >

@@ -476,6 +476,96 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
       queueMicrotask(flushPendingPortalRestore)
     }
   }
+  let hostResizeObserver
+  let stripResizeObserver
+  let observedStrip
+  let revealFrameA = 0
+  let revealFrameB = 0
+  let lastObservedHostWidth = -1
+  let lastObservedStripWidth = -1
+  const findSheetTabStrip = () => host.querySelector('footer [data-u-comp="slide-tab-bar"]')
+  const revealActiveSheetTab = () => {
+    if (retired || !host.isConnected) return
+    const strip = findSheetTabStrip()
+    if (!(strip instanceof HTMLElement)) return
+    const activeTab = strip.querySelector('[data-u-comp="slide-tab-item"][aria-selected="true"]')
+    if (!(activeTab instanceof HTMLElement)) return
+    const stripRect = strip.getBoundingClientRect()
+    const tabRect = activeTab.getBoundingClientRect()
+    if (stripRect.width <= 0 || tabRect.width <= 0) return
+    const maxScroll = Math.max(0, strip.scrollWidth - strip.clientWidth)
+    if (maxScroll <= 0) return
+    const margin = 4
+    let nextScroll = strip.scrollLeft
+    if (tabRect.left < stripRect.left + margin) {
+      nextScroll = strip.scrollLeft - (stripRect.left + margin - tabRect.left)
+    } else if (tabRect.right > stripRect.right - margin) {
+      if (tabRect.width >= stripRect.width - margin * 2) {
+        nextScroll = strip.scrollLeft + (tabRect.left - (stripRect.left + margin))
+      } else {
+        nextScroll = strip.scrollLeft + (tabRect.right - (stripRect.right - margin))
+      }
+    }
+    const clamped = Math.max(0, Math.min(maxScroll, Math.round(nextScroll)))
+    if (Math.abs(clamped - strip.scrollLeft) >= 1) {
+      strip.scrollLeft = clamped
+      strip.dispatchEvent(new Event("scroll"))
+    }
+  }
+  const scheduleRevealActiveSheetTab = () => {
+    if (retired) return
+    if (revealFrameA) window.cancelAnimationFrame(revealFrameA)
+    if (revealFrameB) window.cancelAnimationFrame(revealFrameB)
+    revealFrameA = window.requestAnimationFrame(() => {
+      revealFrameA = 0
+      revealFrameB = window.requestAnimationFrame(() => {
+        revealFrameB = 0
+        revealActiveSheetTab()
+      })
+    })
+  }
+  const ensureStripObserver = () => {
+    if (retired || !host.isConnected) return
+    const strip = findSheetTabStrip()
+    if (!(strip instanceof HTMLElement) || strip === observedStrip) return
+    stripResizeObserver?.disconnect()
+    observedStrip = strip
+    lastObservedStripWidth = -1
+    stripResizeObserver = new ResizeObserver(([entry]) => {
+      const width = Math.round(entry?.contentRect.width ?? 0)
+      if (width <= 0 || width === lastObservedStripWidth) return
+      lastObservedStripWidth = width
+      scheduleRevealActiveSheetTab()
+    })
+    stripResizeObserver.observe(strip)
+    scheduleRevealActiveSheetTab()
+  }
+  const handleSheetArrowClick = (event) => {
+    const target = event.target instanceof Element ? event.target.closest("button") : null
+    if (!(target instanceof HTMLButtonElement) || target.disabled) return
+    const arrowGroup = host.querySelector("footer > section > div:first-child > div:nth-child(3)")
+    if (!(arrowGroup instanceof HTMLElement) || !arrowGroup.contains(target)) return
+    const buttons = Array.from(arrowGroup.querySelectorAll("button"))
+    const direction = buttons[0] === target ? -1 : buttons[1] === target ? 1 : 0
+    if (direction === 0) return
+    const strip = findSheetTabStrip()
+    if (!(strip instanceof HTMLElement)) return
+    const before = strip.scrollLeft
+    const maxScroll = Math.max(0, strip.scrollWidth - strip.clientWidth)
+    if (maxScroll <= 0) return
+    window.requestAnimationFrame(() => {
+      if (retired || !strip.isConnected) return
+      const after = strip.scrollLeft
+      const step = Math.max(48, Math.floor(strip.clientWidth * 0.75))
+      if (direction > 0 && before < maxScroll - 1 && after <= before) {
+        strip.scrollLeft = Math.min(maxScroll, before + step)
+        strip.dispatchEvent(new Event("scroll"))
+      } else if (direction < 0 && before > 1 && after >= before) {
+        strip.scrollLeft = Math.max(0, before - step)
+        strip.dispatchEvent(new Event("scroll"))
+      }
+    })
+  }
   const dispose = () => {
     if (retired) return
     retired = true
@@ -484,9 +574,21 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
       window.cancelAnimationFrame(keyboardNavFrame)
       keyboardNavFrame = 0
     }
+    if (revealFrameA) {
+      window.cancelAnimationFrame(revealFrameA)
+      revealFrameA = 0
+    }
+    if (revealFrameB) {
+      window.cancelAnimationFrame(revealFrameB)
+      revealFrameB = 0
+    }
     activeSpreadsheetHosts.delete(host)
     clearSavedScroll()
     accessoryObserver?.disconnect()
+    hostResizeObserver?.disconnect()
+    stripResizeObserver?.disconnect()
+    observedStrip = undefined
+    host.removeEventListener("click", handleSheetArrowClick, true)
     host.removeEventListener("pointerdown", activate, true)
     host.removeEventListener("keydown", handleKeydownActivate, true)
     host.removeEventListener("beforeinput", preserveAncestorScrollOnEditorInput, true)
@@ -502,6 +604,7 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
     univer?.dispose()
   }
   try {
+    host.addEventListener("click", handleSheetArrowClick, true)
     host.addEventListener("pointerdown", activate, true)
     host.addEventListener("keydown", handleKeydownActivate, true)
     host.addEventListener("beforeinput", preserveAncestorScrollOnEditorInput, true)
@@ -549,13 +652,27 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
     const themeService = univer.__getInjector().get(ThemeService)
     const undoRedoService = univer.__getInjector().get(IUndoRedoService)
     syncAccessorySurfaces()
-    accessoryObserver = new MutationObserver(() => syncAccessorySurfaces())
+    ensureStripObserver()
+    accessoryObserver = new MutationObserver((records) => {
+      syncAccessorySurfaces()
+      ensureStripObserver()
+      if (records.some((r) => r.type === "attributes" && r.attributeName === "aria-selected")) {
+        scheduleRevealActiveSheetTab()
+      }
+    })
     accessoryObserver.observe(host, {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["aria-expanded", "class"],
+      attributeFilter: ["aria-expanded", "aria-selected", "class"],
     })
+    hostResizeObserver = new ResizeObserver(([entry]) => {
+      const width = Math.round(entry?.contentRect.width ?? 0)
+      if (width <= 0 || width === lastObservedHostWidth) return
+      lastObservedHostWidth = width
+      scheduleRevealActiveSheetTab()
+    })
+    hostResizeObserver.observe(host)
     return {
       ready: async () => {
         if (retired) return
@@ -563,6 +680,7 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
           if (!payload.editable) await workbook.getWorkbookPermission().setReadOnly()
           if (retired) return
           syncAccessorySurfaces()
+          scheduleRevealActiveSheetTab()
           initializing = false
         } catch (error) {
           dispose()
@@ -580,6 +698,7 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
       observeActiveSheet: (onChange) => {
         const subscription = univerAPI.addEvent(univerAPI.Event.ActiveSheetChanged, (event) => {
           const sheetId = event?.activeSheet?.getSheetId?.()
+          scheduleRevealActiveSheetTab()
           if (typeof sheetId === "string" && sheetId.length > 0) onChange(sheetId)
         })
         return () => subscription.dispose()

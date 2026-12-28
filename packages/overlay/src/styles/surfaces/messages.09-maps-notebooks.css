@@ -464,14 +464,31 @@
 }
 
 @container artifact-spreadsheet (max-width: 380px) {
+  .msg-artifact-spreadsheet footer {
+    height: auto !important;
+  }
+
   .msg-artifact-spreadsheet footer > section {
-    gap: var(--ui-gap-2xs);
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center;
+    height: auto !important;
+    min-height: calc(36px * var(--ui-scale));
+    gap: var(--ui-gap-xs);
+    padding-block: var(--ui-gap-xs);
     padding-inline: var(--ui-gap-xs);
   }
 
+  .msg-artifact-spreadsheet footer > section > div:first-child {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+  }
+
   .msg-artifact-spreadsheet footer > section > section {
-    flex-shrink: 0;
-    gap: var(--ui-gap-3xs);
+    flex: 1 1 100%;
+    justify-content: flex-end;
+    gap: var(--ui-gap-xs);
   }
 
   .msg-artifact-spreadsheet footer > section > section > div > button:first-child,

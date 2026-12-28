@@ -192,6 +192,8 @@ export function AuditLog(input: { model: GenomeModel }) {
                           size="sm"
                           variant="ghost"
                           tone="neutral"
+                          aria-expanded={detailsOpen()}
+                          aria-controls={`rsi-audit-details-${entry.id}`}
                           onClick={() =>
                             setExpandedLogIds((prev) => ({
                               ...prev,
@@ -205,7 +207,7 @@ export function AuditLog(input: { model: GenomeModel }) {
                     </div>
 
                     <Show when={detailsOpen()}>
-                      <pre class="rsi-genome-code-block">{JSON.stringify(entry.details, null, 2)}</pre>
+                      <pre id={`rsi-audit-details-${entry.id}`} class="rsi-genome-code-block">{JSON.stringify(entry.details, null, 2)}</pre>
                     </Show>
                   </article>
                 )

@@ -32,6 +32,49 @@ function clampOffset(value: number, min: number, max: number): number {
 const dialogFocusOwners = new WeakMap<HTMLElement, () => HTMLElement | undefined | null>()
 const openModalDialogStack: HTMLElement[] = []
 const modalBackgroundInertSet = new Set<HTMLElement>()
+let pendingModalOpenerHandoff: HTMLElement | null = null
+
+function isReusableModalOpener(element: HTMLElement | null | undefined): element is HTMLElement {
+  if (!element?.isConnected) return false
+  const doc = element.ownerDocument
+  if (element === doc.body || element === doc.documentElement) return false
+  if (element.closest('[role="dialog"], [role="alertdialog"]')) return false
+  return true
+}
+
+export function hasActiveModalDialog(): boolean {
+  return openModalDialogStack.some((element) => element.isConnected)
+}
+
+export function handoffClosingModalOpener(opener: HTMLElement | null | undefined): void {
+  if (isReusableModalOpener(opener)) {
+    pendingModalOpenerHandoff = opener
+  }
+}
+
+export function clearPendingModalOpener(expected?: HTMLElement | null): void {
+  if (!expected || pendingModalOpenerHandoff === expected) {
+    pendingModalOpenerHandoff = null
+  }
+}
+
+export function captureModalOpener(explicit?: HTMLElement | null): HTMLElement | null {
+  if (isReusableModalOpener(explicit)) {
+    pendingModalOpenerHandoff = null
+    return explicit
+  }
+  const active = document.activeElement instanceof HTMLElement ? dialogOpeningFocusTarget(document.activeElement) : null
+  if (isReusableModalOpener(active)) {
+    pendingModalOpenerHandoff = null
+    return active
+  }
+  if (isReusableModalOpener(pendingModalOpenerHandoff)) {
+    const inherited = pendingModalOpenerHandoff
+    pendingModalOpenerHandoff = null
+    return inherited
+  }
+  return null
+}
 
 const DIALOG_TABBABLE_SELECTOR = [
   'a[href]',
@@ -267,6 +310,7 @@ export function Dialog(rawProps: DialogProps) {
   function closeFromKobalte(nextOpen: boolean) {
     if (nextOpen) return
     stopDragging()
+    handoffClosingModalOpener(local.returnFocusTarget ? local.returnFocusTarget() : focusReturnTarget)
     if (dialogRef) local.onClose?.(dialogRef)
   }
 
@@ -285,9 +329,8 @@ export function Dialog(rawProps: DialogProps) {
   }
 
   function handleOpenAutoFocus(event: Event) {
-    const active = local.returnFocusTarget ? undefined : document.activeElement
-    const opener = active instanceof HTMLElement ? dialogOpeningFocusTarget(active) : undefined
-    if (opener && opener !== document.body && !dialogRef?.contains(opener)) {
+    const opener = local.returnFocusTarget ? undefined : captureModalOpener()
+    if (opener && !dialogRef?.contains(opener)) {
       focusReturnTarget = opener
     }
     local.onOpenAutoFocus?.(event)
@@ -304,14 +347,26 @@ export function Dialog(rawProps: DialogProps) {
     focusReturnTarget = undefined
     local.onCloseAutoFocus?.(event)
     if (event.defaultPrevented || !target?.isConnected) return
+    if (hasActiveModalDialog()) {
+      handoffClosingModalOpener(target)
+      event.preventDefault()
+      return
+    }
     if (
       target.closest('[hidden], [inert], [aria-hidden="true"]') ||
       target.matches(':disabled, [aria-disabled="true"]') ||
       !target.getClientRects().length
-    ) return
+    ) {
+      clearPendingModalOpener(target)
+      return
+    }
     const active = document.activeElement
-    if (active !== document.body && !dialogRef?.contains(active)) return
+    if (active !== document.body && !dialogRef?.contains(active)) {
+      clearPendingModalOpener(target)
+      return
+    }
     event.preventDefault()
+    clearPendingModalOpener(target)
     target.focus({ preventScroll: true })
     if (document.activeElement === target) local.onFocusRestored?.(target)
   }

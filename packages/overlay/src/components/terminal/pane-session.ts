@@ -70,13 +70,14 @@ export function createPaneSession(props: TerminalPaneProps) {
 
   async function finishRename(intent: "submit" | "blur" | "cancel") {
     if (!renaming() || state.disposed) return
+    const owns = captureFocusOwner()
     const nextTitle = renameDraft().trim()
     const target = state.activeSessionRef
     const generation = state.renameGeneration
     // Claim the editor before removing its input. A resulting blur cannot resubmit.
     setRenaming(false)
     if (intent !== "blur" && props.active() && props.focused && target && !target.exited &&
-        state.activeSessionRef === target && isApiAuthorityCurrent(target.authority)) restoreTerminalFocus()
+        state.activeSessionRef === target && isApiAuthorityCurrent(target.authority)) restoreTerminalFocus(owns)
     if (intent === "cancel" || !nextTitle || nextTitle === resolvedTitle()) return
     if (!target || target.exited || !isApiAuthorityCurrent(target.authority)) {
       setOperationFailure({ operation: "rename", error: t("terminal.stream_error") })

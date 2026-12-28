@@ -127,3 +127,12 @@ export function clearRetainedSquadConfigDraft(identity: string, selection: strin
 export function clearAllRetainedSquadConfigDrafts(): void {
   retainedSquadConfigDrafts.clear()
 }
+
+export function hasRetainedSquadConfigDrafts(revision?: number): boolean {
+  if (revision !== undefined) {
+    for (const [key, entry] of retainedSquadConfigDrafts.entries()) {
+      if (entry.revision !== revision) retainedSquadConfigDrafts.delete(key)
+    }
+  }
+  return retainedSquadConfigDrafts.size > 0
+}

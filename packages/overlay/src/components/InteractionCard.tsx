@@ -35,6 +35,7 @@ import {
 } from "../services/interaction-reply"
 import { currentTraceDirectory } from "../services/trace-directory"
 import { AutoGrowTextarea } from "./ui/AutoGrowTextarea"
+import { TextField } from "./ui/TextField"
 import { Checkbox } from "./ui/Checkbox"
 import { Radio, RadioGroup } from "./ui/RadioGroup"
 import { Button } from "./ui/Button"
@@ -492,24 +493,26 @@ export function InteractionCard(props: InteractionCardProps) {
                       </Show>
                     </Show>
                     <Show when={allowCustom}>
-                      <AutoGrowTextarea
-                        class="interaction-card__custom-input"
-                        aria-labelledby={questionID()}
-                        placeholder={t("interaction.custom_placeholder")}
-                        rows={opts.length > 0 ? 1 : 3}
-                        maxLines={6}
-                        readOnly={busy()}
-                        aria-busy={busy() || undefined}
-                        value={customText()[qIdx()] ?? ""}
-                        onKeyDown={(event) => {
-                          if (!isFormSubmitShortcut(event, true)) return
-                          event.preventDefault()
-                          if (!busy() && !automaticExpired() && !incompleteQuestions()) {
-                            void submitAnswers()
-                          }
-                        }}
-                        onInput={(event) => setCustomAt(qIdx(), event.currentTarget.value)}
-                      />
+                      <TextField.Root variant="multiline" class="interaction-card__custom-field">
+                        <AutoGrowTextarea
+                          class="interaction-card__custom-input"
+                          aria-labelledby={questionID()}
+                          placeholder={t("interaction.custom_placeholder")}
+                          rows={opts.length > 0 ? 1 : 3}
+                          maxLines={6}
+                          readOnly={busy()}
+                          aria-busy={busy() || undefined}
+                          value={customText()[qIdx()] ?? ""}
+                          onKeyDown={(event) => {
+                            if (!isFormSubmitShortcut(event, true)) return
+                            event.preventDefault()
+                            if (!busy() && !automaticExpired() && !incompleteQuestions()) {
+                              void submitAnswers()
+                            }
+                          }}
+                          onInput={(event) => setCustomAt(qIdx(), event.currentTarget.value)}
+                        />
+                      </TextField.Root>
                     </Show>
                   </fieldset>
                 )

@@ -382,10 +382,14 @@ button.git-record:focus-visible {
 
 .git-hunk-header,
 .git-section-header {
+  display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  align-items: flex-start;
-  gap: var(--ui-gap-sm);
+  align-items: center;
+  gap: var(--ui-gap-xs) var(--ui-gap-sm);
   position: static;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .git-hunk-header code {

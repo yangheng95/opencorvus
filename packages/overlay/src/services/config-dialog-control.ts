@@ -1,6 +1,13 @@
-import { CONFIG_SECTIONS, type ConfigDialogTab, setDialogStore } from "../store/dialog"
+import { CONFIG_SECTIONS, type ConfigDialogTab, dialogStore, setDialogStore } from "../store/dialog"
 import { clampConfigSidebarWidth, configSidebarResizeBounds } from "../utils/config-sidebar-resizer"
 import { currentUIScale } from "../utils/layout-tokens"
+import { t } from "../utils/i18n"
+import { captureApiAuthority, isApiAuthorityCurrent } from "./api"
+import { showAppDialog } from "./app-dialog"
+import {
+  clearAllRetainedSquadConfigDrafts,
+  hasRetainedSquadConfigDrafts,
+} from "../components/settings/expert-squad/configuration-draft"
 import { occludeNativeSurfaces, revealNativeSurfaces, retryNativeSurfaceRestoration } from "./native-surface-occlusion"
 
 const CONFIG_DIALOG_TABS = new Set<ConfigDialogTab>(CONFIG_SECTIONS.map((section) => section.id))
@@ -70,7 +77,37 @@ export function openConfigDialog(
   })
 }
 
+let configCloseConfirmOpen = false
+
 export async function closeConfigDialog(): Promise<void> {
+  const authority = captureApiAuthority()
+  if (dialogStore.config.open && hasRetainedSquadConfigDrafts(authority.revision)) {
+    if (configCloseConfirmOpen) return
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
+    configCloseConfirmOpen = true
+    try {
+      const decision = await showAppDialog({
+        title: t("mission_board.unsaved.title"),
+        message: t("mission_board.unsaved.message"),
+        kind: "warning",
+        cancel: true,
+        cancelLabel: t("mission_board.unsaved.keep"),
+        okLabel: t("mission_board.unsaved.discard"),
+        okTone: "danger",
+        openingGuard: () =>
+          dialogStore.config.open &&
+          isApiAuthorityCurrent(authority) &&
+          hasRetainedSquadConfigDrafts(authority.revision),
+        returnFocusTarget: () => (opener?.isConnected ? opener : null),
+      })
+      if (!decision.confirmed) return
+      clearAllRetainedSquadConfigDrafts()
+    } finally {
+      configCloseConfirmOpen = false
+    }
+  } else if (!hasRetainedSquadConfigDrafts(authority.revision)) {
+    clearAllRetainedSquadConfigDrafts()
+  }
   pendingConfigReturnFocus = undefined
   cancelConfigSectionFocusFrame()
   setDialogStore("config", "search", "")

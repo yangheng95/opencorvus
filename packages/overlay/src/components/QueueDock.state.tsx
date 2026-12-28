@@ -279,7 +279,8 @@ export function createQueueState(props: QueueDockProps) {
     const active = doc?.activeElement
     if (!doc || !row()?.contains(active ?? null)) return
     const move = action === "move_up" || action === "move_down" ? action : undefined
-    const trackDrain = action === "queue-dock-send-now" || action === "queue-dock-remove"
+    const trackDrain =
+      action === "queue-dock-steer" || action === "queue-dock-send-now" || action === "queue-dock-remove"
     pendingFocus?.abort()
     clearPendingDrainFocus()
     const intent = pendingFocus = new AbortController()

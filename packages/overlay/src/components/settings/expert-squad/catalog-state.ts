@@ -9,10 +9,9 @@ import {
 } from "../../../services/expert-squad"
 import { expertSquadCatalogRequestKey, expertSquadCatalogScope } from "../../../services/expert-squad-scope"
 import { createSearchResultNavigation } from "../../ui/SearchField"
-import { dialogStore } from "../../../store/dialog"
 import { showAppDialog } from "../../../services/app-dialog"
 import {
-  clearAllRetainedSquadConfigDrafts, clearRetainedSquadConfigDraft, collectSquadConfigurationUpdates,
+  clearRetainedSquadConfigDraft, collectSquadConfigurationUpdates,
 } from "./configuration-draft"
 import {
   type ExpertSquadSelectionIdentity, catalogScopeIdentity, type CapturedCatalogActionScope,
@@ -109,7 +108,6 @@ export function createCatalogState() {
   }
   onCleanup(() => {
     disposed = true
-    if (!dialogStore.config.open) clearAllRetainedSquadConfigDrafts()
     sequences.market++
     sequences.marketDetail++
     sequences.catalog++

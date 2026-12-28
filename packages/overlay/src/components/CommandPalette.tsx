@@ -38,7 +38,13 @@ export const COMMAND_PALETTE_SHORTCUT = {
 import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { useDisclosure } from "../solid/disclosure"
 import { useHotkey } from "../solid/hotkey"
-import { Dialog } from "./ui/Dialog"
+import {
+  captureModalOpener,
+  clearPendingModalOpener,
+  Dialog,
+  handoffClosingModalOpener,
+  hasActiveModalDialog,
+} from "./ui/Dialog"
 import { ComboboxControl } from "./ui/ComboboxControl"
 import { Icon } from "./ui/Icon"
 import { Button } from "./ui/Button"
@@ -148,7 +154,7 @@ export function CommandPalette(props: CommandPaletteProps) {
   const visibleCommands = createPaletteCommands(props, ledgerRows, query)
 
   function capturePriorFocus(): void {
-    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const active = captureModalOpener()
     priorFocus = active
     priorFallbackFocus = findPersistentPopoverTrigger(active)
   }
@@ -271,6 +277,7 @@ export function CommandPalette(props: CommandPaletteProps) {
   })
 
   function close() {
+    if (!runAfterClose) handoffClosingModalOpener(priorFocus ?? priorFallbackFocus)
     palette.close()
   }
 
@@ -413,7 +420,10 @@ export function CommandPalette(props: CommandPaletteProps) {
       formClass="cmdk-panel"
       headerClass="cmdk-header"
       onClose={() => {
-        if (palette.open()) close()
+        if (palette.open()) {
+          if (!runAfterClose) handoffClosingModalOpener(priorFocus ?? priorFallbackFocus)
+          close()
+        }
       }}
       onOpenAutoFocus={(event) => {
         event.preventDefault()
@@ -432,7 +442,12 @@ export function CommandPalette(props: CommandPaletteProps) {
         // Combobox selection focuses its input after onChange. Restore only
         // once that focus scope has retired, preserving a command's new focus.
         if (!command && restore) {
-          focusPaletteReturnTarget(target, fallback)
+          if (hasActiveModalDialog()) {
+            handoffClosingModalOpener(target ?? fallback)
+          } else {
+            clearPendingModalOpener(target ?? fallback)
+            focusPaletteReturnTarget(target, fallback)
+          }
         }
         command?.()
       }}
