@@ -1,3 +1,4 @@
+import type { TaskRewindResponse } from "@opencorvus-ai/sdk"
 import { ApiError, apiJson, apiRequest, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { showAppDialog } from "./app-dialog"
 import { bumpFileWorkbenchRevision, requestOpenFileDiskCheck } from "./file-workbench"
@@ -103,7 +104,7 @@ export class RewindRequestError extends Error {
 
   constructor(status: number, path: string, body: unknown) {
     const detail = typeof body === "string" ? body : body == null ? "" : JSON.stringify(body)
-    super(`rewind request failed ${status}${detail ? `: ${detail}` : ""}`)
+    super(`${t("card.rewind_failed_title")} (${status})${detail ? `: ${detail}` : ""}`)
     this.name = "RewindRequestError"
     this.status = status
     this.path = path
@@ -111,18 +112,26 @@ export class RewindRequestError extends Error {
   }
 }
 
-export async function submitTaskRewind(input: SubmitTaskRewindInput): Promise<void> {
-  const path = `task/${encodeURIComponent(input.taskID)}/rewind`
-  const response = await apiRequest<unknown>(directoryOwnedPath(path, input), {
+export async function submitTaskRewind(input: SubmitTaskRewindInput): Promise<TaskRewindResponse> {
+  const { taskID, cursorTime, anchorID } = input
+  const path = `task/${encodeURIComponent(taskID)}/rewind`
+  const response = await apiRequest<TaskRewindResponse>(directoryOwnedPath(path, input), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      anchor: { kind: "cursorTime", cursorTime: input.cursorTime, anchorEventID: input.anchorID },
+      anchor: { kind: "cursorTime", cursorTime, anchorEventID: anchorID },
       reason: "user rewind card",
     }),
-    responseKind: "text",
+    responseKind: "json",
   })
-  if (!response.ok) throw new RewindRequestError(response.status, path, response.body)
+  const receipt = response.body
+  if (
+    !response.ok || response.status !== 200 || receipt?.taskID !== taskID || receipt.anchorKind !== "cursorTime" ||
+    receipt.cursorTime !== cursorTime || !Number.isSafeInteger(receipt.cursorTime) || receipt.cursorTime <= 0 ||
+    !Number.isSafeInteger(receipt.rewindCount) || receipt.rewindCount <= 0
+  ) throw new RewindRequestError(response.status, path, receipt)
+  // Only task.rewound advances the visible timeline.
+  return receipt
 }
 
 function previewSessionRewind(input: {

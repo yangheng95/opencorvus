@@ -11,7 +11,11 @@ import {
   type WorkspaceSettingsDismissal, openMissionSession, assertUserNavigationCurrent, openMissionWithUILifecycle,
   focusReadyComposerForSelection,
 } from "./navigation"
-import { captureApiAuthority, assertApiAuthorityCurrent, isApiAuthorityCurrent } from "../services/api"
+import { captureApiAuthority, assertApiAuthorityCurrent, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
+import { onAuthChange, sameConnectionIdentity } from "../services/api-state"
+import { isUncertainMutationReceipt } from "../services/mutation-receipt"
+import { projectDirectoryKey } from "../utils/project-directory"
+import { randomUUID } from "../utils/random-id"
 import type { MissionDeletion } from "../services/mission-deletion"
 import { t } from "../utils/i18n"
 import { showAppDialog } from "../services/app-dialog"
@@ -152,24 +156,53 @@ export async function createMissionBoardWithAI(input: MissionCreateRequest): Pro
   focusReadyComposerForSelection(selectionEpoch, authority, focusOrigin)
 }
 
+// An unconfirmed dispatch survives board remounts and managed server rotations.
+const pendingDispatches = new Map<string, { authority: ApiAuthority; input: string; requestID: string }>()
+onAuthChange(() => {
+  for (const [key, pending] of pendingDispatches) {
+    if (!sameConnectionIdentity(pending.authority)) pendingDispatches.delete(key)
+  }
+})
+
+function dispatchTargetKey(target: Pick<MissionRecord, "directory" | "missionID" | "sessionID">): string {
+  return JSON.stringify([projectDirectoryKey(target.directory), target.missionID, target.sessionID])
+}
+
 export async function dispatchMissionBoardDraft(mission: MissionRecord): Promise<void> {
   const focusOrigin = document.activeElement
   const authority = captureApiAuthority()
-  const admitted = await admitMissionModel(() => resolveMissionDraftDispatchModel({
-    sessionID: mission.sessionID, directory: mission.directory, authority,
-  }))
+  const { missionID, sessionID, directory, productPillar } = mission
+  const prompt = mission.pendingPrompt?.text
+  const key = dispatchTargetKey(mission)
+  const admitted = await admitMissionModel(() => resolveMissionDraftDispatchModel({ sessionID, directory, authority }))
   assertApiAuthorityCurrent(authority)
   if (!admitted) return
   const { model, variant, selectionEpoch } = admitted
   if (!ownsWorkspaceSelection(selectionEpoch)) throw new DOMException("Mission action superseded", "AbortError")
-  const result = await dispatchMission(
-    { missionID: mission.missionID, directory: mission.directory, authority }, model, undefined, variant,
-  )
+  const input = JSON.stringify({ prompt, model, variant })
+  const previous = pendingDispatches.get(key)
+  const requestID = previous?.input === input ? previous.requestID : randomUUID()
+  pendingDispatches.set(key, { authority, input, requestID })
+  const retire = () => {
+    if (pendingDispatches.get(key)?.requestID === requestID) pendingDispatches.delete(key)
+  }
+  let result: Awaited<ReturnType<typeof dispatchMission>>
+  try {
+    result = await dispatchMission({ missionID, directory, authority }, model, requestID, variant)
+    if (result?.missionID !== missionID || result.sessionID !== sessionID ||
+        result.productPillar !== productPillar || result.created !== false) {
+      throw new Error(t("mission_board.action_failed"))
+    }
+  } catch (error) {
+    if (!isUncertainMutationReceipt(error)) retire()
+    throw error
+  }
+  retire()
   if (!isApiAuthorityCurrent(authority)) return
   refreshWorkLedgerViews()
   assertUserNavigationCurrent(selectionEpoch)
-  resetCenterWorkbenchToPrimaryPanel("mission", false, mission.directory)
-  await openMissionSession(result, mission.directory, selectionEpoch, authority)
+  resetCenterWorkbenchToPrimaryPanel("mission", false, directory)
+  await openMissionSession(result, directory, selectionEpoch, authority)
   assertUserNavigationCurrent(selectionEpoch)
   focusReadyComposerForSelection(selectionEpoch, authority, focusOrigin)
 }
@@ -206,6 +239,7 @@ export async function deleteMissionBoardMission(mission: MissionDeletion): Promi
   )
   if (!isApiAuthorityCurrent(authority)) return deleted
   if (!deleted) throw new Error(t("mission_board.delete.failed"))
+  pendingDispatches.delete(dispatchTargetKey(mission))
 
   if (selection.cleanupEpoch() !== undefined) {
     runPostCommitUiEffect(

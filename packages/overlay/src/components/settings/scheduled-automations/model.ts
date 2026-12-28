@@ -11,6 +11,7 @@ import type {
 import {
   automationErrorName,
   type AutomationExecutionMode,
+  type AutomationFireView,
   type AutomationScope,
   type AutomationRunSession,
   type AutomationRunView,
@@ -129,8 +130,36 @@ export type AutomationRunState = {
   automationID: string
   authority: ApiAuthority
   pending: boolean
+  fires?: AutomationFireView[]
   items?: AutomationRunView[]
   error?: AutomationError
+}
+
+type AutomationHistoryRow = {
+  fire: AutomationFireView
+  target?: AutomationFireView["runs"][number]
+  run?: AutomationRunView
+}
+
+export function automationHistoryRows(
+  fires: readonly AutomationFireView[],
+  runsByID: ReadonlyMap<string, AutomationRunView>,
+) {
+  const rows = new Map<string, AutomationHistoryRow>()
+  for (const fire of fires) {
+    // A pristine future schedule is not an execution. A failed attempt with no targets is.
+    if (fire.state === "scheduled") continue
+    // Keep single-target history compact. Multi-target fires get one aggregate heading.
+    if (fire.runs.length !== 1) rows.set(`fire:${fire.fireId}`, { fire })
+    for (const target of fire.runs) {
+      // Membership and outcomes come from the Fire. Enrich only its own target with Session details.
+      const receipt = runsByID.get(target.id)
+      const run = receipt?.fireId === fire.fireId && receipt.automationId === fire.automationId &&
+        (!receipt.session || receipt.session.id === target.sessionId) ? receipt : undefined
+      rows.set(`run:${target.id}`, { fire, target, run })
+    }
+  }
+  return rows
 }
 
 export type { AutomationRefreshRequest } from "../../../services/automation-refresh"
@@ -378,11 +407,27 @@ export function statusTone(status: AutomationView["status"]): BadgeTone {
   return status === "active" ? "ok" : "neutral"
 }
 
-export function outcomeTone(outcome: AutomationRunView["outcome"]): BadgeTone {
+export function outcomeTone(outcome: AutomationFireView["state"]): BadgeTone {
   if (outcome === "succeeded") return "ok"
   if (outcome === "failed") return "bad"
+  if (outcome === "partial") return "warn"
   if (outcome === "disposition") return "neutral"
   return "accent"
+}
+
+export function historyOutcome({ fire, target }: AutomationHistoryRow): { tone: BadgeTone; label: string } {
+  switch (target?.disposition) {
+    case "superseded":
+      return { tone: "neutral", label: t("automations.outcome.stopped") }
+    case "target_deleted":
+      return { tone: "warn", label: t("automations.disposition.target_deleted") }
+    case "target_archived":
+      return { tone: "warn", label: t("space.badge.archived") }
+  }
+  const state = target ? target.outcome : fire.state
+  const label = state === "partial" ? t("memory.rollout_outcome.partial")
+    : state === "scheduled" ? t("automations.origin.scheduled") : t(`automations.outcome.${state}`)
+  return { tone: outcomeTone(state), label }
 }
 
 export function automationFailure(error: unknown, operationKey: string): AutomationError {

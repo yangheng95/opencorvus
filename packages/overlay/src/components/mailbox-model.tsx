@@ -16,6 +16,7 @@ import { projectMailboxNotifications } from "../services/desktop-notifications"
 import { formatErrorDetails, reportError } from "../services/diagnostics"
 import { showAppDialog } from "../services/app-dialog"
 import { isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
+import { isMissingTaskConversation } from "../services/task"
 import { loadTasks } from "../store/board"
 import { appStore } from "../store/app"
 import { localeTag, t } from "../utils/i18n"
@@ -484,19 +485,19 @@ export function createMailboxModel(props: MailboxPanelProps) {
       .catch((error) => {
         if (!ownsMutation(owner)) return
         if (error instanceof DOMException && error.name === "AbortError") return
+        const missing = isMissingTaskConversation(error, item.taskID, item.taskDirectory)
+        if (missing) void refresh()
         setActionIssue({
           titleKey: "mailbox.open_failed",
           cause: error,
-          retry: () => runOpenTask(item),
+          retry: missing ? undefined : () => runOpenTask(item),
         })
         reportError({
           id: `mailbox:open-task:${item.id}`,
           title: t("mailbox.open_failed"),
-          message: error instanceof Error ? error.message : String(error),
+          message: missing ? undefined : error instanceof Error ? error.message : String(error),
           details: formatErrorDetails(error),
-          taskID: item.taskID,
-          taskDirectory: item.taskDirectory,
-          taskTitle: item.taskTitle,
+          ...(!missing && { taskID: item.taskID, taskDirectory: item.taskDirectory, taskTitle: item.taskTitle }),
         })
       })
       .finally(() => {

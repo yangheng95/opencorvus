@@ -18,8 +18,10 @@ import type {
   GlobalAutomationsCreateResponse,
   GlobalAutomationsDeleteData,
   GlobalAutomationsDeleteResponses,
+  GlobalAutomationsFiresResponses,
   GlobalAutomationsListResponses,
   GlobalAutomationsRunResponses,
+  GlobalAutomationsRunsResponses,
   GlobalAutomationsUpdateData,
 } from "@opencorvus-ai/sdk"
 
@@ -28,9 +30,8 @@ export type AutomationTarget = AutomationView["target"]
 export type AutomationScope = AutomationTarget["scope"]
 export type AutomationStatus = AutomationView["status"]
 export type AutomationExecutionMode = AutomationView["executionMode"]
-export type AutomationRunView = GlobalAutomationsRunResponses[200][number] & {
-  fireStartedAt?: number
-}
+export type AutomationFireView = GlobalAutomationsFiresResponses[200][number]
+export type AutomationRunView = GlobalAutomationsRunResponses[200][number]
 export type AutomationRunSession = NonNullable<AutomationRunView["session"]>
 type AutomationInput = GlobalAutomationsCreateData["body"]
 type AutomationUpdate = GlobalAutomationsUpdateData["body"]
@@ -325,8 +326,16 @@ export async function runAutomationNow(
   }
 }
 
-export function listAutomationRuns(id: string, signal?: AbortSignal): Promise<AutomationRunView[]> {
-  return apiJson(automationPath(`/${encodeURIComponent(id)}/runs`), { signal })
+export function listAutomationFires(
+  id: string, signal?: AbortSignal, authority?: ApiAuthority,
+): Promise<AutomationFireView[]> {
+  return apiJson(automationPath(`/${encodeURIComponent(id)}/fires`), { signal, authority })
+}
+
+export function listAutomationRuns(
+  id: string, signal?: AbortSignal, authority?: ApiAuthority,
+): Promise<GlobalAutomationsRunsResponses[200]> {
+  return apiJson(automationPath(`/${encodeURIComponent(id)}/runs`), { signal, authority })
 }
 
 export function deleteAutomation(

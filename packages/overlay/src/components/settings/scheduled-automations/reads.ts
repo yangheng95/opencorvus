@@ -1,9 +1,11 @@
 import { batch, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js"
 import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../../services/api"
 import { formatErrorDetails } from "../../../utils/error-details"
+import { t } from "../../../utils/i18n"
 import { automationTimeZoneOptions, parseAutomationRecurrence } from "../../../services/automation-recurrence"
 import {
-  hasPendingAutomationRun, manualRunSettlementRevision, listAutomationRuns, listAutomations, type AutomationView,
+  hasPendingAutomationRun, manualRunSettlementRevision, listAutomationFires, listAutomationRuns, listAutomations,
+  type AutomationView,
 } from "../../../services/automations"
 import { workLedgerSessionExecution } from "../../../services/work-ledger"
 import { formatLocalizedSessionTitle } from "../../../utils/session-title"
@@ -344,24 +346,33 @@ export function createAutomationReads(
     const authority = captureApiAuthority()
     const owns = () => !disposed && runRequest === request && !request.signal.aborted &&
       selectedID() === automationID && isApiAuthorityCurrent(authority) && (!options.current || options.current())
-    const items = current?.items
-    setRunState({ automationID, authority, pending: true, items, error: current?.error })
+    const previous = { automationID, authority, fires: current?.fires, items: current?.items }
+    const messageKey = previous.fires ? "automations.error.history_refresh_failed" : "automations.error.history_load_failed"
+    setRunState({ ...previous, pending: true, error: current?.error })
     try {
-      const [history] = await Promise.all([
-        listAutomationRuns(automationID, request.signal),
+      const [fires, items] = await Promise.all([
+        listAutomationFires(automationID, request.signal, authority),
+        listAutomationRuns(automationID, request.signal, authority),
         options.refreshSummary ? load(automationID, { background: true, authority }) : undefined,
       ])
-      if (owns()) setRunState({ automationID, authority, pending: false, items: history })
+      if (!owns()) return
+      if (
+        !Array.isArray(fires) || !Array.isArray(items) ||
+        fires.some(fire => fire?.automationId !== automationID || !fire.fireId || !Array.isArray(fire.runs)) ||
+        items.some(run => run?.automationId !== automationID || !run.fireId || !run.id)
+      ) throw new TypeError(`${t(messageKey)} (automationId, fireId, runs)`)
+      setRunState({ automationID, authority, pending: false, fires, items })
     } catch (cause) {
       if (owns()) {
-        const messageKey = items ? "automations.error.history_refresh_failed" : "automations.error.history_load_failed"
-        setRunState({ automationID, authority, pending: false, items, error: automationFailure(cause, messageKey) })
+        setRunState({ ...previous, pending: false, error: automationFailure(cause, messageKey) })
       }
     } finally {
       if (runRequest === request) {
         if (!owns()) setRunState(undefined)
         runRequest = undefined
       }
+      // A rejected member of the pair may still have a sibling read in flight.
+      request.abort()
     }
   }
 

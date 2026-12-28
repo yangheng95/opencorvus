@@ -18,6 +18,7 @@ import {
 
 import { apiJson, ApiError, serverSettledRequest } from "./api"
 import { captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
+import { splitPathQuery } from "./api-state"
 import { settleArchiveState, requestDeletion, type ArchiveDeletionOptions } from "./archive-state"
 import { captureArchiveSelection } from "./conversation-session"
 import { isSelectedTaskSSEConnected, startSSE, stopSSE } from "./sse"
@@ -72,6 +73,7 @@ import {
   initialSelectionWorkspaceLocation,
   pushWorkspaceLocation,
   replaceWorkspaceLocation,
+  workspaceLocationFromSearch,
 } from "./workspace-location"
 
 // ── Types ──
@@ -123,6 +125,26 @@ const TASK_SELECTION_INITIAL_TAIL_LIMIT = 8
 
 function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError"
+}
+
+export function isMissingTaskConversation(error: unknown, taskID: string, directory: string): boolean {
+  if (!(error instanceof ApiError) || error.method !== "GET" || error.status !== 404) return false
+  const { body } = error
+  if (!body || typeof body !== "object" || !("name" in body) || body.name !== "NotFoundError") return false
+  const { pathOnly, query } = splitPathQuery(error.path)
+  if (!query?.directory || projectDirectoryKey(query.directory) !== projectDirectoryKey(directory)) return false
+  const conversation = `task/${encodeURIComponent(taskID)}/conversation`
+  return pathOnly === conversation || pathOnly === `${conversation}/events`
+}
+
+function ownsTaskLocation(taskID: string): boolean {
+  if (typeof window === "undefined") return true
+  try {
+    const location = workspaceLocationFromSearch(window.location.search)
+    return location?.kind === "task" && location.taskID === taskID
+  } catch {
+    return false
+  }
 }
 
 function hasConversationPanelState(): boolean {
@@ -219,6 +241,7 @@ export async function selectTask(taskID: string, options: SelectTaskOptions): Pr
 
   // ── Async phase ──────────────────────────────────────────────────────
   const stale = () => !isApiAuthorityCurrent(authority) || boardStore.selectEpoch !== epoch
+  const selection = captureArchiveSelection({ kind: "task", taskID: nextTaskID, directory: taskDirectory, authority })
 
   try {
     let selectedDirectory = ""
@@ -266,6 +289,24 @@ export async function selectTask(taskID: string, options: SelectTaskOptions): Pr
       )
     } catch (error) {
       if (stale() && isAbortError(error)) return
+      if (isMissingTaskConversation(error, nextTaskID, taskDirectory)) {
+        const cleanupEpoch = selection.cleanupEpoch()
+        if (stale() || cleanupEpoch === undefined || !ownsTaskLocation(nextTaskID)) {
+          throw new DOMException("Task selection superseded", "AbortError")
+        }
+        // Deselection replaces the matching history entry through setSelectedSource(null).
+        await reconcileRemovedTask(nextTaskID, taskDirectory, "missing", selection)
+        if (!isApiAuthorityCurrent(authority) || !ownsWorkspaceSelection(cleanupEpoch)) {
+          throw new DOMException("Task selection superseded", "AbortError")
+        }
+        refreshWorkLedgerViews({ taskID: nextTaskID })
+        void loadTasks({ requireFresh: true, authority }).catch((cause) => {
+          if (isApiAuthorityCurrent(authority)) AppLog.warn("task", t("task_scope.load_failed"), {
+            taskID: nextTaskID, error: formatErrorDetails(cause),
+          })
+        })
+        throw error
+      }
       if (!stale()) {
         stopSSE()
         batch(() => {
@@ -361,7 +402,7 @@ export async function setTaskArchived(
   })
   if (!isApiAuthorityCurrent(authority)) return
   if (archived) {
-    await reconcileRemovedTaskAfterCommit(taskID, directory, "archive", selection)
+    await reconcileRemovedTask(taskID, directory, "archive", selection)
   } else {
     void loadTasks({ requireFresh: true, authority }).catch((error) => {
       if (!isApiAuthorityCurrent(authority)) return
@@ -384,8 +425,8 @@ function removeTaskProjection(taskID: string, directory: string): void {
   applyTasks(boardStore.tasks.filter(keep), boardStore.pendingTasks.filter(keep))
 }
 
-async function reconcileRemovedTaskAfterCommit(
-  taskID: string, directory: string, operation: "archive" | "delete",
+async function reconcileRemovedTask(
+  taskID: string, directory: string, operation: "archive" | "delete" | "missing",
   selection: ReturnType<typeof captureArchiveSelection>,
 ): Promise<void> {
   try {
@@ -398,7 +439,7 @@ async function reconcileRemovedTaskAfterCommit(
       await saveSettings({ fields: ["workspaceTaskID", "workspaceDirectory"] })
     }
   } catch (error) {
-    AppLog.error("task", t("committed.refresh"), {
+    AppLog.error("task", t(operation === "missing" ? "chat.task_load_failed" : "committed.refresh"), {
       taskID,
       operation,
       error: formatErrorDetails(error),
@@ -445,7 +486,7 @@ export async function deleteTask(target: TaskRecordTarget & ArchiveDeletionOptio
       diagnosticDetails: formatErrorDetails(error),
     })
   }
-  if (isApiAuthorityCurrent(authority)) await reconcileRemovedTaskAfterCommit(taskID, directory, "delete", selection)
+  if (isApiAuthorityCurrent(authority)) await reconcileRemovedTask(taskID, directory, "delete", selection)
   return true
 }
 

@@ -669,11 +669,35 @@
     - **`F-221` Create Mission 门禁与专家团列表**（`04_f221_create_mission_dialog.png`、`10_f221_mission_squad_descriptions.png`）：未填需求/模型时 `"Create and start"` 禁用；选择 `Code` 后加载 `Advanced`/`Base`/`Dynamic`/`Research Studio` 完整多行可读描述并位于有界滚动容器内。
     - **`F-265` Review 审阅不跳行 + Split View + CodeEditor 检索计数**（`06_f265_split_view_clean.png`、`11_f265_review_alpha_marked_stays_selected.png`、`12_f265_code_editor_search_count.png`）：Split View 干净打开 `Explorer` 副窗格（无 `"Session missing"` Bash 报错）；点击 `alpha.ts` 的 `"Mark reviewed"`（悬停提示确认为 `"Mark reviewed"`）后保持停留在 `alpha.ts` 且状态切为 `"Reviewed"`（不跳转 `beta.ts`）；CodeEditor 中 `Ctrl+F` 搜索 `export` 在状态栏准确显示 `"0 of 5 matches"`。
 
-### 6.7 271 项最终收口与遗留阻塞总览
+### 6.7 Wave 6（Round 23 解锁后零 OpenAPI / 零 i18n 波次：12 项全栈收敛，40 个精确文件 + 真机可见浏览器视觉复核）
+- **Astra Audit 5 对账结论（相对 `d09e9b1df`）**：Round 23 释放约 40 个并行文件后，对新解锁的 13 项候选逐行复核，确认 **12 项可立即零 OpenAPI / 零 i18n 闭环或核心收敛**（Wave 6A/6B/6C，37 个无重叠源码文件），另确认 **`F-21`**（Side-Chat 历史继承复制与确定性 Session ID）受 `specs/current/architecture/07-panel.md` 既有架构契约约束，显式保留。
+- **Wave 6A（后端 Session / Compaction / Hooks：`F-07`、`F-228`、`F-266`，13 个精确文件）**：
+  - `F-07`（`session/{habit-guard,turn-completion,loop-turn}.ts`、`memory/injection.ts`）：在 Prompt 准备期冻结已注入记忆窗口与来源修订版本，将真实助手模型身份与审核模型解耦，并以结构化脱敏诊断接住 Habit Guard 流式校验异常（保留 fail-open 契约）。
+  - `F-228`（`session/{harness-driver,assistant-commits,compaction,loop-compaction-control,compaction-input}.ts`、`engine/rewind.ts`）：将显式压缩绑定至具体 Rewind 轮次，仅在检查点成功发布或复用时于同一事务内清除，确保校验失败、取消、回滚与新 Rewind 完整保留。
+  - `F-266`（`hooks/dispatch.ts`、`plugin/host/mount.ts`）：统一挂载与游离 Hook 派发结果消费，按事件与项目去重保留 `skippedUntrustedSources` 结构化后端诊断。
+- **Wave 6B（后端 Server / Transport / Provider / RSI / CLI：`F-37`、`F-40`、`F-87`、`F-143`、`F-151`、`F-179`，18 个精确文件）**：
+  - `F-37`（`conversation/history-window.ts`、`protocol/store.ts`、`server/routes/{task-conversation,session/conversation}.ts`）：统一历史分页边界与耗尽页下界，保持独立事件续页、Rewind 过滤与独立会话归属。
+  - `F-40`（`server/{sse,http-app}.ts`、`server/routes/task-event-stream.ts`）：为 SSE 写入器补充可选 `id:`/`retry:` 帧与完整字节计数，由 Task 事件流生产者透传持久序号，并在流式完成/取消/压缩读端取消时精确记录一次请求耗时。
+  - `F-87`（`cli/cmd/{serve,serve-impl}.ts`）：绑定端口前校验回执/轮次配对与托管父进程参数，并通过既有双语 `local()` 补全真实帮助说明。
+  - `F-143`（`session/message-row-writers.ts`、`server/routes/session/messages.ts`、`provider/operations.ts`）：外部 Part 编辑在不可变检查前事务性校验归属（缺失目标返回 404）；模型发现将明文 HTTP 限制至本机回环并对远端明文返回脱敏 400。
+  - `F-151`（`engine/{model-task,store}.ts`、`task-api/queries.ts`）：在内部实现过滤后 `limit + 1` 探测与 `(time_updated, task.id)` 复合续页（保持公开 Board 投影字段零 OpenAPI 变更）。
+  - `F-179`（`server/routes/rsi.ts`、`rsi/conversation.ts`）：移除 RSI 资产只读接口的读时初始化副作用，并在缺失对话快照/流入口保留请求 `correlationID` 与准确错误信息。
+- **Wave 6A + 6B 独立验证与全仓门禁**：
+  - `test/harness-v0312-audit-batch6a-session-hooks.test.ts`（6 pass）+ `test/harness-v0312-audit-batch6b-server-cli.test.ts`（9 pass）+ `test/compaction-recovery-boundary.test.ts`（16 pass）：**31 pass / 0 fail / 225 expect**。
+  - `packages/opencorvus` `typecheck`、`generate-website-boundary.ts --check`（0 变更）、`check:architecture-index`、`check:module-topology --working-tree`（0 循环依赖）、`check:package-topology`、`check:dead-code`（Knip）全部退出码 0 通过。
+- **Wave 6C（Overlay UI：`F-85`、`F-99`、`F-206`，8 个精确前端文件 + 真机可见浏览器视觉复核）**：
+  - `F-85`（`app/ledger-missions.ts`、`services/rewind.ts`）：为 Mission 派发分配并在不确定重试中复用稳定 `requestID`；解码校验 `TaskRewindResponse` 回执字段并保持 `task.rewound` 为可见时间线权威。
+  - `F-99`（`services/automations.ts`、`components/settings/scheduled-automations/{AutomationDetail.tsx,reads.ts,model.ts}`）：接入既有 `/fires` 接口，将零 Run 终态 Fire 与带 Run 目标回执统一纳入历史视图（157/157 翻译键双语验证通过）。
+  - `F-206`（`components/mailbox-model.tsx`、`services/task.ts`）：确认缺失 Task（404 `NotFoundError`）时按当前权威轮次退役失效 URL/选区、停止误导性重试并刷新列表与邮箱投影，暂态错误保留重试。
+  - 构建与视觉复核：`packages/overlay` `typecheck`、Vite 生产构建、`check:renderer-surface` 退出码 0 通过；Node.js Playwright `headless: false` 连接隔离 `http://127.0.0.1:17895/ui/`（零控制台错误）：
+    - **`F-99`**（`01_f99_scheduled_fire_history_en.png`、`04_f99_fire_history_scrolled_expanded.png`）：`Scheduled tasks -> Wave 6 Fire History Check` 的 `Run history` 准确呈现两条历史记录——顶部零 Run 失败 Fire（`Failed · Manual run · 5 s`，展开 `Details` 完整显示 `Zero-run pre-dispatch validation failure`）与下方成功定时 Fire（`Succeeded · Scheduled · 9 s · ui-verify-repo-6`）。
+    - **`F-206` / `F-85`**（`02_f206_missing_task_retired.png`、`03_f85_missions_board.png`、`05_f206_stale_task_query_retired.png`）：打开失效任务链接清晰呈现中性错误横幅 `"Could not open this workspace link"`（无虚假“历史已保留”文案且零控制台报错），Missions 面板渲染干净正常。
+
+### 6.8 271 项最终收口与遗留阻塞总览
 - **已验证关闭 / 核心根治累计**：
   - 初始 `HEAD` 已修复：**8 项** + Astra 基线核销已修复：**22 项** = **30 项**。
-  - 本任务实机交付并已推送：**Batch 1（26 项）+ Batch 2（12 项）+ Batch 3（8 项）+ Batch 2B UI（4 项）+ Wave 4A（8 项）+ Wave 4B（26 项）+ Wave 4C-1 UI（19 项）+ Wave 4D（8 项）+ Wave 5A/5B/5C/5D（7 项新解锁完整项 + 14 项零 OpenAPI 运行时/UI 专项）**，所有零冲突、零 OpenAPI / 零 i18n 阻塞的干净项及独立运行时/UI 专项均已清零。
+  - 本任务实机交付并已推送：**Batch 1（26 项）+ Batch 2（12 项）+ Batch 3（8 项）+ Batch 2B UI（4 项）+ Wave 4A（8 项）+ Wave 4B（26 项）+ Wave 4C-1 UI（19 项）+ Wave 4D（8 项）+ Wave 5A/5B/5C/5D（7 项完整 + 14 项运行时/UI）+ Wave 6A/6B/6C（12 项全栈收敛）**，所有零冲突、零 OpenAPI / 零 i18n 阻塞的干净项及独立运行时/UI 专项已全面清零。
 - **明确保留的真实外部阻塞（严格按 `AGENTS.md` 第一节如实列明）**：
-  1. **共享工作区并行脏文件阻塞**：并行任务正在修改 `packages/sdk/openapi.json`、`packages/web/src/content/docs/**/api.mdx`、`packages/overlay/src/i18n/{en-US,zh-CN}.json`、`packages/channel-runtime/src/adapters/matrix.ts` 及 18 份 `packages/opencorvus/src/server/routes/*.ts` 文件，客观阻塞依赖 OpenAPI 重新生成的路由契约同步项与依赖新增双语目录键的 UI 项。
+  1. **共享工作区并行脏文件阻塞**：并行任务仍在修改 `packages/opencorvus/src/server/routes/{experimental,vcs}.ts`、`packages/overlay/src/i18n/{en-US,zh-CN}.json` 与 `packages/channel-runtime/src/adapters/matrix.ts`（以及正在准备版本发布的一组 `package.json`/`Cargo.toml`/`CHANGELOG.md`），客观阻塞依赖 OpenAPI 重新生成的路由契约同步项与依赖新增双语目录键的 UI 项。
   2. **macOS 原生宿主与签名 / TCC 环境阻塞**：`F-04`、`F-32` #1/#2、`F-89`、`F-91` 需在 macOS 宿主打包、代码签名并实测系统权限。
-  3. **架构既定契约项**：`F-15`、`F-87`、`F-136`（引用式 Control 响应边界）、`F-165`、`F-194` 等需产品架构层显式修订 `specs/current/architecture/**` 后实施。
+  3. **架构既定契约项**：`F-15`、`F-21`、`F-87`（CORS 本机来源策略）、`F-136`（引用式 Control 响应边界）、`F-165`、`F-194` 等需产品架构层显式修订 `specs/current/architecture/**` 后实施。
