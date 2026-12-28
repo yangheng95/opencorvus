@@ -237,9 +237,17 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item)
 }
 
 body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item)
-  :is(.right-dock[data-open="true"], .rsi-dock[data-open="true"]) {
+  :is(.right-dock[data-open="true"], .rsi-dock[data-open="true"], .mission-board) {
   padding-block-end: calc(var(--rail-notice-tray-clearance) + var(--ui-gap-sm));
   box-sizing: border-box;
+}
+
+@media (max-width: 640px) {
+  body:has(.rail-notice-item)
+    :is(.right-dock[data-open="true"], .rsi-dock[data-open="true"], .mission-board) {
+    padding-block-end: calc(var(--rail-notice-tray-clearance) + var(--ui-gap-xl));
+    box-sizing: border-box;
+  }
 }
 
 body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item)

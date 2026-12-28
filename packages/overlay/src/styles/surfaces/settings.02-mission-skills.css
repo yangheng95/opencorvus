@@ -51,7 +51,7 @@
   gap: var(--ui-gap-3xs);
   padding: var(--ui-gap-3xs);
   border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-pill);
+  border-radius: var(--oc-radius-large);
   background: var(--surface-inset);
 }
 
@@ -229,6 +229,13 @@ button.mission-skill-item:focus-visible {
 }
 .mission-skill-invocation > strong {
   grid-column: 1 / -1;
+}
+
+@container settings-content (max-width: 520px) {
+  .mission-skill-invocation {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+  }
 }
 
 .mission-skill-detail-section > .mission-skill-action-feedback {

@@ -57,6 +57,29 @@ export function hydrateMcpDraft(name: string, original: McpDefinition): McpForm 
   }
 }
 
+function isUnmodifiedMcpEditDraft(form: Readonly<McpForm>): boolean {
+  if (form.editingOriginalName === undefined || !form.original) return false
+  const baseline = hydrateMcpDraft(form.editingOriginalName, form.original)
+  if (
+    form.name !== baseline.name ||
+    form.type !== baseline.type ||
+    form.transport !== baseline.transport ||
+    form.url !== baseline.url ||
+    form.credentialType !== baseline.credentialType ||
+    form.credentialName !== baseline.credentialName ||
+    form.credentialSecret !== baseline.credentialSecret ||
+    form.command !== baseline.command ||
+    form.args !== baseline.args ||
+    form.properties.length !== baseline.properties.length
+  ) {
+    return false
+  }
+  return form.properties.every((row, index) => {
+    const base = baseline.properties[index]!
+    return row.key === base.key && row.value === base.value && row.storedKey === base.storedKey
+  })
+}
+
 export function mcpNameAvailable(form: Readonly<McpForm>, names: readonly string[]) {
   const name = form.name.trim()
   return name === form.editingOriginalName || !names.includes(name)
@@ -354,6 +377,10 @@ export function createMcpAddDraft(scope: Pick<ResourceScope, "selectedDirectory"
     const draft = currentDraft()
     if (!draft || !draft.open || loading()) return
     focusCloseOrigin(draft)
+    if (isUnmodifiedMcpEditDraft(draft.form)) {
+      discard(draft)
+      return
+    }
     update(draft.form, false)
   }
 

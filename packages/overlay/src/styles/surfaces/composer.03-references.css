@@ -563,11 +563,15 @@ div:has(> .composer-model-selector-popover) {
 }
 
 .model-selector-popover-group-header {
+  position: sticky;
+  top: calc(-1 * var(--ui-gap-md));
+  z-index: var(--ui-z-decoration);
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--ui-gap-md);
-  padding: var(--ui-gap-3xs) var(--ui-gap-xs) var(--ui-gap-sm);
+  padding: var(--ui-gap-sm) var(--ui-gap-xs);
+  background: var(--dialog-bg);
   color: var(--text-muted);
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-strong);
@@ -638,6 +642,7 @@ div:has(> .composer-model-selector-popover) {
   gap: var(--ui-gap-md);
   min-height: calc(34px * var(--ui-scale));
   padding-block: var(--ui-gap-xs);
+  scroll-margin-top: calc(44px * var(--ui-scale));
   justify-content: flex-start;
   font-size: var(--ui-font-body);
 }

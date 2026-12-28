@@ -98,6 +98,10 @@
   background: transparent;
 }
 
+#solidChatComposer:has(.composer-mention-menu) {
+  z-index: calc(var(--ui-z-overlay) + 10);
+}
+
 #solidChatComposer > .chat-composer-stack {
   grid-column: 2;
   position: relative;
@@ -157,6 +161,10 @@
   box-sizing: border-box;
   overflow-y: auto;
   overscroll-behavior-y: contain;
+}
+
+.chat:has(#solidChatHomePromptMount:not(:empty)) .chat-home-composition:has(.composer-mention-menu) {
+  z-index: calc(var(--ui-z-overlay) + 10);
 }
 
 .chat:has(#solidChatHomePromptMount:not(:empty)) .chat-home-composition > div {
@@ -358,6 +366,10 @@
   box-sizing: border-box;
   padding-block-end: var(--ui-gap-xs);
   background: transparent;
+}
+
+.chat:has(#solidChatHomePromptMount:not(:empty)) #solidChatComposer:has(.composer-mention-menu) {
+  z-index: calc(var(--ui-z-overlay) + 10);
 }
 
 .chat:has(#solidChatHomePromptMount:not(:empty)) #solidChatComposer > .chat-composer-stack,

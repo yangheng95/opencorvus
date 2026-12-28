@@ -44,6 +44,31 @@ body {
     gap: var(--ui-gap-md);
     padding: var(--ui-gap-md) var(--ui-gap-lg);
   }
+
+  .mission-board__controls {
+    padding: 0 var(--ui-gap-lg) var(--ui-gap-md);
+  }
+
+  .mission-board__search,
+  .mission-board__project-filter {
+    flex: 1 1 100%;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .mission-board__view-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    margin-inline-start: 0;
+  }
+
+  .mission-board__status-navigation {
+    padding: var(--ui-gap-sm) var(--ui-gap-lg) 0;
+  }
+
+  .mission-board__lanes {
+    padding: var(--ui-gap-md) var(--ui-gap-lg) var(--ui-gap-lg);
+  }
 }
 
 .mission-board__heading,
@@ -803,6 +828,48 @@ body {
 
 .mission-board[data-layout="list"] .mission-board-card__blockers {
   grid-column: 1 / -1;
+}
+
+@container mission-board-shell (width < 560px) {
+  .mission-board[data-layout="list"] .mission-board-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mission-board[data-layout="list"] .mission-board-card__open.oc-button {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .mission-board[data-layout="list"] .mission-board-card__project {
+    max-width: none;
+  }
+
+  .mission-board[data-layout="list"] .mission-board-card__progress {
+    width: 100%;
+  }
+
+  .mission-board[data-layout="list"] .mission-board-card__actions {
+    grid-column: 1;
+    grid-row: auto;
+    width: auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    border-inline-start: 0;
+    border-top: var(--oc-border-width) solid var(--border);
+  }
+
+  .mission-board[data-layout="list"] .mission-board-card__draft-controls {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .mission-board[data-layout="list"] .mission-board-card__draft-controls > .oc-button {
+    flex: 1 1 calc(104px * var(--ui-scale));
+  }
 }
 
 #missionDraftEditDialog .dialog-form {

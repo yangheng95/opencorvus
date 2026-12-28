@@ -450,10 +450,12 @@ export default function UsagePanel() {
                               <strong>{model.modelID}</strong>
                               <span>{model.providerID}</span>
                             </td>
-                            <td>{exactNumber(model.summary.calls)}</td>
-                            <td>{exactNumber(model.summary.tokens.total)}</td>
-                            <td>{formatUsageSummaryCost(model.summary, formatDetailedCostUSD, t("usage.coverage_unpriced"))}</td>
-                            <td>
+                            <td data-label={t("usage.table_calls")}>{exactNumber(model.summary.calls)}</td>
+                            <td data-label={t("usage.table_tokens")}>{exactNumber(model.summary.tokens.total)}</td>
+                            <td data-label={t("usage.table_cost")}>
+                              {formatUsageSummaryCost(model.summary, formatDetailedCostUSD, t("usage.coverage_unpriced"))}
+                            </td>
+                            <td data-label={t("usage.table_share")}>
                               <UsageShare value={model.share * 100} />
                             </td>
                           </tr>

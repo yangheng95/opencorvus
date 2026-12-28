@@ -1,4 +1,4 @@
-import { createEffect, createMemo, For, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { activeProjectDirectory } from "../services/project-directory"
 import { workLedgerProject } from "../services/work-ledger"
@@ -83,7 +83,20 @@ export function RsiEvolutionBubbleHost() {
   })
   onCleanup(() => setRsiOverviewState({ status: "retired" }))
 
-  const critical = createMemo(() => rsiInbox().items.filter(pinned))
+  const [snoozedStageIDs, setSnoozedStageIDs] = createSignal<ReadonlySet<string>>(new Set())
+  createEffect(() => {
+    captureApiAuthority().revision
+    setSnoozedStageIDs(new Set<string>())
+  })
+  const snoozeStage = (auditID: string) =>
+    setSnoozedStageIDs((previous) => {
+      const next = new Set(previous)
+      next.add(auditID)
+      return next
+    })
+  const critical = createMemo(() =>
+    rsiInbox().items.filter((event) => pinned(event) && !(event.kind === "stage" && snoozedStageIDs().has(event.auditID))),
+  )
   const groups = createMemo(() => groupedEvents(rsiInbox().items).slice(0, 3))
   // Defer workspace evolution bubbles while Settings or the RSI dock is open so
   // fixed bottom-right cards never obstruct settings controls, modals, or dock views.
@@ -174,10 +187,10 @@ export function RsiEvolutionBubbleHost() {
           </Show>
           <Show when={critical().length}>
             <aside class="rsi-pinned" aria-label={t("rsi.event.critical")}>
-              <For each={critical()}>{(e) => <EvolutionBubbleCard items={[e]} />}</For>
+              <For each={critical()}>{(e) => <EvolutionBubbleCard items={[e]} onSnoozeStage={snoozeStage} />}</For>
             </aside>
           </Show>
-          <For each={groups()}>{(items) => <EvolutionBubbleCard items={items} />}</For>
+          <For each={groups()}>{(items) => <EvolutionBubbleCard items={items} onSnoozeStage={snoozeStage} />}</For>
           <Show when={proactive()} keyed>
             {(opportunity) => <ProactiveBubbleCard opportunity={opportunity} />}
           </Show>

@@ -119,7 +119,6 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
   const modelNavigation = createSearchResultNavigation(() =>
     Array.from(modelListRef?.querySelectorAll<HTMLElement>(".model-selector-option") ?? []),
   {
-    returnToSearch: () => searchInputRef,
     pageViewport: () => modelListRef,
   })
   const taskID = createMemo(() => activeTaskID().trim())

@@ -10,6 +10,8 @@
 }
 
 .mission-draft-edit__context > strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--text-strong);
   font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-strong);

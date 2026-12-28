@@ -319,6 +319,34 @@
   border-bottom: 0;
 }
 
+@container settings-content (max-width: 520px) {
+  .expert-squad-source-grid {
+    padding-inline: var(--ui-gap-lg);
+  }
+
+  .expert-squad-source-grid > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--ui-gap-xs);
+    align-items: start;
+  }
+
+  .expert-squad-agent-access-head {
+    grid-template-columns: minmax(0, 1fr) calc(36px * var(--ui-scale));
+    gap: var(--ui-gap-xs) var(--ui-gap-sm);
+  }
+
+  .expert-squad-agent-access-head > .oc-badge {
+    grid-column: 1 / -1;
+    justify-self: start;
+    white-space: normal;
+  }
+
+  .expert-squad-agent-access-head > .oc-disclosure__indicator {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+
 .expert-squad-technical-label {
   color: var(--text-muted);
   font-size: var(--ui-font-body);

@@ -99,6 +99,7 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     leaveFeedback?: HTMLDivElement
   } = {}
   let leaveAction: (() => void) | undefined
+  let leaveReturnFocus: HTMLElement | undefined
   let initialProjectDirectory = ""
   let dialogGeneration = 0
   let submissionOwner: { generation: number; authority: ApiAuthority } | undefined
@@ -123,6 +124,7 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     ++installLifecycleSequence
     submissionOwner = undefined
     leaveAction = undefined
+    leaveReturnFocus = undefined
   })
 
   function sameSelection(a: readonly string[], b: readonly string[]): boolean {
@@ -145,13 +147,17 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
   function cancelLeave(): void {
     setLeaving(false)
     leaveAction = undefined
+    leaveReturnFocus = undefined
   }
 
   function keepEditing(): void {
     const generation = dialogGeneration
+    const target = leaveReturnFocus
     cancelLeave()
     queueMicrotask(() => {
-      if (!disposed && props.open && generation === dialogGeneration && refs.requestRef?.isConnected) refs.requestRef.focus()
+      if (disposed || !props.open || generation !== dialogGeneration) return
+      const focusTarget = target?.isConnected ? target : refs.requestRef
+      if (focusTarget?.isConnected) focusTarget.focus({ preventScroll: true })
     })
   }
 
@@ -159,6 +165,11 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     if (submitting()) return
     if (!hasUnsavedChanges()) return action()
     const generation = dialogGeneration
+    const active = document.activeElement
+    leaveReturnFocus =
+      active instanceof HTMLElement && active.closest("#missionCreateDialog form") && !refs.leaveFeedback?.contains(active)
+        ? active
+        : undefined
     leaveAction = action
     setLeaving(true)
     queueMicrotask(() => {

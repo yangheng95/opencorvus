@@ -19,7 +19,7 @@ import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 import { Icon } from "./ui/Icon"
 
-export function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
+export function EvolutionBubbleCard(props: { items: RsiEvent[]; onSnoozeStage?: (auditID: string) => void }) {
   const [selectedID, setSelectedID] = createSignal(props.items.at(-1)!.auditID)
   const item = () => props.items.find(event => event.auditID === selectedID()) ?? props.items.at(-1)!
   const eventID = createMemo(() => item()?.auditID)
@@ -217,7 +217,25 @@ export function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
             ]}
           />
         </div>
-        <Show when={item().kind !== "stage"}>
+        <Show
+          when={item().kind !== "stage"}
+          fallback={
+            <Show when={props.onSnoozeStage}>
+              {(snooze) => (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  tone="neutral"
+                  data-ui="rsi-stage-snooze"
+                  onClick={() => dismiss(() => snooze()(item().auditID))}
+                >
+                  {t("common.close")}
+                </Button>
+              )}
+            </Show>
+          }
+        >
           <Button type="button" size="sm" variant="ghost" tone="neutral" onClick={() => animatedDismiss(props.items)}>
             {pinned(item()) ? t("rsi.event.ack") : t("common.close")}
           </Button>

@@ -375,7 +375,7 @@ export function McpServers(input: { model: McpModel }) {
                             detail() ? (
                               <div class="mcp-connection-error-copy">
                                 <span>{detail()}</span>
-                                <Show when={rawError() && rawError() !== detail()}>
+                                <Show when={rawError() && rawError() !== detail() ? rawError() : undefined}>
                                   {(raw) => (
                                     <Disclosure.Root class="mcp-connection-error-details">
                                       <Disclosure.Trigger>{t("common.details")}</Disclosure.Trigger>

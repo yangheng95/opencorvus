@@ -223,26 +223,32 @@
   right: var(--stack-right);
   box-sizing: border-box;
   grid-template-columns: minmax(0, 1fr);
-  bottom: var(--ui-gap-xl);
-  z-index: calc(var(--ui-z-dialog) - 1);
+  top: calc(var(--ui-titlebar-height) + var(--ui-panel-header-height) + var(--ui-gap-md));
+  bottom: auto;
+  z-index: var(--ui-z-overlay);
   display: grid;
   grid-auto-rows: max-content;
   gap: var(--ui-gap-sm);
   width: min(calc(420px * var(--ui-scale)), max(0px, calc(100vw - var(--stack-right) - var(--ui-gap-xl))));
-  max-height: calc(74vh);
+  max-height: min(
+    44vh,
+    calc(100vh - var(--ui-titlebar-height) - var(--ui-panel-header-height) - calc(220px * var(--ui-scale)))
+  );
   overflow-y: auto;
   padding: var(--ui-gap-3xs);
   pointer-events: none;
   transition:
     right var(--ui-duration-slow) var(--ui-timing-spring),
     width var(--ui-duration-slow) var(--ui-timing-spring),
-    bottom var(--ui-duration-fast) var(--ui-timing-standard);
+    top var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
-/* Reserve vertical clearance above the fixed bottom ConnectionBanner so
+/* Reserve vertical clearance below the fixed top ConnectionBanner so
    evolution toasts never obscure its Set up / Retry now actions. */
 body:has(.conn-banner) .rsi-evolution-bubble-stack {
-  bottom: calc(var(--ui-gap-xl) + calc(56px * var(--ui-scale)));
+  top: calc(
+    var(--ui-titlebar-height) + var(--ui-panel-header-height) + var(--ui-conn-banner-clearance) + var(--ui-gap-lg)
+  );
 }
 
 .rsi-evolution-bubble-stack[data-expanded="true"] > :not(.rsi-proactive-bubble) {
@@ -261,7 +267,7 @@ body:has(.conn-banner) .rsi-evolution-bubble-stack {
   background: var(--surface-satin);
   box-shadow: var(--ui-focused-popup-shadow), var(--surface-highlight-bevel);
   animation: rsi-bubble-enter var(--ui-duration-bubble-enter) var(--ui-timing-spring) both;
-  transform-origin: bottom right;
+  transform-origin: top right;
 }
 
 .rsi-evolution-bubble .rsi-genome-stat-meta {

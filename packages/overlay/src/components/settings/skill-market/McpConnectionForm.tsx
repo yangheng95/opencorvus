@@ -34,6 +34,8 @@ export function McpConnectionForm(input: { model: McpModel; editing: () => boole
   const propertyLabel = () => t(mcpForm().type === "local" ? "project_runtime.local_environment_variables" : "mcp.credential.header")
   const propertyKeyErrors = () => validateMcpPropertyKeys(mcpForm())
   const credentialHeaderError = () => mcpCredentialHeaderError(mcpForm())
+  let propertySectionRef: HTMLDivElement | undefined
+  let addPropertyButtonRef: HTMLButtonElement | undefined
   function clearAddFormNotice() {
     if (notice()?.origin === "mcp-add") setNotice(undefined)
   }
@@ -249,10 +251,20 @@ export function McpConnectionForm(input: { model: McpModel; editing: () => boole
           </Show>
         </TextField.Root>
       </Show>
-      <div class="project-runtime-local-environment-variable-section">
+      <div
+        class="project-runtime-local-environment-variable-section"
+        ref={(node) => {
+          propertySectionRef = node
+        }}
+      >
         <div class="project-runtime-local-environment-variable-head">
           <span>{propertyLabel()}</span>
-          <Button type="button" size="sm" tone="neutral" variant="outline" disabled={loading()}
+          <Button
+            ref={(node: HTMLButtonElement) => {
+              addPropertyButtonRef = node
+            }}
+            type="button" size="sm" tone="neutral" variant="outline" disabled={loading()}
+            data-ui="mcp-property-add"
             aria-label={`${t("provider.action.add")} · ${propertyLabel()}`}
             onClick={() => {
               clearAddFormNotice()
@@ -299,10 +311,21 @@ export function McpConnectionForm(input: { model: McpModel; editing: () => boole
                     </Show>
                   </TextField.Root>
                   <Button type="button" variant="ghost" size="icon" tone="danger" disabled={loading()}
+                    data-ui="mcp-property-delete"
                     aria-label={`${t("common.delete")} · ${row().key || propertyLabel()}`}
                     onClick={() => {
                       clearAddFormNotice()
-                      setMcpForm("properties", mcpForm().properties.filter((_, i) => i !== index))
+                      const nextProperties = mcpForm().properties.filter((_, i) => i !== index)
+                      setMcpForm("properties", nextProperties)
+                      queueMicrotask(() => {
+                        const buttons = propertySectionRef?.querySelectorAll<HTMLButtonElement>('[data-ui="mcp-property-delete"]:enabled')
+                        const nextButton = buttons?.[Math.min(index, (buttons?.length ?? 1) - 1)]
+                        if (nextButton?.isConnected) {
+                          nextButton.focus({ preventScroll: true })
+                          return
+                        }
+                        if (addPropertyButtonRef?.isConnected) addPropertyButtonRef.focus({ preventScroll: true })
+                      })
                     }}>
                     <Icon name="delete" size="compact" />
                   </Button>
