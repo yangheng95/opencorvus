@@ -542,7 +542,9 @@
 ### 5.4 Batch 2B（100% 干净文件零 i18n 冲突 Overlay UI 整改包，含真机可见浏览器视觉复核）
 
 - **`B2-UI-01`（`F-211`, P1）** `packages/overlay/src/app/work-ledger-actions.ts:124`：`startWorkLedgerMulticaImport` 不再向 `wakeMission` 传入违反 `min(1)` 的 `expertSquadIDs: []`（改为省略，由后端解析默认推荐 Squad 目录）。
-- **`B2-UI-02`（`F-271`, P3）** `packages/overlay/src/styles/`：为 `.xterm .composition-view` 绑定主题语义变量（浅色/深色主题自适应背景与前景色），修复浅色主题输入法浮层硬编码黑底白字。
+- **`B2-UI-02`（`F-271`, P3）** `packages/overlay/src/styles/surfaces/{inspector.06-terminal,messages.10-dashboard-timeline-network}.css`：为 `.xterm .composition-view` 绑定主题语义变量（浅色/深色主题自适应背景与前景色），修复浅色主题输入法浮层硬编码黑底白字。
+- **`B2-UI-03`（`F-220`, P2）** `packages/overlay/src/services/artifact-table.ts`：对严格校验后的纯日期 ISO `YYYY-MM-DD` 单元格使用 `Intl.DateTimeFormat(..., { dateStyle: "medium", timeZone: "UTC" })`，避免西半球时区提前一天并与 CSV 导出矛盾。
+- **`B2-UI-04`（`F-235`, P2）** `packages/overlay/src/components/interactive-artifact/TimelineArtifact.tsx`：依据事件跨度与声明视口动态计算 `zoomMax = Math.max(315_576_000_000, Math.ceil(spanMs * 1.5))`，消除超 10 年历史时间轴“适应全部”硬截断。
 
 ### 5.5 明确阻塞与外部边界记录（如实登记，绝不包装完成）
 
@@ -565,10 +567,23 @@
   - `check:architecture-index`、`check:module-topology`、`check:package-topology`、`check:dead-code`（Knip）、`api:routes-check`、`docs:check`、`turbo run typecheck`（9/9 包）、`check:database-migrations`、`secret-scan`：随 pre-push 全部退出码 0 通过。
 
 ### 5.7 Batch 3 & 4 实际执行与验证记录（交付账本）
+- **交付提交**：`01bc4eade`（已推送至 `origin/main`，全量 pre-push 门禁通过）。
 - **实施范围**：完成全部 8 组干净文件后端 P2/P3 根因整改包（`B3-01 ~ B3-08`，共 14 个精确文件：覆盖 `F-258`、`F-256`、`F-238`、`F-218`、`F-262`、`F-259`、`F-223`、`F-269`）。
 - **类型检查与聚焦正向契约测试（49/49 全通过）**：
   - `bun run --cwd packages/opencorvus typecheck`：0 错误。
   - `test/harness-v0312-audit-batch3.test.ts`：**8 pass / 0 fail**。
   - 既有触及回归套件（`tool/consolidated-tools` 7/7、`integrity/review-validation` 12/12、`read-agent-message-evidence-contract` 5/5、`opencode-auth-methods` 17/17）：**41 pass / 0 fail**。
 - **静态与架构门禁**：
-  - `check:architecture-index`、`check:module-topology`、`check:package-topology`、`check:dead-code`（Knip）：全部退出码 0 通过。
+  - `check:architecture-index`、`check:module-topology`、`check:package-topology`、`check:dead-code`（Knip）、`api:routes-check`、`docs:check`、`turbo run typecheck`（9/9 包）、`check:database-migrations`、`secret-scan`：随 pre-push 全部退出码 0 通过。
+
+### 5.8 Batch 2B Overlay UI 实际执行与真实可见浏览器视觉复核记录（交付账本）
+- **实施范围**：完成 4 组零 i18n 冲突的干净 Overlay UI 根因修复（`B2-UI-01 ~ B2-UI-04`，共 5 个前端精确文件 + 本交付账本，覆盖 `F-211`、`F-271`、`F-220`、`F-235`）。
+- **类型检查与生产构建**：
+  - `bun run --cwd packages/overlay typecheck`：0 错误。
+  - `bun run --cwd packages/overlay build`（Vite 生产构建 + `check:renderer-surface`）：退出码 0 通过。
+  - `check:css-tokens`：本批次修改的两份终端 CSS 文件零未解析 Token（仅报告无关既有文件 `side-chat.css`、`artifact-space.css`）。
+- **真机可见浏览器视觉复核（Node.js Playwright `headless: false` + 隔离 `http://127.0.0.1:17891/ui/`，时区 `America/Los_Angeles` UTC-8，零控制台错误）**：
+  - **`B2-UI-03`（`F-220`）**：人工核查截图 `02_light_table_la_tz.png`，`table@1` 日期列在 `America/Los_Angeles` 时区正确渲染 `Dec 26, 2026`、`Jan 1, 2026`、`Jul 4, 2025`，无西半球提前一天漂移。
+  - **`B2-UI-04`（`F-235`）**：人工核查截图 `03_light_timeline_25yr.png`，25 年跨度时间轴（2000–2025）执行 `Fit all` 后完整呈现 `2000..2035` 坐标轴与全部 3 个节点，无 10 年硬帽截断。
+  - **`B2-UI-02`（`F-271`）**：人工核查浅色截图 `04_light_terminal_ime.png`（`rgb(241, 241, 243)` / `rgb(39, 39, 42)`）与深色截图 `05_dark_terminal_ime.png`（`rgb(30, 30, 34)` / `rgb(222, 222, 226)`），`.xterm .composition-view` 输入法浮层在双主题均与终端底色和前景色一致。
+  - **`B2-UI-01`（`F-211`）**：人工核查弹窗截图 `06_multica_dialog.png` 与提交后截图 `07_multica_after.png`，`More → Multica Import` 发出 `POST /mission/wake` 时不再包含 `expertSquadIDs: []`，实机服务端返回 `HTTP 200 OK` 并成功创建并进入 Mission 会话（`created: true`）。

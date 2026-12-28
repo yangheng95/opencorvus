@@ -433,6 +433,11 @@
   overflow-y: auto;
 }
 
+.msg-artifact-terminal .xterm .composition-view {
+  background: var(--surface-inset);
+  color: var(--text);
+}
+
 .msg-artifact-terminal__viewport {
   width: 100%;
   height: 100%;

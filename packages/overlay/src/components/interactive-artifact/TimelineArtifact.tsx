@@ -228,6 +228,16 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
     const viewport = restoreCustomWindow ?? (fitScope === "authored" ? props.payload.viewport : undefined)
     let lastCenterWidth = 0
     const { items, groups } = data()
+    const timestamps = props.payload.items.flatMap((item) => {
+      const start = Date.parse(item.start)
+      const rawEnd = timelineItemEnd(item)
+      const end = rawEnd ? Date.parse(rawEnd) : start
+      return [start, end].filter(Number.isFinite)
+    })
+    const authored = authoredViewport()
+    if (authored) timestamps.push(authored.start, authored.end)
+    const spanMs = timestamps.length > 1 ? Math.max(...timestamps) - Math.min(...timestamps) : 0
+    const zoomMax = Math.max(315_576_000_000, Math.ceil(spanMs * 1.5))
     const options = {
       moment: presentation().moment,
       format: presentation().format,
@@ -255,7 +265,7 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
           }
         : {}),
       zoomMin: 60_000,
-      zoomMax: 315_576_000_000,
+      zoomMax,
       onInitialDrawComplete: () => {
         if (!timeline) return
         if (!restoreCustomWindow) fitAll(false, fitScope)

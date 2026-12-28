@@ -121,7 +121,6 @@ export async function startWorkLedgerMulticaImport(directory: string): Promise<v
       model,
       variant,
       productPillar: "code",
-      expertSquadIDs: [],
     })
     if (!isApiAuthorityCurrent(authority)) return
     assertUserNavigationCurrent(selectionEpoch)

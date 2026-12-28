@@ -33,30 +33,53 @@ export function compareArtifactTableBooleans(left: ArtifactTableCell, right: Art
   )
 }
 
-function artifactTableDate(value: ArtifactTableCell): Date | undefined {
+const DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/
+
+function parseDateOnlyUtc(value: string): Date | undefined {
+  const match = DATE_ONLY_PATTERN.exec(value.trim())
+  if (!match) return undefined
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const utc = new Date(Date.UTC(year, month - 1, day))
+  if (
+    Number.isNaN(utc.getTime()) ||
+    utc.getUTCFullYear() !== year ||
+    utc.getUTCMonth() !== month - 1 ||
+    utc.getUTCDate() !== day
+  ) {
+    return undefined
+  }
+  return utc
+}
+
+function artifactTableDate(value: ArtifactTableCell): { date: Date; dateOnly: boolean } | undefined {
   if (typeof value !== "string") return undefined
+  const dateOnly = parseDateOnlyUtc(value)
+  if (dateOnly) return { date: dateOnly, dateOnly: true }
   const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? undefined : date
+  return Number.isNaN(date.getTime()) ? undefined : { date, dateOnly: false }
 }
 
 /** Compare instants while keeping unparsed cells together in source order. */
 export function compareArtifactTableDates(left: ArtifactTableCell, right: ArtifactTableCell): number {
   const a = artifactTableDate(left)
   const b = artifactTableDate(right)
-  return compareParsedValues(a?.getTime(), b?.getTime())
+  return compareParsedValues(a?.date.getTime(), b?.date.getTime())
 }
 
 export function createArtifactTablePresentation(locale: string, labels: { yes: string; no: string }) {
   const numbers = new Intl.NumberFormat(locale, { maximumSignificantDigits: 21 })
   const dates = new Intl.DateTimeFormat(locale, { dateStyle: "medium" })
+  const utcDates = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" })
   const text = new Intl.Collator(locale, { numeric: true })
   const formatCell = (value: ArtifactTableCell, dataType: ArtifactTableDataType): string => {
     if (value === null || value === undefined) return "—"
     if (dataType === "boolean" && typeof value === "boolean") return value ? labels.yes : labels.no
     if (dataType === "number" && typeof value === "number") return numbers.format(value)
     if (dataType === "date") {
-      const date = artifactTableDate(value)
-      if (date) return dates.format(date)
+      const parsed = artifactTableDate(value)
+      if (parsed) return parsed.dateOnly ? utcDates.format(parsed.date) : dates.format(parsed.date)
     }
     return String(value)
   }

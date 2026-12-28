@@ -522,3 +522,8 @@
   overflow-y: auto;
 }
 
+.terminal-panel__viewport .xterm .composition-view {
+  background: var(--chat-canvas);
+  color: var(--text);
+}
+
