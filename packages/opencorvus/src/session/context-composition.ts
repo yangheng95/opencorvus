@@ -270,6 +270,10 @@ export function buildContextComposition(input: {
       continue
     }
 
+    if (CompactionHandoff.isRejectedAttemptMessage(msg.info)) {
+      continue
+    }
+
     activeAssistantSteps += 1
     for (let partIndex = 0; partIndex < msg.parts.length; partIndex += 1) {
       const part = msg.parts[partIndex]!

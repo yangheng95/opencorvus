@@ -68,14 +68,23 @@ function resolveContextualProjectID(input?: { directory?: string; projectID?: st
   return Instance.current()?.project?.id ?? null
 }
 
-function resolveAssetProjectID(query: { scope: "project" | "global"; directory?: string; projectID?: string }) {
+function resolveRsiReadScope(query: {
+  scope?: "project" | "global"
+  directory?: string
+  projectID?: string
+}): { scope: "project" | "global"; projectID: string | null } {
   if (query.scope === "global") {
     if (query.projectID !== undefined) throw new RsiDomainError("invalid_request")
-    return null
+    return { scope: "global", projectID: null }
+  }
+  const effectiveScope: "project" | "global" =
+    query.scope ?? (query.projectID !== undefined || query.directory !== undefined ? "project" : "global")
+  if (effectiveScope === "global") {
+    return { scope: "global", projectID: null }
   }
   const projectID = resolveContextualProjectID(query)
   if (!projectID) throw new RsiDomainError("project_identity_required")
-  return projectID
+  return { scope: "project", projectID }
 }
 
 function handleRsiDomainError(c: Context, err: unknown) {
@@ -159,10 +168,13 @@ function validator<T extends "json" | "query" | "param", S extends z.ZodType>(ta
   return wrapped as typeof inner
 }
 
+const RSI_READ_SCOPE_DESCRIPTION =
+  'Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID or directory is provided, otherwise "global".'
+
 const OverviewQuerySchema = z.strictObject({
   directory: HttpOptionalDirectoryQuery.optional(),
   projectID: NonBlankOpaqueRefSchema.optional(),
-  scope: RsiScopeSchema.optional(),
+  scope: RsiScopeSchema.optional().meta({ description: RSI_READ_SCOPE_DESCRIPTION }),
 })
 
 // Keep defaults on the numeric side of preprocessing so OpenAPI exposes them.
@@ -174,14 +186,14 @@ function pageLimit(max: number, initial: number) {
 const GenerationsQuerySchema = z.strictObject({
   directory: HttpOptionalDirectoryQuery.optional(),
   projectID: NonBlankOpaqueRefSchema.optional(),
-  scope: RsiScopeSchema.default("global"),
+  scope: RsiScopeSchema.optional().meta({ description: RSI_READ_SCOPE_DESCRIPTION }),
   limit: pageLimit(100, 25),
 })
 
 const GenerationDiffQuerySchema = z.strictObject({
   directory: HttpOptionalDirectoryQuery.optional(),
   projectID: NonBlankOpaqueRefSchema.optional(),
-  scope: RsiScopeSchema.default("global"),
+  scope: RsiScopeSchema.optional().meta({ description: RSI_READ_SCOPE_DESCRIPTION }),
   commitSha: z.string().regex(/^(factory|[0-9a-f]{40})$/),
   baseCommitSha: z
     .string()
@@ -191,7 +203,7 @@ const GenerationDiffQuerySchema = z.strictObject({
 
 const AssetContentQuerySchema = z
   .strictObject({
-    scope: RsiScopeSchema.default("global"),
+    scope: RsiScopeSchema.optional().meta({ description: RSI_READ_SCOPE_DESCRIPTION }),
     directory: HttpOptionalDirectoryQuery.optional(),
     projectID: NonBlankOpaqueRefSchema.optional(),
     path: NonBlankOpaqueRefSchema,
@@ -403,7 +415,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
         const query = c.req.valid("query")
         try {
           const scope = query.scope ?? (query.directory || query.projectID ? "project" : undefined)
-          const projectID = scope ? resolveAssetProjectID({ ...query, scope }) : null
+          const projectID = scope ? resolveRsiReadScope({ ...query, scope }).projectID : null
           return c.json(RsiConversation.list({ scope, projectID, limit: query.limit }))
         } catch (err) {
           return handleRsiDomainError(c, err)
@@ -452,11 +464,14 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       async (c) => {
         const query = c.req.valid("query")
         try {
-          const projectID = resolveContextualProjectID({ directory: query.directory, projectID: query.projectID })
+          const resolved = resolveRsiReadScope(query)
+          const projectID =
+            resolved.projectID ??
+            (resolved.scope === "global" ? resolveContextualProjectID({ directory: query.directory }) : null)
           const overview = await GatewayRsiDaemon.overview({
             directory: query.directory,
             projectID,
-            scope: query.scope,
+            scope: resolved.scope,
           })
           return c.json(overview)
         } catch (err) {
@@ -483,9 +498,9 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       async (c) => {
         const query = c.req.valid("query")
         try {
-          const projectID = resolveAssetProjectID(query)
+          const { scope, projectID } = resolveRsiReadScope(query)
           const generations = await GenomeRepository.listGenerations({
-            scope: query.scope,
+            scope,
             projectID,
             limit: query.limit,
           })
@@ -514,9 +529,9 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       async (c) => {
         const query = c.req.valid("query")
         try {
-          const projectID = resolveAssetProjectID(query)
+          const { scope, projectID } = resolveRsiReadScope(query)
           const diff = await GatewayRsiDaemon.generationDiff({
-            scope: query.scope,
+            scope,
             directory: query.directory,
             projectID,
             commitSha: query.commitSha,
@@ -547,11 +562,11 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       (c) => {
         const query = c.req.valid("query")
         try {
-          const projectID = resolveAssetProjectID(query)
+          const { scope, projectID } = resolveRsiReadScope(query)
           // readAssetContent resolves the active deployment and reports a missing scope.
           return c.json(
             EffectiveGenome.readAssetContent({
-              scope: query.scope,
+              scope,
               path: query.path,
               projectID,
             }),

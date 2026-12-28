@@ -768,12 +768,24 @@ export namespace Project {
     })
   }
 
-  export const NameSchema = z.string().trim().min(1)
+  export const NameSchema = z
+    .string()
+    .min(1)
+    .regex(/\S/, "Project name must not be empty or whitespace-only")
+    .trim()
+
+  const UpdateIconSchema = ProjectContracts.Icon.meta({
+    anyOf: [{ required: ["url"] }, { required: ["color"] }],
+  })
+
+  const UpdateCommandsSchema = ProjectContracts.Commands.meta({
+    required: ["start"],
+  })
 
   const UpdatePatchShape = {
     name: NameSchema.optional(),
-    icon: ProjectContracts.Icon.optional(),
-    commands: ProjectContracts.Commands.optional(),
+    icon: UpdateIconSchema.optional(),
+    commands: UpdateCommandsSchema.optional(),
   }
 
   function validateUpdatePatch(
@@ -813,25 +825,7 @@ export namespace Project {
     .strict()
     .superRefine(validateUpdatePatch)
     .meta({
-      anyOf: [
-        { required: ["name"] },
-        {
-          required: ["icon"],
-          properties: {
-            icon: {
-              anyOf: [{ required: ["url"] }, { required: ["color"] }],
-            },
-          },
-        },
-        {
-          required: ["commands"],
-          properties: {
-            commands: {
-              required: ["start"],
-            },
-          },
-        },
-      ],
+      anyOf: [{ required: ["name"] }, { required: ["icon"] }, { required: ["commands"] }],
     })
 
   export const update = fn(

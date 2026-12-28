@@ -10,6 +10,7 @@ import { Filesystem } from "@/util/filesystem"
 import { resolveExecutableFile } from "@/util/which"
 import {
   createSystemTerminalProfileConfig,
+  inspectTerminalConfigRegistry,
   setupDefaultTerminalProfiles,
   type SystemProfileOptions,
 } from "./default-profiles"
@@ -97,33 +98,11 @@ export namespace TerminalProfile {
 
   async function declaredRegistry(): Promise<{ defaultProfileID: string; profiles: Record<string, Config.TerminalProfile> }> {
     const config = await Config.get()
-    const configured = config.terminal
-    const terminal =
-      configured?.profiles && Object.keys(configured.profiles).length > 0
-        ? configured
-        : configured?.default_profile_id
-          ? configured
-          : setupDefaultProfile()
-    if (!terminal?.profiles || Object.keys(terminal.profiles).length === 0) {
-      throw new ConfigError({ message: "Terminal profiles are not configured" })
+    const inspected = inspectTerminalConfigRegistry(config.terminal)
+    if (!inspected.ok) {
+      throw new ConfigError({ message: inspected.message })
     }
-    if (!terminal.default_profile_id || !terminal.default_profile_id.trim()) {
-      throw new ConfigError({ message: "Terminal default_profile_id is not configured" })
-    }
-    if (!Object.hasOwn(terminal.profiles, terminal.default_profile_id)) {
-      throw new ConfigError({
-        message: `Terminal default_profile_id references unknown profile: ${terminal.default_profile_id}`,
-      })
-    }
-
-    const profiles: Record<string, Config.TerminalProfile> = Object.create(null)
-    for (const [id, profile] of Object.entries(terminal.profiles)) {
-      if (!id.trim()) {
-        throw new ConfigError({ message: "Terminal profile id must not be empty or whitespace" })
-      }
-      profiles[id] = profile
-    }
-    return { defaultProfileID: terminal.default_profile_id, profiles }
+    return { defaultProfileID: inspected.defaultProfileID, profiles: inspected.profiles }
   }
 
   export function environment(profile?: { env?: Record<string, string> }, overrides: Record<string, string> = {}) {

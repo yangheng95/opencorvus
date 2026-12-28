@@ -144,7 +144,7 @@ export async function materializeSnapshotAttachments(input: {
   messages: readonly Message.WithParts[]
   attachments?: readonly SessionSnapshotAttachment[]
   artifacts?: readonly InteractiveArtifactRecord[]
-}, commit: (publish: () => void) => void): Promise<void> {
+}, commit: (publish: () => void, attachmentSizes: ReadonlyMap<string, number>) => void): Promise<void> {
   const references = collectSnapshotAttachmentReferences(input.messages, input.projectID, input.artifacts)
   const inventory = new Set(references.map(ref => ref.url))
   // Rebind portable citations to the verified destination store. Never read
@@ -229,6 +229,10 @@ export async function materializeSnapshotAttachments(input: {
       return { reference: item.reference, bytes: item.data }
     })
   }
-  if (resources.size === 0) return commit(() => {})
-  await AttachmentStore.restoreSnapshot(input.projectID, [...resources.values()], commit)
+  const attachmentSizes = new Map<string, number>()
+  for (const [url, item] of resources) attachmentSizes.set(url, item.reference.size)
+  if (resources.size === 0) return commit(() => {}, attachmentSizes)
+  await AttachmentStore.restoreSnapshot(input.projectID, [...resources.values()], (publish) =>
+    commit(publish, attachmentSizes),
+  )
 }

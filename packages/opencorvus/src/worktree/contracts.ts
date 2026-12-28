@@ -176,6 +176,18 @@ export const WorktreeDirtyError = NamedError.create(
   }),
 )
 
+export const WorktreeUnmergedError = NamedError.create(
+  "WorktreeUnmergedError",
+  z.object({
+    directory: z.string(),
+    branch: z.string(),
+    commit: GitObjectIDSchema,
+    primaryBranch: z.string(),
+    forceUnmergedDigest: z.string(),
+    message: z.string(),
+  }),
+)
+
 export function occurrenceChanged(directory: string) {
   return new WorktreeOccurrenceChangedError({ directory, message: "Worktree registration changed since selection" })
 }
@@ -215,6 +227,8 @@ export const RemoveInput = z
     occurrenceID: ProjectWorktreeInfo.shape.occurrenceID,
     forceDirtyDigest: z.string().regex(/^[a-f0-9]{64}$/).optional()
       .describe("Confirmation for this exact worktree occurrence and reviewed index and filesystem contents"),
+    forceUnmergedDigest: z.string().regex(/^[a-f0-9]{64}$/).optional()
+      .describe("Confirmation for this exact worktree occurrence, branch, and unmerged HEAD commit"),
   })
   .meta({
     ref: "WorktreeRemoveInput",

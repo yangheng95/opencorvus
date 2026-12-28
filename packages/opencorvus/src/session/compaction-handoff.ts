@@ -33,4 +33,25 @@ export namespace CompactionHandoff {
       message.structured === undefined
     )
   }
+
+  /**
+   * Single source of truth identifying rejected or incomplete compaction
+   * attempts whose body parts are omitted from model prompt construction and
+   * therefore must also be excluded from `/context` usage metering.
+   */
+  export function isRejectedAttemptMessage(message: {
+    role: string
+    author?: unknown
+    agent?: unknown
+    summary?: boolean
+    finish?: unknown
+    error?: unknown
+    structured?: unknown
+  }) {
+    return (
+      message.role === "assistant" &&
+      !isValidSummaryMessage(message) &&
+      (message.author === "compaction" || message.agent === "compaction")
+    )
+  }
 }

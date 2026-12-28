@@ -582,7 +582,7 @@ export async function deleteProject(
         }
       }
     }
-    if (Worktree.WorktreeDirtyError.isInstance(error)) throw error
+    if (Worktree.WorktreeDirtyError.isInstance(error) || Worktree.WorktreeUnmergedError.isInstance(error)) throw error
     throw new ProjectDeletePendingError(
       {
         projectID,

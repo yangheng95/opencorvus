@@ -23,6 +23,8 @@ export interface SessionLocalDelegationMetadata {
   parentAgent?: unknown
   parentMessageID?: unknown
   parentToolCallID?: unknown
+  parentDirectory?: unknown
+  background?: unknown
   readOnly?: unknown
   model?: unknown
   forked?: unknown

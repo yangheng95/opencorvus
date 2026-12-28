@@ -71,13 +71,24 @@ const CurrentProjectUpdateInput = z
   })
   .strict()
 
+const WorktreeBadRequestResponse = badRequestOrNamedErrorResponse(
+  "Project directory or Git worktree operation rejected",
+  "DirectoryRequiredError",
+  "WorktreeRemoveFailedError",
+)
+
 const ProjectDeleteInput = TaskCancellationRequestBody.extend({
   forceDirtyWorktrees: z.record(z.string().min(1), Worktree.RemoveInput.shape.forceDirtyDigest.unwrap()).optional(),
 })
 const deleteResponses = {
   200: { description: "Project deleted", content: { "application/json": { schema: resolver(ProjectDeleteResult) } } },
   ...errors(400, 404),
-  409: namedErrorResponse("Cancellation incomplete or worktree changes require confirmation", "TaskCancellationIncompleteError", "WorktreeDirtyError"),
+  409: namedErrorResponse(
+    "Cancellation incomplete or worktree changes require confirmation",
+    "TaskCancellationIncompleteError",
+    "WorktreeDirtyError",
+    "WorktreeUnmergedError",
+  ),
 }
 
 async function deleteBoundProject(c: Context, body: z.infer<typeof ProjectDeleteInput>, projectID?: string) {
@@ -317,7 +328,7 @@ export const ProjectRoutes = lazy(() =>
               },
             },
           },
-          400: badRequestOrNamedErrorResponse("Project directory or Git registry read rejected", "DirectoryRequiredError", "WorktreeRemoveFailedError"),
+          400: WorktreeBadRequestResponse,
           412: WorktreeNotGitResponse,
           ...errors(404, 500),
         },
@@ -389,11 +400,13 @@ export const ProjectRoutes = lazy(() =>
               },
             },
           },
-          ...errors(400, 404, 503),
+          400: WorktreeBadRequestResponse,
+          ...errors(404, 503),
           409: namedErrorResponse(
-            "Selected worktree changed, is owned by a Workspace lifecycle, or contains uncommitted changes",
+            "Selected worktree changed, is owned by a Workspace lifecycle, contains uncommitted changes, or has unmerged commits",
             "WorktreeOccurrenceChangedError",
             "WorktreeDirtyError",
+            "WorktreeUnmergedError",
             "WorkspaceLifecycleIdentityConflictError",
           ),
           412: WorktreeNotGitResponse,

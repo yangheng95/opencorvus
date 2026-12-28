@@ -350,7 +350,7 @@ export namespace Message {
         const continuationMetadata = continuation
           ? (await import("@/provider/transform")).ProviderTransform.compactionContinuationMetadata(model)
           : undefined
-        const rejectedCompaction = !continuation && (msg.info.author === "compaction" || msg.info.agent === "compaction")
+        const rejectedCompaction = CompactionHandoff.isRejectedAttemptMessage(msg.info)
         const parts = continuation
           ? compactionContinuationTextParts(msg.parts)
           : rejectedCompaction

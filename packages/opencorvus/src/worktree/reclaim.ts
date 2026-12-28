@@ -1,4 +1,5 @@
-import { Info, CreateFailedError, RemoveFailedError, occurrenceChanged } from "./contracts"
+import { Info, CreateFailedError, RemoveFailedError, WorktreeUnmergedError, occurrenceChanged } from "./contracts"
+import { inspectWorktreeBranchMergeState, worktreeUnmergedDigest } from "./branch-merge-state"
 import { WorktreeOwnershipCriticalSection } from "@/worktree/ownership-critical-section"
 import { Instance } from "../project/instance"
 import { Project } from "../project/project"
@@ -20,10 +21,12 @@ export async function retireMissingManagedWorktree(input: {
   directory: string
   branch: string
   requireMerged: boolean
+  enforceUnmergedGuard?: boolean
+  forceUnmergedDigest?: string
   expectedOccurrenceID?: string
   signal?: AbortSignal
 }): Promise<void> {
-  const { directory, branch, requireMerged, expectedOccurrenceID, signal } = input
+  const { directory, branch, requireMerged, enforceUnmergedGuard, forceUnmergedDigest, expectedOccurrenceID, signal } = input
   const ref = `refs/heads/${branch}`
   const options = { cwd: Instance.worktree, timeoutProfile: "fast" as const, abort: signal }
   const preserve = (reason: string) =>
@@ -44,10 +47,6 @@ export async function retireMissingManagedWorktree(input: {
   if (!primary?.branch || !primary.head || tip.exitCode !== 0 || !GitObjectIDSchema.safeParse(commit).success) {
     throw preserve("commit identity unavailable")
   }
-  if (requireMerged) {
-    const merged = await runGit(["merge-base", "--is-ancestor", commit, primary.head], options)
-    if (merged.exitCode !== 0) throw preserve(merged.exitCode === 1 ? "unmerged commits" : "ancestry unavailable")
-  }
   if (
     registration?.branch !== branch ||
     registration.head !== commit ||
@@ -66,6 +65,32 @@ export async function retireMissingManagedWorktree(input: {
   }
   if (expectedOccurrenceID && missingOccurrenceID !== expectedOccurrenceID) {
     throw occurrenceChanged(directory)
+  }
+  if (requireMerged || enforceUnmergedGuard) {
+    const mergeState = await inspectWorktreeBranchMergeState({
+      primaryDirectory: Instance.worktree,
+      branch,
+      commit,
+      entries,
+      signal,
+    })
+    if (mergeState.status === "unavailable") throw preserve(mergeState.reason)
+    if (mergeState.status === "unmerged") {
+      if (requireMerged) throw preserve("unmerged commits")
+      const digest = worktreeUnmergedDigest(missingOccurrenceID, mergeState.branch, mergeState.commit)
+      if (forceUnmergedDigest !== digest) {
+        throw new WorktreeUnmergedError({
+          directory,
+          branch: mergeState.branch,
+          commit: mergeState.commit,
+          primaryBranch: mergeState.primaryBranch,
+          forceUnmergedDigest: digest,
+          message:
+            `Refusing to remove worktree branch ${mergeState.branch} (${mergeState.commit.slice(0, 12)}) with commits not merged into ${mergeState.primaryBranch}. ` +
+            `Merge the branch first or confirm deletion with forceUnmergedDigest=${digest}.`,
+        })
+      }
+    }
   }
   const assertUnclaimed = () => {
     assertNoExternalDurableDirectoryOwner(directory, Instance.project.id)
@@ -115,12 +140,17 @@ export async function reclaimInfo(
   const entries = await readRegistry(Instance.worktree, signal)
   const primary = entries[0]
   const registration = await findWorktreeEntry(entries, directory)
-  const tip = await runGit(["rev-parse", "--verify", `${ref}^{commit}`], options)
-  const commit = outputText(tip.stdout)
-  if (!primary?.branch || !primary.head || tip.exitCode !== 0 || !GitObjectIDSchema.safeParse(commit).success)
-    throw preserve("commit identity unavailable")
-  const merged = await runGit(["merge-base", "--is-ancestor", commit, primary.head], options)
-  if (merged.exitCode !== 0) throw preserve(merged.exitCode === 1 ? "unmerged commits" : "ancestry unavailable")
+  const mergeState = await inspectWorktreeBranchMergeState({
+    primaryDirectory: Instance.worktree,
+    branch,
+    entries,
+    signal,
+  })
+  if (!primary?.branch || mergeState.status === "unavailable") {
+    throw preserve(mergeState.status === "unavailable" ? mergeState.reason : "commit identity unavailable")
+  }
+  if (mergeState.status === "unmerged") throw preserve("unmerged commits")
+  const commit = mergeState.commit
   if (
     registration?.branch !== branch ||
     registration.head !== commit ||

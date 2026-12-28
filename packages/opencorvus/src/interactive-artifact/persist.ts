@@ -248,7 +248,11 @@ export async function prepareInteractiveArtifact(input: {
 export function insertInteractiveArtifactInTransaction(
   db: Database.TxOrDb,
   record: InteractiveArtifactRecord,
-  options?: { toolName?: string; toolAttachments?: readonly ToolAttachmentInput[] },
+  options?: {
+    toolName?: string
+    toolAttachments?: readonly ToolAttachmentInput[]
+    knownAttachmentSizes?: ReadonlyMap<string, number>
+  },
 ) {
   const { id, messageID, sessionID, payload } = record
   const callID = record.mcpToolCallID ?? null
@@ -275,6 +279,7 @@ export function insertInteractiveArtifactInTransaction(
       record: existing,
       toolName: options?.toolName,
       toolAttachments: options?.toolAttachments,
+      knownAttachmentSizes: options?.knownAttachmentSizes,
     })
     return existing
   }
@@ -292,6 +297,7 @@ export function insertInteractiveArtifactInTransaction(
     record,
     toolName: options?.toolName,
     toolAttachments: options?.toolAttachments,
+    knownAttachmentSizes: options?.knownAttachmentSizes,
   })
   return record
 }

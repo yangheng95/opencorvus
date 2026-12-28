@@ -294,8 +294,8 @@ function truncatedDecision(stdout: string) {
 function parseJsonHookDecision(
   stdout: string,
   truncated = false,
-): (ParsedJsonHookDecision & { truncatedJsonFailure?: boolean }) | undefined {
-  if (!stdout.startsWith("{")) return undefined
+): (ParsedJsonHookDecision & { malformedJsonFailure?: "truncated" | "invalid_json" }) | undefined {
+  if (!stdout.trimStart().startsWith("{")) return undefined
   try {
     const parsed = JSON.parse(stdout)
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined
@@ -335,8 +335,8 @@ function parseJsonHookDecision(
       updatedInput,
     }
   } catch {
-    if (!truncated) return undefined
-    return truncatedDecision(stdout) ?? { truncatedJsonFailure: true }
+    if (truncated) return truncatedDecision(stdout) ?? { malformedJsonFailure: "truncated" }
+    return { malformedJsonFailure: "invalid_json" }
   }
 }
 
@@ -666,11 +666,21 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
     }
 
     const parsed = parseJsonHookDecision(result.stdout, result.truncated === true)
-    if (parsed?.truncatedJsonFailure) {
-      const reason = "Declarative hook returned a structured JSON response that exceeded the output size limit."
-      log.warn("declarative hook JSON response truncated", { event, hookName, source })
+    if (parsed?.malformedJsonFailure) {
+      const reason =
+        parsed.malformedJsonFailure === "truncated"
+          ? "Declarative hook returned a structured JSON response that exceeded the output size limit."
+          : "Declarative hook returned a malformed structured JSON response."
+      log.warn(
+        parsed.malformedJsonFailure === "truncated"
+          ? "declarative hook JSON response truncated"
+          : "declarative hook JSON response malformed",
+        { event, hookName, source },
+      )
       if (entry.fail_closed) {
         if (handleHookBlock(reason, "command") === "recorded") break
+      } else {
+        appendFeedback(reason)
       }
       continue
     }

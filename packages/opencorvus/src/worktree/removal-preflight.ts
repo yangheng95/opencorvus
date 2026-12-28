@@ -4,6 +4,7 @@ import path from "path"
 import fs from "fs/promises"
 import { Ownership } from "@/engine/ownership"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
+import { inspectWorktreeBranchMergeState, worktreeUnmergedDigest } from "./branch-merge-state"
 
 type Registration = { path: string; branch?: string; head?: string }
 type GitResult = { exitCode: number; stdout?: Uint8Array; stderr?: Uint8Array }
@@ -26,6 +27,14 @@ export function removalPreflight<Plan extends {
   ProjectDirectoryAdmission: { observeDirectory(path: string): Promise<Physical>; key(path: string): Promise<string> }
   RemoveFailedError: new (input: { message: string }) => Error
   WorktreeDirtyError: new (input: { directory: string; dirtyDigest: string; dirtyPaths: string[]; truncated: boolean; message: string }) => Error
+  WorktreeUnmergedError: new (input: {
+    directory: string
+    branch: string
+    commit: string
+    primaryBranch: string
+    forceUnmergedDigest: string
+    message: string
+  }) => Error
   directoryNamespaceMissing(directory: string): Promise<boolean>
   withGitLock<T>(run: () => Promise<T>): Promise<T>
   runGit(args: string[], options: { cwd: string; timeoutProfile: "fast" }): Promise<GitResult>
@@ -38,6 +47,7 @@ export function removalPreflight<Plan extends {
   worktreeOccurrenceID(directory: string, branch: string | undefined, generation: string): Promise<string>
 }) {
   const { ManagedRemovalPlan, Instance, Project, ProjectDirectoryAdmission, RemoveFailedError, WorktreeDirtyError,
+    WorktreeUnmergedError,
     directoryNamespaceMissing, withGitLock, runGit, outputText, errorText, assertSelectedOccurrence,
     readRegistry, listRegisteredWorktrees, findWorktreeEntry, worktreeOccurrenceID } = ops
 
@@ -293,29 +303,58 @@ export function removalPreflight<Plan extends {
    * Frozen removal plans predate the public occurrence selector. Derive it from
    * the verified registration without changing the durable plan format. */
   async function assertRemovalAuthorized(input: {
+    primaryDirectory?: string
     directory: string
     branch?: string
+    commit?: string
     projectGeneration: string
     occurrenceID?: string
     forceDirtyDigest?: string
+    forceUnmergedDigest?: string
     confirmationMode?: "single" | "project_map"
   }) {
     const occurrenceID = input.occurrenceID ??
       await worktreeOccurrenceID(input.directory, input.branch, input.projectGeneration)
     const dirty = await inspectDirtyWorktree(input.directory, occurrenceID)
-    if (!dirty.dirty || input.forceDirtyDigest === dirty.dirtyDigest) return
-    const confirmationHint =
-      input.confirmationMode === "project_map"
-        ? `forceDirtyWorktrees[${JSON.stringify(input.directory)}]=${JSON.stringify(dirty.dirtyDigest)}`
-        : `forceDirtyDigest=${dirty.dirtyDigest}`
-    throw new WorktreeDirtyError({
+    if (dirty.dirty && input.forceDirtyDigest !== dirty.dirtyDigest) {
+      const confirmationHint =
+        input.confirmationMode === "project_map"
+          ? `forceDirtyWorktrees[${JSON.stringify(input.directory)}]=${JSON.stringify(dirty.dirtyDigest)}`
+          : `forceDirtyDigest=${dirty.dirtyDigest}`
+      throw new WorktreeDirtyError({
+        directory: input.directory,
+        dirtyDigest: dirty.dirtyDigest,
+        dirtyPaths: dirty.dirtyPaths,
+        truncated: dirty.truncated,
+        message:
+          `Refusing to remove worktree with uncommitted or untracked changes (${dirty.dirtyPaths.length}${dirty.truncated ? "+" : ""} path(s)). ` +
+          `Commit, stash, or confirm discard with ${confirmationHint}.`,
+      })
+    }
+    if (!input.branch) return
+    const primaryDirectory = input.primaryDirectory ?? Instance.worktree
+    const mergeState = await inspectWorktreeBranchMergeState({
+      primaryDirectory,
+      branch: input.branch,
+      commit: input.commit,
+    })
+    if (mergeState.status === "merged") return
+    if (mergeState.status === "unavailable") {
+      throw new RemoveFailedError({
+        message: `Refusing to remove worktree branch ${mergeState.branch}: ${mergeState.reason}`,
+      })
+    }
+    const digest = worktreeUnmergedDigest(occurrenceID, mergeState.branch, mergeState.commit)
+    if (input.forceUnmergedDigest === digest) return
+    throw new WorktreeUnmergedError({
       directory: input.directory,
-      dirtyDigest: dirty.dirtyDigest,
-      dirtyPaths: dirty.dirtyPaths,
-      truncated: dirty.truncated,
+      branch: mergeState.branch,
+      commit: mergeState.commit,
+      primaryBranch: mergeState.primaryBranch,
+      forceUnmergedDigest: digest,
       message:
-        `Refusing to remove worktree with uncommitted or untracked changes (${dirty.dirtyPaths.length}${dirty.truncated ? "+" : ""} path(s)). ` +
-        `Commit, stash, or confirm discard with ${confirmationHint}.`,
+        `Refusing to remove worktree branch ${mergeState.branch} (${mergeState.commit.slice(0, 12)}) with commits not merged into ${mergeState.primaryBranch}. ` +
+        `Merge the branch first or confirm deletion with forceUnmergedDigest=${digest}.`,
     })
   }
 
@@ -324,6 +363,7 @@ export function removalPreflight<Plan extends {
     projectGeneration: string
     directories: readonly string[]
     digestFor: (directory: string) => string | undefined
+    unmergedDigestFor?: (directory: string) => string | undefined
     confirmationMode?: "single" | "project_map"
   }) {
     let registry: Registration[] | undefined
@@ -333,8 +373,13 @@ export function removalPreflight<Plan extends {
       const entry = await findWorktreeEntry(registry, directory)
       if (!entry) throw new RemoveFailedError({ message: `Managed worktree has no exact Git registration: ${directory}` })
       await assertRemovalAuthorized({
-        directory: entry.path, branch: entry.branch, projectGeneration: input.projectGeneration,
+        primaryDirectory: input.primaryDirectory,
+        directory: entry.path,
+        branch: entry.branch,
+        commit: entry.head,
+        projectGeneration: input.projectGeneration,
         forceDirtyDigest: input.digestFor(entry.path),
+        forceUnmergedDigest: input.unmergedDigestFor?.(entry.path),
         confirmationMode: input.confirmationMode,
       })
     }

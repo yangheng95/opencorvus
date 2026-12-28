@@ -14,6 +14,7 @@ export const QuickNoteTable = sqliteTable(
     tags: text().notNull().default("[]"),
     status: text().notNull().default("draft"),
     user_id: text(),
+    revision: integer().notNull().default(1),
     time_created: integer().notNull(),
     time_updated: integer().notNull(),
   },

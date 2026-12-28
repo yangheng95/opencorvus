@@ -218,125 +218,127 @@ export namespace SubagentRuntime {
   ): Promise<SubagentTurnOutcome> {
     const SessionPrompt = await sessionExecution.get().prompt()
     const streamErrors: SubagentStreamError[] = []
-    const errorUnsub = subscribeSessionStreamErrors({
-      sessionID: session.id,
-      agentID: input.agent,
-      onError: (err) => streamErrors.push(err),
-    })
     const { signal } = input
     let promptGenerationOwner: AbortSignal | undefined
     let executionInputID: string | undefined
     let completed: SubagentTurnOutcome | undefined
-    try {
-      input.onSessionStarted?.(session)
-      signal.throwIfAborted()
-      const runPrompt = async () => {
-        signal.throwIfAborted()
-        using _bridge = bridgeAbortSignal({ signal, session, resolveOrigin: cancelOrigin })
-        return await SessionPrompt.prompt({
-          sessionID: session.id,
-          messageID,
-          model: input.model,
-          agent: input.agent,
-          author: input.author ?? input.agent,
-          ...(input.tools ? { tools: { ...input.tools } } : {}),
-          parts: [{ type: "text", text: input.promptText }],
-        }, {
-          signal,
-          beforeVisibilityEffects(created) {
-            // Own the committed input even if the subsequent Part read fails.
-            Database.effect(() => {
-              receipt.time.created = created
-              executionInputID = messageID
-            })
-          },
-        })
-      }
-      const execute = () => SessionPrompt.withPromptOwnerCapture(session.id, (owner, _started, generation) => {
-        promptGenerationOwner = owner
-        receipt.promptGeneration = generation
-      }, runPrompt)
-      const result = input.withExecutionContext ? await input.withExecutionContext(execute) : await execute()
-      if (
-        result.info.role !== "assistant" || result.info.sessionID !== session.id ||
-        !Message.acceptsInputMessage(result.info, messageID)
-      ) {
-        throw new AgentRunError(session.kind, `${input.agent} returned a Message outside its child assistant reply`)
-      }
-      // A correction can own the last model step while the handoff still answers the original brief.
-      executionInputID = result.info.parentID
-      const finalMessageID = result.info.id
-      receipt.finalMessageID = finalMessageID
-      receipt.time.completed = result.info.time.completed
-      promptGenerationOwner = verifyPromptGenerationOwner({
+    input.onSessionStarted?.(session)
+    const runBody = async (): Promise<SubagentTurnOutcome> => {
+      const errorUnsub = subscribeSessionStreamErrors({
         sessionID: session.id,
-        finalMessageID: result.info.id,
-        authority: SessionPrompt,
-        label: `subagent child ${session.id}`,
+        agentID: input.agent,
+        onError: (err) => streamErrors.push(err),
       })
-      signal.throwIfAborted()
-      const hardError = buildHardErrorFromFinalMessage({ kind: session.kind, agentName: input.agent, finalMessage: result })
-      if (hardError) throw hardError
-      if (result.info.error && Message.AbortedError.isInstance(result.info.error)) {
-        throw new Message.AbortedError(result.info.error.data, { cause: result.info.error })
-      }
-      if (!isCompletedReplyToUserMessage(result, messageID)) {
-        throw new AgentRunError(session.kind, `${input.agent} returned an unsettled child reply`)
-      }
-      const handoff = extractTextHandoff(result)
-      if (!handoff) throw emptyHandoffError(session.kind, input.agent)
-      completed = { session, finalMessage: result, finalMessageID, inputMessageID: messageID, handoff, streamErrors }
-      const status = { type: "terminal", reason: "completed", final_message_id: finalMessageID } as const
       try {
-        await SessionStatus.set(session.id, status, { promptGenerationOwner, inputMessageID: executionInputID })
+        signal.throwIfAborted()
+        const runPrompt = async () => {
+          signal.throwIfAborted()
+          using _bridge = bridgeAbortSignal({ signal, session, resolveOrigin: cancelOrigin })
+          return await SessionPrompt.prompt({
+            sessionID: session.id,
+            messageID,
+            model: input.model,
+            agent: input.agent,
+            author: input.author ?? input.agent,
+            ...(input.tools ? { tools: { ...input.tools } } : {}),
+            parts: [{ type: "text", text: input.promptText }],
+          }, {
+            signal,
+            beforeVisibilityEffects(created) {
+              // Own the committed input even if the subsequent Part read fails.
+              Database.effect(() => {
+                receipt.time.created = created
+                executionInputID = messageID
+              })
+            },
+          })
+        }
+        const result = await SessionPrompt.withPromptOwnerCapture(session.id, (owner, _started, generation) => {
+          promptGenerationOwner = owner
+          receipt.promptGeneration = generation
+        }, runPrompt)
+        if (
+          result.info.role !== "assistant" || result.info.sessionID !== session.id ||
+          !Message.acceptsInputMessage(result.info, messageID)
+        ) {
+          throw new AgentRunError(session.kind, `${input.agent} returned a Message outside its child assistant reply`)
+        }
+        // A correction can own the last model step while the handoff still answers the original brief.
+        executionInputID = result.info.parentID
+        const finalMessageID = result.info.id
+        receipt.finalMessageID = finalMessageID
+        receipt.time.completed = result.info.time.completed
+        promptGenerationOwner = verifyPromptGenerationOwner({
+          sessionID: session.id,
+          finalMessageID: result.info.id,
+          authority: SessionPrompt,
+          label: `subagent child ${session.id}`,
+        })
+        signal.throwIfAborted()
+        const hardError = buildHardErrorFromFinalMessage({ kind: session.kind, agentName: input.agent, finalMessage: result })
+        if (hardError) throw hardError
+        if (result.info.error && Message.AbortedError.isInstance(result.info.error)) {
+          throw new Message.AbortedError(result.info.error.data, { cause: result.info.error })
+        }
+        if (!isCompletedReplyToUserMessage(result, messageID)) {
+          throw new AgentRunError(session.kind, `${input.agent} returned an unsettled child reply`)
+        }
+        const handoff = extractTextHandoff(result)
+        if (!handoff) throw emptyHandoffError(session.kind, input.agent)
+        completed = { session, finalMessage: result, finalMessageID, inputMessageID: messageID, handoff, streamErrors }
+        const status = { type: "terminal", reason: "completed", final_message_id: finalMessageID } as const
+        try {
+          await SessionStatus.set(session.id, status, { promptGenerationOwner, inputMessageID: executionInputID })
+        } catch (error) {
+          // The bridge may have committed before a later subscriber rejected.
+          const terminal = readSessionTerminalReceipt(session.id, executionInputID)
+          if (!terminal || !SessionStatus.sameSessionStatus(terminal.status, status)) throw error
+          await SessionStatus.settle(session.id, status, { inputMessageID: executionInputID }, () => terminal.status)
+          log.warn("completed subagent publication failed after commit", { sessionID: session.id, error })
+        }
+        await notifySubagentStop(session.directory, {
+          sessionID: session.id,
+          ...(session.parentID ? { parentSessionID: session.parentID } : {}),
+          agent: input.agent,
+          finalMessageID,
+        }, handoff)
+        return completed
       } catch (error) {
-        // The bridge may have committed before a later subscriber rejected.
-        const terminal = readSessionTerminalReceipt(session.id, executionInputID)
-        if (!terminal || !SessionStatus.sameSessionStatus(terminal.status, status)) throw error
-        await SessionStatus.settle(session.id, status, { inputMessageID: executionInputID }, () => terminal.status)
-        log.warn("completed subagent publication failed after commit", { sessionID: session.id, error })
-      }
-      await notifySubagentStop(session.directory, {
-        sessionID: session.id,
-        ...(session.parentID ? { parentSessionID: session.parentID } : {}),
-        agent: input.agent,
-        finalMessageID,
-      }, handoff)
-      return completed
-    } catch (error) {
-      if (completed) throw error
-      // Decide once, before publication. A subscriber can stop the parent
-      // after the error is committed but before the handle's rejection runs.
-      const cause = signal.aborted ? signal.reason : error
-      if (isExecutionCancellationError(cause)) receipt.cancellationReason = cause.message
-      else if (signal.aborted || (cause instanceof DOMException && cause.name === "AbortError") ||
-        (cause != null && Message.AbortedError.isInstance(cause))) {
-        receipt.cancellationReason = cancellationReasonText(cause)
-      }
-      // Before admission there is no execution to settle on this session.
-      if (!executionInputID) throw error
-      const status: SessionStatus.Info = {
-        type: "terminal",
-        reason: receipt.cancellationReason === undefined ? "error" : "aborted",
-        error: receipt.cancellationReason ?? (error instanceof Error ? error.message : String(error)),
-        ...(receipt.finalMessageID ? { final_message_id: receipt.finalMessageID } : {}),
-      }
-      await SessionStatus.set(session.id, status, { promptGenerationOwner, inputMessageID: executionInputID })
-      if (!receipt.finalMessageID) {
-        // Without a final reply the inbox keys this wake by the settlement time.
-        // Use the same instant a reopened parent will see, before notifying it.
-        const terminal = readSessionTerminalReceipt(session.id, executionInputID)
-        if (terminal && SessionStatus.sameSessionStatus(terminal.status, status)) {
-          receipt.time.completed = terminal.event.time.emitted
+        if (completed) throw error
+        // Decide once, before publication. A subscriber can stop the parent
+        // after the error is committed but before the handle's rejection runs.
+        const cause = signal.aborted ? signal.reason : error
+        if (isExecutionCancellationError(cause)) receipt.cancellationReason = cause.message
+        else if (signal.aborted || (cause instanceof DOMException && cause.name === "AbortError") ||
+          (cause != null && Message.AbortedError.isInstance(cause))) {
+          receipt.cancellationReason = cancellationReasonText(cause)
+        }
+        // Before admission there is no execution to settle on this session.
+        if (!executionInputID) throw error
+        const status: SessionStatus.Info = {
+          type: "terminal",
+          reason: receipt.cancellationReason === undefined ? "error" : "aborted",
+          error: receipt.cancellationReason ?? (error instanceof Error ? error.message : String(error)),
+          ...(receipt.finalMessageID ? { final_message_id: receipt.finalMessageID } : {}),
+        }
+        await SessionStatus.set(session.id, status, { promptGenerationOwner, inputMessageID: executionInputID })
+        if (!receipt.finalMessageID) {
+          // Without a final reply the inbox keys this wake by the settlement time.
+          // Use the same instant a reopened parent will see, before notifying it.
+          const terminal = readSessionTerminalReceipt(session.id, executionInputID)
+          if (terminal && SessionStatus.sameSessionStatus(terminal.status, status)) {
+            receipt.time.completed = terminal.event.time.emitted
+          }
+        }
+        throw error
+      } finally {
+        errorUnsub()
+        if (promptGenerationOwner?.aborted) {
+          await SessionPrompt.waitForOwnedFinish(session.id, session.directory, promptGenerationOwner)
         }
       }
-      throw error
-    } finally {
-      errorUnsub()
-      if (promptGenerationOwner?.aborted) {
-        await SessionPrompt.waitForOwnedFinish(session.id, session.directory, promptGenerationOwner)
-      }
     }
+    return input.withExecutionContext ? await input.withExecutionContext(runBody) : await runBody()
   }
 
   function createHandle(
@@ -429,6 +431,7 @@ export namespace SubagentRuntime {
 
   export const registerManagedRun = managed.registerManagedRun
   export const getManagedRun = managed.getManagedRun
+  export const isManagedRunConsumed = managed.isManagedRunConsumed
   export const observeManagedRuns = managed.observeManagedRuns
   export const listManagedRuns = managed.listManagedRuns
   export const listManagedRunPage = managed.listManagedRunPage

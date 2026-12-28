@@ -1,6 +1,7 @@
 import { AgentProfileRegistry } from "@/agent/profile"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { EffectiveConfig } from "@/config/effective"
+import { runWithInitializedIndependentProject } from "@/project/independent-project-execution"
 import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
 import {
@@ -523,26 +524,43 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
     const createdWorktree = !resumed && input.isolation === "worktree" ? await createSubagentWorktree(Instance.worktree) : undefined
     const worktreeDirectory = inheritedDirectory ?? createdWorktree?.worktreeDir
     const childDirectory = worktreeDirectory ?? resumed?.child.directory ?? parent.directory
-    const delegation: SessionLocalDelegationMetadata = inherited ?? {
-      kind: "session-local",
-      profileID: profile.id,
-      parentAgent: ctx.agent,
-      parentMessageID: ctx.messageID,
-      parentToolCallID: ctx.callID,
-      ...(readOnly ? { readOnly: true } : {}),
-      ...(forkContext ? { forked: true } : {}),
-      ...(input.model ? { model: `${model.providerID}/${model.id}` } : {}),
-      ...(createdWorktree
-        ? {
-            worktreeIsolation: true,
-            worktreeDirectory: createdWorktree.worktreeDir,
-            baseWorktree: createdWorktree.baseWorktree,
-            baseHead: createdWorktree.baseHead,
-            worktreeBaselineDigests: createdWorktree.baselineDigests,
-            worktreeParentBaselineDigests: createdWorktree.parentBaselineDigests,
-            worktreeState: "active" satisfies SubagentWorktreeState,
-          }
-        : {}),
+    const delegation: SessionLocalDelegationMetadata = inherited
+      ? {
+          ...inherited,
+          parentAgent: ctx.agent,
+          parentMessageID: ctx.messageID,
+          parentToolCallID: ctx.callID,
+          parentDirectory: parent.directory,
+          background,
+        }
+      : {
+          kind: "session-local",
+          profileID: profile.id,
+          parentAgent: ctx.agent,
+          parentMessageID: ctx.messageID,
+          parentToolCallID: ctx.callID,
+          parentDirectory: parent.directory,
+          ...(background ? { background: true } : {}),
+          ...(readOnly ? { readOnly: true } : {}),
+          ...(forkContext ? { forked: true } : {}),
+          ...(input.model ? { model: `${model.providerID}/${model.id}` } : {}),
+          ...(createdWorktree
+            ? {
+                worktreeIsolation: true,
+                worktreeDirectory: createdWorktree.worktreeDir,
+                baseWorktree: createdWorktree.baseWorktree,
+                baseHead: createdWorktree.baseHead,
+                worktreeBaselineDigests: createdWorktree.baselineDigests,
+                worktreeParentBaselineDigests: createdWorktree.parentBaselineDigests,
+                worktreeState: "active" satisfies SubagentWorktreeState,
+              }
+            : {}),
+        }
+    if (resumed) {
+      await Session.mergeMetadata({
+        sessionID: resumed.child.id,
+        patch: { delegation: delegation as Record<string, unknown> },
+      })
     }
     const commonTurnInput: SubagentTurnExecutionInput = {
       agent: ctx.agent,
@@ -559,9 +577,15 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
       tools: { ...ctx.executionSurface?.switches, ...profile.toolSet.defaultSwitches },
       permission: AgentProfileRegistry.mergeDelegatedPermissions(profile, parent.permission),
       signal: background ? undefined : ctx.abort,
-      withExecutionContext: worktreeDirectory
-        ? async <T>(fn: () => Promise<T>): Promise<T> => await Instance.provide({ directory: worktreeDirectory, fn })
-        : undefined,
+      // Detached background subagents outlive the parent HTTP turn and therefore
+      // must own a fresh, independent project execution lease through terminal
+      // status publication regardless of shared vs worktree isolation.
+      withExecutionContext: background
+        ? async <T>(fn: () => Promise<T>): Promise<T> =>
+            await runWithInitializedIndependentProject({ directory: childDirectory, fn })
+        : worktreeDirectory
+          ? async <T>(fn: () => Promise<T>): Promise<T> => await Instance.provide({ directory: worktreeDirectory, fn })
+          : undefined,
       fallbackCancellation: {
         actor: "runtime",
         source: "delegate_agent.parent_signal",

@@ -5,8 +5,8 @@ import { createNote, deleteNote, getNote, listNotes, updateNote } from "./servic
 import { QuickNoteContent } from "./text-processor"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import z from "zod"
-import { errors } from "@/server/error"
-import { HttpOptionalDirectoryQuery } from "@/server/query-schema"
+import { errors, namedErrorResponse } from "@/server/error"
+import { decimalCursor, HttpOptionalDirectoryQuery } from "@/server/query-schema"
 
 const CreateQuickNoteRequest = z
   .object({
@@ -18,6 +18,14 @@ const CreateQuickNoteRequest = z
 const UpdateQuickNoteRequest = z
   .object({
     content: QuickNoteContent,
+    expectedRevision: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .meta({
+        description: "Optional optimistic concurrency revision; mismatches return 409 QuickNoteRevisionConflictError.",
+      }),
   })
   .strict()
   .meta({ ref: "UpdateQuickNoteRequest" })
@@ -29,6 +37,7 @@ const QuickNoteItemSchema = z
     content: z.string(),
     summary: z.string(),
     status: z.string(),
+    revision: z.number().int().positive(),
     time_created: z.number().int(),
     time_updated: z.number().int(),
   })
@@ -40,6 +49,7 @@ const CreateQuickNoteResponse = z
     data: z.object({
       note_id: z.string(),
       summary: z.string(),
+      revision: z.number().int().positive(),
     }),
   })
   .meta({ ref: "CreateQuickNoteResponse" })
@@ -80,6 +90,22 @@ const QuickNoteItemQuery = z
     directory: HttpOptionalDirectoryQuery,
   })
   .strict()
+
+const DeleteQuickNoteQuery = z
+  .object({
+    directory: HttpOptionalDirectoryQuery,
+    expectedRevision: decimalCursor(z.number().int().positive())
+      .optional()
+      .meta({
+        description: "Optional optimistic concurrency revision; mismatches return 409 QuickNoteRevisionConflictError.",
+      }),
+  })
+  .strict()
+
+const QuickNoteRevisionConflictResponse = namedErrorResponse(
+  "QuickNote was modified concurrently",
+  "QuickNoteRevisionConflictError",
+)
 
 const ListQuickNotesQuery = z
   .object({
@@ -181,19 +207,23 @@ export const QuickNoteRoutes = lazy(() =>
             },
           },
           ...errors(400, 404),
+          409: QuickNoteRevisionConflictResponse,
         },
       }),
       validator("param", NoteParam),
       validator("query", QuickNoteItemQuery),
       validator("json", UpdateQuickNoteRequest),
-      (c) =>
-        c.json({
+      (c) => {
+        const body = c.req.valid("json")
+        return c.json({
           code: 200,
           data: updateNote({
             noteID: c.req.valid("param").noteID,
-            content: c.req.valid("json").content,
+            content: body.content,
+            expectedRevision: body.expectedRevision,
           }),
-        }),
+        })
+      },
     )
     .delete(
       "/notes/:noteID",
@@ -211,11 +241,19 @@ export const QuickNoteRoutes = lazy(() =>
             },
           },
           ...errors(400, 404),
+          409: QuickNoteRevisionConflictResponse,
         },
       }),
       validator("param", NoteParam),
-      validator("query", QuickNoteItemQuery),
+      validator("query", DeleteQuickNoteQuery),
       validateEmptyOptionalJsonBody,
-      (c) => c.json({ code: 200, data: deleteNote({ noteID: c.req.valid("param").noteID }) }),
+      (c) =>
+        c.json({
+          code: 200,
+          data: deleteNote({
+            noteID: c.req.valid("param").noteID,
+            expectedRevision: c.req.valid("query").expectedRevision,
+          }),
+        }),
     ),
 )

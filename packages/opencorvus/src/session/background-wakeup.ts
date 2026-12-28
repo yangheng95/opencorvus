@@ -2,7 +2,7 @@ import { inboxExecution } from "@/application/execution"
 import { isDeepStrictEqual } from "node:util"
 import { currentMissionExecutionClosure, currentMissionExecutionClosureInTransaction } from "@/mission/execution-closure"
 import { Instance, reenterActiveInstance } from "@/project/instance"
-import type { ManagedSubagentRunSnapshot } from "@/runtime/subagent-runtime"
+import { SubagentRuntime, type ManagedSubagentRunSnapshot } from "@/runtime/subagent-runtime"
 import type { BackgroundProcessExit } from "@/shell/background-registry"
 import type { PersistentShellBackgroundSettledEvent } from "@/shell/persistent-shell"
 import { Database } from "@/storage/db"
@@ -13,7 +13,11 @@ import { sliceUtf16 } from "@/util/utf8"
 import { Session } from "./index"
 import { SessionInbox } from "./inbox"
 import { MessageStore } from "./message-store"
-import type { SubagentWorktreeSummary } from "./subagent-worktree"
+import {
+  inspectSubagentWorktree,
+  readSessionDelegationMetadata,
+  type SubagentWorktreeSummary,
+} from "./subagent-worktree"
 
 const log = Log.create({ service: "session.background-wakeup" })
 
@@ -169,6 +173,44 @@ export namespace BackgroundWakeup {
           },
         }
       },
+    })
+  }
+
+  /**
+   * Durable settlement wake reconciliation for background subagents recovered
+   * across process restarts (e.g. cold-recovered permission continuation where
+   * the parent's in-memory `registerManagedRun` observer no longer exists).
+   * Shares the exact deterministic `subagentRequestID` idempotency key with
+   * live `notifySubagentSettled`, so duplicate or already-collected settlements
+   * produce at most one parent wakeup.
+   */
+  export async function reconcileSubagentSettlement(input: { childSessionID: string }): Promise<void> {
+    const projectID = Instance.project.id
+    let child: Session.Info
+    try {
+      child = Database.use((db) => Session.readLiveInTransaction(db, { sessionID: input.childSessionID, projectID }))
+    } catch {
+      return
+    }
+    if (!child.parentID) return
+    const delegation = readSessionDelegationMetadata(child)
+    if (!delegation || delegation.kind !== "session-local" || delegation.background !== true) return
+    const originMessageID =
+      typeof delegation.parentMessageID === "string" ? delegation.parentMessageID.trim() : ""
+    if (!originMessageID) return
+    const parentDirectory =
+      typeof delegation.parentDirectory === "string" && delegation.parentDirectory.trim()
+        ? delegation.parentDirectory
+        : child.directory
+    const snapshot = SubagentRuntime.getManagedRun(child.parentID, child.id)
+    if (!snapshot || (snapshot.status !== "completed" && snapshot.status !== "error")) return
+    if (SubagentRuntime.isManagedRunConsumed(child.parentID, child.id)) return
+    await notifySubagentSettled({
+      directory: parentDirectory,
+      originMessageID,
+      inspectWorktree: () => inspectSubagentWorktree(delegation),
+      snapshot,
+      isConsumed: () => SubagentRuntime.isManagedRunConsumed(child.parentID!, child.id),
     })
   }
 

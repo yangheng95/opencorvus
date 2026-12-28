@@ -36,7 +36,7 @@ import {
   type CommandLoadDiagnostic,
 } from "./plugins"
 import { assertGlobalConfigFile } from "./global"
-import { setupDefaultTerminalProfiles } from "@/system-terminal/default-profiles"
+import { resolveEffectiveTerminalConfig } from "@/system-terminal/default-profiles"
 
 export type LoadedState = Awaited<ReturnType<typeof loadStateOnce>>
 
@@ -270,10 +270,8 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
   for (const name of Object.keys(managed.command ?? {})) delete commandDiagnostics[name]
 
   if (!result.username) result.username = os.userInfo().username
-  if (!result.terminal) {
-    const defaultTerminal = setupDefaultTerminalProfiles()
-    if (defaultTerminal) result.terminal = defaultTerminal
-  }
+  const effectiveTerminal = resolveEffectiveTerminalConfig(result.terminal)
+  if (effectiveTerminal) result.terminal = effectiveTerminal
   // Apply flag overrides for compaction settings
   if (Flag.OPENCORVUS_DISABLE_AUTOCOMPACT) {
     result.compaction = { ...result.compaction, auto: false }

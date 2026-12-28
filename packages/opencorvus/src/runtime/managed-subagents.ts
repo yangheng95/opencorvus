@@ -253,13 +253,23 @@ function snapshotsOf(
   runs: readonly (ManagedSubagentEntry | ManagedSubagentRunSnapshot)[],
   missing: "omit" | "error" = "error",
 ): ManagedSubagentRunSnapshot[] {
-  const ids = runs.flatMap(run => "handle" in run ? [run.sessionID] : [])
+  const localRuns = runs.filter((run): run is ManagedSubagentEntry => "handle" in run)
+  const ids = localRuns.map(run => run.sessionID)
+  const projectIDs = [...new Set(localRuns.map(run => run.handle.session.projectID))]
+  const projectFilter =
+    projectIDs.length === 1
+      ? sql`likely(${eq(SessionTable.project_id, projectIDs[0]!)})`
+      : projectIDs.length > 1
+        ? inArray(SessionTable.project_id, projectIDs)
+        : ProjectInstanceContext.tryUse()?.project.id
+          ? sql`likely(${eq(SessionTable.project_id, ProjectInstanceContext.tryUse()!.project.id)})`
+          : undefined
   const titles = new Map(ids.length ? Database.use(db => db
     .select({ id: SessionTable.id, title: SessionTable.title })
     .from(SessionTable)
     .where(and(
       inArray(SessionTable.id, ids),
-      sql`likely(${eq(SessionTable.project_id, ProjectInstanceContext.use().project.id)})`,
+      projectFilter,
       sessionNotDeletedSql(SessionTable.id),
     ))
     .all().map(row => [row.id, row.title] as const)) : [])
@@ -270,6 +280,11 @@ function snapshotsOf(
     if (missing === "omit") return []
     throw new NotFoundError({ message: `Session not found: ${run.sessionID}` })
   })
+}
+
+export function isManagedRunConsumed(parentSessionID: string, sessionID: string): boolean {
+  const entry = managedSubagentStore().bySessionID.get(sessionID)
+  return entry?.parentSessionID === parentSessionID && entry.consumedByParent === true
 }
 
 export function getManagedRun(parentSessionID: string, sessionID: string): ManagedSubagentRunSnapshot | undefined {

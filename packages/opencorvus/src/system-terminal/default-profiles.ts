@@ -193,3 +193,60 @@ export function setupDefaultTerminalProfiles(): Config.Terminal | undefined {
     resolveCommand: resolveExecutableFile,
   })
 }
+
+/**
+ * Single source of truth for merging a user-supplied terminal configuration
+ * with system-discovered default profiles. When `profiles` is omitted (for
+ * example `{ default_profile_id: "cmd" }`), system defaults remain populated
+ * and the requested `default_profile_id` selects from them.
+ */
+export function resolveEffectiveTerminalConfig(
+  configured?: Config.Terminal,
+  defaults: Config.Terminal | undefined = setupDefaultTerminalProfiles(),
+): Config.Terminal | undefined {
+  if (!configured) return defaults
+  if (configured.profiles !== undefined) return configured
+  if (!defaults) return configured
+  return {
+    ...defaults,
+    ...(configured.default_profile_id !== undefined ? { default_profile_id: configured.default_profile_id } : {}),
+  }
+}
+
+export type TerminalRegistryInspection =
+  | {
+      ok: true
+      defaultProfileID: string
+      profiles: Record<string, Config.TerminalProfile>
+    }
+  | {
+      ok: false
+      message: string
+    }
+
+export function inspectTerminalConfigRegistry(
+  configured?: Config.Terminal,
+  defaults?: Config.Terminal,
+): TerminalRegistryInspection {
+  const terminal = resolveEffectiveTerminalConfig(configured, defaults)
+  if (!terminal?.profiles || Object.keys(terminal.profiles).length === 0) {
+    return { ok: false, message: "Terminal profiles are not configured" }
+  }
+  if (!terminal.default_profile_id || !terminal.default_profile_id.trim()) {
+    return { ok: false, message: "Terminal default_profile_id is not configured" }
+  }
+  if (!Object.hasOwn(terminal.profiles, terminal.default_profile_id)) {
+    return {
+      ok: false,
+      message: `Terminal default_profile_id references unknown profile: ${terminal.default_profile_id}`,
+    }
+  }
+  const profiles: Record<string, Config.TerminalProfile> = Object.create(null)
+  for (const [id, profile] of Object.entries(terminal.profiles)) {
+    if (!id.trim()) {
+      return { ok: false, message: "Terminal profile id must not be empty or whitespace" }
+    }
+    profiles[id] = profile
+  }
+  return { ok: true, defaultProfileID: terminal.default_profile_id, profiles }
+}

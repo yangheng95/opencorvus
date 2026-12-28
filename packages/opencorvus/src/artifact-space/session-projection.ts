@@ -255,6 +255,7 @@ export function syncInteractiveArtifactInTransaction(
     record: Pick<InteractiveArtifactRecord, "id" | "messageID" | "sessionID" | "payload" | "timeCreated" | "timeUpdated">
     toolName?: string
     toolAttachments?: readonly ToolAttachmentInput[]
+    knownAttachmentSizes?: ReadonlyMap<string, number>
   },
   write: Write,
 ): void {
@@ -284,7 +285,12 @@ export function syncInteractiveArtifactInTransaction(
     )
     const source = officeDeliverySource(attachments, attachments.find(att => att.sourceSha)?.sourceSha)
     if (source) {
-      const identity = fileIdentity(db, ctx, source.url, source.byteSize ?? source.size)
+      const identity = fileIdentity(
+        db,
+        ctx,
+        source.url,
+        source.byteSize ?? source.size ?? input.knownAttachmentSizes?.get(source.url),
+      )
       officeSourceMime = source.mime
       officeSourceFilename =
         sanitizeAttachmentDownloadFilename(source.filename) ??
@@ -363,6 +369,7 @@ export function syncToolOutcomeAttachmentsInTransaction(
     toolPartID: string
     toolName: string
     attachments: readonly ToolAttachmentInput[]
+    knownAttachmentSizes?: ReadonlyMap<string, number>
     timeCreated: number
     completedAt?: number
   },
@@ -378,6 +385,7 @@ export function syncToolOutcomeAttachmentsInTransaction(
     projectFile(db, ctx, {
       partID: input.toolPartID, messageID: input.messageID, toolName: input.toolName,
       timeCreated: time, timeUpdated: time, attachment,
+      knownAttachmentSizes: input.knownAttachmentSizes,
     }, write)
   }
 }
@@ -390,6 +398,7 @@ export function syncAssistantFilePartInTransaction(
     sessionID: string
     messageRole: string
     partData: PartData
+    knownAttachmentSizes?: ReadonlyMap<string, number>
     timeCreated: number
     timeUpdated: number
   },
@@ -413,6 +422,7 @@ function projectFile(
   db: Database.TxOrDb, ctx: SessionOwnerContext,
   input: {
     attachment: ToolAttachmentInput; messageID: string; partID: string; toolName?: string
+    knownAttachmentSizes?: ReadonlyMap<string, number>
     timeCreated: number; timeUpdated: number
   },
   write: Write,
@@ -426,7 +436,7 @@ function projectFile(
     sanitizeAttachmentDownloadFilename(basenameOfPath(url)) ??
     basenameOfPath(url)
   if (!mime || isInternalReceiptOrNoiseAttachment({ url, mime, filename })) return
-  const identity = fileIdentity(db, ctx, url, attachment.size)
+  const identity = fileIdentity(db, ctx, url, attachment.size ?? input.knownAttachmentSizes?.get(url))
   if (!identity) return
   // The capture tool copies the already published task resource into the message
   // for model inspection. Only collapse an exact match in this Task.

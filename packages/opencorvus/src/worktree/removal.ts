@@ -14,7 +14,7 @@ import {
   afterPhysicalDirectoryRemoval,
 } from "./lifecycle-hooks"
 import { Instance } from "../project/instance"
-import { occurrenceChanged, RemoveFailedError, NotGitError, RemoveInput, WorktreeDirtyError } from "./contracts"
+import { occurrenceChanged, RemoveFailedError, NotGitError, RemoveInput, WorktreeDirtyError, WorktreeUnmergedError } from "./contracts"
 import { Ownership } from "@/engine/ownership"
 import { listRegisteredWorktrees, type RegisteredWorktreeEntry, readRegistry, findWorktreeEntry, worktreeOccurrenceID } from "./registry"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
@@ -45,6 +45,7 @@ export const {
   captureManagedRemovalPlan, inspectManagedRemovalSettlement, assertRemovalAuthorized, preflightManagedRemoval,
 } = removalPreflight({
   ManagedRemovalPlan, Instance, Project, ProjectDirectoryAdmission, RemoveFailedError, WorktreeDirtyError,
+  WorktreeUnmergedError,
   directoryNamespaceMissing, withGitLock, runGit, outputText, errorText, assertSelectedOccurrence,
   readRegistry, listRegisteredWorktrees, findWorktreeEntry, worktreeOccurrenceID,
 })
@@ -59,6 +60,7 @@ export async function removeManagedProjectWorktreeDirectory(input: {
   projectDeletionAdmission?: ProjectDeletionRegistryAdmission
   releaseSandboxOwnership?: boolean
   forceDirtyDigest?: string
+  forceUnmergedDigest?: string
   ownershipAcquisition?: WorktreeOwnershipCriticalSection.Acquisition
 }): Promise<{
   directory: string
@@ -252,11 +254,14 @@ export async function removeManagedProjectWorktreeDirectory(input: {
               if (directoryIdentity.status === "present") {
                 if (input.occurrenceID) await assertSelectedOccurrence(input.directory, registeredTarget, input.occurrenceID)
                 await assertRemovalAuthorized({
+                  primaryDirectory: immutableRemoval.primaryDirectory,
                   directory: directoryIdentity.requested,
                   branch: immutableRemoval.registration.branch,
+                  commit: immutableRemoval.registration.targetCommit,
                   projectGeneration: immutableRemoval.projectGeneration,
                   occurrenceID: input.occurrenceID,
                   forceDirtyDigest: input.forceDirtyDigest,
+                  forceUnmergedDigest: input.forceUnmergedDigest,
                 })
               }
               lease.assertOwned()
@@ -383,7 +388,7 @@ export async function removeDirectoryWithinDeadline(
     try {
       return await remove()
     } catch (cause) {
-      if (WorktreeDirtyError.isInstance(cause)) throw cause
+      if (WorktreeDirtyError.isInstance(cause) || WorktreeUnmergedError.isInstance(cause)) throw cause
       const code = (cause as NodeJS.ErrnoException).code
       if (
         !code ||
@@ -539,6 +544,7 @@ export async function removeWithAcquisition(
     occurrenceID: input.occurrenceID,
     releaseSandboxOwnership: true,
     forceDirtyDigest: input.forceDirtyDigest,
+    forceUnmergedDigest: input.forceUnmergedDigest,
     ownershipAcquisition,
   })
   if (!result.removed) {

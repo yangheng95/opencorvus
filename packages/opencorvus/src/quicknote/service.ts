@@ -4,14 +4,27 @@
  */
 
 import { and, asc, Database, eq, isNull, NotFoundError } from "@/storage/db"
+import { NamedError } from "@opencorvus-ai/util/error"
+import z from "zod"
 import { Identifier } from "@/id/id"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { QuickNoteTable } from "./quicknote.sql"
 import { extractTitle, QuickNoteContent, MAX_CONTENT_LENGTH } from "./text-processor"
 
+export const QuickNoteRevisionConflictError = NamedError.create(
+  "QuickNoteRevisionConflictError",
+  z.object({
+    noteID: z.string(),
+    expectedRevision: z.number().int().positive(),
+    currentRevision: z.number().int().positive(),
+    message: z.string(),
+  }),
+)
+
 export interface CreateNoteResult {
   note_id: string
   summary: string
+  revision: number
 }
 
 export interface QuickNoteItem {
@@ -20,6 +33,7 @@ export interface QuickNoteItem {
   content: string
   summary: string
   status: string
+  revision: number
   time_created: number
   time_updated: number
 }
@@ -39,6 +53,7 @@ function toQuickNoteItem(row: typeof QuickNoteTable.$inferSelect): QuickNoteItem
     content: row.content,
     summary: row.summary,
     status: row.status,
+    revision: row.revision,
     time_created: row.time_created,
     time_updated: row.time_updated,
   }
@@ -67,13 +82,14 @@ export function createNote(input: { content: string; projectID?: string }): Crea
         summary,
         tags: "[]",
         status: "draft",
+        revision: 1,
         time_created: now,
         time_updated: now,
       })
       .run()
   })
 
-  return { note_id: noteId, summary }
+  return { note_id: noteId, summary, revision: 1 }
 }
 
 export function listNotes(input?: { projectID?: string; query?: string }): QuickNoteItem[] {
@@ -109,8 +125,13 @@ export function getNote(input: { noteID: string; projectID?: string }): QuickNot
   return toQuickNoteItem(row)
 }
 
-export function updateNote(input: { noteID: string; content: string; projectID?: string }): QuickNoteItem {
-  const { content } = input
+export function updateNote(input: {
+  noteID: string
+  content: string
+  expectedRevision?: number
+  projectID?: string
+}): QuickNoteItem {
+  const { content, expectedRevision } = input
   if (!content.trim()) {
     throw new Error("内容不能为空白字符")
   }
@@ -129,33 +150,67 @@ export function updateNote(input: { noteID: string; content: string; projectID?:
     if (!existing) {
       throw new NotFoundError({ message: `QuickNote not found: ${input.noteID}` })
     }
+    if (expectedRevision !== undefined && existing.revision !== expectedRevision) {
+      throw new QuickNoteRevisionConflictError({
+        noteID: input.noteID,
+        expectedRevision,
+        currentRevision: existing.revision,
+        message: `QuickNote ${input.noteID} revision mismatch: expected ${expectedRevision}, current ${existing.revision}`,
+      })
+    }
+    const nextRevision = existing.revision + 1
     const updatedAt = Math.max(now, existing.time_updated)
     db.update(QuickNoteTable)
-      .set({ content, summary, time_updated: updatedAt })
-      .where(and(eq(QuickNoteTable.id, input.noteID), scopeCondition(projectID)))
+      .set({ content, summary, revision: nextRevision, time_updated: updatedAt })
+      .where(
+        and(
+          eq(QuickNoteTable.id, input.noteID),
+          scopeCondition(projectID),
+          eq(QuickNoteTable.revision, existing.revision),
+        ),
+      )
       .run()
     return toQuickNoteItem({
       ...existing,
       content,
       summary,
+      revision: nextRevision,
       time_updated: updatedAt,
     })
   })
 }
 
-export function deleteNote(input: { noteID: string; projectID?: string }): { note_id: string; deleted: true } {
+export function deleteNote(input: {
+  noteID: string
+  expectedRevision?: number
+  projectID?: string
+}): { note_id: string; deleted: true } {
   const projectID = resolveProjectScope(input.projectID)
   return Database.immediateTransaction((db) => {
     const existing = db
-      .select({ id: QuickNoteTable.id })
+      .select({ id: QuickNoteTable.id, revision: QuickNoteTable.revision })
       .from(QuickNoteTable)
       .where(and(eq(QuickNoteTable.id, input.noteID), scopeCondition(projectID)))
       .get()
     if (!existing) {
       throw new NotFoundError({ message: `QuickNote not found: ${input.noteID}` })
     }
+    if (input.expectedRevision !== undefined && existing.revision !== input.expectedRevision) {
+      throw new QuickNoteRevisionConflictError({
+        noteID: input.noteID,
+        expectedRevision: input.expectedRevision,
+        currentRevision: existing.revision,
+        message: `QuickNote ${input.noteID} revision mismatch: expected ${input.expectedRevision}, current ${existing.revision}`,
+      })
+    }
     db.delete(QuickNoteTable)
-      .where(and(eq(QuickNoteTable.id, input.noteID), scopeCondition(projectID)))
+      .where(
+        and(
+          eq(QuickNoteTable.id, input.noteID),
+          scopeCondition(projectID),
+          eq(QuickNoteTable.revision, existing.revision),
+        ),
+      )
       .run()
     return { note_id: input.noteID, deleted: true as const }
   })

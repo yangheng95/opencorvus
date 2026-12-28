@@ -84,6 +84,7 @@ export function writeMessageContent(
     publish: boolean
     beforeVisibilityEffects?: (createdAt: number) => void
     snapshot?: boolean
+    snapshotAttachmentSizes?: ReadonlyMap<string, number>
     copiedTools?: ReadonlyMap<string, CopiedToolFacts>
     copiedPartTimes?: ReadonlyMap<string, number>
   },
@@ -116,6 +117,7 @@ export function writeMessageContent(
       {
         publish: false,
         snapshot: options.snapshot,
+        snapshotAttachmentSizes: options.snapshotAttachmentSizes,
         copiedTool: options.copiedTools?.get(part.id),
         copiedPartTime: options.copiedPartTimes?.get(part.id),
       },

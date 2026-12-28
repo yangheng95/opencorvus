@@ -9,6 +9,7 @@ import { readPermissionRequestFacts } from "@/permission/ledger-facts"
 import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
 import { Session } from "@/session"
+import { BackgroundWakeup } from "@/session/background-wakeup"
 import { Database } from "@/storage/db"
 import { partitionPendingDelivery } from "@/runtime/agent-loop"
 import { executeCollectedToolCalls, localComputer, localExecutor } from "@/runtime/tool-pipeline"
@@ -434,6 +435,9 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
               } finally {
                 if (!handedOff) await SessionPromptState.finish(session.id, abort, session.directory)
               }
+              if (session.parentID) {
+                await BackgroundWakeup.reconcileSubagentSettlement({ childSessionID: session.id })
+              }
             }
             resuming = true
             if (options?.backgroundLoop) {
@@ -448,6 +452,9 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
               await resume()
             }
           }
+        }
+        if (!resuming && settled.status === "completed" && session.parentID) {
+          await BackgroundWakeup.reconcileSubagentSettlement({ childSessionID: session.id })
         }
       } catch (error) {
         primaryFailure ??= { error }

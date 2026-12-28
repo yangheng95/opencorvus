@@ -91,9 +91,16 @@ export function encodeDbJsonCell(value: unknown, context?: { row: number; column
   return value
 }
 
-/** Escape backslash, tab, CR, and LF so every TSV record retains exact row and column structure. */
+/**
+ * Lossless TSV cell encoding:
+ * - SQL NULL -> `\N`
+ * - SQL BLOB (`Uint8Array` / `Buffer`) -> `\x<lowercase-hex>`
+ * - Text/numbers -> backslash, tab, CR, and LF escaped (`\\`, `\t`, `\r`, `\n`),
+ *   keeping `""`, `"\\N"`, `"\\x00"`, NULL, and BLOB strictly distinguishable.
+ */
 export function escapeDbTsvCell(value: unknown): string {
-  if (value === null || value === undefined) return ""
+  if (value === null || value === undefined) return "\\N"
+  if (value instanceof Uint8Array) return `\\x${Buffer.from(value).toString("hex")}`
   const text = typeof value === "bigint" ? value.toString(10) : String(value)
   return text.replace(/\\/g, "\\\\").replace(/\t/g, "\\t").replace(/\r/g, "\\r").replace(/\n/g, "\\n")
 }
@@ -122,7 +129,7 @@ export function formatDbQueryOutput(
     )
     return JSON.stringify(objects, null, 2)
   }
-  if (rows.length === 0) return ""
+  if (columns.length === 0) return ""
   const lines = [columns.map(escapeDbTsvCell).join("\t")]
   for (const row of rows) {
     lines.push(columns.map((_, index) => escapeDbTsvCell(row[index])).join("\t"))

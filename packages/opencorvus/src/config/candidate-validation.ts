@@ -1,6 +1,8 @@
+import { isDeepStrictEqual } from "node:util"
 import { PromptProfile } from "@/agent/prompt-profile"
 import { ConversationCapability } from "@/conversation/capability"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
+import { inspectTerminalConfigRegistry } from "@/system-terminal/default-profiles"
 import type { Config } from "./config"
 import { ConfigCandidateValidationError } from "./candidate-error"
 import { SELECTABLE_DEFAULT_AGENT_IDS, SelectableDefaultAgentID } from "./assistant-schemas"
@@ -29,6 +31,17 @@ export async function validateConfigCandidate(input: {
     throw new ConfigCandidateValidationError({
       message: `${input.root}.default_agent: default agent "${input.config.default_agent}" is hidden or not selectable; use ${SELECTABLE_DEFAULT_AGENT_IDS.join(", ")}.`,
     })
+  }
+  if (
+    input.config.terminal !== undefined &&
+    !(input.previousConfig !== undefined && isDeepStrictEqual(input.previousConfig.terminal, input.config.terminal))
+  ) {
+    const inspected = inspectTerminalConfigRegistry(input.config.terminal)
+    if (!inspected.ok) {
+      throw new ConfigCandidateValidationError({
+        message: `${input.root}.terminal: ${inspected.message}`,
+      })
+    }
   }
   await SkillReadDiagnostics.phase("config.validate.models", async () => {
     await validateConfigModelReferences(input.config, input.root, input.providerScope, input.explicitVariant === true)

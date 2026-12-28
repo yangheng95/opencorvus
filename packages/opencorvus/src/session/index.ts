@@ -582,7 +582,7 @@ export namespace Session {
       if (input.info.projectID !== Instance.project.id) {
         throw new HostProcessingFaultError(`Session snapshot ${input.info.id} conflicts with Project directory or replay ownership`)
       }
-      await materializeSnapshotAttachments({ ...input, projectID: input.info.projectID }, publish => mutations.withExternalMutationTransaction(input.info.id, (db) => {
+      await materializeSnapshotAttachments({ ...input, projectID: input.info.projectID }, (publish, attachmentSizes) => mutations.withExternalMutationTransaction(input.info.id, (db) => {
         if (Project.occurrence(input.info.projectID)?.generation !== generation) {
           throw new HostProcessingFaultError("Snapshot Project generation changed during import")
         }
@@ -634,7 +634,11 @@ export namespace Session {
           if (msg.info.sessionID !== id) {
             throw new HostProcessingFaultError(`Message ${msg.info.id} does not belong to snapshot Session ${id}`)
           }
-          bundle.writeMessageContent(db, msg, { publish: false, snapshot: true })
+          bundle.writeMessageContent(db, msg, {
+            publish: false,
+            snapshot: true,
+            snapshotAttachmentSizes: attachmentSizes,
+          })
         }
         if (!owner) {
           const historical = TodoStore.extractHistoricalTodos(input.messages)
@@ -646,7 +650,9 @@ export namespace Session {
             })
           }
         }
-        for (const artifact of input.artifacts ?? []) insertInteractiveArtifactInTransaction(db, artifact)
+        for (const artifact of input.artifacts ?? []) {
+          insertInteractiveArtifactInTransaction(db, artifact, { knownAttachmentSizes: attachmentSizes })
+        }
         publish()
       }))
     },

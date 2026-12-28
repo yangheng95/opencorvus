@@ -38,6 +38,17 @@ import { executeBatch, createStagedCalls, toolErrorWriter } from "./processor-to
 const { ToolBatchTimeout } = continuation
 const { log, ProcessorUnsafeRetryError } = parts
 
+export function formatMidStreamToolContinuationMessage(input: {
+  cls: string
+  backoffMs: number
+  hasCompletedToolPart: boolean
+}): string {
+  const detail = input.hasCompletedToolPart
+    ? "preserving completed tool results and continuing"
+    : "retaining interrupted tool error and continuing"
+  return `${input.cls}: ${detail} after ${input.backoffMs}ms`
+}
+
 export type ProviderStepState = {
   consumeContinuation(userMessageID: string): { allowed: boolean; count: number }
   activePhase1ToolAdmission?: Admission
@@ -476,10 +487,12 @@ export async function runProviderStep(
       )
       if (!transientConvergenceError) {
         const persistedParts = await MessageStore.parts(input.assistantMessage.id)
-        const hasDurableToolPart = persistedParts.some(
-          (part) =>
-            part.type === "tool" && (part.state.status === "completed" || part.state.status === "error"),
+        const hasCompletedToolPart = persistedParts.some(
+          (part) => part.type === "tool" && part.state.status === "completed",
         )
+        const hasDurableToolPart =
+          hasCompletedToolPart ||
+          persistedParts.some((part) => part.type === "tool" && part.state.status === "error")
         if (hasDurableToolPart) {
           log.warn("sealing partial tool step for safe mid-stream continuation", {
             sessionID: input.sessionID,
@@ -489,13 +502,18 @@ export async function runProviderStep(
             backoffMs: midStreamTransientResume.backoffMs,
             continuation: midStreamTransientResume.count,
             partIDs: midStreamTransientResume.partIDs,
+            hasCompletedToolPart,
           })
           SessionStatus.set(
             input.sessionID,
             {
               type: "retry",
               attempt: midStreamTransientResume.count,
-              message: `${midStreamTransientResume.cls}: preserving completed tool results and continuing after ${midStreamTransientResume.backoffMs}ms`,
+              message: formatMidStreamToolContinuationMessage({
+                cls: midStreamTransientResume.cls,
+                backoffMs: midStreamTransientResume.backoffMs,
+                hasCompletedToolPart,
+              }),
               next: Date.now() + midStreamTransientResume.backoffMs,
             },
             statusOwner,

@@ -148,6 +148,8 @@ export const removeProjectWorktree = fn(RemoveInput, async (input) => {
           directory: target.info.directory,
           branch,
           requireMerged: false,
+          enforceUnmergedGuard: true,
+          forceUnmergedDigest: input.forceUnmergedDigest,
           expectedOccurrenceID: input.occurrenceID,
         }),
       )
@@ -162,6 +164,7 @@ export const removeProjectWorktree = fn(RemoveInput, async (input) => {
     occurrenceID: input.occurrenceID,
     releaseSandboxOwnership: true,
     forceDirtyDigest: input.forceDirtyDigest,
+    forceUnmergedDigest: input.forceUnmergedDigest,
   })
   if (!result.removed) {
     if (result.reason === "stale_snapshot") throw occurrenceChanged(target.info.directory)
@@ -218,6 +221,7 @@ export {
   CreatedInfo,
   WorktreeOccurrenceChangedError,
   WorktreeDirtyError,
+  WorktreeUnmergedError,
   CreateInput,
   RemoveInput,
   NotGitError,

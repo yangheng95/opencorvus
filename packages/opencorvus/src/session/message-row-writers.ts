@@ -417,6 +417,7 @@ export function updatePartRow(
     operation?: "appendContext" | "edit"
     external?: boolean
     snapshot?: boolean
+    snapshotAttachmentSizes?: ReadonlyMap<string, number>
     copiedPartTime?: number
   },
   transaction?: Database.TxOrDb,
@@ -621,6 +622,7 @@ export function updatePartRow(
               toolPartID: id,
               toolName: part.tool,
               attachments: outcome.attachments,
+              knownAttachmentSizes: options.snapshotAttachmentSizes,
               timeCreated: time,
               completedAt: outcome.time?.end,
             })
@@ -746,6 +748,7 @@ export function updatePartRow(
       sessionID,
       messageRole: parent.role ?? "",
       partData: data as PartData,
+      knownAttachmentSizes: options.snapshotAttachmentSizes,
       timeCreated: created,
       timeUpdated: time,
     })
