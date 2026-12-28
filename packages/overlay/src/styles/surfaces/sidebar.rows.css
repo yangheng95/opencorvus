@@ -65,10 +65,20 @@
   overflow: hidden;
 }
 
-.work-row-project-badge {
-  flex: 0 1 auto;
+.work-row-content {
+  flex: 1 1 auto;
   min-width: 0;
-  max-width: calc(88px * var(--ui-scale));
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  overflow: hidden;
+}
+
+.work-row-project-badge {
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: calc(116px * var(--ui-scale));
   padding: 0 var(--ui-gap-xs);
   border-radius: var(--oc-radius-xs);
   background: var(--subtle-2);

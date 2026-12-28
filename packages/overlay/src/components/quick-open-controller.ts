@@ -5,6 +5,9 @@ import {
 } from "../services/file-workbench"
 import { normalizeProjectFilePath } from "../utils/server-path"
 import { createQuickOpenFileSearch, type QuickOpenProjectScope } from "../services/quick-open-search"
+import { closeConfigDialog } from "../services/config-dialog-control"
+import { reportError } from "../services/diagnostics"
+import { dialogStore } from "../store/dialog"
 import { activeDirectory } from "../services/workspace"
 import { workLedgerProject } from "../services/work-ledger"
 import { t } from "../utils/i18n"
@@ -322,46 +325,92 @@ export function createQuickOpenController() {
     disclosure.close()
   }
 
+  let activatingWorkspace = false
+
+  async function activateWorkspaceForFileNavigation(): Promise<boolean> {
+    if (!dialogStore.config.open) return true
+    if (activatingWorkspace) return false
+    activatingWorkspace = true
+    try {
+      await closeConfigDialog()
+    } catch (error) {
+      reportError({
+        id: "quick-open-activate-workspace",
+        title: t("common.error"),
+        message: error instanceof Error ? error.message : String(error),
+      })
+      return false
+    } finally {
+      activatingWorkspace = false
+    }
+    if (dialogStore.config.open) return false
+    // Wait one animation frame so Solid clears `inert` on `.workspace-primary-page`
+    // before opening the editor tab and handing off focus / line reveal.
+    await new Promise<void>((resolve) => {
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => resolve())
+      else queueMicrotask(resolve)
+    })
+    return !disposed && !dialogStore.config.open
+  }
+
   function selectCandidate(candidate: (QuickOpenCandidate & { scope: QuickOpenProjectScope }) | undefined, openInSplit = false) {
     if (!candidate || candidate.scope !== projectScope() || !candidate.scope.directory) return
     const dir = candidate.scope.directory
     const { line, column } = parsedQuery()
     const savedPrior = priorFocus
-    openingTarget = true
-    close()
-    scheduleEditorFocusHandoff(
-      savedPrior,
-      openFileEditor(
-        candidate.path,
-        { directory: dir },
-        line ? { startLine: line, endLine: line, ...(column ? { startColumn: column } : {}) } : undefined,
-        openInSplit ? { split: true } : undefined,
-      ),
-      {
-        resolveTabID: () => findFileTabID(dir, candidate.path),
-        requireTextEditor: Boolean(line),
-      },
-    )
+    const runOpen = () => {
+      openingTarget = true
+      close()
+      scheduleEditorFocusHandoff(
+        savedPrior,
+        openFileEditor(
+          candidate.path,
+          { directory: dir },
+          line ? { startLine: line, endLine: line, ...(column ? { startColumn: column } : {}) } : undefined,
+          openInSplit ? { split: true } : undefined,
+        ),
+        {
+          resolveTabID: () => findFileTabID(dir, candidate.path),
+          requireTextEditor: Boolean(line),
+        },
+      )
+    }
+    if (!dialogStore.config.open) {
+      runOpen()
+      return
+    }
+    void activateWorkspaceForFileNavigation().then((activated) => {
+      if (activated && !disposed) runOpen()
+    })
   }
 
   function jumpInActiveFile(line: number, column?: number) {
     const current = activeTextFile()
     if (!current) return
     const savedPrior = priorFocus
-    openingTarget = true
-    close()
-    scheduleEditorFocusHandoff(
-      savedPrior,
-      openFileEditor(
-        current.path,
-        { directory: current.directory },
-        { startLine: line, endLine: line, ...(column ? { startColumn: column } : {}) },
-      ),
-      {
-        resolveTabID: () => current.tabID,
-        requireTextEditor: true,
-      },
-    )
+    const runJump = () => {
+      openingTarget = true
+      close()
+      scheduleEditorFocusHandoff(
+        savedPrior,
+        openFileEditor(
+          current.path,
+          { directory: current.directory },
+          { startLine: line, endLine: line, ...(column ? { startColumn: column } : {}) },
+        ),
+        {
+          resolveTabID: () => current.tabID,
+          requireTextEditor: true,
+        },
+      )
+    }
+    if (!dialogStore.config.open) {
+      runJump()
+      return
+    }
+    void activateWorkspaceForFileNavigation().then((activated) => {
+      if (activated && !disposed) runJump()
+    })
   }
 
   function selectActiveIndex(openInSplit = false) {

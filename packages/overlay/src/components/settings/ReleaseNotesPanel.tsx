@@ -2,7 +2,7 @@ import { For, Show, createMemo, createSignal, createUniqueId, onCleanup } from "
 import { parseChangelog, releasePreviewNotes, requireReleaseNotes, standaloneReleaseNotes, type ChangelogEntry } from "@opencorvus-ai/util/changelog"
 import changelog from "../../../../../CHANGELOG.md?raw"
 import { matchesSearchParts, splitSearchTerms } from "../../services/text-search"
-import { filterAndRankReleaseNotes } from "../../utils/release-notes-search"
+import { buildReleaseNoteSearchExcerpt, filterAndRankReleaseNotes } from "../../utils/release-notes-search"
 import { appStore } from "../../store/app"
 import { t, tc } from "../../utils/i18n"
 import { inlineMarkdown, renderMarkdown } from "../../utils/markdown"
@@ -52,10 +52,18 @@ export default function ReleaseNotesPanel() {
     const previous = selected()
     const origin = document.activeElement
     const generation = ++focusGeneration
+    const activeBodyTerms = entry ? queryTerms().filter((term) => !matchesSearchParts(term, metadata(entry))) : []
     setSelected(entry)
     if (entry) panel?.closest(".config-content")?.scrollTo({ top: 0 })
     queueMicrotask(() => {
       if (generation !== focusGeneration || selected() !== entry || !panel?.isConnected) return
+      if (entry && activeBodyTerms.length > 0) {
+        const blocks = Array.from(panel.querySelectorAll<HTMLElement>(".release-notes-markdown li, .release-notes-markdown p"))
+        const hit = blocks.find((block) =>
+          activeBodyTerms.some((term) => (block.textContent ?? "").toLocaleLowerCase().includes(term.toLocaleLowerCase())),
+        )
+        if (hit) hit.scrollIntoView({ block: "center" })
+      }
       if (document.activeElement !== origin && document.activeElement !== document.body) return
       let target: HTMLElement | undefined
       if (entry) target = versionHeading
@@ -70,7 +78,9 @@ export default function ReleaseNotesPanel() {
   ) => {
     const entryMetadata = metadata(entry)
     const bodyTerms = queryTerms().filter((term) => !matchesSearchParts(term, entryMetadata))
-    if (bodyTerms.length === 0) return defaultNotes[0]?.markdown ?? ""
+    if (bodyTerms.length === 0) {
+      return { kind: "markdown" as const, markdown: defaultNotes[0]?.markdown ?? "" }
+    }
 
     let best = notes[0]
     let bestScore = 0
@@ -81,7 +91,11 @@ export default function ReleaseNotesPanel() {
         bestScore = score
       }
     }
-    return best?.markdown ?? ""
+    if (!best) return { kind: "markdown" as const, markdown: "" }
+    return {
+      kind: "excerpt" as const,
+      excerpt: buildReleaseNoteSearchExcerpt(best.text, bodyTerms),
+    }
   }
 
   return (
@@ -145,13 +159,41 @@ export default function ReleaseNotesPanel() {
                           <time class="release-notes-row-date" dateTime={entry.date}>{date(entry)}</time>
                         </span>
                       }
-                      desc={
-                        <span
-                          class="release-notes-preview"
-                          lang={locale()}
-                          innerHTML={inlineMarkdown(summary(entry, notes(), defaultNotes())).replace(/<\/?a(?:\s[^>]*)?>/g, "")}
-                        />
-                      }
+                      desc={(() => {
+                        const preview = createMemo(() => summary(entry, notes(), defaultNotes()))
+                        return (
+                          <Show
+                            when={preview().kind === "excerpt"}
+                            fallback={
+                              <span
+                                class="release-notes-preview"
+                                lang={locale()}
+                                innerHTML={inlineMarkdown(
+                                  preview().kind === "markdown" ? (preview() as { kind: "markdown"; markdown: string }).markdown : "",
+                                ).replace(/<\/?a(?:\s[^>]*)?>/g, "")}
+                              />
+                            }
+                          >
+                            <span class="release-notes-preview" lang={locale()} data-ui="release-notes-match-excerpt">
+                              <For
+                                each={
+                                  preview().kind === "excerpt"
+                                    ? (preview() as { kind: "excerpt"; excerpt: ReturnType<typeof buildReleaseNoteSearchExcerpt> }).excerpt.segments
+                                    : []
+                                }
+                              >
+                                {(segment) =>
+                                  segment.matched ? (
+                                    <mark class="release-notes-match">{segment.text}</mark>
+                                  ) : (
+                                    segment.text
+                                  )
+                                }
+                              </For>
+                            </span>
+                          </Show>
+                        )
+                      })()}
                       onKeyDown={historyNavigation.handleResultKeyDown}
                       onClick={() => select(entry)}
                     />

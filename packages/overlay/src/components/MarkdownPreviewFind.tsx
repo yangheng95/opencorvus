@@ -81,6 +81,7 @@ export function MarkdownPreviewFind(props: {
   region?: HTMLElement
   revision?: unknown
   onReady?: (open?: () => void) => void
+  onActiveMatchChange?: (range: Range | null) => void
 }) {
   const [opened, setOpened] = createSignal(false)
   const [query, setQuery] = createSignal("")
@@ -142,7 +143,11 @@ export function MarkdownPreviewFind(props: {
   })
   createEffect(() => {
     const range = results()[current()], region = props.region
-    if (!range || !region) return
+    if (!range || !region) {
+      props.onActiveMatchChange?.(null)
+      return
+    }
+    props.onActiveMatchChange?.(range)
     const selected = new Highlight(range)
     selected.priority = 1
     CSS.highlights.set(active, selected)
@@ -167,7 +172,10 @@ export function MarkdownPreviewFind(props: {
         outer.scrollTop += afterRect.top - targetTop
       }
     }
-    onCleanup(() => CSS.highlights.delete(active))
+    onCleanup(() => {
+      CSS.highlights.delete(active)
+      props.onActiveMatchChange?.(null)
+    })
   })
   return <Show when={opened()}>
     <div class="document-tools document-tools--find" role="search" onKeyDown={keydown}>

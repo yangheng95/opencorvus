@@ -5,7 +5,11 @@ import { classifyEntryBasename } from "@opencorvus-ai/util/entry-basename"
 import { markdownLiteralBlock } from "../utils/markdown-fence"
 import type { InteractiveArtifact, InteractiveArtifactPayload } from "./interactive-artifact"
 
-export type ArtifactExport = { filename: string; mime: string } & ({ text: string } | { url: string })
+export type ArtifactExport = { filename: string; mime: string } & (
+  | { text: string }
+  | { url: string }
+  | { blob: () => Blob | Promise<Blob> }
+)
 
 type ExportFilename = (url: string) => string
 type ExportText = string | ((filename: ExportFilename) => string)

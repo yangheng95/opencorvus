@@ -141,6 +141,7 @@ export function MissionBoardLanes(props: {
                       <MissionBoardCard
                         mission={mission}
                         project={props.projects.get(projectDirectoryKey(mission.directory))}
+                        siblingTitles={props.layout === "board" ? laneMissions(lane).map((item) => item.title) : undefined}
                         searchQuery={props.search}
                         searchResult={props.canBrowse}
                         dispatching={

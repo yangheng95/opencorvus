@@ -7,6 +7,7 @@ import { ArtifactFrame } from "./ArtifactFrame"
 import { randomUUID } from "../../utils/random-id"
 import { artifactVisualTheme } from "./theme-color"
 import { mermaidPieThemeVariables } from "./diagram-theme"
+import { resolveDiagramDisplayMetrics } from "./diagram-layout"
 import { artifactExports, artifactLabelFilename, type ArtifactExport } from "../../services/artifact-export"
 import { t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
@@ -16,9 +17,6 @@ import { artifactDiagramPosition, setArtifactDiagramPosition } from "../../store
 
 type DiagramPayload = Extract<InteractiveArtifactPayload, { renderer: "diagram@1" }>
 
-const MIN_READABLE_DIAGRAM_LABEL_PX = 11
-const DEFAULT_DIAGRAM_LABEL_PX = 16
-
 export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: string }) {
   let viewport: HTMLDivElement | undefined
   let canvas: HTMLDivElement | undefined
@@ -26,7 +24,6 @@ export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: stri
   let renderGeneration = 0
   let viewportFrame: number | undefined
   let restoreObserver: ResizeObserver | undefined
-  let viewportWidthObserver: ResizeObserver | undefined
   let activeRenderHost: HTMLDivElement | undefined
 
   const cleanupRenderHost = (host?: HTMLDivElement) => {
@@ -40,38 +37,15 @@ export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: stri
   const [error, setError] = createSignal("")
   const [renderedSVG, setRenderedSVG] = createSignal<SVGSVGElement>()
   const [naturalSize, setNaturalSize] = createSignal(position?.naturalSize ?? false)
-  const [viewportInnerWidth, setViewportInnerWidth] = createSignal(0)
-  const [labelFontPx, setLabelFontPx] = createSignal(DEFAULT_DIAGRAM_LABEL_PX)
   const dimensions = () => {
     const box = renderedSVG()?.viewBox.baseVal
     if (box && box.width > 0 && box.height > 0) return { width: box.width, height: box.height }
   }
-  const displayMetrics = () => {
-    const size = dimensions()
-    if (!size) return undefined
-    if (naturalSize()) {
-      return { explicit: true, width: size.width, height: size.height }
-    }
-    const baseFont = labelFontPx()
-    const minScale = baseFont > 0 ? Math.min(1, MIN_READABLE_DIAGRAM_LABEL_PX / baseFont) : 1
-    const minReadableWidth = Math.min(size.width, Math.ceil(size.width * minScale))
-    const innerWidth = viewportInnerWidth()
-    if (innerWidth > 0 && innerWidth < minReadableWidth) {
-      return {
-        explicit: true,
-        width: minReadableWidth,
-        height: Math.round(size.height * (minReadableWidth / size.width)),
-      }
-    }
-    return { explicit: false, width: size.width, height: size.height }
-  }
-  const measureViewportInnerWidth = () => {
-    if (!viewport) return
-    const style = getComputedStyle(viewport)
-    const padX = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0)
-    const inner = Math.max(0, Math.floor(viewport.clientWidth - padX))
-    setViewportInnerWidth(inner)
-  }
+  const displayMetrics = () =>
+    resolveDiagramDisplayMetrics({
+      naturalSize: naturalSize(),
+      dimensions: dimensions(),
+    })
 
   const restoreViewport = () => {
     if (!position || !viewport || !renderedSVG()) return
@@ -95,13 +69,19 @@ export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: stri
     viewportFrame = undefined
     const natural = !naturalSize()
     setNaturalSize(natural)
-    if (!natural || !viewport) return
+    if (!viewport) return
     const target = viewport
     const generation = renderGeneration
     viewportFrame = requestAnimationFrame(() => {
       viewportFrame = undefined
-      if (target !== viewport || !target.isConnected || generation !== renderGeneration || !naturalSize()) return
-      target.scrollTo({ left: Math.max(0, (target.scrollWidth - target.clientWidth) / 2), top: 0 })
+      if (target !== viewport || !target.isConnected || generation !== renderGeneration || naturalSize() !== natural) {
+        return
+      }
+      if (natural) {
+        target.scrollTo({ left: Math.max(0, (target.scrollWidth - target.clientWidth) / 2), top: 0 })
+      } else {
+        target.scrollTo({ left: 0, top: 0 })
+      }
     })
   }
 
@@ -167,10 +147,6 @@ export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: stri
         bindFunctions?.(canvas)
         const svgEl = canvas.querySelector("svg") ?? undefined
         setRenderedSVG(svgEl)
-        const sampleLabel = svgEl?.querySelector("text, tspan")
-        const measuredFont = sampleLabel ? parseFloat(getComputedStyle(sampleLabel).fontSize) : Number.NaN
-        setLabelFontPx(Number.isFinite(measuredFont) && measuredFont > 0 ? measuredFont : DEFAULT_DIAGRAM_LABEL_PX)
-        measureViewportInnerWidth()
         restoreViewport()
       })
       .catch((reason: unknown) => {
@@ -184,11 +160,6 @@ export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: stri
   }
 
   onMount(() => {
-    if (viewport) {
-      measureViewportInnerWidth()
-      viewportWidthObserver = new ResizeObserver(measureViewportInnerWidth)
-      viewportWidthObserver.observe(viewport)
-    }
     if (position && viewport) {
       restoreObserver = new ResizeObserver(restoreViewport)
       restoreObserver.observe(viewport)
@@ -207,7 +178,6 @@ export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: stri
     if (viewportFrame !== undefined) cancelAnimationFrame(viewportFrame)
     stopThemeObserver?.()
     restoreObserver?.disconnect()
-    viewportWidthObserver?.disconnect()
   })
 
   return (

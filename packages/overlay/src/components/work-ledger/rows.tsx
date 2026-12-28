@@ -266,68 +266,60 @@ export function WorkLedgerRowView(props: {
                 void actions.rename()
               }}
             >
-              <div class="task-row-head work-row-head">
-                <Show when={hasMissionTasks()}>
-                  <span
-                    class="work-row-task-disclosure"
-                    data-ui="mission-task-disclosure"
-                    title={taskDescription()}
-                    aria-hidden="true"
-                  >
-                    <span>{taskTotal()}</span>
-                    <Icon name="chevron" />
-                  </span>
-                </Show>
-                <span class="work-row-title">{presentationTitle()}</span>
-                <Show when={props.showProjectBadge && tooltipFolderName()}>
-                  <span
-                    class="work-row-project-badge"
-                    data-ui="work-row-project-badge"
-                    title={tooltipFolderName()}
-                  >
-                    {tooltipFolderName()}
-                  </span>
-                </Show>
-                <Show when={row().pinned}>
-                  <span
-                    class="work-row-pin-mark"
-                    data-ui="work-row-pin-mark"
-                    aria-hidden="true"
-                  >
-                    <Icon name="pin" size="compact" />
-                  </span>
-                </Show>
-                <Show when={chatForkInfo()}>
-                  {(fork) => (
+              <div class="work-row-content" data-has-project-badge={props.showProjectBadge && tooltipFolderName() ? "true" : undefined}>
+                <div class="task-row-head work-row-head">
+                  <Show when={hasMissionTasks()}>
                     <span
-                      class="work-row-fork-mark"
-                      data-ui="work-row-fork-mark"
-                      data-isolation={fork().isolation}
+                      class="work-row-task-disclosure"
+                      data-ui="mission-task-disclosure"
+                      title={taskDescription()}
                       aria-hidden="true"
                     >
-                      <Icon name={fork().isolation === "worktree" ? "git-branch" : "git-fork"} size="compact" />
+                      <span>{taskTotal()}</span>
+                      <Icon name="chevron" />
                     </span>
-                  )}
-                </Show>
-                <Show when={hasLocalDraft()}>
-                  <Badge
-                    class="work-row-local-draft"
-                    size="sm"
-                    data-ui="work-row-local-draft"
-                    role="img"
-                    aria-label={t("work_ledger.draft.label")}
+                  </Show>
+                  <span class="work-row-title">{presentationTitle()}</span>
+                  <Show when={row().pinned}>
+                    <span
+                      class="work-row-pin-mark"
+                      data-ui="work-row-pin-mark"
+                      aria-hidden="true"
+                    >
+                      <Icon name="pin" size="compact" />
+                    </span>
+                  </Show>
+                  <Show when={chatForkInfo()}>
+                    {(fork) => (
+                      <span
+                        class="work-row-fork-mark"
+                        data-ui="work-row-fork-mark"
+                        data-isolation={fork().isolation}
+                        aria-hidden="true"
+                      >
+                        <Icon name={fork().isolation === "worktree" ? "git-branch" : "git-fork"} size="compact" />
+                      </span>
+                    )}
+                  </Show>
+                  <Show when={hasLocalDraft()}>
+                    <Badge
+                      class="work-row-local-draft"
+                      size="sm"
+                      data-ui="work-row-local-draft"
+                      role="img"
+                      aria-label={t("work_ledger.draft.label")}
+                    >
+                      <span class="work-row-local-draft-label" aria-hidden="true">{t("work_ledger.draft.label")}</span>
+                      <Icon class="work-row-local-draft-icon" name="edit" size="compact" />
+                    </Badge>
+                  </Show>
+                  <Show
+                    when={pendingInteractionCount(row()) > 0}
+                    fallback={<WorkOutcomeBadge item={row()} compact />}
                   >
-                    <span class="work-row-local-draft-label" aria-hidden="true">{t("work_ledger.draft.label")}</span>
-                    <Icon class="work-row-local-draft-icon" name="edit" size="compact" />
-                  </Badge>
-                </Show>
-                <Show
-                  when={pendingInteractionCount(row()) > 0}
-                  fallback={<WorkOutcomeBadge item={row()} compact />}
-                >
-                  <Badge
-                    class="work-row-attention"
-                    tone="warn"
+                    <Badge
+                      class="work-row-attention"
+                      tone="warn"
                     size="sm"
                     data-ui="work-row-attention"
                     data-count={String(pendingInteractionCount(row()))}
@@ -338,6 +330,16 @@ export function WorkLedgerRowView(props: {
                     <Icon name="interaction-question" size="compact" />
                     <span>{formatNumber(pendingInteractionCount(row()))}</span>
                   </Badge>
+                </Show>
+                </div>
+                <Show when={props.showProjectBadge && tooltipFolderName()}>
+                  <span
+                    class="work-row-project-badge"
+                    data-ui="work-row-project-badge"
+                    title={tooltipFolderName()}
+                  >
+                    {tooltipFolderName()}
+                  </span>
                 </Show>
               </div>
             </Tooltip.Trigger>

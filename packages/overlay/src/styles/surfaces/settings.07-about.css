@@ -104,6 +104,14 @@ button.release-notes-row:focus-visible {
   overflow: hidden;
 }
 
+.release-notes-match {
+  padding: 0 calc(2px * var(--ui-scale));
+  border-radius: var(--oc-radius-xs);
+  background: var(--accent-dim);
+  color: var(--text-strong);
+  font-weight: var(--ui-font-weight-medium);
+}
+
 .release-notes-detail {
   min-width: 0;
   padding: var(--ui-gap-2xl);

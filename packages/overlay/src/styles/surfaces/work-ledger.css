@@ -319,6 +319,22 @@
   display: none;
 }
 
+@container work-ledger-list (width < 20em) {
+  .work-row-content[data-has-project-badge="true"] {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: calc(2px * var(--ui-scale));
+  }
+
+  .work-row-content[data-has-project-badge="true"] > .work-row-head {
+    width: 100%;
+  }
+
+  .work-row-content[data-has-project-badge="true"] > .work-row-project-badge {
+    max-width: 100%;
+  }
+}
+
 @container work-ledger-list (width < 17.5em) {
   .work-row-head:has(> .work-row-local-draft) {
     gap: var(--ui-gap-3xs);

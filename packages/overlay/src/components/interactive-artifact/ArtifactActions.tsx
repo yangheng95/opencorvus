@@ -49,12 +49,15 @@ export function ArtifactActions(props: {
     if (entry.authority && (!isApiAuthorityCurrent(entry.authority) || boardStore.selectEpoch !== entry.selection))
       return false
     const current = props.files()
-    return current.length === entry.files.length && current.every((file, index) => {
-      const original = entry.files[index]!
-      return file.filename === original.filename && file.mime === original.mime &&
-        ("text" in file && "text" in original ? file.text === original.text :
-          "url" in file && "url" in original && file.url === original.url)
-    })
+    const sameExport = (left: ArtifactExport, right: ArtifactExport) =>
+      left.filename === right.filename &&
+      left.mime === right.mime &&
+      ("text" in left && "text" in right
+        ? left.text === right.text
+        : "url" in left && "url" in right
+          ? left.url === right.url
+          : "blob" in left && "blob" in right)
+    return current.length === entry.files.length && current.every((file, index) => sameExport(file, entry.files[index]!))
   }
   const reportActionError = (error: unknown, id = "artifact-action") => {
     reportError({
@@ -118,8 +121,11 @@ export function ArtifactActions(props: {
         selection: boardStore.selectEpoch,
       }
       if (selected && !current.some(file => file.filename === selected.filename && file.mime === selected.mime &&
-        ("text" in file && "text" in selected ? file.text === selected.text :
-          "url" in file && "url" in selected && file.url === selected.url))) return
+        ("text" in file && "text" in selected
+          ? file.text === selected.text
+          : "url" in file && "url" in selected
+            ? file.url === selected.url
+            : "blob" in file && "blob" in selected))) return
       setOperation(entry)
       await action(entry)
     } catch (error) {
@@ -144,11 +150,15 @@ export function ArtifactActions(props: {
           ? ""
           : "text" in file
             ? file.text
-            : isDecodableText(file.mime, file.filename)
-              ? decodeText(new Uint8Array(await (await artifactExportBlob(file, {
-                authority: entry.authority, signal: entry.controller.signal,
-              })).arrayBuffer()), file.mime)
-              : file.filename
+            : "blob" in file
+              ? isDecodableText(file.mime, file.filename)
+                ? decodeText(new Uint8Array(await (await file.blob()).arrayBuffer()), file.mime)
+                : file.filename
+              : isDecodableText(file.mime, file.filename)
+                ? decodeText(new Uint8Array(await (await artifactExportBlob(file, {
+                  authority: entry.authority, signal: entry.controller.signal,
+                })).arrayBuffer()), file.mime)
+                : file.filename
       if (!owns(entry)) return
       await copyText(value)
       if (!owns(entry)) return

@@ -8,7 +8,7 @@ import { localeTag, t } from "../utils/i18n"
 import { taskActivityStatusLabel } from "../utils/status-labels"
 import { Badge, type BadgeTone } from "./ui/Badge"
 import { Button } from "./ui/Button"
-import { missionCardSummaryLines } from "./mission-card-summary"
+import { missionCardDisplayTitle, missionCardSummaryLines } from "./mission-card-summary"
 import { ContextMenu } from "./ui/ContextMenu"
 import { Icon } from "./ui/Icon"
 import { matchesSearchParts, splitSearchTerms } from "../services/text-search"
@@ -41,6 +41,7 @@ export { missionSearchParts }
 export function MissionBoardCard(props: {
   mission: MissionRecord
   project: ProjectOption | undefined
+  siblingTitles?: readonly string[]
   searchQuery: string
   searchResult: boolean
   dispatching: boolean
@@ -103,6 +104,9 @@ export function MissionBoardCard(props: {
     return outcome?.kind === "blocked" ? outcome : undefined
   })
   const summaryLines = createMemo(() => missionCardSummaryLines(props.mission, props.searchQuery))
+  const displayTitle = createMemo(() =>
+    missionCardDisplayTitle(props.mission.title, props.siblingTitles ?? []),
+  )
 
   return (
     <ContextMenu.Root>
@@ -133,7 +137,7 @@ export function MissionBoardCard(props: {
             if (!props.actionBusy) props.onOpen()
           }}
         >
-          <strong id={titleID} class="mission-board-card__title">{props.mission.title}</strong>
+          <strong id={titleID} class="mission-board-card__title">{displayTitle()}</strong>
           <span class="mission-board-card__project" title={props.mission.directory}>
             <Icon name="folder" size="compact" />
             <span id={projectNameID}>{props.project?.label}</span>

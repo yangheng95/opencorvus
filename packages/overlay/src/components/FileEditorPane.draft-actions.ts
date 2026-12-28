@@ -17,6 +17,7 @@ import {
   imageExtension, imageReferences, markdownImageTarget, validateImageDimensions,
 } from "../utils/markdown-image-target"
 import { canApplyMarkdownWritingCommand } from "../utils/markdown-writing-guard"
+import { resolveMarkdownPreviewActiveFragment, resolveMarkdownSectionHeading } from "../utils/markdown-preview-anchor"
 export { canApplyMarkdownWritingCommand }
 import { activeDirectory } from "../services/workspace"
 import { boardStore } from "../store/board"
@@ -408,6 +409,16 @@ export function createFileDraftActions(
   const hasSourceSelection = () => !inPreview() && textContent() && (selectionInfo()?.selectedChars ?? 0) > 0
   const hasTextSelection = createMemo(() => !!selection.snapshot() || hasSourceSelection())
   const [activeMarkdownFragment, setActiveMarkdownFragment] = createSignal<string>()
+  const [findMarkdownFragment, setFindMarkdownFragment] = createSignal<string>()
+  const effectiveMarkdownFragment = createMemo(() => {
+    const sections = markdownNavigation()?.sections ?? []
+    if (sections.length === 0) return undefined
+    return resolveMarkdownPreviewActiveFragment({
+      findMatchFragment: findMarkdownFragment(),
+      scrollFragment: activeMarkdownFragment(),
+      availableFragments: sections.map((section) => section.fragment),
+    })
+  })
   const activeLineReference = createMemo(() => {
     const filePath = fileLocation() || path()
     const selected = resolveFileLineReferenceTarget({
@@ -417,14 +428,11 @@ export function createFileDraftActions(
       sourceSelection: selectionInfo(),
     })
     if (selected || !inPreview() || !markdownPreviewVisible()) return selected
-    const fragment = activeMarkdownFragment()
-    const sections = markdownNavigation()?.sections
-    const index = sections?.findIndex(section => section.fragment === fragment) ?? -1
-    if (index < 0) return
-    const section = sections[index]
-    const headings = preview.documentSymbols().filter(symbol => symbol.kind === "heading")
-    const heading = headings.length === sections.length ? headings[index] :
-      headings.find(symbol => symbol.depth === section.depth && symbol.name.trim() === section.label.trim()) ?? headings[index]
+    const heading = resolveMarkdownSectionHeading(
+      effectiveMarkdownFragment(),
+      markdownNavigation()?.sections,
+      preview.documentSymbols(),
+    )
     if (!heading || !filePath) return
     const line = heading.line
     return { line, badge: `L${line}`, reference: formatFileLineReference({ path: filePath, line }) }
@@ -436,7 +444,14 @@ export function createFileDraftActions(
     label: () => t("file_editor.copy_ref_hint", { ref: currentLineReference() }),
     diagnosticID: "file-line-reference",
   })
-  const lineCopy = { ...clipboard, activeMarkdownFragment, setActiveMarkdownFragment }
+  const lineCopy = {
+    ...clipboard,
+    activeMarkdownFragment,
+    setActiveMarkdownFragment,
+    findMarkdownFragment,
+    setFindMarkdownFragment,
+    effectiveMarkdownFragment,
+  }
 
   async function revertDraft(opener: HTMLButtonElement): Promise<void> {
     if (!commitCell()) return

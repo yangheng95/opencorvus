@@ -2,6 +2,7 @@ import { Show, createSignal } from "solid-js"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { ArtifactFrame } from "./ArtifactFrame"
 import { createInlineVegaView } from "./inline-vega-view"
+import { buildChartArtifactExports, type ChartVegaExporter } from "./chart-exports"
 import { Feedback } from "../ui/Feedback"
 import { t } from "../../utils/i18n"
 
@@ -10,6 +11,7 @@ type ChartPayload = Extract<InteractiveArtifactPayload, { renderer: "chart@1" }>
 export function ChartArtifact(props: { payload: ChartPayload; stateKey: string }) {
   let host: HTMLDivElement | undefined
   const [error, setError] = createSignal("")
+  const [exporter, setExporter] = createSignal<ChartVegaExporter>()
   createInlineVegaView({
     stateKey: props.stateKey,
     host: () => host,
@@ -17,6 +19,8 @@ export function ChartArtifact(props: { payload: ChartPayload; stateKey: string }
     source: () => props.payload.spec,
     label: () => props.payload.title,
     data: () => props.payload.data,
+    actions: false,
+    onViewChange: (view) => setExporter(view),
     measure: () => {
       const container = host?.parentElement
       if (!host || !container) return { width: 0, height: 0 }
@@ -32,7 +36,13 @@ export function ChartArtifact(props: { payload: ChartPayload; stateKey: string }
     error: setError,
   })
   return (
-    <ArtifactFrame payload={props.payload} title={props.payload.title} kind="Chart">
+    <ArtifactFrame
+      payload={props.payload}
+      title={props.payload.title}
+      kind="Chart"
+      exportFiles={() => buildChartArtifactExports(props.payload, exporter())}
+      copyText={() => JSON.stringify({ ...props.payload.spec, data: { values: props.payload.data } }, null, 2)}
+    >
       <div class="msg-artifact-chart msg-artifact-vega msg-artifact-chart--vega" ref={host} hidden={!!error()} />
       <Show when={error()}>{message => (
         <Feedback class="msg-artifact-render-error" tone="error" title={t("chat.artifacts.render_failed")} details={message()}>

@@ -13,6 +13,7 @@ import { activeProjectDirectory } from "../services/project-directory"
 import { type ConfigDialogTab } from "../store/dialog"
 import { usesNativeMacosMenu } from "../services/native-menu"
 import { resolveFileShortcut } from "./titlebar/TitlebarMenubar.items"
+import { MACOS_SEARCH_SHORTCUT, SEARCH_SHORTCUT } from "./titlebar/file-shortcuts"
 import { COMMAND_PALETTE_SHORTCUT } from "./CommandPalette"
 import { getHostTransport } from "../services/host-transport-runtime"
 import { formatErrorDetails } from "../services/diagnostics"
@@ -321,6 +322,7 @@ export function createConfigPanels(props: {
                     )}
                   </Show>
                   <SettingsRow align="center" title={t("command_palette.label")} actions={<kbd>{isMacosNativeMenu ? "⌘K" : COMMAND_PALETTE_SHORTCUT.display}</kbd>} />
+                  <SettingsRow align="center" title={t("titlebar.edit.search")} actions={<kbd>{isMacosNativeMenu ? MACOS_SEARCH_SHORTCUT.display : SEARCH_SHORTCUT.display}</kbd>} />
                   <SettingsRow align="center" title={t("quick_open.title")} actions={<kbd>Ctrl+P</kbd>} />
                   <SettingsRow align="center" title={t("explorer.browse_project_files")} actions={<kbd>Ctrl+Shift+E</kbd>} />
                   <SettingsRow align="center" title={t("cmdk.right_dock.search")} actions={<kbd>Ctrl+Shift+F</kbd>} />

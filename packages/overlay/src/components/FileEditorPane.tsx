@@ -120,8 +120,43 @@ export function FileEditorPane(props: FileEditorPaneProps) {
     },
     refs,
   } = controller
-  const { activeMarkdownFragment, setActiveMarkdownFragment } = lineCopy
+  const {
+    activeMarkdownFragment,
+    setActiveMarkdownFragment,
+    setFindMarkdownFragment,
+    effectiveMarkdownFragment,
+  } = lineCopy
   let explicitMarkdownFragment: string | undefined
+
+  const syncFindMatchFragment = (range: Range | null) => {
+    const preview = markdownPreview()
+    const sections = markdownNavigation()?.sections
+    if (!range || !preview || !sections?.length) {
+      setFindMarkdownFragment(undefined)
+      return
+    }
+    const headings = Array.from(preview.querySelectorAll<HTMLElement>("[data-markdown-heading]"))
+    if (headings.length === 0) {
+      setFindMarkdownFragment(undefined)
+      return
+    }
+    const targetNode = range.startContainer
+    let matchedIndex = -1
+    for (let i = 0; i < headings.length && i < sections.length; i++) {
+      const heading = headings[i]!
+      if (heading.contains(targetNode)) {
+        matchedIndex = i
+        break
+      }
+      const relation = heading.compareDocumentPosition(targetNode)
+      if ((relation & Node.DOCUMENT_POSITION_FOLLOWING) !== 0) {
+        matchedIndex = i
+      } else {
+        break
+      }
+    }
+    setFindMarkdownFragment(matchedIndex >= 0 ? sections[matchedIndex]?.fragment : sections[0]?.fragment)
+  }
 
   createEffect(() => {
     const visible = markdownPreviewVisible()
@@ -430,7 +465,12 @@ export function FileEditorPane(props: FileEditorPaneProps) {
             disabled={!canWriteMarkdown()} />
         </Show>
         <Show when={markdownPreviewVisible()}>
-          <MarkdownPreviewFind region={markdownPreview()} revision={markdownNavigation()} onReady={open => { refs.openPreviewFind = open }} />
+          <MarkdownPreviewFind
+            region={markdownPreview()}
+            revision={markdownNavigation()}
+            onReady={open => { refs.openPreviewFind = open }}
+            onActiveMatchChange={syncFindMatchFragment}
+          />
         </Show>
         <Show when={writingError()}>{failure =>
           <Feedback tone="warning" details={failure().cause ? formatErrorDetails(failure().cause) : undefined}
@@ -452,7 +492,7 @@ export function FileEditorPane(props: FileEditorPaneProps) {
         </For>
         <Show when={markdownPreviewVisible() && markdownOutlineOpen() && markdownNavigation()}>
           {(navigation) => <MarkdownOutline id={markdownOutlineID} name={fileIdentityLabel()} navigation={navigation()}
-            activeFragment={activeMarkdownFragment()}
+            activeFragment={effectiveMarkdownFragment() ?? activeMarkdownFragment()}
             onClose={() => {
               setMarkdownOutlineOpen(false)
               refs.markdownOutlineTrigger?.focus({ preventScroll: true })

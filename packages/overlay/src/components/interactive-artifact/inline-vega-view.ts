@@ -115,6 +115,8 @@ export function createInlineVegaView(input: {
   measure: () => Size
   error: (message: string) => void
   ready?: (host: HTMLElement, ready: boolean) => void
+  actions?: false
+  onViewChange?: (view: Result["view"] | undefined) => void
 }) {
   const owner = { id: input.stateKey, authority: captureApiAuthority() }
   let position = artifactVegaPosition(owner.id, owner.authority)
@@ -216,6 +218,7 @@ export function createInlineVegaView(input: {
         currentReady = false
         current?.finalize()
         current = undefined
+        input.onViewChange?.(undefined)
         input.ready?.(host, false)
         host.replaceChildren()
         const config = nextSource.config
@@ -238,6 +241,7 @@ export function createInlineVegaView(input: {
           ),
         } as unknown as Parameters<typeof vegaEmbed>[1], {
           ...INLINE_VEGA_EMBED_OPTIONS,
+          ...(input.actions === false ? { actions: false, forceActionsMenu: false } : {}),
           downloadFileName: artifactLabelFilename(input.label()),
           viewClass: LocalizedVegaView,
           tooltip: { ...INLINE_VEGA_EMBED_OPTIONS.tooltip, id: tooltipID },
@@ -272,12 +276,14 @@ export function createInlineVegaView(input: {
       if (!disposed) {
         currentReady = true
         input.error("")
+        input.onViewChange?.(current.view)
         input.ready?.(host, true)
       }
     } catch (reason) {
       currentReady = false
       current?.finalize()
       current = undefined
+      input.onViewChange?.(undefined)
       if (!disposed) input.error(reason instanceof Error ? reason.message : String(reason))
     } finally {
       running = false
@@ -347,6 +353,7 @@ export function createInlineVegaView(input: {
     }
     current?.finalize()
     current = undefined
+    input.onViewChange?.(undefined)
     removeTooltip()
   })
 }

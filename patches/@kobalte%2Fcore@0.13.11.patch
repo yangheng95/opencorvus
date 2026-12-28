@@ -291,21 +291,25 @@ index 1b7900f51fd39e08b0ce7cae855f8c60126e772b..c1f4de68fec5beb69d1421be6e895f7e
  	/** The minimum padding in order to consider the anchor element occluded. */
  	detachedPadding?: number;
  
-@@ -278,6 +281,13 @@ export function PopperRoot(props: PopperRootProps) {
+@@ -278,6 +281,17 @@ export function PopperRoot(props: PopperRootProps) {
  			middleware,
  			platform: {
  				...platform,
 +				getClippingRect(args) {
-+					const fullscreen = args.element.ownerDocument.fullscreenElement;
++					let topLayer: Element | null = args.element.ownerDocument.fullscreenElement;
++					try {
++						const popover = args.element.parentElement?.closest(":popover-open");
++						if (popover) topLayer = popover;
++					} catch {}
 +					return platform.getClippingRect.call(this, {
 +						...args,
-+						...(fullscreen?.contains(args.element) ? { boundary: fullscreen } : {}),
++						...(topLayer?.contains(args.element) ? { boundary: topLayer } : {}),
 +					});
 +				},
  				isRTL: () => direction() === "rtl",
  			},
  		});
-@@ -344,6 +354,7 @@ export function PopperRoot(props: PopperRootProps) {
+@@ -344,6 +358,7 @@ export function PopperRoot(props: PopperRootProps) {
  			{
  				// JSDOM doesn't support ResizeObserver
  				elementResize: typeof ResizeObserver === "function",
@@ -328,21 +332,25 @@ diff --git a/dist/chunk/LMWVDFW6.js b/dist/chunk/LMWVDFW6.js
 index e59bb7d9dd08bf488458ebb109c9af2654c74bb0..49ba3cc8c0c8a3335e1c847b5c09743837d2d58a 100644
 --- a/dist/chunk/LMWVDFW6.js
 +++ b/dist/chunk/LMWVDFW6.js
-@@ -261,6 +261,13 @@ function PopperRoot(props) {
+@@ -261,6 +261,17 @@ function PopperRoot(props) {
        middleware,
        platform: {
          ...platform,
 +        getClippingRect(args) {
-+          const fullscreen = args.element.ownerDocument.fullscreenElement;
++          let topLayer = args.element.ownerDocument.fullscreenElement;
++          try {
++            const popover = args.element.parentElement?.closest(":popover-open");
++            if (popover) topLayer = popover;
++          } catch {}
 +          return platform.getClippingRect.call(this, {
 +            ...args,
-+            ...(fullscreen?.contains(args.element) ? { boundary: fullscreen } : {})
++            ...(topLayer?.contains(args.element) ? { boundary: topLayer } : {})
 +          });
 +        },
          isRTL: () => direction() === "rtl"
        }
      });
-@@ -303,7 +310,8 @@ function PopperRoot(props) {
+@@ -303,7 +314,8 @@ function PopperRoot(props) {
      }
      const cleanupAutoUpdate = autoUpdate(referenceEl, floatingEl, updatePosition, {
        // JSDOM doesn't support ResizeObserver
@@ -356,21 +364,25 @@ diff --git a/dist/chunk/2CTBMVJ4.jsx b/dist/chunk/2CTBMVJ4.jsx
 index d6727fedf8009f6be7adb2232722d8bd9b7d05ab..7562e56dbb00406c239c15d022604186c887b8ee 100644
 --- a/dist/chunk/2CTBMVJ4.jsx
 +++ b/dist/chunk/2CTBMVJ4.jsx
-@@ -319,6 +319,13 @@ function PopperRoot(props) {
+@@ -319,6 +319,17 @@ function PopperRoot(props) {
        middleware,
        platform: {
          ...platform,
 +        getClippingRect(args) {
-+          const fullscreen = args.element.ownerDocument.fullscreenElement;
++          let topLayer = args.element.ownerDocument.fullscreenElement;
++          try {
++            const popover = args.element.parentElement?.closest(":popover-open");
++            if (popover) topLayer = popover;
++          } catch {}
 +          return platform.getClippingRect.call(this, {
 +            ...args,
-+            ...(fullscreen?.contains(args.element) ? { boundary: fullscreen } : {})
++            ...(topLayer?.contains(args.element) ? { boundary: topLayer } : {})
 +          });
 +        },
          isRTL: () => direction() === "rtl"
        }
      });
-@@ -364,6 +371,7 @@ function PopperRoot(props) {
+@@ -364,6 +375,7 @@ function PopperRoot(props) {
        floatingEl,
        updatePosition,
        {
