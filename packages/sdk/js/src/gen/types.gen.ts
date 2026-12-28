@@ -4868,9 +4868,9 @@ export type McpDiscoveryTransport = "stdio" | "streamable-http" | "sse" | "unkno
 
 export type McpLocalConfig = {
   /**
-   * Command and arguments to run the MCP server
+   * Command executable and arguments to run the MCP server
    */
-  command: Array<string>
+  command: [string, ...Array<string>]
   /**
    * Enable or disable the MCP server on startup
    */
@@ -9646,9 +9646,6 @@ export type QuicknoteCreateData = {
   }
   path?: never
   query?: {
-    /**
-     * Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.
-     */
     directory?: string
   }
   url: "/api/v1/notes"
@@ -9688,9 +9685,6 @@ export type QuicknoteDeleteData = {
     noteID: string
   }
   query?: {
-    /**
-     * Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.
-     */
     directory?: string
   }
   url: "/api/v1/notes/{noteID}"
@@ -9739,9 +9733,6 @@ export type QuicknoteGetData = {
     noteID: string
   }
   query?: {
-    /**
-     * Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.
-     */
     directory?: string
   }
   url: "/api/v1/notes/{noteID}"
@@ -9790,9 +9781,6 @@ export type QuicknoteUpdateData = {
     noteID: string
   }
   query?: {
-    /**
-     * Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.
-     */
     directory?: string
   }
   url: "/api/v1/notes/{noteID}"
@@ -13670,9 +13658,9 @@ export type ConfigGetData = {
 
 export type ConfigGetErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -13873,9 +13861,9 @@ export type ConfigProvidersData = {
 
 export type ConfigProvidersErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -23708,6 +23696,10 @@ export type GlobalConfigGetData = {
 
 export type GlobalConfigGetErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
@@ -24199,8 +24191,17 @@ export type GlobalProvidersAuthResponse = GlobalProvidersAuthResponses[keyof Glo
 
 export type GlobalProvidersDiscoverModelsData = {
   body: {
+    /**
+     * Provider API base URL, usually ending in /v1
+     */
     api: string
+    /**
+     * Optional API key used for model discovery
+     */
     apiKey?: string
+    /**
+     * Optional AI SDK package selector (e.g. @ai-sdk/openai-compatible, @ai-sdk/anthropic)
+     */
     npm?: string
     protocol?:
       | "openai-responses"
@@ -24212,6 +24213,9 @@ export type GlobalProvidersDiscoverModelsData = {
       | "bedrock-converse"
       | "gitlab-agentic"
       | "gitlab-workflow"
+    /**
+     * Optional provider ID whose saved auth key may be used
+     */
     providerID?: string
   }
   path?: never
@@ -24376,6 +24380,10 @@ export type GlobalProvidersModelsRefreshData = {
 
 export type GlobalProvidersModelsRefreshErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
@@ -24422,6 +24430,10 @@ export type GlobalProvidersRefreshData = {
 }
 
 export type GlobalProvidersRefreshErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -24524,9 +24536,15 @@ export type GlobalProvidersAccountUsageResponse =
 
 export type GlobalProvidersAuthExecuteData = {
   body: {
+    /**
+     * Collected inputs
+     */
     inputs?: {
       [key: string]: string
     }
+    /**
+     * Auth method index
+     */
     method: number
   }
   path: {
@@ -24599,9 +24617,15 @@ export type GlobalProvidersAuthExecuteResponse =
 
 export type GlobalProvidersAuthPromptsData = {
   body: {
+    /**
+     * Collected inputs
+     */
     inputs?: {
       [key: string]: string
     }
+    /**
+     * Auth method index
+     */
     method: number
   }
   path: {
@@ -24649,9 +24673,15 @@ export type GlobalProvidersAuthPromptsResponse =
 
 export type GlobalProvidersOauthAuthorizeData = {
   body: {
+    /**
+     * Collected inputs
+     */
     inputs?: {
       [key: string]: string
     }
+    /**
+     * Auth method index
+     */
     method: number
   }
   path: {
@@ -24723,6 +24753,9 @@ export type GlobalProvidersOauthCallbackData = {
   body: {
     code?: string
     flowID: string
+    /**
+     * Auth method index
+     */
     method: number
   }
   path: {
@@ -24801,6 +24834,9 @@ export type GlobalProvidersOauthCallbackResponse =
 export type GlobalProvidersOauthCancelData = {
   body: {
     flowID: string
+    /**
+     * Auth method index
+     */
     method: number
   }
   path: {
@@ -31967,9 +32003,9 @@ export type PanelKnowledgeMemoryListData = {
 
 export type PanelKnowledgeMemoryListErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -32910,9 +32946,9 @@ export type ProjectListData = {
 
 export type ProjectListErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -33028,9 +33064,9 @@ export type ProjectCurrentData = {
 
 export type ProjectCurrentErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -33981,9 +34017,9 @@ export type ProviderModelsRefreshData = {
 
 export type ProviderModelsRefreshErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -34041,9 +34077,9 @@ export type ProviderRefreshData = {
 
 export type ProviderRefreshErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -34264,7 +34300,7 @@ export type ProviderAuthExecuteResponse = ProviderAuthExecuteResponses[keyof Pro
 export type ProviderAuthPromptsData = {
   body: {
     /**
-     * Already collected inputs
+     * Collected inputs
      */
     inputs?: {
       [key: string]: string
@@ -34529,6 +34565,9 @@ export type ProviderOauthCallbackResponse = ProviderOauthCallbackResponses[keyof
 export type ProviderOauthCancelData = {
   body: {
     flowID: string
+    /**
+     * Auth method index
+     */
     method: number
   }
   headers?: {

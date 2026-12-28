@@ -7,6 +7,7 @@ import { $ } from "bun"
 import fs from "node:fs/promises"
 import { readFileSync } from "node:fs"
 import path from "path"
+import ts from "typescript"
 import { replaceGeneratedArtifactsAfterSuccessfulBuild } from "./generation-transaction.js"
 
 const sdkRoot = path.resolve(dir, "..")
@@ -236,6 +237,28 @@ const generate = async (input: string, output: string, defaultBaseUrl: string) =
           string(ctx) {
             if (ctx.schema.format !== "binary") return
             return ctx.$.type.or(ctx.$.type("globalThis").attr("Blob"), ctx.$.type("globalThis").attr("File"))
+          },
+          // @hey-api/shared parses OpenAPI 3.1 `prefixItems` + open-ended `items`
+          // into a `tuple` with `items = [...prefixItems, restItem]` and no `maxItems`.
+          // Emit a TypeScript variadic rest tuple `[T0, ..., ...Array<TRest>]`
+          // instead of a fixed-length tuple `[T0, TRest]`.
+          tuple(ctx) {
+            const { schema, plugin, walk } = ctx
+            if (
+              schema.const !== undefined ||
+              schema.maxItems !== undefined ||
+              schema.minItems === undefined ||
+              !schema.items ||
+              schema.items.length !== schema.minItems + 1
+            ) {
+              return
+            }
+            const itemTypes = schema.items.map((item) => walk(item, { path: ctx.path, plugin }).type)
+            const prefixTypes = itemTypes.slice(0, -1)
+            const restType = itemTypes[itemTypes.length - 1]
+            const restArrayAst = ctx.$.type("Array").generic(restType).toAst() as ts.TypeNode
+            const restElement = ts.factory.createRestTypeNode(restArrayAst)
+            return ctx.$.type.tuple(...prefixTypes, restElement as unknown as Parameters<typeof ctx.$.type.tuple>[number])
           },
         },
       },
