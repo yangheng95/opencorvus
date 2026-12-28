@@ -97,6 +97,7 @@ export function createSideChatSession(props: {
   let textarea: HTMLTextAreaElement | undefined
   let listTrigger: HTMLButtonElement | undefined
   let newButton: HTMLButtonElement | undefined
+  let deleteButton: HTMLButtonElement | undefined
   let listRetry: HTMLButtonElement | undefined
   const sourceKey = () => `${captureApiAuthority().revision}\0${JSON.stringify(props.source)}`
   const occurrence = createMemo(() => ({ source: sourceKey(), selection: selection() }))
@@ -447,6 +448,8 @@ export function createSideChatSession(props: {
     const lifetime = sourceLifetime.signal
     const sameSource = () => !lifetime.aborted && current.source === sourceKey() && isApiAuthorityCurrent(authority)
     const owns = () => sameSource() && current === occurrence()
+    const opener = (document.activeElement instanceof HTMLElement ? document.activeElement : null) ?? deleteButton ?? null
+    let deleted = false
     let focusOwner: ReturnType<typeof occurrence> | undefined
     await showAppDialog({
       title: t("side_chat.delete_title"),
@@ -465,6 +468,7 @@ export function createSideChatSession(props: {
         try {
           await deleteSideChat({ ...source, sessionID, authority }, lifetime)
           if (!sameSource()) return
+          deleted = true
           setComposerDraft(draftKey, "")
           setComposerQuotation(draftKey, undefined)
           const remaining = sessions().filter((item) => item.id !== sessionID)
@@ -486,9 +490,14 @@ export function createSideChatSession(props: {
         }
       },
       returnFocusTarget: () => {
-        if (!sameSource() || focusOwner !== occurrence()) return null
-        const target = sessions().length ? listTrigger : newButton
-        return target?.isConnected && !target.disabled ? target : null
+        if (deleted) {
+          if (!sameSource() || focusOwner !== occurrence()) return null
+          const target = sessions().length ? listTrigger : newButton
+          return target?.isConnected && !target.disabled ? target : null
+        }
+        if (!owns()) return null
+        const target = opener?.isConnected && !opener.matches(":disabled") ? opener : deleteButton
+        return target?.isConnected && !target.matches(":disabled") ? target : null
       },
     })
   }
@@ -606,6 +615,8 @@ export function createSideChatSession(props: {
     set listTrigger(value: typeof listTrigger) { listTrigger = value },
     get newButton() { return newButton },
     set newButton(value: typeof newButton) { newButton = value },
+    get deleteButton() { return deleteButton },
+    set deleteButton(value: typeof deleteButton) { deleteButton = value },
     get listRetry() { return listRetry },
     set listRetry(value: typeof listRetry) { listRetry = value },
     get configRetry() { return configRetry },

@@ -246,6 +246,10 @@
   scrollbar-color: var(--scrollbar-thumb) var(--session-scrollbar-track);
 }
 
+.msg-artifact-code:has(.cm-search) {
+  min-height: calc(360px * var(--ui-scale));
+}
+
 .msg-artifact-diff__viewport {
   container-type: inline-size;
   position: relative;
@@ -303,8 +307,9 @@
 }
 
 .msg-artifact-code .cm-panels:has(.cm-search) {
-  max-height: none;
-  overflow-y: visible;
+  max-height: min(55%, calc(100% - calc(88px * var(--ui-scale))));
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .msg-artifact-code .cm-panel.cm-search,

@@ -17,6 +17,7 @@ import {
 import { formatErrorDetails, reportError } from "../../services/diagnostics"
 import { localeOptions, localeTag, t } from "../../utils/i18n"
 import { isImeKeyboardEvent } from "../../utils/keyboard"
+import { dismissBackgroundTooltips } from "../ui/Tooltip"
 import {
   type MenuID, type FileShortcutID, type MenuDef, MENU_IDS, MENU_ACCESS_KEYS, resolveFileShortcut,
   SEARCH_SHORTCUT, MACOS_SEARCH_SHORTCUT, ZOOM_STEP_PERCENT, fileShortcutIDForEvent,
@@ -29,6 +30,9 @@ export function createTitlebarMenubar(props: { onNewChat: () => Promise<void> })
   function setOpenMenu(id: MenuID | null) {
     menuOccurrence++
     updateMenu(id)
+    if (id !== null) {
+      dismissBackgroundTooltips(document.getElementById(`titlebar-menu-${id}`))
+    }
   }
   const [autoFocusMenu, setAutoFocusMenu] = createSignal(false)
   const [zoomOpen, setZoomOpen] = createSignal(false)

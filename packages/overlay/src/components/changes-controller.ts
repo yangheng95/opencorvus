@@ -169,6 +169,10 @@ export function createChangesController(props: ChangesPanelProps) {
     key: string
     owner: { directory: string; authority: ReturnType<typeof captureApiAuthority>; selectionEpoch: number }
   }) | undefined
+  const [pendingMovedFile, setPendingMovedFile] = createSignal<
+    { path: string; sourceScope: "staged" | "unstaged"; targetScope: "staged" | "unstaged"; revision: number } | undefined
+  >(undefined)
+  let movedFileRevision = 0
 
   const runGit = async (
     write: Parameters<GitMutation>[0], confirm?: Parameters<GitMutation>[1], candidate?: IndexFocus,
@@ -213,6 +217,21 @@ export function createChangesController(props: ChangesPanelProps) {
     } finally {
       try {
         if (owns()) {
+          if (
+            committed &&
+            candidate &&
+            candidate.kind === "index" &&
+            !candidate.isBulk &&
+            candidate.targetPath &&
+            scopeMode() === "git"
+          ) {
+            setPendingMovedFile({
+              path: candidate.targetPath,
+              sourceScope: candidate.sourceScope,
+              targetScope: candidate.targetScope,
+              revision: ++movedFileRevision,
+            })
+          }
           setVcsRefreshToken(value => value + 1)
           const key = vcsRequestKey()
           pendingIndexFocus = committed && candidate && key && scopeMode() === "git"
@@ -254,6 +273,33 @@ export function createChangesController(props: ChangesPanelProps) {
           el.getClientRects().length > 0 &&
           !el.closest('[hidden], [inert], [aria-hidden="true"]')
         ) {
+          const row = el.closest<HTMLElement>('[role="option"], .change-row') ?? el
+          row.scrollIntoView({ block: "nearest", inline: "nearest" })
+          const scrollHost = el.closest<HTMLElement>('.changes-list, [role="listbox"]')
+          if (scrollHost) {
+            const hostRect = scrollHost.getBoundingClientRect()
+            const stickyInset = Number.parseFloat(getComputedStyle(scrollHost).scrollPaddingBlockStart) || 0
+            const visibleTop = hostRect.top + stickyInset
+            const visibleBottom = hostRect.bottom
+            let rect = el.getBoundingClientRect()
+            if (
+              rect.top < visibleTop ||
+              rect.bottom > visibleBottom ||
+              rect.left < hostRect.left ||
+              rect.right > hostRect.right
+            ) {
+              row.scrollIntoView({ block: "center", inline: "nearest" })
+              rect = el.getBoundingClientRect()
+            }
+            if (
+              rect.bottom <= visibleTop ||
+              rect.top >= visibleBottom ||
+              rect.right <= hostRect.left ||
+              rect.left >= hostRect.right
+            ) {
+              return false
+            }
+          }
           el.focus({ preventScroll: true })
           return document.activeElement === el
         }
@@ -446,7 +492,7 @@ export function createChangesController(props: ChangesPanelProps) {
     branchesError, switchingBranch, branchFeedback, setBranchFeedback, scheduleCommitFocus, selectScope,
     projectDirectory, sessionScopeKey, refetchSession, refetchVcs, resolvedVcsGroups, groups, vcsScopeErrors,
     failedGitScopes, currentVcsStatus, git, busy,
-    runGit, gitActions, isLoading, currentError, prerequisiteNotice, bodyState, emptyMessage, vcsBranchLabel,
+    runGit, gitActions, pendingMovedFile, isLoading, currentError, prerequisiteNotice, bodyState, emptyMessage, vcsBranchLabel,
     fetchBranches, handleSwitchBranch, canCommitGitChanges,
     get commitToggleButton() { return commitToggleButton },
     set commitToggleButton(value: typeof commitToggleButton) { commitToggleButton = value },

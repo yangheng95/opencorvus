@@ -78,8 +78,11 @@ function artifactVegaConfig(
       ...responsive.legend,
       ...legendLayout.legend,
     },
+    mark: { color: theme.accent },
     line: { strokeWidth: 2.5 },
-    point: { filled: true, size: 64 },
+    point: { filled: true, size: 64, color: theme.accent, opacity: 0.9 },
+    circle: { color: theme.accent, opacity: 0.9 },
+    square: { color: theme.accent, opacity: 0.9 },
     bar: { cornerRadiusTopLeft: 4, cornerRadiusTopRight: 4 },
     text: { color: theme.text },
     title: {

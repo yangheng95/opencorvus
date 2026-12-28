@@ -331,10 +331,13 @@
 }
 
 .msg-artifact-table__toolbar-actions {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--ui-gap-xs);
   margin-inline-start: auto;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .msg-artifact-table__footer-notes {

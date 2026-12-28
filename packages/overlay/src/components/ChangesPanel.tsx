@@ -491,6 +491,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
       }>
         <FileChangesView
           git={scopeMode() === "git" ? gitActions : undefined}
+          pendingMovedFile={scopeMode() === "git" ? controller.pendingMovedFile() : undefined}
           groups={groups()}
           directory={projectDirectory()}
           scopeKey={scopeMode() === "session" ? sessionScopeKey() : `${scopeMode()}:${projectDirectory()}`}

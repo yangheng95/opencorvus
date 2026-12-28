@@ -49,6 +49,12 @@ import { VIRTUAL_CHANGE_ROW_THRESHOLD } from "./FileChangesView.virtual"
 
 export interface FileChangesViewProps {
   git?: GitReviewActions
+  pendingMovedFile?: {
+    path: string
+    sourceScope: "staged" | "unstaged"
+    targetScope: "staged" | "unstaged"
+    revision: number
+  }
   groups: ChangeGroup[]
   directory: string
   emptyMessage: string
@@ -332,20 +338,55 @@ export function createFileChangesModel(props: FileChangesViewProps) {
     })),
   )
 
+  let lastSelectedMeta: { key: string; file: string; gitScope?: "staged" | "unstaged" } | undefined
+  let consumedMoveRevision = 0
+
   createEffect(() => {
     const rows = filteredRows()
     const current = selection()
     if (rows.length === 0) {
+      lastSelectedMeta = undefined
       if (current.key) setSelection({ key: "", origin: "automatic" })
       return
     }
     const selected = rows.find((row) => row.key === current.key)
     const readable = rows.find((row) => row.item.evidence.kind === "complete" && row.item.isText === true)
-    if (
-      selected && (current.origin === "reader" || !readable ||
-        (selected.item.evidence.kind === "complete" && selected.item.isText === true))
-    ) return
+    if (selected) {
+      lastSelectedMeta = { key: selected.key, file: selected.item.file, gitScope: selected.group.gitScope }
+      if (
+        current.origin === "reader" ||
+        !readable ||
+        (selected.item.evidence.kind === "complete" && selected.item.isText === true)
+      ) {
+        return
+      }
+    } else {
+      const moved = props.pendingMovedFile
+      if (
+        moved &&
+        moved.revision !== consumedMoveRevision &&
+        lastSelectedMeta &&
+        lastSelectedMeta.key === current.key &&
+        lastSelectedMeta.file === moved.path &&
+        lastSelectedMeta.gitScope === moved.sourceScope
+      ) {
+        const destination = rows.find(
+          (row) => row.group.gitScope === moved.targetScope && row.item.file === moved.path,
+        )
+        if (destination) {
+          consumedMoveRevision = moved.revision
+          lastSelectedMeta = {
+            key: destination.key,
+            file: destination.item.file,
+            gitScope: destination.group.gitScope,
+          }
+          setSelection({ key: destination.key, origin: current.origin })
+          return
+        }
+      }
+    }
     const initial = readable ?? rows[0]!
+    lastSelectedMeta = { key: initial.key, file: initial.item.file, gitScope: initial.group.gitScope }
     if (current.key !== initial.key) setSelection({ key: initial.key, origin: "automatic" })
   })
 

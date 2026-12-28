@@ -16,6 +16,11 @@ export interface SubmitTaskRewindInput {
   anchorID: string
 }
 
+export interface SessionRewindFileOperation {
+  path: string
+  operation: "delete" | "restore" | "recreate"
+}
+
 export interface SessionRewindResult {
   previewToken: string
   completeness?: "complete" | "partial"
@@ -26,6 +31,7 @@ export interface SessionRewindResult {
   patchCount: number
   checkpointCount?: number
   affectedFiles: string[]
+  affectedFileOperations?: SessionRewindFileOperation[]
   skippedFiles?: string[]
   filesReverted: boolean
   forkedSession?: {
@@ -202,7 +208,7 @@ export function resolveSessionTurnRewindTarget(
 function formatSessionRewindPreviewMessage(
   preview: Pick<
     SessionRewindResult,
-    "messagesAfterTarget" | "patchCount" | "checkpointCount" | "affectedFiles" | "completeness" | "evictedCount"
+    "messagesAfterTarget" | "patchCount" | "checkpointCount" | "affectedFiles" | "affectedFileOperations" | "completeness" | "evictedCount"
   >,
   translate: typeof t = t,
 ): string {
@@ -225,17 +231,27 @@ function formatSessionRewindPreviewMessage(
       : ""
   const appendWarning = (base: string) => (partialWarning ? `${base}\n\n${partialWarning}` : base)
   if (preview.affectedFiles.length > 0) {
+    const operationByPath = new Map(
+      (preview.affectedFileOperations ?? []).map((entry) => [entry.path, entry.operation] as const),
+    )
+    const deleteCount = preview.affectedFiles.filter((file) => operationByPath.get(file) === "delete").length
+    const deleteLabel = translate("common.delete")
+    const summaryBase = fixEnglishCountGrammar(
+      translate("rewind.turn.summary_files", {
+        messages: formatNumber(preview.messagesAfterTarget),
+        checkpoints: formatNumber(checkpoints),
+        files: formatNumber(preview.affectedFiles.length),
+      }),
+    )
+    const summaryLine =
+      deleteCount > 0 ? `${summaryBase} (${deleteLabel}: ${formatNumber(deleteCount)})` : summaryBase
     const visible = preview.affectedFiles.slice(0, 10)
     const remaining = preview.affectedFiles.length - visible.length
     const lines = [
-      fixEnglishCountGrammar(
-        translate("rewind.turn.summary_files", {
-          messages: formatNumber(preview.messagesAfterTarget),
-          checkpoints: formatNumber(checkpoints),
-          files: formatNumber(preview.affectedFiles.length),
-        }),
+      summaryLine,
+      ...visible.map((file) =>
+        operationByPath.get(file) === "delete" ? `• ${file} (${deleteLabel})` : `• ${file}`,
       ),
-      ...visible.map((file) => `• ${file}`),
     ]
     if (remaining > 0) {
       lines.push(translate("rewind.turn.summary_more_files", { count: formatNumber(remaining) }))

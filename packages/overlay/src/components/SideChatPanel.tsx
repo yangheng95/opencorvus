@@ -92,6 +92,7 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
         </Button>
         <Show when={selected()}>
           <Button
+            ref={(element) => { sessionState.deleteButton = element }}
             type="button"
             variant="outline"
             size="icon"

@@ -1,6 +1,7 @@
 import { createNativeTransitions } from "./BrowserPreviewPanel.commands"
 import { For, Match, Show, Switch } from "solid-js"
 import { t } from "../utils/i18n"
+import { zoomIntent } from "../services/theme"
 import { guardNativeFormEnter, isFormSubmitShortcut, isPlainEscapeKey } from "../utils/keyboard"
 import { BrowserLiveChrome } from "./BrowserDockLive"
 import { BrowserDevToolsDrawer } from "./BrowserDevToolsDrawer"
@@ -86,12 +87,51 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
     })
   }
 
+  const focusSiblingWebZoomControl = (trigger: HTMLButtonElement) => {
+    const container = trigger.closest<HTMLElement>('[data-ui="browser-preview-web-zoom"]')
+    queueMicrotask(() => {
+      if (!trigger.disabled) return
+      const active = document.activeElement
+      if (
+        active &&
+        active !== document.body &&
+        active !== document.documentElement &&
+        active !== trigger &&
+        active.isConnected
+      ) {
+        return
+      }
+      const fallback =
+        container?.querySelector<HTMLElement>('[data-ui="browser-preview-zoom-in"]:not(:disabled)') ??
+        container?.querySelector<HTMLElement>('[data-ui="browser-preview-zoom-out"]:not(:disabled)')
+      if (fallback?.isConnected && fallback.getClientRects().length > 0) {
+        fallback.focus({ preventScroll: true })
+      }
+    })
+  }
+
   return (
     <section
       ref={refs.panelElement}
       class="browser-preview-panel"
       aria-label={t("browser_preview.title")}
       data-active={String(panelActive())}
+      onKeyDown={(event) => {
+        if (!panelActive() || isLive() || !webEmbedHostMode() || stageKind() !== "web-iframe") return
+        const intent = zoomIntent(event)
+        if (!intent) return
+        event.preventDefault()
+        event.stopPropagation()
+        if (intent === "reset") {
+          const active = document.activeElement
+          resetWebZoom()
+          if (active instanceof HTMLButtonElement && active.getAttribute("data-ui") === "browser-preview-zoom-reset") {
+            focusSiblingWebZoomControl(active)
+          }
+        } else {
+          adjustWebZoom(intent === "in" ? WEB_EMBED_ZOOM_STEP : -WEB_EMBED_ZOOM_STEP)
+        }
+      }}
     >
       <div class="browser-preview-command-surface">
         <Show when={nativePreviewCleanupError()}>
@@ -471,7 +511,12 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
                   disabled={webZoomFactor() === 1}
                   title={t("browser_preview.zoom.reset_title")}
                   aria-label={t("browser_preview.zoom.reset_title")}
-                  onClick={resetWebZoom}
+                  onClick={(event) => {
+                    const trigger = event.currentTarget
+                    const hadFocus = document.activeElement === trigger
+                    resetWebZoom()
+                    if (hadFocus) focusSiblingWebZoomControl(trigger)
+                  }}
                 >
                   {webZoomPercentLabel()}
                 </button>

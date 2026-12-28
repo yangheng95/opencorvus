@@ -184,6 +184,8 @@
 
   .file-editor-language .file-editor-search-feedback {
     flex: 1 0 100%;
+    max-block-size: calc(44px * var(--ui-scale));
+    overflow-y: auto;
     white-space: normal;
     overflow-wrap: anywhere;
   }
