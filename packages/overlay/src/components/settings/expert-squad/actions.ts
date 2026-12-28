@@ -341,9 +341,11 @@ export function createSquadActions(scope: SquadCatalog) {
           captured.scope.authority,
         )
         if (!captured.current()) return
-        const saved = await saveBase64Archive(result.filename, result.archiveBase64)
-        if (saved && captured.current()) {
+        const outcome = await saveBase64Archive(result.filename, result.archiveBase64)
+        if (outcome === "saved" && captured.current()) {
           showNotice(t("expert_squad.exported", { id: result.id, count: result.fileCount }), "active")
+        } else if (outcome === "handoff" && captured.current()) {
+          showNotice(t("artifact.actions.download_started"), "active")
         }
       },
       captured.identity,

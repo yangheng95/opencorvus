@@ -15,6 +15,92 @@
   padding-bottom: calc(var(--oc-density-control-height) + var(--ui-gap-2xl) + var(--ui-gap-lg));
 }
 
+body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item) .artifact-space {
+  padding-bottom: calc(var(--rail-notice-tray-clearance) + var(--ui-gap-sm));
+  box-sizing: border-box;
+}
+
+body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item)
+  [data-workbench-view="space"]:has(~ .oc-global-dock-layer)
+  .artifact-space {
+  padding-bottom: calc(
+    var(--oc-density-control-height) + var(--ui-gap-2xl) + var(--ui-gap-lg) +
+      var(--rail-notice-tray-clearance) + var(--ui-gap-sm)
+  );
+  box-sizing: border-box;
+}
+
+.artifact-space[data-inspector-expanded="true"] .artifact-space__header,
+.artifact-space[data-inspector-expanded="true"] .artifact-space__toolbar,
+.artifact-space[data-inspector-expanded="true"] .artifact-space__categories {
+  display: none;
+}
+
+@media (max-height: 760px) {
+  .artifact-space[data-inspector-open="true"] .artifact-space__header {
+    padding: var(--ui-gap-2xs) var(--ui-gap-lg);
+    min-height: auto;
+  }
+
+  .artifact-space[data-inspector-open="true"] .artifact-space__heading-icon {
+    width: calc(24px * var(--ui-scale));
+    height: calc(24px * var(--ui-scale));
+  }
+
+  .artifact-space[data-inspector-open="true"] .artifact-space__heading h1 {
+    font-size: var(--ui-font-emphasis);
+  }
+
+  .artifact-space[data-inspector-open="true"] .artifact-space__heading p {
+    display: none;
+  }
+
+  .artifact-space[data-inspector-open="true"] .artifact-space__toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    padding: 0 var(--ui-gap-lg) var(--ui-gap-2xs);
+    gap: var(--ui-gap-xs);
+  }
+
+  .artifact-space[data-inspector-open="true"] .artifact-space__toolbar > * {
+    flex-shrink: 0;
+  }
+
+  .artifact-space[data-inspector-open="true"] .artifact-space__toggles {
+    flex-wrap: nowrap;
+  }
+
+  .artifact-space[data-inspector-open="true"] .artifact-space__categories {
+    padding: 0 var(--ui-gap-lg) var(--ui-gap-2xs);
+  }
+
+  .artifact-space[data-inspector-open="true"] .artifact-space-inspector__window-bar {
+    padding: var(--ui-gap-2xs) var(--ui-gap-md);
+  }
+
+  .artifact-space[data-inspector-open="true"] .artifact-space-inspector__body {
+    padding: var(--ui-gap-xs) var(--ui-gap-md);
+  }
+
+  .artifact-space[data-inspector-open="true"] .artifact-space-inspector__header {
+    gap: var(--ui-gap-xs);
+    padding-bottom: var(--ui-gap-xs);
+    margin-bottom: var(--ui-gap-xs);
+  }
+
+  .artifact-space[data-inspector-open="true"] .artifact-space-inspector__actions {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    max-width: 100%;
+  }
+
+  .artifact-space[data-inspector-open="true"] .artifact-space-inspector__actions > * {
+    flex: 0 0 auto;
+  }
+}
+
 .artifact-space__header {
   display: flex;
   align-items: center;
@@ -191,30 +277,49 @@
   padding: var(--ui-gap-lg) var(--ui-gap-xl) var(--ui-gap-2xl);
 }
 
-.artifact-space[data-inspector-expanded="true"] .artifact-space__canvas {
+.artifact-space[data-inspector-expanded="true"] .artifact-space__canvas,
+.artifact-space[data-inspector-expanded="true"] .artifact-space__toolbar,
+.artifact-space[data-inspector-expanded="true"] .artifact-space__categories,
+.artifact-space[data-inspector-expanded="true"] .artifact-space__heading p,
+.artifact-space[data-inspector-expanded="true"] .artifact-space__header-actions {
   display: none;
 }
 
-@container artifact-space (max-width: 560px) {
-  .artifact-space {
-    overflow-y: auto;
-  }
+.artifact-space[data-inspector-expanded="true"] .artifact-space__header {
+  min-height: auto;
+  padding: var(--ui-gap-xs) var(--ui-gap-lg);
+}
 
+.artifact-space[data-inspector-expanded="true"] .artifact-space__heading-icon {
+  width: calc(24px * var(--ui-scale));
+  height: calc(24px * var(--ui-scale));
+}
+
+.artifact-space[data-inspector-expanded="true"] .artifact-space__heading h1 {
+  font-size: var(--ui-font-emphasis);
+}
+
+@container artifact-space (max-width: 560px) {
   .artifact-space__header {
-    flex-direction: column;
-    align-items: stretch;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
     gap: var(--ui-gap-xs);
     min-height: auto;
-    padding: var(--ui-gap-sm) var(--ui-gap-md);
+    padding: var(--ui-gap-xs) var(--ui-gap-md);
   }
 
   .artifact-space__heading {
-    gap: var(--ui-gap-sm);
+    gap: var(--ui-gap-xs);
   }
 
   .artifact-space__heading-icon {
-    width: calc(28px * var(--ui-scale));
-    height: calc(28px * var(--ui-scale));
+    width: calc(24px * var(--ui-scale));
+    height: calc(24px * var(--ui-scale));
+  }
+
+  .artifact-space__heading h1 {
+    font-size: var(--ui-font-emphasis);
   }
 
   .artifact-space__heading p {
@@ -222,12 +327,13 @@
   }
 
   .artifact-space__header-actions {
-    justify-content: space-between;
+    justify-content: flex-end;
+    margin-left: auto;
   }
 
   .artifact-space__toolbar {
     padding: 0 var(--ui-gap-md) var(--ui-gap-xs);
-    gap: var(--ui-gap-xs);
+    gap: var(--ui-gap-2xs) var(--ui-gap-xs);
   }
 
   .artifact-space__search {
@@ -239,22 +345,35 @@
   .artifact-space__project-filter,
   .artifact-space__owner-filter,
   .artifact-space__sort {
-    flex: 1 1 calc(120px * var(--ui-scale));
+    flex: 1 1 calc(64px * var(--ui-scale));
     min-width: 0;
   }
 
+  .artifact-space__toggles {
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-width: 100%;
+    scrollbar-width: thin;
+  }
+
+  .artifact-space__toggles > * {
+    flex: 0 0 auto;
+  }
+
   .artifact-space__categories {
-    padding: var(--ui-gap-xs) var(--ui-gap-md) var(--ui-gap-sm);
+    padding: var(--ui-gap-2xs) var(--ui-gap-md) var(--ui-gap-xs);
   }
 
   .artifact-space__workspace {
-    min-height: calc(220px * var(--ui-scale));
-    overflow: visible;
+    min-height: 0;
+    overflow: hidden;
   }
 
   .artifact-space__canvas {
     padding: var(--ui-gap-md);
-    overflow-y: visible;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .artifact-space[data-inspector-open="true"] .artifact-space__canvas {

@@ -227,34 +227,24 @@ body:has(#leftActivityShell[data-collapsed="true"]) .rail-notice-tray {
   border-radius: var(--oc-radius-pill);
 }
 
-/* Reserve bottom clearance for collapsed bottom-left notice tray so
-   it never overlaps FloatingStatusHud, live terminal input, or the global dock on narrow viewports. */
+/* Reserve bottom clearance using the tray's measured height (--rail-notice-tray-clearance)
+   plus its bottom viewport inset (--ui-gap-sm) so collapsed notices never overlap
+   composer/docks/Space and never over-reserve space. */
 body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item)
   .chat:not(:has(#solidChatHomePromptMount:not(:empty)))
   #solidChatComposer {
-  padding-block-end: calc(48px * var(--ui-scale));
-}
-
-body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item + .rail-notice-item)
-  .chat:not(:has(#solidChatHomePromptMount:not(:empty)))
-  #solidChatComposer {
-  padding-block-end: calc(88px * var(--ui-scale));
+  padding-block-end: calc(var(--rail-notice-tray-clearance) + var(--ui-gap-sm));
 }
 
 body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item)
   :is(.right-dock[data-open="true"], .rsi-dock[data-open="true"]) {
-  padding-block-end: calc(48px * var(--ui-scale));
+  padding-block-end: calc(var(--rail-notice-tray-clearance) + var(--ui-gap-sm));
   box-sizing: border-box;
-}
-
-body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item + .rail-notice-item)
-  :is(.right-dock[data-open="true"], .rsi-dock[data-open="true"]) {
-  padding-block-end: calc(88px * var(--ui-scale));
 }
 
 body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item)
   .oc-global-dock-layer {
-  bottom: calc(52px * var(--ui-scale));
+  bottom: calc(var(--rail-notice-tray-clearance) + var(--ui-gap-sm));
 }
 
 /* Reserve bottom space above the expanded left-rail notice tray so

@@ -224,21 +224,31 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
               const active = document.activeElement
               if (active && active !== document.body && active !== document.documentElement && active.isConnected) {
                 pendingCanvasFocus = null
+                if (canvas?.contains(active)) {
+                  active.scrollIntoView({ block: "nearest", inline: "nearest" })
+                }
                 return
               }
               if (activeFetchController) return
               pendingCanvasFocus = null
               const surviving = items()
-              const sameEntry = canvas?.querySelector<HTMLElement>(
-                `[data-entry-id="${CSS.escape(plan.entryID)}"] :is(.artifact-space-card__trigger, .artifact-space-row__main, button:not([disabled]))`,
-              )
+              const sameEntry =
+                triggerFor(plan.entryID) ??
+                canvas?.querySelector<HTMLElement>(
+                  `[data-entry-id="${CSS.escape(plan.entryID)}"] button:not([disabled])`,
+                )
               const adjacentEntry =
                 surviving.length > 0
                   ? triggerFor(surviving[Math.min(plan.index, surviving.length - 1)]!.id)
                   : undefined
               const emptyAction = canvas?.querySelector<HTMLElement>('[data-ui="artifact-space-empty"] button:not([disabled])')
               const fallbackTarget = sameEntry ?? adjacentEntry ?? emptyAction ?? document.getElementById("artifactSpaceTitle")
-              if (fallbackTarget?.isConnected) fallbackTarget.focus({ preventScroll: true })
+              if (fallbackTarget?.isConnected) {
+                fallbackTarget.focus({ preventScroll: true })
+                if (canvas?.contains(fallbackTarget)) {
+                  fallbackTarget.scrollIntoView({ block: "nearest", inline: "nearest" })
+                }
+              }
             })
           }
         }
@@ -520,14 +530,22 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
     opener = undefined
     focusOrigin = null
     incomingEntryID = null
-    queueMicrotask(() => {
-      if (!owns(owner) || selectedID() || !ownsFocus(originatingControl, retiring)) return
-      const target = origin?.isConnected ? origin : (id && triggerFor(id)) || document.getElementById("artifactSpaceTitle")
-      target?.focus({ preventScroll: true })
-    })
     setSelectedID(null)
     setDirectSelectedItem(null)
     setInspectorExpanded(false)
+    queueMicrotask(() => {
+      if (!owns(owner) || selectedID() || !ownsFocus(originatingControl, retiring)) return
+      const target = (id && triggerFor(id)) || (origin?.isConnected ? origin : undefined) || document.getElementById("artifactSpaceTitle")
+      if (!target) return
+      target.focus({ preventScroll: true })
+      requestAnimationFrame(() => {
+        if (!owns(owner) || selectedID()) return
+        const currentTarget = (id && triggerFor(id)) || (target.isConnected ? target : undefined)
+        if (!currentTarget) return
+        if (document.activeElement !== currentTarget) return
+        currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" })
+      })
+    })
   }
 
   const selectedItemID = createMemo(() => selectedItem()?.id ?? null)

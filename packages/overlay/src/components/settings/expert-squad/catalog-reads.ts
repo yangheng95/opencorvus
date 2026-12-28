@@ -78,7 +78,7 @@ export function createCatalogReads() {
         if (repair.repaired.length) void refreshMarket(undefined, scope, expectedScopeIdentity)
       }
       if (!ownsCatalogRequest()) return
-      const [next, entries, status, diagnostics] = await Promise.all([
+      const [catalogResult, entriesResult, statusResult, diagnosticsResult] = await Promise.allSettled([
         loadExpertSquadCatalog(scope),
         searchExpertSquads({
           directory: scope.directory,
@@ -90,15 +90,30 @@ export function createCatalogReads() {
         loadExpertSquadDiagnostics(scope.directory, { authority: scope.authority, limit: 20 }),
       ])
       if (!ownsCatalogRequest()) return
+      if (entriesResult.status === "rejected") {
+        throw entriesResult.reason
+      }
+      const entries = entriesResult.value
+      const next = catalogResult.status === "fulfilled" ? catalogResult.value : null
+      const status = statusResult.status === "fulfilled" ? statusResult.value : null
+      const diagnostics = diagnosticsResult.status === "fulfilled" ? diagnosticsResult.value : null
       const installations = [...entries.entries]
-      const revision = next.active.package_revision
-      const activeKey = squadInstallationKey(
-        revision.scope === "built_in"
-          ? { installationScope: "built_in", id: revision.id }
-          : { installationScope: revision.scope, namespace: revision.namespace, id: revision.id },
-      )
+      const activeKey = next
+        ? squadInstallationKey(
+            next.active.package_revision.scope === "built_in"
+              ? { installationScope: "built_in", id: next.active.package_revision.id }
+              : {
+                  installationScope: next.active.package_revision.scope,
+                  namespace: next.active.package_revision.namespace,
+                  id: next.active.package_revision.id,
+                },
+          )
+        : ""
       const desired = selection?.kind === "effective" ? activeKey : (selection?.key ?? selectedSquadID())
-      const exactRequests = [{ request: parseSquadInstallationKey(activeKey), required: true }]
+      const exactRequests: Array<{ request: ReturnType<typeof parseSquadInstallationKey>; required: boolean }> = []
+      if (activeKey) {
+        exactRequests.push({ request: parseSquadInstallationKey(activeKey), required: true })
+      }
       if (desired && desired !== activeKey) {
         exactRequests.push({ request: parseSquadInstallationKey(desired), required: false })
       }
@@ -120,10 +135,10 @@ export function createCatalogReads() {
       setInventoryStatus(status)
       setCatalogDiagnostics(diagnostics)
       setCatalogIdentity(expectedScopeIdentity)
-      setCatalogError(null)
+      setCatalogError(catalogResult.status === "rejected" ? { error: catalogResult.reason } : null)
       const selected =
         installations.find((squad) => squadSelectionKey(squad) === desired) ??
-        installations.find((squad) => squadSelectionKey(squad) === activeKey) ??
+        (activeKey ? installations.find((squad) => squadSelectionKey(squad) === activeKey) : undefined) ??
         installations[0]
       setSelectedSquadID(selected ? squadSelectionKey(selected) : "")
     } catch (error) {

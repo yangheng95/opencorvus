@@ -264,7 +264,7 @@ export function CatalogView(input: { model: ExpertSquadModel }) {
             <Show when={!scopeStatus() && !catalogError() && squads().length === 0}>
               <div class="empty-hint">{t("expert_squad.none")}</div>
             </Show>
-            <Show when={!scopeStatus() && !catalogError() && squads().length > 0}>
+            <Show when={!scopeStatus() && squads().length > 0}>
               <div
                 ref={(node) => {
                   refs.installedLayout = node

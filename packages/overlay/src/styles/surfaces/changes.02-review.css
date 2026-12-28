@@ -14,11 +14,38 @@
   overflow: hidden;
 }
 
+.file-changes-body > .file-changes-view {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+.file-changes-body > .file-changes-view::-webkit-scrollbar {
+  width: var(--session-scrollbar-size);
+}
+
+.file-changes-body > .file-changes-view::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.file-changes-body > .file-changes-view::-webkit-scrollbar-thumb {
+  border: calc(2px * var(--ui-scale)) solid transparent;
+  border-radius: var(--oc-radius-pill);
+  background: var(--scrollbar-thumb);
+  background-clip: padding-box;
+}
+
 .file-changes-view {
   container-type: inline-size;
   container-name: file-review;
   min-width: 0;
   overflow: hidden;
+}
+
+.file-changes-body > .file-changes-view > .file-changes-view {
+  flex: 1 0 auto;
+  min-height: calc(220px * var(--ui-scale));
 }
 
 .file-changes-view__heading {

@@ -1,5 +1,5 @@
 import { base64ToUint8 } from "@opencorvus-ai/transport-protocol"
-import { downloadBlob } from "../../../services/file-download"
+import { downloadBlobWithOutcome, type DownloadBlobOutcome } from "../../../services/file-download"
 import { bytesToArrayBuffer } from "../../../utils/binary"
 import { t } from "../../../utils/i18n"
 import { renderMarkdown } from "../../../utils/markdown"
@@ -77,8 +77,8 @@ export function catalogFilterLabel(filter: CatalogFilter): string {
   return t("expert_squad.filter_all")
 }
 
-export async function saveBase64Archive(filename: string, archiveBase64: string): Promise<boolean> {
+export async function saveBase64Archive(filename: string, archiveBase64: string): Promise<DownloadBlobOutcome> {
   const bytes = base64ToUint8(archiveBase64)
   const blob = new Blob([bytesToArrayBuffer(bytes)], { type: "application/zip" })
-  return await downloadBlob(blob, filename)
+  return await downloadBlobWithOutcome(blob, filename)
 }
