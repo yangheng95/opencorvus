@@ -42,7 +42,7 @@ export const CreateTaskInputShape = z
      * is bound to this exact registered directory.
      */
     directory: z.string().trim().min(1).optional(),
-    requestID: z.string().trim().min(1).optional(),
+    requestID: z.string().trim().min(1).max(200).optional(),
     artifactSources: CrossTaskArtifactSourceListSchema.optional(),
     source: z.string().optional(),
     productPillar: ProductPillarSchema,

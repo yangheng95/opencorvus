@@ -10,6 +10,7 @@ import { ProviderDiscovery } from "../../provider/discovery"
 import {
   discoverProviderModels,
   DiscoverProviderModelsResult,
+  ProviderConnectionTestInput,
   ProviderConnectionTestResult,
   testProviderConnection,
 } from "../../provider/operations"
@@ -52,8 +53,10 @@ export const ProviderRoutes = lazy(() =>
               },
             },
           },
+          ...errors(400),
         },
       }),
+      validator("query", z.object({}).strict()),
       async (c) => {
         return c.json(await publicProviderCatalog("project"))
       },
@@ -366,14 +369,7 @@ export const ProviderRoutes = lazy(() =>
           providerID: z.string().meta({ description: "Provider ID" }),
         }),
       ),
-      validator(
-        "json",
-        z
-          .object({
-            protocol: LanguageProtocol.optional(), npm: z.string().optional(), modelID: z.string().optional(),
-          })
-          .optional(),
-      ),
+      validator("json", ProviderConnectionTestInput.optional()),
       async (c) => {
         const result = await testProviderConnection(c.req.valid("param").providerID, c.req.valid("json")?.modelID, {
           protocol: c.req.valid("json")?.protocol,

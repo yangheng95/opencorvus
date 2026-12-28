@@ -43,8 +43,17 @@ export function findCompactionCancelledError(
   while (current !== undefined && current !== null && !seen.has(current)) {
     seen.add(current)
     if (CompactionCancelledError.isInstance(current)) {
-      if (!current.data.controlID && fallback?.controlID) {
-        return new CompactionCancelledError({ ...current.data, controlID: fallback.controlID }, { cause: current })
+      const nextSessionID = current.data.sessionID || fallback?.sessionID || ""
+      const nextControlID = current.data.controlID ?? fallback?.controlID
+      if (nextSessionID !== current.data.sessionID || nextControlID !== current.data.controlID) {
+        return new CompactionCancelledError(
+          {
+            ...current.data,
+            sessionID: nextSessionID,
+            ...(nextControlID ? { controlID: nextControlID } : {}),
+          },
+          { cause: current },
+        )
       }
       return current
     }
@@ -103,11 +112,14 @@ function compactionControlErrorText(error: unknown): string {
 
 type CompactionFailurePayload = NonNullable<Parameters<typeof SessionControl.fail>[0]["payload"]>
 
-function compactionControlFailurePayload(error: unknown): CompactionFailurePayload | undefined {
+function compactionControlFailurePayload(
+  error: unknown,
+  fallback?: { sessionID: string; controlID?: string },
+): CompactionFailurePayload | undefined {
   if (SessionCompaction.EmptySessionCompactionError.isInstance(error)) {
     return { error_name: error.name, error_reason: "empty_session", error_message: error.data.message }
   }
-  const cancelled = findCompactionCancelledError(error)
+  const cancelled = findCompactionCancelledError(error, fallback)
   if (cancelled) {
     return {
       error_name: CompactionCancelledError.name,
@@ -276,7 +288,10 @@ export async function executeCompactionControl(
       ? SessionControl.fail({
           ...target,
           error: compactionControlErrorText(result.error),
-          payload: compactionControlFailurePayload(result.error),
+          payload: compactionControlFailurePayload(result.error, {
+            sessionID: input.sessionID,
+            controlID: input.control.id,
+          }),
         })
       : SessionControl.consume({
           ...target, payload: { ...input.control.payload, result_summary_message_id: result.summaryMessageID },

@@ -145,7 +145,7 @@ function validator<T extends "json" | "query" | "param", S extends z.ZodType>(ta
       throw error
     }
     const duplicateKey = text ? findDuplicateJsonObjectKey(text) : undefined
-    if (duplicateKey) {
+    if (duplicateKey !== undefined) {
       return handleRsiDomainError(
         c,
         new RsiDomainError("invalid_request", {}, `Duplicate JSON object key at "${duplicateKey}"`),

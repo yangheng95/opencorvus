@@ -1,3 +1,4 @@
+import { isExecutionCancellationError } from "./prompt/cancellation"
 import { writeCompactionPreparation } from "./assistant-commits"
 import { MessageTable } from "./session.sql"
 import { sql } from "@/storage/db"
@@ -505,6 +506,13 @@ export namespace SessionCompaction {
       } satisfies ProcessFailure
     }
     if (processor.message.error) {
+      if (
+        Message.AbortedError.isInstance(processor.message.error) &&
+        input.abort.aborted &&
+        isExecutionCancellationError(input.abort.reason)
+      ) {
+        return { status: "failed", error: input.abort.reason } satisfies ProcessFailure
+      }
       return { status: "failed", error: processFailureError(processor.message.error) } satisfies ProcessFailure
     }
     await Bus.publishAfterCommit(Event.Compacted, { sessionID: input.sessionID })

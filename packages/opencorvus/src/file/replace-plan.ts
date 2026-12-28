@@ -24,11 +24,13 @@ export const ReplaceRequest = z
     glob: z.string().optional(),
     targets: z
       .array(
-        z.object({
-          path: z.string().min(1),
-          matches: z.array(Match).min(1),
-          excludedLines: z.array(z.number().int().positive()),
-        }),
+        z
+          .object({
+            path: z.string().min(1),
+            matches: z.array(Match).min(1),
+            excludedLines: z.array(z.number().int().positive()),
+          })
+          .strict(),
       )
       .min(1)
       .max(500),

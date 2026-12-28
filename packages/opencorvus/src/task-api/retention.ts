@@ -351,10 +351,14 @@ function isGlobalChatOwnedSession(metadata: Record<string, unknown> | undefined)
               .map(sessionFromRow)
             const targets = sessionDeletionWorktrees(db, root.projectID, ids)
             for (const task of tasksForDelete) appendTaskDeletedBoundaryInTransaction(db, task)
-            for (const id of ids) appendSessionDeletedBoundaryInTransaction(db, id)
             const toPublish = deletedSessionInfos.length > 0 ? deletedSessionInfos : [root]
+            const occurrenceBySessionID = new Map<string, string>()
             for (const deletedSession of toPublish) {
-              publishSessionDeletionInTransaction(db, deletedSession)
+              const publication = publishSessionDeletionInTransaction(db, deletedSession)
+              occurrenceBySessionID.set(deletedSession.id, publication.occurrenceID)
+            }
+            for (const id of ids) {
+              appendSessionDeletedBoundaryInTransaction(db, id, occurrenceBySessionID.get(id))
             }
             return targets
           })
@@ -472,12 +476,16 @@ function isGlobalChatOwnedSession(metadata: Record<string, unknown> | undefined)
           projectID: root.projectID,
           expectedSessionIDs: ids,
         })
-        for (const boundary of deletionBoundaries) {
-          ProtocolStore.appendPhysicalSessionDeletedInTransaction(boundary)
-        }
         const toPublish = deletedSessionInfos.length > 0 ? deletedSessionInfos : [root]
+        const occurrenceBySessionID = new Map<string, string>()
         for (const deletedSession of toPublish) {
-          publishSessionDeletionInTransaction(db, deletedSession)
+          const publication = publishSessionDeletionInTransaction(db, deletedSession)
+          occurrenceBySessionID.set(deletedSession.id, publication.occurrenceID)
+        }
+        for (const boundary of deletionBoundaries) {
+          ProtocolStore.appendPhysicalSessionDeletedInTransaction(boundary, {
+            occurrenceID: occurrenceBySessionID.get(boundary.sessionID),
+          })
         }
         Database.effect(() => Database.incrementalVacuum())
       })

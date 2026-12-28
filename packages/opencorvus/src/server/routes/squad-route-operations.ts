@@ -93,6 +93,7 @@ export async function assertReplacementSkillMountsCompatible(input: {
     id: input.id,
     installationScope: input.installationScope,
     projectDirectory: input.projectDirectory,
+    operation: "replace",
   })
   const conflicts: Array<{
     scope: "project" | "session"
@@ -215,7 +216,7 @@ export async function assertEmptyJsonBody(
   const raw = (await input.text()).trim()
   if (raw.length === 0) return
   const duplicateKey = findDuplicateJsonObjectKey(raw)
-  if (duplicateKey) {
+  if (duplicateKey !== undefined) {
     throw new ExpertSquadPackageError({
       message: `${label} rejected duplicate JSON object key at "${duplicateKey}"`,
     })

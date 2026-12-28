@@ -1,6 +1,6 @@
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
-import { validator } from "@/server/validator"
+import { validator, validateOptionalJsonRequestBody } from "@/server/validator"
 import z from "zod"
 import { badRequestBody, errors, namedErrorResponse } from "../error"
 import { compoundCursor, compoundCursorDescription, HttpCursorTime, HttpQueryLimit } from "../query-schema"
@@ -276,9 +276,11 @@ export function GlobalMemoryRoutes() {
               },
             },
           },
+          ...errors(400),
         },
       }),
       async (c) => {
+        await validateOptionalJsonRequestBody(c.req.raw, z.object({}).strict())
         const result = await settleOrganizer(c.req.raw.signal)
         return c.json({
           result,

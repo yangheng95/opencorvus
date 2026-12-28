@@ -83,7 +83,11 @@ export function appendTaskDeletedBoundaryInTransaction(db: Database.TxOrDb, task
   })
 }
 
-export function appendSessionDeletedBoundaryInTransaction(db: Database.TxOrDb, sessionID: string): void {
+export function appendSessionDeletedBoundaryInTransaction(
+  db: Database.TxOrDb,
+  sessionID: string,
+  occurrenceID?: string,
+): void {
   const existing = db
     .select({ id: ProtocolEventTable.id })
     .from(ProtocolEventTable)
@@ -98,19 +102,44 @@ export function appendSessionDeletedBoundaryInTransaction(db: Database.TxOrDb, s
   if (existing) return
   const sessionRow = db.select().from(SessionTable).where(eq(SessionTable.id, sessionID)).get()
   const sessionInfo = sessionRow ? Session.fromRow(sessionRow) : undefined
+  const payload =
+    sessionInfo || occurrenceID
+      ? {
+          ...(sessionInfo ? { info: sessionInfo } : {}),
+          ...(occurrenceID ? { occurrenceID } : {}),
+        }
+      : null
   ProtocolStore.appendEventInTransaction({
     kind: "event",
     type: "session.deleted",
     aggregate: "session",
     aggregate_id: sessionID,
     source: "session.delete",
-    payload: sessionInfo ? { info: sessionInfo } : null,
+    payload,
   })
   // Logical deletion retains Parts, so the physical delete trigger will not run.
   db.run(sql`DELETE FROM conversation_user_fts WHERE rowid IN (
     SELECT p.rowid FROM message m JOIN part p ON p.message_id = m.id
     WHERE m.session_id = ${sessionID}
   )`)
+}
+
+const MAX_LOCAL_DELETED_SESSIONS = 1024
+const localSessionDeletionOccurrences = new Map<string, string>()
+
+export function markLocalSessionDeletionPublished(sessionID: string, occurrenceID: string): void {
+  if (!sessionID || !occurrenceID) return
+  localSessionDeletionOccurrences.set(sessionID, occurrenceID)
+  if (localSessionDeletionOccurrences.size > MAX_LOCAL_DELETED_SESSIONS) {
+    const oldest = localSessionDeletionOccurrences.keys().next().value
+    if (oldest !== undefined) localSessionDeletionOccurrences.delete(oldest)
+  }
+}
+
+export function isLocalSessionDeletionPublished(sessionID: string, occurrenceID?: string): boolean {
+  const recorded = localSessionDeletionOccurrences.get(sessionID)
+  if (!recorded) return false
+  return occurrenceID === undefined || recorded === occurrenceID
 }
 
 export function readLatestSessionDeletionRowID(): number {
@@ -127,6 +156,7 @@ export function readLatestSessionDeletionRowID(): number {
 export function readSessionDeletionBoundariesSince(afterRowID: number, limit = 64): Array<{
   rowid: number
   sessionID: string
+  occurrenceID: string
   info?: Session.Info
 }> {
   const rows = Database.use((db) =>
@@ -142,14 +172,31 @@ export function readSessionDeletionBoundariesSince(afterRowID: number, limit = 6
   )
   return rows.map((row) => {
     let info: Session.Info | undefined
+    let occurrenceID: string | undefined
     if (row.payload) {
       try {
-        const parsed = JSON.parse(row.payload) as { info?: unknown }
+        const parsed = JSON.parse(row.payload) as { info?: unknown; occurrenceID?: unknown }
         const checked = Session.Info.safeParse(parsed?.info)
         if (checked.success) info = checked.data
+        if (typeof parsed?.occurrenceID === "string" && parsed.occurrenceID.length > 0) {
+          occurrenceID = parsed.occurrenceID
+        }
       } catch {
         // Fall back to retained Session row if present.
       }
+    }
+    if (!occurrenceID) {
+      occurrenceID = Database.use(
+        (db) =>
+          db.get<{ occurrenceID: string }>(sql`
+            SELECT occurrence_id AS occurrenceID
+            FROM bus_publication_outbox
+            WHERE event_type = 'session.deleted'
+              AND json_extract(properties, '$.info.id') = ${row.aggregateID}
+            ORDER BY time_created DESC
+            LIMIT 1
+          `)?.occurrenceID,
+      )
     }
     if (!info) {
       const persisted = Database.use((db) =>
@@ -157,14 +204,22 @@ export function readSessionDeletionBoundariesSince(afterRowID: number, limit = 6
       )
       if (persisted) info = Session.fromRow(persisted)
     }
-    return { rowid: row.rowid, sessionID: row.aggregateID, info }
+    return {
+      rowid: row.rowid,
+      sessionID: row.aggregateID,
+      occurrenceID: occurrenceID ?? `session-deletion:${row.rowid}`,
+      info,
+    }
   })
 }
 
-export function publishSessionDeletionInTransaction(db: Database.TxOrDb, session: Session.Info): void {
+export function publishSessionDeletionInTransaction(db: Database.TxOrDb, session: Session.Info): Bus.Publication {
   const owner = { projectID: session.projectID, directory: session.directory }
   rehomeLiveSideChatArtifactsOnSourceDeletionInTransaction(db, session.id, session.projectID)
-  Bus.publishProjectOwnedInTransaction(Session.Event.Deleted, { info: session }, owner)
+  const publication = Bus.publishProjectOwnedInTransaction(Session.Event.Deleted, { info: session }, owner)
+  Database.effect(() => {
+    markLocalSessionDeletionPublished(session.id, publication.occurrenceID)
+  })
   emitArtifactSpaceChangedAfterCommit({
     projectID: session.projectID,
     directory: session.directory,
@@ -183,12 +238,13 @@ export function publishSessionDeletionInTransaction(db: Database.TxOrDb, session
     }
   }
   const sideChat = SideChatIdentity.safeParse(session.metadata?.sideChat)
-  if (!sideChat.success) return
+  if (!sideChat.success) return publication
   Bus.publishProjectOwnedInTransaction(SideChatDeleted, {
     ...owner,
     sourceSessionID: sideChat.data.sourceSessionID,
     sessionID: session.id,
   }, owner)
+  return publication
 }
 
 export function assertTasksRemainIdle(db: Database.TxOrDb, tasks: readonly TaskRow[], operation = "physical Task deletion"): void {

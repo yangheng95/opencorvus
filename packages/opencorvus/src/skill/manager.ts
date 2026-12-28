@@ -114,11 +114,13 @@ export namespace SkillManager {
     remote_cache: z.string(),
   })
 
-  export const InstallInput = z.object({
-    kind: z.enum(["path", "url", "git"]),
-    value: z.string().min(1),
-    policy: Policy.optional(),
-  })
+  export const InstallInput = z
+    .object({
+      kind: z.enum(["path", "url", "git"]),
+      value: z.string().min(1),
+      policy: Policy.optional(),
+    })
+    .strict()
 
   export const LocalSourceError = NamedError.create(
     "SkillLocalSourceError",
@@ -129,10 +131,12 @@ export namespace SkillManager {
     }),
   )
 
-  export const RemoveInput = z.object({
-    source: z.string().min(1),
-    kind: z.enum(["path", "url", "git", "market"]).optional(),
-  })
+  export const RemoveInput = z
+    .object({
+      source: z.string().min(1),
+      kind: z.enum(["path", "url", "git", "market"]).optional(),
+    })
+    .strict()
 
   const sources = createSkillSources<Config.Info, z.input<typeof RemoveInput>>({
     Config, Instance, Skill, Discovery, SkillDirectoryError, SkillOwnershipError, LocalSourceError, RemoveInput,

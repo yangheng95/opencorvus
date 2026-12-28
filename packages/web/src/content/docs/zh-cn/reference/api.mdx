@@ -50,7 +50,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/global/projects/anonymous` | 创建匿名项目 错误: `UnauthorizedError`. | `global.projects.anonymous` |
 | GET | `/global/projects/check-directory` | 检查现有工作区目录 必填查询参数 `path`; 错误: `BadRequestError`, `InvalidDirectoryError`, `ProjectDirectoryIntegrityError`, `UnauthorizedError`, `UnknownError`. | `global.projects.checkDirectory` |
 | GET | `/global/projects/discover` | 查找本地 OpenCorvus 项目 错误: `BadRequestError`, `UnauthorizedError`, `UnknownError`. | `global.projects.discover` |
-| GET | `/global/providers` | 列出新建全局任务可用的模型服务商 错误: `UnauthorizedError`. | `global.providers.list` |
+| GET | `/global/providers` | 列出新建全局任务可用的模型服务商 错误: `BadRequestError`, `UnauthorizedError`. | `global.providers.list` |
 | GET | `/global/providers/auth` | 获取全局服务商认证方式 错误: `UnauthorizedError`. | `global.providers.auth` |
 | POST | `/global/providers/discover-models` | 发现全局服务商模型 请求体: `api`, `apiKey`, `npm`, `protocol`, `providerID`; 错误: `AuthReadError`, `BadRequestError`, `DiscoverProviderModelsResult`, `UnauthorizedError`. | `global.providers.discover.models` |
 | GET | `/global/providers/discovery` | 扫描全局服务商凭据、命令行工具和本地模型运行时 错误: `AuthReadError`, `BadRequestError`, `UnauthorizedError`. | `global.providers.discovery.scan` |
@@ -101,7 +101,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | PUT | `/global/user-memory` | 校验修订版本并更新个人偏好文档 请求体: `content`, `expectedRevision`; 错误: `BadRequestError`, `GlobalUserMemoryUpdateConflictError`, `UnauthorizedError`. | `global.userMemory.update` |
 | POST | `/global/user-memory/notes` | 添加跨项目偏好笔记并写入全局记忆 请求体: `content`; 错误: `BadRequestError`, `UnauthorizedError`. | `global.userMemory.addNote` |
 | DELETE | `/global/user-memory/notes/{noteID}` | 删除跨项目偏好笔记并同步全局记忆 错误: `BadRequestError`, `UnauthorizedError`. | `global.userMemory.deleteNote` |
-| POST | `/global/user-memory/organize` | 根据有效偏好信号和笔记整理全局记忆 错误: `UnauthorizedError`. | `global.userMemory.organize` |
+| POST | `/global/user-memory/organize` | 根据有效偏好信号和笔记整理全局记忆 错误: `BadRequestError`, `UnauthorizedError`. | `global.userMemory.organize` |
 | GET | `/global/web-embed-probe` | 检查网页是否允许在浏览器内嵌框架中显示 必填查询参数 `url`; 错误: `BadRequestError`, `UnauthorizedError`. | `global.webEmbedProbe` |
 | GET | `/global/welcome-suggestions` | 读取首页缓存的个性化入门建议 错误: `BadRequestError`, `UnauthorizedError`. | `global.welcomeSuggestions.get` |
 | POST | `/global/welcome-suggestions/refresh` | 生成或刷新首页个性化入门建议 请求体: `directory`, `force`, `launchMode`, `locale`; 错误: `BadRequestError`, `UnauthorizedError`. | `global.welcomeSuggestions.refresh` |
@@ -342,20 +342,20 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
-| GET | `/channel` | 列出渠道 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `channel.list` |
+| GET | `/channel` | 列出渠道 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `channel.list` |
 | POST | `/channel/attachment` | 创建临时渠道附件链接 请求体: `data`, `filename`, `mime`; 错误: `BadRequestError`, `ChannelAttachmentConfigError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `channel.attachment.create` |
 | GET | `/channel/attachment/{id}` | 读取临时渠道附件 错误: `BadRequestError`, `NotFoundError`, `UnauthorizedError`. | `channel.attachment.get` |
 | POST | `/channel/delivery` | 核对渠道出站分片并记录提供方回执 请求体: `command`, `platform`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `channel.delivery` |
 | POST | `/channel/message` | 处理渠道消息 请求体: `allow_create`, `attachments`, `channel`, `model`, `platform`, `reply_to`, `request_id`, `source`, `task_id`, `text`, `thread`, `user_id`; 错误: `BadRequestError`, `ChannelIngressConflict`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `channel.message` |
 | GET | `/channel/message/{platform}/{requestID}` | 读取渠道原始接收证据 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `channel.messageInspect` |
-| GET | `/channel/runtime` | 获取受管渠道运行时 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `channel.runtime` |
+| GET | `/channel/runtime` | 获取受管渠道运行时 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `channel.runtime` |
 | POST | `/channel/runtime/restart` | 重启受管渠道运行时 错误: `DirectoryRequiredError`, `ProjectConfigCommittedReconcileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `channel.runtime.restart` |
 
 ### 网关
 
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
-| GET | `/gateway/capabilities` | 列出网关能力 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `gateway.capabilities` |
+| GET | `/gateway/capabilities` | 列出网关能力 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `gateway.capabilities` |
 | POST | `/gateway/channel/{platform}/message` | 处理网关渠道消息 请求体: `allow_create`, `attachments`, `channel`, `model`, `reply_to`, `request_id`, `source`, `task_id`, `text`, `thread`, `user_id`; 错误: `BadRequestError`, `ChannelIngressConflict`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `gateway.channel.message` |
 | POST | `/gateway/control/action` | 执行网关控制操作 请求体: `acceptance_specs`, `action`, `agentCursor`, `allow_create`, `channel`, `checks`, `directory`, `expectedPackageDigest`, `goalID`, `id`, `include`, `includeInteractions`, `interactionID`, `isolation`, `messageID`, `metadata`, `model`, `platform`, `productPillar`, `promptProfile`, `queries`, `reason`, `request`, `request_id`, `response`, `sessionID`, `source`, `taskID`, `taskIDs`, `text`, `thread`, `throughMessageID`, `title`, `user_id`, `variant`, `workflowCursor`; 错误: `BadRequestError`, `ConfigCandidateValidationError`, `ContinuousGoalError`, `DirectoryRequiredError`, `ExternalChildTaskLineageError`, `GatewayActionForbiddenError`, `GoalRevisionConflictError`, `IncompleteSessionForkError`, `InvalidInitGitParameterError`, `MissingModelConfigError`, `MissionExecutionClosingError`, `MissionExecutionWakeClosedError`, `MissionExecutionWakeInputConflictError`, `MissionSessionAuthorityError`, `NotFoundError`, `OperatorSteerRequestConflictError`, `OperatorSteerTargetError`, `OwnedPromptControllersError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `PromptProfileNotFoundError`, `PromptProfilePackageCorruptError`, `ProviderModelNotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`, `SessionForkReplayConflictError`, `SessionInboxEditUnsupportedError`, `TaskArtifactImportAuthorityError`, `TaskBoundSessionDeletionError`, `TaskBoundSessionForkError`, `TaskCancellationIncompleteError`, `TaskChannelBindingGlobalCreationConflictError`, `TaskChannelBindingProjectConflictError`, `TaskCreationContractConflictError`, `TaskCreationIdentityConflictError`, `TaskCreatorAuthorityError`, `TaskCreatorSessionError`, `TaskEmptyMessageError`, `TaskExpectedPackageDigestConflictError`, `TaskGlobalProjectBindingError`, `TaskOperatorMessageRequestConflictError`, `TaskPackageRevisionBindingError`, `UnauthorizedError`. | `gateway.control.action` |
 | POST | `/gateway/control/message` | 处理网关控制消息 请求体: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`; 错误: `BadRequestError`, `ConfigCandidateValidationError`, `ControlMessageRequestConflictError`, `DirectoryRequiredError`, `MissingModelConfigError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `ProviderModelNotFoundError`, `UnauthorizedError`. | `gateway.control.message` |
@@ -452,12 +452,12 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
 | GET | `/agent` | 列出主助手 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `app.agents` |
-| GET | `/skill` | 列出技能 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `app.skills` |
-| GET | `/skill/directories` | 获取技能目录 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `skill.directories` |
+| GET | `/skill` | 列出技能 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `app.skills` |
+| GET | `/skill/directories` | 获取技能目录 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `skill.directories` |
 | POST | `/skill/import-file` | 导入拖放的技能来源 请求体: `archiveBase64`, `content`, `filename`, `files`, `policy`, `sourceName`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `SkillImportError`, `SkillInvalidError`, `SkillOwnershipError`, `UnauthorizedError`. | `skill.importFile` |
 | POST | `/skill/install` | 安装或导入技能来源 请求体: `kind`, `policy`, `value`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `SkillInvalidError`, `SkillLocalSourceError`, `UnauthorizedError`. | `skill.install` |
-| GET | `/skill/installed` | 列出已安装技能 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `skill.installed` |
-| GET | `/skill/issues` | 列出技能目录问题 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `skill.issues` |
+| GET | `/skill/installed` | 列出已安装技能 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `skill.installed` |
+| GET | `/skill/issues` | 列出技能目录问题 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `skill.issues` |
 | GET | `/skill/market` | 列出技能市场 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `skill.market` |
 | GET | `/skill/market/detail` | 检查技能市场候选项 必填查询参数 `id`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `SkillMarketSourceUnavailableError`, `SkillMarketUpstreamError`, `UnauthorizedError`. | `skill.market.detail` |
 | POST | `/skill/market/install` | 安装已检查的技能市场候选项 请求体: `expected_hash`, `id`, `policy`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `SkillMarketSourceUnavailableError`, `SkillMarketUpstreamError`, `UnauthorizedError`. | `skill.market.install` |
@@ -522,7 +522,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
 | DELETE | `/mcp` | 移除项目 MCP 服务 请求体: `names`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `mcp.remove` |
-| GET | `/mcp` | 获取 MCP 状态 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `mcp.status` |
+| GET | `/mcp` | 获取 MCP 状态 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `mcp.status` |
 | POST | `/mcp` | 添加 MCP 服务 请求体: `config`, `credentialSecret`, `name`; 错误: `BadRequestError`, `ConfigCandidateValidationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `mcp.add` |
 | DELETE | `/mcp/auth` | 移除 MCP 的 OAuth 授权 请求体: `name`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `mcp.auth.remove` |
 | POST | `/mcp/auth` | 发起 MCP 的 OAuth 授权 请求体: `name`; 错误: `BadRequestError`, `DirectoryRequiredError`, `MCPConnectionConfigurationChangedError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `mcp.auth.start` |
@@ -533,24 +533,24 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/mcp/discovery` | 扫描外部 MCP 服务配置 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `mcp.discovery.scan` |
 | POST | `/mcp/discovery/dismiss` | 按指纹忽略外部 MCP 发现提示 请求体: `fingerprints`, `restore`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `mcp.discovery.dismiss` |
 | POST | `/mcp/discovery/import` | 导入已发现的外部 MCP 服务 请求体: `items`, `targetScope`; 错误: `BadRequestError`, `DirectoryRequiredError`, `McpDiscoveryTargetNotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `mcp.discovery.import` |
-| GET | `/mcp/project` | 获取项目自有 MCP 服务状态 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `mcp.project.status` |
-| GET | `/mcp/tools` | 获取已连接 MCP 服务发现的工具列表 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `mcp.tools` |
+| GET | `/mcp/project` | 获取项目自有 MCP 服务状态 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `mcp.project.status` |
+| GET | `/mcp/tools` | 获取已连接 MCP 服务发现的工具列表 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `mcp.tools` |
 
 ### 权限
 
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
-| GET | `/permission` | 列出持久化的待处理权限请求 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `permission.list` |
-| GET | `/permission/grants` | 列出有效授权 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `permission.grants` |
+| GET | `/permission` | 列出持久化的待处理权限请求 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `permission.list` |
+| GET | `/permission/grants` | 列出有效授权 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `permission.grants` |
 | POST | `/permission/grants/{grantID}/revoke` | 撤销有效授权 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `permission.revoke` |
-| GET | `/permission/history` | 列出权限台账历史 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `permission.history` |
+| GET | `/permission/history` | 列出权限台账历史 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `permission.history` |
 | POST | `/permission/{requestID}/reply` | 处理待决权限请求 请求体: `actorID`, `decision`, `message`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `PermissionDecisionIneligibleError`, `PluginServiceNotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `permission.reply` |
 
 ### 模型服务商
 
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
-| GET | `/provider` | 列出服务商 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `provider.list` |
+| GET | `/provider` | 列出服务商 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `provider.list` |
 | GET | `/provider/auth` | 获取服务商认证方式 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `provider.auth` |
 | POST | `/provider/discover-models` | 发现兼容 OpenAI 接口的服务商模型 请求体: `api`, `apiKey`, `npm`, `protocol`, `providerID`; 错误: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `DiscoverProviderModelsResult`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `provider.discover.models` |
 | GET | `/provider/discovery` | 扫描本地服务商凭据、命令行工具和模型运行时 错误: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `provider.discovery.scan` |
@@ -612,7 +612,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/file/replace-plan` | 按行规划 ripgrep 替换，返回字节范围、计数、expectedRevision 和 expectedEntryIdentity 请求体: `caseSensitive`, `glob`, `path`, `pattern`, `preserveCase`, `regex`, `replacement`, `scope`, `targets`, `wholeWord`; 错误: `BadRequestError`, `DirectoryRequiredError`, `FileInvalidPathError`, `FileNotFoundError`, `FileWriteConflictError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `RipgrepInvalidQueryError`, `UnauthorizedError`, `UnknownError`. | `file.replacePlan` |
 | GET | `/file/source-content` | 按绝对路径读取源文件 必填查询参数 `path`; 错误: `BadRequestError`, `DirectoryRequiredError`, `FileInvalidPathError`, `FileNotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `file.readSource` |
 | POST | `/file/stat` | 读取文件条目身份和类型 请求体: `paths`; 错误: `BadRequestError`, `DirectoryRequiredError`, `FileInvalidPathError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `file.stat` |
-| GET | `/file/status` | 获取文件状态 错误: `DirectoryRequiredError`, `GitSourceEnumerationError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `file.status` |
+| GET | `/file/status` | 获取文件状态 错误: `BadRequestError`, `DirectoryRequiredError`, `FileInvalidPathError`, `GitSourceEnumerationError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `file.status` |
 | POST | `/file/upload` | 上传文件 请求体: `files`, `targetDir`; 错误: `BadRequestError`, `DirectoryRequiredError`, `FileUploadConflictError`, `FileUploadInvalidContentError`, `FileUploadInvalidNameError`, `FileUploadInvalidTargetError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `file.upload` |
 | GET | `/find` | 查找文本 必填查询参数 `pattern`; 错误: `BadRequestError`, `DirectoryRequiredError`, `FileInvalidPathError`, `FileNotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `RipgrepInvalidQueryError`, `UnauthorizedError`, `UnknownError`. | `find.text` |
 | GET | `/find/file` | 查找文件 必填查询参数 `query`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `find.files` |

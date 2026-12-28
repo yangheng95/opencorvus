@@ -348,7 +348,10 @@ export namespace ProtocolStore {
     }
   }
 
-  export function appendPhysicalSessionDeletedInTransaction(authority: PhysicalSessionDeletionAuthority) {
+  export function appendPhysicalSessionDeletedInTransaction(
+    authority: PhysicalSessionDeletionAuthority,
+    options?: { occurrenceID?: string },
+  ) {
     Database.requireActiveTransaction("ProtocolStore.appendPhysicalSessionDeletedInTransaction")
     const input: EventInput = {
       kind: "event",
@@ -359,6 +362,7 @@ export namespace ProtocolStore {
       payload: {
         cleanupOperationID: authority.cleanupOperationID,
         ...(authority.info ? { info: authority.info } : {}),
+        ...(options?.occurrenceID ? { occurrenceID: options.occurrenceID } : {}),
       },
     }
     const now = monotonicAggregateEmittedAt(input.aggregate, input.aggregate_id, Date.now())

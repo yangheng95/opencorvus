@@ -84,7 +84,7 @@ export async function validateJsonRequestBody<S extends z.ZodType>(request: Requ
     throw error
   }
   const duplicateKey = text ? findDuplicateJsonObjectKey(text) : undefined
-  if (duplicateKey) {
+  if (duplicateKey !== undefined) {
     throw new HTTPException(400, {
       res: Response.json(badRequestBody(`Duplicate JSON object key at "${duplicateKey}"`), { status: 400 }),
     })
@@ -126,7 +126,7 @@ export async function validateOptionalJsonRequestBody<S extends z.ZodType>(
   let body: unknown = options?.defaultValue ?? {}
   if (text.trim().length > 0) {
     const duplicateKey = findDuplicateJsonObjectKey(text)
-    if (duplicateKey) {
+    if (duplicateKey !== undefined) {
       throw new HTTPException(400, {
         res: Response.json(badRequestBody(`Duplicate JSON object key at "${duplicateKey}"`), { status: 400 }),
       })
@@ -173,7 +173,7 @@ export function validator<
         throw error
       }
       const duplicateKey = text ? findDuplicateJsonObjectKey(text) : undefined
-      if (duplicateKey) {
+      if (duplicateKey !== undefined) {
         return c.json(badRequestBody(`Duplicate JSON object key at "${duplicateKey}"`), 400)
       }
       return inner(c, next)

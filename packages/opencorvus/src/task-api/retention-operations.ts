@@ -185,9 +185,15 @@ export function createRetentionOperations(cancelTask: (taskID: string, options: 
             assertBuildObservationCleanupsCompleteInTransaction(db, [task.id])
             settleDeletionDeliveries(db, task.id, settledSessionIDs)
             appendTaskDeletedBoundaryInTransaction(db, task)
-            for (const id of settledSessionIDs) appendSessionDeletedBoundaryInTransaction(db, id)
             const rootRow = db.select().from(SessionTable).where(eq(SessionTable.id, task.session_id!)).get()
-            if (rootRow) publishSessionDeletionInTransaction(db, Session.fromRow(rootRow))
+            const rootPublication = rootRow ? publishSessionDeletionInTransaction(db, Session.fromRow(rootRow)) : undefined
+            for (const id of settledSessionIDs) {
+              appendSessionDeletedBoundaryInTransaction(
+                db,
+                id,
+                id === task.session_id ? rootPublication?.occurrenceID : undefined,
+              )
+            }
           })
         } catch (error) {
           if (!(error instanceof BuildObservationCleanupPendingError) ||
@@ -516,8 +522,14 @@ export function createRetentionOperations(cancelTask: (taskID: string, options: 
               .map(Session.fromRow),
           )
         }
-        for (const id of missing) appendSessionDeletedBoundaryInTransaction(db, id)
-        for (const deletedSession of deletedSessionInfos) publishSessionDeletionInTransaction(db, deletedSession)
+        const occurrenceBySessionID = new Map<string, string>()
+        for (const deletedSession of deletedSessionInfos) {
+          const publication = publishSessionDeletionInTransaction(db, deletedSession)
+          occurrenceBySessionID.set(deletedSession.id, publication.occurrenceID)
+        }
+        for (const id of missing) {
+          appendSessionDeletedBoundaryInTransaction(db, id, occurrenceBySessionID.get(id))
+        }
       })
     }
     const runtimeResidue = await disposeSessionRuntimes(retainedRetry.owners, input.signal)

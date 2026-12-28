@@ -6,6 +6,8 @@ import { BusEvent } from "@/bus/bus-event"
 import { GlobalBus } from "@/bus/global"
 import { Session } from "@/session"
 import {
+  isLocalSessionDeletionPublished,
+  markLocalSessionDeletionPublished,
   readLatestSessionDeletionRowID,
   readSessionDeletionBoundariesSince,
 } from "@/task-api/retention-boundaries"
@@ -14,18 +16,45 @@ import { Event as ServerEvent, globalEnvelope } from "../event"
 import { log, errorMessage } from "./global-route-common"
 
 const EXTERNAL_DELETION_POLL_MS = 250
-const MAX_LOCAL_DELETED_CACHE = 512
+const MAX_DELIVERED_DELETION_KEYS = 512
 
-const localDeletedSessionIDs = new Set<string>()
-let activeGlobalStreamCount = 0
+let activeEventStreamCount = 0
 let lastDeletionRowID = 0
 let deletionPollTimer: ReturnType<typeof setInterval> | undefined
 
-function rememberLocalDeletedSession(sessionID: string): void {
-  localDeletedSessionIDs.add(sessionID)
-  if (localDeletedSessionIDs.size > MAX_LOCAL_DELETED_CACHE) {
-    const oldest = localDeletedSessionIDs.values().next().value
-    if (oldest) localDeletedSessionIDs.delete(oldest)
+function sessionDeletionDedupeKey(payload: unknown): string | undefined {
+  if (!payload || typeof payload !== "object") return undefined
+  const record = payload as {
+    type?: unknown
+    occurrenceID?: unknown
+    properties?: { info?: { id?: unknown } }
+  }
+  if (record.type !== Session.Event.Deleted.type) return undefined
+  const sessionID = typeof record.properties?.info?.id === "string" ? record.properties.info.id : ""
+  if (!sessionID) return undefined
+  const occurrenceID = typeof record.occurrenceID === "string" && record.occurrenceID.length > 0 ? record.occurrenceID : ""
+  return occurrenceID ? `${sessionID}:${occurrenceID}` : sessionID
+}
+
+export function createSessionDeletionDeduplicator(): (payload: unknown) => boolean {
+  const seenKeys = new Set<string>()
+  const seenSessions = new Set<string>()
+  return (payload: unknown) => {
+    const key = sessionDeletionDedupeKey(payload)
+    if (!key) return true
+    const sessionID = (payload as { properties?: { info?: { id?: string } } }).properties?.info?.id ?? ""
+    if (seenKeys.has(key) || (sessionID && seenSessions.has(sessionID))) return false
+    seenKeys.add(key)
+    if (sessionID) seenSessions.add(sessionID)
+    if (seenKeys.size > MAX_DELIVERED_DELETION_KEYS) {
+      const oldest = seenKeys.values().next().value
+      if (oldest !== undefined) seenKeys.delete(oldest)
+    }
+    if (seenSessions.size > MAX_DELIVERED_DELETION_KEYS) {
+      const oldest = seenSessions.values().next().value
+      if (oldest !== undefined) seenSessions.delete(oldest)
+    }
+    return true
   }
 }
 
@@ -35,12 +64,13 @@ function reconcileExternalSessionDeletions(): void {
     if (rows.length === 0) return
     for (const row of rows) {
       lastDeletionRowID = Math.max(lastDeletionRowID, row.rowid)
-      if (localDeletedSessionIDs.has(row.sessionID)) continue
+      if (isLocalSessionDeletionPublished(row.sessionID, row.occurrenceID)) continue
       if (!row.info) continue
-      rememberLocalDeletedSession(row.info.id)
+      markLocalSessionDeletionPublished(row.info.id, row.occurrenceID)
       GlobalBus.emit("event", {
         directory: row.info.directory || "global",
         payload: {
+          occurrenceID: row.occurrenceID,
           type: Session.Event.Deleted.type,
           properties: { info: row.info },
         },
@@ -51,9 +81,9 @@ function reconcileExternalSessionDeletions(): void {
   }
 }
 
-function acquireExternalDeletionWatcher(): () => void {
-  activeGlobalStreamCount += 1
-  if (activeGlobalStreamCount === 1) {
+export function acquireExternalDeletionWatcher(): () => void {
+  activeEventStreamCount += 1
+  if (activeEventStreamCount === 1) {
     try {
       lastDeletionRowID = readLatestSessionDeletionRowID()
     } catch {
@@ -66,8 +96,8 @@ function acquireExternalDeletionWatcher(): () => void {
   return () => {
     if (released) return
     released = true
-    activeGlobalStreamCount = Math.max(0, activeGlobalStreamCount - 1)
-    if (activeGlobalStreamCount === 0 && deletionPollTimer) {
+    activeEventStreamCount = Math.max(0, activeEventStreamCount - 1)
+    if (activeEventStreamCount === 0 && deletionPollTimer) {
       clearInterval(deletionPollTimer)
       deletionPollTimer = undefined
     }
@@ -128,13 +158,11 @@ export function GlobalEventRoutes() {
             finishStream = resolve
           })
           let handler = (_event: import("@/bus/global").GlobalEvent) => {}
+          const acceptSessionDeletion = createSessionDeletionDeduplicator()
           const writer = createSerializedSSEWriter(stream, (error) => cleanup({ error }))
           const writeData = (data: string) => closed ? writer.idle() : writer.write(data)
           handler = bind((event: import("@/bus/global").GlobalEvent) => {
-            if (event.payload?.type === Session.Event.Deleted.type) {
-              const deletedID = (event.payload as { properties?: { info?: { id?: unknown } } }).properties?.info?.id
-              if (typeof deletedID === "string" && deletedID) rememberLocalDeletedSession(deletedID)
-            }
+            if (!acceptSessionDeletion(event.payload)) return
             if (toolProgressSuperseded(event.payload)) return
             const envelope = {
               directory: typeof event.directory === "string" && event.directory.length > 0 ? event.directory : "global",

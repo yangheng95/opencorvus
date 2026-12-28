@@ -46,8 +46,10 @@ export const ChannelRoutes = lazy(() =>
               },
             },
           },
+          ...errors(400),
         },
       }),
+      validator("query", z.object({}).strict()),
       async (c) => {
         return c.json(await ChannelRegistry.list())
       },
@@ -220,8 +222,10 @@ export const ChannelRoutes = lazy(() =>
               },
             },
           },
+          ...errors(400),
         },
       }),
+      validator("query", z.object({}).strict()),
       async (c) => {
         const current = await ChannelSupervisor.status()
         return c.json(current)

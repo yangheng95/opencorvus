@@ -78,6 +78,8 @@ function errorMessage(error: unknown): string {
   return String(error)
 }
 
+import { acquireExternalDeletionWatcher, createSessionDeletionDeduplicator } from "./global-events"
+
 type ProjectEventSSEInput = {
   directory?: string
   payload?: { type?: string; properties?: unknown }
@@ -90,8 +92,10 @@ export function createProjectEventSSEListener(input: {
 }): (event: ProjectEventSSEInput) =>
   | { status: "ignored" }
   | { status: "accepted"; eventType: string } {
+  const acceptSessionDeletion = createSessionDeletionDeduplicator()
   return (event) => {
     if (event.directory !== input.directory || !event.payload) return { status: "ignored" }
+    if (!acceptSessionDeletion(event.payload)) return { status: "ignored" }
     if (toolProgressSuperseded(event.payload)) return { status: "ignored" }
     const eventType = typeof event.payload.type === "string" ? event.payload.type : ""
     const data = JSON.stringify(event.payload)
@@ -693,10 +697,12 @@ export function AppRoutes() {
           let unsub = () => {}
           let finishStream = () => {}
           let closed = false
+          const releaseWatcher = acquireExternalDeletionWatcher()
           const cleanup = (input?: { closeStream?: boolean; error?: unknown }) => {
             if (closed) return
             closed = true
             if (heartbeat) clearInterval(heartbeat)
+            releaseWatcher()
             unsub()
             if (input?.error) {
               log.warn("event stream write failed", { error: errorMessage(input.error) })

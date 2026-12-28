@@ -70,7 +70,7 @@ export async function readSessionImportFile(file: string) {
   try {
     const rawText = await Filesystem.readText(file)
     const duplicateKey = findDuplicateJsonObjectKey(rawText)
-    if (duplicateKey) {
+    if (duplicateKey !== undefined) {
       throw new ImportFileInvalidJsonError({
         file,
         message: local(

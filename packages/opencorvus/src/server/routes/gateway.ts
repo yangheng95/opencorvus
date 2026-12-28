@@ -84,10 +84,12 @@ const GatewayActionConflict = namedErrorResponse(
 )
 
 const statsLimit = httpQueryLimit(500)
-const GatewayStatsQuery = z.object({
-  directory: z.string().optional(),
-  limit: z.pipe(statsLimit.in, statsLimit.out.default(100)),
-})
+const GatewayStatsQuery = z
+  .object({
+    directory: z.string().optional(),
+    limit: z.pipe(statsLimit.in, statsLimit.out.default(100)),
+  })
+  .strict()
 
 const GatewayActionResult = z.object({
   title: z.string(),
@@ -195,8 +197,10 @@ export function GatewayRoutes() {
             description: "Gateway capabilities",
             content: { "application/json": { schema: resolver(PanelCapabilityResponse) } },
           },
+          ...errors(400),
         },
       }),
+      validator("query", z.object({}).strict()),
       async (c) => c.json(panelCapabilities("gateway")),
     )
     .get(

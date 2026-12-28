@@ -39,8 +39,10 @@ export const McpRoutes = lazy(() => {
                 },
               },
             },
+            ...errors(400),
           },
         }),
+        validator("query", z.object({}).strict()),
         async (c) => {
           return c.json(await MCP.status())
         },
@@ -98,8 +100,10 @@ export const McpRoutes = lazy(() => {
                 },
               },
             },
+            ...errors(400),
           },
         }),
+        validator("query", z.object({}).strict()),
         async (c) => c.json(await MCP.projectStatus()),
       )
       .get(
@@ -117,8 +121,10 @@ export const McpRoutes = lazy(() => {
                 },
               },
             },
+            ...errors(400),
           },
         }),
+        validator("query", z.object({}).strict()),
         async (c) => c.json(await MCP.discoveredTools()),
       )
       .delete(

@@ -73,8 +73,10 @@ export function SkillRoutes() {
               },
             },
           },
+          ...errors(400),
         },
       }),
+      validator("query", z.object({}).strict()),
       async (c) => {
         return c.json(await Skill.all())
       },
@@ -121,8 +123,10 @@ export function SkillRoutes() {
               },
             },
           },
+          ...errors(400),
         },
       }),
+      validator("query", z.object({}).strict()),
       async (c) => {
         return c.json(await Skill.warnings())
       },
@@ -201,8 +205,10 @@ export function SkillRoutes() {
               },
             },
           },
+          ...errors(400),
         },
       }),
+      validator("query", z.object({}).strict()),
       async (c) => {
         return c.json(await SkillManager.installed())
       },
@@ -296,8 +302,10 @@ export function SkillRoutes() {
               },
             },
           },
+          ...errors(400),
         },
       }),
+      validator("query", z.object({}).strict()),
       async (c) => {
         return c.json(SkillManager.directories())
       },

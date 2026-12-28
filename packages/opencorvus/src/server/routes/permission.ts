@@ -2,7 +2,7 @@ import { PermissionAuthority } from "@/permission/authority"
 import { Plugin } from "@/plugin"
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
-import { validator } from "@/server/validator"
+import { validator, validateOptionalJsonRequestBody } from "@/server/validator"
 import z from "zod"
 import { errors, namedErrorResponse, PermissionDecisionBadRequest } from "../error"
 import { lazy } from "@opencorvus-ai/util/lazy"
@@ -28,7 +28,7 @@ export const PermissionRoutes = lazy(() =>
         },
       }),
       validator("param", z.object({ requestID: PermissionAuthority.Identity })),
-      validator("json", PermissionAuthority.UserReply.omit({ requestID: true, userInput: true })),
+      validator("json", PermissionAuthority.UserReply.omit({ requestID: true, userInput: true }).strict()),
       async (c) => {
         const requestID = c.req.valid("param").requestID
         const input = c.req.valid("json")
@@ -60,8 +60,10 @@ export const PermissionRoutes = lazy(() =>
             description: "Pending permission requests",
             content: { "application/json": { schema: resolver(PermissionAuthority.Request.array()) } },
           },
+          ...errors(400),
         },
       }),
+      validator("query", z.object({}).strict()),
       async (c) => c.json(await PermissionAuthority.list()),
     )
     .get(
@@ -74,8 +76,10 @@ export const PermissionRoutes = lazy(() =>
             description: "Append-only permission ledger",
             content: { "application/json": { schema: resolver(PermissionAuthority.LedgerEvent.array()) } },
           },
+          ...errors(400),
         },
       }),
+      validator("query", z.object({}).strict()),
       async (c) => c.json(await PermissionAuthority.history()),
     )
     .get(
@@ -88,8 +92,10 @@ export const PermissionRoutes = lazy(() =>
             description: "Active exact-scope grants",
             content: { "application/json": { schema: resolver(PermissionAuthority.LedgerEvent.array()) } },
           },
+          ...errors(400),
         },
       }),
+      validator("query", z.object({}).strict()),
       async (c) => c.json(await PermissionAuthority.grants()),
     )
     .post(
@@ -104,6 +110,7 @@ export const PermissionRoutes = lazy(() =>
       }),
       validator("param", z.object({ grantID: PermissionAuthority.Identity })),
       async (c) => {
+        await validateOptionalJsonRequestBody(c.req.raw, z.object({}).strict())
         await PermissionAuthority.revoke(c.req.valid("param").grantID)
         return c.json(true)
       },

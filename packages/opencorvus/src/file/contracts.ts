@@ -89,17 +89,21 @@ export const Content = z
   })
 export type Content = z.infer<typeof Content>
 
-export const UploadFile = z.object({
-  name: z.string().min(1),
-  contentBase64: z.string(),
-  mimeType: z.string().optional(),
-})
+export const UploadFile = z
+  .object({
+    name: z.string().min(1),
+    contentBase64: z.string(),
+    mimeType: z.string().optional(),
+  })
+  .strict()
 export type UploadFile = z.infer<typeof UploadFile>
 
-export const UploadRequest = z.object({
-  targetDir: z.string(),
-  files: UploadFile.array().min(1),
-})
+export const UploadRequest = z
+  .object({
+    targetDir: z.string(),
+    files: UploadFile.array().min(1),
+  })
+  .strict()
 export type UploadRequest = z.infer<typeof UploadRequest>
 
 export const UploadResult = z.object({
@@ -155,22 +159,26 @@ export const CreateRequest = z.discriminatedUnion("type", [
 ])
 export type CreateRequest = z.infer<typeof CreateRequest>
 
-export const DeleteRequest = z.object({
-  path: z.string(),
-  expectedEntryIdentity: EntryIdentity,
-  expectedEntryKind: EntryKind,
-})
+export const DeleteRequest = z
+  .object({
+    path: z.string(),
+    expectedEntryIdentity: EntryIdentity,
+    expectedEntryKind: EntryKind,
+  })
+  .strict()
 export type DeleteRequest = z.infer<typeof DeleteRequest>
 
 export const MoveRequest = DeleteRequest.extend({
   newPath: z.string(),
-})
+}).strict()
 export type MoveRequest = z.infer<typeof MoveRequest>
 
-export const CopyRequest = z.object({
-  path: z.string(),
-  newPath: z.string(),
-})
+export const CopyRequest = z
+  .object({
+    path: z.string(),
+    newPath: z.string(),
+  })
+  .strict()
 export type CopyRequest = z.infer<typeof CopyRequest>
 
 export const MoveResult = z.object({

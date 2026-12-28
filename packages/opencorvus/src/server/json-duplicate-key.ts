@@ -19,7 +19,7 @@ export function findDuplicateJsonObjectKey(rawText: string): string | undefined 
           const parents = stack
             .slice(0, -1)
             .map((frame) => (frame.kind === "object" ? frame.pendingKey : undefined))
-            .filter((part): part is string => typeof part === "string" && part.length > 0)
+            .filter((part): part is string => typeof part === "string")
           duplicatePath = [...parents, property].join(".")
         }
         top.keys.add(property)
@@ -43,7 +43,7 @@ export function findDuplicateJsonObjectKey(rawText: string): string | undefined 
 export const rejectDuplicateJsonObjectKeys: MiddlewareHandler = async (c, next) => {
   const rawText = await c.req.raw.clone().text().catch(() => "")
   const duplicate = rawText ? findDuplicateJsonObjectKey(rawText) : undefined
-  if (duplicate) {
+  if (duplicate !== undefined) {
     return c.json(badRequestBody(`Duplicate JSON object key at "${duplicate}"`), 400)
   }
   await next()

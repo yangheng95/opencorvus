@@ -67,6 +67,21 @@ export type ProviderOperationResult<T> = {
   status: 200 | 400
 }
 
+export const ProviderConnectionTestInput = z
+  .object({
+    protocol: LanguageProtocol.optional(),
+    npm: z.string().optional(),
+    modelID: z
+      .string()
+      .regex(/\S/, "modelID must contain non-whitespace characters")
+      .trim()
+      .min(1)
+      .optional(),
+  })
+  .strict()
+
+export type ProviderConnectionTestInput = z.infer<typeof ProviderConnectionTestInput>
+
 export const ProviderConnectionTestResult = z
   .object({
     ok: z.boolean(),

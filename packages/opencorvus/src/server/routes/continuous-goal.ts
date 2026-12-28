@@ -16,6 +16,7 @@ import {
   resolveGoalOwner,
 } from "@/continuous-goal/store"
 import { errors, namedErrorResponse } from "@/server/error"
+import { resolveIdempotentRequestID } from "@/server/error-handler"
 
 const OwnerParams = z.object({ kind: z.enum(["chat", "task", "mission"]), ownerID: ContinuousGoalOwnerID })
 const response = {
@@ -63,7 +64,9 @@ export function ContinuousGoalRoutes() {
       validator("json", ContinuousGoalCreate),
       async (c) => {
         const { kind, ownerID: id } = c.req.valid("param")
-        return c.json(createContinuousGoal({ kind, id }, c.req.valid("json"), "user"))
+        const input = c.req.valid("json")
+        resolveIdempotentRequestID(c, input.requestID)
+        return c.json(createContinuousGoal({ kind, id }, input, "user"))
       },
     )
     .patch(
@@ -83,7 +86,9 @@ export function ContinuousGoalRoutes() {
       validator("json", ContinuousGoalUpdate),
       async (c) => {
         const { kind, ownerID: id } = c.req.valid("param")
-        return c.json(updateContinuousGoal({ kind, id }, c.req.valid("json"), "user"))
+        const input = c.req.valid("json")
+        resolveIdempotentRequestID(c, input.requestID)
+        return c.json(updateContinuousGoal({ kind, id }, input, "user"))
       },
     )
 }

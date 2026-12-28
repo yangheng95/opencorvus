@@ -110,15 +110,17 @@ export const FileRoutes = lazy(() =>
       }),
       validator(
         "query",
-        z.object({
-          pattern: z.string(),
-          limit: httpQueryLimit(500).optional(),
-          caseSensitive: z.enum(["true", "false"]).optional(),
-          fixedStrings: z.enum(["true", "false"]).optional(),
-          wholeWord: z.enum(["true", "false"]).optional(),
-          path: z.string().min(1).optional(),
-          glob: z.string().optional(),
-        }),
+        z
+          .object({
+            pattern: z.string(),
+            limit: httpQueryLimit(500).optional(),
+            caseSensitive: z.enum(["true", "false"]).optional(),
+            fixedStrings: z.enum(["true", "false"]).optional(),
+            wholeWord: z.enum(["true", "false"]).optional(),
+            path: z.string().min(1).optional(),
+            glob: z.string().optional(),
+          })
+          .strict(),
       ),
       async (c) => {
         const query = c.req.valid("query")
@@ -160,15 +162,17 @@ export const FileRoutes = lazy(() =>
       }),
       validator(
         "query",
-        z.object({
-          query: z.string().meta({
-            description:
-              "Fuzzy filename or path query (e.g. `.txt` or `note`), or exact path. Does not interpret wildcard globs such as `*.txt`.",
-          }),
-          dirs: z.enum(["true", "false"]).optional(),
-          type: z.enum(["file", "directory"]).optional(),
-          limit: httpQueryLimit(200).optional(),
-        }),
+        z
+          .object({
+            query: z.string().meta({
+              description:
+                "Fuzzy filename or path query (e.g. `.txt` or `note`), or exact path. Does not interpret wildcard globs such as `*.txt`.",
+            }),
+            dirs: z.enum(["true", "false"]).optional(),
+            type: z.enum(["file", "directory"]).optional(),
+            limit: httpQueryLimit(200).optional(),
+          })
+          .strict(),
       ),
       async (c) => {
         const query = c.req.valid("query").query
@@ -215,7 +219,7 @@ export const FileRoutes = lazy(() =>
           500: fileMutationErrors[500],
         },
       }),
-      validator("json", z.object({ paths: z.array(z.string()).min(1).max(200) })),
+      validator("json", z.object({ paths: z.array(z.string()).min(1).max(200) }).strict()),
       async (c) => {
         const nodes: File.Node[] = []
         for (const file of c.req.valid("json").paths) {
@@ -251,9 +255,11 @@ export const FileRoutes = lazy(() =>
       }),
       validator(
         "query",
-        z.object({
-          path: z.string(),
-        }),
+        z
+          .object({
+            path: z.string(),
+          })
+          .strict(),
       ),
       async (c) => {
         const path = c.req.valid("query").path
@@ -283,10 +289,12 @@ export const FileRoutes = lazy(() =>
       }),
       validator(
         "query",
-        z.object({
-          path: z.string(),
-          includeDiff: z.enum(["true", "false"]).optional().describe("Include Git changes for editable text. Defaults to true."),
-        }),
+        z
+          .object({
+            path: z.string(),
+            includeDiff: z.enum(["true", "false"]).optional().describe("Include Git changes for editable text. Defaults to true."),
+          })
+          .strict(),
       ),
       async (c) => {
         const { path, includeDiff } = c.req.valid("query")
@@ -311,7 +319,7 @@ export const FileRoutes = lazy(() =>
           500: fileMutationErrors[500],
         },
       }),
-      validator("query", z.object({ path: z.string(), scope: z.enum(["project", "source"]).optional() })),
+      validator("query", z.object({ path: z.string(), scope: z.enum(["project", "source"]).optional() }).strict()),
       async (c) => {
         const { path, scope } = c.req.valid("query")
         const download = await File.openDownload(path, c.req.raw.signal, scope)
@@ -356,9 +364,11 @@ export const FileRoutes = lazy(() =>
       }),
       validator(
         "query",
-        z.object({
-          path: z.string(),
-        }),
+        z
+          .object({
+            path: z.string(),
+          })
+          .strict(),
       ),
       async (c) => {
         const path = c.req.valid("query").path
@@ -390,12 +400,14 @@ export const FileRoutes = lazy(() =>
       }),
       validator(
         "json",
-        z.object({
-          path: z.string(),
-          content: z.string(),
-          expectedRevision: File.ContentRevision,
-          expectedEntryIdentity: File.Node.shape.entryIdentity.optional(),
-        }),
+        z
+          .object({
+            path: z.string(),
+            content: z.string(),
+            expectedRevision: File.ContentRevision,
+            expectedEntryIdentity: File.Node.shape.entryIdentity.optional(),
+          })
+          .strict(),
       ),
       initializeFileMutationPlugins,
       async (c) => {
@@ -562,12 +574,14 @@ export const FileRoutes = lazy(() =>
               },
             },
           },
+          400: fileMutationErrors[400],
           500: fileResponse(
             "File status failed",
             z.union([NamedError.Unknown.Schema, GitSourceEnumerationError.Schema]),
           ),
         },
       }),
+      validator("query", z.object({}).strict()),
       async (c) => {
         const content = await File.status()
         return c.json(content)

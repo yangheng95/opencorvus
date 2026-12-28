@@ -34,6 +34,7 @@ export async function squadRemovalDirectories(input: {
   id: string
   projectDirectory: string
   installationScope: ExpertSquadPackageLocations.InstallationScope
+  operation?: "uninstall" | "replace"
 }) {
   const directories = [input.projectDirectory]
   if (input.installationScope === "global") {
@@ -49,6 +50,11 @@ export async function squadRemovalDirectories(input: {
   })).filter((directory): directory is string => directory !== undefined)
   const held = dependentMissionIDsForExpertSquad({ expertSquadID: input.id, directories: affected })
   if (held.length) {
+    if (input.operation === "replace") {
+      throw new Error(
+        `Cannot replace expert squad ${JSON.stringify(input.id)} because Mission(s) ${held.join(", ")} require it in their held visible catalog.`,
+      )
+    }
     throw new Error(`Cannot uninstall expert squad ${JSON.stringify(input.id)} because Mission(s) ${held.join(", ")} require it in their held visible catalog. Delete those Mission(s) before uninstalling.`)
   }
   return affected
