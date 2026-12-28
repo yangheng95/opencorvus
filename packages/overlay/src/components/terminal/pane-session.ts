@@ -226,7 +226,9 @@ export function createPaneSession(props: TerminalPaneProps) {
     const activeBefore = doc.activeElement
     const hadPaneFocus = Boolean(
       activeBefore &&
-        (pane.root?.contains(activeBefore) || props.toolbar.contains(activeBefore)),
+        (pane.root?.contains(activeBefore) ||
+          props.toolbar.contains(activeBefore) ||
+          (props.focused && props.panelContainsFocus?.())),
     )
     const owns = () =>
       !state.disposed &&

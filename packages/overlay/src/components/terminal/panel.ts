@@ -58,13 +58,35 @@ export function createTerminalPanelController(props: TerminalPanelProps) {
       if (!disposed && generation === copyGeneration) setCopyStatus(undefined)
     }, 1800)
   }
+  let panelRoot: HTMLElement | undefined
   let toolbar!: HTMLDivElement
   let panes: HTMLDivElement
+  let pendingSplitFocusTarget: 0 | 1 | undefined
+
+  function panelContainsFocus(): boolean {
+    const doc = panelRoot?.ownerDocument ?? document
+    const active = doc.activeElement
+    return Boolean(active && panelRoot?.contains(active))
+  }
+
+  function focusPane(index: 0 | 1) {
+    if (pendingSplitFocusTarget !== undefined && pendingSplitFocusTarget !== index) {
+      pendingSplitFocusTarget = undefined
+    }
+    setFocused(index)
+  }
+
+  function claimSplitFocus(index: 0 | 1): boolean {
+    if (pendingSplitFocusTarget !== index) return false
+    pendingSplitFocusTarget = undefined
+    return true
+  }
 
   let splitOccurrence = 0
   function toggleSplit() {
     const occurrence = ++splitOccurrence
     if (!split()) {
+      pendingSplitFocusTarget = panelContainsFocus() ? 1 : undefined
       setFocused(1)
       setSplit(true)
       return
@@ -90,6 +112,7 @@ export function createTerminalPanelController(props: TerminalPanelProps) {
         if (!result.confirmed || !current()) return
         if (!ownsTerminalCommands(props.tabID, snapshot, 1)) continue
       }
+      pendingSplitFocusTarget = panelContainsFocus() ? 0 : undefined
       setFocused(0)
       setSplit(false)
       return
@@ -132,6 +155,12 @@ export function createTerminalPanelController(props: TerminalPanelProps) {
   )
 
   const bindings = {
+    get panelRoot() {
+      return panelRoot
+    },
+    set panelRoot(value: HTMLElement | undefined) {
+      panelRoot = value
+    },
     get toolbar() {
       return toolbar
     },
@@ -145,7 +174,9 @@ export function createTerminalPanelController(props: TerminalPanelProps) {
   return {
     split,
     focused,
-    setFocused,
+    setFocused: focusPane,
+    claimSplitFocus,
+    panelContainsFocus,
     ratio,
     wide,
     directory,

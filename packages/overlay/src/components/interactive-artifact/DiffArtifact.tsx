@@ -1,6 +1,6 @@
 import { MergeView, uncollapseUnchanged } from "@codemirror/merge"
-import { getSearchQuery, openSearchPanel, SearchQuery, setSearchQuery } from "@codemirror/search"
-import { Compartment, type ChangeDesc } from "@codemirror/state"
+import { getSearchQuery, openSearchPanel, searchPanelOpen, SearchQuery, setSearchQuery } from "@codemirror/search"
+import { Compartment, Text, type ChangeDesc, type Extension } from "@codemirror/state"
 import { EditorView, showPanel } from "@codemirror/view"
 import { basicSetup } from "codemirror"
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js"
@@ -19,18 +19,28 @@ import { createCodeEditorSearchFeedback } from "../ui/code-editor-search-feedbac
 import { CodeEditorWrappingButton, createCodeEditorWrapping } from "../ui/CodeEditorWrapping"
 import { Button } from "../ui/Button"
 import { DIFF_ARTIFACT_STACKED_MAX_WIDTH_PX, resolveDiffArtifactLayoutMode, type DiffArtifactLayoutMode } from "./diff-layout"
+import { computeStackedDiffHighlights, createStackedDiffExtension } from "./diff-stacked"
 import { ArtifactFrame } from "./ArtifactFrame"
 import { artifactCodeFilename } from "./CodeArtifact"
 import { computeStackedDiffRevealDelta } from "./diff-reveal"
 
 type DiffPayload = Extract<InteractiveArtifactPayload, { renderer: "diff@1" }>
 
+type MountedDiffEditors = {
+  mode: DiffArtifactLayoutMode
+  a: EditorView
+  b: EditorView
+  dom: HTMLElement
+  destroy: () => void
+}
+
 export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) {
   const owner = { id: props.stateKey, authority: captureApiAuthority() }
   const initialPosition = artifactDiffPosition(owner.id, owner.authority)
   let viewport: HTMLDivElement | undefined
   let host: HTMLDivElement | undefined
-  let merge: MergeView | undefined
+  let mounted: MountedDiffEditors | undefined
+  let loadedLanguageSupport: Extension | undefined
   let changes: ChangeDesc | undefined
   let restoring = !!initialPosition
   let rootPosition = initialPosition?.scroll ?? { left: 0, top: 0 }
@@ -42,12 +52,11 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
   }
   const takeOver = () => {
     restoring = false
-    observer?.disconnect()
     restore?.cancel()
   }
-  const nativeWrapping = createCodeEditorWrapping(() => merge ? [merge.a, merge.b] : [], initialPosition?.lineWrapping)
+  const nativeWrapping = createCodeEditorWrapping(() => mounted ? [mounted.a, mounted.b] : [], initialPosition?.lineWrapping)
   const wrapping = { ...nativeWrapping, toggle: () => { takeOver(); nativeWrapping.toggle() } }
-  const localeExtension = createCodeEditorLocale(() => merge ? [merge.a, merge.b] : [])
+  const localeExtension = createCodeEditorLocale(() => mounted ? [mounted.a, mounted.b] : [])
   const languageCompartment = new Compartment()
   const originalContent = new Compartment()
   const modifiedContent = new Compartment()
@@ -100,7 +109,7 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
   }
   const scheduleRevealSearchMatch = (editor: EditorView) => {
     requestAnimationFrame(() => {
-      if (merge && (merge.a === editor || merge.b === editor)) revealSearchMatch(editor)
+      if (mounted && (mounted.a === editor || mounted.b === editor)) revealSearchMatch(editor)
     })
   }
   const retainSearchReveal = () =>
@@ -112,7 +121,7 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
     })
   const find = (side: "original" | "modified") => {
     takeOver()
-    const current = merge
+    const current = mounted
     const scrollContainer = viewport
     const editor = side === "original" ? current?.a : current?.b
     if (!current || !scrollContainer || !editor) return
@@ -126,22 +135,22 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
   const [languageFailed, setLanguageFailed] = createSignal(false)
   const [languageLoading, setLanguageLoading] = createSignal(false)
   const loadLanguage = () => {
-    const current = merge
     const description = language()
-    if (!current || !description || languageLoading()) return
+    if (!mounted || !description || languageLoading()) return
     setLanguageFailed(false)
     setLanguageLoading(true)
     void description.load().then(
       (support) => {
-        if (merge !== current) return
-        for (const editor of [current.a, current.b])
+        loadedLanguageSupport = support
+        if (!mounted) return
+        for (const editor of [mounted.a, mounted.b])
           editor.dispatch({ effects: languageCompartment.reconfigure(support) })
       },
       () => {
-        if (merge === current) setLanguageFailed(true)
+        if (mounted) setLanguageFailed(true)
       },
     ).finally(() => {
-      if (merge === current) setLanguageLoading(false)
+      if (mounted) setLanguageLoading(false)
     })
   }
 
@@ -179,45 +188,151 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
 
   onMount(() => {
     if (!host) return
+    const targetHost = host
     syncSideHeaderLabels()
-    const retained = conversationArtifactDisplayState(props.stateKey)?.diffSearch
-    const extensions = [
-      basicSetup,
-      ...overlayCodeEditorExtensions(),
-      localeExtension(),
-      languageCompartment.of([]),
-      wrapping.extension,
-    ]
-    merge = new MergeView({
-      parent: host,
-      a: {
-        doc: props.payload.original,
-        selection: initialPosition?.original.selection,
-        extensions: [...extensions, createSideHeaderPanel("original"), originalSearch.extensions, retainSearch("original"), retainSearchReveal(), retainExpansion("original"), originalContent.of(codeEditorContent({ readOnly: true, ariaLabel: editorLabel("original") }))],
+    const stackedHighlights = computeStackedDiffHighlights(props.payload.original, props.payload.modified)
+    const originalDoc = Text.of(props.payload.original.split("\n"))
+    const modifiedDoc = Text.of(props.payload.modified.split("\n"))
+    changes = diffReadingChanges(originalDoc, modifiedDoc, stackedHighlights.chunks)
+
+    const mountEditors = (
+      mode: DiffArtifactLayoutMode,
+      carry?: {
+        originalSelection?: EditorView["state"]["selection"]
+        modifiedSelection?: EditorView["state"]["selection"]
+        originalQuery?: SearchQuery
+        modifiedQuery?: SearchQuery
+        originalSearchOpen?: boolean
+        modifiedSearchOpen?: boolean
       },
-      b: {
-        doc: props.payload.modified,
-        selection: initialPosition?.modified.selection,
-        extensions: [...extensions, createSideHeaderPanel("modified"), modifiedSearch.extensions, retainSearch("modified"), retainSearchReveal(), retainExpansion("modified"), modifiedContent.of(codeEditorContent({ readOnly: true, ariaLabel: editorLabel("modified") }))],
-      },
-      highlightChanges: true,
-      gutter: true,
-      collapseUnchanged: { margin: 3, minSize: 6 },
-    })
-    changes = diffReadingChanges(merge.a.state.doc, merge.b.state.doc, merge.chunks)
-    if (retained?.original) merge.a.dispatch({ effects: setSearchQuery.of(new SearchQuery(retained.original)) })
-    if (retained?.modified) merge.b.dispatch({ effects: setSearchQuery.of(new SearchQuery(retained.modified)) })
-    const current = merge
-    if (initialPosition) {
-      for (const side of ["original", "modified"] as const) {
-        const editor = side === "original" ? current.a : current.b
-        editor.dispatch({
-          effects: [initialPosition[side].scroll, ...initialPosition.expanded[side].map((at) => uncollapseUnchanged.of(at))],
+    ): MountedDiffEditors => {
+      const retained = conversationArtifactDisplayState(props.stateKey)?.diffSearch
+      const sharedExtensions: Extension[] = [
+        basicSetup,
+        ...overlayCodeEditorExtensions(),
+        localeExtension(),
+        languageCompartment.of(loadedLanguageSupport ?? []),
+        wrapping.extension,
+      ]
+      const originalExtensions: Extension[] = [
+        ...sharedExtensions,
+        createSideHeaderPanel("original"),
+        originalSearch.extensions,
+        retainSearch("original"),
+        retainSearchReveal(),
+        retainExpansion("original"),
+        originalContent.of(codeEditorContent({ readOnly: true, ariaLabel: editorLabel("original") })),
+      ]
+      const modifiedExtensions: Extension[] = [
+        ...sharedExtensions,
+        createSideHeaderPanel("modified"),
+        modifiedSearch.extensions,
+        retainSearch("modified"),
+        retainSearchReveal(),
+        retainExpansion("modified"),
+        modifiedContent.of(codeEditorContent({ readOnly: true, ariaLabel: editorLabel("modified") })),
+      ]
+
+      let next: MountedDiffEditors
+      if (mode === "side-by-side") {
+        const merge = new MergeView({
+          parent: targetHost,
+          a: {
+            doc: props.payload.original,
+            selection: carry?.originalSelection ?? initialPosition?.original.selection,
+            extensions: originalExtensions,
+          },
+          b: {
+            doc: props.payload.modified,
+            selection: carry?.modifiedSelection ?? initialPosition?.modified.selection,
+            extensions: modifiedExtensions,
+          },
+          highlightChanges: true,
+          gutter: true,
+          collapseUnchanged: { margin: 3, minSize: 6 },
         })
+        changes = diffReadingChanges(merge.a.state.doc, merge.b.state.doc, merge.chunks)
+        next = {
+          mode,
+          a: merge.a,
+          b: merge.b,
+          dom: merge.dom,
+          destroy: () => merge.destroy(),
+        }
+      } else {
+        // Mount independent read-only editors in narrow stacked mode so
+        // MergeView's horizontal spacer synchronization never runs or drifts.
+        const stackedRoot = document.createElement("div")
+        stackedRoot.className = "msg-artifact-diff__stacked"
+        const originalPane = document.createElement("div")
+        originalPane.className = "msg-artifact-diff__stacked-pane cm-merge-a"
+        originalPane.dataset.diffSide = "original"
+        const modifiedPane = document.createElement("div")
+        modifiedPane.className = "msg-artifact-diff__stacked-pane cm-merge-b"
+        modifiedPane.dataset.diffSide = "modified"
+        stackedRoot.append(originalPane, modifiedPane)
+        targetHost.append(stackedRoot)
+
+        const originalView = new EditorView({
+          parent: originalPane,
+          doc: props.payload.original,
+          selection: carry?.originalSelection ?? initialPosition?.original.selection,
+          extensions: [
+            ...originalExtensions,
+            createStackedDiffExtension("original", originalDoc, stackedHighlights),
+          ],
+        })
+        const modifiedView = new EditorView({
+          parent: modifiedPane,
+          doc: props.payload.modified,
+          selection: carry?.modifiedSelection ?? initialPosition?.modified.selection,
+          extensions: [
+            ...modifiedExtensions,
+            createStackedDiffExtension("modified", modifiedDoc, stackedHighlights),
+          ],
+        })
+        next = {
+          mode,
+          a: originalView,
+          b: modifiedView,
+          dom: stackedRoot,
+          destroy: () => {
+            originalView.destroy()
+            modifiedView.destroy()
+            stackedRoot.remove()
+          },
+        }
       }
+
+      const originalQuery = carry?.originalQuery ?? (retained?.original ? new SearchQuery(retained.original) : undefined)
+      const modifiedQuery = carry?.modifiedQuery ?? (retained?.modified ? new SearchQuery(retained.modified) : undefined)
+      if (originalQuery) next.a.dispatch({ effects: setSearchQuery.of(originalQuery) })
+      if (modifiedQuery) next.b.dispatch({ effects: setSearchQuery.of(modifiedQuery) })
+      if (carry?.originalSearchOpen) openSearchPanel(next.a)
+      if (carry?.modifiedSearchOpen) openSearchPanel(next.b)
+      if (mode === "side-by-side") {
+        for (const side of ["original", "modified"] as const) {
+          const editor = side === "original" ? next.a : next.b
+          const expandedPoints = [...expanded[side]]
+          const effects = [
+            ...(!carry && initialPosition ? [initialPosition[side].scroll] : []),
+            ...expandedPoints.map((at) => uncollapseUnchanged.of(at)),
+          ]
+          if (effects.length) editor.dispatch({ effects })
+        }
+      } else if (!carry && initialPosition) {
+        next.a.dispatch({ effects: [initialPosition.original.scroll] })
+        next.b.dispatch({ effects: [initialPosition.modified.scroll] })
+      }
+      return next
     }
+
+    const initialMode = resolveDiffArtifactLayoutMode(viewport?.clientWidth ?? 0)
+    setLayoutMode(initialMode)
+    mounted = mountEditors(initialMode)
+
     const lifetime = new AbortController()
-    const scrollContainer = viewport ?? current.dom
+    const scrollContainer = viewport ?? mounted.dom
     const saveRootPosition = () => {
       if (restoring || !scrollContainer.isConnected || !scrollContainer.clientWidth || !scrollContainer.clientHeight) return
       rootPosition = { left: scrollContainer.scrollLeft, top: scrollContainer.scrollTop }
@@ -228,15 +343,23 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
       scrollContainer.scrollTop = initialPosition.scroll.top
     })
     const syncLayoutMode = () => {
-      if (!scrollContainer.isConnected) return
+      if (!scrollContainer.isConnected || !mounted) return
       const width = scrollContainer.clientWidth
       if (width <= 0) return
-      const next = resolveDiffArtifactLayoutMode(width)
-      if (next !== layoutMode()) {
-        setLayoutMode(next)
-        current.a.requestMeasure()
-        current.b.requestMeasure()
+      const nextMode = resolveDiffArtifactLayoutMode(width)
+      if (nextMode === mounted.mode) return
+      const previous = mounted
+      const carry = {
+        originalSelection: previous.a.state.selection,
+        modifiedSelection: previous.b.state.selection,
+        originalQuery: getSearchQuery(previous.a.state),
+        modifiedQuery: getSearchQuery(previous.b.state),
+        originalSearchOpen: searchPanelOpen(previous.a.state),
+        modifiedSearchOpen: searchPanelOpen(previous.b.state),
       }
+      previous.destroy()
+      setLayoutMode(nextMode)
+      mounted = mountEditors(nextMode, carry)
     }
     syncLayoutMode()
     observer = new ResizeObserver(() => {
@@ -245,7 +368,6 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
     })
     observer.observe(scrollContainer)
     if (initialPosition) {
-      for (const element of [current.dom, current.a.dom, current.b.dom]) observer.observe(element)
       restore.schedule()
     }
     scrollContainer.addEventListener("scroll", saveRootPosition, { signal: lifetime.signal })
@@ -254,18 +376,21 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
     onCleanup(() => {
       // Keep the last live root position when removing the reader collapses its layout.
       saveRootPosition()
-      setArtifactDiffPosition(owner.id, {
-        original: { selection: current.a.state.selection, scroll: current.a.scrollSnapshot() },
-        modified: { selection: current.b.state.selection, scroll: current.b.scrollSnapshot() },
-        lineWrapping: wrapping.enabled(),
-        scroll: rootPosition,
-        expanded: { original: [...expanded.original], modified: [...expanded.modified] },
-      }, owner.authority)
+      const current = mounted
+      if (current) {
+        setArtifactDiffPosition(owner.id, {
+          original: { selection: current.a.state.selection, scroll: current.a.scrollSnapshot() },
+          modified: { selection: current.b.state.selection, scroll: current.b.scrollSnapshot() },
+          lineWrapping: wrapping.enabled(),
+          scroll: rootPosition,
+          expanded: { original: [...expanded.original], modified: [...expanded.modified] },
+        }, owner.authority)
+        current.destroy()
+      }
       lifetime.abort()
       observer?.disconnect()
       restore?.cancel()
-      current.destroy()
-      merge = undefined
+      mounted = undefined
     })
     loadLanguage()
   })
@@ -274,9 +399,9 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
     const original = editorLabel("original")
     const modified = editorLabel("modified")
     syncSideHeaderLabels()
-    if (!merge) return
-    merge.a.dispatch({ effects: originalContent.reconfigure(codeEditorContent({ readOnly: true, ariaLabel: original })) })
-    merge.b.dispatch({ effects: modifiedContent.reconfigure(codeEditorContent({ readOnly: true, ariaLabel: modified })) })
+    if (!mounted) return
+    mounted.a.dispatch({ effects: originalContent.reconfigure(codeEditorContent({ readOnly: true, ariaLabel: original })) })
+    mounted.b.dispatch({ effects: modifiedContent.reconfigure(codeEditorContent({ readOnly: true, ariaLabel: modified })) })
   })
 
   return (

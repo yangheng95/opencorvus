@@ -323,8 +323,13 @@
   outline-offset: calc(-2 * var(--oc-border-width));
 }
 
-.msg-artifact-tree__branch,
+.msg-artifact-tree .oc-disclosure__trigger.msg-artifact-tree__branch,
 .msg-artifact-tree__leaf {
+  display: grid;
+  grid-template-columns: calc(16px * var(--ui-scale)) minmax(0, 1fr);
+  column-gap: var(--ui-gap-sm);
+  row-gap: var(--ui-gap-xs);
+  align-items: start;
   min-height: calc(30px * var(--ui-scale));
   padding: var(--ui-gap-sm) var(--ui-gap-sm);
   border-radius: var(--oc-radius-soft);
@@ -332,20 +337,24 @@
   white-space: pre-wrap;
 }
 
-.msg-artifact-tree__branch {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-  row-gap: var(--ui-gap-xs);
+.msg-artifact-tree .oc-disclosure__trigger.msg-artifact-tree__branch > .oc-disclosure__indicator,
+.msg-artifact-tree__leaf-spacer {
+  grid-column: 1;
+  width: calc(16px * var(--ui-scale));
+  justify-self: center;
 }
 
-.msg-artifact-tree__branch > small {
+.msg-artifact-tree__leaf-spacer {
+  display: inline-block;
+  height: 1em;
+}
+
+.msg-artifact-tree .oc-disclosure__trigger.msg-artifact-tree__branch > .msg-artifact-tree__label,
+.msg-artifact-tree .oc-disclosure__trigger.msg-artifact-tree__branch > small,
+.msg-artifact-tree__leaf > .msg-artifact-tree__label,
+.msg-artifact-tree__leaf > small,
+.msg-artifact-tree__leaf > .msg-artifact-tree__properties {
   grid-column: 2;
-}
-
-.msg-artifact-tree__leaf {
-  display: flex;
-  flex-direction: column;
 }
 
 .msg-artifact-tree small {

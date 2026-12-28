@@ -431,8 +431,9 @@ export function PdfPreviewView(controller: ReturnType<typeof createPdfPreview>) 
                 </Show>
               </div>
             </Show>
-            <Show when={findOpen()}>
-              <div class="msg-artifact-file__find" role="search" aria-label={t("artifact.file.find")}>
+          </div>
+          <Show when={findOpen()}>
+            <div class="msg-artifact-file__find" role="search" aria-label={t("artifact.file.find")}>
                 <SearchField
                   size="sm"
                   clearable
@@ -488,23 +489,22 @@ export function PdfPreviewView(controller: ReturnType<typeof createPdfPreview>) 
                   <PdfAction icon="close" label={t("artifact.file.find_close")} onClick={closeFind} />
                 </div>
               </div>
-            </Show>
-            <Show when={findError()}>
-              <Feedback tone="error" details={formatErrorDetails(findError())}>
-                {t("artifact.file.find_failed")}
-              </Feedback>
-            </Show>
-            <Show when={pageDraft()?.invalid}>
-              <Feedback id={pageErrorID} tone="error">
-                {t("artifact.file.page_number_error", { total: totalPages() })}
-              </Feedback>
-            </Show>
-            <Show when={navigationError()}>
-              <Feedback tone="error" details={formatErrorDetails(navigationError())}>
-                {t("artifact.file.link_failed")}
-              </Feedback>
-            </Show>
-          </div>
+          </Show>
+          <Show when={findError()}>
+            <Feedback tone="error" details={formatErrorDetails(findError())}>
+              {t("artifact.file.find_failed")}
+            </Feedback>
+          </Show>
+          <Show when={pageDraft()?.invalid}>
+            <Feedback id={pageErrorID} tone="error">
+              {t("artifact.file.page_number_error", { total: totalPages() })}
+            </Feedback>
+          </Show>
+          <Show when={navigationError()}>
+            <Feedback tone="error" details={formatErrorDetails(navigationError())}>
+              {t("artifact.file.link_failed")}
+            </Feedback>
+          </Show>
           <Show when={props.selection && noText()}>
             <div class="document-tools document-scan-status" role="status">
               {t("document.no_text")}

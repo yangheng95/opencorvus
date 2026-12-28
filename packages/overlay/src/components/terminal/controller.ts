@@ -23,6 +23,7 @@ import {
   shouldSendHostClearScreen,
   type TerminalPaneProps,
 } from "./model"
+import { shouldTransferSplitFocus } from "./panel-focus"
 import { createPaneSession } from "./pane-session"
 
 export { createTerminalPanelController } from "./panel"
@@ -226,6 +227,15 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     })
     resizeObserver = new ResizeObserver(() => fitScheduler.schedule())
     resizeObserver.observe(pane.viewportHost)
+    if (
+      shouldTransferSplitFocus({
+        activeInsidePanel: Boolean(props.claimSplitFocus?.()),
+        targetFocused: props.focused,
+        panelActive: props.active(),
+      })
+    ) {
+      pane.terminal.focus()
+    }
   })
 
   createEffect(
@@ -251,13 +261,18 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
   createEffect(() => {
     if (props.active() && props.focused) {
       fitScheduler.schedule()
+      const splitTransfer = shouldTransferSplitFocus({
+        activeInsidePanel: Boolean(props.claimSplitFocus?.()),
+        targetFocused: props.focused,
+        panelActive: props.active(),
+      })
       const owns = captureFocusOwner()
       let cancelled = false
       onCleanup(() => {
         cancelled = true
       })
       queueMicrotask(() => {
-        if (!cancelled) restoreTerminalFocus(owns)
+        if (!cancelled) restoreTerminalFocus(owns, splitTransfer ? { explicit: true } : undefined)
       })
     } else {
       setHistoryOpen(false)

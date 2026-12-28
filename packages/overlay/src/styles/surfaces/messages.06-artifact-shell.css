@@ -436,15 +436,19 @@
 .msg-artifact-file__pdf-preview {
   /* The document's ink stays on the canvas underneath the transparent text layer. */
   position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   min-height: 0;
-  grid-template-rows: auto minmax(calc(180px * var(--ui-scale)), 1fr);
   overflow-y: auto;
 }
 
+.msg-artifact-file__pdf-preview > .pdf-reading-layout {
+  flex: 1 0 calc(180px * var(--ui-scale));
+  min-height: calc(180px * var(--ui-scale));
+}
+
 .msg-artifact-file__pdf-unlock {
-  grid-row: 1 / -1;
+  flex: 1 0 auto;
   min-width: 0;
   padding: var(--ui-gap-md);
 }
@@ -470,6 +474,10 @@
 }
 
 .msg-artifact-file__find {
+  position: sticky;
+  top: 0;
+  z-index: var(--ui-z-sticky);
+  flex: 0 0 auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

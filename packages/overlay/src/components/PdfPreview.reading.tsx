@@ -10,6 +10,7 @@ import { type ArtifactPdfView, setArtifactPdfView } from "../store/conversation-
 import type { VirtualizerHandle } from "virtua/solid"
 import { type PaintedPage, observePdfSelection } from "./PdfPage"
 import { pdfRenderPool, pdfAnchor, pdfPageWindow } from "../utils/pdf-page-window"
+import { computePdfFindRevealPlan } from "../utils/pdf-find-reveal"
 import { hasRunningLayoutAnimation, createAnimationFrameScheduler } from "../utils/animation-frame"
 import type { PdfOutlineNode } from "./PdfPreview.outline"
 
@@ -253,10 +254,35 @@ export function createPdfReading(props: {
     if (!rect.width || !rect.height) return
     if (range && item.host.contains(range.startContainer)) {
       const match = range.getBoundingClientRect()
-      anchor = pdfAnchor((match.left - rect.left - 32) / rect.width, (match.top - rect.top - 72) / rect.height)
+      const outer = viewport.closest<HTMLElement>(".msg-artifact-file__pdf-preview")
+      const outerRect = outer?.getBoundingClientRect()
+      const findBar = outer?.querySelector<HTMLElement>(".msg-artifact-file__find")
+      const plan = computePdfFindRevealPlan({
+        matchTop: match.top,
+        matchBottom: match.bottom,
+        matchLeft: match.left,
+        innerRectTop: box.top,
+        innerRectBottom: box.top + box.height,
+        innerRectLeft: box.left,
+        outerRectTop: outerRect?.top,
+        outerRectBottom: outerRect?.bottom,
+        outerScrollTop: outer?.scrollTop ?? 0,
+        outerMaxScrollTop: outer ? Math.max(0, outer.scrollHeight - outer.clientHeight) : 0,
+        stickyFindHeight: findBar?.getBoundingClientRect().height ?? 0,
+      })
+      if (outer && plan.outerScrollTopDelta !== 0) {
+        outer.scrollTop += plan.outerScrollTopDelta
+      }
+      viewport.scrollLeft = Math.max(0, viewport.scrollLeft + plan.innerScrollLeftDelta)
+      viewport.scrollTop = Math.max(0, viewport.scrollTop + plan.innerScrollTopDelta)
+      anchor = pdfAnchor(
+        (match.left - rect.left - 32) / rect.width,
+        (match.top - rect.top - Math.max(8, Math.min(72, Math.floor(box.height / 3)))) / rect.height,
+      )
+    } else {
+      viewport.scrollLeft += rect.left - box.left + anchor.x * rect.width
+      viewport.scrollTop += rect.top - box.top + anchor.y * rect.height
     }
-    viewport.scrollLeft += rect.left - box.left + anchor.x * rect.width
-    viewport.scrollTop += rect.top - box.top + anchor.y * rect.height
     if (focus && (document.activeElement === focus || (!focus.isConnected && document.activeElement === document.body)))
       item.host.focus({ preventScroll: true })
     pending = undefined

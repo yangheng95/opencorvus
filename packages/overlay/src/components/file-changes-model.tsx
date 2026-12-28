@@ -12,6 +12,7 @@ import { matchesSearchTerms } from "../services/text-search"
 import { formatNumber, t } from "../utils/i18n"
 import { isImeKeyboardEvent, isPlainEscapeKey } from "../utils/keyboard"
 import { changeGroupLabel } from "../utils/file-change-summary"
+import { disambiguateChangeRowPaths } from "../utils/change-row-disambiguation"
 import { renderedListPageIndex } from "../utils/rendered-list-navigation"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import { shortRelativePath } from "../utils/tool"
@@ -150,7 +151,7 @@ export function createFileChangesModel(props: FileChangesViewProps) {
   const scopedGroupKey = (group: ChangeGroup) => JSON.stringify([props.scopeKey ?? "", changeGroupIdentity(group)])
   const allRows = createMemo<ChangeRowModel[]>(() => {
     let index = 0
-    return groups().flatMap((group) => {
+    const rawRows = groups().flatMap((group) => {
       const label = changeGroupLabel(group)
       const title = groupTitle(group)
       const groupKey = scopedGroupKey(group)
@@ -170,8 +171,10 @@ export function createFileChangesModel(props: FileChangesViewProps) {
           key: JSON.stringify([groupKey, item.file]),
           index,
           fileName,
+          accessibleFileLabel: fileName,
           pathLabel,
           directory,
+          displayDirectory: directory,
           groupLabel: label,
           groupTitle: title,
           searchText: fileSearchText(
@@ -186,6 +189,18 @@ export function createFileChangesModel(props: FileChangesViewProps) {
         return row
       })
     })
+    const disambiguated = disambiguateChangeRowPaths(
+      rawRows.map((row) => ({
+        fileName: row.fileName,
+        directory: row.directory,
+        isRename: Boolean(row.item.previousPath),
+      })),
+    )
+    return rawRows.map((row, rowIndex) => ({
+      ...row,
+      displayDirectory: disambiguated[rowIndex]!.displayDirectory,
+      accessibleFileLabel: disambiguated[rowIndex]!.accessibleFileLabel,
+    }))
   })
   const rowReviewKey = (row: ChangeRowModel) => reviewEntryKey(row.item.file, row.group.gitScope ?? row.group.id)
   const fingerprints = createMemo(() => allRows().map(({ item, group }) =>

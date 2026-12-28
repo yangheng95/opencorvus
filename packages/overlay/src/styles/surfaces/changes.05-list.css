@@ -137,8 +137,9 @@
 }
 
 .changes-file-pane .change-row .oc-file-row__detail {
-  flex: 0 1 38%;
-  max-width: 38%;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 56%;
 }
 
 .change-status {

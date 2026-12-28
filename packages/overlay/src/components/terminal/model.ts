@@ -190,6 +190,8 @@ export interface TerminalPaneProps extends TerminalPanelProps {
   split: boolean
   focused: boolean
   onFocusPane: () => void
+  claimSplitFocus?: () => boolean
+  panelContainsFocus?: () => boolean
   toggleSplit: () => void
   project?: ReturnType<typeof parsePackageScripts>
 }

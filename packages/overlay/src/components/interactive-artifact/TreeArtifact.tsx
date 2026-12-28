@@ -158,7 +158,8 @@ function TreeBranch(props: {
         when={children().length}
         fallback={
           <div class="msg-artifact-tree__leaf" ref={leaf}>
-            <span>{props.node.label}</span>
+            <span class="msg-artifact-tree__leaf-spacer" aria-hidden="true" />
+            <span class="msg-artifact-tree__label">{props.node.label}</span>
             <Show when={props.node.description}>{(description) => <small id={descriptionID}>{description()}</small>}</Show>
             <TreeNodeProperties
               node={props.node}
@@ -174,7 +175,7 @@ function TreeBranch(props: {
       >
         <Disclosure.Root open={expanded()} onOpenChange={setExpanded}>
           <Disclosure.Trigger class="msg-artifact-tree__branch" ref={trigger} tabIndex={-1}>
-            <span>{props.node.label}</span>
+            <span class="msg-artifact-tree__label">{props.node.label}</span>
             <Show when={props.node.description}>{(description) => <small id={descriptionID}>{description()}</small>}</Show>
           </Disclosure.Trigger>
           <Disclosure.Content>

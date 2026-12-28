@@ -19,6 +19,8 @@ export function TerminalPanel(props: TerminalPanelProps) {
     split,
     focused,
     setFocused,
+    claimSplitFocus,
+    panelContainsFocus,
     ratio,
     wide,
     directory,
@@ -41,12 +43,17 @@ export function TerminalPanel(props: TerminalPanelProps) {
       split={split()}
       focused={focused() === index}
       onFocusPane={() => setFocused(index)}
+      claimSplitFocus={() => claimSplitFocus(index)}
+      panelContainsFocus={panelContainsFocus}
       toggleSplit={toggleSplit}
     />
   )
 
   return (
     <section
+      ref={(element) => {
+        bindings.panelRoot = element
+      }}
       class="terminal-panel"
       data-ui="terminal-panel"
       data-split={String(split())}

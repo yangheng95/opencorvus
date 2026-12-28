@@ -19,8 +19,10 @@ export interface ChangeRowModel {
   key: string
   index: number
   fileName: string
+  accessibleFileLabel: string
   pathLabel: string
   directory: string
+  displayDirectory: string
   groupLabel: string
   groupTitle: string
   searchText: string
@@ -77,7 +79,7 @@ function ChangeRowContent(props: { row: ChangeRowModel; showScope: boolean }) {
     <FileRowContent
       name={props.row.fileName}
       icon={fileIconName(props.row.item.file || props.row.fileName)}
-      detail={props.row.directory}
+      detail={props.row.displayDirectory}
       prefix={
         props.showScope ? (
           <span class="change-scope" title={props.row.groupTitle}>
@@ -151,7 +153,7 @@ export function ChangeRow(props: {
         data-viewed={props.viewed ? "true" : undefined}
         aria-pressed={props.viewed}
         title={t(props.viewed ? "diff.unmark_viewed" : "diff.mark_viewed")}
-        aria-label={`${t(props.viewed ? "diff.unmark_viewed" : "diff.mark_viewed")}: ${props.row.fileName}`}
+        aria-label={`${t(props.viewed ? "diff.unmark_viewed" : "diff.mark_viewed")}: ${props.row.accessibleFileLabel}`}
         onPointerDown={(event) => event.stopPropagation()}
         onFocusIn={(event) => event.stopPropagation()}
         onClick={(event) => {
