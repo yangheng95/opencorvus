@@ -346,7 +346,7 @@ export function FileChangesView(props: FileChangesViewProps) {
                   groups={groups()}
                   directory={props.directory}
                   viewed={selectedRow() ? isRowViewed(selectedRow()!) : false}
-                  onToggleViewed={selectedRow() ? () => toggleRowViewed(selectedRow()!, true) : undefined}
+                  onToggleViewed={selectedRow() ? () => toggleRowViewed(selectedRow()!) : undefined}
                   filePosition={
                     selectedRowPosition() >= 0 && filteredRows().length > 1
                       ? { index: selectedRowPosition(), total: filteredRows().length }
@@ -469,7 +469,7 @@ export function FileChangesView(props: FileChangesViewProps) {
                                                   row={row()}
                                                   showScope={false}
                                                   viewed={isRowViewed(row())}
-                                                  onToggleViewed={() => toggleRowViewed(row(), false)}
+                                                  onToggleViewed={() => toggleRowViewed(row())}
                                                   onSelect={selectRow}
                                                 />
                                               )}
@@ -503,7 +503,7 @@ export function FileChangesView(props: FileChangesViewProps) {
                                     row={row()}
                                     showScope={hasGroupLabels() && !sharedVirtualGroup()}
                                     viewed={isRowViewed(row())}
-                                    onToggleViewed={() => toggleRowViewed(row(), false)}
+                                    onToggleViewed={() => toggleRowViewed(row())}
                                     onSelect={selectRow}
                                   />
                                 )}

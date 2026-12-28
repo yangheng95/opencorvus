@@ -1,3 +1,4 @@
+import type { GlobalChatStartData, GlobalChatStartResponse } from "@opencorvus-ai/sdk"
 import { t } from "../utils/i18n"
 import { ComposerCommandError } from "./composer-command"
 import { batch } from "solid-js"
@@ -57,13 +58,13 @@ export {
   type ConversationSessionActionTarget,
 } from "./conversation-session.selection"
 
-export type SelectConversationSessionOptions = ConversationSessionActionTarget & {
+type SelectConversationSessionOptions = ConversationSessionActionTarget & {
   signal?: AbortSignal
   selectionEpoch: number
   preserveComposerAttachments?: boolean
 }
 
-export type ActiveConversationHandoff = {
+type ActiveConversationHandoff = {
   sessionID: string
   directory: string
   experience: "work"
@@ -111,6 +112,12 @@ export function conversationSourceExperience(
   return source.experience
 }
 
+function assertCreationCurrent(authority: ApiAuthority, selectionEpoch: number, signal?: AbortSignal): void {
+  assertApiAuthorityCurrent(authority)
+  if (!ownsWorkspaceSelection(selectionEpoch)) throw new DOMException("Conversation creation superseded", "AbortError")
+  assertNotAborted(signal)
+}
+
 async function createConversationSessionFromPath(options: {
   authority?: ApiAuthority
   selectionEpoch: number
@@ -122,15 +129,11 @@ async function createConversationSessionFromPath(options: {
   onSessionCreated?: (sessionID: string) => void
 }): Promise<string> {
   const authority = options.authority ?? captureApiAuthority()
-  assertApiAuthorityCurrent(authority)
   const selectionEpoch = options.selectionEpoch
-  if (!ownsWorkspaceSelection(selectionEpoch)) throw new DOMException("Conversation creation superseded", "AbortError")
-  assertNotAborted(options.signal)
+  assertCreationCurrent(authority, selectionEpoch, options.signal)
   const body = await options.body()
   const requestID = typeof body.requestID === "string" ? body.requestID : undefined
-  assertApiAuthorityCurrent(authority)
-  if (!ownsWorkspaceSelection(selectionEpoch)) throw new DOMException("Conversation creation superseded", "AbortError")
-  assertNotAborted(options.signal)
+  assertCreationCurrent(authority, selectionEpoch, options.signal)
   const response = await apiJson<ConversationSessionResponse>(options.path, serverSettledRequest({
     authority,
     method: "POST",
@@ -175,14 +178,48 @@ async function createConversationSessionFromPath(options: {
   }
 }
 
+function conversationModelOptions(options: { model?: string; variant?: string }) {
+  const model = options.model?.trim()
+  const variant = options.variant?.trim()
+  return { ...(model ? { model } : {}), ...(variant ? { variant } : {}) }
+}
+
+export async function startGlobalChat(options: {
+  authority: ApiAuthority
+  selectionEpoch: number
+  composerDraftKey: string
+  text: string
+  model?: string
+  variant?: string
+  onDispatch: () => void
+}): Promise<GlobalChatStartResponse> {
+  const { authority, selectionEpoch, composerDraftKey } = options
+  assertCreationCurrent(authority, selectionEpoch)
+  const path: GlobalChatStartData["url"] = "/global/chat/start"
+  const payload = { text: options.text, ...conversationModelOptions(options) }
+  const { messageID: requestID } = await composerSubmission(composerDraftKey, JSON.stringify([path, payload]))
+  assertCreationCurrent(authority, selectionEpoch)
+  options.onDispatch()
+  const receipt = await apiJson<GlobalChatStartResponse>(path, serverSettledRequest({
+    authority,
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ requestID, ...payload } satisfies GlobalChatStartData["body"]),
+  }))
+  if (receipt?.requestID !== requestID || !receipt.messageID?.trim() ||
+      !receipt.session?.id?.trim() || !receipt.session.directory?.trim()) {
+    throw new Error(t("chat.send_unconfirmed_inline"))
+  }
+  return receipt
+}
+
 async function conversationCreationRequestBody(scope: readonly string[], options: {
   experience: ConversationExperience
   composerDraftKey?: string
   model?: string
   variant?: string
 }): Promise<Record<string, unknown>> {
-  const model = options.model?.trim() || undefined
-  const variant = options.variant?.trim() || undefined
+  const selection = conversationModelOptions(options)
   const draftKey = options.composerDraftKey
   const draft = draftKey ? captureComposerDraftRevision(draftKey) : undefined
   const requestID = draftKey && draft
@@ -192,8 +229,8 @@ async function conversationCreationRequestBody(scope: readonly string[], options
           JSON.stringify([
             ...scope,
             options.experience,
-            model ?? null,
-            variant ?? null,
+            selection.model ?? null,
+            selection.variant ?? null,
             draft.entry.draftEpoch ?? null,
             draft.entry.text,
             draft.entry.quotation
@@ -204,7 +241,7 @@ async function conversationCreationRequestBody(scope: readonly string[], options
         )
       ).messageID
     : randomUUID()
-  return { requestID, ...(model ? { model } : {}), ...(variant ? { variant } : {}) }
+  return { requestID, ...selection }
 }
 
 export async function createConversationSession(options: {

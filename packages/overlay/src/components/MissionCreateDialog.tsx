@@ -22,9 +22,7 @@ import {
   createMissionDialogModel, type MissionTypeSelection, type SelectOption, type MissionCreateDialogProps,
 } from "./mission-create-model"
 
-export {
-  type MissionCreateRequest, type MissionManualCreateRequest, type MissionCreateDialogProps,
-} from "./mission-create-model"
+export type { MissionCreateRequest, MissionManualCreateRequest } from "./mission-create-model"
 
 export function MissionCreateDialog(props: MissionCreateDialogProps) {
   const {
@@ -36,7 +34,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
     missionTypeOptions, projectOptions, projectHints, selectedProject, selectedExpertSquadIDs,
     matchingExpertSquadIDs, isCurrentSquadCandidate, canFocusSquadMatch, hasSquadSearch, squadSearchNavigation,
     visibleExpertSquads, selectedExpertSquadCount, selectedExpertSquadSummary, noMatchingSquads,
-    projectUnavailableMessage, prerequisiteMessage,
+    projectUnavailableMessage, prerequisiteMessage, canSubmit,
     titleInvalid, requestInvalid, updateExpertSquadSelection, clearPendingSquadArrow, handleSquadSearchKeyDown,
     searchSquads, changeProject, changeMissionType,
     retryExpertSquads, market, installMarketExpertSquad, openMarketExpertSquad, submit,
@@ -119,7 +117,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
             tone="accent"
             data-ui="mission-create-submit"
             aria-describedby={modeHelpID}
-            disabled={Boolean(prerequisiteMessage())}
+            disabled={!canSubmit()}
             aria-disabled={submitting() || undefined}
             aria-busy={submitting() || undefined}
             title={prerequisiteMessage() || undefined}
@@ -222,10 +220,9 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
               if (!submitting()) setRequest(event.currentTarget.value)
             }}
             onKeyDown={(event) => {
-              if (isFormSubmitShortcut(event, true) && !submitting() && !prerequisiteMessage()) {
-                event.preventDefault()
-                void submit()
-              }
+              if (!isFormSubmitShortcut(event, true)) return
+              event.preventDefault()
+              if (canSubmit()) void submit()
             }}
           />
           <Show when={requestInvalid()}>

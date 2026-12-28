@@ -150,24 +150,6 @@ export function sortReviewEntries<T extends ReviewSortableItem>(
   })
 }
 
-export function findNextUnviewedRowKey(
-  rows: ReadonlyArray<{ rowKey: string; fileKey: string; fingerprint: string }>,
-  currentRowKey: string,
-  map: Readonly<Record<string, string>>,
-): string | null {
-  if (rows.length === 0) return null
-  const currentIndex = rows.findIndex((row) => row.rowKey === currentRowKey)
-  const start = currentIndex >= 0 ? currentIndex + 1 : 0
-  for (let offset = 0; offset < rows.length; offset++) {
-    const candidate = rows[(start + offset) % rows.length]!
-    if (candidate.rowKey === currentRowKey) continue
-    if (!isReviewItemViewed(map, candidate.fileKey, candidate.fingerprint)) {
-      return candidate.rowKey
-    }
-  }
-  return null
-}
-
 function defaultStorage(): Storage | undefined {
   try {
     return typeof localStorage === "undefined" ? undefined : localStorage

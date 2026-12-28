@@ -5,6 +5,7 @@ import { occludeNativeSurfaces, revealNativeSurfaces, retryNativeSurfaceRestorat
 
 const CONFIG_DIALOG_TABS = new Set<ConfigDialogTab>(CONFIG_SECTIONS.map((section) => section.id))
 const CONFIG_SECTION_TARGETS: Record<string, { tab: ConfigDialogTab; elementID?: string }> = {
+  "permission-history": { tab: "general" },
   mcp: { tab: "mcp", elementID: "mcpList" },
   "personal-preferences": { tab: "memory", elementID: "globalUserPreferencesSection" },
   "habit-delivery-guard": { tab: "memory", elementID: "habitDeliveryGuardSection" },
@@ -41,13 +42,14 @@ function cancelConfigSectionFocusFrame(): void {
 }
 
 export function switchConfigTab(tabName: string): void {
-  setDialogStore("config", "activeTab", normalizeConfigTab(tabName))
+  cancelConfigSectionFocusFrame()
+  setDialogStore("config", { activeTab: normalizeConfigTab(tabName), pendingSection: undefined })
 }
 
 function focusConfigSection(name: string): void {
-  if (!name) return
   const target = CONFIG_SECTION_TARGETS[name]
   switchConfigTab(target?.tab ?? name)
+  if (name === "permission-history") setDialogStore("config", "pendingSection", name)
   if (name === "channel") {
     focusConfigElementAfterDialogFrame("channelList", (element) => element.scrollTo({ top: 0 }))
   }
@@ -73,8 +75,7 @@ export function openConfigDialog(
 export async function closeConfigDialog(): Promise<void> {
   pendingConfigReturnFocus = undefined
   cancelConfigSectionFocusFrame()
-  setDialogStore("config", "search", "")
-  setDialogStore("config", "open", false)
+  setDialogStore("config", { search: "", open: false, pendingSection: undefined })
   try {
     await revealNativeSurfaces("config-dialog")
   } catch (first) {

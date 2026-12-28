@@ -224,7 +224,9 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
         const at = point(event)
         down = move = undefined
         if (at && dragging) void sendPointer({ kind: "mouseup", ...at })
-        else if (at && event.button === 1 && press === pointerOwner) void sendPointer({ kind: "click", button: "middle", ...at })
+        else if (at && event.button === 1 && press === pointerOwner) {
+          void sendPointer({ kind: "click", button: "middle", ...at, modifiers: modifiers(event) })
+        }
       }}
       onPointerCancel={() => {
         if (dragging && down) void sendPointer({ kind: "mouseup", ...down })
@@ -239,7 +241,7 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
         event.preventDefault()
         if (tools.inspectMode()) return
         const at = point(event)
-        if (at) void sendPointer({ kind: "click", button: "right", ...at })
+        if (at) void sendPointer({ kind: "click", button: "right", ...at, modifiers: modifiers(event) })
       }}
     >
       <Show when={inputDocument()} keyed>{(owner) => {

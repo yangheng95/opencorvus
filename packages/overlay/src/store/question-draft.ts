@@ -1,5 +1,5 @@
 import { createSignal, untrack } from "solid-js"
-import type { InteractionData } from "../services/interaction-reply"
+import { questionDeadline, type InteractionData } from "../services/interaction-contract"
 import { apiPrincipal, captureApiAuthority, getServerUrl, isApiAuthorityCurrent, onAuthChange } from "../services/api-state"
 import { projectDirectoryKey } from "../utils/project-directory"
 
@@ -38,7 +38,7 @@ function validEntry(value: unknown): value is Entry {
 export function createQuestionDraftStore(storage: () => DraftStorage = () => sessionStorage) {
   const [entries, setEntries] = createSignal(new Map<string, Entry>())
   let loaded = false
-  let deadline: ReturnType<typeof setTimeout> | undefined
+  let expiryTimer: ReturnType<typeof setTimeout> | undefined
 
   function hydrate() {
     if (loaded) return
@@ -64,7 +64,7 @@ export function createQuestionDraftStore(storage: () => DraftStorage = () => ses
   }
 
   function commit(next: Map<string, Entry>) {
-    clearTimeout(deadline)
+    clearTimeout(expiryTimer)
     const now = Date.now()
     let nearest = Infinity
     for (const [key, entry] of next) {
@@ -73,7 +73,7 @@ export function createQuestionDraftStore(storage: () => DraftStorage = () => ses
       else nearest = Math.min(nearest, entry.expiresAt)
     }
     if (Number.isFinite(nearest)) {
-      deadline = setTimeout(() => commit(new Map(untrack(entries))), Math.min(nearest - now, 2_147_483_647))
+      expiryTimer = setTimeout(() => commit(new Map(untrack(entries))), Math.min(nearest - now, 2_147_483_647))
     }
     setEntries(next)
     try {
@@ -98,7 +98,8 @@ export function createQuestionDraftStore(storage: () => DraftStorage = () => ses
     const authority = captureApiAuthority()
     const key = draftKey(interaction, directory)
     const shape = JSON.stringify(interaction.payload?.questions ?? [])
-    const expiresAt = interaction.payload?.expiry?.timeExpires ?? interaction.payload?.automatic?.timeExpires
+    const deadline = questionDeadline(interaction)
+    const expiresAt = deadline?.timeExpires
     const pending = () => interaction.status === "pending" && (expiresAt === undefined || expiresAt > Date.now())
     const existing = untrack(entries).get(key)
     if (existing && (!pending() || existing.shape !== shape)) remove(key)
@@ -110,6 +111,8 @@ export function createQuestionDraftStore(storage: () => DraftStorage = () => ses
       if (isApiAuthorityCurrent(authority) && untrack(entries).get(key)?.shape === shape) remove(key)
     }
     return {
+      deadline,
+      pending,
       read,
       clear,
       write(update: (previous: QuestionDraft) => QuestionDraft) {

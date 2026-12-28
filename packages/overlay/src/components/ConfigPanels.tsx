@@ -16,6 +16,7 @@ import { resolveFileShortcut } from "./titlebar/TitlebarMenubar.items"
 import { MACOS_SEARCH_SHORTCUT, SEARCH_SHORTCUT } from "./titlebar/file-shortcuts"
 import { COMMAND_PALETTE_SHORTCUT } from "./CommandPalette"
 import { getHostTransport } from "../services/host-transport-runtime"
+import { desktopUpdateSupported } from "../services/desktop-update"
 import { formatErrorDetails } from "../services/diagnostics"
 import { localeTag, t } from "../utils/i18n"
 import {
@@ -225,7 +226,7 @@ export function createConfigPanels(props: {
                   <BrandLogo />
                 </div>
                 <div class="about-hero__copy">
-                  <span class="about-hero__eyebrow">{t("about.product_label")}</span>
+                  <span class="about-hero__eyebrow">{runtimeTypeLabel()}</span>
                   <strong>OpenCorvus</strong>
                   <span class="about-hero__byline">
                     {t("about.by")}{" "}
@@ -303,7 +304,9 @@ export function createConfigPanels(props: {
                 }
               />
             </SettingsSurface>
-            <DesktopUpdatePanel />
+            <Show when={desktopUpdateSupported()}>
+              <DesktopUpdatePanel />
+            </Show>
             <Disclosure.Root class="about-disclosure about-shortcuts">
               <Disclosure.Trigger indicatorPosition="end">{t("about.shortcuts")}</Disclosure.Trigger>
               <Disclosure.Content>

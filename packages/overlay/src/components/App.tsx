@@ -385,7 +385,7 @@ export function App(props: AppProps) {
                                       }
                                     >
                                       {failure().kind === "read"
-                                        ? t(props.conversationReadRetained() ? "work_ledger.selection_error_retained" : "work_ledger.selection_error_hint")
+                                        ? t(props.conversationReadRetained() ? "work_ledger.selection_error_retained" : "work_ledger.selection_error_composer")
                                         : failure().cause instanceof ArchiveStateUnconfirmedError
                                           ? t("work_ledger.restore_unconfirmed_hint")
                                           : t(conversationIsMission() ? "work_ledger.restore_mission_error_hint" : "work_ledger.restore_error_hint")}

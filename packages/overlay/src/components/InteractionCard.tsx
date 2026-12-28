@@ -18,6 +18,7 @@ import { interactionReplyKey, permissionDraft } from "../store/permission-draft"
 import { captureTranscriptActionFollow } from "../utils/dom-utils"
 import { formatErrorSummary } from "../utils/error-details"
 import { localeTag, t } from "../utils/i18n"
+import { formatDuration } from "../utils/time"
 import { isFormSubmitShortcut } from "../utils/keyboard"
 import { permissionAllowProjectLabel } from "../utils/permission-grant-scope"
 import { PermissionRequestContent } from "./PermissionRequestContent"
@@ -54,7 +55,6 @@ export interface InteractionCardProps {
 export function InteractionCard(props: InteractionCardProps) {
   const [submitting, setSubmitting] = createSignal(false)
   const [error, setError] = createSignal("")
-  const [countdownNow, setCountdownNow] = createSignal(Date.now())
   const instanceID = createUniqueId()
   let cardElement: HTMLDivElement | undefined
   let errorElement: HTMLDivElement | undefined
@@ -86,27 +86,6 @@ export function InteractionCard(props: InteractionCardProps) {
     )
   })
   const allowProjectLabel = createMemo(() => permissionAllowProjectLabel(props.interaction?.payload?.scope))
-  const automatic = createMemo(() => {
-    const value = props.interaction?.payload?.automatic
-    const timeExpires = Number(value?.timeExpires)
-    if (!Number.isFinite(timeExpires) || timeExpires <= 0) return null
-    const answer = value?.answers?.[0]?.[0]
-    const label = questions()[0]?.options?.find((option) => option.value === answer)?.label
-    if (!label) return null
-    return { label, timeExpires }
-  })
-  const automaticSeconds = createMemo(() => {
-    const value = automatic()
-    if (!value) return null
-    return Math.max(0, Math.ceil((value.timeExpires - countdownNow()) / 1_000))
-  })
-  const automaticExpired = createMemo(() => automaticSeconds() === 0)
-  createEffect(() => {
-    if (!automatic()) return
-    setCountdownNow(Date.now())
-    const timer = window.setInterval(() => setCountdownNow(Date.now()), 250)
-    onCleanup(() => window.clearInterval(timer))
-  })
   const replyEndpoint = createMemo<InteractionReplyEndpoint>(() =>
     props.interaction.replyEndpoint ?? "interaction",
   )
@@ -125,6 +104,30 @@ export function InteractionCard(props: InteractionCardProps) {
   })
   const note = createMemo(() => isPermission() ? permissionDraft(replyTarget(), replyEndpoint()) : undefined)
   const draftOwner = createMemo(() => isPermission() ? undefined : questionDraft(props.interaction, replyTarget().directory))
+  const deadline = () => draftOwner()?.deadline
+  const automaticLabel = createMemo(() => {
+    const value = deadline()
+    if (value?.kind !== "automatic") return
+    return questions()[0]?.options?.find((option) => option.value === value.answer)?.label
+  })
+  const [remainingSeconds, setRemainingSeconds] = createSignal<number>()
+  const expired = () => remainingSeconds() === 0
+  createEffect(() => {
+    const value = deadline()
+    if (!value) {
+      setRemainingSeconds(undefined)
+      return
+    }
+    let timer: number
+    const tick = () => {
+      const ms = value.timeExpires - Date.now()
+      const seconds = Math.max(0, Math.ceil(ms / 1_000))
+      setRemainingSeconds(seconds)
+      if (seconds > 0) timer = window.setTimeout(tick, ms - (seconds - 1) * 1_000)
+    }
+    tick()
+    onCleanup(() => window.clearTimeout(timer))
+  })
   const customText = () => reconciliation() ? [] : draftOwner()?.read().customText ?? []
 
   function getSelected(qIdx: number): string[] {
@@ -174,7 +177,8 @@ export function InteractionCard(props: InteractionCardProps) {
   }
 
   async function runAction(fn: (target: InteractionReplyTarget, endpoint: InteractionReplyEndpoint) => Promise<void>) {
-    if (busy()) return
+    // A background tab can delay the display tick past the absolute deadline.
+    if (busy() || (!isPermission() && !draftOwner()?.pending())) return
     const generation = ++actionGeneration
     const interactionID = props.interaction.id
     const authority = captureApiAuthority()
@@ -282,8 +286,9 @@ export function InteractionCard(props: InteractionCardProps) {
     runAction((target, endpoint) =>
       rejectInteraction(target, endpoint, note()?.read()),
     )
-  const submitAnswers = () =>
-    runAction((target, endpoint) => {
+  const submitAnswers = () => {
+    if (incompleteQuestions()) return
+    return runAction((target, endpoint) => {
       const answers = questions().map((question, idx) => {
         const picked = getSelected(idx)
         const custom = customText()[idx] ?? ""
@@ -292,6 +297,7 @@ export function InteractionCard(props: InteractionCardProps) {
       })
       return replyInteraction(target, "answer", { answers }, endpoint)
     })
+  }
 
   return (
     <div
@@ -379,6 +385,7 @@ export function InteractionCard(props: InteractionCardProps) {
                 return (
                   <fieldset
                     class="interaction-card__question"
+                    disabled={expired()}
                     aria-labelledby={questionID()}
                     aria-describedby={opts.length > 0 ? `${questionID()}-mode` : undefined}
                     ref={questionElement}
@@ -401,7 +408,7 @@ export function InteractionCard(props: InteractionCardProps) {
                         tone="neutral"
                         aria-describedby={questionID()}
                         aria-label={t("interaction.clear_answer_title")}
-                        disabled={getSelected(qIdx()).length === 0 && !customText()[qIdx()]}
+                        disabled={expired() || (getSelected(qIdx()).length === 0 && !customText()[qIdx()])}
                         aria-disabled={busy() || undefined}
                         onClick={() => {
                           if (busy()) return
@@ -509,9 +516,7 @@ export function InteractionCard(props: InteractionCardProps) {
                           onKeyDown={(event) => {
                             if (!isFormSubmitShortcut(event, true)) return
                             event.preventDefault()
-                            if (!busy() && !automaticExpired() && !incompleteQuestions()) {
-                              void submitAnswers()
-                            }
+                            void submitAnswers()
                           }}
                           onInput={(event) => setCustomAt(qIdx(), event.currentTarget.value)}
                         />
@@ -523,12 +528,12 @@ export function InteractionCard(props: InteractionCardProps) {
             </For>
           </div>
         </Show>
-        <Show when={automatic()}>
-          {(value) => (
+        <Show when={remainingSeconds() !== undefined && automaticLabel()}>
+          {(label) => (
             <div class="interaction-card__status" role="status" aria-live="polite" aria-atomic="true">
               {t("interaction.automatic_answer_countdown", {
-                label: value().label,
-                seconds: (automaticSeconds() ?? 0).toLocaleString(localeTag()),
+                label: label(),
+                seconds: remainingSeconds()!.toLocaleString(localeTag()),
               })}
             </div>
           )}
@@ -540,11 +545,21 @@ export function InteractionCard(props: InteractionCardProps) {
           fallback={
             <>
               <Show when={questions().length > 0}>
-                <span class="interaction-card__progress" role="status" aria-live="polite" aria-atomic="true">
-                  {t("interaction.question_progress", {
-                    filled: filledQuestionCount().toLocaleString(localeTag()),
-                    count: questions().length.toLocaleString(localeTag()),
-                  })}
+                <span class="interaction-card__progress">
+                  <span role="status" aria-live="polite" aria-atomic="true">
+                    {t("interaction.question_progress", {
+                      filled: filledQuestionCount().toLocaleString(localeTag()),
+                      count: questions().length.toLocaleString(localeTag()),
+                    })}
+                  </span>
+                  <Show when={deadline()?.kind === "expiry" && remainingSeconds() !== undefined}>
+                    {" · "}
+                    <Show when={!expired()} fallback={<span role="status">{t("interaction.expired")}</span>}>
+                      <span role="timer" aria-label={iconLabel()} aria-atomic="true">
+                        {formatDuration(remainingSeconds()! * 1_000)}
+                      </span>
+                    </Show>
+                  </Show>
                 </span>
               </Show>
               <Button
@@ -553,12 +568,10 @@ export function InteractionCard(props: InteractionCardProps) {
                 size="md"
                 tone="accent"
                 data-action="answer"
-                disabled={automaticExpired() || incompleteQuestions()}
+                disabled={expired() || incompleteQuestions()}
                 aria-disabled={busy() || undefined}
                 aria-busy={busy() || undefined}
-                onClick={() => {
-                  if (!busy() && !automaticExpired() && !incompleteQuestions()) void submitAnswers()
-                }}
+                onClick={submitAnswers}
               >
                 {t("interaction.answer")}
               </Button>
@@ -569,12 +582,10 @@ export function InteractionCard(props: InteractionCardProps) {
                   size="md"
                   tone="neutral"
                   data-action="skip"
-                  disabled={automaticExpired()}
+                  disabled={expired()}
                   aria-disabled={busy() || undefined}
                   aria-busy={busy() || undefined}
-                  onClick={() => {
-                    if (!busy() && !automaticExpired()) void reject()
-                  }}
+                  onClick={reject}
                 >
                   {t("interaction.skip")}
                 </Button>

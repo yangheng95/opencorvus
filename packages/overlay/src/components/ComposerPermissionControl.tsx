@@ -39,6 +39,7 @@ export interface ComposerPermissionControlProps {
 }
 
 export function ComposerPermissionControl(props: ComposerPermissionControlProps): JSX.Element {
+  let trigger: HTMLButtonElement | undefined
   const confirmedMode = createMemo(currentPermissionMode)
   const pendingMode = createMemo(pendingPermissionMode)
   const mode = createMemo(displayedPermissionMode)
@@ -83,7 +84,7 @@ export function ComposerPermissionControl(props: ComposerPermissionControlProps)
   }
 
   function openPermissionSettings(): void {
-    void openConfigDialog("general").catch((error) => {
+    void openConfigDialog("permission-history", { returnFocus: trigger }).catch((error) => {
       reportError({
         id: "composer-permission-control:open-settings",
         title: t("permissions.title"),
@@ -106,6 +107,7 @@ export function ComposerPermissionControl(props: ComposerPermissionControlProps)
       fitViewport
     >
       <DropdownMenu.Trigger
+        ref={trigger}
         as={Button}
         variant="outline"
         size="sm"

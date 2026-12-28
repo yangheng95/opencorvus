@@ -1,4 +1,3 @@
-import { compactConversationSession } from "../services/conversation-session"
 import { currentOpenCorvusVariant } from "../services/task"
 import type { createOverlayState } from "./overlay-state"
 import {
@@ -17,7 +16,8 @@ import { handleComposerIntentChange, assertUserNavigationCurrent, openMissionSes
 import { wakeMission } from "../services/mission"
 import { rememberProjectComposerIntent } from "../services/project-composer-preferences"
 import {
-  conversationSourceExperience, createConversationSession, createGlobalConversationSession,
+  compactConversationSession, conversationSourceExperience, createConversationSession,
+  createGlobalConversationSession, selectConversationSession, startGlobalChat,
 } from "../services/conversation-session"
 import { resolveComposerIntentRoute, visibleComposerReferences } from "@opencorvus-ai/transport-protocol"
 import { boardStore, activeTaskID, activeSessionID, setBoardStore } from "../store/board"
@@ -205,7 +205,12 @@ export function createOverlayComposer(state: ReturnType<typeof createOverlayStat
         const submittedIntent = { ...composerIntent() }
         const submittedWithoutProject = !activeDirectory().trim()
         const submitRoute = resolveComposerSubmitRoute(directives)
-        const intentRoute = resolveComposerIntentRoute(composerIntent(), submitRoute.kind === "mission")
+        const intentRoute = resolveComposerIntentRoute(submittedIntent, submitRoute.kind === "mission")
+        const rememberCreatedProject = (directory: string) => {
+          if (submittedWithoutProject) {
+            runMainAsync("composer.remember-created-project", () => rememberProjectComposerIntent(directory, submittedIntent))
+          }
+        }
         const metadata = webSearch ? { web_search: true } : {}
         const slashCommand = directives.slashCommand
         const sendCommand = (command: NonNullable<typeof slashCommand>) => panelSlashCommand({
@@ -264,10 +269,7 @@ export function createOverlayComposer(state: ReturnType<typeof createOverlayStat
             if (!isApiAuthorityCurrent(authority)) return result
             await openMissionSession(result, directory, selectionEpoch, authority)
             if (!isApiAuthorityCurrent(authority)) return result
-            if (submittedWithoutProject)
-              runMainAsync("composer.remember-created-project", () =>
-                rememberProjectComposerIntent(directory, submittedIntent),
-              )
+            rememberCreatedProject(directory)
             refreshWorkLedgerViews()
             return result
           } finally {
@@ -283,10 +285,35 @@ export function createOverlayComposer(state: ReturnType<typeof createOverlayStat
             throw new DOMException("Conversation submission cancelled", "AbortError")
           const selectionEpoch = admission.epoch
           submission.onScope(sourceDraftKey, selectionEpoch)
-          resetCenterWorkbenchToPrimaryPanel("chat", admission.retainedProjectFiles)
+          assertUserNavigationCurrent(selectionEpoch)
           const directory = activeDirectory().trim()
           const experience = intentRoute.kind === "conversation" ? intentRoute.experience : undefined
           if (!experience) throw new Error("Conversation submit resolved without a conversation experience")
+          // Composer uploads are project-owned references. Global start only admits inline bytes.
+          if (!directory && attachments.length) throw new Error(t("workspace.no_directory"))
+          if (!directory && experience === "chat" && !slashCommand && !webSearch && !directives.queueLane) {
+            const { session, messageID } = await startGlobalChat({
+              authority, selectionEpoch, composerDraftKey: sourceDraftKey, text, model, variant,
+              onDispatch: submission.onDispatch,
+            })
+            // Settle the launcher draft even if navigation or hydration later loses ownership.
+            submission.onAccepted({ sessionID: session.id, messageID })
+            if (!isApiAuthorityCurrent(authority)) return
+            try {
+              if (!ownsWorkspaceSelection(selectionEpoch)) return
+              resetCenterWorkbenchToPrimaryPanel("chat", admission.retainedProjectFiles, session.directory)
+              await selectConversationSession({
+                authority, selectionEpoch, experience, sessionID: session.id, directory: session.directory,
+              })
+              if (isApiAuthorityCurrent(authority) && ownsWorkspaceSelection(selectionEpoch)) {
+                rememberCreatedProject(session.directory)
+              }
+            } finally {
+              if (isApiAuthorityCurrent(authority)) refreshWorkLedgerViews()
+            }
+            return
+          }
+          resetCenterWorkbenchToPrimaryPanel("chat", admission.retainedProjectFiles)
           if (slashCommand && directory) {
             const catalog = await loadServerSlashCommands(directory, authority)
             assertApiAuthorityCurrent(authority)
@@ -313,11 +340,7 @@ export function createOverlayComposer(state: ReturnType<typeof createOverlayStat
               !!createdDirectory && source.directory?.trim() === createdDirectory
           }
           if (!ownsCreatedSession()) throw new DOMException("Conversation submission superseded", "AbortError")
-          if (submittedWithoutProject) {
-            runMainAsync("composer.remember-created-project", () =>
-              rememberProjectComposerIntent(createdDirectory, submittedIntent),
-            )
-          }
+          rememberCreatedProject(createdDirectory)
           const result = slashCommand
             ? await sendCommand(slashCommand)
             : await panelMessage(text, attachments, metadata, submission.onDispatch, {

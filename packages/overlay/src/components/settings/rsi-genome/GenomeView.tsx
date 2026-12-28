@@ -1,4 +1,4 @@
-import { Show } from "solid-js"
+import { createMemo, Show } from "solid-js"
 import { formatErrorDetails } from "../../../services/diagnostics"
 import { RsiInfoIcon } from "../RsiInfoIcon"
 import { t } from "../../../utils/i18n"
@@ -35,6 +35,12 @@ export function GenomeView(input: { model: GenomeModel }) {
     openCurrentConversation,
     operationEntries,
   } = input.model
+  const replayIsolationNotice = createMemo(() => {
+    const isolation = currentReadiness()?.replayIsolation
+    if (isolation && !isolation.available) {
+      return t("rsi.qualify.isolation_unavailable", { backend: isolation.backend })
+    }
+  })
   return (
     <SettingsPanel
       ref={(node) => {
@@ -120,6 +126,7 @@ export function GenomeView(input: { model: GenomeModel }) {
             label={t("rsi.info.overview_label")}
             heading={t("rsi.info.overview_heading")}
             entries={overviewEntries()}
+            note={replayIsolationNotice()}
             placement="bottom-end"
           />
         </div>
@@ -169,7 +176,7 @@ export function GenomeView(input: { model: GenomeModel }) {
       </Show>
 
       <Show when={currentReadiness() && activeInventory()}>
-        <Show when={settingsOpen()} fallback={<StatusCard model={input.model} />}>
+        <Show when={settingsOpen()} fallback={<StatusCard model={input.model} replayIsolationNotice={replayIsolationNotice()} />}>
           <div class="rsi-settings-head">
             <h3 class="rsi-section-title">{t("rsi.settings.title")}</h3>
             <Button

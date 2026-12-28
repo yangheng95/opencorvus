@@ -13,7 +13,7 @@ import { openTaskArtifactInRightDock, openInteractiveArtifactInRightDock } from 
 import { activeDirectory, ownsWorkspaceSelection } from "../services/workspace"
 import {
   setRightDockVisible, rightDockOpen, rightDockActiveTab, rightDockActiveTabID, rightDockSplitTabID,
-  closeRightDockSplit, rightDockTabs, toggleRightDockSplit, selectRightDockTab, openRightDockSplitTab,
+  rightDockTabs, toggleRightDockSplit, selectRightDockTab, openRightDockSplitTab,
   openRightDockTab, swapRightDockSplitPanes, setRightDockOverflowMenuOpen, setRightDockAddMenuOpen,
   popClosedRightDockTab, ownsClosedRightDockTab,
 } from "../store/right-dock"
@@ -22,7 +22,7 @@ import { type FileEditorTextShortcuts } from "../components/FileEditorPane"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { boardStore } from "../store/board"
 import { randomUUID } from "../utils/random-id"
-import { untrack } from "solid-js"
+import { batch, untrack } from "solid-js"
 import { normalizeBrowserPreviewNativeUrl } from "../services/browser-preview-native"
 import { requestBrowserTabReprobeIfFailed } from "../services/browser-preview"
 import { runUserNavigation } from "./diagnostics"
@@ -271,29 +271,40 @@ export function openWorkspaceSearchPanel(): void {
   scheduleDockPanelFieldFocus("search", (view) => focusWorkspaceSearchField(view, true))
 }
 
+function splitCompanion(panel: RightDockPanel): RightDockPanel {
+  if (!activeDirectory().trim()) return "browser"
+  if (boardStore.selectedSource?.kind === "task") {
+    if (panel === "requirements") return "goals"
+    if (panel === "goals") return "requirements"
+  }
+  if (panel === "explorer") return boardStore.selectedSource ? "diff" : "search"
+  return "explorer"
+}
+
 export function handleToggleRightDockSplit(): void {
   if (rightDockSplitTabID()) {
-    closeRightDockSplit()
-    return
-  }
-  if (rightDockTabs().length >= 2) {
     toggleRightDockSplit()
     return
   }
-  const primaryID = rightDockActiveTabID()
-  if (!primaryID) return
-  const dir = activeDirectory().trim()
-  if (dir && primaryID !== "terminal") {
-    const termID = `terminal:${randomUUID()}`
-    openNewTerminalTab(termID, undefined, { reveal: false })
-    selectRightDockTab(primaryID)
-    openRightDockSplitTab(termID)
+  const tabs = rightDockTabs()
+  const primary = rightDockActiveTab(tabs)
+  if (!primary) return
+  const companion = splitCompanion(primary.panel)
+  const peers = tabs.filter((tab) => tab.id !== primary.id)
+  const matching = peers.find((tab) => tab.panel === companion)
+  if (matching) {
+    openRightDockSplitTab(matching.id)
     return
   }
-  const fallbackPanel = primaryID === "diff" ? "explorer" : "diff"
-  openRightDockTab({ id: fallbackPanel, panel: fallbackPanel }, { reveal: false })
-  selectRightDockTab(primaryID)
-  openRightDockSplitTab(fallbackPanel)
+  const existing = peers.find((tab) => {
+    if (tab.panel === "terminal") return false
+    if (tab.panel === "file" || tab.panel === "artifact") return true
+    if (companion === "browser") return false
+    if (tab.panel === "requirements" || tab.panel === "goals") return boardStore.selectedSource?.kind === "task"
+    return true
+  })
+  if (existing) openRightDockSplitTab(existing.id)
+  else batch(() => openRightDockPanelInSplit(companion))
 }
 
 export function handleSwapRightDockSplit(): void {

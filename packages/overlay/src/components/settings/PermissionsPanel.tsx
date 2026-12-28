@@ -7,6 +7,7 @@ import { apiJson, captureApiAuthority, isApiAuthorityCurrent } from "../../servi
 import { formatErrorDetails, reportError } from "../../services/diagnostics"
 import { appStore } from "../../store/app"
 import { boardStore } from "../../store/board"
+import { dialogStore, setDialogStore } from "../../store/dialog"
 import {
   clearPermissionModeWriteIssue,
   currentPermissionMode,
@@ -56,6 +57,7 @@ export function PermissionsSettingsGroup() {
   }
   let modeControl: HTMLDivElement | undefined
   let recordsTrigger: HTMLElement | undefined
+  let projectRow: HTMLDivElement | undefined
   let modeMounted = true
   onCleanup(() => { modeMounted = false })
   const projectPicker = createSettingsProjectFolderPicker({
@@ -90,6 +92,18 @@ export function PermissionsSettingsGroup() {
   }
 
   const [recordsOpen, setRecordsOpen] = createSignal(false)
+  createEffect(() => {
+    if (!dialogStore.config.open || dialogStore.config.pendingSection !== "permission-history") return
+    setRecordsOpen(true)
+    const frame = requestAnimationFrame(() => {
+      const target = directory() ? recordsTrigger : projectRow?.querySelector("button")
+      if (!target?.isConnected) return
+      target.scrollIntoView({ block: "start" })
+      target.focus({ preventScroll: true })
+      setDialogStore("config", "pendingSection", undefined)
+    })
+    onCleanup(() => cancelAnimationFrame(frame))
+  })
   const [visibleCount, setVisibleCount] = createSignal(6)
   const [revoking, setRevoking] = createSignal("")
   const [revokeError, setRevokeError] = createSignal("")
@@ -155,8 +169,15 @@ export function PermissionsSettingsGroup() {
     }
   }
 
-  createEffect(on(() => recordsOpen() ? recordsScope() : undefined, (scope) => {
-    if (scope) {
+  createEffect(on([recordsScope, recordsOpen], ([scope, open], previous) => {
+    if (scope !== previous?.[0]) {
+      revokeGeneration++
+      setVisibleCount(6)
+      setRevoking("")
+      setRevokeError("")
+      setRecordRead(undefined)
+    }
+    if (scope && open) {
       void refreshRecords(scope)
       return
     }
@@ -171,15 +192,6 @@ export function PermissionsSettingsGroup() {
       return undefined
     })
   }))
-  createEffect(() => {
-    recordsScope()
-    readSequence++
-    revokeGeneration++
-    abortRecordsRead()
-    setVisibleCount(6)
-    setRevoking("")
-    setRevokeError("")
-  })
   const operations = createMemo(() => {
     const grouped = new Map<string, PermissionLedgerEvent[]>()
     for (const event of currentRecords()?.history ?? []) {
@@ -331,6 +343,7 @@ export function PermissionsSettingsGroup() {
         when={directory()}
         fallback={
           <SettingsRow
+            ref={projectRow}
             align="center"
             desc={t("permissions.select_project")}
             actions={<SettingsProjectFolderButton picker={projectPicker} />}

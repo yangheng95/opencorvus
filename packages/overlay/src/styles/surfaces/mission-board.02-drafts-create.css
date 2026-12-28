@@ -103,6 +103,7 @@
 
 .mission-create-form__context {
   display: flex;
+  flex: none;
   min-width: 0;
   margin: 0;
   padding: var(--ui-gap-lg);
@@ -202,12 +203,15 @@
 
 .mission-create-form__expert-squad-list {
   display: flex;
+  flex: none;
   min-width: 0;
   max-width: 100%;
   max-height: calc(240px * var(--ui-scale));
   flex-direction: column;
   gap: var(--ui-gap-xs);
   overflow-y: auto;
+  scrollbar-gutter: stable;
+  scroll-padding-block: var(--ui-gap-sm);
   padding: var(--ui-gap-sm);
   border: 0;
   border-radius: 0;
@@ -227,7 +231,8 @@
   flex: 1 1 0;
   min-inline-size: 0;
   max-width: 100%;
-  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .mission-create-form__expert-squad-list .oc-checkbox:has(input:focus-visible) {
@@ -263,22 +268,15 @@
   gap: var(--ui-gap-3xs);
 }
 
-.mission-create-form__option strong,
-.oc-select-option .mission-create-form__option small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .mission-create-form__option strong {
   display: block;
+  line-height: var(--ui-line-height-normal);
 }
 
 .mission-create-form__option small {
   color: var(--text-muted);
   font-size: var(--ui-font-body);
-  white-space: normal;
-  overflow-wrap: anywhere;
+  line-height: var(--ui-line-height-normal);
 }
 
 .mission-create-form__market {
@@ -364,12 +362,9 @@
 }
 
 .mission-create-form__market-copy p {
-  display: -webkit-box;
-  overflow: hidden;
   margin: var(--ui-gap-3xs) 0 0;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-height: var(--ui-line-height-tight);
+  overflow-wrap: anywhere;
+  line-height: var(--ui-line-height-normal);
 }
 
 .mission-create-form__market-actions {

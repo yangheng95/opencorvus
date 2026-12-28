@@ -8,6 +8,7 @@
 import { createMemo, createSignal, Show } from "solid-js"
 import { formatNumber, t } from "../utils/i18n"
 import { cardExpanded, setCardExpanded } from "../store/conversation-ui"
+import type { TaskBoard } from "../store/board"
 import { formatGoalContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
 import { countAcceptanceStates, filterByAcceptance, type TaskAcceptanceFilter } from "../utils/task-scope-filter"
 import { goalCompactLabelForBoardGoal } from "../utils/goal-label"
@@ -19,61 +20,43 @@ import { Disclosure } from "./ui/Disclosure"
 import { ProgressiveList } from "./ui/ProgressiveList"
 import { SegmentedControl } from "./ui/SegmentedControl"
 
-// ── Types ──
+type GoalProjection = TaskBoard["goals"][number]
+type AcceptanceSpec = NonNullable<GoalProjection["acceptanceSpecs"]>[number]
 
-interface AcceptanceScorerLike {
-  type?: string
-  name?: string
-  criteria?: string
-  spec?: { kind?: string; cmd?: string; path?: string }
-}
-
-interface AcceptanceSpecLike {
-  id?: string
-  title?: string
-  severity?: string
-  scorers?: AcceptanceScorerLike[]
-}
-
-interface GoalProjection {
-  goalID: string
-  deliverySliceID: string
-  deliverySliceRevisionID: string
-  priorRevisionID?: string
-  goalTitle: string
-  orderIndex?: number
-  /** Architect-authored 1–2 sentence execution directive for this goal.
-   *  The real goal summary — acceptance_specs are the pass/fail contract,
-   *  objective is the prose description a human reads first. */
-  goalObjective?: string
-  activity: {
-    sessionIDs: string[]
-    activeSessionIDs: string[]
-    evidenceArtifactIDs: string[]
+function formatScorer(scorer: AcceptanceSpec["scorers"][number]): string {
+  const label = `${scorer.name} [${scorer.type}]`
+  switch (scorer.type) {
+    case "llm_judge": {
+      const inputs = scorer.inputs?.length ? ` [${scorer.inputs.join(", ")}]` : ""
+      const levels = scorer.rubric?.map((level) =>
+        `    ${level.passes ? "✓" : "✗"} ${formatNumber(level.score)} · ${level.label} — ${level.anchor}`,
+      )
+      return [`${label} — ${scorer.criteria}${inputs}`, ...(levels ?? [])].join("\n")
+    }
+    case "heuristic": {
+      const check = scorer.spec
+      const command = check.kind === "shell"
+        ? `${check.cmd}${check.cwd ? ` (cwd=${check.cwd})` : ""}`
+        : `${check.path}${check.args?.length ? ` (args=${JSON.stringify(check.args)})` : ""}`
+      const exitCode = scorer.expect?.exit_code
+      return `${label} · ${check.kind} — ${command}${exitCode === undefined ? "" : ` → exit_code=${exitCode}`}`
+    }
+    case "contract_audit":
+      return `${label} — ${scorer.spec.contract_ids.join(", ")} → ${scorer.expect.status}`
+    case "prebuilt":
+      return label
   }
-  reviewAssociations: Array<{
-    artifactID: string
-    deliverySliceRevisionID: string
-    judgment: "accepted" | "rejected" | "inconclusive"
-  }>
-  acceptance: { accepted: boolean }
-  /** Typed acceptance specs from the backend (board.ts). */
-  acceptanceSpecs?: AcceptanceSpecLike[]
-  priority: "blocking" | "advisory"
 }
 
-/** Reduce an AcceptanceSpec[] to a single short human-readable line for the
- *  per-Slice panel preview and the Goal-edit textarea seed. We pick the first
- *  scorer's criteria/command so operators see the most actionable signal. */
-function previewAcceptance(specs: AcceptanceSpecLike[] | undefined): string {
-  if (!Array.isArray(specs) || specs.length === 0) return ""
-  const first = specs[0]
-  const scorer = first.scorers?.[0]
-  if (!scorer) return first.title ?? ""
-  if (scorer.type === "llm_judge" && scorer.criteria) return scorer.criteria
-  if (scorer.type === "heuristic" && scorer.spec?.kind === "shell" && scorer.spec.cmd) return scorer.spec.cmd
-  if (scorer.type === "heuristic" && scorer.spec?.kind === "script_ref" && scorer.spec.path) return scorer.spec.path
-  return first.title ?? ""
+function formatAcceptance(spec: AcceptanceSpec, index: number): string {
+  const source = spec.source ? ` · ${spec.source.kind}/${spec.source.id}` : ""
+  const lines = [`${formatNumber(index + 1)}. ${spec.title} [${spec.id} · ${spec.severity}${source}]`]
+  if (spec.scenario) {
+    const { given, when, then } = spec.scenario
+    lines.push([given, when, then].map((steps) => steps.join(" · ")).join(" → "))
+  }
+  for (const scorer of spec.scorers) lines.push(`  • ${formatScorer(scorer)}`)
+  return lines.join("\n")
 }
 
 interface GoalGroupProps {
@@ -91,6 +74,7 @@ function GoalGroup(props: GoalGroupProps) {
   const defaultOpen = () => props.defaultOpen ?? props.goal.activity.activeSessionIDs.length > 0
   const expanded = () => cardExpanded(cardKey(), defaultOpen())
   const sliceLabel = () => goalCompactLabelForBoardGoal(props.goal, props.goal.orderIndex ?? 0)
+  const acceptance = createMemo(() => props.goal.acceptanceSpecs?.map(formatAcceptance).join("\n\n"))
   const acceptanceLabel = () =>
     props.goal.acceptance.accepted ? t("goal.fact.accepted") : t("goal.fact.unaccepted")
 
@@ -134,11 +118,11 @@ function GoalGroup(props: GoalGroupProps) {
               </div>
             </div>
           </Show>
-          <Show when={previewAcceptance(props.goal.acceptanceSpecs)}>
+          <Show when={acceptance()}>
             <div class="gwg-done-definition">
               <div class="gwg-done-definition-label oc-section-heading">{t("goal.field.acceptance")}</div>
-              <div class="gwg-done-definition-text">
-                <StaticTextPart text={previewAcceptance(props.goal.acceptanceSpecs)} />
+              <div class="gwg-done-definition-text" style={{ "white-space": "pre-wrap", "overflow-wrap": "anywhere" }}>
+                {acceptance()}
               </div>
             </div>
           </Show>
@@ -168,7 +152,7 @@ function GoalGroup(props: GoalGroupProps) {
                   label: sliceLabel() || undefined,
                   title: props.goal.goalTitle,
                   objective: props.goal.goalObjective,
-                  acceptanceSummary: previewAcceptance(props.goal.acceptanceSpecs) || undefined,
+                  acceptanceSummary: acceptance(),
                   accepted: props.goal.acceptance.accepted,
                 })
                 if (formatted) sendContextToChat(formatted)

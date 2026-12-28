@@ -38,6 +38,17 @@ export interface InteractionData {
   directory?: string
 }
 
+/** Both deadlines are absolute request facts. Only an automatic answer has a choice to announce. */
+export function questionDeadline(interaction: InteractionData) {
+  if (interaction.type !== "question") return
+  const { expiry, automatic } = interaction.payload ?? {}
+  const timeExpires = expiry ? expiry.timeExpires : automatic?.timeExpires
+  if (timeExpires === undefined || !Number.isFinite(timeExpires)) return
+  return expiry
+    ? { kind: "expiry" as const, timeExpires }
+    : { kind: "automatic" as const, timeExpires, answer: automatic?.answers?.[0]?.[0] }
+}
+
 export type InteractionReplyEndpoint = "interaction" | "question" | "permission"
 export type InteractionReplyTarget = { id: string; directory: string }
 export type PermissionDecision = "allow_once" | "allow_task" | "allow_project"

@@ -8,10 +8,11 @@ import { RsiInfoIcon } from "../RsiInfoIcon"
 import { t } from "../../../utils/i18n"
 import { Badge } from "../../ui/Badge"
 import { Button } from "../../ui/Button"
+import { Feedback } from "../../ui/Feedback"
 import { type GenomeModel } from "./controller"
 import { formatGenerationNotes, renderReasonText } from "./presentation"
 
-export function StatusCard(input: { model: GenomeModel }) {
+export function StatusCard(input: { model: GenomeModel; replayIsolationNotice?: string }) {
   const {
     busyAction,
     runAction,
@@ -58,6 +59,9 @@ export function StatusCard(input: { model: GenomeModel }) {
         )}
       </Show>
       <p class="rsi-status-card__summary">{t(`rsi.status.${readiness().state}_summary`)}</p>
+      <Show when={input.replayIsolationNotice}>
+        {(notice) => <Feedback tone="warning" data-ui="rsi-status-replay-isolation">{notice()}</Feedback>}
+      </Show>
 
       <Show when={readiness().reasons.length > 0}>
         <ul class="rsi-reason-list" data-ui="rsi-reason-list">

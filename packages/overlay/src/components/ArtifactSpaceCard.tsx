@@ -13,7 +13,6 @@ import {
   captureApiAuthority,
   fetchResourceAsObjectUrl,
   isApiAuthorityCurrent,
-  peekResourceObjectUrl,
 } from "../services/api"
 import { artifactByteCount } from "./ConversationArtifactInspector"
 import { Button } from "./ui/Button"
@@ -59,29 +58,35 @@ function SpaceCardCover(props: { item: ArtifactSpaceItem; compact?: boolean }) {
   const fetchSource = createMemo(() => {
     const url = thumbUrl()
     if (!url || !visible()) return null
-    return { url, authority: captureApiAuthority() }
+    return { itemID: props.item.id, url, authority: captureApiAuthority() }
   })
 
-  const [imageObjectUrl] = createResource(fetchSource, async (source) => {
+  const [decodedCover] = createResource(fetchSource, async (source) => {
     controller?.abort()
-    const cached = peekResourceObjectUrl(source.url)
-    if (cached) return { source, url: cached }
     const next = new AbortController()
     controller = next
     try {
-      const url = await fetchResourceAsObjectUrl(source.url, { signal: next.signal, authority: source.authority })
-      return { source, url }
+      const image = new Image()
+      image.className = "artifact-space-card__cover-image"
+      image.decoding = "async"
+      image.src = await fetchResourceAsObjectUrl(source.url, { signal: next.signal, authority: source.authority })
+      await image.decode()
+      return { source, image }
     } finally {
       if (controller === next) controller = undefined
     }
   })
 
-  const resolvedSrc = () => {
+  const resolvedImage = createMemo(() => {
     const current = fetchSource()
-    if (!current || imageObjectUrl.loading || imageObjectUrl.error) return null
-    const loaded = imageObjectUrl()
-    return loaded && loaded.source === current && isApiAuthorityCurrent(loaded.source.authority) ? loaded.url : null
-  }
+    if (!current || decodedCover.loading || decodedCover.error) return null
+    const loaded = decodedCover()
+    return loaded?.source === current && isApiAuthorityCurrent(current.authority) ? loaded.image : null
+  })
+  createEffect(() => {
+    const image = resolvedImage()
+    if (image) image.alt = props.item.title
+  })
 
   const formatBadge = () => artifactSpaceFormatBadge(props.item)
 
@@ -90,10 +95,10 @@ function SpaceCardCover(props: { item: ArtifactSpaceItem; compact?: boolean }) {
       ref={hostRef}
       class={props.compact ? "artifact-space-row__thumb" : "artifact-space-card__cover"}
       data-category={props.item.category}
-      data-has-image={String(Boolean(resolvedSrc()))}
+      data-has-image={String(Boolean(resolvedImage()))}
     >
       <Show
-        when={resolvedSrc()}
+        when={resolvedImage()}
         fallback={
           <div class="artifact-space-card__cover-fallback">
             <span class="artifact-space-card__cover-icon" aria-hidden="true">
@@ -108,15 +113,9 @@ function SpaceCardCover(props: { item: ArtifactSpaceItem; compact?: boolean }) {
           </div>
         }
       >
-        {(src) => (
+        {(image) => (
           <>
-            <img
-              src={src()}
-              alt={props.item.title}
-              class="artifact-space-card__cover-image"
-              decoding="async"
-              loading="lazy"
-            />
+            {image()}
             <Show when={!props.compact}>
               <span class="artifact-space-card__format-pill artifact-space-card__format-pill--overlay">
                 {formatBadge()}
@@ -129,7 +128,7 @@ function SpaceCardCover(props: { item: ArtifactSpaceItem; compact?: boolean }) {
   )
 }
 
-export interface ArtifactSpaceCardProps {
+interface ArtifactSpaceCardProps {
   item: ArtifactSpaceItem
   layout: "grid" | "list"
   sort?: ArtifactSpaceSort

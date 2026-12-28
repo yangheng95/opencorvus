@@ -13,7 +13,7 @@ import type { RsiProactiveOpportunity, RsiDockSubTab } from "../../store/rsi-doc
 type RsiMainSection = "insights" | "capabilities" | "history"
 type RsiDevToolSection = "assets" | "operations" | "logs"
 
-export type RsiDockRoute =
+type RsiDockRoute =
   | { view: "main"; section?: RsiMainSection }
   | { view: "settings"; devTool: RsiDevToolSection }
 
@@ -27,7 +27,7 @@ type RsiReadinessState =
 
 type RsiPrimaryAction = "approve" | "evolve" | "open_conversation" | "check" | "none"
 
-export type RsiSkillPrimaryAction = "promote_global" | "archive"
+type RsiSkillPrimaryAction = "promote_global" | "archive"
 
 export type RsiEvolutionReason =
   | { kind: "prune_skills"; count: number; sampleName: string }
@@ -46,8 +46,9 @@ export type RsiEvolutionReason =
   | { kind: "need_more_projects"; remaining: number; current: number; required: number }
   | { kind: "cooldown"; nextEligibleAt: number | null }
 
-export interface RsiReadinessSummary {
+interface RsiReadinessSummary {
   autoEvolveEnabled: boolean
+  replayIsolation: RsiOverviewResponse["replayIsolation"]
   state: RsiReadinessState
   reasons: RsiEvolutionReason[]
   stagedGeneration: RsiGenerationItem | null
@@ -63,7 +64,7 @@ export function formatRsiQualificationSourceLabel(
   return [new Date(source.time).toLocaleString(locale), kindLabel, source.title, source.agent].join(" · ")
 }
 
-export interface RsiChangedAssetDescriptor {
+interface RsiChangedAssetDescriptor {
   kind: "prompt" | "skill" | "expert_squad" | "micro_tool" | "hook" | "meta"
   key: string
   action: "added" | "modified" | "deleted"
@@ -242,7 +243,13 @@ export function summarizeRsiReadiness(input: {
   const stagedGeneration = pointer.stagedCommit
     ? (overview.recentGenerations.find((gen) => gen.commitSha === pointer.stagedCommit) ?? null)
     : null
-  const base = { autoEvolveEnabled: pointer.autoEvolveEnabled, stagedGeneration, activeOperation, reasons: [] }
+  const base = {
+    autoEvolveEnabled: pointer.autoEvolveEnabled,
+    replayIsolation: overview.replayIsolation,
+    stagedGeneration,
+    activeOperation,
+    reasons: [],
+  }
   const readiness = pointer.triggerReadiness
   if (pointer.stagedCommit || pointer.stagedOperationID) return { ...base, state: "staged", primaryAction: "approve" }
   if (activeOperation || readiness.reason === "operation_in_flight")

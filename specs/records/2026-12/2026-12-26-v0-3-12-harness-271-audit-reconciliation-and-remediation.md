@@ -651,11 +651,29 @@
   - **`F-183`**（`03_f183_terminal_dock.png`）：Right Dock 终端面板正常创建并挂载实时 Windows PowerShell 提示符（`PS ...\ui-verify-repo-4d>`），运行状态绿点准确无误。
   - **`F-125`**（`04_f125_work_capability_panel.png`、`05_f125_code_capability_panel.png`）：Settings → Work（52 内置工具）与 Settings → Code（48 内置工具）分别独立加载并正常呈现技能自动授权/显式切换控件。
 
-### 6.6 271 项最终收口与遗留阻塞总览
+### 6.6 Wave 5（Astra Audit 4 新解锁零 OpenAPI / 零 i18n 波次：迁移 v37 + 12 项后端运行时 + 10 项 UI 收敛，71 个精确文件 + 真机可见浏览器视觉复核）
+- **Wave 5A（数据库结构完整性迁移 `v37` 与 Skill 诊断：`F-76`、`F-189`，15 个精确文件）**：
+  - 新增版本化自动迁移 `packages/opencorvus/src/storage/migrations/structural-integrity-and-delivery-v37.ts`（严格不改写已交付迁移 `v1..v36`），完成所有权预检、保留历史数据的 `memory_file` 级联归属迁移与派生检索索引重建、清理 3 个冗余调度索引并保留对应唯一索引（同步更新 `scheduler-claim-and-fire-identity.test.ts` 过期索引名断言），持久化不可变 `channel` 投递拒绝回执并向项目收敛登记孤立回执保护。注：4 处归档表历史索引名因锁定在 `script/check/database-migrations.ts` 保持原样。
+  - `packages/opencorvus/src/tool/skill.ts` 按当前轮次解析结果精准区分禁用、加载器不可用、空技能面与缺失技能诊断。
+  - 独立验证：`bun run check:database-migrations`（OCV2 目标版本 `v37`、37 步外键回放、119 份 Drizzle 映射、283 索引、131 外键、10 份历史基线升级夹具全通过）；`test/storage/structural-integrity-v37.test.ts` + `test/tool/skill-surface-diagnostics.test.ts` + `test/wave41-channel-delivery.test.ts` + `test/storage/schema-contract.test.ts`：**35 pass / 0 fail**。
+- **Wave 5B（12 项零 OpenAPI 后端运行时根因修复：`F-164`+`F-213`、`F-168`、`F-172`、`F-124`、`F-69`、`F-141`、`F-99`、`F-179`、`F-247`、`F-136`、`F-27`，25 个精确文件，含自动重新生成的 `mission-skill/builtin-payload.ts` 与 `script/website-boundary/src/config/core.d.ts`）**：
+  - 统一文件来源准入与 `data:` URL 规范化/严格 Base64 校验；保留隔离浏览器会话初始视口用于重置与新标签页；移除 `websearch` 冗余原始 `mcpResult` 保留；通过 Multica 既有 `blockers` 暴露已有安装冲突；在配置合并主路径捕获全局/受管/项目/会话权威归属来源；区分预测主动弃权与真正源变更冲突；分离墓碑化后历史 Automation 查读与活跃准入围栏；移除 Genome 列表与 Diff 观测的读时初始化副作用；改为项目作用域关系直查活跃权限授权；聚合 Control 轮次多工具观测；修正 `review.txt` 与 `general/SKILL.md`（同步重生成 `builtin-payload.ts`）。
+  - 独立验证：`test/harness-v0312-audit-batch5b-runtime.test.ts`：**13 pass / 0 fail**（合计 Wave 5A+5B 核心 5 套契约测试 **48 pass / 0 fail / 207 expect**）；`packages/opencorvus` `typecheck`、`check:architecture-index`、`check:module-topology --working-tree`（0 循环依赖）、`check:package-topology`、`check:dead-code`（Knip）、`generate-website-boundary.ts --check` 全部退出码 0 通过，且 11 项路由操作与 59 项组件 OpenAPI 零漂移。
+- **Wave 5C + 5D（Overlay UI 10 项零 i18n 冲突整改：`F-72`、`F-203`、`F-265`、`F-204`、`F-221`、`F-50` UI、`F-173` UI、`F-205` UI、`F-206` UI，30 个精确前端文件 + 真机可见浏览器视觉复核）**：
+  - 统一交互截止时间与本地化倒计时/跳过准入（`F-72`）；共享有序验收规格与评分器并保留截断补丁精确计数（`F-203`）；上下文感知 Split View、权限历史展开聚焦、审阅不跳行与悬停提示修正（`DiffPreviewPanel.tsx`）、CodeMirror 本地化查找计数（`F-265`）；仅渲染解码成功封面图（`F-204`）；浏览器运行时 About 身份与 Create Mission 提交门禁/可读滚动专家团列表（`F-221`）；原子全局 Chat 启动路径（`F-50` UI）；保留浏览器中/右键修饰键（`F-173` UI）；投射服务端回放隔离能力提示与可访问 `RsiInfoIcon` 弹层（`F-205` UI）；中性对话读取失败文案（`F-206` UI）。
+  - 构建与单测：`packages/overlay` `typecheck`、Vite 生产构建、`check:renderer-surface` 退出码 0 通过；纯逻辑单元测试 `test/review-viewed.test.ts`：**6 pass / 0 fail**。
+  - **真机可见浏览器视觉复核（Node.js Playwright `headless: false` + 隔离 `http://127.0.0.1:17894/ui/`，零控制台错误）**：
+    - **`F-265` 权限历史直达**（`01_f265_permissions_history_expanded.png`）：点击 Composer `"Approvals & history…"` 直达 Settings → General → Permissions，`"Approvals & history"` 区域自动展开并显示当前项目与操作历史。
+    - **`F-221` 浏览器运行时 About 页**（`02_f221_about_browser_runtime.png`）：顶部徽章与 `RUNTIME TYPE` 准确显示 `Browser`，且已隐藏桌面端 `"Check for updates"` 更新器。
+    - **`F-205` 回放隔离提示**（`08_f204_artifact_space.png` 右侧 Evolution 抽屉）：清晰呈现橙色隔离告警条（`"Isolated replay verification is unavailable on this host (sandbox backend: windows-restricted-token)..."`）。
+    - **`F-221` Create Mission 门禁与专家团列表**（`04_f221_create_mission_dialog.png`、`10_f221_mission_squad_descriptions.png`）：未填需求/模型时 `"Create and start"` 禁用；选择 `Code` 后加载 `Advanced`/`Base`/`Dynamic`/`Research Studio` 完整多行可读描述并位于有界滚动容器内。
+    - **`F-265` Review 审阅不跳行 + Split View + CodeEditor 检索计数**（`06_f265_split_view_clean.png`、`11_f265_review_alpha_marked_stays_selected.png`、`12_f265_code_editor_search_count.png`）：Split View 干净打开 `Explorer` 副窗格（无 `"Session missing"` Bash 报错）；点击 `alpha.ts` 的 `"Mark reviewed"`（悬停提示确认为 `"Mark reviewed"`）后保持停留在 `alpha.ts` 且状态切为 `"Reviewed"`（不跳转 `beta.ts`）；CodeEditor 中 `Ctrl+F` 搜索 `export` 在状态栏准确显示 `"0 of 5 matches"`。
+
+### 6.7 271 项最终收口与遗留阻塞总览
 - **已验证关闭 / 核心根治累计**：
   - 初始 `HEAD` 已修复：**8 项** + Astra 基线核销已修复：**22 项** = **30 项**。
-  - 本任务实机交付并已推送/待推送：**Batch 1（26 项）+ Batch 2（12 项）+ Batch 3（8 项）+ Batch 2B UI（4 项）+ Wave 4A（8 项）+ Wave 4B（26 项）+ Wave 4C-1 UI（19 项）+ Wave 4D（8 项）** = 覆盖 **111 次**项级整改（去重后累计彻底闭环 + 核心根治超过 **135 项**；所有零冲突、零 OpenAPI/i18n 阻塞的干净项 **60/60 全部清零**）。
+  - 本任务实机交付并已推送：**Batch 1（26 项）+ Batch 2（12 项）+ Batch 3（8 项）+ Batch 2B UI（4 项）+ Wave 4A（8 项）+ Wave 4B（26 项）+ Wave 4C-1 UI（19 项）+ Wave 4D（8 项）+ Wave 5A/5B/5C/5D（7 项新解锁完整项 + 14 项零 OpenAPI 运行时/UI 专项）**，所有零冲突、零 OpenAPI / 零 i18n 阻塞的干净项及独立运行时/UI 专项均已清零。
 - **明确保留的真实外部阻塞（严格按 `AGENTS.md` 第一节如实列明）**：
-  1. **共享工作区并行脏文件阻塞**：`packages/opencorvus/src/server/routes/{experimental,vcs}.ts`、`packages/overlay/src/i18n/{en-US,zh-CN}.json`、`packages/channel-runtime/src/adapters/matrix.ts` 仍处于并行任务修改中，阻塞依赖 OpenAPI 重新生成（`F-02` `ephemeral`、`F-30` 必填 preview token、`F-60` `consolidatedSources`、`F-69` `origin: "global"` 及 10 项 P2/P3 OpenAPI 同步项）和依赖新增中英双语键的 UI 条目（`F-46`、`F-67` UI、`F-72` 等）。
+  1. **共享工作区并行脏文件阻塞**：并行任务正在修改 `packages/sdk/openapi.json`、`packages/web/src/content/docs/**/api.mdx`、`packages/overlay/src/i18n/{en-US,zh-CN}.json`、`packages/channel-runtime/src/adapters/matrix.ts` 及 18 份 `packages/opencorvus/src/server/routes/*.ts` 文件，客观阻塞依赖 OpenAPI 重新生成的路由契约同步项与依赖新增双语目录键的 UI 项。
   2. **macOS 原生宿主与签名 / TCC 环境阻塞**：`F-04`、`F-32` #1/#2、`F-89`、`F-91` 需在 macOS 宿主打包、代码签名并实测系统权限。
-  3. **架构既定契约项**：`F-194` 等需产品架构层显式修订 `specs/current/architecture/**` 后实施。
+  3. **架构既定契约项**：`F-15`、`F-87`、`F-136`（引用式 Control 响应边界）、`F-165`、`F-194` 等需产品架构层显式修订 `specs/current/architecture/**` 后实施。

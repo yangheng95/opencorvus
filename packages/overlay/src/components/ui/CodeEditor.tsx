@@ -1,6 +1,7 @@
 import { gotoLine } from "@codemirror/search"
 import { createEffect, onCleanup, Show, type JSX } from "solid-js"
 import { localeTag, t } from "../../utils/i18n"
+import { formatDocumentFindCount } from "../../utils/document-find"
 import { Icon } from "./Icon"
 import { setDiagnostics } from "@codemirror/lint"
 import { claimEditorDiagnostics, diagnosticScope, editorDiagnostics, fetchLspDiagnostics } from "../../services/lsp"
@@ -100,6 +101,15 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
         ref={bindHost}
       />
       <div class="file-editor-language">
+        <Show when={searchFeedback.matchCount()}>
+          {(count) => (
+            <span class="file-editor-search-feedback" role="status" aria-atomic="true">
+              {count().total
+                ? formatDocumentFindCount(count().current, count().total)
+                : t("artifact.file.find_empty")}
+            </span>
+          )}
+        </Show>
         <Show when={local.directory}>
           <button type="button" class="file-editor-status-item editor-problem-count"
             data-ui="code-editor-problems-badge" onClick={() => local.onOpenProblems?.()}

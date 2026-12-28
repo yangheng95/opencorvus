@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test"
 import {
   clearReviewItemsViewed,
   countReviewedItems,
-  findNextUnviewedRowKey,
   isReviewItemViewed,
   loadReviewedMap,
   markAllReviewItemsViewed,
@@ -65,17 +64,6 @@ describe("review-viewed", () => {
     const unmarkedA = toggleReviewItemViewed(markedBoth, "a.ts", fpA)
     expect(countReviewedItems(items, unmarkedA)).toBe(1)
     expect(isReviewItemViewed(unmarkedA, "a.ts", fpA)).toBe(false)
-  })
-
-  test("finds next unviewed row with wrap-around", () => {
-    const rows = [
-      { rowKey: "r1", fileKey: "a.ts", fingerprint: "modified:1:0:" },
-      { rowKey: "r2", fileKey: "b.ts", fingerprint: "modified:2:0:" },
-      { rowKey: "r3", fileKey: "c.ts", fingerprint: "modified:3:0:" },
-    ]
-    const reviewed = { "b.ts": "modified:2:0:", "c.ts": "modified:3:0:" }
-    expect(findNextUnviewedRowKey(rows, "r2", reviewed)).toBe("r1")
-    expect(findNextUnviewedRowKey(rows, "r1", { ...reviewed, "a.ts": "modified:1:0:" })).toBeNull()
   })
 
   test("persists viewed maps isolated by scopeKey", () => {

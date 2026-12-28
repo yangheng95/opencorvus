@@ -234,7 +234,8 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
   const canSubmit = createMemo(
     () =>
       Boolean(
-        targetAvailable() &&
+        !submitting() &&
+          targetAvailable() &&
           productPillar() &&
           selectedExpertSquadCount() > 0 &&
           request().trim() &&
@@ -472,7 +473,7 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     missionTypeOptions, projectOptions, projectHints, selectedProject, selectedExpertSquadIDs,
     matchingExpertSquadIDs, isCurrentSquadCandidate, canFocusSquadMatch, hasSquadSearch, squadSearchNavigation,
     visibleExpertSquads, selectedExpertSquadCount, selectedExpertSquadSummary, noMatchingSquads,
-    projectUnavailableMessage, prerequisiteMessage,
+    projectUnavailableMessage, prerequisiteMessage, canSubmit,
     titleInvalid, requestInvalid, updateExpertSquadSelection, clearPendingSquadArrow, handleSquadSearchKeyDown,
     searchSquads, changeProject, changeMissionType,
     retryExpertSquads, market, installMarketExpertSquad, openMarketExpertSquad, submit,

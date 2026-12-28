@@ -364,7 +364,7 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
                 data-ui="diff-preview-viewed-toggle"
                 data-viewed={props.viewed ? "true" : undefined}
                 aria-pressed={Boolean(props.viewed)}
-                title={t(props.viewed ? "diff.unmark_viewed" : "diff.mark_viewed_hint")}
+                title={t(props.viewed ? "diff.unmark_viewed" : "diff.mark_viewed")}
                 onClick={() => toggleViewed()()}
               >
                 <Icon name="check" size="compact" />

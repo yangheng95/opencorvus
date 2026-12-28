@@ -1,5 +1,5 @@
 import { createCollator, createListState, ListKeyboardDelegate } from "@kobalte/core"
-import { createEffect, createMemo, createSignal, createUniqueId, on } from "solid-js"
+import { batch, createEffect, createMemo, createSignal, createUniqueId, on } from "solid-js"
 import type { VirtualizerHandle } from "virtua/solid"
 import {
   changeGroupIdentity,
@@ -28,7 +28,6 @@ import {
 import {
   clearReviewItemsViewed,
   countReviewedItems,
-  findNextUnviewedRowKey,
   isReviewItemViewed,
   loadReviewedMap,
   markAllReviewItemsViewed,
@@ -75,8 +74,9 @@ export function createFileChangesModel(props: FileChangesViewProps) {
     rows: readonly ChangeRowModel[]
     scopeKey: string | undefined
   } | undefined
-  const [selection, setSelection] = createSignal<ChangeSelection>({ key: "", origin: "automatic" })
+  const [selection, setSelection] = createSignal<ChangeSelection & { keepViewed?: boolean }>({ key: "", origin: "automatic" })
   const selectedRowKey = () => selection().key
+  const retainedRowKey = createMemo(() => selection().keepViewed ? selectedRowKey() : undefined)
   const setSelectedRowKey = (key: string) => setSelection({ key, origin: key ? "reader" : "automatic" })
   const pinCurrentSelection = () => {
     const current = selection()
@@ -204,11 +204,12 @@ export function createFileChangesModel(props: FileChangesViewProps) {
     const query = fileSearchText(filterQuery().trim())
     const status = statusFilter()
     const hideDone = hideReviewed()
-    const reviewed = reviewedMap()
+    // While hiding reviewed files, keep the just-marked comparison until the reader moves on.
+    const retained = retainedRowKey()
     const matched = allRows().filter((row) => {
       if (status !== "all" && (row.item.status ?? "changed") !== status) return false
       if (hideNonTextFiles() && row.item.isText === false) return false
-      if (hideDone && isReviewItemViewed(reviewed, rowReviewKey(row), rowFingerprint(row))) return false
+      if (hideDone && row.key !== retained && isRowViewed(row)) return false
       if (query && !matchesSearchTerms(query, [row.searchText])) return false
       return true
     })
@@ -243,26 +244,16 @@ export function createFileChangesModel(props: FileChangesViewProps) {
     saveReviewedMap(props.scopeKey || "", nextMap)
   }
 
-  const toggleRowViewed = (row: ChangeRowModel, advanceOnMark = false) => {
+  const toggleRowViewed = (row: ChangeRowModel) => {
     const key = rowReviewKey(row)
-    const fp = rowFingerprint(row)
-    const currentMap = reviewedMap()
-    const wasViewed = isReviewItemViewed(currentMap, key, fp)
-    const nextMap = toggleReviewItemViewed(currentMap, key, fp)
-    setReviewedMap(nextMap)
+    const fingerprint = rowFingerprint(row)
+    const nextMap = toggleReviewItemViewed(reviewedMap(), key, fingerprint)
+    const keepViewed = hideReviewed() && isReviewItemViewed(nextMap, key, fingerprint)
+    batch(() => {
+      setSelection({ key: row.key, origin: "reader", keepViewed })
+      setReviewedMap(nextMap)
+    })
     saveReviewedMap(props.scopeKey || "", nextMap)
-    if (!wasViewed && advanceOnMark) {
-      const nextKey = findNextUnviewedRowKey(
-        filteredRows().map((candidate) => ({
-          rowKey: candidate.key,
-          fileKey: rowReviewKey(candidate),
-          fingerprint: rowFingerprint(candidate),
-        })),
-        row.key,
-        nextMap,
-      )
-      if (nextKey) setSelectedRowKey(nextKey)
-    }
   }
   const visibleGroups = createMemo<VisibleGroup[]>(() => {
     const byGroup = new Map<string, ChangeRowModel[]>()

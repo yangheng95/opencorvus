@@ -254,6 +254,8 @@ interface ConfigDialogState {
   open: boolean
   search: string
   activeTab: ConfigDialogTab
+  /** Consumed by the requested section once its lazy settings panel mounts. */
+  pendingSection?: "permission-history"
   sidebarWidth: number | null
 }
 

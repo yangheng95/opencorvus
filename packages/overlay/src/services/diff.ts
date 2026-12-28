@@ -65,18 +65,32 @@ export function changeGroupIdentity(group: ChangeGroup): string {
   ])
 }
 export function summarizeFileChanges(changes: readonly FileChange[]): ChangeSummary {
-  const overlapping = new Set(changes.map((change) => change.file)).size !== changes.length
-  const known =
-    !overlapping &&
-    changes.every(
-      (change) => change.evidence.kind === "complete" && change.additions !== null && change.deletions !== null,
-    )
+  const files = new Set(changes.map((change) => change.file)).size
+  // A truncated patch can still carry exact producer counts. A rename can
+  // overlap another comparison at either endpoint despite its distinct label.
+  const paths = new Set<string>()
+  let known = files === changes.length
+  let additions = 0
+  let deletions = 0
+  for (const change of changes) {
+    if (
+      !isChangeCount(change.additions) || !isChangeCount(change.deletions) ||
+      paths.has(change.openPath) || (change.previousPath !== undefined && paths.has(change.previousPath))
+    ) {
+      known = false
+      break
+    }
+    paths.add(change.openPath)
+    if (change.previousPath !== undefined) paths.add(change.previousPath)
+    additions += change.additions
+    deletions += change.deletions
+  }
   return {
-    files: new Set(changes.map((change) => change.file)).size,
+    files,
     ...(changes.length && changes.every(change => change.isText === false) ? { isText: false as const } : {}),
     hasUnresolvedChanges: changes.some((change) => change.evidence.kind === "incomplete"),
-    additions: known ? changes.reduce((sum, change) => sum + change.additions!, 0) : null,
-    deletions: known ? changes.reduce((sum, change) => sum + change.deletions!, 0) : null,
+    additions: known ? additions : null,
+    deletions: known ? deletions : null,
   }
 }
 export function summarizeChangeGroups(groups: readonly ChangeGroup[]): ChangeSummary {
