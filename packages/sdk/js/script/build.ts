@@ -330,28 +330,31 @@ async function patchGeneratedTransport(output: string, openapiPath: string) {
   const spec = JSON.parse(await fs.readFile(openapiPath, "utf8")) as {
     paths?: Record<string, Record<string, { responses?: Record<string, { content?: Record<string, { schema?: { type?: string; format?: string } }> }> }>>
   }
-  const binaryDownloadUrls = new Set<string>()
+  const binaryDownloadOperations = new Set<string>()
   for (const [routePath, methods] of Object.entries(spec.paths ?? {})) {
-    for (const op of Object.values(methods ?? {})) {
+    for (const [method, op] of Object.entries(methods ?? {})) {
       const content = op?.responses?.["200"]?.content
       if (!content) continue
       const entries = Object.values(content)
       if (entries.length > 0 && entries.every((entry) => entry?.schema?.type === "string" && entry?.schema?.format === "binary")) {
-        binaryDownloadUrls.add(routePath)
+        binaryDownloadOperations.add(`${method.toLowerCase()} ${routePath}`)
       }
     }
   }
-  if (!binaryDownloadUrls.has("/task/{taskID}/artifact-read") || !binaryDownloadUrls.has("/channel/attachment/{id}")) {
+  if (!binaryDownloadOperations.has("get /task/{taskID}/artifact-read") || !binaryDownloadOperations.has("get /channel/attachment/{id}")) {
     throw new Error("Review generated binary download operations in OpenAPI")
   }
   const sdk = path.join(output, "sdk.gen.ts")
   let client = await fs.readFile(sdk, "utf8")
-  for (const routePath of [...binaryDownloadUrls].sort()) {
+  for (const operation of [...binaryDownloadOperations].sort()) {
+    const space = operation.indexOf(" ")
+    const method = operation.slice(0, space)
+    const routePath = operation.slice(space + 1)
     const escaped = routePath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-    const pattern = new RegExp(`url:\\s*['"]${escaped}['"],`, "g")
+    const pattern = new RegExp(`\\.${method}<[^>]*>\\(\\{\\s*url:\\s*['"]${escaped}['"],`, "g")
     const matches = [...client.matchAll(pattern)]
     if (matches.length !== 1) {
-      throw new Error(`Expected 1 SDK call site for binary download route ${routePath}, found ${matches.length}`)
+      throw new Error(`Expected 1 SDK call site for binary download route ${method.toUpperCase()} ${routePath}, found ${matches.length}`)
     }
     client = client.replace(pattern, '$&\nparseAs: "blob",')
   }
