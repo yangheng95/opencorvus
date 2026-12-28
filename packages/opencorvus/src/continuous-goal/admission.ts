@@ -33,6 +33,8 @@ import {
   completedControllerFrontier,
   goalReplyBoundary,
   goalScopeCandidates,
+  goalContinuationIdentity,
+  readGoalExecutionState,
   goalScope,
   type GoalScope,
   requestGoalContinuation,
@@ -133,7 +135,7 @@ export function inspectGoalFrontier(scope: GoalScope, goal?: ContinuousGoalView,
   // A claimed input still belongs to the user while its message is being prepared.
   if (scope.owner.kind === "task" && taskGoalParked(scope.owner.id)) return { parked: true }
   const inboxes = candidates.filter((row) => row.inbox).map((row) => row.id)
-  if (SessionInbox.hasPending(inboxes, { includeClaim: true })) return { running: false }
+  if (SessionInbox.hasPending(inboxes, { includeClaim: true })) return { queued: true }
   const supervised = candidates.some(({ id }) => background.has(id))
   const reply = latestGoalReply(scope)
   const fault = nonRetryableProviderErrorForGoal(scope, reply, goal)
@@ -205,6 +207,21 @@ function taskGoalParked(taskID: string) {
     throw error
   }
   return isTaskStopping(taskID)
+}
+
+/** Re-read the occurrence and its entire scope under the activation writer. */
+export function assertGoalRecoveryReady(db: Database.TxOrDb, owner: GoalOwner, goal: ContinuousGoalView, request: GoalContinuation) {
+  const current = readGoalExecutionState(owner)
+  const scope = goalScope(owner)
+  const { messageID } = goalContinuationIdentity(request)
+  const disposition = inspectGoalFrontier(scope, current?.goal)
+  if (current?.goal.id !== goal.id || current.goal.revision !== goal.revision ||
+      current.previous?.id !== request.id || (current.goal.status !== "active" && current.goal.status !== "budget_limited") ||
+      scope.latestInput()?.id !== messageID || disposition.running || disposition.queued || disposition.parked ||
+      disposition.blockedReason || (owner.kind === "task" ? !taskGoalRecoveryReady(owner, messageID) :
+        settledRecoveryReplyExistsInTransaction(db, { sessionID: owner.sessionID, messageID }))) {
+    return goalError("revision_conflict", "The accepted goal occurrence or its execution frontier changed before recovery.")
+  }
 }
 
 export function taskGoalRecoveryReady(owner: GoalOwner, messageID: string) {

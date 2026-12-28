@@ -3,7 +3,12 @@ import { lstat, readdir, readFile, rename, rm, stat } from "fs/promises"
 import { createHash } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
 import path from "path"
-import type z from "zod"
+import z from "zod"
+import { configEffects } from "@/application/execution"
+import { canonicalWireSha256 } from "@/util/canonical-digest"
+import { assertGlobalConfigFile } from "@/config/global"
+import { resolveGlobalCandidate } from "@/config/read"
+import { loadSourceSnapshot, readSourceSnapshot } from "@/config/generation"
 import { Config } from "@/config/config"
 import { parseSkillDocument } from "./external"
 import { ConfigPaths } from "@/config/paths"
@@ -570,6 +575,10 @@ async function validatePublishedReplacement(entry: SkillReplacementPublication.E
 }
 
 export async function convergeSkillReplacement(entry: SkillReplacementPublication.Entry): Promise<"forward" | "backward"> {
+  const intent = entry.configurationBefore
+  if (intent && typeof intent === "object" && !Array.isArray(intent) && intent.kind === "skill_removal") {
+    return settleRemoval(entry, removalIntent.parse(entry.configurationBefore))
+  }
   assertReplacementEntryPaths(entry)
   const verifyTarget = (item: SkillReplacementPublication.Target) =>
     assertInstallationTarget(item.target, item.name, entry.configuration.kind, entry.requireExisting, true)
@@ -686,4 +695,201 @@ export async function convergeSkillReplacement(entry: SkillReplacementPublicatio
   await SkillReplacementPublication.settle(entry.operationID, "rolled_back")
   await refreshDiscoveryState()
   return "backward"
+}
+
+// Removal shares the catalog owner, journal and recovery entry point with
+// replacements. Only the affected configuration leaves enter the journal.
+const removalPatch = z.record(z.string(), z.json())
+const removalIntent = z.strictObject({
+  kind: z.literal("skill_removal"),
+  effects: z.array(z.strictObject({
+    directory: z.string().optional(),
+    before: removalPatch,
+    after: removalPatch,
+  })),
+  installation: z.discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("market"), id: z.string() }),
+    z.strictObject({ kind: z.literal("project"), directory: z.string() }),
+    z.strictObject({ kind: z.literal("git") }),
+  ]).optional(),
+})
+type RemovalIntent = z.infer<typeof removalIntent>
+type RemovalPatch = z.infer<typeof removalPatch>
+
+function selectLeaves(source: unknown, patch: RemovalPatch): RemovalPatch {
+  const fields = source && typeof source === "object" ? source as Record<string, unknown> : {}
+  return removalPatch.parse(Object.fromEntries(Object.entries(patch).map(([key, value]) => [
+    key, value && typeof value === "object" && !Array.isArray(value)
+      ? selectLeaves(fields[key], value) : fields[key] ?? null,
+  ])))
+}
+
+function removalTarget(target: string, operationID: string, index: number, beforeDigest: string, afterDigest: string) {
+  return {
+    name: "skill_removal", target, beforeDigest, afterDigest,
+    staging: replacementStaging(target, operationID, index), backup: replacementBackup(target, operationID, index),
+  }
+}
+
+export async function prepareSkillRemoval(input: {
+  source: string
+  global: boolean
+  installation?: RemovalIntent["installation"]
+  directories: string[]
+  plans: Map<string, Set<string>>
+  matchesPath(path: string): boolean
+  matchesUrl(url: string): boolean
+  grantPatch(config: Config.Source, names: ReadonlySet<string>): Record<string, unknown>
+}) {
+  assertCatalogOwner()
+  const operationID = crypto.randomUUID()
+  const effects: RemovalIntent["effects"] = []
+  const targets: SkillReplacementPublication.Target[] = []
+  const append = (target: string, source: Config.Source, patch: unknown, directory?: string) => {
+    const after = removalPatch.parse(patch)
+    const before = selectLeaves(source, after)
+    if (isDeepStrictEqual(before, after)) return
+    targets.push(removalTarget(target, operationID, effects.length,
+      canonicalWireSha256("skill-removal", before), canonicalWireSha256("skill-removal", after)))
+    effects.push({ ...(directory && { directory }), before, after })
+  }
+  const file = await assertGlobalConfigFile()
+  const writable: Config.Source = (await loadSourceSnapshot(await readSourceSnapshot(file), { persistMigrations: false })).config
+  const skills = writable.skills
+  const next = {
+    ...skills,
+    ...(skills?.paths && { paths: skills.paths.filter(value => !input.matchesPath(value)) }),
+    ...(skills?.urls && { urls: skills.urls.filter(value => !input.matchesUrl(value)) }),
+  }
+  const candidate = input.global ? { ...writable, skills: next } : writable
+  const { validate } = configEffects.get()
+  if (input.global) {
+    const effective = await resolveGlobalCandidate(candidate)
+    if (isDeepStrictEqual(skills ?? {}, next) || effective.skills?.paths?.some(input.matchesPath) ||
+        effective.skills?.urls?.some(input.matchesUrl)) {
+      throw new Error(`Skill source is owned by a lower-priority global config file: ${input.source}`)
+    }
+    await validate({ config: effective, root: "global config", providerScope: "global" })
+  }
+  for (const directory of input.directories) {
+    if (!(await Filesystem.isDir(directory))) continue
+    await Instance.provideProjectIdentity({ directory, fn: async () => {
+      const source = await Config.getProject()
+      const names = input.plans.get(directory)
+      const patch = names ? input.grantPatch(source, names) : {}
+      const prospective = await Config.snapshotForProject(directory, candidate)
+      const config = Config.Info.parse(Config.mergePatch(prospective, patch as Config.ProjectMergePatch))
+      await validate({ config, projectDirectory: directory, projectOwnedCapabilities: true, root: "config" })
+      if (names) append(Config.projectConfigFile(), source, patch, directory)
+    } })
+  }
+  if (input.global) append(file, writable, { skills: next })
+  if (input.installation) {
+    const digest = await SkillReplacementPublication.digest(input.source)
+    // The intact tree moves to this occurrence's backup before disposal.
+    targets.push(removalTarget(input.source, operationID, targets.length, digest, digest))
+  }
+  const intent = removalIntent.parse({
+    kind: "skill_removal", effects,
+    ...(input.installation && { installation: input.installation }),
+  })
+  return { operationID, targets, intent }
+}
+
+async function applyRemovalEffect(entry: SkillReplacementPublication.Entry, effect: RemovalIntent["effects"][number],
+  index: number, forward: boolean) {
+  const item = entry.targets[index]!
+  const { directory, before, after } = effect
+  if (item.target !== (directory ? ConfigPaths.projectFile(directory) : await assertGlobalConfigFile()) ||
+      item.beforeDigest !== canonicalWireSha256("skill-removal", before) ||
+      item.afterDigest !== canonicalWireSha256("skill-removal", after) ||
+      Object.keys(after).some(key => directory
+        ? !["skill_mounts", "skill_policy", "primary_assistant_capabilities"].includes(key)
+        : key !== "skills")) throw new SkillOwnershipError(item.target)
+  const change = (source: Config.Source) => {
+    const current = selectLeaves(source, after)
+    const desired = forward ? after : before
+    if (isDeepStrictEqual(current, desired)) return {}
+    if (!isDeepStrictEqual(current, forward ? before : after)) throw new SkillOwnershipError(item.target)
+    return desired as Config.ProjectMergePatch
+  }
+  if (directory) {
+    await Instance.provideProjectIdentity({ directory, fn: async () => {
+      if (Object.keys(change(await Config.getProject())).length) await Config.updateProjectPatchAtomic(change)
+    } })
+  } else {
+    const source = await loadSourceSnapshot(await readSourceSnapshot(item.target), { persistMigrations: false })
+    if (Object.keys(change(source.config)).length) await updateGlobalConfigPatchAtomic((_effective, current) => change(current))
+  }
+}
+
+async function settleRemoval(entry: SkillReplacementPublication.Entry, intent: RemovalIntent) {
+  assertCatalogOwner()
+  assertReplacementEntryPaths(entry)
+  if (entry.targets.length !== intent.effects.length + Number(Boolean(intent.installation))) {
+    throw new Error("Incomplete skill removal publication")
+  }
+  if (!entry.published) {
+    // A crash or write failure before publication restores only touched leaves.
+    for (let i = intent.effects.length - 1; i >= 0; i--) await applyRemovalEffect(entry, intent.effects[i]!, i, false)
+    await SkillReplacementPublication.settle(entry.operationID, "rolled_back")
+    return "backward" as const
+  }
+  if (intent.installation) {
+    const item = entry.targets.at(-1)!
+    const installation = intent.installation
+    const owned = installation.kind === "market"
+      ? item.target === managedMarketTarget(installation.id)
+      : path.dirname(item.target) === (installation.kind === "project"
+        ? path.join(installation.directory, ".opencorvus", "skill") : managedRoot())
+    if (!owned) throw new SkillOwnershipError(item.target)
+    const target = await skillTreeState(item.target)
+    if (target.kind === "directory") {
+      if (installation.kind === "market") await assertMarketTargetOwnership(item.target, installation.id)
+      if (target.digest !== item.beforeDigest || await assertPhysicalSkillPath(item.backup))
+        throw new SkillOwnershipError(item.target)
+      await rename(item.target, item.backup)
+    }
+    const backup = await skillTreeState(item.backup)
+    if (backup.kind === "directory" && !entry.configuredRevision && backup.digest !== item.afterDigest)
+      throw new SkillOwnershipError(item.backup)
+  }
+  // Record the verified move before recursive cleanup. A process can die
+  // halfway through unlinking a large installation.
+  if (!entry.configuredRevision) await SkillReplacementPublication.markConfigured(entry.operationID, await globalConfigRevision())
+  if (intent.installation) {
+    const backup = entry.targets.at(-1)!.backup
+    if (await assertPhysicalSkillPath(backup)) await rm(backup, { recursive: true })
+  }
+  await refreshDiscoveryState()
+  await SkillReplacementPublication.settle(entry.operationID, "committed", "applied")
+  return "forward" as const
+}
+
+export async function publishSkillRemoval(plan: Awaited<ReturnType<typeof prepareSkillRemoval>>) {
+  const { operationID, targets, intent } = plan
+  await SkillReplacementPublication.record({
+    operationID, targets, timeCreated: Date.now(), requireExisting: true,
+    configuration: { kind: "none" }, configurationBefore: intent, globalConfigBeforeRevision: await globalConfigRevision(),
+  })
+  const current = async () => {
+    const entry = await SkillReplacementPublication.open()
+    if (entry?.operationID !== operationID) throw new Error("Skill removal lost its catalog occurrence")
+    return entry
+  }
+  try {
+    const entry = await current()
+    await replacementCut("intent-published")
+    for (const [index, effect] of intent.effects.entries()) {
+      await applyRemovalEffect(entry, effect, index, true)
+      await replacementCut("configuration-published", index)
+    }
+    await SkillReplacementPublication.markPublished(operationID, targets.length)
+    await replacementCut("catalog-published")
+  } catch (error) {
+    const outcome = await settleRemoval(await current(), intent)
+    if (outcome === "backward") throw error
+    return
+  }
+  await settleRemoval(await current(), intent)
 }

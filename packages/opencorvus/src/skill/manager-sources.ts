@@ -1,4 +1,4 @@
-import { rm } from "node:fs/promises"
+import { prepareSkillRemoval, publishSkillRemoval } from "./publication-recovery"
 import path from "node:path"
 import z from "zod"
 import { Filesystem } from "@/util/filesystem"
@@ -23,7 +23,7 @@ export function createSkillSources<ConfigInfo extends SourceConfig, Removal>({
   validateGitSource, validateSkillDirectory, registeredDirectories, resolveSource, resolveGlobalConfiguredPath,
   sameConfiguredSkillPath, assertInstallationTarget, assertMarketTargetOwnership, assertPhysicalSkillPath,
   normalizeGit, managedGitTarget, managedMarketTarget, managedRoot, importedSkillDirectoryName,
-  migrateProjectSkillDirectories, readManifest, patchGlobal,
+  migrateProjectSkillDirectories, readManifest,
   withSkillSourceMutation, withSkillCatalogMutation, resetInstalledDiscoveryState,
 }: {
   Config: {
@@ -151,87 +151,53 @@ export function createSkillSources<ConfigInfo extends SourceConfig, Removal>({
     return normalized
   }
 
-  async function pruneRemovedSkillMounts(removedNames: ReadonlySet<string>): Promise<void> {
-    if (removedNames.size === 0 || !Instance.current()) return
-    const refsToRemove = new Set([...removedNames].map((name) => `default/skill/${name}`))
-    const current = await Config.get()
-    const mounts = current.skill_mounts
-    let hasMountMatch = false
-    if (mounts) {
-      for (const squadMounts of Object.values(mounts)) {
-        for (const agentMounts of Object.values(squadMounts ?? {})) {
-          for (const ref of Object.keys(agentMounts ?? {})) {
-            if (refsToRemove.has(ref)) {
-              hasMountMatch = true
-              break
-            }
-          }
-        }
+  function grantPatch(currentProject: SourceConfig, removedNames: ReadonlySet<string>) {
+    const refsToRemove = new Set([...removedNames].map(name => `default/skill/${name}`))
+    const nextPatch: Record<string, unknown> = {}
+    const existingPolicy = currentProject.skill_policy
+    if (existingPolicy) {
+      const policyPatch: Record<string, null> = {}
+      for (const name of removedNames) {
+        if (Object.hasOwn(existingPolicy, name)) policyPatch[name] = null
       }
+      if (Object.keys(policyPatch).length > 0) nextPatch.skill_policy = policyPatch
     }
-    const caps = current.primary_assistant_capabilities
-    const hasCapabilityMatch = Boolean(
-      caps &&
-        (["chat", "work"] as const).some((agent) => {
-          const skills = caps[agent]?.skills
-          if (!skills) return false
-          return (
-            (skills.enabled ?? []).some((name) => removedNames.has(name)) ||
-            (skills.disabled ?? []).some((name) => removedNames.has(name))
-          )
-        }),
-    )
-    const hasPolicyMatch = Boolean(
-      current.skill_policy && [...removedNames].some((name) => Object.hasOwn(current.skill_policy!, name)),
-    )
-    if (!hasMountMatch && !hasCapabilityMatch && !hasPolicyMatch) return
-    await Config.updateProjectPatchAtomic((currentProject) => {
-      const nextPatch: Record<string, unknown> = {}
-      const existingPolicy = currentProject.skill_policy
-      if (existingPolicy) {
-        const policyPatch: Record<string, null> = {}
-        for (const name of removedNames) {
-          if (Object.hasOwn(existingPolicy, name)) policyPatch[name] = null
-        }
-        if (Object.keys(policyPatch).length > 0) nextPatch.skill_policy = policyPatch
-      }
-      const existing = currentProject.skill_mounts
-      if (existing) {
-        const mountPatch: Record<string, Record<string, Record<string, null>>> = {}
-        for (const [squadID, squadMounts] of Object.entries(existing)) {
-          for (const [agentID, agentMounts] of Object.entries(squadMounts ?? {})) {
-            for (const ref of Object.keys(agentMounts ?? {})) {
-              if (!refsToRemove.has(ref)) continue
-              mountPatch[squadID] ??= {}
-              mountPatch[squadID][agentID] ??= {}
-              mountPatch[squadID][agentID][ref] = null
-            }
+    const existing = currentProject.skill_mounts
+    if (existing) {
+      const mountPatch: Record<string, Record<string, Record<string, null>>> = {}
+      for (const [squadID, squadMounts] of Object.entries(existing)) {
+        for (const [agentID, agentMounts] of Object.entries(squadMounts ?? {})) {
+          for (const ref of Object.keys(agentMounts ?? {})) {
+            if (!refsToRemove.has(ref)) continue
+            mountPatch[squadID] ??= {}
+            mountPatch[squadID][agentID] ??= {}
+            mountPatch[squadID][agentID][ref] = null
           }
         }
-        if (Object.keys(mountPatch).length > 0) nextPatch.skill_mounts = mountPatch
       }
-      const existingCaps = currentProject.primary_assistant_capabilities
-      if (existingCaps) {
-        const capPatch: Record<string, { skills: { enabled?: string[]; disabled?: string[] } }> = {}
-        for (const agent of ["chat", "work"] as const) {
-          const skills = existingCaps[agent]?.skills
-          if (!skills) continue
-          const nextEnabled = skills.enabled?.filter((name) => !removedNames.has(name))
-          const nextDisabled = skills.disabled?.filter((name) => !removedNames.has(name))
-          const enabledChanged = skills.enabled !== undefined && nextEnabled?.length !== skills.enabled.length
-          const disabledChanged = skills.disabled !== undefined && nextDisabled?.length !== skills.disabled.length
-          if (!enabledChanged && !disabledChanged) continue
-          capPatch[agent] = {
-            skills: {
-              ...(enabledChanged ? { enabled: nextEnabled } : {}),
-              ...(disabledChanged ? { disabled: nextDisabled } : {}),
-            },
-          }
+      if (Object.keys(mountPatch).length > 0) nextPatch.skill_mounts = mountPatch
+    }
+    const existingCaps = currentProject.primary_assistant_capabilities
+    if (existingCaps) {
+      const capPatch: Record<string, { skills: { enabled?: string[]; disabled?: string[] } }> = {}
+      for (const agent of ["chat", "work"] as const) {
+        const skills = existingCaps[agent]?.skills
+        if (!skills) continue
+        const nextEnabled = skills.enabled?.filter((name) => !removedNames.has(name))
+        const nextDisabled = skills.disabled?.filter((name) => !removedNames.has(name))
+        const enabledChanged = skills.enabled !== undefined && nextEnabled?.length !== skills.enabled.length
+        const disabledChanged = skills.disabled !== undefined && nextDisabled?.length !== skills.disabled.length
+        if (!enabledChanged && !disabledChanged) continue
+        capPatch[agent] = {
+          skills: {
+            ...(enabledChanged ? { enabled: nextEnabled } : {}),
+            ...(disabledChanged ? { disabled: nextDisabled } : {}),
+          },
         }
-        if (Object.keys(capPatch).length > 0) nextPatch.primary_assistant_capabilities = capPatch
       }
-      return nextPatch
-    })
+      if (Object.keys(capPatch).length > 0) nextPatch.primary_assistant_capabilities = capPatch
+    }
+    return nextPatch
   }
 
   async function planRemovedSkillReferences(input: {
@@ -280,9 +246,7 @@ export function createSkillSources<ConfigInfo extends SourceConfig, Removal>({
         if (removed.size) plans.set(directory, removed)
       })
     }
-    return async () => {
-      for (const [directory, names] of plans) await inProject(directory, () => pruneRemovedSkillMounts(names))
-    }
+    return { directories: [...directories], plans }
   }
 
   async function remove(raw: Removal) {
@@ -330,43 +294,18 @@ export function createSkillSources<ConfigInfo extends SourceConfig, Removal>({
           globalBefore.skills?.paths?.some(matchesPath) || globalBefore.skills?.urls?.some(matchesUrl)
         if (!matchedInGlobal && !exists) return false
 
-        const pruneGrants = await planRemovedSkillReferences({
+        const inventory = await planRemovedSkillReferences({
           source, remote, projectOnly: Boolean(projectImportDir), deleteDirectory: exists, matchesPath, matchesUrl,
         })
-
-        // Prune explicit project skill mounts before removing the skill from
-        // global config so candidate config validation does not fail on the
-        // very references being retired by this removal.
-        await pruneGrants()
-
-        let removedFromGlobal = false
+        const removal = await prepareSkillRemoval({
+          ...inventory, grantPatch, matchesPath, matchesUrl, global: Boolean(matchedInGlobal),
+          source,
+          installation: !exists ? undefined : marketID ? { kind: "market", id: marketID }
+            : projectImportDir ? { kind: "project", directory: Instance.current()!.directory } : { kind: "git" },
+        })
+        if (exists) await verifyOwner()
+        await publishSkillRemoval(removal)
         if (matchedInGlobal) {
-          await patchGlobal((next) => {
-            next.skills = next.skills || {}
-            const beforePaths = next.skills.paths ?? []
-            const beforeUrls = next.skills.urls ?? []
-            const afterPaths = beforePaths.filter((item) => !matchesPath(item))
-            const afterUrls = beforeUrls.filter((item) => !matchesUrl(item))
-            if (afterPaths.length !== beforePaths.length || afterUrls.length !== beforeUrls.length) {
-              removedFromGlobal = true
-            }
-            next.skills.paths = afterPaths
-            next.skills.urls = afterUrls
-          })
-          const effective = await Config.getGlobal()
-          const stillConfigured =
-            effective.skills?.paths?.some(matchesPath) || effective.skills?.urls?.some(matchesUrl)
-          if (stillConfigured) {
-            throw new Error(`Skill source is owned by a lower-priority global config file: ${input.source}`)
-          }
-        }
-
-        if (exists) {
-          await verifyOwner()
-          await rm(source, { recursive: true, force: false })
-        }
-        if (!removedFromGlobal && !exists) return false
-        if (removedFromGlobal) {
           await Config.state.resetAll()
         } else {
           await Config.state.reset()

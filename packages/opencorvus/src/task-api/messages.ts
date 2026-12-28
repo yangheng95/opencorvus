@@ -536,7 +536,7 @@ export async function deliverContinuousGoalMessage(input: {
   text: string
   signal?: AbortSignal
 }) {
-  const { admitGoalContinuation } = await import("@/continuous-goal/admission")
+  const { admitGoalContinuation, assertGoalRecoveryReady } = await import("@/continuous-goal/admission")
   const { goalContinuationIdentity } = await import("@/continuous-goal/store")
   const identity = goalContinuationIdentity(input.request)
   const task = requireTaskInCurrentProject(input.owner.id)
@@ -545,9 +545,10 @@ export async function deliverContinuousGoalMessage(input: {
     input.signal?.throwIfAborted()
     const ingress = taskMessageIngress(db, task.id, identity.messageID)
     if (ingress && ingress.projectID !== task.project_id) throw new Error("Goal ingress belongs to a different project.")
+    if (ingress) assertGoalRecoveryReady(db, input.owner, input.goal, input.request)
     return ingress?.id
   }
-  const existing = Database.use(accepted)
+  const existing = Database.immediateTransaction(accepted)
   if (existing) return dispatchPersistedTaskLoop(task.id, existing)
   const bundle = await buildTaskSessionMessageBundle(task, input.text, "continuous_goal", "goal-controller",
     [], { continuous_goal: input.request }, undefined, identity)

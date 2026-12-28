@@ -31,7 +31,7 @@ import { Instance } from "../project/instance"
 import { createSafely } from "./connection-factory"
 import { runWithIndependentProjectIdentity } from "../project/independent-project-identity"
 import { entries } from "@/util/object"
-import { closeHostSessionServer, state } from "./instance-state"
+import { closeHostSessionServer, runInOwningProject, state } from "./instance-state"
 
 function validateProjectInventory(state: McpState, name: string, candidate: ScopedCapabilitySnapshot) {
   const inventories = Object.entries(state.connections)
@@ -98,6 +98,7 @@ function startConnection(
   independent = false,
   ownerIdentity = mcpConfigIdentity(mcp),
   ownerGeneration = state.durableGeneration[key],
+  cwd = Instance.directory,
 ) {
   const identity = mcpConfigIdentity(mcp)
   if (state.connecting[key]) return state.connecting[key]
@@ -111,7 +112,7 @@ function startConnection(
     await new Promise<void>((resolve) => setTimeout(resolve, 0))
     const result = await createSafely(key, mcp, {
       serverID: key,
-      processAuthority: { kind: "host", cwd: directory },
+      processAuthority: { kind: "host", cwd },
       credentialAuthority: { kind: "project", serverID: key },
       credentialOwnerIdentity: ownerIdentity,
       onCleanupPending: (cleanup) => {
@@ -239,6 +240,7 @@ export async function ensureConfiguredConnections(
   assertSucceeded = true,
   waitForStarted = true,
   independent = false,
+  cwd = Instance.directory,
 ) {
   const projectEntries = entries(config)
   const tasks: Promise<void>[] = []
@@ -315,7 +317,7 @@ export async function ensureConfiguredConnections(
     }
     if (state.status[key]?.status !== "disconnected") continue
     tasks.push(
-      startConnection(state, key, mcp, independent, runtimeOwnerIdentity ?? configuredIdentity, runtimeOwnerGeneration),
+      startConnection(state, key, mcp, independent, runtimeOwnerIdentity ?? configuredIdentity, runtimeOwnerGeneration, cwd),
     )
   }
   if (waitForStarted) await Promise.all(tasks)
@@ -335,75 +337,77 @@ function assertConfiguredConnectionsSucceeded(state: McpState, projectEntries: [
 }
 
 export async function add(name: string, mcp: Config.Mcp) {
-  const s = await state()
-  const durableIdentity = s.durableIdentity[name]
-  const durableGeneration = s.durableGeneration[name]
-  const inputIdentity = mcpConfigIdentity(mcp)
-  if (durableIdentity && durableIdentity !== inputIdentity) {
-    throw new Error(`MCP server ${name} does not match its durable configuration`)
-  }
-  const ownerStillCurrent = () =>
-    s.durableIdentity[name] === durableIdentity && s.durableGeneration[name] === durableGeneration
-  const existing = s.connections[name]
-  const result = await createSafely(name, mcp, {
-    serverID: name,
-    processAuthority: { kind: "host", cwd: Instance.directory },
-    credentialAuthority: { kind: "project", serverID: name },
-    credentialOwnerIdentity: durableIdentity,
-    onCleanupPending: (cleanup) => {
-      cleanup.ownerGeneration = durableGeneration
-      queueConnectionCleanup(s, name, cleanup)
-    },
-  })
-  if (!ownerStillCurrent() || s.connections[name] !== existing) {
-    await closeOrQueueUnpublished(s, name, result.mcpConnection)
-    return { status: s.status }
-  }
-  if (!result.mcpConnection) {
-    if (s.connections[name] === existing && !existing) {
-      s.status[name] = result.status
-      s.statusIdentity[name] = mcpConfigIdentity(mcp)
-      delete s.connections[name]
-      delete s.clients[name]
+  return runInOwningProject(async (cwd) => {
+    const s = await state()
+    const durableIdentity = s.durableIdentity[name]
+    const durableGeneration = s.durableGeneration[name]
+    const inputIdentity = mcpConfigIdentity(mcp)
+    if (durableIdentity && durableIdentity !== inputIdentity) {
+      throw new Error(`MCP server ${name} does not match its durable configuration`)
     }
+    const ownerStillCurrent = () =>
+      s.durableIdentity[name] === durableIdentity && s.durableGeneration[name] === durableGeneration
+    const existing = s.connections[name]
+    const result = await createSafely(name, mcp, {
+      serverID: name,
+      processAuthority: { kind: "host", cwd },
+      credentialAuthority: { kind: "project", serverID: name },
+      credentialOwnerIdentity: durableIdentity,
+      onCleanupPending: (cleanup) => {
+        cleanup.ownerGeneration = durableGeneration
+        queueConnectionCleanup(s, name, cleanup)
+      },
+    })
+    if (!ownerStillCurrent() || s.connections[name] !== existing) {
+      await closeOrQueueUnpublished(s, name, result.mcpConnection)
+      return { status: s.status }
+    }
+    if (!result.mcpConnection) {
+      if (s.connections[name] === existing && !existing) {
+        s.status[name] = result.status
+        s.statusIdentity[name] = mcpConfigIdentity(mcp)
+        delete s.connections[name]
+        delete s.clients[name]
+      }
+      return {
+        status: s.status,
+      }
+    }
+    if (existing) {
+      try {
+        validateProjectInventory(s, name, result.mcpConnection.capabilitySnapshot)
+      } catch (error) {
+        await closeOrQueueUnpublished(s, name, result.mcpConnection)
+        throw error
+      }
+    }
+    try {
+      await closeConnection(name, existing)
+    } catch (error) {
+      await rejectReplacementAfterCloseFailure(s, name, result.mcpConnection, error)
+    }
+    if (!ownerStillCurrent() || s.connections[name] !== existing) {
+      await closeOrQueueUnpublished(s, name, result.mcpConnection)
+      return { status: s.status }
+    }
+    result.mcpConnection.ownerGeneration = durableGeneration
+    try {
+      publishRuntimeConnection(s, name, result.mcpConnection, result.status, inputIdentity)
+    } catch (error) {
+      await closeOrQueueUnpublished(s, name, result.mcpConnection)
+      if (ownerStillCurrent() && s.connections[name] === existing) {
+        delete s.connections[name]
+        delete s.clients[name]
+        s.status[name] = { status: "failed", error: errorMessage(error) }
+        s.statusIdentity[name] = inputIdentity
+      }
+      throw error
+    }
+
     return {
       status: s.status,
     }
-  }
-  if (existing) {
-    try {
-      validateProjectInventory(s, name, result.mcpConnection.capabilitySnapshot)
-    } catch (error) {
-      await closeOrQueueUnpublished(s, name, result.mcpConnection)
-      throw error
-    }
-  }
-  try {
-    await closeConnection(name, existing)
-  } catch (error) {
-    await rejectReplacementAfterCloseFailure(s, name, result.mcpConnection, error)
-  }
-  if (!ownerStillCurrent() || s.connections[name] !== existing) {
-    await closeOrQueueUnpublished(s, name, result.mcpConnection)
-    return { status: s.status }
-  }
-  result.mcpConnection.ownerGeneration = durableGeneration
-  try {
-    publishRuntimeConnection(s, name, result.mcpConnection, result.status, inputIdentity)
-  } catch (error) {
-    await closeOrQueueUnpublished(s, name, result.mcpConnection)
-    if (ownerStillCurrent() && s.connections[name] === existing) {
-      delete s.connections[name]
-      delete s.clients[name]
-      s.status[name] = { status: "failed", error: errorMessage(error) }
-      s.statusIdentity[name] = inputIdentity
-    }
-    throw error
-  }
-
-  return {
-    status: s.status,
-  }
+  })
 }
 
 function ownsConfiguration(s: McpState, name: string, identity: string, generation: number | undefined): generation is number {
@@ -427,125 +431,132 @@ export function projectCatalogBinding(
 }
 
 export async function settledProjectConnection(name: string) {
-  const cfg = await Config.getForProjectRuntime()
-  const s = await state()
-  const config = (cfg.mcp ?? {}) as NonNullable<Config.Info["mcp"]>
-  const mcp = requireMcpEntry(config, name)
-  const ownerIdentity = mcpConfigIdentity(mcp)
-  const ownerGeneration = s.durableGeneration[name]
-  const changed = (stage: string) =>
-    new ConnectionConfigurationChangedError({
-      mcpName: name,
-      message: `MCP server ${JSON.stringify(name)} configuration changed ${stage}.`,
-    })
-  if (!ownsConfiguration(s, name, ownerIdentity, ownerGeneration)) {
-    throw changed("before the operation started")
-  }
-  const assertCurrent = async (stage: string) => {
-    const current = (await Config.get()).mcp?.[name]
-    if (
-      !current ||
-      mcpConfigIdentity(current) !== ownerIdentity ||
-      !ownsConfiguration(s, name, ownerIdentity, ownerGeneration)
-    ) {
-      throw changed(stage)
+  return runInOwningProject(async () => {
+    const cfg = await Config.getForProjectRuntime()
+    const s = await state()
+    const config = (cfg.mcp ?? {}) as NonNullable<Config.Info["mcp"]>
+    const mcp = requireMcpEntry(config, name)
+    const ownerIdentity = mcpConfigIdentity(mcp)
+    const ownerGeneration = s.durableGeneration[name]
+    const changed = (stage: string) =>
+      new ConnectionConfigurationChangedError({
+        mcpName: name,
+        message: `MCP server ${JSON.stringify(name)} configuration changed ${stage}.`,
+      })
+    if (!ownsConfiguration(s, name, ownerIdentity, ownerGeneration)) {
+      throw changed("before the operation started")
     }
-  }
-  return { cfg, s, mcp, ownerIdentity, ownerGeneration, assertCurrent }
+    const directory = Instance.directory
+    const assertCurrent = (stage: string) => runInOwningProject(async () => {
+      const current = (await Config.get()).mcp?.[name]
+      if (
+        !current ||
+        mcpConfigIdentity(current) !== ownerIdentity ||
+        !ownsConfiguration(s, name, ownerIdentity, ownerGeneration)
+      ) {
+        throw changed(stage)
+      }
+    }, directory)
+    return { cfg, s, mcp, ownerIdentity, ownerGeneration, assertCurrent }
+  })
 }
 
 export async function connect(name: string) {
-  const { s, mcp, ownerGeneration, ownerIdentity, assertCurrent } = await settledProjectConnection(name)
-  return withRuntimeControl(s, name, async () => {
-    await assertCurrent("before connection started")
-    if (!isMcpConfigured(mcp)) throw mcpNotFound(name)
-    if (mcp.type === "local") {
-      if (!mcp.command[0] || mcp.command[0].trim().length === 0) {
-        throw new ConfigInvalidError({
-          mcpName: name,
-          message: `Local MCP server ${name} requires a non-empty command executable.`,
-        })
+  return runInOwningProject(async (cwd) => {
+    const { s, mcp, ownerGeneration, ownerIdentity, assertCurrent } = await settledProjectConnection(name)
+    return withRuntimeControl(s, name, async () => {
+      await assertCurrent("before connection started")
+      if (!isMcpConfigured(mcp)) throw mcpNotFound(name)
+      if (mcp.type === "local") {
+        if (!mcp.command[0] || mcp.command[0].trim().length === 0) {
+          throw new ConfigInvalidError({
+            mcpName: name,
+            message: `Local MCP server ${name} requires a non-empty command executable.`,
+          })
+        }
+      } else {
+        let parsed: URL
+        try {
+          parsed = new URL(mcp.url.trim())
+        } catch {
+          throw new ConfigInvalidError({
+            mcpName: name,
+            message: `Remote MCP server ${name} has an invalid URL: ${mcp.url}`,
+          })
+        }
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+          throw new ConfigInvalidError({
+            mcpName: name,
+            message: `Remote MCP server ${name} URL must use http:// or https://.`,
+          })
+        }
       }
-    } else {
-      let parsed: URL
-      try {
-        parsed = new URL(mcp.url.trim())
-      } catch {
-        throw new ConfigInvalidError({
-          mcpName: name,
-          message: `Remote MCP server ${name} has an invalid URL: ${mcp.url}`,
-        })
-      }
-      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-        throw new ConfigInvalidError({
-          mcpName: name,
-          message: `Remote MCP server ${name} URL must use http:// or https://.`,
-        })
-      }
-    }
 
-    const enabledMcp = { ...mcp, enabled: true } as Config.Mcp
-    const identity = mcpConfigIdentity(enabledMcp)
-    const ownedCleanup = [...(s.connectionCleanupPending.get(name) ?? [])].filter(
-      (connection) => connection.configIdentity === identity && connection.ownerGeneration === ownerGeneration,
-    )
-    await Promise.all(ownedCleanup.map((connection) => settleConnectionCleanup(s, name, connection)))
-    await assertCurrent("while prior cleanup was settling")
-    s.runtimeConnectionOverrides[name] = {
-      ownerIdentity,
-      ownerGeneration,
-      config: enabledMcp,
-    }
-    if (!s.connections[name] && !s.connecting[name] && s.statusIdentity[name] === identity) {
-      s.status[name] = { status: "disconnected" }
-    }
-    await ensureConfiguredConnections(s, { [name]: mcp })
-    await assertCurrent("while the connection was starting")
-    const status = s.status[name]
-    const ownsStatus = s.statusIdentity[name] === identity
-    if (ownsStatus && status?.status === "needs_auth") {
-      throw new AuthorizationRequiredError({ mcpName: name, message: `MCP server ${name} requires authorization` })
-    }
-    const connected =
-      ownsStatus &&
-      status?.status === "connected" &&
-      s.connections[name]?.configIdentity === identity &&
-      s.connections[name]?.ownerGeneration === ownerGeneration
-    if (!connected) {
-      const reason =
-        status && "error" in status && status.error ? `: ${status.error}` : `: ${status?.status ?? "unknown"}`
-      throw new Error(`MCP server ${name} did not connect${reason}`)
-    }
+      const enabledMcp = { ...mcp, enabled: true } as Config.Mcp
+      const identity = mcpConfigIdentity(enabledMcp)
+      const ownedCleanup = [...(s.connectionCleanupPending.get(name) ?? [])].filter(
+        (connection) => connection.configIdentity === identity && connection.ownerGeneration === ownerGeneration,
+      )
+      await Promise.all(ownedCleanup.map((connection) => settleConnectionCleanup(s, name, connection)))
+      await assertCurrent("while prior cleanup was settling")
+      s.runtimeConnectionOverrides[name] = {
+        ownerIdentity,
+        ownerGeneration,
+        config: enabledMcp,
+      }
+      if (!s.connections[name] && !s.connecting[name] && s.statusIdentity[name] === identity) {
+        s.status[name] = { status: "disconnected" }
+      }
+      await ensureConfiguredConnections(s, { [name]: mcp }, true, true, false, cwd)
+      await assertCurrent("while the connection was starting")
+      const status = s.status[name]
+      const ownsStatus = s.statusIdentity[name] === identity
+      if (ownsStatus && status?.status === "needs_auth") {
+        throw new AuthorizationRequiredError({ mcpName: name, message: `MCP server ${name} requires authorization` })
+      }
+      const connected =
+        ownsStatus &&
+        status?.status === "connected" &&
+        s.connections[name]?.configIdentity === identity &&
+        s.connections[name]?.ownerGeneration === ownerGeneration
+      if (!connected) {
+        const reason =
+          status && "error" in status && status.error ? `: ${status.error}` : `: ${status?.status ?? "unknown"}`
+        throw new Error(`MCP server ${name} did not connect${reason}`)
+      }
+    })
   })
 }
 
 export async function disconnect(name: string) {
-  const { s, mcp, ownerGeneration, ownerIdentity, assertCurrent } = await settledProjectConnection(name)
-  return withRuntimeControl(s, name, async () => {
-    await assertCurrent("before disconnect started")
-    const runtimeEntry = effectiveRuntimeMcp(s, name, mcp)
-    const runtimeIdentity = mcpConfigIdentity(runtimeEntry)
-    const pending = s.connecting[name]
-    if (pending) await pending
-    await assertCurrent("while the active connection was settling")
-    const completed = s.connections[name]
-    if (completed?.configIdentity === runtimeIdentity && completed.ownerGeneration === ownerGeneration)
-      queueConnectionCleanup(s, name, completed)
-    const disconnected: Status = { status: "disabled", reason: "manual_disconnect" }
-    s.status[name] = disconnected
-    s.statusIdentity[name] = runtimeIdentity
-    const ownedConnections = [...(s.connectionCleanupPending.get(name) ?? [])].filter(
-      (connection) => connection.configIdentity === runtimeIdentity && connection.ownerGeneration === ownerGeneration,
-    )
-    await Promise.all([
-      ...ownedConnections.map((connection) => settleConnectionCleanup(s, name, connection)),
-      closeHostSessionServer(name),
-    ])
-    const override = s.runtimeConnectionOverrides[name]
-    if (override?.ownerIdentity === ownerIdentity && override.ownerGeneration === ownerGeneration)
-      delete s.runtimeConnectionOverrides[name]
-    await assertCurrent("while disconnect was settling")
-    s.status[name] = disconnected
-    s.statusIdentity[name] = ownerIdentity
+  return runInOwningProject(async () => {
+    const { s, mcp, ownerGeneration, ownerIdentity, assertCurrent } = await settledProjectConnection(name)
+    return withRuntimeControl(s, name, async () => {
+      await assertCurrent("before disconnect started")
+      const runtimeEntry = effectiveRuntimeMcp(s, name, mcp)
+      const runtimeIdentity = mcpConfigIdentity(runtimeEntry)
+      const pending = s.connecting[name]
+      if (pending) await pending
+      await assertCurrent("while the active connection was settling")
+      const completed = s.connections[name]
+      if (completed?.configIdentity === runtimeIdentity && completed.ownerGeneration === ownerGeneration)
+        queueConnectionCleanup(s, name, completed)
+      const disconnected: Status = { status: "disabled", reason: "manual_disconnect" }
+      s.status[name] = disconnected
+      s.statusIdentity[name] = runtimeIdentity
+      const ownedConnections = [...(s.connectionCleanupPending.get(name) ?? [])].filter(
+        (connection) => connection.configIdentity === runtimeIdentity && connection.ownerGeneration === ownerGeneration,
+      )
+      await Promise.all([
+        ...ownedConnections.map((connection) => settleConnectionCleanup(s, name, connection)),
+        closeHostSessionServer(name),
+      ])
+      const override = s.runtimeConnectionOverrides[name]
+      if (override?.ownerIdentity === ownerIdentity && override.ownerGeneration === ownerGeneration)
+        delete s.runtimeConnectionOverrides[name]
+      await assertCurrent("while disconnect was settling")
+      s.status[name] = disconnected
+      s.statusIdentity[name] = ownerIdentity
+    })
   })
 }

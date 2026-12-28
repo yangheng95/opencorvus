@@ -1,26 +1,16 @@
 import * as publication from "./publication"
-import { NamedError } from "@opencorvus-ai/util/error"
-import { armDeadlineTimer } from "@/util/deadline-timer"
 import { Bus } from "@/bus"
 import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
-import { Instance, reenterActiveInstance, type ProjectDeletionAdmission } from "@/project/instance"
+import { Instance, type ProjectDeletionAdmission } from "@/project/instance"
 import { Project } from "@/project/project"
-import { createInstanceState } from "@/project/instance-state"
 import { Database, NotFoundError } from "@/storage/db"
 import { Log } from "@/util/log"
 import z from "zod"
 import { values as objectValues } from "@/util/object"
 import {
-  Answer as _Answer,
-  AskInfo as _AskInfo,
-  Expiry as _Expiry,
-  findDuplicateQuestionOptionValue as _findDuplicateQuestionOptionValue,
-  hasSelectableAnswer as _hasSelectableAnswer,
-  Info as _Info,
-  Option as _Option,
-  Request as _Request,
-  QUESTION_UNAVAILABLE,
+  Answer as _Answer, AskInfo as _AskInfo, Expiry as _Expiry, hasSelectableAnswer as _hasSelectableAnswer,
+  Info as _Info, Option as _Option, Request as _Request,
 } from "./types"
 import type {
   Answer as _AnswerType,
@@ -31,6 +21,13 @@ import type {
   Request as _RequestType,
 } from "./types"
 import { InteractionUserInput } from "@/memory/interaction-user-input"
+import * as lifecycle from "./pending-lifecycle"
+import {
+  type PendingQuestion, takePending, addWaiter, rejectWaiters, settlePublishedTerminal, state,
+  QUESTION_MIN_TIMEOUT_MS, questionExpiryMs, terminalOccurrenceID, assertSameQuestionRequest,
+  validateQuestions, validateAnswers, deadlinePublication, expiredDecision, armPending, compareDecision,
+  abandonPending, publishAbandoned,
+} from "./pending-lifecycle"
 
 export namespace Question {
   let afterUserOutboxCommitForTest: (() => void) | undefined
@@ -88,321 +85,12 @@ export namespace Question {
   export const publicationHistory = publication.publicationHistory
   export const publicationFacts = publication.publicationFacts
 
-  type QuestionWaiter = {
-    resolve: (answers: Answer[]) => void
-    reject: (error: unknown) => void
-    detachAbort?: () => void
-  }
-
-  type PendingQuestion = {
-    info: Request
-    durableContinuation: boolean
-    waiters: QuestionWaiter[]
-    cancelTimer?: () => void
-    detachAbort?: () => void
-  }
-
-  /**
-   * Own the complete pending-question terminal boundary. Removing the entry
-   * before invoking the terminal callback makes every competing path
-   * (reply/reject/timeout/abort/dispose) exactly-once. Release both the timer
-   * and the execution listener even when the terminal comes from another client.
-   */
-  function takePending(pending: Record<string, PendingQuestion>, requestID: string): PendingQuestion | undefined {
-    const entry = pending[requestID]
-    if (!entry) return
-    entry.cancelTimer?.()
-    entry.detachAbort?.()
-    for (const waiter of entry.waiters) waiter.detachAbort?.()
-    delete pending[requestID]
-    return entry
-  }
-
-  // A durable action can outlive its current tool execution. Only that
-  // execution's waiter leaves on handoff. The task owns the question itself.
-  function addWaiter(entry: PendingQuestion, waiter: QuestionWaiter, signal?: AbortSignal) {
-    entry.waiters.push(waiter)
-    if (!entry.durableContinuation || !signal) return
-    const onAbort = () => {
-      const index = entry.waiters.indexOf(waiter)
-      if (index < 0) return
-      entry.waiters.splice(index, 1)
-      waiter.reject(signal.reason)
-    }
-    waiter.detachAbort = () => signal.removeEventListener("abort", onAbort)
-    if (signal.aborted) onAbort()
-    else signal.addEventListener("abort", onAbort, { once: true })
-  }
-
-  function rejectWaiters(entry: PendingQuestion, error: unknown) {
-    for (const waiter of entry.waiters) waiter.reject(error)
-  }
-
-  function settlePublishedTerminal(entry: PendingQuestion, terminal: TerminalPublication) {
-    switch (terminal.type) {
-      case "question.replied":
-        for (const waiter of entry.waiters) waiter.resolve(terminal.properties.answers)
-        return
-      case "question.rejected":
-        rejectWaiters(entry, new RejectedError(terminal.properties))
-        return
-      case "question.expired":
-        rejectWaiters(entry, new ExpiredError(terminal.properties))
-        return
-      case "question.abandoned":
-        rejectWaiters(entry, new Error(`Question ${entry.info.id} was abandoned by infrastructure`))
-    }
-  }
-
-  // A reply can commit before its publisher is interrupted. An in-memory
-  // waiter is not evidence that a new terminal occurrence is still allowed.
-  function settleIfCommitted(entry: PendingQuestion): boolean {
-    const { terminal } = publicationFacts({
-      projectID: Instance.project.id,
-      sessionID: entry.info.sessionID,
-      requestID: entry.info.id,
-    })
-    if (!terminal) return false
-    settlePublishedTerminal(entry, terminal)
-    return true
-  }
-
-  const state = createInstanceState(
-    async () => {
-      const pending: Record<string, PendingQuestion> = {}
-
-      return {
-        pending,
-      }
-    },
-    async (s) => {
-      // Cancel any pending question timers when the instance is disposed so that
-      // late-firing automatic-expiry timers cannot bleed into the next test/run.
-      // Preserve an already committed terminal for its physical waiters. A newly
-      // abandoned request keeps the existing shutdown policy: its caller has
-      // abandoned the await, so disposal does not create another rejection.
-      for (const id of Object.keys(s.pending)) {
-        const entry = takePending(s.pending, id)
-        if (!entry) continue
-        if (settleIfCommitted(entry)) continue
-        if (entry.durableContinuation) continue
-        await publishAbandoned(entry.info)
-      }
-    },
-    "question",
-  )
-
-  const QUESTION_MIN_TIMEOUT_MS = 1000
-
-  function questionExpiryMs() {
-    const raw = process.env.OPENCORVUS_QUESTION_TIMEOUT_MS
-    if (raw === undefined) return 300_000
-    const value = Number(raw)
-    if (!/^\d+$/.test(raw) || !Number.isSafeInteger(value) || value <= 0 || !Number.isSafeInteger(Date.now() + value)) {
-      throw new RangeError("OPENCORVUS_QUESTION_TIMEOUT_MS must be a finite positive integer in milliseconds")
-    }
-    return Math.max(value, QUESTION_MIN_TIMEOUT_MS)
-  }
-
-  function terminalOccurrenceID(requestID: string) {
-    return `bus-occurrence:question-terminal:${requestID}`
-  }
-
-  function assertSameQuestionRequest(existing: Request, next: Request) {
-    if (existing.sessionID !== next.sessionID) {
-      throw new Error(`Question request ${next.id} belongs to session ${existing.sessionID}, not ${next.sessionID}`)
-    }
-    if (existing.timeCreated !== next.timeCreated) {
-      throw new Error(`Question ${next.id} replay changed its original creation time`)
-    }
-    if (JSON.stringify(existing.questions) !== JSON.stringify(next.questions)) {
-      throw new Error(`Question request ${next.id} replay changed the question payload`)
-    }
-    if (JSON.stringify(existing.tool ?? null) !== JSON.stringify(next.tool ?? null)) {
-      throw new Error(`Question request ${next.id} replay changed the tool binding`)
-    }
-    if (JSON.stringify(existing.automatic ?? null) !== JSON.stringify(next.automatic ?? null)) {
-      throw new Error(`Question request ${next.id} replay changed the automatic answer contract`)
-    }
-    if (JSON.stringify(existing.expiry ?? null) !== JSON.stringify(next.expiry ?? null)) {
-      throw new Error(`Question request ${next.id} replay changed the expiry contract`)
-    }
-  }
-
-  export const AnswerValidationError = NamedError.create(
-    "QuestionAnswerValidationError",
-    z.object({ questionNumber: z.number().int().positive(), reason: z.string(), message: z.string() }).strict(),
-  )
-
-  export const RequestAbandonedError = NamedError.create(
-    "QuestionRequestAbandonedError",
-    z
-      .object({
-        requestID: z.string(),
-        origin: z.literal("infrastructure"),
-        timeResolved: z.number().int().positive(),
-        message: z.string(),
-      })
-      .strict(),
-  )
-
-  export const AlreadyResolvedError = NamedError.create(
-    "QuestionAlreadyResolvedError",
-    z
-      .object({
-        requestID: z.string(),
-        resolution: z.enum(["replied", "rejected"]),
-        timeResolved: z.number().int().positive(),
-        message: z.string(),
-      })
-      .strict(),
-  )
-
-  function validateQuestions(questions: Info[]) {
-    questions.forEach((question, index) => {
-      const questionNumber = index + 1
-      const duplicate = _findDuplicateQuestionOptionValue(question.options)
-      if (duplicate) {
-        const reason = `contains duplicate option value "${duplicate.value}"`
-        throw new AnswerValidationError({
-          questionNumber,
-          reason,
-          message: `Question ${questionNumber} ${reason}`,
-        })
-      }
-      if (_hasSelectableAnswer(question)) return
-      const reason = "must provide at least one enabled option when custom answers are disabled"
-      throw new AnswerValidationError({
-        questionNumber,
-        reason,
-        message: `Question ${questionNumber} ${reason}`,
-      })
-    })
-  }
-
-  function validateAnswers(questions: Info[], answers: Answer[], automatic: boolean) {
-    const kind = automatic ? "Automatic" : "User"
-    function invalid(questionNumber: number, reason: string): never {
-      throw new AnswerValidationError({ questionNumber, reason, message: `${kind} answer ${questionNumber} ${reason}` })
-    }
-    if (answers.length !== questions.length) {
-      invalid(Math.min(answers.length, questions.length) + 1, `must cover all ${questions.length} questions`)
-    }
-    questions.forEach((question, index) => {
-      const selected = answers[index] ?? []
-      if (selected.length === 0) {
-        invalid(index + 1, "must select an enabled option")
-      }
-      const allowCustom = !automatic && question.custom !== false
-      if (question.multiple !== true && !allowCustom && selected.length !== 1) {
-        invalid(index + 1, "must select exactly one option")
-      }
-      let selectedOptions = 0
-      let customAnswers = 0
-      const seenOptions = new Set<string>()
-      for (const value of selected) {
-        const option = question.options.find((candidate) => candidate.value === value)
-        if (option) {
-          if (option.disabled) {
-            invalid(index + 1, `references unavailable option "${value}"`)
-          }
-          if (seenOptions.has(option.value)) {
-            invalid(index + 1, `selects duplicate option "${value}"`)
-          }
-          seenOptions.add(option.value)
-          selectedOptions += 1
-          continue
-        }
-        if (!allowCustom) {
-          invalid(index + 1, `references unavailable option "${value}"`)
-        }
-        if (!value.trim()) {
-          invalid(index + 1, "must provide a non-empty custom answer")
-        }
-        customAnswers += 1
-      }
-      if (question.multiple !== true && allowCustom) {
-        if (selectedOptions > 1) {
-          invalid(index + 1, "must select at most one option")
-        }
-        if (customAnswers > 1) {
-          invalid(index + 1, "may include at most one custom answer")
-        }
-      }
-    })
-  }
-
-  function deadlinePublication(request: Request, timeResolved: number) {
-    const { sessionID, id: requestID, automatic, expiry } = request
-    const deadline = automatic ?? expiry
-    if (!deadline || timeResolved < deadline.timeExpires) return
-    const base = { sessionID, requestID, timeResolved }
-    const terminal = { ...base, timeExpires: deadline.timeExpires }
-    const slot = terminalOccurrenceID(requestID)
-    const publication = automatic
-      ? Bus.publishOwnedExactInTransaction(Event.Replied, { ...base, automatic: true, answers: automatic.answers }, slot)
-      : Bus.publishOwnedExactInTransaction(Event.Expired, { ...terminal, origin: expiry!.origin }, slot)
-    return { publication, terminal, timeResolved }
-  }
-
-  function expiredDecision(requestID: string, timeExpires: number) {
-    return new AnswerValidationError({
-      questionNumber: 1, reason: "expired", message: `Question ${requestID} expired at ${timeExpires}`,
-    })
-  }
-
-  function armPending(pending: Record<string, PendingQuestion>, entry: PendingQuestion, signal?: AbortSignal) {
-    const directory = Instance.directory
-    const { id, automatic, expiry } = entry.info
-
-    // Both timers and cancellation can outlive the request that created or
-    // restored this question. Re-enter its active owner, never the abort caller.
-    function finish(run: (timeResolved: number) => Promise<void>, expiring = false) {
-      void Database.runOutsideContext(() =>
-        reenterActiveInstance({
-          directory,
-          admission: "identity",
-          fn: async () => {
-            if (pending[id] !== entry) return
-            const now = Date.now()
-            if (expiring && deadline && now < deadline.timeExpires) {
-              scheduleExpiry()
-              return
-            }
-            takePending(pending, id)
-            try {
-              if (!settleIfCommitted(entry)) await run(now)
-            } catch (error) {
-              if (!settleIfCommitted(entry)) rejectWaiters(entry, error)
-              throw error
-            }
-          },
-        }),
-      ).catch((error) => {
-        if (pending[id] === entry) rejectWaiters(entry, error)
-        log.error("question terminal publication failed", { requestID: id, outcome: "failed" })
-      })
-    }
-
-    const deadline = automatic ?? expiry
-    function scheduleExpiry() {
-      if (!deadline) return
-      entry.cancelTimer = armDeadlineTimer(deadline.timeExpires, () => finish(async (timeResolved) => {
-        const result = Database.immediateTransaction(() => deadlinePublication(entry.info, timeResolved))
-        if (!result) throw new Error(`Question ${id} deadline changed during publication`)
-        await result.publication.retry()
-        if (automatic) for (const waiter of entry.waiters) waiter.resolve(automatic.answers)
-        else rejectWaiters(entry, new ExpiredError(result.terminal))
-      }, true))
-    }
-    scheduleExpiry()
-    if (signal && !entry.durableContinuation) {
-      const onAbort = () => finish(() => abandonPending(entry, signal.reason))
-      entry.detachAbort = () => signal.removeEventListener("abort", onAbort)
-      if (signal.aborted) onAbort()
-      else signal.addEventListener("abort", onAbort, { once: true })
-    }
-  }
+  export import UnavailableError = lifecycle.UnavailableError
+  export import RejectedError = lifecycle.RejectedError
+  export import ExpiredError = lifecycle.ExpiredError
+  export const AnswerValidationError = lifecycle.AnswerValidationError
+  export const AlreadyResolvedError = lifecycle.AlreadyResolvedError
+  export const RequestAbandonedError = lifecycle.RequestAbandonedError
 
   /** Restore the physical waiter/timer from the immutable Question input. No
    * second question.asked fact is emitted: the supplied Request is its owner. */
@@ -546,46 +234,6 @@ export namespace Question {
     return decide(requestID, undefined, userInput)
   }
 
-  function sameAnswers(left: readonly Answer[], right: readonly Answer[]): boolean {
-    if (left.length !== right.length) return false
-    return left.every(
-      (answer, index) =>
-        answer.length === right[index]!.length && answer.every((value, valueIndex) => value === right[index]![valueIndex]),
-    )
-  }
-
-  function compareDecision(requestID: string, terminal: TerminalPublication, answers?: Answer[]) {
-    if (terminal.type === "question.replied") {
-      if (answers && sameAnswers(terminal.properties.answers, answers)) return
-      return new AlreadyResolvedError({
-        requestID,
-        resolution: "replied",
-        timeResolved: terminal.properties.timeResolved,
-        message: answers
-          ? `Question ${requestID} was already answered with different answers`
-          : `Question ${requestID} was already answered and cannot be rejected`,
-      })
-    }
-    if (terminal.type === "question.rejected") {
-      if (!answers) return
-      return new AlreadyResolvedError({
-        requestID,
-        resolution: "rejected",
-        timeResolved: terminal.properties.timeResolved,
-        message: `Question ${requestID} was already rejected and cannot be answered`,
-      })
-    }
-    if (terminal.type === "question.expired") return expiredDecision(requestID, terminal.properties.timeExpires)
-    if (terminal.type === "question.abandoned") {
-      return new RequestAbandonedError({
-        requestID,
-        origin: terminal.properties.origin,
-        timeResolved: terminal.properties.timeResolved,
-        message: `Question ${requestID} was abandoned by ${terminal.properties.origin} and can no longer be answered`,
-      })
-    }
-  }
-
   async function decide(requestID: string, answers?: Answer[], userInput?: InteractionUserInput) {
     const { pending } = await state()
     const slot = terminalOccurrenceID(requestID)
@@ -616,58 +264,16 @@ export namespace Question {
     const { automatic } = entry.info
     if (!("terminal" in result) && userInput) afterUserOutboxCommitForTest?.()
     takePending(pending, requestID)
-    try {
-      await result.publication.retry()
-    } catch (error) {
-      // Subscriber delivery is retriable independently of the committed answer.
-      if (!settleIfCommitted(entry)) rejectWaiters(entry, error)
-      throw error
-    }
     if ("terminal" in result) {
       if (automatic) for (const waiter of entry.waiters) waiter.resolve(automatic.answers)
       else rejectWaiters(entry, new ExpiredError(result.terminal))
-      throw expiredDecision(requestID, result.terminal.timeExpires)
+    } else if (answers) {
+      for (const waiter of entry.waiters) waiter.resolve(answers)
+    } else {
+      rejectWaiters(entry, new RejectedError({ requestID, timeResolved: result.timeResolved }))
     }
-    if (answers) for (const waiter of entry.waiters) waiter.resolve(answers)
-    else rejectWaiters(entry, new RejectedError({ requestID, timeResolved: result.timeResolved }))
-  }
-
-  export class UnavailableError extends Error {
-    constructor() {
-      super(
-        "No user is connected. Your question remains unanswered. Explain what needs confirmation and leave " +
-          "dependent decisions and deliverables pending. Complete only work that is independent of the answer.",
-      )
-      this.name = QUESTION_UNAVAILABLE
-    }
-  }
-
-  export class RejectedError extends Error {
-    readonly requestID?: string
-    readonly origin = "operator" as const
-    readonly timeResolved?: number
-
-    constructor(input?: { requestID: string; timeResolved: number }) {
-      super("The user dismissed this question")
-      this.name = "QuestionRejectedError"
-      this.requestID = input?.requestID
-      this.timeResolved = input?.timeResolved
-    }
-  }
-
-  export class ExpiredError extends Error {
-    readonly timeExpires: number
-    readonly timeResolved: number
-    readonly requestID: string
-    readonly origin = "deadline" as const
-
-    constructor(input: { requestID: string; timeExpires: number; timeResolved: number }) {
-      super("The automatic question deadline elapsed without an operator decision")
-      this.name = "QuestionExpiredError"
-      this.timeExpires = input.timeExpires
-      this.timeResolved = input.timeResolved
-      this.requestID = input.requestID
-    }
+    await result.publication.retry()
+    if ("terminal" in result) throw expiredDecision(requestID, result.terminal.timeExpires)
   }
 
   /** End a stopped execution tree, including requests still awaiting recovery.
@@ -731,29 +337,7 @@ export namespace Question {
       assertSameQuestionRequest(existing.info, facts.request)
     }
     if (!existing) throw new NotFoundError({ message: `Question request not found: ${id}` })
-    takePending(s.pending, id)
-    try {
-      if (!settleIfCommitted(existing)) await abandonPending(existing, input.error)
-    } catch (error) {
-      rejectWaiters(existing, error)
-      throw error
-    }
-  }
-
-  async function abandonPending(existing: PendingQuestion, reason: unknown) {
-    await publishAbandoned(existing.info)
-    rejectWaiters(existing, reason)
-  }
-
-  async function publishAbandoned({ id, sessionID }: Request, owner?: { projectID: string; directory: string }) {
-    log.warn("question abandoned by infrastructure", { requestID: id })
-    const publication = Bus.publishOwnedExact(Event.Abandoned, {
-      sessionID,
-      requestID: id,
-      origin: "infrastructure",
-      timeResolved: Date.now(),
-    }, terminalOccurrenceID(id), owner)
-    await Bus.deliverIfActive(publication)
+    await abandonPending(s.pending, existing, input.error)
   }
 
   export async function list() {

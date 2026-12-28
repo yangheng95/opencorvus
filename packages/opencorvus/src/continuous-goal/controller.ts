@@ -1,5 +1,5 @@
 import { runWithIndependentProjectIdentity } from "@/project/independent-project-identity"
-import { taskGoalRecoveryReady, inspectGoalFrontier, admitGoalContinuation } from "./admission"
+import { assertGoalRecoveryReady, taskGoalRecoveryReady, inspectGoalFrontier, admitGoalContinuation } from "./admission"
 import { Database, eq } from "@/storage/db"
 import { Instance } from "@/project/instance"
 import { MessageTable } from "@/session/session.sql"
@@ -73,10 +73,11 @@ async function deliverConversation(
     assertGoalContinuationInput(Message.Info.parse({ ...row.data, id: wake.messageID, sessionID: row.sessionID }), request)
     return true
   }
-  const existing = Database.use(committed)
+  let existing = Database.use(committed)
   const activate = async (admission?: Parameters<Parameters<typeof admitMissionExecutionWake>[0]["wake"]>[0]) => {
     const ownerPreflight = (db: Database.TxOrDb) => {
       admission?.ownerPreflight(db)
+      if (existing) return assertGoalRecoveryReady(db, owner, goal, request)
       const current = readGoalExecutionState(owner)
       if (
         current?.goal.id !== goal.id || current.goal.revision !== goal.revision ||
@@ -84,12 +85,6 @@ async function deliverConversation(
         (current.goal.status !== "active" && current.goal.status !== "budget_limited")
       ) {
         return goalError("revision_conflict", "The goal changed before the accepted input could start.")
-      }
-      if (existing && (
-        latestGoalInput(wake.sessionID)?.id !== wake.messageID ||
-        settledRecoveryReplyExistsInTransaction(db, wake)
-      )) {
-        return goalError("revision_conflict", "The accepted goal input changed or settled before recovery.")
       }
     }
     if (existing) {
@@ -118,6 +113,7 @@ async function deliverConversation(
         admission?.preflightBundle(message, parts)
         // Another reconciler can publish the same turn while its model context is being prepared.
         if (Database.use(committed)) {
+          existing = true
           Database.use(ownerPreflight)
           throw new SessionWake.PersistedWakeReplay(wake.sessionID, wake.messageID)
         }
@@ -204,9 +200,9 @@ function planGoalReconciliation(scope: GoalScope, { goal, previous }: GoalExecut
   if (goal.status === "complete" || goal.status === "paused" || goal.status === "blocked")
     return { action: "idle", outcome: goal.status }
   if (goal.status === "budget_limited" && !previous) return { action: "idle", outcome: goal.status }
-  const { frontier, running, parked, blockedReason } = inspectGoalFrontier(scope, goal)
+  const { frontier, running, parked, queued, blockedReason } = inspectGoalFrontier(scope, goal)
   if (blockedReason) return { action: "block", outcome: "blocked", blockedReason }
-  if (parked) return { action: "idle", outcome: "waiting" }
+  if (parked || queued) return { action: "idle", outcome: "waiting" }
   if (!frontier && previous) {
     const identity = goalContinuationIdentity(previous)
     if (scope.latestInput()?.id === identity.messageID) {

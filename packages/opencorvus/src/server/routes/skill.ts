@@ -44,6 +44,13 @@ const SkillMountBadRequest = badRequestOrNamedErrorResponse(
   "SkillMountReferenceError",
 )
 
+const SkillMountMutationBadRequest = badRequestOrNamedErrorResponse(
+  "Invalid skill mount, unavailable skill selection, or unknown prompt profile or reference",
+  SkillManager.SelectionError.Schema,
+  "PromptProfileNotFoundError",
+  "SkillMountReferenceError",
+)
+
 const ProjectSkillInstallInput = SkillManager.InstallInput.superRefine((input, ctx) => {
   SkillManager.refineInstallSource(input, ctx)
 })
@@ -145,7 +152,7 @@ export function SkillRoutes() {
               },
             },
           },
-          400: SkillMountBadRequest,
+          400: SkillMountMutationBadRequest,
           ...errors(404),
         },
       }),
@@ -172,7 +179,7 @@ export function SkillRoutes() {
               },
             },
           },
-          ...errors(400),
+          400: SkillMountMutationBadRequest,
         },
       }),
       validator("json", SkillMount.BatchMountInput),

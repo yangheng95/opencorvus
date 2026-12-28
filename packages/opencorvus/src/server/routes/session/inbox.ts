@@ -118,9 +118,7 @@ export function SessionInboxRoutes() {
         }
         const literalText = SessionInbox.literalText(body.parts)
         if (session.kind === "mission") {
-          if (body.model !== undefined || body.variant !== undefined) {
-            await preflightInboxSelection(session, { ...body, agent: "mission" })
-          }
+          await preflightInboxSelection(session, { ...body, agent: "mission" })
           const result = SessionInboxRunner.enqueueAndWake({
             sessionID,
             directory: session.directory,

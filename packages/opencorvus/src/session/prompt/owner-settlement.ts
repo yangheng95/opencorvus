@@ -31,25 +31,27 @@ export function createFinishSignal() {
   return { finished, finish: settle }
 }
 
-export type CancellationReceipt = {
+type CleanupReceipt = {
   directory: string
   owner: AbortSignal
   readonly inputMessageID?: string
-  error: ExecutionCancellationError
   finished: Promise<void>
   outcome: "pending" | "succeeded" | "failed"
   retryCleanup?: () => Promise<void>
   settle: (error?: unknown) => void
-  reusable: Promise<void>
-  reuse(): void
-  settlementRequired: boolean
   retryRunning?: boolean
   cleanupFailures?: number
   retryTimer?: ReturnType<typeof setTimeout>
 }
+export type CancellationReceipt = CleanupReceipt & {
+  error: ExecutionCancellationError
+  reusable: Promise<void>
+  reuse(): void
+  settlementRequired: boolean
+}
 export const cancellationReceipts = new Map<string, CancellationReceipt>()
 // Successors can themselves be cancelled while an older generation is still retrying.
-export const retainedCleanup = new Map<string, Map<AbortSignal, CancellationReceipt>>()
+export const retainedCleanup = new Map<string, Map<AbortSignal, CleanupReceipt>>()
 
 /** Close this owner's admission before publishing its terminal result. */
 export function beginTermination(sessionID: string, owner: AbortSignal, directory?: string): boolean {
@@ -76,13 +78,13 @@ export function hasAdoptableRetainedCleanup(receipt: CancellationReceipt): boole
  * prompt start: re-attempt the release now and let the receipt settle (and
  * clear) on success, instead of refusing admission until a restart.
  */
-export function adoptRetainedCleanup(sessionID: string, receipt: CancellationReceipt): void {
-  log.warn("retrying retained cancellation cleanup on prompt start", {
+export function adoptRetainedCleanup(sessionID: string, receipt: CleanupReceipt): void {
+  log.warn("retrying retained prompt cleanup", {
     sessionID,
     directory: receipt.directory,
   })
   if (cancellationReceipts.get(sessionID) === receipt) {
-    const generations = retainedCleanup.get(sessionID) ?? new Map<AbortSignal, CancellationReceipt>()
+    const generations = retainedCleanup.get(sessionID) ?? new Map<AbortSignal, CleanupReceipt>()
     generations.set(receipt.owner, receipt)
     retainedCleanup.set(sessionID, generations)
     cancellationReceipts.delete(sessionID)
@@ -91,10 +93,10 @@ export function adoptRetainedCleanup(sessionID: string, receipt: CancellationRec
     clearTimeout(receipt.retryTimer)
     receipt.retryTimer = undefined
   }
-  startCancellationReceiptRetry(sessionID, receipt)
+  startCleanupRetry(sessionID, receipt)
 }
 
-function startCancellationReceiptRetry(sessionID: string, receipt: CancellationReceipt): void {
+function startCleanupRetry(sessionID: string, receipt: CleanupReceipt): void {
   if (receipt.outcome !== "failed" || !receipt.retryCleanup || receipt.retryRunning || receipt.retryTimer) return
   const retry = receipt.retryCleanup
   if ((receipt.cleanupFailures ?? 0) >= 8) {
@@ -116,7 +118,7 @@ function startCancellationReceiptRetry(sessionID: string, receipt: CancellationR
         const generations = retainedCleanup.get(sessionID)
         if (generations?.delete(receipt.owner) && !generations.size) retainedCleanup.delete(sessionID)
         receipt.settle()
-        if (!receipt.settlementRequired) {
+        if (isCancellation(receipt) && !receipt.settlementRequired) {
           receipt.reuse()
           if (cancellationReceipts.get(sessionID) === receipt) cancellationReceipts.delete(sessionID)
         }
@@ -132,7 +134,7 @@ function startCancellationReceiptRetry(sessionID: string, receipt: CancellationR
         }
         const timer = setTimeout(() => {
           if (receipt.retryTimer === timer) receipt.retryTimer = undefined
-          startCancellationReceiptRetry(sessionID, receipt)
+          startCleanupRetry(sessionID, receipt)
         }, 250)
         timer.unref()
         receipt.retryTimer = timer
@@ -140,14 +142,18 @@ function startCancellationReceiptRetry(sessionID: string, receipt: CancellationR
     )
 }
 
+function isCancellation(receipt: CleanupReceipt): receipt is CancellationReceipt {
+  return "error" in receipt
+}
+
 export function cancellationReceipt(sessionID: string, directory?: string, owner?: AbortSignal) {
   const receipt = (owner && retainedCleanup.get(sessionID)?.get(owner)) ?? cancellationReceipts.get(sessionID)
-  if (!receipt) return undefined
+  if (!receipt || !isCancellation(receipt)) return undefined
   if (directory !== undefined && receipt.directory !== directoryKey(directory)) return undefined
   if (owner !== undefined && receipt.owner !== owner) return undefined
   const pending = pendingReleases.get(sessionID)
   if (pending && cancellationReceipts.get(sessionID) === receipt) void retryPending(sessionID, pending).catch(() => undefined)
-  else startCancellationReceiptRetry(sessionID, receipt)
+  else startCleanupRetry(sessionID, receipt)
   return receipt
 }
 
@@ -158,8 +164,8 @@ export function joinCancellationSettlement(input: {
   settlementRequired: boolean
 }) {
   const retained = input.owner && retainedCleanup.get(input.sessionID)?.get(input.owner)
-  if (retained && retained.directory === directoryKey(input.directory)) {
-    startCancellationReceiptRetry(input.sessionID, retained)
+  if (retained && isCancellation(retained) && retained.directory === directoryKey(input.directory)) {
+    startCleanupRetry(input.sessionID, retained)
     return { status: "joined" as const, receipt: retained }
   }
   const receipt = cancellationReceipts.get(input.sessionID)
@@ -202,7 +208,7 @@ function cancelMatch(
         match.cancellationSettlementRequired = true
         receipt.settlementRequired = true
       }
-      startCancellationReceiptRetry(sessionID, receipt)
+      startCleanupRetry(sessionID, receipt)
       return receipt
     }
     throw new Error(`Session ${sessionID} cancelled prompt owner is missing its settlement receipt`)
@@ -462,10 +468,24 @@ export function settleRelease(
     receipt.outcome = terminalError ? "failed" : "succeeded"
     if (terminalError && errors.length === 1 && retryWorktree) {
       receipt.retryCleanup = retryWorktree
-      startCancellationReceiptRetry(sessionID, receipt)
+      startCleanupRetry(sessionID, receipt)
     } else {
       receipt.settle(terminalError)
     }
+  }
+  if (match && retryWorktree && receipt?.retryCleanup !== retryWorktree) {
+    // A captured occurrence can finish independently of directory disposal,
+    // durable release and a later generation's cancellation.
+    const signal = createFinishSignal()
+    const retained: CleanupReceipt = {
+      owner: match.abort.signal, directory: match.durableOwner.directory,
+      retryCleanup: retryWorktree, outcome: "failed",
+      finished: signal.finished, settle: signal.finish,
+    }
+    const generations = retainedCleanup.get(sessionID) ?? new Map<AbortSignal, CleanupReceipt>()
+    generations.set(retained.owner, retained)
+    retainedCleanup.set(sessionID, generations)
+    startCleanupRetry(sessionID, retained)
   }
   if (match) {
     const cancellation = receipt?.owner === match.abort.signal ? receipt : undefined
@@ -515,15 +535,14 @@ async function terminatePromptResources(input: {
     try {
       await releaseMarker.release()
     } catch (releaseError) {
-      pending.worktree = releaseMarker.release
-      if (releaseMarker.captured()) retryWorktree = releaseMarker.release
-      else Object.assign(pending, { error: releaseError, attempts: 1 })
+      if (releaseMarker.captured() && !pending.close) retryWorktree = releaseMarker.release
+      else Object.assign(pending, { worktree: releaseMarker.release, error: releaseError, attempts: 1 })
       errors.push(releaseError)
     }
     let durableOwnerRelease: number | undefined = 0
     // Without a captured file occurrence, the durable generation must remain
     // exclusive until retry can observe its own markers under the Git lease.
-    if (pending.close || (pending.worktree && !retryWorktree)) pendingReleases.set(input.sessionID, pending)
+    if (pending.close || pending.worktree) pendingReleases.set(input.sessionID, pending)
     else durableOwnerRelease = await releaseDurableOwnerUntilSettled(pending).catch(error => {
       errors.push(error)
       return 0
@@ -588,6 +607,12 @@ function retryPending(sessionID: string, pending: PendingRelease): Promise<boole
 }
 
 export async function finish(sessionID: string, abort?: AbortSignal, directory?: string, reason?: unknown) {
+  const cleanup = abort && retainedCleanup.get(sessionID)?.get(abort)
+  if (cleanup && (!directory || directoryKey(directory) === directoryKey(cleanup.directory))) {
+    adoptRetainedCleanup(sessionID, cleanup)
+    await cleanup.finished
+    return false
+  }
   const retained = pendingReleases.get(sessionID)
   if (retained && !abort) {
     if (directory && directoryKey(directory) !== directoryKey(retained.authority.directory)) return false
@@ -613,4 +638,3 @@ export async function finish(sessionID: string, abort?: AbortSignal, directory?:
 export async function release(sessionID: string, directory?: string): Promise<void> {
   await finish(sessionID, undefined, directory)
 }
-

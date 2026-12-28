@@ -377,6 +377,22 @@ export namespace SessionPromptOwner {
     )
   }
 
+  function releaseDeadClosingInTransaction(
+    db: Database.TxOrDb, current: Authority, observed: ObservedAuthority | undefined,
+  ): boolean {
+    if (observed?.observation !== "dead_or_reused" || !sameAuthority(current, observed.authority) ||
+        !observed.authority.inbox_closing || !current.inbox_closing || current.active_input_message_id !== null ||
+        current.inbox_wake_seq !== 0 || pendingHandoffInTransaction(db, current.session_id) ||
+        unfinishedAssistants(db, current.session_id).get()) return false
+    const lease = EngineControlActivationLeaseTable
+    const control = SessionControlRecordTable
+    if (db.select({ id: lease.id }).from(control).innerJoin(lease, eq(lease.target_id, control.id))
+      .where(and(eq(control.session_id, current.session_id), eq(lease.target, "session_control"),
+        gt(lease.expires_at, Date.now()))).get()) return false
+    releaseDeadInTransaction(db, { observed })
+    return true
+  }
+
   export function releaseDeadStandbyInTransaction(
     db: Database.TxOrDb,
     current: Authority,
@@ -401,6 +417,7 @@ export namespace SessionPromptOwner {
     current: Authority,
     observed: ObservedAuthority | undefined,
   ): boolean {
+    if (current.inbox_closing) return releaseDeadClosingInTransaction(db, current, observed)
     if (releaseDeadStandbyInTransaction(db, current, observed)) return true
     if (
       observed?.observation !== "dead_or_reused" ||
@@ -442,8 +459,8 @@ export namespace SessionPromptOwner {
         ) {
           return false
         }
+        if (current.inbox_closing) return releaseDeadClosingInTransaction(db, current, observed)
         if (
-          current.inbox_closing ||
           current.inbox_wake_seq !== 0 ||
           pendingHandoffInTransaction(db, input.sessionID) ||
           unfinishedAssistants(db, input.sessionID).get()

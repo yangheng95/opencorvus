@@ -277,6 +277,30 @@ export namespace SessionHarnessDriver {
               reason: op.reason ?? "Session interrupted via HarnessProtocol",
               targetSessionID: session.id,
             })
+            if (!op.expectedInputMessageID && !SessionPromptState.localOwnerGeneration(sessionID, session.directory)) {
+              Database.immediateTransaction((db) => {
+                const controlIDs = SessionControl.pending(sessionID)
+                  .filter(control => control.kind === "manual_summarize")
+                  .map(control => control.id)
+                const cancelMessage = origin.reason || "Compaction cancelled"
+                SessionControl.cancelPendingUnleasedInTransaction(db, {
+                  sessionID,
+                  controlIDs,
+                  error: `CompactionCancelledError: ${cancelMessage}`,
+                  payload: {
+                    error_name: "CompactionCancelledError",
+                    error_reason: "cancelled",
+                    error_message: cancelMessage,
+                    error_data: {
+                      sessionID,
+                      message: cancelMessage,
+                      source: origin.source,
+                      ...(origin.requestID ? { requestID: origin.requestID } : {}),
+                    },
+                  },
+                })
+              })
+            }
             const aborted = await SessionInboxRunner.abortSession({
               session,
               origin,
@@ -284,25 +308,6 @@ export namespace SessionHarnessDriver {
               stopBackground: op.stopBackground === true,
               expectedInputMessageID: op.expectedInputMessageID,
             })
-            if (!op.expectedInputMessageID) {
-              const cancelMessage = origin.reason || "Compaction cancelled"
-              SessionControl.cancelPendingUnleased({
-                sessionID,
-                kinds: ["manual_summarize"],
-                error: `CompactionCancelledError: ${cancelMessage}`,
-                payload: {
-                  error_name: "CompactionCancelledError",
-                  error_reason: "cancelled",
-                  error_message: cancelMessage,
-                  error_data: {
-                    sessionID,
-                    message: cancelMessage,
-                    source: origin.source,
-                    ...(origin.requestID ? { requestID: origin.requestID } : {}),
-                  },
-                },
-              })
-            }
             return {
               submissionID,
               sessionID,

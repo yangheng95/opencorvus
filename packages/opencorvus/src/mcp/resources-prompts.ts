@@ -26,7 +26,7 @@ import { refreshConnectionCapabilityInventory } from "./inventory"
 import { collectMcpPromptPages, collectMcpResourcePages } from "./pagination"
 import { Config } from "../config/config"
 import { exactConnectedRuntime, ensureConfiguredConnections, effectiveRuntimeMcp } from "./project-connections"
-import { state, clients } from "./instance-state"
+import { runInOwningProject, owningProjectDirectory, state, clients } from "./instance-state"
 import { entries } from "@/util/object"
 import { resourceIdentity } from "./catalog-bindings"
 import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js"
@@ -134,6 +134,7 @@ function exactConfiguredServers(
 function bindProjectPrompt(s: McpState, connection: McpConnection, prompt: PromptInfo, timeout: number) {
   const clientName = connection.key
   const definition = JSON.stringify(canonicalConfigValue(prompt))
+  const directory = owningProjectDirectory()
   const generation = connection.listChangeGeneration
 
   async function assertCurrent() {
@@ -153,26 +154,28 @@ function bindProjectPrompt(s: McpState, connection: McpConnection, prompt: Promp
     ...prompt,
     client: clientName,
     async read(args?: Record<string, string>) {
-      await assertCurrent()
-      try {
-        return await connection.client.getPrompt({ name: prompt.name, arguments: args }, mcpRequestOptions(timeout))
-      } catch (error) {
-        log.error("failed to get prompt from MCP server", {
-          clientName,
-          promptName: prompt.name,
-          error: errorMessage(error),
-        })
-        throw error
-      } finally {
+      return runInOwningProject(async () => {
         await assertCurrent()
-      }
+        try {
+          return await connection.client.getPrompt({ name: prompt.name, arguments: args }, mcpRequestOptions(timeout))
+        } catch (error) {
+          log.error("failed to get prompt from MCP server", {
+            clientName,
+            promptName: prompt.name,
+            error: errorMessage(error),
+          })
+          throw error
+        } finally {
+          await assertCurrent()
+        }
+      }, directory)
     },
   }
 }
 
-async function promptsForConfig(config: NonNullable<Config.Info["mcp"]>, defaultTimeout: number | undefined) {
+async function promptsForConfig(config: NonNullable<Config.Info["mcp"]>, defaultTimeout: number | undefined, cwd: string) {
   const s = await state()
-  await ensureConfiguredConnections(s, config, false)
+  await ensureConfiguredConnections(s, config, false, true, false, cwd)
   const clientsSnapshot = await clients()
 
   const inventories = (
@@ -199,13 +202,15 @@ async function promptsForConfig(config: NonNullable<Config.Info["mcp"]>, default
 }
 
 export async function prompts(configSnapshot?: Config.Info) {
-  const cfg = configSnapshot ?? (await Config.getForProjectRuntime())
-  return promptsForConfig((cfg.mcp ?? {}) as NonNullable<Config.Info["mcp"]>, cfg.experimental?.mcp_timeout)
+  return runInOwningProject(async (cwd) => {
+    const cfg = configSnapshot ?? (await Config.getForProjectRuntime())
+    return promptsForConfig((cfg.mcp ?? {}) as NonNullable<Config.Info["mcp"]>, cfg.experimental?.mcp_timeout, cwd)
+  })
 }
 
-async function resourcesForConfig(config: NonNullable<Config.Info["mcp"]>, defaultTimeout: number | undefined) {
+async function resourcesForConfig(config: NonNullable<Config.Info["mcp"]>, defaultTimeout: number | undefined, cwd: string) {
   const s = await state()
-  await ensureConfiguredConnections(s, config, false)
+  await ensureConfiguredConnections(s, config, false, true, false, cwd)
   const clientsSnapshot = await clients()
 
   const result = Object.fromEntries(
@@ -229,81 +234,90 @@ async function resourcesForConfig(config: NonNullable<Config.Info["mcp"]>, defau
 }
 
 export async function resources() {
-  const cfg = await Config.getForProjectRuntime()
-  return resourcesForConfig((cfg.mcp ?? {}) as NonNullable<Config.Info["mcp"]>, cfg.experimental?.mcp_timeout)
+  return runInOwningProject(async (cwd) => {
+    const cfg = await Config.getForProjectRuntime()
+    return resourcesForConfig((cfg.mcp ?? {}) as NonNullable<Config.Info["mcp"]>, cfg.experimental?.mcp_timeout, cwd)
+  })
 }
 
 export async function resourcesForServers(configSnapshot: Config.Info, serverIDs: readonly string[]) {
-  return resourcesForConfig(
-    exactConfiguredServers((configSnapshot.mcp ?? {}) as NonNullable<Config.Info["mcp"]>, serverIDs),
-    configSnapshot.experimental?.mcp_timeout,
-  )
+  return runInOwningProject(async (cwd) => {
+    return resourcesForConfig(
+      exactConfiguredServers((configSnapshot.mcp ?? {}) as NonNullable<Config.Info["mcp"]>, serverIDs),
+      configSnapshot.experimental?.mcp_timeout,
+      cwd,
+    )
+  })
 }
 
 export async function readResource(clientName: string, resourceUri: string, signal?: AbortSignal) {
-  signal?.throwIfAborted()
-  const cfg = await Config.getForProjectRuntime()
-  const s = await state()
-  signal?.throwIfAborted()
-  const runtime = exactConnectedRuntime(s, clientName, cfg.mcp?.[clientName])
+  return runInOwningProject(async () => {
+    signal?.throwIfAborted()
+    const cfg = await Config.getForProjectRuntime()
+    const s = await state()
+    signal?.throwIfAborted()
+    const runtime = exactConnectedRuntime(s, clientName, cfg.mcp?.[clientName])
 
-  if (!runtime) {
-    log.warn("client not found for resource", {
-      clientName: clientName,
-    })
-    throw mcpNotFound(clientName)
-  }
+    if (!runtime) {
+      log.warn("client not found for resource", {
+        clientName: clientName,
+      })
+      throw mcpNotFound(clientName)
+    }
 
-  // The SDK converts ordinary cancellation reasons to request timeouts,
-  // but preserves McpError identity. Only unwrap our own cancellation.
-  const request = new AbortController()
-  const cancel = () => request.abort(new McpError(ErrorCode.RequestTimeout, "Resource read cancelled"))
-  signal?.addEventListener("abort", cancel, { once: true })
-  try {
-    return await runtime.client.readResource(
-      {
-        uri: resourceUri,
-      },
-      { ...mcpRequestOptions(effectiveTimeout(runtime.mcp, cfg.experimental?.mcp_timeout)), signal: request.signal },
-    )
-  } catch (error) {
-    if (signal?.aborted && request.signal.aborted && error === request.signal.reason) throw signal.reason
-    log.error("failed to read resource from MCP server", {
-      clientName: clientName,
-      resourceUri: resourceUri,
-      error: errorMessage(error),
-    })
-    throw error
-  } finally {
-    signal?.removeEventListener("abort", cancel)
-  }
+    // The SDK converts ordinary cancellation reasons to request timeouts,
+    // but preserves McpError identity. Only unwrap our own cancellation.
+    const request = new AbortController()
+    const cancel = () => request.abort(new McpError(ErrorCode.RequestTimeout, "Resource read cancelled"))
+    signal?.addEventListener("abort", cancel, { once: true })
+    try {
+      return await runtime.client.readResource(
+        {
+          uri: resourceUri,
+        },
+        { ...mcpRequestOptions(effectiveTimeout(runtime.mcp, cfg.experimental?.mcp_timeout)), signal: request.signal },
+      )
+    } catch (error) {
+      if (signal?.aborted && request.signal.aborted && error === request.signal.reason) throw signal.reason
+      log.error("failed to read resource from MCP server", {
+        clientName: clientName,
+        resourceUri: resourceUri,
+        error: errorMessage(error),
+      })
+      throw error
+    } finally {
+      signal?.removeEventListener("abort", cancel)
+    }
+  })
 }
 
 export async function withAppClient<T>(
   input: { serverID: string; configDigest: string },
   run: (client: MCPClient, timeout: number) => Promise<T>,
 ): Promise<T> {
-  const cfg = await Config.get()
-  const config = (cfg.mcp ?? {}) as NonNullable<Config.Info["mcp"]>
-  const entry = requireMcpEntry(config, input.serverID)
-  const s = await state()
-  const runtimeEntry = effectiveRuntimeMcp(s, input.serverID, entry)
-  if (!isMcpConfigured(runtimeEntry) || runtimeEntry.enabled === false) {
-    throw new Error(`MCP App server ${input.serverID} is not enabled`)
-  }
-  const currentDigest = mcpConfigDigest(input.serverID, runtimeEntry)
-  if (currentDigest !== input.configDigest) {
-    throw new Error(`MCP App server ${input.serverID} configuration changed after the artifact was created`)
-  }
-  await ensureConfiguredConnections(s, { [input.serverID]: entry })
-  const currentConfig = await Config.get()
-  const currentEntry = requireMcpEntry((currentConfig.mcp ?? {}) as NonNullable<Config.Info["mcp"]>, input.serverID)
-  const runtime = exactConnectedRuntime(s, input.serverID, currentEntry)
-  if (!runtime) {
-    throw new Error(`MCP App server ${input.serverID} is not connected`)
-  }
-  if (mcpConfigDigest(input.serverID, runtime.mcp) !== input.configDigest) {
-    throw new Error(`MCP App server ${input.serverID} configuration changed after the artifact was created`)
-  }
-  return run(runtime.client, effectiveTimeout(runtime.mcp, currentConfig.experimental?.mcp_timeout))
+  return runInOwningProject(async (cwd) => {
+    const cfg = await Config.get()
+    const config = (cfg.mcp ?? {}) as NonNullable<Config.Info["mcp"]>
+    const entry = requireMcpEntry(config, input.serverID)
+    const s = await state()
+    const runtimeEntry = effectiveRuntimeMcp(s, input.serverID, entry)
+    if (!isMcpConfigured(runtimeEntry) || runtimeEntry.enabled === false) {
+      throw new Error(`MCP App server ${input.serverID} is not enabled`)
+    }
+    const currentDigest = mcpConfigDigest(input.serverID, runtimeEntry)
+    if (currentDigest !== input.configDigest) {
+      throw new Error(`MCP App server ${input.serverID} configuration changed after the artifact was created`)
+    }
+    await ensureConfiguredConnections(s, { [input.serverID]: entry }, true, true, false, cwd)
+    const currentConfig = await Config.get()
+    const currentEntry = requireMcpEntry((currentConfig.mcp ?? {}) as NonNullable<Config.Info["mcp"]>, input.serverID)
+    const runtime = exactConnectedRuntime(s, input.serverID, currentEntry)
+    if (!runtime) {
+      throw new Error(`MCP App server ${input.serverID} is not connected`)
+    }
+    if (mcpConfigDigest(input.serverID, runtime.mcp) !== input.configDigest) {
+      throw new Error(`MCP App server ${input.serverID} configuration changed after the artifact was created`)
+    }
+    return run(runtime.client, effectiveTimeout(runtime.mcp, currentConfig.experimental?.mcp_timeout))
+  })
 }

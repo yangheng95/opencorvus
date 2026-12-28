@@ -135,10 +135,23 @@ export function owningProjectDirectory(explicitDirectory?: string): string {
   return Instance.directory
 }
 
-export async function owningProjectState(explicitDirectory?: string): Promise<McpState> {
+/** Configuration and generations belong to the primary project. A local
+ * server still launches in the directory that requested the operation. */
+export async function runInOwningProject<R>(
+  fn: (executionDirectory: string) => Promise<R>, explicitDirectory?: string,
+): Promise<R> {
   const target = owningProjectDirectory(explicitDirectory)
-  if (sameMcpDirectory(target, Instance.directory)) return state()
-  return Instance.provideProjectIdentity({ directory: target, fn: () => state() })
+  const directory = Instance.directory
+  if (sameMcpDirectory(target, directory)) return fn(directory)
+  const projectID = Instance.project.id
+  return Instance.provideProjectIdentity({ directory: target, fn: () => {
+    if (Instance.project.id !== projectID) throw new Error("MCP project owner changed during admission")
+    return fn(directory)
+  } })
+}
+
+export async function owningProjectState(explicitDirectory?: string): Promise<McpState> {
+  return runInOwningProject(() => state(), explicitDirectory)
 }
 
 export async function closeHostSessionServer(serverName: string): Promise<void> {
@@ -168,7 +181,7 @@ export async function state() {
 }
 
 export async function clients() {
-  return state().then((state) => state.clients)
+  return owningProjectState().then((state) => state.clients)
 }
 
 export async function connectionStats() {

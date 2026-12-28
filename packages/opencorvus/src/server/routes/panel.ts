@@ -102,7 +102,7 @@ export function PanelRoutes() {
         validator("json", ControlMessageInput),
         async (c) => {
           const input = c.req.valid("json")
-          await ControlMessage.assertPublicSessionAuthority(input)
+          const admission = await ControlMessage.admit(input, c.req.raw.signal)
           c.header("X-Accel-Buffering", "no")
           c.header("X-Content-Type-Options", "nosniff")
           return streamProjectSSE(c, Instance.directory, async (stream, bind) => {
@@ -113,8 +113,8 @@ export function PanelRoutes() {
               })
             })
             try {
-              const result = await ControlMessage.handleStream(
-                input,
+              const result = await ControlMessage.executeStream(
+                admission,
                 bind((event) => { void writer.write(JSON.stringify(event)) }),
                 { signal },
               )

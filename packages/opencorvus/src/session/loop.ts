@@ -473,6 +473,7 @@ export namespace SessionLoop {
 
     void (async () => {
       let standby: Standby | undefined
+      let permissionWait = false
       try {
         input.permissionHandoff?.started()
         const taskRootCoordinator = createTaskRootTurnCoordinator()
@@ -525,6 +526,13 @@ export namespace SessionLoop {
             ? await runInActiveInstance(runAcceptedTurn)
             : await lifecycle.runAsActivity(runAcceptedTurn)
 
+          if (outcome.type === "permission-wait") {
+            // The permission continuation owns the next turn. Closing transfers
+            // the durable inbox revision without publishing a terminal reply.
+            permissionWait = true
+            SessionPromptState.beginTermination(sessionID, abort, directory)
+            break
+          }
           if (outcome.type === "stop") break
           standby = outcome
           await lifecycle.runOutside(async () => outcome.waitForWake)
@@ -566,7 +574,7 @@ export namespace SessionLoop {
             if (abort.aborted) SessionRuntimeContractStore.failConsumedWake(sessionID, abort.reason, closing)
             else SessionRuntimeContractStore.settleConsumedWake(sessionID, closing)
           }
-          if (!resumed) await settleInboxOnLoopExit({ session, directory })
+          if (!resumed && !permissionWait) await settleInboxOnLoopExit({ session, directory })
         } catch (error) {
           if (closing) SessionRuntimeContractStore.failConsumedWake(sessionID, error, closing)
           log.error("session prompt resources failed to settle", {

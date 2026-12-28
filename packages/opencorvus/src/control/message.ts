@@ -24,6 +24,16 @@ import { assertPublicSessionOperationAuthority } from "@/mission/public-session-
 import { BusPublicationOutboxTable } from "@/bus/bus.sql"
 import { assistantAcceptsInputSql, isCompletedReplyToUserMessage, isSettledReplyToUserMessage } from "@/session/completed-reply"
 import { rawToolResultOutput } from "@/session/tool-result-normalization"
+import path from "node:path"
+import { Global } from "@/global"
+import { withProcessLock, CROSS_PROCESS_LOCK_RETRY } from "@/util/process-lock"
+import { EffectiveConfig } from "@/config/effective"
+import { resolveSessionMessageIdentity } from "@/session/message-identity"
+import { provideInitializedProjectExecution } from "@/project/independent-project-execution"
+import {
+  claimPreparedUserMessageRuntime, materializeUserMessage, persistMaterializedUserMessageBatchInTransaction,
+  preflightUserMessageModel, preparedUserMessageFromPreflight, bindMaterializedUserMessagePersistenceAuthority,
+} from "@/session/prompt/parts"
 
 const log = Log.create({ service: "control-message" })
 
@@ -129,14 +139,60 @@ export namespace ControlMessage {
 
   export async function assertPublicSessionAuthority(raw: z.input<typeof ControlMessageInput>): Promise<void> {
     const input = ControlMessageInput.parse(raw)
-    assertTaskBindingAuthority(input)
-    await resolveReusableSession(input)
-    await validateRequestedModel(input)
+    await inspectAdmission(input, buildControlRequestIdentity(Instance.project.id, input))
+  }
+
+  export async function admit(raw: z.input<typeof ControlMessageInput>, signal?: AbortSignal, onStart?: () => void) {
+    const input = ControlMessageInput.parse(raw)
+    const identity = buildControlRequestIdentity(Instance.project.id, input)
+    const accept = async () => {
+      signal?.throwIfAborted()
+      const inspected = await inspectAdmission(input, identity)
+      onStart?.()
+      signal?.throwIfAborted()
+      if ("accepted" in inspected) return inspected.accepted
+      const { reusable, requestedModel } = inspected
+      const session = reusable?.info ?? Session.prepareRootNext({
+        kind: "assistant", directory: Instance.directory, title: `Panel control (${input.surface})`,
+      })
+      SessionPromptState.assertLocalPromptIdle(session.id)
+      const inputID = Identifier.ascending("message")
+      const prompt = SessionPrompt.PromptInput.parse({
+        sessionID: session.id, messageID: inputID, agent: "control", author: "user",
+        model: requestedModel, byteMaterializationProjectID: session.projectID,
+        extra: ProjectMemory.userInputExtra({ surface: "control.message", literalText: input.text }),
+        parts: buildUserParts(input),
+      })
+      const layers = await EffectiveConfig.layers(reusable ? { sessionID: session.id } : undefined)
+      const config = await layers.effective()
+      const agent = await resolveSessionMessageIdentity({ session, requestedAgentID: prompt.agent, config })
+      const modelPreflight = await preflightUserMessageModel({ prompt, config, layers, identity: agent })
+      const prepared = preparedUserMessageFromPreflight({ prompt, config, identity: agent, modelPreflight, session })
+      using _claim = claimPreparedUserMessageRuntime(prepared)
+      const message = await materializeUserMessage(prompt, {
+        prepared, signal, ...(!reusable && {
+          executionAuthorityResolution: { expected: { kind: "conversation" }, pendingSession: session },
+        }),
+      })
+      const bound = identity ? bindMaterializedUserMessagePersistenceAuthority(message, {
+        extra: { ...message.info.extra, controlRequest: identity }, inputFingerprint: message.inputFingerprint,
+      }) : message
+      Database.immediateTransaction(db => {
+        signal?.throwIfAborted()
+        SessionPromptState.assertLocalPromptIdle(session.id)
+        if (!reusable) Session.persistPreparedNextInTransaction(db, session, signal)
+        persistMaterializedUserMessageBatchInTransaction([bound], () => ({ signal }))
+      })
+      return { input, control: reusable ?? { info: session, created: true }, inputID } satisfies Admission
+    }
+    if (!identity) return accept()
+    const key = createHash("sha256").update(identity.key).digest("hex")
+    return withProcessLock(path.join(Global.Path.state, `control-${key}`),
+      { realpath: false, retries: CROSS_PROCESS_LOCK_RETRY, signal }, accept)
   }
 
   export async function handle(raw: z.input<typeof ControlMessageInput>) {
-    const input = ControlMessageInput.parse(raw)
-    const runResult = await run(input)
+    const runResult = await run(await admit(raw))
     if (runResult.type !== "completed") throw new Error("Non-streaming control message aborted unexpectedly")
     return runResult.result
   }
@@ -146,8 +202,19 @@ export namespace ControlMessage {
     onEvent: StreamCallback,
     options: { signal: AbortSignal },
   ) {
-    const input = ControlMessageInput.parse(raw)
-    const runResult = await run(input, onEvent, options)
+    try {
+      const admission = await admit(raw, options.signal, () => onEvent(PanelMessageStreamEvent.parse({ type: "start" })))
+      return await executeStream(admission, onEvent, options, true)
+    } catch (error) {
+      if (!options.signal.aborted) throw error
+    }
+  }
+
+  export async function executeStream(
+    admission: Admission, onEvent: StreamCallback, options: { signal: AbortSignal }, started = false,
+  ) {
+    if (!started) onEvent(PanelMessageStreamEvent.parse({ type: "start" }))
+    const runResult = await run(admission, onEvent, options)
     return runResult.type === "completed" ? runResult.result : undefined
   }
 }
@@ -169,7 +236,15 @@ type ControlRequestIdentity = {
   fingerprint: string
 }
 
-const inflightControlRequests = new Map<string, { fingerprint: string; promise: Promise<RunResult> }>()
+type Admission = {
+  input: z.infer<typeof ControlMessageInput>
+  control: ControlSession
+  inputID: string
+  replay?: { settled: Message.WithParts; messages: Message.WithParts[] }
+}
+
+// Share execution listeners only. The durable input is the request authority.
+const inflightControlRequests = new Map<string, Promise<RunResult>>()
 
 function buildControlRequestIdentity(
   projectID: string,
@@ -204,7 +279,7 @@ function lookupDurableControlRequest(
   projectID: string,
   identity: ControlRequestIdentity,
 ): { sessionID: string; messageID: string; fingerprint: string } | undefined {
-  const row = Database.use((db) =>
+  const rows = Database.use((db) =>
     db
       .select({
         sessionID: MessageTable.session_id,
@@ -218,51 +293,61 @@ function lookupDurableControlRequest(
           eq(SessionTable.project_id, projectID),
           sessionNotDeletedSql(SessionTable.id),
           sql`json_extract(${MessageTable.data}, '$.role') = 'user'`,
+          sql`json_extract(${MessageTable.data}, '$.copySources') IS NULL`,
+          sql`json_extract(${MessageTable.data}, '$.agent') = 'control'`,
+          sql`json_extract(${MessageTable.data}, '$.author') = 'user'`,
           sql`json_extract(${MessageTable.data}, '$.extra.controlRequest.key') = ${identity.key}`,
         ),
       )
-      .get(),
+      .limit(2).all(),
   )
-  return row && typeof row.fingerprint === "string" ? row : undefined
+  const [row] = rows
+  if (rows.length > 1 || (row && row.fingerprint !== identity.fingerprint))
+    throw new ControlMessageRequestConflictError({
+      requestID: identity.requestID, surface: identity.surface, sessionID: row.sessionID,
+      message: rows.length > 1 ? "Multiple original control request owners" : "Control request ID already has a different payload",
+    })
+  return row
 }
 
-async function run(
-  input: z.infer<typeof ControlMessageInput>,
-  onEvent?: StreamCallback,
-  streamOptions?: { signal: AbortSignal },
-): Promise<RunResult> {
-  const projectID = Instance.project.id
-  const requestIdentity = buildControlRequestIdentity(projectID, input)
-  if (requestIdentity) {
-    const inflight = inflightControlRequests.get(requestIdentity.key)
-    if (inflight) {
-      if (inflight.fingerprint !== requestIdentity.fingerprint) {
-        throw new ControlMessageRequestConflictError({
-          requestID: requestIdentity.requestID,
-          surface: requestIdentity.surface,
-          sessionID: input.sessionID ?? "",
-          message: `Control request_id "${requestIdentity.requestID}" is already in flight with a different payload`,
-        })
-      }
-      if (onEvent) onEvent(PanelMessageStreamEvent.parse({ type: "start" }))
-      return await inflight.promise
-    }
-    const promise = runOwned(input, requestIdentity, onEvent, streamOptions)
-    inflightControlRequests.set(requestIdentity.key, { fingerprint: requestIdentity.fingerprint, promise })
-    try {
-      return await promise
-    } finally {
-      if (inflightControlRequests.get(requestIdentity.key)?.promise === promise) {
-        inflightControlRequests.delete(requestIdentity.key)
-      }
-    }
+async function inspectAdmission(input: Admission["input"], identity?: ControlRequestIdentity): Promise<
+  { accepted: Admission } | { reusable?: ControlSession; requestedModel: Awaited<ReturnType<typeof validateRequestedModel>> }
+> {
+  assertTaskBindingAuthority(input)
+  controlPromptContextForMessage(input)
+  const reusable = await resolveReusableSession(input)
+  const existing = identity && lookupDurableControlRequest(Instance.project.id, identity)
+  if (!existing) return { reusable, requestedModel: await validateRequestedModel(input) }
+  const info = await Session.getInProject({ sessionID: existing.sessionID, projectID: Instance.project.id })
+  assertPublicSessionOperationAuthority(info, "session.prompt")
+  const messages = controlReplies(info.id, existing.messageID)
+  const settled = messages.findLast(message => isSettledReplyToUserMessage(message, existing.messageID))
+  return { accepted: {
+    input, control: { info, created: false }, inputID: existing.messageID,
+    ...(settled && { replay: { settled, messages } }),
+  } }
+}
+
+async function run(admission: Admission, onEvent?: StreamCallback, options?: { signal: AbortSignal }): Promise<RunResult> {
+  if (options?.signal.aborted) return { type: "aborted" }
+  const { inputID, replay } = admission
+  if (replay) {
+    rethrowAssistantError(replay.settled)
+    return { type: "completed", result: buildResult(replay.settled, replay.messages) }
   }
-  return await runOwned(input, undefined, onEvent, streamOptions)
+  const inflight = inflightControlRequests.get(inputID)
+  if (inflight) return inflight
+  const promise = runOwned(admission, onEvent, options)
+  inflightControlRequests.set(inputID, promise)
+  try {
+    return await promise
+  } finally {
+    inflightControlRequests.delete(inputID)
+  }
 }
 
 async function runOwned(
-  input: z.infer<typeof ControlMessageInput>,
-  requestIdentity: ControlRequestIdentity | undefined,
+  { input, control, inputID }: Admission,
   onEvent?: StreamCallback,
   streamOptions?: { signal: AbortSignal },
 ): Promise<RunResult> {
@@ -271,7 +356,6 @@ async function runOwned(
     input: payload,
     stream: !!onEvent,
   })
-  let control: ControlSession | undefined
   let promptOwner: AbortSignal | undefined
   let abortSettle: Promise<boolean> | undefined
   const signal = streamOptions && AbortSignal.any([streamOptions.signal])
@@ -280,44 +364,8 @@ async function runOwned(
 
   try {
     signal?.throwIfAborted()
-    assertTaskBindingAuthority(input)
-    let inputID: string | undefined
-    if (requestIdentity) {
-      const existing = lookupDurableControlRequest(Instance.project.id, requestIdentity)
-      if (existing) {
-        if (existing.fingerprint !== requestIdentity.fingerprint) {
-          throw new ControlMessageRequestConflictError({
-            requestID: requestIdentity.requestID,
-            surface: requestIdentity.surface,
-            sessionID: existing.sessionID,
-            message: `Control request_id "${requestIdentity.requestID}" was already used with a different payload`,
-          })
-        }
-        const turnMessages = controlReplies(existing.sessionID, existing.messageID)
-        const settled = turnMessages.findLast((message) => isSettledReplyToUserMessage(message, existing.messageID))
-        if (settled) {
-          if (onEvent) onEvent(PanelMessageStreamEvent.parse({ type: "start" }))
-          rethrowAssistantError(settled)
-          return { type: "completed", result: buildResult(settled, turnMessages) } satisfies RunResult
-        }
-        const existingSession = await Session.getInProject({
-          sessionID: existing.sessionID,
-          projectID: Instance.project.id,
-        })
-        control = { info: existingSession, created: false }
-        inputID = existing.messageID
-      }
-    }
-    const requestedModel = await validateRequestedModel(input)
-    if (!control) {
-      const reusableControl = await resolveReusableSession(input)
-      signal?.throwIfAborted()
-      control = await resolveSession(input, reusableControl, signal)
-    }
     const controlSession = control
     if (signal?.aborted) return { type: "aborted" } satisfies RunResult
-    if (signal) SessionPromptState.assertLocalPromptIdle(controlSession.info.id)
-    inputID ??= Identifier.ascending("message")
     const settleOwnedPrompt = () => {
       const owner = promptOwner
       if (!owner) return
@@ -368,28 +416,14 @@ async function runOwned(
           onEvent(PanelMessageStreamEvent.parse({ type: "tool", tool: part.tool }))
         }),
       )
-      onEvent(PanelMessageStreamEvent.parse({ type: "start" }))
     }
 
-    const agent = "control"
-    const parts = buildUserParts(input)
-    const promptContext = controlPromptContextForMessage(input)
-
     const executePrompt = () =>
-      withControlPromptContext(controlSession.info.id, promptContext, () =>
-        SessionPrompt.prompt({
-          sessionID: controlSession.info.id,
-          messageID: inputID,
-          author: "user",
-          agent,
-          ...(requestedModel ? { model: requestedModel } : {}),
-          byteMaterializationProjectID: controlSession.info.projectID,
-          extra: {
-            ...ProjectMemory.userInputExtra({ surface: "control.message", literalText: input.text }),
-            ...(requestIdentity ? { controlRequest: requestIdentity } : {}),
-          },
-          parts,
-        }, { signal }),
+      withControlPromptContext(controlSession.info.id, controlPromptContextForMessage(input), () =>
+        provideInitializedProjectExecution({
+          directory: controlSession.info.directory, signal,
+          fn: () => SessionPrompt.loop({ sessionID: controlSession.info.id, reply_to_message_id: inputID, peer_wait_signal: signal }),
+        }),
       )
     const result = await (signal
       ? SessionPrompt.withPromptOwnerCapture(
@@ -521,27 +555,6 @@ async function resolveReusableSession(input: z.infer<typeof ControlMessageInput>
       created: false,
     } satisfies ControlSession
   }
-}
-
-async function resolveSession(
-  input: z.infer<typeof ControlMessageInput>,
-  reusable: ControlSession | undefined,
-  signal?: AbortSignal,
-): Promise<ControlSession> {
-  if (reusable) return reusable
-  // Control Agent turns run with conversation execution authority and pass any
-  // validated taskID through ControlPromptContext rather than attaching the
-  // control Session underneath a Task's durable worker lineage.
-  const info = await Session.createNext({
-    kind: "assistant",
-    directory: Instance.directory,
-    signal,
-    title: `Panel control (${input.surface})`,
-  })
-  return {
-    info,
-    created: true,
-  } satisfies ControlSession
 }
 
 const PanelToolObservation = z

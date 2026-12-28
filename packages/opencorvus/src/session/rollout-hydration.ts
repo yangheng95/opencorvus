@@ -440,8 +440,13 @@ function prepareRolloutMessages(
   function rebindUser(source: Message.User, id: string): Message.User {
     const { orderKey: _orderKey, ...rest } = source
     const user = { ...rest, id, sessionID: targetSessionID }
+    if (user.extra) {
+      const { controlRequest: _controlRequest, ...history } = user.extra
+      if (Object.keys(history).length) user.extra = history
+      else delete user.extra
+    }
     if (source.copySources) return user
-    const extra = source.extra
+    const extra = user.extra
     const enforcement = extra?.structured_output_enforcement
     const hook = extra?.stop_hook
     if (source.author === "orchestrator" && enforcement) {

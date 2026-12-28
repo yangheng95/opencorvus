@@ -3,6 +3,7 @@ import { Config } from "../config/config"
 import {
   hostSessionConnectionOwners,
   owningProjectDirectory,
+  runInOwningProject,
   sameMcpDirectory,
   state,
   stateSource,
@@ -57,12 +58,6 @@ function liveHostSessionCatalogEntry(
     }
   }
   return undefined
-}
-
-async function runInOwningProject<R>(fn: () => Promise<R>, explicitDirectory?: string): Promise<R> {
-  const target = owningProjectDirectory(explicitDirectory)
-  if (sameMcpDirectory(target, Instance.directory)) return fn()
-  return Instance.provideProjectIdentity({ directory: target, fn })
 }
 
 export async function projectStatus() {

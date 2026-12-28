@@ -13,7 +13,7 @@ import { Database } from "@/storage/db"
 import { SessionPromptReplyError, SessionPromptState } from "./prompt/state"
 import { SessionPromptOwner } from "./prompt/owner"
 import { SessionRuntimeContractStore, type SessionRuntimeContract as RuntimeContract } from "./runtime-contract"
-import { readReplyForAdmission, throwIfOperatorStoppedInput } from "./completed-reply"
+import { isSettledReplyToUserMessage, readReplyForAdmission, throwIfOperatorStoppedInput } from "./completed-reply"
 import { maintenanceSummaryFailureMessage } from "@/runtime/agent-loop"
 import * as compactionControl from "./loop-compaction-control"
 import * as stepHooks from "./loop-step-hooks"
@@ -156,7 +156,11 @@ export async function resolvePromptFinalMessage(input: {
     limit: 1,
   })
   if (message?.info.role !== "assistant") return
-  if (message.info.summary !== true) return { message, resultMode: "reply" as const }
+  if (message.info.time.completed === undefined) return
+  if (message.info.summary !== true) {
+    if (isSettledReplyToUserMessage(message, message.info.parentID)) return { message, resultMode: "reply" as const }
+    return
+  }
   if (input.resultMode === "summary") return { message, resultMode: "summary" as const }
   if (!input.abort.aborted) throw new Error(maintenanceSummaryFailureMessage(message))
 }
