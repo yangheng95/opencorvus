@@ -154,6 +154,7 @@ export function createInlineVegaView(input: {
   type InspectableVegaView = {
     tooltip?: () => VegaTooltipHandler | undefined
     scenegraph?: () => { root?: unknown } | undefined
+    origin?: () => number[] | undefined
     padding?: () => number | { left?: number; top?: number } | undefined
   }
 
@@ -175,7 +176,7 @@ export function createInlineVegaView(input: {
     }
     if (!keyboardStatus || keyboardStatus.parentElement !== host) {
       keyboardStatus = host.ownerDocument.createElement("div")
-      keyboardStatus.className = "sr-only"
+      keyboardStatus.className = "msg-artifact-vega__kbd-status"
       keyboardStatus.setAttribute("role", "status")
       keyboardStatus.setAttribute("aria-live", "polite")
       keyboardStatus.dataset.ui = "vega-keyboard-status"
@@ -193,13 +194,16 @@ export function createInlineVegaView(input: {
     const pad = typeof view?.padding === "function" ? view.padding() : undefined
     const paddingLeft = typeof pad === "number" ? pad : typeof pad?.left === "number" ? pad.left : 0
     const paddingTop = typeof pad === "number" ? pad : typeof pad?.top === "number" ? pad.top : 0
+    const viewOrigin = typeof view?.origin === "function" ? view.origin() : undefined
+    const originX = Array.isArray(viewOrigin) && typeof viewOrigin[0] === "number" && Number.isFinite(viewOrigin[0]) ? viewOrigin[0] : 0
+    const originY = Array.isArray(viewOrigin) && typeof viewOrigin[1] === "number" && Number.isFinite(viewOrigin[1]) ? viewOrigin[1] : 0
     const scene = typeof view?.scenegraph === "function" ? view.scenegraph() : undefined
     const root = scene && typeof scene === "object" && "root" in scene ? scene.root : scene
     const points = extractScenegraphMarkPoints(root, {
       left: surfaceRect.left,
       top: surfaceRect.top,
-      paddingLeft,
-      paddingTop,
+      paddingLeft: originX + paddingLeft,
+      paddingTop: originY + paddingTop,
     })
     return { points, surfaceRect }
   }

@@ -159,18 +159,31 @@
 }
 
 .msg-artifact-vega:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--accent));
+  outline: calc(2px * var(--ui-scale)) solid var(--accent);
   outline-offset: -2px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--oc-radius-sm);
 }
 
 .msg-artifact-vega__kbd-highlight {
   position: absolute;
+  box-sizing: border-box;
   pointer-events: none;
-  border: 2px solid var(--focus-ring, var(--accent));
-  border-radius: var(--radius-xs, 3px);
+  border: 2px solid var(--accent);
+  border-radius: var(--oc-radius-xs);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--surface) 80%, transparent);
   z-index: 2;
+}
+
+.msg-artifact-vega__kbd-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 
 .msg-artifact-vega.vega-embed {
@@ -258,11 +271,11 @@
   display: inline-flex;
   align-items: center;
   padding: 2px var(--ui-gap-sm);
-  border-radius: var(--radius-pill, 999px);
+  border-radius: var(--oc-radius-pill);
   font-size: var(--ui-font-caption);
   font-weight: 500;
   line-height: 1.3;
-  color: var(--accent-text, var(--accent));
+  color: var(--accent);
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   white-space: nowrap;
 }
