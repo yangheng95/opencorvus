@@ -100,6 +100,45 @@
 
 ---
 
-## 五、交付台账（实施与复验完成后回填）
+## 五、交付台账（实施与实机复验完成）
 
-> 待 Step 5–Step 7 全部提交、实机验证、高清审图与推送完成后回填精确提交哈希、验证命令、实机结果与截图清单。
+### 5.1 本轮交付提交清单（`main` 分支）
+
+| 序号 | 提交哈希 | 范围与说明 |
+| --- | --- | --- |
+| 1 | `b9d9306dd` | 落盘本方案（含 Recall 与 4 项共享机制横向审计）及双 README 索引登记 |
+| 2 | `fa10eec72` | 后端与 CLI 全量 8 项修复（`CG-01`–`CG-04`、`CG2-01`–`CG2-05`）及正向契约测试与受影响旧测试同步（28 文件） |
+| 3 | `01190612b` | 前端工作台全量 6 项修复（`CH-01`–`CH-06`）与纯 `.ts` 逻辑正向单元测试（15 文件，零改动脏 i18n 文件） |
+| 4 | `b0cd89eb3` | 将任务删除态查询 `isTaskDeleted` 收口至 `engine/task-project-read.ts` 以满足 `api:routes-check` 服务层边界，并同步生成 SDK 搜索参数 JSDoc（3 文件） |
+| 5 | `b43387436` | 高清审图首轮复盘修复：支持 Vega 运行时 `SceneGroup` 根节点遍历与外层代码滚动容器探测（3 文件） |
+| 6 | `28134f66b` | 高清审图二轮复盘修复：放行 Vega-Lite `group` 类型 `role="frame"` 顶层容器遍历，并在 `editor-core.tsx` 修复 `Go to line` `scrollIntoView` 与多帧 `ResizeObserver` 收起竞态（3 文件） |
+| 7 | `f981cea03` | 高清审图终轮打磨：Vega 键盘高亮叠加 `view.origin() + padding` 像素级对齐、`msg-artifact-vega__kbd-status` 视觉隐藏收口、替换 6 处未注册 CSS 令牌为合法设计令牌（2 文件） |
+
+### 5.2 自动化正向契约验证与构建门禁
+
+- **后端新契约测试**：`bun test test/harness-slices-cg-ch-backend-remediation.test.ts` — **6 pass / 0 fail（104 expect()）**
+- **后端关联回归测试**：`project-route-context.test.ts`、`pty-project-identity.test.ts`、`harness-slices-ae-af-astra-remediation.test.ts`、`harness-round15-18331-astra-remediation.test.ts`、`harness-round16-18341-astra-remediation.test.ts`、`harness-slices-cc-cd-backend-remediation.test.ts` — **50 pass / 0 fail**
+- **后端静态检查与拓扑**：`packages/opencorvus` `typecheck` — **PASS**；`check:module-topology` — **PASS（0 cycles）**
+- **前端纯逻辑单元测试与静态检查**：`packages/overlay` `test:unit test/harness-slices-cg-ch-ui-contracts.test.ts` — **5 pass / 0 fail（28 expect()）**；`check:i18n` — **PASS**；`typecheck` — **PASS**；`messages.07-tables-charts-diff.css` 在 `check:css-tokens` 中 **0 unresolved tokens**
+- **干净快照接口与文档门禁**：`packages/sdk/js build` — **PASS**；`docs:api` — **PASS**；`api:routes-check` — **PASS（73 files, 14 streams）**；`docs:check` — **PASS（483 ops, 29 groups）**；`packages/overlay build` — **PASS（最终产物 `assets/main-CpJuz047.js`、`inline-vega-view-INHBzdAj.js`，`check:renderer-surface` PASS）**
+- **规格索引校验**：`bun run check:architecture-index` — **PASS**
+
+### 5.3 端口 `18637` 实机后端与可见 GUI Chromium（`headless: false`）逐项复验结果
+
+- **实机报告**：`scratch/slices-cg-ch/verify-18637-report.json`（服务端健康 `healthy: true`，加载最新构建 `assets/main-CpJuz047.js`，浏览器全程 `pageErrors: []`，优雅关机 `POST /shutdown -> 200 ok`）
+- **后端实机探针（`127.0.0.1:18637`）**：
+  - `CG-01`：`GET /project/current` 打开临时项目 `B`（`afterOpen: true`）→ `DELETE /project/current` 删除（`afterDrop: false`）→ 11 项失败/被动读/诊断/缺失资源探针全部 `hasB: false`（`POST /lsp/diagnostics` 400、`GET /pty` 200、`GET /terminal/profiles` 200、`GET /plugin/cg-notes/status` 404、`GET /browser/sessions?limit=1` 400、`GET /mission-skill/settings` 200、`GET /skill/issues` 200、`GET /mission/missing/status` 404、`GET /export/session/missing` 404、`GET /expert-squad/search` 200、`PATCH /space/artifacts/missing/pin` 404）→ 显式重新打开 `GET /project/current`（`200`，`afterReopen: true`）→ 清理删除完成。
+  - `CG-02`：`GET /mission?limit=1` 返回 `200`；拼错键 `?limt=1`、`?archive=true`、`?serach=north` 全部返回 `400`。
+  - `CG-03`：`GET /skill/mounts?expertSquadID=dynamic` 返回 `200`（`active_profile: "dynamic"`）；错误大小写 `?expertSquadId=dynamic` 返回 `400`。
+- **可见 GUI Chromium 高清人工审图清单（全部已通过 `read_file` `MediaResolution: "high"` 逐张复核确认）**：
+  - `CH-01`（`verify-shots/verify-ch01-quote-focused.png`）：展开 `document@1` 选中正文点击 Quote to AI 后，顶层 popover 关闭（`openPopovers: 0`）、背景解除阻塞、输入框直接获焦（`activeIsComposer: true`）且紧接键入的后续文本完整进入输入框。
+  - `CH-02`（`verify-shots/verify-ch02-chart-kbd.png`）：移走鼠标后 `Tab` 聚焦 `.msg-artifact-vega`（`role="region"`），`ArrowRight` 遍历至 `AX104`，柱体高亮框像素级贴合 `AX104` 柱体，原生 Vega tooltip 清晰显示 `Route AX104 / Trips 37`，`role="status"` 无障碍文本正确更新且完全无视觉外露。
+  - `CH-03`（`verify-shots/verify-ch03-before.png` → `verify-shots/verify-ch03-diagram-return.png`）：原尺寸流程图右移至贴边（`scrollLeft: 766`）→ Expand 展开（`scrollLeft: 141`）→ `Escape` 返回后精确恢复 `scrollLeft: 766`，右侧 `Clear? → Escalate / Release → Reassign` 分支原位无偏移。
+  - `CH-04`（`verify-shots/verify-ch04-code-return.png`）：展开 HTML 源码跳转第 38 行后按 `Escape` 收起回右侧栏，底部状态栏为 `Ln 38, Col 1`，窄视口同步显示第 `34–43` 行，第 38 行（`margin: 0 0 8px;`）居中可见。
+  - `CH-05`（`verify-shots/verify-ch05-before.png` → `verify-shots/verify-ch05-csv-cancel.png`）：`1280×720` `110%` 窄右侧栏 `routes.csv` 表格双击最右列 `Lin` 引发临时右移（`scrollLeft: 0 → 73`），按 `Escape` 取消后精确恢复 `scrollLeft: 0`，`AX101` 与获焦单元格 `Lin` 完整同屏无裁切。
+  - `CH-06`（`verify-shots/verify-ch06-html-draft-preview.png` → `verify-shots/verify-ch06-space-draft.png`）：编辑 HTML 草稿并切回 Preview 模式后，`Locally modified` 徽章在标题栏常驻可见；返回 Space 检视器后标题栏显示 `Locally modified` 徽章，元信息实时显示草稿 UTF-8 字节数 `1,866 bytes (Locally modified)`（原发布为 `1,861 bytes`）。
+
+### 5.4 隔离清理与推送校验
+
+- 已清理临时隔离目录 `head-snapshot`、`verify-home-ch`、`verify-tmp-ch`、`verify-proj-b`（保留审计报告、原始截图、`verify-shots/` 及 `verify-18637-report.json` 作为证据）；`AUTH_FILES=0`，端口 `18631`–`18637` 全零监听。
+- 已执行 `git fetch origin main`、校验待推送提交集并经完整 `.husky/pre-push` 推送至 `origin/main`。
