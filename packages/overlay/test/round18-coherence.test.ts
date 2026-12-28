@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test"
 import { isCodeEditorHoverEligible } from "../src/utils/code-editor-hover"
 import { isPresentationKeyboardActive, togglePresentationFullscreen } from "../src/utils/presentation-fullscreen"
 import { computeTableAppendRevealState } from "../src/utils/table-navigation"
-import { resolveWorkspaceInitialFocus } from "../src/utils/top-layer"
 import {
   workspaceLocationFromSearch,
   workspaceLocationHref,
@@ -100,34 +99,7 @@ describe("Round 18 coherence contracts", () => {
     expect(() => workspaceLocationFromSearch("?layout=list")).toThrow(WorkspaceLocationError)
   })
 
-  test("R18-05: resolveWorkspaceInitialFocus prioritizes a declared visible keyboard surface over header controls", () => {
-    const closeButton = {
-      closest: () => null,
-      matches: () => false,
-      getClientRects: () => [{ width: 32, height: 32 }],
-      contains: (node: unknown) => node === closeButton,
-    } as unknown as HTMLElement
-    const deckHost = {
-      closest: () => null,
-      matches: () => false,
-      getClientRects: () => [{ width: 960, height: 540 }],
-      contains: (node: unknown) => node === deckHost,
-    } as unknown as HTMLElement
-    const container = {
-      contains: (node: unknown) => node === closeButton || node === deckHost,
-      querySelectorAll: (selector: string) =>
-        selector === "[data-workspace-initial-focus]" ? [deckHost] : [closeButton, deckHost],
-    } as unknown as HTMLElement
-
-    // Clicking Expand leaves focus on the reused Close button inside the container;
-    // resolving initial focus must move focus to the declared keyboard surface.
-    expect(resolveWorkspaceInitialFocus(container, closeButton)).toBe(deckHost)
-    // Already focused inside the declared keyboard surface: keep current focus.
-    expect(resolveWorkspaceInitialFocus(container, deckHost)).toBeUndefined()
-
-    // Reveal.configure() resets revealFocused across responsive width transitions
-    // (such as expanding from a narrow inspector pane), while DOM focus stays on
-    // the connected deck host.
+  test("R18-05: presentation keyboard state follows the connected host and focus ownership", () => {
     expect(
       isPresentationKeyboardActive({ revealFocused: false, hostConnected: true, activeInsideHost: true }),
     ).toBe(true)

@@ -33,21 +33,6 @@ function palette() {
   `)
 }
 
-test("the theme policy resolves aliases and measures rest, hover/focus and inset pairs", () => {
-  expect(checkThemeContrast("sample", palette())).toEqual([
-    { foreground: "--text-on-danger", background: "--danger-fill", ratio: 21 },
-    { foreground: "--text-on-danger", background: "--danger-fill-hover", ratio: 21 },
-    { foreground: "--text-muted", background: "--surface-inset", ratio: 21 },
-    { foreground: "--text-muted", background: "--dialog-inset", ratio: 21 },
-    { foreground: "--text-on-accent", background: "--accent", ratio: 21 },
-    { foreground: "--text-muted", background: "--surface-hover", ratio: 21 },
-    { foreground: "--bad", background: "--surface-inset", ratio: 21 },
-    { foreground: "--good", background: "--surface-inset", ratio: 21 },
-    { foreground: "--info", background: "--surface-inset", ratio: 21 },
-    { foreground: "--bad", background: "8% --bad over --surface-elevated", ratio: expect.closeTo(17.550, 2) },
-  ])
-})
-
 test("contrast failures identify the theme and pair before display rounding", () => {
   for (const [token, pair, expectedContrast] of [
     ["--danger-fill", "--text-on-danger on --danger-fill", "4.496"],

@@ -8,14 +8,12 @@ import { DeclarativeHooks } from "../src/hooks"
 import { dispatchRuntimeDeclarativeHook, hasRuntimeDeclarativeHooksForEvent } from "../src/hooks/dispatch"
 import { Instance } from "../src/project/instance"
 import { Project } from "../src/project/project"
-import { Database } from "../src/storage/db"
+import { Database, eq } from "../src/storage/db"
 import { EngineTaskTable } from "../src/engine/engine.sql"
 import { ProtocolEventTable } from "../src/protocol/protocol.sql"
 import { MessageTable, PartTable, SessionTable } from "../src/session/session.sql"
-import {
-  publishEngineArtifactResources,
-  TaskArtifactLocatorMismatchError,
-} from "../src/task-artifact/store"
+import type { Message } from "../src/session/message"
+import { publishEngineArtifactResources } from "../src/task-artifact/store"
 import { ArtifactIntegrityError } from "../src/task-artifact/contracts"
 import { ArtifactReadNotFoundError } from "../src/artifact-catalog/engine-read"
 import { readTaskArtifact, readTaskArtifactBytes } from "../src/artifact-catalog/read"
@@ -171,10 +169,7 @@ describe("Round 17 (Slices BM–BP) backend root-cause contract tests", () => {
               product_pillar: "code",
               title: "BM-03 Artifact Task",
               request: "Publish deliverable",
-              status: "completed",
-              activity_status: "inactive",
               time_created: now,
-              time_updated: now,
             })
             .run()
         })
@@ -259,8 +254,6 @@ describe("Round 17 (Slices BM–BP) backend root-cause contract tests", () => {
           throw new Error("Expected ArtifactIntegrityError on tampered snapshot file")
         } catch (error) {
           expect(error).toBeInstanceOf(ArtifactIntegrityError)
-          expect(error).not.toBeInstanceOf(TaskArtifactLocatorMismatchError)
-          expect(error).not.toBeInstanceOf(ArtifactReadNotFoundError)
         }
       },
     })
@@ -311,7 +304,29 @@ describe("Round 17 (Slices BM–BP) backend root-cause contract tests", () => {
         const userMsgDeleted = Identifier.ascending("message")
         const asstMsgDeleted = Identifier.ascending("message")
 
-        Database.use((db) => {
+        const userData = (eventID: string, created: number): Omit<Message.User, "id" | "sessionID"> => ({
+          role: "user",
+          author: "user",
+          agent: "mission",
+          model: { providerID: "test", modelID: "test" },
+          time: { created },
+          extra: { wake_reason: { source: "scheduler.message", messageKind: "notification", eventID } },
+        })
+        const replyData = (parentID: string, created: number): Omit<Message.Assistant, "id" | "sessionID"> => ({
+          role: "assistant",
+          author: "agent",
+          agent: "mission",
+          parentID,
+          providerID: "test",
+          modelID: "test",
+          path: { cwd: project.path, root: project.path },
+          cost: 0,
+          tokens: { total: 2, input: 1, output: 1, reasoning: 0, cache: { read: 0, write: 0 } },
+          time: { created },
+        })
+        const liveReply = replyData(userMsgLive, now + 11)
+        const deletedReply = replyData(userMsgDeleted, now + 13)
+        Database.transaction((db) => {
           db.insert(SessionTable)
             .values({
               id: missionSessionID,
@@ -345,10 +360,7 @@ describe("Round 17 (Slices BM–BP) backend root-cause contract tests", () => {
                 product_pillar: "code",
                 title,
                 request: title,
-                status: "completed",
-                activity_status: "inactive",
                 time_created: now,
-                time_updated: now,
               })
               .run()
           }
@@ -392,7 +404,7 @@ describe("Round 17 (Slices BM–BP) backend root-cause contract tests", () => {
               },
               {
                 id: liveDeliveryID,
-                kind: "message",
+                kind: "command",
                 source: "scheduler",
                 project_id: Instance.project.id,
                 aggregate_type: "session",
@@ -413,7 +425,7 @@ describe("Round 17 (Slices BM–BP) backend root-cause contract tests", () => {
               },
               {
                 id: deletedDeliveryID,
-                kind: "message",
+                kind: "command",
                 source: "scheduler",
                 project_id: Instance.project.id,
                 aggregate_type: "session",
@@ -441,38 +453,28 @@ describe("Round 17 (Slices BM–BP) backend root-cause contract tests", () => {
                 session_id: missionSessionID,
                 time_created: now + 10,
                 time_updated: now + 10,
-                data: {
-                  role: "user",
-                  extra: {
-                    wake_reason: { source: "scheduler.message", messageKind: "notification", eventID: liveDeliveryID },
-                  },
-                },
+                data: userData(liveDeliveryID, now + 10),
               },
               {
                 id: asstMsgLive,
                 session_id: missionSessionID,
                 time_created: now + 11,
                 time_updated: now + 11,
-                data: { role: "assistant", parentID: userMsgLive },
+                data: liveReply,
               },
               {
                 id: userMsgDeleted,
                 session_id: missionSessionID,
                 time_created: now + 12,
                 time_updated: now + 12,
-                data: {
-                  role: "user",
-                  extra: {
-                    wake_reason: { source: "scheduler.message", messageKind: "notification", eventID: deletedDeliveryID },
-                  },
-                },
+                data: userData(deletedDeliveryID, now + 12),
               },
               {
                 id: asstMsgDeleted,
                 session_id: missionSessionID,
                 time_created: now + 13,
                 time_updated: now + 13,
-                data: { role: "assistant", parentID: userMsgDeleted },
+                data: deletedReply,
               },
             ])
             .run()
@@ -481,7 +483,6 @@ describe("Round 17 (Slices BM–BP) backend root-cause contract tests", () => {
               {
                 id: Identifier.ascending("part"),
                 message_id: asstMsgLive,
-                session_id: missionSessionID,
                 time_created: now + 11,
                 time_updated: now + 11,
                 data: { type: "text", text: "Live child reported." },
@@ -489,13 +490,17 @@ describe("Round 17 (Slices BM–BP) backend root-cause contract tests", () => {
               {
                 id: Identifier.ascending("part"),
                 message_id: asstMsgDeleted,
-                session_id: missionSessionID,
                 time_created: now + 13,
                 time_updated: now + 13,
                 data: { type: "text", text: "Deleted child reported." },
               },
             ])
             .run()
+          for (const [id, reply] of [[asstMsgLive, liveReply], [asstMsgDeleted, deletedReply]] as const) {
+            const completed = reply.time.created + 1
+            const data: typeof reply = { ...reply, finish: "stop", time: { ...reply.time, completed } }
+            db.update(MessageTable).set({ data, time_updated: completed }).where(eq(MessageTable.id, id)).run()
+          }
         })
 
         const projected = projectMissionTurnArtifacts({ sessionIDs: [missionSessionID] })

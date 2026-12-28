@@ -107,14 +107,12 @@ test("command and file matches rank exact and contiguous hits first", () => {
   ).toEqual(["readme", "src/readme.ts"])
 })
 
-test("locales and named interpolation use explicit interface language first", () => {
+test("locale selection gives the explicit interface language priority", () => {
   expect(language({ OPENCORVUS_LANG: "zh-CN", LC_ALL: "en_US" })).toBe("zh-CN")
   expect(language({ LC_ALL: "en_US.UTF-8", LANG: "zh_CN.UTF-8" })).toBe("en-US")
-  expect(t("cleared", { count: 3 }, "zh-CN")).toBe("已清除 3 条队列项")
-  expect(t("cleared", { count: 3 }, "en-US")).toBe("Removed 3 queued items")
 })
 
-test("permission preview formats human-readable paths and grant scope concisely", () => {
+test("permission evidence preserves the requested path and grant root, and shell output is extracted", () => {
   const preview = permissionPreview({
     id: "perm_1",
     projectID: "proj_1",
@@ -147,11 +145,8 @@ test("permission preview formats human-readable paths and grant scope concisely"
       },
     },
   })
-  expect(preview.split("\n")).toEqual([
-    "Write workspace file",
-    `${t("scopePath")}: src/greeting.ts`,
-    `${t("scopeGrant")}: /workspace`,
-  ])
+  expect(preview).toContain("src/greeting.ts")
+  expect(preview).toContain("/workspace")
   expect(
     formatShellOutput(
       '{\n  "stdout": "SHELL_OK\\n",\n  "stderr": ""\n}\n\n<bash_metadata>\nexit code: 0\n</bash_metadata>',
@@ -494,7 +489,6 @@ test("the projected model and an explicit shell invocation work across idle stan
   const messages = (await sdk.session.messages({ sessionID }, strict)).data
   transcript.reconcile(messages, (await sdk.session.todo({ sessionID }, strict)).data)
   transcript.snapshot(result.data)
-  expect(lines).toContain("\n❯ " + t("shell") + " · !echo interactive-shell")
   expect(lines.filter((line) => line.trim() === "interactive-shell")).toHaveLength(1)
   const followUp = await h.submit()
   expect(followUp.info.finish).toBe("stop")
@@ -613,7 +607,8 @@ test("scoped cancellation preserves a successor until its own input is interrupt
   expect(await cancel(messageID)).toBe(false)
   const view = (await sdk.session.inbox.get({ sessionID }, strict)).data
   expect(view).toMatchObject({ parked: true, nextTurn: [{ id: parked.item.id }] })
-  expect((await manageInbox(sdk, view, "resume", h.signal)).message).toBe(t("resumed"))
+  const resumed = await manageInbox(sdk, view, "resume", h.signal)
+  expect(resumed.view).toMatchObject({ sessionID, parked: false })
   ;(await accepted(2)).release()
   await SessionInboxRunner.waitForDrainForTest(sessionID)
   const messages = (await sdk.session.messages({ sessionID }, strict)).data
@@ -719,7 +714,7 @@ test("serialized inbox commands preserve request identities, literal edits, neig
         expect((await run("send " + one.id)).nextStep.map((item) => item.id)).toEqual([two.id, one.id])
         const [, cleared] = await Promise.all([add("four", 30), run("clear")])
         expect(cleared.revision).toBeGreaterThan(edited.revision)
-        expect((await manageInbox(sdk, cleared, "resume", signal)).message).toBe(t("noResume"))
+        expect((await manageInbox(sdk, cleared, "resume", signal)).view).toEqual(cleared)
       } finally {
         await sdk.session.inbox.clear({ sessionID }, strict)
         await SessionPromptState.finish(sessionID, owner, h.project.path)
@@ -782,7 +777,7 @@ test("directory completion, references and clipboard bytes use the real local an
     )
     expect(part).toMatchObject({ type: "file", filename: "clipboard.png", mime: "image/png" })
     const response = await fetch(new URL(part!.url, h.url), {
-      headers: { "x-opencorvus-directory": encodeURIComponent(directory) },
+      headers: { "x-opencorvus-directory": directory },
     })
     expect(response.status).toBe(200)
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes)

@@ -11,7 +11,8 @@ import { Message } from "../src/session/message"
 import { Identifier } from "../src/id/id"
 import { prepareInteractiveArtifact, insertInteractiveArtifactInTransaction } from "../src/interactive-artifact/persist"
 import { copiedInteractiveArtifactToolResult } from "../src/interactive-artifact/copy"
-import { Database } from "../src/storage/db"
+import { Database, eq } from "../src/storage/db"
+import { InteractiveArtifactTable } from "../src/session/session.sql"
 import { Vcs } from "../src/project/vcs"
 import { Bus } from "../src/bus"
 import { FileWatcher } from "../src/file/watcher"
@@ -211,7 +212,6 @@ describe("Round 17 Slices BQ-BR Remediation", () => {
           parentID: userMessageID,
           modelID: "audit",
           providerID: "mock",
-          mode: "build",
           agent: "build",
           path: { cwd: project.path, root: project.path },
           cost: 0,
@@ -280,9 +280,16 @@ describe("Round 17 Slices BQ-BR Remediation", () => {
         expect(forkedArtifactPart?.type).toBe("interactive-artifact")
         expect(forkedToolPart?.type).toBe("tool")
 
-        const copiedArtifactID = forkedArtifactPart!.type === "interactive-artifact" ? forkedArtifactPart!.artifactID : ""
-        expect(copiedArtifactID).toBeTruthy()
-        expect(copiedArtifactID).not.toBe(preparedArtifact.id)
+        if (forkedArtifactPart?.type !== "interactive-artifact") throw new Error("Expected forked artifact")
+        const copiedArtifactID = forkedArtifactPart.artifactID
+        const owner = (id: string) => Database.use((db) =>
+          db.select({ message_id: InteractiveArtifactTable.message_id })
+            .from(InteractiveArtifactTable)
+            .where(eq(InteractiveArtifactTable.id, id))
+            .get(),
+        )
+        expect(owner(preparedArtifact.id)).toEqual({ message_id: assistantMessageID })
+        expect(owner(copiedArtifactID)).toEqual({ message_id: forkedAssistant!.info.id })
 
         if (forkedToolPart?.type === "tool" && forkedToolPart.state.status === "completed") {
           expect(forkedToolPart.state.metadata.artifactID).toBe(copiedArtifactID)

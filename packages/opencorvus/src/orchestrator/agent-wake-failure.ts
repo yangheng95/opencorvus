@@ -17,7 +17,7 @@ import {
   settleOrchestratorExecutionFailure,
 } from "./invocation-failure"
 
-export function recordOrchestratorTurnTraceForSession(
+function recordOrchestratorTurnTraceForSession(
   session: Session.Info,
   input: Parameters<typeof AgentTrace.recordAgentTurn>[0],
 ): void {

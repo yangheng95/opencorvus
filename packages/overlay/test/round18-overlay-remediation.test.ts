@@ -152,7 +152,7 @@ function completed(id: string): AutomationRunView {
   return {
     id: "run-" + id, automationId: id, fireId: "fire-" + id, origin: "manual_api",
     targetScope: "global", targetProjectId: "project", session: null, outcome: "succeeded",
-    disposition: null, closureEventID: null, startedAt: 1, completedAt: 2, error: null,
+    disposition: null, closureEventID: null, fireStartedAt: 1, startedAt: 1, completedAt: 2, error: null,
   }
 }
 

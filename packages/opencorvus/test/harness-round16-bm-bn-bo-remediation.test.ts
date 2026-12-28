@@ -11,6 +11,7 @@ import { SupervisedStdioClientTransport } from "@/mcp/stdio-transport"
 import { Vcs } from "@/project/vcs"
 import { WorkLedgerRoutes } from "@/server/routes/work-ledger"
 import { Session } from "@/session"
+import type { Message } from "@/session/message"
 import { Identifier } from "@/id/id"
 import { importSessionFromFile, ImportProjectDirectoryMismatchError } from "@/cli/cmd/import"
 import { canonicalForkSearchPattern } from "@/session/fork-search"
@@ -130,6 +131,27 @@ describe("Round 16 Phase A — Slices BM/BN/BO positive remediation contracts", 
         if (!lease.acquired) throw new Error("Expected task-root lease")
         const ingressID = ingress.id
         const activationID = lease.activationID
+        const userData: Omit<Message.User, "id" | "sessionID"> = {
+          role: "user",
+          author: "user",
+          agent: "orchestrator",
+          model: { providerID: "test", modelID: "test" },
+          time: { created: now + 3 },
+        }
+        const replyData: Omit<Message.Assistant, "id" | "sessionID"> = {
+          role: "assistant",
+          author: "agent",
+          parentID: userID,
+          activationID,
+          finish: "stop",
+          modelID: "test",
+          providerID: "test",
+          agent: "orchestrator",
+          path: { cwd: tmp.path, root: tmp.path },
+          cost: 0,
+          tokens: { total: 2, input: 1, output: 1, reasoning: 0, cache: { read: 0, write: 0 } },
+          time: { created: now + 4, completed: now + 5 },
+        }
         Database.transaction((db) => {
           db.insert(MessageTable)
             .values([
@@ -138,37 +160,14 @@ describe("Round 16 Phase A — Slices BM/BN/BO positive remediation contracts", 
                 session_id: session.id,
                 time_created: now + 3,
                 time_updated: now + 3,
-                data: {
-                  id: userID,
-                  sessionID: session.id,
-                  role: "user",
-                  author: "user",
-                  agent: "orchestrator",
-                  model: { providerID: "test", modelID: "test" },
-                  time: { created: now + 3 },
-                } as any,
+                data: userData,
               },
               {
                 id: assistantID,
                 session_id: session.id,
                 time_created: now + 4,
                 time_updated: now + 4,
-                data: {
-                  id: assistantID,
-                  sessionID: session.id,
-                  role: "assistant",
-                  parentID: userID,
-                  activationID,
-                  finish: "stop",
-                  modelID: "test",
-                  providerID: "test",
-                  mode: "orchestrator",
-                  agent: "orchestrator",
-                  path: { cwd: tmp.path, root: tmp.path },
-                  cost: 0,
-                  tokens: { input: 1, output: 1, reasoning: 0, cache: { read: 0, write: 0 } },
-                  time: { created: now + 4, completed: now + 5 },
-                } as any,
+                data: replyData,
               },
             ])
             .run()
@@ -348,7 +347,6 @@ describe("Round 16 Phase A — Slices BM/BN/BO positive remediation contracts", 
           parentID: Identifier.ascending("message"),
           modelID: "m1",
           providerID: "p1",
-          mode: "chat",
           agent: "chat",
           path: { cwd: tmp.path, root: tmp.path },
           cost: 0,
@@ -364,6 +362,7 @@ describe("Round 16 Phase A — Slices BM/BN/BO positive remediation contracts", 
               sessionID: fork.id,
               messageID: msg.id,
               payload: {
+                schemaVersion: "1",
                 renderer: "document@1",
                 title: "Harbor dispatch",
                 markdown: "# Harbor dispatch\nReady for port.",

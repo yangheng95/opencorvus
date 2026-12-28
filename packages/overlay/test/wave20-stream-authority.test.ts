@@ -321,7 +321,7 @@ test("late terminal events leave the newest occurrence running and its timestamp
 
 function terminalReceipt(): TaskTurnArtifactsResponse[number] {
   return {
-    task: { id: taskID, status: "settled", title: "Summary" },
+    task: { id: taskID, status: "settled", title: "Summary", catalogAvailable: true },
     scope: "task",
     settlementEventID: "evt_latest",
     messageID: "msg_summary",

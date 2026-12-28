@@ -37,7 +37,7 @@ describe("Round 17 Slices BQ & BR positive remediation contracts", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const seen = new Map<string, { taskID: string; title: string }>()
+        const seen = new Map<string, { taskID: string; title: string | undefined }>()
         const observedRequestIDs: Array<string | undefined> = []
         const createSpy = spyOn(EngineService, "createTask").mockImplementation(async (input) => {
           observedRequestIDs.push(input.requestID)
@@ -159,7 +159,6 @@ describe("Round 17 Slices BQ & BR positive remediation contracts", () => {
           role: "assistant",
           author: "agent",
           agent: "coding",
-          mode: "coding",
           providerID: "mock",
           modelID: "m1",
           path: { cwd: project.path, root: project.path },
@@ -259,52 +258,27 @@ describe("Round 17 Slices BQ & BR positive remediation contracts", () => {
           expect(body.data.modelID).toBe("nonexistent-model-bq")
         }
 
-        // Seed a durable failed control turn for request_id replay (BQ-03) and verify replay
-        // returns the recorded provider error rather than throwing ImmutableContentError.
+        // Control admission persists the user message before the loop starts.
         const controlSession = await Session.createNext({
           kind: "assistant",
           directory: project.path,
           title: "Panel control (panel)",
         })
-        const userMessageID = Identifier.ascending("message")
-        const now = Date.now()
         const requestID = "req-bq03-failed-replay"
-        const getModelSpy = spyOn(Provider, "getModel").mockImplementation(async (providerID, modelID) => {
-          throw new Provider.ModelNotFoundError({ providerID, modelID, suggestions: [] })
-        })
-        try {
-          // Persist the user message with exact durable controlRequest identity by computing fingerprint via handle mismatch check.
-          // Better: invoke ControlMessage.handle on a mocked failing turn first, then replay the exact same request_id.
-        } finally {
-          getModelSpy.mockRestore()
-        }
-
-        // Execute a real ControlMessage.handle turn that settles with an assistant ProviderModelNotFoundError,
-        // then replay the exact same request_id + payload and verify typed replay (HTTP 400, never 500 ImmutableContentError).
         const okModel = { id: "m1", providerID: "mock" } as Awaited<ReturnType<typeof Provider.getModel>>
         const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(okModel)
         const promptModule = await import("@/session/prompt/execution")
         let promptCalls = 0
-        const promptSpy = spyOn(promptModule.SessionPrompt, "prompt").mockImplementation(async (input) => {
+        const loopSpy = spyOn(promptModule.SessionPrompt, "loop").mockImplementation(async (input) => {
           promptCalls += 1
-          await Session.updateMessage({
-            id: input.messageID!,
-            sessionID: input.sessionID,
-            role: "user",
-            author: "user",
-            agent: "control",
-            model: { providerID: "mock", modelID: "m1" },
-            extra: input.extra,
-            time: { created: now + 10 },
-          })
+          const now = Date.now()
           const assistantInfo = {
             id: Identifier.ascending("message"),
             sessionID: input.sessionID,
-            parentID: input.messageID!,
+            parentID: input.reply_to_message_id!,
             role: "assistant" as const,
             author: "agent" as const,
             agent: "control",
-            mode: "control",
             providerID: "mock",
             modelID: "m1",
             path: { cwd: project.path, root: project.path },
@@ -325,13 +299,14 @@ describe("Round 17 Slices BQ & BR positive remediation contracts", () => {
             surface: "panel" as const,
             sessionID: controlSession.id,
             text: "Trigger failed control turn",
+            model: "mock/m1",
             request_id: requestID,
           }
           await expect(ControlMessage.handle(payload)).rejects.toThrow("upstream provider timeout")
           await expect(ControlMessage.handle(payload)).rejects.toThrow("upstream provider timeout")
           expect(promptCalls).toBe(1)
         } finally {
-          promptSpy.mockRestore()
+          loopSpy.mockRestore()
           modelSpy.mockRestore()
         }
       },

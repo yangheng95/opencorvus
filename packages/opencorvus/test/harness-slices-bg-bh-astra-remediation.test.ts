@@ -663,9 +663,10 @@ describe("Slices BG-BH Astra real-machine remediation contracts", () => {
           const port = await Plugin.openHarnessPort(source.id)
           const receipt = await port.submit({ type: "fork", title: "BG identity fork" })
           const forked = receipt.detail?.session as Session.Info
-          expect(forked.id).not.toBe(source.id)
-          expect(forked.title).toBe("BG identity fork")
-          expect(Session.forkLineage(forked.metadata)?.sourceSessionID).toBe(source.id)
+          const persisted = await Session.get(forked.id)
+          expect(persisted).toMatchObject({ id: forked.id, title: "BG identity fork" })
+          expect(Session.forkLineage(persisted.metadata)?.sourceSessionID).toBe(source.id)
+          expect(await Session.get(source.id)).toMatchObject({ id: source.id, title: source.title })
         },
       })
     } finally {

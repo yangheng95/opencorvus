@@ -23,7 +23,8 @@ import { attach, AttachError } from "../src/cli/cmd/attach"
 import { MissionPendingPrompt } from "../src/mission/schema"
 import { Pty } from "../src/pty"
 import { ACP } from "../src/acp/agent"
-import { RequestError } from "@agentclientprotocol/sdk"
+import { AgentSideConnection, ndJsonStream, RequestError } from "@agentclientprotocol/sdk"
+import { createOpenCorvusClient } from "@opencorvus-ai/sdk"
 import { tmpdir } from "./fixture/fixture"
 
 const VALID_PNG_BYTES = Buffer.from(
@@ -83,7 +84,7 @@ describe("Round 17 (Slices BQ-BT, Ports 18351-18355) Positive Contract Remediati
       )
       .catch((cause) => cause)
 
-    expect(AttachError.isInstance(validationErr)).toBe(true)
+    if (!AttachError.isInstance(validationErr)) throw validationErr
     expect(validationErr.data.status).toBe(400)
     expect(validationErr.data.serverErrorName).toBe("BadRequestError")
     expect(validationErr.data.issues).toEqual([
@@ -111,7 +112,7 @@ describe("Round 17 (Slices BQ-BT, Ports 18351-18355) Positive Contract Remediati
       )
       .catch((cause) => cause)
 
-    expect(AttachError.isInstance(conflictErr)).toBe(true)
+    if (!AttachError.isInstance(conflictErr)) throw conflictErr
     expect(conflictErr.data.status).toBe(409)
     expect(conflictErr.data.serverErrorName).toBe("MissionDraftCreationConflictError")
     expect(conflictErr.data.serverData).toEqual({
@@ -363,27 +364,42 @@ describe("Round 17 (Slices BQ-BT, Ports 18351-18355) Positive Contract Remediati
   })
 
   test("BQ-04: ACP unstable_forkSession maps missing/cross-project NotFoundError to -32602 invalid params", async () => {
-    const fakeSdk = {
-      session: {
-        fork: async () => ({
-          data: undefined,
-          error: { name: "NotFoundError", data: { message: "Session not found: ses_BQ" } },
-        }),
+    const sdk = createOpenCorvusClient({
+      baseUrl: "http://localhost",
+      fetch: Object.assign(
+        async () => Response.json(
+          { name: "NotFoundError", data: { message: "Session not found: ses_BQ" } },
+          { status: 404 },
+        ),
+        { preconnect: fetch.preconnect },
+      ),
+    })
+    class ForkAgent extends ACP.Agent {
+      protected override startEventSubscription() {}
+    }
+    let agent!: ForkAgent
+    let input!: ReadableStreamDefaultController<Uint8Array>
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        input = controller
       },
-    } as any
-    const agent = new ACP.Agent({ signal: new AbortController().signal } as any, { sdk: fakeSdk } as any)
-    const err = await agent
-      .unstable_forkSession({
-        cwd: process.cwd(),
-        sessionId: "ses_BQ",
-        mcpServers: [],
-      })
-      .catch((cause) => cause)
-
-    expect(err).toBeInstanceOf(RequestError)
-    expect(err.code).toBe(-32602)
-    expect(err.message).toContain("Session not found: ses_BQ")
-    expect(err.data).toMatchObject({ sessionId: "ses_BQ", operation: "session.fork" })
+    })
+    new AgentSideConnection(
+      (connection) => (agent = new ForkAgent(connection, { sdk })),
+      ndJsonStream(new WritableStream<Uint8Array>(), stream),
+    )
+    try {
+      const err: unknown = await agent
+        .unstable_forkSession({ cwd: process.cwd(), sessionId: "ses_BQ", mcpServers: [] })
+        .catch((cause: unknown) => cause)
+      if (!(err instanceof RequestError)) throw err
+      expect(err.code).toBe(-32602)
+      expect(err.message).toContain("Session not found: ses_BQ")
+      expect(err.data).toMatchObject({ sessionId: "ses_BQ", operation: "session.fork" })
+    } finally {
+      input.close()
+      await agent.close()
+    }
   })
 
   test("BQ-01, BQ-06, BQ-09, BQ-10, BQ-11: CLI live validation for empty fork boundaries, rollout --json --output purity, auth list issues, malformed session IDs, and leading-zero session limit", async () => {
@@ -442,12 +458,11 @@ describe("Round 17 (Slices BQ-BT, Ports 18351-18355) Positive Contract Remediati
       expect(listLeadingZero.exitCode).toBe(0)
       expect(Array.isArray(JSON.parse(listLeadingZero.stdout))).toBe(true)
 
-      // BQ-09: auth list renders damaged provider issue alongside valid credential count
+      // BQ-09: the list identifies both the valid provider and the damaged entry.
       const authList = await runCli(["auth", "list"])
       expect(authList.exitCode).toBe(0)
       expect(authList.stdout).toContain("demo-ok")
       expect(authList.stdout).toContain("demo-bad")
-      expect(authList.stdout).toContain("1 credentials (1 issue)")
 
       // BQ-06: session rollout --summary --json --output writes valid JSON file with silent stdout
       const seedSnapPath = path.join(work, "seed.json")

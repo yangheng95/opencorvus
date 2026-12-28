@@ -316,11 +316,12 @@ describe("Round 16 (18341) Astra remediation contracts (BM-01..BO-13)", () => {
     const dirA = importedSkillDirectoryName("bo-导入")
     const dirB = importedSkillDirectoryName("bo-审计")
     const dirPure = importedSkillDirectoryName("导入样本")
-    expect(dirA).not.toBe(dirB)
-    expect(dirPure.length).toBeGreaterThan(0)
+    expect(new Set([dirA, dirB]).size).toBe(2)
+    for (const directory of [dirA, dirB]) expect(directory).toMatch(/^bo-u-[a-f0-9]{12}$/)
+    expect(dirPure).toMatch(/^skill-u-[a-f0-9]{12}$/)
     expect(importedSkillDirectoryName("plain-skill")).toBe("plain-skill")
 
-    for (const name of ["bo-导入", "bo-审计", "导入样本"]) {
+    for (const [name, directory] of [["bo-导入", dirA], ["bo-审计", dirB], ["导入样本", dirPure]] as const) {
       const res = await app.request("/skill/import-file", {
         method: "POST",
         headers,
@@ -330,6 +331,9 @@ describe("Round 16 (18341) Astra remediation contracts (BM-01..BO-13)", () => {
         }),
       })
       expect(res.status).toBe(200)
+      const source = path.join(repoDir, ".opencorvus", "skill", directory, "SKILL.md")
+      expect(await res.json()).toEqual({ name, source, kind: "path", names: [name], sources: [source] })
+      expect(await fs.readFile(source, "utf8")).toContain(`name: "${name}"`)
     }
 
     // BO-03: single-file and bundle inputs are exclusive, as are the two bundle encodings.

@@ -19,14 +19,14 @@ import { SessionControl } from "@/session/control"
 import { isCompactionNotSmallerError, summaryControlFailure } from "@/session/loop-compaction-control"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
-import { SessionProcessor } from "@/session/processor"
 import { SessionPrompt } from "@/session/prompt"
 import { TodoStore } from "@/session/todo-store"
 import { Worktree } from "@/worktree"
 import { canonicalWorktreeName } from "@/worktree/names"
 import { runFixtureGit as git } from "./fixture/fixture"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
-import { withPreparedProcessorStep } from "./fixture/prepared-stream"
+import { mockPreparedStream } from "./fixture/mock-prepared-stream"
+import { processorStream } from "./fixture/stream-event"
 
 afterEach(async () => {
   Server.resetProjectRoutesAppForTest()
@@ -112,44 +112,25 @@ describe("Slices Q-R backend & CLI remediation contracts", () => {
       const firstStarted = Promise.withResolvers<void>()
       const releaseFirst = Promise.withResolvers<void>()
       let physicalTurns = 0
-      let firstAssistantID = ""
-      const createProcessor = SessionProcessor.create
       const provider = spyOn(Provider, "getModel").mockResolvedValue(fakeModel)
-      const processor = spyOn(SessionProcessor, "create").mockImplementation((input) => {
-        const assistant = input.assistantMessage
-        return {
-          ...createProcessor(input),
-          process: withPreparedProcessorStep(async () => {
-            physicalTurns += 1
-            if (physicalTurns === 1) {
-              firstAssistantID = assistant.id
-              firstStarted.resolve()
-              await releaseFirst.promise
-            }
-            await Session.updatePart({
-              id: Identifier.ascending("part"),
-              sessionID: assistant.sessionID,
-              messageID: assistant.id,
-              type: "text",
-              text: physicalTurns === 1 ? "First and only coding answer." : "Compact summary.",
-            })
-            assistant.finish = "stop"
-            await input.beforeAssistantCompletion?.(assistant, false)
-            assistant.time.completed = Date.now()
-            if (assistant.summary && input.compactionCheckpoint) {
-              await Session.publishCompactionCheckpoint({
-                info: assistant,
-                part: { ...input.compactionCheckpoint, id: Identifier.ascending("part") },
-              })
-              return "stop"
-            }
-            await Session.updateMessage(assistant)
-            // Mirror real SessionProcessor.process (processor.ts:817): ordinary
-            // completed assistant steps return "continue" so beforeStep settles them.
-            return "continue"
-          }),
+      const stream = mockPreparedStream(processorStream(async () => {
+        const turn = ++physicalTurns
+        if (turn === 1) {
+          firstStarted.resolve()
+          await releaseFirst.promise
         }
-      })
+        const usage = { inputTokens: 20, outputTokens: 5, totalTokens: 25 }
+        return {
+          stream: (async function* () {
+            yield { type: "start" }
+            yield { type: "text-start", id: "answer" }
+            yield { type: "text-delta", id: "answer", text: turn === 1 ? "First and only coding answer." : "Compact summary." }
+            yield { type: "text-end", id: "answer" }
+            yield { type: "finish-step", finishReason: "stop", usage }
+            yield { type: "finish", finishReason: "stop", totalUsage: usage }
+          })(),
+        }
+      }))
 
       try {
         const app = new Hono().route("/session", SessionRoutes())
@@ -201,7 +182,6 @@ describe("Slices Q-R backend & CLI remediation contracts", () => {
         expect(direct.status).toBe(200)
         expect(summary.status).toBe(200)
         expect(await summary.json()).toBe(true)
-        expect(directBody.info.id).toBe(firstAssistantID)
         expect(directBody.info.parentID).toBe(inputMessageID)
         expect(physicalTurns).toBe(2)
 
@@ -210,9 +190,13 @@ describe("Slices Q-R backend & CLI remediation contracts", () => {
           (m) => m.info.role === "assistant" && m.info.parentID === inputMessageID && !m.info.summary,
         )
         expect(codingRepliesForInput).toHaveLength(1)
+        expect(directBody.info.id).toBe(codingRepliesForInput[0]!.info.id)
+        expect(codingRepliesForInput[0]!.parts).toContainEqual(
+          expect.objectContaining({ type: "text", text: "First and only coding answer." }),
+        )
       } finally {
         releaseFirst.resolve()
-        processor.mockRestore()
+        stream.mockRestore()
         provider.mockRestore()
       }
     }), 60_000)
@@ -230,14 +214,13 @@ describe("Slices Q-R backend & CLI remediation contracts", () => {
 
     const gardenOnly = canonicalWorktreeName("花园")
     const docsOnly = canonicalWorktreeName("文档")
-    expect(gardenOnly).toStartWith("wt-")
-    expect(docsOnly).toStartWith("wt-")
-    expect(gardenOnly).not.toBe(docsOnly)
+    for (const name of [gardenOnly, docsOnly]) expect(name).toMatch(/^wt-[a-f0-9]{8}$/)
+    expect(new Set([gardenOnly, docsOnly]).size).toBe(2)
     expect(canonicalWorktreeName("花园")).toBe(gardenOnly)
 
     const symbolRich = canonicalWorktreeName("花 园 #9+%")
-    expect(symbolRich).toStartWith("9-")
-    expect(symbolRich).not.toBe("9")
+    expect(symbolRich).toMatch(/^9-[a-f0-9]{8}$/)
+    expect(canonicalWorktreeName(symbolRich)).toBe(symbolRich)
 
     expect(canonicalWorktreeName("   ")).toBe("")
     expect(canonicalWorktreeName("---###")).toBe("")
@@ -466,6 +449,8 @@ describe("Slices Q-R backend & CLI remediation contracts", () => {
 
   test("Q-06: missing managed checkout stays visible for explicit DELETE and explicit recreate with verified ownership", () =>
     inGitProject(async (_root, projectID) => {
+      const original = await Worktree.listProjectWorktrees()
+      const sandboxes = Project.get(projectID)!.sandboxes
       const gone = await Worktree.create({ name: "qgone-delete" })
       expect(Project.get(projectID)?.sandboxes).toContain(gone.directory)
       await fs.rm(gone.directory, { recursive: true, force: true })
@@ -485,16 +470,23 @@ describe("Slices Q-R backend & CLI remediation contracts", () => {
         occurrenceID: gone.occurrenceID,
       })
       expect(removed.receipt).toEqual({ ok: true, status: "removed" })
-      expect(Project.get(projectID)?.sandboxes).not.toContain(gone.directory)
-      expect((await Worktree.listProjectWorktrees()).some((row) => Project.samePath(row.directory, gone.directory))).toBe(false)
+      expect(Project.get(projectID)?.sandboxes).toEqual(sandboxes)
+      expect(await Worktree.listProjectWorktrees()).toEqual(original)
 
       const recreateTarget = await Worktree.create({ name: "qgone-recreate" })
       await fs.rm(recreateTarget.directory, { recursive: true, force: true })
       const rebuilt = await Worktree.create({ name: "qgone-recreate", reuseIfValid: true })
       expect(rebuilt.directory).toBe(recreateTarget.directory)
       expect(rebuilt.branch).toBe(recreateTarget.branch)
-      expect(rebuilt.occurrenceID).not.toBe(recreateTarget.occurrenceID)
-      expect(Project.get(projectID)?.sandboxes).toContain(rebuilt.directory)
+      const managed = (await Worktree.listProjectWorktrees()).filter((row) => row.status === "managed")
+      expect(managed).toHaveLength(1)
+      expect(Project.samePath(managed[0]!.directory, rebuilt.directory)).toBe(true)
+      expect(managed[0]).toMatchObject({
+        branch: rebuilt.branch,
+        status: "managed",
+        occurrenceID: rebuilt.occurrenceID,
+      })
+      expect(Project.get(projectID)?.sandboxes).toEqual([...sandboxes, rebuilt.directory])
     }), 90_000)
 
   test("Q-07: isCompactionNotSmallerError recognizes direct and control-wrapped not_smaller errors while preserving incomplete errors", () =>

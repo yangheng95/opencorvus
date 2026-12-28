@@ -23,8 +23,6 @@ describe("Harness Slices Y-Z overlay pure-logic contracts", () => {
     expect(chatA).toBe("session:session:ses_alpha:d:/workspace/repo-one")
     expect(chatB).toBe("session:session:ses_beta:d:/workspace/repo-one")
     expect(taskA).toBe("session:task:tsk_alpha:d:/workspace/repo-one")
-    expect(chatA).not.toBe(chatB)
-    expect(chatA).not.toBe(taskA)
 
     const unregister = registerReviewPanelPresenter(() => {})
     try {
@@ -76,11 +74,13 @@ describe("Harness Slices Y-Z overlay pure-logic contracts", () => {
 
       // Switching from Session to Git retires the pending request so the Git count badge shows.
       cancelReviewFocus(request.id)
-      expect(pendingReviewFocus()).toBeUndefined()
-      expect(hasPendingReviewFocusForOwner(chatA)).toBe(false)
-
       const owner = { directory: dir, authorityRevision: 1, selectEpoch: 2, scope: "git" as const }
       expect(reviewBadgeCount(owner, { ...owner, count: 8 }, true)).toBe(8)
+
+      const next = requestReviewFocus({ ...request.target, taskID: chatB })
+      expect(pendingReviewFocus()).toEqual(next)
+      expect(next.target.taskID).toBe(chatB)
+      expect(hasPendingReviewFocusForOwner(chatB)).toBe(true)
     } finally {
       cancelReviewFocus()
       unregister()

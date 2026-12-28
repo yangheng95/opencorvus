@@ -177,7 +177,7 @@ describe("Round 11 (18271) Slice AL positive contracts", () => {
           forceDirtyDigest: dirty.dirtyDigest,
         })
         expect(removed.receipt).toEqual({ ok: true, status: "removed" })
-        expect(await fs.stat(created.directory).catch(() => undefined)).toBeUndefined()
+        await expect(fs.stat(created.directory)).rejects.toMatchObject({ code: "ENOENT" })
       },
     })
   })
@@ -297,7 +297,7 @@ describe("Round 11 (18271) Slice AL positive contracts", () => {
       rollbackErr = error
     }
     expect(rollbackErr).toBeInstanceOf(Error)
-    expect(await fs.stat(path.join(project.path, "fresh-a")).catch(() => undefined)).toBeUndefined()
+    await expect(fs.stat(path.join(project.path, "fresh-a"))).rejects.toMatchObject({ code: "ENOENT" })
 
     await Instance.provide({
       directory: project.path,

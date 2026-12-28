@@ -72,10 +72,13 @@ describe.serial("Native Agent registry cache authority", () => {
         { registry: "host-agent-registry", explicit_entries_detached: 1, default_project_states_detached: 0 },
       ],
     })
-    expect(await PrimaryAssistantRegistry.get("coding", { config: left })).not.toBe(primaryLeft)
+    const replacement = await PrimaryAssistantRegistry.get("coding", { config: left })
+    expect(replacement).toMatchObject({ description: "canonical coding", options: { a: "first", z: "last" } })
+    expect(await PrimaryAssistantRegistry.get("coding", { config: right })).toBe(replacement)
   })
 
   test("default states remain project scoped and current reset detaches only the current project", async () => {
+    await NativeAgentRegistryLifecycle.resetAll()
     await using first = await memoryProject()
     await using second = await memoryProject()
     const firstStates = await Instance.provide({
@@ -94,13 +97,22 @@ describe.serial("Native Agent registry cache authority", () => {
         host: await HostAgentRegistry.get("orchestrator"),
       }),
     })
-    expect(firstStates.primary).not.toBe(secondStates.primary)
+    expect(firstStates.primary.name).toBe("coding")
+    expect(secondStates.primary.name).toBe("coding")
 
     const currentReceipt = await Instance.provide({
       directory: first.path,
       fn: () => NativeAgentRegistryLifecycle.reset(),
     })
-    expect(currentReceipt.default_project_states_detached).toBe(3)
+    expect(currentReceipt).toEqual({
+      explicit_entries_detached: 0,
+      default_project_states_detached: 3,
+      registries: [
+        { registry: "primary-assistant-registry", explicit_entries_detached: 0, default_project_states_detached: 1 },
+        { registry: "helper-agent-registry", explicit_entries_detached: 0, default_project_states_detached: 1 },
+        { registry: "host-agent-registry", explicit_entries_detached: 0, default_project_states_detached: 1 },
+      ],
+    })
     const firstNext = await Instance.provide({
       directory: first.path,
       fn: () => PrimaryAssistantRegistry.get("coding"),
@@ -109,11 +121,23 @@ describe.serial("Native Agent registry cache authority", () => {
       directory: second.path,
       fn: () => PrimaryAssistantRegistry.get("coding"),
     })
-    expect({ firstReplaced: firstNext === firstStates.primary, secondPreserved: secondSame === secondStates.primary })
-      .toEqual({ firstReplaced: false, secondPreserved: true })
+    expect(firstNext.name).toBe("coding")
+    expect(await Instance.provide({
+      directory: first.path,
+      fn: () => PrimaryAssistantRegistry.get("coding"),
+    })).toBe(firstNext)
+    expect(secondSame).toBe(secondStates.primary)
 
     const allReceipt = await NativeAgentRegistryLifecycle.resetAll()
-    expect(allReceipt.default_project_states_detached).toBe(4)
+    expect(allReceipt).toEqual({
+      explicit_entries_detached: 0,
+      default_project_states_detached: 4,
+      registries: [
+        { registry: "primary-assistant-registry", explicit_entries_detached: 0, default_project_states_detached: 2 },
+        { registry: "helper-agent-registry", explicit_entries_detached: 0, default_project_states_detached: 1 },
+        { registry: "host-agent-registry", explicit_entries_detached: 0, default_project_states_detached: 1 },
+      ],
+    })
   })
 
   test("runtime functions execute without cache identity while invalid siblings remain fail-closed", async () => {

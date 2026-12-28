@@ -100,19 +100,15 @@ describe("Round 14 Slice BF packages/util remediation (BF-05..BF-08, BF-11..BF-1
     expect(captured!.firstTokenMs! + captured!.outputDurationMs!).toBe(captured!.durationMs)
 
     const slow = resolveStepThroughput({ output: 1 }, { durationMs: 30_000 })
-    expect(slow).not.toBeNull()
-    expect(slow!.tokensPerSec).toBeGreaterThan(0)
-    expect(slow!.tokensPerSec).toBeLessThan(0.1)
+    expect(slow?.tokensPerSec).toBeCloseTo(1 / 30, 8)
     expect(formatTokensPerSecValue(slow!.tokensPerSec)).toBe("<0.1")
 
     const summary = summarizeStepThroughputs([slow!])
-    expect(summary).not.toBeNull()
-    expect(summary!.averageTokensPerSec).toBeGreaterThan(0)
+    expect(summary?.averageTokensPerSec).toBeCloseTo(1 / 30, 8)
     expect(formatTokensPerSecValue(summary!.averageTokensPerSec)).toBe("<0.1")
 
     const liveSlow = computeLiveStreamingTokensPerSec({ estimatedTokens: 4, elapsedMs: 120_000 })
-    expect(liveSlow).not.toBeNull()
-    expect(liveSlow!).toBeGreaterThan(0)
+    expect(liveSlow).toBeCloseTo(1 / 30, 8)
     expect(formatTokensPerSecValue(liveSlow!)).toBe("<0.1")
   })
 })

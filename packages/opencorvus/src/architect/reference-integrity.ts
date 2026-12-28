@@ -1,7 +1,7 @@
 import type { AcceptanceSpec } from "@/acceptance/types"
 import type { ArchitectContractGraph } from "./contract-graph"
 
-export type ArchitectReferenceIntegrityIssue = {
+type ArchitectReferenceIntegrityIssue = {
   code: "unknown_requirement_ids" | "unknown_contract_ids" | "unselected_research_evidence_refs"
   message: string
   references: string[]

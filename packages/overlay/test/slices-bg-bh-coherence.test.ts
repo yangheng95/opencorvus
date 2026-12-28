@@ -97,7 +97,6 @@ describe("Slices BG-BH overlay pure-logic coherence contracts", () => {
     const htmlV2 = "<html><body><input id='note' /><p>Updated</p></body></html>"
     const digestV1 = htmlPreviewSourceDigest(htmlV1)
     const digestV2 = htmlPreviewSourceDigest(htmlV2)
-    expect(digestV1).not.toBe(digestV2)
 
     const savedState = {
       controls: [{ key: "input:0:note:", tag: "input" as const, value: "Check East 54% before release" }],
@@ -106,7 +105,16 @@ describe("Slices BG-BH overlay pure-logic coherence contracts", () => {
     }
     setArtifactHtmlPreviewState("art-html-1", digestV1, savedState, authority)
     expect(artifactHtmlPreviewState("art-html-1", digestV1, authority)).toEqual(savedState)
-    expect(artifactHtmlPreviewState("art-html-1", digestV2, authority)).toBeUndefined()
-    expect(artifactHtmlPreviewState("art-html-1", digestV1, otherAuthority)).toBeUndefined()
+    const updatedState = { ...savedState, scrollY: 48 }
+    const otherState = { ...savedState, scrollY: 96 }
+    setArtifactHtmlPreviewState("art-html-1", digestV2, updatedState, authority)
+    setArtifactHtmlPreviewState("art-html-1", digestV1, otherState, otherAuthority)
+    const lookups = [authority, otherAuthority].map((owner) =>
+      [digestV1, digestV2].map((digest) => artifactHtmlPreviewState("art-html-1", digest, owner)),
+    )
+    expect(lookups).toEqual([
+      [undefined, updatedState],
+      [otherState, undefined],
+    ])
   })
 })

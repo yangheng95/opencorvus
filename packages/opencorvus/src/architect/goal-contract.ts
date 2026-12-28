@@ -65,7 +65,7 @@ export const GoalContractFieldsSchema = z
   })
   .strict()
 
-export type GoalContractFieldsParsed = z.infer<typeof GoalContractFieldsSchema>
+type GoalContractFieldsParsed = z.infer<typeof GoalContractFieldsSchema>
 
 /** Persisted Goal kinds may be broader than those accepted for new registrations. */
 export type GoalContractFields = Omit<GoalContractFieldsParsed, "kind"> & { kind: string }

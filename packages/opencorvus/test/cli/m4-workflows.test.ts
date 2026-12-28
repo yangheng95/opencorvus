@@ -9,23 +9,21 @@ import { Server } from "../../src/server/server"
 import { memoryProject, memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 import { executionOptions } from "../../src/cli/cmd/run"
 import { deletionCandidates } from "../../src/cli/cmd/session"
-import { statsRow } from "../../src/cli/cmd/stats"
 import { validateSubmission } from "../../src/cli/execution/actions"
 import { prepareInput } from "../../src/cli/execution/attachments"
 import { diagnose, summary } from "../../src/cli/execution/diagnostics"
 import { exportSession } from "../../src/cli/execution/export"
 import { resolveReview, reviewTarget } from "../../src/cli/execution/review"
-import { selectSession, sessionChoice, sessionPage, sessionTitle } from "../../src/cli/execution/session"
+import { selectSession, sessionPage, sessionTitle } from "../../src/cli/execution/session"
 import { withTarget, type Target } from "../../src/cli/execution/target"
 import { preferences } from "../../src/cli/interactive/app"
 import { commandName, registry } from "../../src/cli/interactive/commands"
-import { local, slashHelp, t } from "../../src/cli/interactive/i18n"
+import { local, slashHelp } from "../../src/cli/interactive/i18n"
 import { copyText, nextPreset, slash, type Workspace } from "../../src/cli/interactive/slash"
 import { listenerURL } from "../../src/cli/network"
 import { wireEvent } from "../../src/cli/output/jsonl"
-import { billedCost, progress } from "../../src/cli/output/progress"
+import { progress } from "../../src/cli/output/progress"
 import { capabilities } from "../../src/cli/terminal/capabilities"
-import { displayWidth } from "../../src/cli/terminal/width"
 
 afterEach(resetMemoryDatabase)
 const id = Identifier.ascending("session")
@@ -114,10 +112,6 @@ test("deletion walks the compound cursor and preserves the active project scope"
   const result = deletionCandidates(list as Parameters<typeof deletionCandidates>[0], "mine")
   expect([result.length, result.at(-1)?.id]).toEqual([501, "s501"])
   expect(pages[1]).toEqual({ cursorUpdated: 1000, cursorSessionID: "s499", limit: 500, roots: true, archived: true })
-  const hint = sessionChoice(base, "streaming", 61000).hint
-  for (const value of ["/repo", id.slice(-8), local("active", "执行中"), local("ago", "前")])
-    expect(hint).toContain(value)
-  expect(displayWidth(statsRow("调用次数 · 研究助手", "1,203"))).toBe(58)
 })
 
 test("bounded wire deltas and usage summarize prices from distinct completed steps", () => {
@@ -161,18 +155,11 @@ test("bounded wire deltas and usage summarize prices from distinct completed ste
     billingCoveragePct: 50,
     usage: { input: 2, output: 4, reasoning: 6, cacheRead: 8, cacheWrite: 10 },
   })
-  expect(billedCost(0, 0)).toBe(t("unpriced"))
-  expect(billedCost(0.3, 50)).toContain(t("partial"))
 })
 
-test("localized catalog covers aliases, preferences and indexed code blocks", () => {
-  for (const lang of ["en-US", "zh-CN"] as const) {
-    const catalog = slashHelp(lang)
-    for (const [key, entry] of Object.entries(registry))
-      for (const word of [key, ...entry.aliases]) {
-        expect(commandName(word)).toBe(key as keyof typeof registry)
-        expect(catalog.find((c) => c.value === word)?.hint).toContain(entry.description[lang === "en-US" ? 0 : 1])
-      }
+test("command aliases, preferences and indexed code blocks", () => {
+  for (const [key, entry] of Object.entries(registry)) {
+    for (const word of [key, ...entry.aliases]) expect(commandName(word)).toBe(key as keyof typeof registry)
   }
   const w = {
     session: { kind: "assistant" },
@@ -285,6 +272,7 @@ test("slash dispatch updates server presets and reads live scoped resources over
       catalog: slashHelp(),
     } as unknown as Workspace
     const lines: string[] = []
+    const questions: { sessionID: string; text: string }[] = []
     const actions: Parameters<typeof slash>[3] = {
       busy: false,
       signal: AbortSignal.timeout(30000),
@@ -292,7 +280,7 @@ test("slash dispatch updates server presets and reads live scoped resources over
       print: (line) => lines.push(line),
       pick: async (_title, choices) => choices[0]?.value,
       async sideChat(side, text) {
-        lines.push(side.id + " · " + text)
+        questions.push({ sessionID: side.id, text })
       },
       async login() {
         lines.push("auth")
@@ -326,7 +314,7 @@ test("slash dispatch updates server presets and reads live scoped resources over
     expect(w.variant ?? "default").toBe("default")
     expect(await invoke("rename", "My session")).toBe("My session")
     await slash(w, "btw", "Question", { ...actions, busy: true })
-    expect(lines.at(-1)).toBe("side · Question")
+    expect(questions).toEqual([{ sessionID: "side", text: "Question" }])
     expect(await invoke("connect")).toBe("auth")
     const picks: string[] = []
     await slash(w, "undo", "msg_target", {

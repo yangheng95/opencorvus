@@ -52,7 +52,7 @@ const DEFAULT_LOCAL_DEV_URLS: readonly string[] = [
   "http://localhost:8080",
 ]
 
-export function getWebEmbedViewportPreset(id: WebEmbedViewportPresetID): WebEmbedViewportPreset {
+function getWebEmbedViewportPreset(id: WebEmbedViewportPresetID): WebEmbedViewportPreset {
   return WEB_EMBED_VIEWPORT_PRESETS.find((preset) => preset.id === id) ?? WEB_EMBED_VIEWPORT_PRESETS[0]!
 }
 

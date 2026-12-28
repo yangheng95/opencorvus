@@ -43,6 +43,7 @@ describe("channel catalog configuration facts", () => {
       docs_url: "https://docs.openclaw.ai/channels/irc",
       status: "configured" as const,
       runtime_status: "unavailable" as const,
+      runtime_reason: "unavailable_install" as const,
       runtime_detail: "Owned runtime diagnostic",
       fields: [
         {

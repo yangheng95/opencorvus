@@ -10,7 +10,7 @@ import {
 } from "@opencorvus-ai/transport-protocol"
 import { ArtifactSpace } from "@/artifact-space"
 import { backfillArtifactSpaceSqlite, populateArtifactSpaceFtsSqlite } from "@/artifact-space/backfill"
-import { buildWorkLedgerListQuery, renderLedgerRow } from "@/cli/cmd/ledger"
+import { buildWorkLedgerListQuery } from "@/cli/cmd/ledger"
 import { parseCliCursorTimestamp, parseCliPageLimit } from "@/cli/cmd/attach-options"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
@@ -302,7 +302,6 @@ describe("Harness Slices Y-Z backend, CLI, and protocol remediation", () => {
           const projectRow = ledger.rows.find((row) => row.kind === "project")
           expect(projectRow?.kind).toBe("project")
           expect(projectRow?.title).toBe(dirName)
-          expect(renderLedgerRow(projectRow!)[0]).toContain(dirName)
 
           const session = await Session.create({ kind: "assistant", title: "Phoenix-992" })
           const messageID = Identifier.ascending("message")

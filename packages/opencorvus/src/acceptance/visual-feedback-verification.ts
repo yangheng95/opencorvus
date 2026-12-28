@@ -65,7 +65,7 @@ const ReferenceComparisonCaptureSchema = z
   })
   .passthrough()
 
-export type VisualFeedbackVerificationArtifactRow = {
+type VisualFeedbackVerificationArtifactRow = {
   id: string
   kind: string
   task_id: string

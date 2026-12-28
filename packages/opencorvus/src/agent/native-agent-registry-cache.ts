@@ -9,7 +9,7 @@ import {
   type CanonicalDigestSource,
 } from "@/util/canonical-digest"
 
-export type NativeAgentRegistryCacheReceipt = Readonly<{
+type NativeAgentRegistryCacheReceipt = Readonly<{
   registry: string
   explicit_entries_detached: number
   default_project_states_detached: number

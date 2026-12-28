@@ -11,6 +11,8 @@ import { interactive } from "@/cli/cmd/interactive"
 import { progress } from "@/cli/output/progress"
 import { normalizeLocalEnvironmentVariablePatch, ProjectEnvironmentConflict, updateProjectPatch } from "@/config/project-write"
 import { ControlMessage, ControlMessageRequestConflictError } from "@/control/message"
+import { EngineGoalTable } from "@/engine/engine.sql"
+import { currentGoalGraphProjection } from "@/engine/goal-graph-integrity"
 import { applyGoalGraphMutationInTransaction, GoalRevisionConflictError } from "@/engine/goal-mutation"
 import { PublicCreateTaskInput } from "@/engine/model-task"
 import { TaskProcessBoundaryError } from "@/engine/task-path-boundary"
@@ -28,10 +30,8 @@ import { SessionEventLog, SESSION_GENOME_PIN_CONTROL_KIND, sessionGenomePinRefID
 import { SessionInbox } from "@/session/inbox"
 import { SessionInboxRunner } from "@/session/inbox-runner"
 import { CompactionCancelledError, findCompactionCancelledError } from "@/session/loop-compaction-control"
-import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { createExecutionCancellationOrigin, ExecutionCancellationError } from "@/session/prompt/cancellation"
-import { SessionPrompt } from "@/session/prompt/execution"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { SessionPromptState } from "@/session/prompt/state"
 import { SessionStatus } from "@/session/status"
@@ -44,6 +44,7 @@ import { SessionPromptOwnerTable, SessionTable } from "@/session/session.sql"
 import { preflightTaskCreation, TaskArtifactImportAuthorityError } from "@/task-api/creation"
 import { createEngineGitCheckpointTask, prepareDirectoryTaskBinding } from "./fixture/engine-git"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { startControlledStreamingProvider, writeControlledProject } from "./fixture/controlled-streaming-provider"
 
 afterEach(async () => {
   await Instance.disposeAll()
@@ -346,7 +347,12 @@ describe("Round 16 Slices BI–BL positive remediation contracts", () => {
         )
         expect(modified.status).toBe("applied")
         const rev2 = modified.goalID!
-        expect(rev2).not.toBe(rev1)
+        const committed = Database.use((db) => ({
+          membership: currentGoalGraphProjection(db, taskID)?.payload.projection?.goal_revision_ids,
+          goal: db.select().from(EngineGoalTable).where(eq(EngineGoalTable.id, rev2)).get(),
+        }))
+        expect(committed.membership).toEqual([rev2])
+        expect(committed.goal).toMatchObject({ id: rev2, task_id: taskID, title: "Revised delivery slice" })
 
         let caught: unknown
         try {
@@ -368,7 +374,7 @@ describe("Round 16 Slices BI–BL positive remediation contracts", () => {
         if (GoalRevisionConflictError.isInstance(caught)) {
           expect(caught.data.goalID).toBe(rev1)
           expect(caught.data.taskID).toBe(taskID)
-          expect(caught.data.currentGoalIDs).toContain(rev2)
+          expect(caught.data.currentGoalIDs).toEqual([rev2])
           expect(namedErrorStatus(caught)).toBe(409)
         }
         expect(namedErrorStatus({ name: "ExecutionCapsuleTreeInspectionConflictError" })).toBe(409)
@@ -430,92 +436,36 @@ describe("Round 16 Slices BI–BL positive remediation contracts", () => {
   })
 
   test("BJ-03: repeated ControlMessage requests with identical request_id reuse session & reply while changed payloads conflict 409", async () => {
-    const project = await memoryProject("r16-bj03")
-    await Instance.provide({
-      directory: project.path,
-      fn: async () => {
-        let promptCalls = 0
-        const mockPrompt = async (input: SessionPrompt.PromptInput) => {
-          promptCalls += 1
-          const now = Date.now()
-          const userInfo: Message.User = {
-            id: input.messageID!,
-            sessionID: input.sessionID,
-            role: "user",
-            author: "user",
-            agent: "control",
-            model: { providerID: "mock", modelID: "m1" },
-            time: { created: now },
-            extra: input.extra,
-          }
-          await Session.updateMessage(userInfo)
-          const assistantID = Identifier.ascending("message")
-          const draftAssistant: Message.Assistant = {
-            id: assistantID,
-            sessionID: input.sessionID,
-            role: "assistant",
-            author: "assistant",
-            parentID: userInfo.id,
-            agent: "control",
-            modelID: "m1",
-            providerID: "mock",
-            path: { cwd: project.path, root: project.path },
-            cost: 0,
-            tokens: { total: 10, input: 6, output: 4, reasoning: 0, cache: { read: 0, write: 0 } },
-            time: { created: now + 1 },
-          }
-          await Session.updateMessage(draftAssistant)
-          const textPart = await Session.updatePart({
-            id: Identifier.ascending("part"),
-            sessionID: input.sessionID,
-            messageID: assistantID,
-            type: "text",
-            text: "Control status OK",
-          })
-          const assistantInfo: Message.Assistant = {
-            ...draftAssistant,
-            finish: "stop",
-            time: { created: now + 1, completed: now + 2 },
-          }
-          await Session.updateMessage(assistantInfo)
-          return { info: assistantInfo, parts: [textPart] }
-        }
-        const promptSpy = spyOn(SessionPrompt, "prompt").mockImplementation(
-          Object.assign(mockPrompt, { force: mockPrompt, schema: SessionPrompt.prompt.schema }),
-        )
-        try {
-          const first = await ControlMessage.handle({
-            surface: "panel",
+    await using project = await memoryProject("r16-bj03")
+    const model = { providerID: "bj-control", modelID: "session-prompt-owner-model" }
+    const provider = startControlledStreamingProvider({ autoRelease: true, promptDeltas: [{ content: "Control status OK" }] })
+    try {
+      await writeControlledProject(project.path, model, provider.apiURL)
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const request = {
+            surface: "panel" as const,
             request_id: "idcheck-panel-1",
             text: "Return status",
-          })
-          const second = await ControlMessage.handle({
-            surface: "panel",
-            request_id: "idcheck-panel-1",
-            text: "Return status",
-          })
-          expect(promptCalls).toBe(1)
+            model: `${model.providerID}/${model.modelID}`,
+          }
+          const first = await ControlMessage.handle(request)
+          const second = await ControlMessage.handle(request)
+          expect(provider.promptRequests()).toHaveLength(1)
           expect(second.kind).toBe("panel_response")
           expect(second.control_session_id).toBe(first.control_session_id)
           expect(second.message_id).toBe(first.message_id)
 
-          let conflict: unknown
-          try {
-            await ControlMessage.handle({
-              surface: "panel",
-              request_id: "idcheck-panel-1",
-              text: "Different payload",
-            })
-          } catch (error) {
-            conflict = error
-          }
-          expect(ControlMessageRequestConflictError.isInstance(conflict)).toBe(true)
-          expect(namedErrorStatus(conflict as { name: string })).toBe(409)
-        } finally {
-          promptSpy.mockRestore()
-        }
-      },
-    })
+          const conflict: unknown = await ControlMessage.handle({ ...request, text: "Different payload" })
+            .catch((error: unknown) => error)
+          if (!ControlMessageRequestConflictError.isInstance(conflict)) throw conflict
+          expect(namedErrorStatus(conflict)).toBe(409)
+        },
+      })
+    } finally {
+      await provider.server.stop(true)
+    }
   })
 
   test("BJ-06 & BL-07: HTTP automation history honors limit/cursor pagination headers and AutomationRunView exposes canonical fireStartedAt", async () => {

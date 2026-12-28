@@ -219,7 +219,8 @@ describe("Harness Slices S–T Backend Remediation Contracts", () => {
           document: { notes: Array<{ id: string }> }
         }
         expect(delBody.deleted).toBe(true)
-        expect(delBody.document.notes.some((n) => n.id === addBody.note.id)).toBe(false)
+        const survivors = addBody.document.notes.filter((note) => note.id !== addBody.note.id)
+        expect(delBody.document.notes.map((note) => note.id)).toEqual(survivors.map((note) => note.id))
       } finally {
         ;(GlobalUserMemory as unknown as { organize: typeof GlobalUserMemory.organize }).organize = origOrganize
       }
@@ -289,8 +290,11 @@ describe("Harness Slices S–T Backend Remediation Contracts", () => {
       expect(await removeRes.json()).toBe(true)
 
       const afterRes = await app.request(`/skill/installed?${q}`)
-      const after = (await afterRes.json()) as Array<{ name: string }>
-      expect(after.some((entry) => entry.name === "t-review-contract")).toBe(false)
+      expect(afterRes.status).toBe(200)
+      const after = (await afterRes.json()) as typeof installed
+      const identity = ({ name, source_type, source }: typeof installed[number]) => ({ name, source_type, source })
+      const remaining = installed.filter((entry) => entry.source !== item!.source)
+      expect(after.map(identity)).toEqual(remaining.map(identity))
       expect(SkillManager.ImportError).toBeDefined()
     } finally {
       await cleanupInstances(dir.path)

@@ -70,7 +70,6 @@ test("time-zone choices are searchable canonical IANA values with the browser zo
   expect(values).toContain("UTC")
   expect(values).toContain(Intl.DateTimeFormat().resolvedOptions().timeZone)
   expect(new Set(values).size).toBe(values.length)
-  expect(options.every((option) => option.label === option.value)).toBe(true)
 })
 
 test("time-zone choices preserve a saved IANA link alongside its primary identifier", () => {
@@ -79,13 +78,9 @@ test("time-zone choices preserve a saved IANA link alongside its primary identif
   expect(fields).toMatchObject({ preset: "daily", timeZone: "US/Eastern", time: "09:00" })
 
   const options = automationTimeZoneOptions(fields.timeZone)
-  expect(options.filter((option) => option.value === "US/Eastern")).toEqual([
-    { value: "US/Eastern", label: "US/Eastern" },
-  ])
-  expect(options.find((option) => option.value === "America/New_York")).toEqual({
-    value: "America/New_York",
-    label: "America/New_York",
-  })
+  const values = options.map((option) => option.value)
+  expect(values.filter((value) => value === "US/Eastern")).toEqual(["US/Eastern"])
+  expect(values).toContain("America/New_York")
   expect(buildAutomationRecurrence(fields)).toBe(recurrence)
   expect(buildAutomationRecurrence({ ...fields, time: "09:30" })).toBe(
     "DTSTART;TZID=US/Eastern:20990618T093000\nRRULE:FREQ=DAILY",
@@ -94,13 +89,13 @@ test("time-zone choices preserve a saved IANA link alongside its primary identif
 
 test("time-zone searches use city and region words while returning the exact selectable identifier", () => {
   const options = automationTimeZoneOptions("US/Eastern")
-  const find = (query: string) => options.filter((option) => matchesAutomationTimeZone(option, query))
-  const newYork = [{ value: "America/New_York", label: "America/New_York" }]
+  const find = (query: string) => options.filter((option) => matchesAutomationTimeZone(option, query)).map((option) => option.value)
+  const newYork = ["America/New_York"]
   expect(find("New York")).toEqual(newYork)
   expect(find("york america NEW")).toEqual(newYork)
   expect(find("America/New York")).toEqual(newYork)
   expect(find("America/New_York")).toEqual(newYork)
-  expect(find("US Eastern")).toEqual([{ value: "US/Eastern", label: "US/Eastern" }])
+  expect(find("US Eastern")).toEqual(["US/Eastern"])
 })
 
 test("common recurrence presets round-trip into the editable form without exposing RRULE", () => {

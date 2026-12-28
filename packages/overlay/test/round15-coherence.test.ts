@@ -48,8 +48,9 @@ describe("Round 15 coherence contracts", () => {
     const differentFile = workspaceJsonTreeStateKey("project:/repo/data/other.json", 3)
 
     expect(beforeEdit).toBe(afterSave)
-    expect(afterReload).not.toBe(beforeEdit)
-    expect(differentFile).not.toBe(beforeEdit)
+    expect(JSON.parse(beforeEdit)).toEqual(["workspace-json", "project:/repo/data/config.json", 3])
+    expect(JSON.parse(afterReload)).toEqual(["workspace-json", "project:/repo/data/config.json", 4])
+    expect(JSON.parse(differentFile)).toEqual(["workspace-json", "project:/repo/data/other.json", 3])
   })
 
   test("R15-04: right dock persistence preserves pinned side-chat and interactive artifact tabs per session", () => {
@@ -89,9 +90,9 @@ describe("Round 15 coherence contracts", () => {
 
     const clonedForIndexedDB = structuredClone(snapshot)
     const restored = parsePersistedRightDockProjectState(clonedForIndexedDB)
-    expect(restored).not.toBeNull()
-    expect(restored!.activeTabIndex).toBe(2)
-    expect(restored!.tabs).toEqual([
+    expect(restored?.activeTabIndex).toBe(2)
+    expect(restored?.tabs).toHaveLength(3)
+    expect(restored?.tabs).toMatchObject([
       { kind: "file", path: "docs/spec.md", pinned: true },
       { kind: "side-chat", sessionID: "ses_round15_main", pinned: true },
       {
@@ -99,7 +100,6 @@ describe("Round 15 coherence contracts", () => {
         sessionID: "ses_round15_main",
         artifactID: "art_tbl_1",
         title: "Release Metrics",
-        iconName: "file-spreadsheet",
         part: rawPart,
         pinned: true,
       },

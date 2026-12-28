@@ -40,7 +40,7 @@ export function engineArtifactUsesTransportEnvelope(kind: EngineArtifactKind): b
   return ENGINE_ARTIFACT_TRANSPORT_ENVELOPE_KINDS.has(kind)
 }
 
-export type EngineArtifactDerivedCatalogIndex = Readonly<{
+type EngineArtifactDerivedCatalogIndex = Readonly<{
   payload_sha256: string
   payload_bytes: number
   payload_block_sha256s: string[]

@@ -157,7 +157,7 @@ async function findReadableBrowserPreviewEvidenceByID(input: {
   return (await readBrowserPreviewEvidenceByID(input))?.evidence
 }
 
-export type ReadableBrowserPreviewEvidence = {
+type ReadableBrowserPreviewEvidence = {
   evidence: PersistedBrowserPreviewEvidence
   envelope: z.infer<typeof EngineArtifactEnvelopeSchema>
   bytesByRole: ReadonlyMap<string, Buffer>

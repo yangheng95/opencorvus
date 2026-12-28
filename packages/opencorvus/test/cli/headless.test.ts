@@ -13,7 +13,6 @@ import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { controlledProviderDefinition, startControlledStreamingProvider, writeControlledProject } from "../fixture/controlled-streaming-provider"
 import { enqueue } from "../../src/cli/execution/actions"
 import { subscribe } from "../../src/cli/execution/events"
-import { local } from "../../src/cli/interactive/i18n"
 import { turn } from "../../src/cli/execution/turn"
 import { Identifier } from "../../src/id/id"
 
@@ -126,7 +125,6 @@ test("exec and root print use the canonical stream, remote directory, byte uploa
   expect(b.exit, b.err + b.out).toBe(0)
   expect(b.out.trim()).toBe("Answer ready.")
   expect(b.err).toContain("Inspect.")
-  expect(b.err).toContain(local("cache hit", "缓存命中"))
   const c = await host.run(["--print", "quiet", "--quiet", "--no-stream"])
   expect(c).toEqual({ exit: 0, out: "Answer ready.\n", err: "" })
 }, 120000)

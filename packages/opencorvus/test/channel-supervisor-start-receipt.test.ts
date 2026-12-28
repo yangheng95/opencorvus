@@ -32,7 +32,9 @@ describe("ChannelSupervisor physical runtime receipt", () => {
 
           await firstSync
           expect(await ChannelSupervisor.channelStatus("wecom")).toEqual({
-            runtime_status: "error", runtime_detail: "WeCom agentId must be a positive integer",
+            runtime_status: "error",
+            runtime_reason: "error",
+            runtime_detail: "WeCom agentId must be a positive integer",
           })
           expect({
             running,
@@ -51,10 +53,12 @@ describe("ChannelSupervisor physical runtime receipt", () => {
             },
             matrix: {
               runtime_status: "running",
+              runtime_reason: "running",
               runtime_detail: "Managed runtime active for matrix.",
             },
             signal: {
               runtime_status: "error",
+              runtime_reason: "error",
               runtime_detail: "Channel polling failed: 503",
             },
             handlesMatrix: true,

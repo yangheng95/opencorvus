@@ -51,11 +51,17 @@ describe("Round 40: buildLogSupportBundle prototype safety, deterministic totals
 
     try {
       const bundle = await buildLogSupportBundle()
-      expect(bundle.manifest.files.some((entry) => entry.name === path.basename(currentFile))).toBe(true)
-      const rotatedManifest = bundle.manifest.files.find((entry) => entry.name === path.basename(rotatedPath))
-      expect(rotatedManifest).toBeDefined()
-      expect(bundle.manifest.files.some((entry) => entry.name === path.basename(vanishedPath))).toBe(false)
-      expect(bundle.manifest.totals.fileCount).toBe(bundle.manifest.files.length)
+      const controlled = new Set([currentFile, rotatedPath, vanishedPath].map((file) => path.basename(file)))
+      const included = bundle.manifest.files.filter((entry) => controlled.has(entry.name))
+      expect(included.map((entry) => entry.name).sort()).toEqual([path.basename(currentFile), path.basename(rotatedPath)].sort())
+      const rotatedManifest = included.find((entry) => entry.name === path.basename(rotatedPath))!
+      expect(rotatedManifest).toMatchObject({ lineCount: 2, parsedLineCount: 2, levelCounts: { INFO: 1, WARN: 1 } })
+      const files = bundle.manifest.files
+      expect(bundle.manifest.totals).toMatchObject({
+        fileCount: files.length,
+        lineCount: files.reduce((sum, file) => sum + file.lineCount, 0),
+        byteCount: files.reduce((sum, file) => sum + file.size, 0),
+      })
       expect(Object.keys(bundle.manifest.totals.levelCounts)).toEqual(
         [...Object.keys(bundle.manifest.totals.levelCounts)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
       )
@@ -63,11 +69,15 @@ describe("Round 40: buildLogSupportBundle prototype safety, deterministic totals
       const zip = new ZipReader(new Uint8ArrayReader(bundle.bytes))
       let formattedRotated = ""
       try {
-        for (const entry of await zip.getEntries()) {
+        const entries = await zip.getEntries()
+        const expected = ["README.txt", "manifest.json", ...files.flatMap((file) => [file.rawPath, file.formattedPath])]
+        expect(entries.map((entry) => entry.filename).sort()).toEqual(expected.sort())
+        for (const entry of entries) {
           if (!("getData" in entry) || typeof entry.getData !== "function") continue
-          if (entry.filename === rotatedManifest!.formattedPath) {
-            formattedRotated = await entry.getData(new TextWriter())
+          if (entry.filename === rotatedManifest.rawPath) {
+            expect(await entry.getData(new TextWriter())).toBe(protoLine + infoLine)
           }
+          if (entry.filename === rotatedManifest.formattedPath) formattedRotated = await entry.getData(new TextWriter())
         }
       } finally {
         await zip.close()

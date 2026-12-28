@@ -32,7 +32,7 @@ function statusOnlyFileChange(entry: ReviewedFile): FileChange {
   }
 }
 
-export function buildUnverifiedGitScopeGroup(
+function buildUnverifiedGitScopeGroup(
   scope: GitScope,
   directory: string,
   selected: ReadonlyMap<string, ReviewedFile>,

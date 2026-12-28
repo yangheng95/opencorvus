@@ -639,12 +639,12 @@ describe("Conversation Agent-declared output projection", () => {
       ).toEqual([
         {
           ...summary.expectedMessagePairs[0]!,
-          task: { id: settledTask.taskID, title: "Project Agent outputs", status: "settled" },
+          task: { id: settledTask.taskID, title: "Project Agent outputs", status: "settled", catalogAvailable: true },
           scope: "mission",
         },
         {
           ...summary.expectedMessagePairs[1]!,
-          task: { id: settledTask.taskID, title: "Project Agent outputs", status: "settled" },
+          task: { id: settledTask.taskID, title: "Project Agent outputs", status: "settled", catalogAvailable: true },
           scope: "mission",
         },
         {
@@ -653,6 +653,7 @@ describe("Conversation Agent-declared output projection", () => {
             id: stoppedTask.taskID,
             title: "Project Agent outputs",
             status: "stopped",
+            catalogAvailable: true,
             reason: "Operator stopped exploratory branch",
           },
           scope: "mission",

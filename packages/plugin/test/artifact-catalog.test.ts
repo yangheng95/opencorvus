@@ -229,11 +229,11 @@ describe("Artifact schema upper bounds", () => {
       omit: undefined,
       value,
     })
-    expect(Object.hasOwn(parsed as object, "omit")).toBe(false)
+    expect(Reflect.ownKeys(parsed as object)).toEqual(["keep", "value"])
     const parsedValue = (parsed as { value: Record<string, Record<string, unknown>> }).value
     expect(Reflect.ownKeys(parsedValue)).toEqual(keys)
     for (const [index, key] of keys.entries()) {
-      expect(Object.hasOwn(parsedValue[key]!, "omit")).toBe(false)
+      expect(Reflect.ownKeys(parsedValue[key]!)).toEqual(["keep", "nested"])
       expect(parsedValue[key]!.nested).toEqual({ [key]: `value-${index}` })
     }
     expect(JSON.parse(JSON.stringify(parsed))).toEqual(parsed)

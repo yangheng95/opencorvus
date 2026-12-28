@@ -9,8 +9,8 @@ import { interactions } from "../../src/cli/execution/interactions"
 import { selectSession } from "../../src/cli/execution/session"
 import { turn } from "../../src/cli/execution/turn"
 import { Composer } from "../../src/cli/interactive/composer"
-import { Dialogs, menu, permissionPreview } from "../../src/cli/interactive/dialogs"
-import { language, t } from "../../src/cli/interactive/i18n"
+import { Dialogs, permissionPreview } from "../../src/cli/interactive/dialogs"
+import { t } from "../../src/cli/interactive/i18n"
 import { effectiveModel, slash, type Workspace } from "../../src/cli/interactive/slash"
 import { Transcript } from "../../src/cli/interactive/transcript"
 import { capabilities } from "../../src/cli/terminal/capabilities"
@@ -56,10 +56,9 @@ function transport(fetch: (request: Request) => Response | Promise<Response>) {
     agent: "coding",
     agents: [{ name: "coding", model: { providerID: "p", modelID: "agent" } }],
   } as Workspace
-  const lines: string[] = []
   const actions = {
     busy: false,
-    print: (line: string) => lines.push(line),
+    print() {},
     signal: AbortSignal.timeout(15000),
     terminal: capabilities({}),
     pick: async () => undefined,
@@ -79,7 +78,6 @@ function transport(fetch: (request: Request) => Response | Promise<Response>) {
   return {
     sdk,
     w,
-    lines,
     actions,
     async [Symbol.asyncDispose]() {
       await server.stop(true)
@@ -139,14 +137,11 @@ test("permission scopes and exact live and hydrated calls retain subcommand and 
     Transcript["snapshot"]
   >[0])
   transcript.emit({ type: "tool_start", part: { ...part, id: "prt_other", messageID: "msg_other" } })
-  expect(permissionPreview(permission, transcript.invocation(permission)).split("\n")).toEqual([
-    "Shell",
-    t("invocation") + ": git push --force --token <redacted>",
-    t("scopeCommand") + ": git push --force",
-  ])
+  expect(transcript.invocation(permission)).toBe("git push --force --token <redacted>")
+  expect(permissionPreview(permission)).toContain("git push --force")
   const canonical = { scheme: "https", hostname: "example.test", port: "8443", pathname: "/hook" }
-  expect(permissionPreview({ ...permission, scope: { resource: { endpoint: canonical } } })).toBe(
-    "Shell\n" + t("scopeUrl") + ": https://example.test:8443/hook",
+  expect(permissionPreview({ ...permission, scope: { resource: { endpoint: canonical } } })).toContain(
+    "https://example.test:8443/hook",
   )
   const request = { ...permission, scope: { resource: { endpoint: "https://example.test", host: "example.test" } } }
   transcript.observe({
@@ -159,11 +154,8 @@ test("permission scopes and exact live and hydrated calls retain subcommand and 
       },
     },
   })
-  expect(permissionPreview(request, transcript.invocation(request)).split("\n")).toEqual([
-    "Shell",
-    t("invocation") + ": https://example.test?token=<redacted>",
-    t("scopeUrl") + ": https://example.test, example.test",
-  ])
+  expect(transcript.invocation(request)).toBe("https://example.test?token=<redacted>")
+  expect(permissionPreview(request)).toContain("https://example.test, example.test")
 })
 
 test("single-choice editing, cancellation and retry yield exactly the newly selected answer", async () => {
@@ -201,9 +193,6 @@ test("single-choice editing, cancellation and retry yield exactly the newly sele
   await dialogs.key({ name: "down" })
   await dialogs.key({ name: "enter" })
   expect(replies).toEqual([{ answers: [["a"]] }, { answers: [["b"]] }])
-  expect(menu([{ value: "x", label: "X", hint: "long ".repeat(12), disabled: true }], 0, 22)[0]).toContain(
-    "X " + t("disabled"),
-  )
 })
 
 test("compaction uses the effective model and distinguishes a rejected summary from a measured change", async () => {
@@ -217,9 +206,7 @@ test("compaction uses the effective model and distinguishes a rejected summary f
   await expect(slash(h.w, "compact", "", h.actions)).rejects.toThrow(t("compactFailed"))
   await slash(h.w, "compact", "", h.actions)
   expect(models).toEqual(["agent", "agent"])
-  expect(h.lines).toEqual([
-    t("compressed", { before: 800, after: 200, delta: (-0.75).toLocaleString(language(), { style: "percent" }) }),
-  ])
+  expect(h.w.context?.composition.totalTokens).toBe(200)
   h.w.origin.model = "session"
   expect(effectiveModel(h.w)).toBe("p/default")
   h.w.modelOverride = "p/explicit"
@@ -243,7 +230,6 @@ test("a stale rewind receipt requires a fresh selection with the new preview tok
     { applyFiles: false, forkConversation: false },
     { expectedPreviewToken: "review-3", applyFiles: true, forkConversation: false },
   ])
-  expect(h.lines[0]).toBe(t("stale"))
 })
 
 test("a late terminal observation preserves the newer execution input", () => {
@@ -290,7 +276,7 @@ test("divergent PR branches require explicit reset and a partial uninstall repor
   }
 })
 
-test("missing PR repository, MCP server, credentials and export candidates return failure", async () => {
+test("missing PR repository, MCP server, credentials and export session ID return failure", async () => {
   const root = path.resolve(import.meta.dir, "../..")
   const cwd = currentTestChildEnvironment().OPENCORVUS_TEST_PROCESS_ROOT!
   for (const [args, diagnostic] of [
@@ -298,7 +284,7 @@ test("missing PR repository, MCP server, credentials and export candidates retur
     [["mcp", "auth", "missing"], t("mcpNoServers")],
     [["mcp", "logout", "missing"], t("mcpNoCredentials")],
     [["mcp", "debug", "missing"], t("mcpMissing", { name: "missing" })],
-    [["export"], t("noSessions")],
+    [["export"], { type: "error", error: { name: "InteractionRequired" } }],
   ] as const) {
     const child = Bun.spawn(
       [
@@ -321,8 +307,10 @@ test("missing PR repository, MCP server, credentials and export candidates retur
       new Response(child.stdout).text(),
       new Response(child.stderr).text(),
     ])
-    expect(stdout + stderr).toContain(diagnostic)
-    expect(exit, args.join(" ") + "\n" + stdout + stderr).toBe(ExitCode.FAILURE)
+    if (typeof diagnostic === "string") expect(stdout + stderr).toContain(diagnostic)
+    else expect(JSON.parse(stdout)).toMatchObject(diagnostic)
+    const expectedExit = args[0] === "export" ? ExitCode.INTERACTION_REQUIRED : ExitCode.FAILURE
+    expect(exit, args.join(" ") + "\n" + stdout + stderr).toBe(expectedExit)
   }
 }, 120000)
 

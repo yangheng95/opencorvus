@@ -75,7 +75,7 @@ const CONTINUATION_EXECUTION_IDENTITY_FIELDS = [
 
 type ProjectedWorkerContinuationIdentityField = (typeof CONTINUATION_EXECUTION_IDENTITY_FIELDS)[number]
 
-export interface ProjectedWorkerContinuationIdentityDifference {
+interface ProjectedWorkerContinuationIdentityDifference {
   field: ProjectedWorkerContinuationIdentityField
   previous: ProjectedWorkerIdentity[ProjectedWorkerContinuationIdentityField]
   current: ProjectedWorkerIdentity[ProjectedWorkerContinuationIdentityField]

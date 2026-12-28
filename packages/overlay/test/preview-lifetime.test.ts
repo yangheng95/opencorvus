@@ -2,7 +2,6 @@ import { expect, test } from "bun:test"
 import { shareResourceRead } from "../src/services/shared-resource-read"
 import { pdfAnchor, pdfPageWindow, pdfRenderPool } from "../src/utils/pdf-page-window"
 import {
-  displayProperty,
   pageNumber,
   previewSubscription,
   rendererLifetime,
@@ -44,7 +43,7 @@ test("renderer transitions retain the failure and retire pending work", () => {
   ])
 })
 
-test("document navigation, property numbers and page allocation use the current contract", async () => {
+test("document navigation and page allocation use the current contract", async () => {
   expect([" 2 ", "1e1", "3.2", "11", "10"].map((text) => pageNumber(text, 10) ?? "invalid")).toEqual([
     2,
     "invalid",
@@ -52,8 +51,6 @@ test("document navigation, property numbers and page allocation use the current 
     "invalid",
     10,
   ])
-  expect(displayProperty(1500.25, "de-DE")).toBe("1.500,25")
-  expect(displayProperty(1500.25, "zh-CN")).toBe("1,500.25")
   expect(pdfAnchor(0.25, 0.5, 90)).toEqual({ x: 0.5, y: 0.25 })
   expect([...pdfPageWindow([2, 3], 3)]).toEqual([1, 2, 3])
   const pool = pdfRenderPool()

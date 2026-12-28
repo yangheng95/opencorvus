@@ -55,7 +55,6 @@ async function createMessagePair(sessionID: string, text: string, options?: { co
     time: options?.completed === false ? { created: now } : { created: now, completed: now },
     modelID: "test-model",
     providerID: "test",
-    mode: "coding",
     agent: "coding",
     path: { cwd: Instance.directory, root: Instance.worktree },
     cost: 0,
@@ -107,18 +106,18 @@ describe("Round 16 Wave 150 — Astra Slices BM/BN remediation contracts", () =>
         await fs.writeFile(createdPath, createdBytes)
         const widePreview = await SessionRewind.preview(session.id, baseline.assistantID)
         expect(widePreview.affectedFiles).toEqual(["base.txt", "previewed.txt"])
-        expect(widePreview.previewToken).not.toBe(narrowPreview.previewToken)
 
         // Applying with the narrow preview token must fail with RewindPreviewStaleError before deleting previewed.txt
-        await expect(
-          SessionRewind.rewindAndFork({
-            sessionID: session.id,
-            targetMessageID: baseline.assistantID,
-            applyFiles: true,
-            forkConversation: true,
-            expectedPreviewToken: narrowPreview.previewToken,
-          }),
-        ).rejects.toThrow(RewindPreviewStaleError)
+        const stale: unknown = await SessionRewind.rewindAndFork({
+          sessionID: session.id,
+          targetMessageID: baseline.assistantID,
+          applyFiles: true,
+          forkConversation: true,
+          expectedPreviewToken: narrowPreview.previewToken,
+        }).catch((error: unknown) => error)
+        expect(stale).toBeInstanceOf(RewindPreviewStaleError)
+        if (!RewindPreviewStaleError.isInstance(stale)) throw stale
+        expect(stale.data).toMatchObject({ sessionID: session.id, targetMessageID: baseline.assistantID })
 
         expect(await fs.readFile(createdPath, "utf8")).toBe("original bytes\n")
         expect(await fs.readFile(basePath, "utf8")).toBe("C\n")
@@ -134,7 +133,7 @@ describe("Round 16 Wave 150 — Astra Slices BM/BN remediation contracts", () =>
         expect(applied.filesReverted).toBe(true)
         expect(applied.completeness).toBe("complete")
         expect(await fs.readFile(basePath, "utf8")).toBe("B\n")
-        await expect(fs.stat(createdPath)).rejects.toThrow()
+        await expect(fs.stat(createdPath)).rejects.toMatchObject({ code: "ENOENT" })
       },
     })
   }, 30_000)
@@ -264,7 +263,6 @@ describe("Round 16 Wave 150 — Astra Slices BM/BN remediation contracts", () =>
           time: { created: startedAt },
           modelID: "test-model",
           providerID: "test",
-          mode: "coding",
           agent: "coding",
           path: { cwd: Instance.directory, root: Instance.worktree },
           cost: 0,

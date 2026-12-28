@@ -74,8 +74,11 @@ describe("Round 9 Astra Slice AF & V-05 channel positive contracts", () => {
       encodingAesKey: "short",
     }, {})
     expect(wecomBad.status).toBe("partial")
-    expect(wecomBad.diagnostic?.message).toContain("43 base64 characters")
-    expect(wecomBad.diagnostic?.message).not.toContain("short")
+    expect(wecomBad.diagnostic).toEqual({
+      code: "invalid_configuration",
+      channel: "wecom",
+      message: "Channel wecom EncodingAESKey must be 43 base64 characters decoding to 32 bytes.",
+    })
 
     const dingBad = resolveChannel("dingtalk", {
       appKey: "k",

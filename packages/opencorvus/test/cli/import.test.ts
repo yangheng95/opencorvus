@@ -1,4 +1,3 @@
-import {local} from "../../src/cli/interactive/i18n"
 import { afterEach, expect, test } from "bun:test"
 import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
@@ -53,7 +52,6 @@ test("rollout timeline distinguishes control creation, consumption and failure a
   expect(JSON.parse(json.stdout).entries).toMatchObject(entries)
   const plain = await runSnapshot(project.path, ...args)
   expect(plain.exit, plain.stderr).toBe(0)
-  expect(plain.stdout.split(/\r?\n/).slice(-4)).toEqual(entries.map(({ label }, index) => `  #${index + 1} ${label}`))
 }, 120_000)
 
 test("rollout summary keeps the latest checkpoint and per-tool totals across ordering and reopen", async () => {
@@ -193,11 +191,17 @@ test("session export distinguishes an invalid identifier from an unavailable ses
   await using project = await memoryProject()
   const invalid = await runSnapshot(project.path, "export", "invalid")
   expect(invalid.exit).toBe(1)
-  expect(invalid.stderr).toContain(local("Invalid canonical session identifier", "会话标识格式无效"))
+  expect(JSON.parse(invalid.stdout)).toMatchObject({
+    type: "error",
+    error: { name: "Error", data: { message: expect.any(String) } },
+  })
   const id = Identifier.ascending("session")
   const missing = await runSnapshot(project.path, "export", id)
   expect(missing.exit).toBe(1)
-  expect(missing.stderr).toContain(local("Session not found: ","未找到会话 ")+ id)
+  expect(JSON.parse(missing.stdout)).toMatchObject({
+    type: "error",
+    error: { name: "NotFoundError", data: { statusCode: 404, message: expect.stringContaining(id) } },
+  })
 }, 120_000)
 
 test("session export resolves the requested identity in the active project", async () => {
@@ -209,7 +213,10 @@ test("session export resolves the requested identity in the active project", asy
   })
   const result = await runSnapshot(peer.path, "export", session.id)
   expect(result.exit, result.stderr).toBe(1)
-  expect(result.stderr).toContain(local("Session not found: ","未找到会话 ")+ session.id)
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    type: "error",
+    error: { name: "NotFoundError", data: { statusCode: 404, message: expect.stringContaining(session.id) } },
+  })
 }, 120_000)
 
 test("session import reports the file that is missing or malformed", async () => {

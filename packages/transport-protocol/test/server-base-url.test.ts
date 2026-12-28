@@ -13,7 +13,7 @@ describe("operational server base contract", () => {
   test("admits addressable external URLs with paths and fragments", () => {
     const capabilities = { notificationReplacementTag: false }
     for (const url of ["https://example.org/path#top", "http://[::1]:7878/ui/"]) {
-      const command = { kind: "open-url", url }
+      const command = { kind: "open-url" as const, url }
       expect(parseNativeCommand(command, capabilities)).toEqual(command)
     }
     for (const url of ["http://localhost:0", "https://user@example.org", "file:///example"]) {

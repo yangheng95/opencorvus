@@ -83,9 +83,8 @@ describe("Round 16 coherence: R16-02 styleless OOXML XLSX preview normalization"
   test("synthesizes minimal ECMA-376 xl/styles.xml for valid styleless workbooks while preserving sheet bytes", async () => {
     const original = await buildZipBuffer(MINIMAL_STYLELESS_XLSX)
     const normalized = await ensureXlsxStylesheetForPreview(original)
-    expect(normalized).not.toBe(original)
-
     const entries = await readZipTextEntries(normalized)
+    expect([...entries.keys()].sort()).toEqual([...Object.keys(MINIMAL_STYLELESS_XLSX), "xl/styles.xml"].sort())
     expect(entries.get("xl/worksheets/sheet1.xml")).toBe(MINIMAL_SHEET_XML)
     expect(entries.get("xl/styles.xml")).toContain("<styleSheet")
     expect(entries.get("[Content_Types].xml")).toContain(

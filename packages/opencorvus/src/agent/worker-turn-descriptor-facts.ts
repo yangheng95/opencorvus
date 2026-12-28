@@ -89,7 +89,7 @@ export const WorkerTurnDescriptorPayloadSchema = z
 
 export type WorkerTurnDescriptorPayload = z.infer<typeof WorkerTurnDescriptorPayloadSchema>
 
-export interface WorkerTurnDescriptorInfo {
+interface WorkerTurnDescriptorInfo {
   id: string
   sessionID: string
   hash: string

@@ -56,7 +56,6 @@ async function seedUnfinishedPermissionTurn(sessionID: string, directory: string
     time: { created: now },
     modelID: "test-model",
     providerID: "test",
-    mode: "coding",
     agent: "coding",
     path: { cwd: directory, root: directory },
     cost: 0,

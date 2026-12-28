@@ -17,7 +17,7 @@ import {
   resetUnsavedExitGuardForTest,
   setUnsavedExitGuardState,
 } from "../src/services/unsaved-exit-guard"
-import { buildTableArtifactExports, tableArtifactCopyLabel } from "../src/services/artifact-table"
+import { buildTableArtifactExports } from "../src/services/artifact-table"
 import { parseJupyterNotebook } from "../src/services/jupyter-notebook"
 import { editorLanguage } from "../src/components/ui/code-editor-language"
 import { textPreviewKind } from "../src/components/FileEditorPane.io"
@@ -169,9 +169,9 @@ describe("Round 17 coherence: R17-02 pre-prompt shell command extraction and com
       command: "echo ORION_R17_TERM_TWO",
       output: "ORION_R17_TERM_TWO\n",
       finishedAt: 125,
+      status: "error",
       exitCode: null,
     })
-    expect(tracker.latestBlock()?.status).not.toBe("running")
   })
 
   test("captureTerminalCommands skips pre-output PowerShell banner lines, captures wrapped prompt+command, and completes on idle prompt", () => {
@@ -269,9 +269,9 @@ describe("Round 17 coherence: R17-02 pre-prompt shell command extraction and com
     expect(published[0]).toMatchObject({
       command: "echo ORION_R17_TERM_TWO",
       output: "ORION_R17_TERM_TWO\n",
+      status: "error",
       exitCode: null,
     })
-    expect(published[0]?.status).not.toBe("running")
     capture.dispose()
   })
 
@@ -355,9 +355,9 @@ describe("Round 17 coherence: R17-02 pre-prompt shell command extraction and com
     expect(published[0]).toMatchObject({
       command: "echo ORION_R17_TERM_TWO",
       output: "ORION_R17_TERM_TWO\n",
+      status: "error",
       exitCode: null,
     })
-    expect(published[0]?.status).not.toBe("running")
     capture.dispose()
   })
 
@@ -433,9 +433,9 @@ describe("Round 17 coherence: R17-02 pre-prompt shell command extraction and com
     expect(published[0]).toMatchObject({
       command: "echo ORION_R17_TERM_TWO",
       output: "ORION_R17_TERM_TWO\n",
+      status: "error",
       exitCode: null,
     })
-    expect(published[0]?.status).not.toBe("running")
     capture.dispose()
   })
 
@@ -535,9 +535,9 @@ describe("Round 17 coherence: R17-02 pre-prompt shell command extraction and com
     expect(published[0]).toMatchObject({
       command: "echo ORION_R17_TERM_TWO",
       output: "ORION_R17_TERM_TWO\n",
+      status: "error",
       exitCode: null,
     })
-    expect(published[0]?.status).not.toBe("running")
     capture.dispose()
   })
 })
@@ -579,11 +579,8 @@ describe("Round 17 coherence: R17-03 per-project network proxy draft isolation",
   })
 })
 
-describe("Round 17 coherence: R17-04 embedded table full-table copy contract", () => {
-  test("switches copy label to full original table when filtered or sorted while keeping full export in source order", () => {
-    expect(tableArtifactCopyLabel(false, "Copy full original table")).toBeUndefined()
-    expect(tableArtifactCopyLabel(true, "Copy full original table")).toBe("Copy full original table")
-
+describe("Round 17 coherence: R17-04 embedded table export", () => {
+  test("exports the full table in source order when current results are filtered", () => {
     const payload = {
       schemaVersion: "1" as const,
       renderer: "table@1" as const,
