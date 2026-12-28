@@ -248,11 +248,13 @@ export async function selectSession(
     target.sdk.session.fork(
       {
         sessionID: source.id,
-        title: options.title,
-        throughMessageID: options.through,
-        messageID: options.before,
-        isolation: options.worktree ? "worktree" : "shared",
-        settledOnly: options.settledOnly,
+        body: {
+          title: options.title,
+          throughMessageID: options.through,
+          messageID: options.before,
+          isolation: options.worktree ? "worktree" : "shared",
+          settledOnly: options.settledOnly,
+        },
       },
       { signal },
     ),

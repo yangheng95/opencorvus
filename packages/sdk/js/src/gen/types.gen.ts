@@ -22814,7 +22814,7 @@ export type GlobalAutomationsDeleteResponses = {
 export type GlobalAutomationsDeleteResponse = GlobalAutomationsDeleteResponses[keyof GlobalAutomationsDeleteResponses]
 
 export type GlobalAutomationsUpdateData = {
-  body: {
+  body: unknown & {
     executionMode?: "local" | "worktree"
     expectedRevisionId: string
     model?: {
@@ -22975,7 +22975,7 @@ export type GlobalAutomationsFiresResponses = {
     runs: Array<{
       closureEventID: string | null
       completedAt: number | null
-      disposition: "mission_closed" | "target_deleted" | "superseded" | "owner_unresolved" | null
+      disposition: "mission_closed" | "target_deleted" | "target_archived" | "superseded" | "owner_unresolved" | null
       error: string | null
       id: string
       outcome: "running" | "retry_wait" | "succeeded" | "failed" | "disposition"
@@ -23037,7 +23037,7 @@ export type GlobalAutomationsRunResponses = {
     automationId: string
     closureEventID: string | null
     completedAt: number | null
-    disposition: "mission_closed" | "target_deleted" | "superseded" | "owner_unresolved" | null
+    disposition: "mission_closed" | "target_deleted" | "target_archived" | "superseded" | "owner_unresolved" | null
     error: string | null
     fireId: string
     fireStartedAt: number
@@ -23102,7 +23102,7 @@ export type GlobalAutomationsRunsResponses = {
     automationId: string
     closureEventID: string | null
     completedAt: number | null
-    disposition: "mission_closed" | "target_deleted" | "superseded" | "owner_unresolved" | null
+    disposition: "mission_closed" | "target_deleted" | "target_archived" | "superseded" | "owner_unresolved" | null
     error: string | null
     fireId: string
     fireStartedAt: number
@@ -35723,9 +35723,9 @@ export type SessionGetResponses = {
 export type SessionGetResponse = SessionGetResponses[keyof SessionGetResponses]
 
 export type SessionUpdateData = {
-  body?: {
+  body: unknown & {
     time?: {
-      archived?: number | null
+      archived: number | null
     }
     title?: string
   }
@@ -38021,7 +38021,7 @@ export type SessionEventsResponses = {
 export type SessionEventsResponse = SessionEventsResponses[keyof SessionEventsResponses]
 
 export type SessionForkData = {
-  body?: {
+  body?: unknown & {
     isolation?: "shared" | "worktree"
     messageID?: string
     purpose?: "fork" | "side-chat"

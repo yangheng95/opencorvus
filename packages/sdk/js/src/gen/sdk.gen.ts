@@ -8647,30 +8647,35 @@ export class Automations extends HeyApiClient {
   public update<ThrowOnError extends boolean = false>(
     parameters: {
       id: string
-      executionMode?: "local" | "worktree"
-      expectedRevisionId: string
-      model?: {
-        modelID: string
-        providerID: string
-      } | null
-      name?: string
-      prompt?: string
-      reasoningEffort?: string | null
-      recurrence?: string
-      requestID?: string
-      status?: "active" | "paused"
-      target?:
-        | {
-            scope: "session"
-            sessionId: string
-          }
-        | {
-            projectIds: Array<string>
-            scope: "project"
-          }
-        | {
-            scope: "global"
-          }
+      body: unknown & {
+        executionMode?: "local" | "worktree"
+        expectedRevisionId: string
+        model?: {
+          modelID: string
+          providerID: string
+        } | null
+        name?: string
+        prompt?: string
+        reasoningEffort?: string | null
+        /**
+         * RFC 5545 recurrence string containing one anchored DTSTART (TZID or UTC Z) and an RRULE.
+         */
+        recurrence?: string
+        requestID?: string
+        status?: "active" | "paused"
+        target?:
+          | {
+              scope: "session"
+              sessionId: string
+            }
+          | {
+              projectIds: Array<string>
+              scope: "project"
+            }
+          | {
+              scope: "global"
+            }
+      }
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -8680,16 +8685,7 @@ export class Automations extends HeyApiClient {
         {
           args: [
             { in: "path", key: "id" },
-            { in: "body", key: "executionMode" },
-            { in: "body", key: "expectedRevisionId" },
-            { in: "body", key: "model" },
-            { in: "body", key: "name" },
-            { in: "body", key: "prompt" },
-            { in: "body", key: "reasoningEffort" },
-            { in: "body", key: "recurrence" },
-            { in: "body", key: "requestID" },
-            { in: "body", key: "status" },
-            { in: "body", key: "target" },
+            { key: "body", map: "body" },
           ],
         },
       ],
@@ -17774,10 +17770,12 @@ export class Session4 extends HeyApiClient {
       "x-opencorvus-directory"?: string
       sessionID: string
       directory?: string
-      time?: {
-        archived?: number | null
+      body: unknown & {
+        time?: {
+          archived: number | null
+        }
+        title?: string
       }
-      title?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -17789,8 +17787,7 @@ export class Session4 extends HeyApiClient {
             { in: "headers", key: "x-opencorvus-directory" },
             { in: "path", key: "sessionID" },
             { in: "query", key: "directory" },
-            { in: "body", key: "time" },
-            { in: "body", key: "title" },
+            { key: "body", map: "body" },
           ],
         },
       ],
@@ -18124,13 +18121,18 @@ export class Session4 extends HeyApiClient {
       "x-opencorvus-directory"?: string
       sessionID: string
       directory?: string
-      isolation?: "shared" | "worktree"
-      messageID?: string
-      purpose?: "fork" | "side-chat"
-      requestID?: string
-      settledOnly?: boolean
-      throughMessageID?: string
-      title?: string
+      body?: unknown & {
+        isolation?: "shared" | "worktree"
+        messageID?: string
+        purpose?: "fork" | "side-chat"
+        requestID?: string
+        settledOnly?: boolean
+        throughMessageID?: string
+        /**
+         * Custom title for a forked session; rejected when purpose is side-chat
+         */
+        title?: string
+      }
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -18142,13 +18144,7 @@ export class Session4 extends HeyApiClient {
             { in: "headers", key: "x-opencorvus-directory" },
             { in: "path", key: "sessionID" },
             { in: "query", key: "directory" },
-            { in: "body", key: "isolation" },
-            { in: "body", key: "messageID" },
-            { in: "body", key: "purpose" },
-            { in: "body", key: "requestID" },
-            { in: "body", key: "settledOnly" },
-            { in: "body", key: "throughMessageID" },
-            { in: "body", key: "title" },
+            { key: "body", map: "body" },
           ],
         },
       ],

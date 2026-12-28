@@ -234,7 +234,7 @@ export async function slash(w: Workspace, raw: string, args: string, a: Actions)
       if (!args.trim()) return print(local("/rename <title>", "/rename <标题>"))
       w.session = await runRequest(
         "session.update",
-        sdk.session.update({ sessionID, title: args.trim() }, { signal: mutation }),
+        sdk.session.update({ sessionID, body: { title: args.trim() } }, { signal: mutation }),
       )
       a.rename(w.session)
       return print(w.session.title)

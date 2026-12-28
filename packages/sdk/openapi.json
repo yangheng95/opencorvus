@@ -72464,6 +72464,48 @@
             "application/json": {
               "schema": {
                 "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "required": [
+                      "name"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "target"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "recurrence"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "executionMode"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "model"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "reasoningEffort"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "prompt"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "status"
+                    ]
+                  }
+                ],
                 "properties": {
                   "executionMode": {
                     "enum": [
@@ -73023,6 +73065,7 @@
                                   "enum": [
                                     "mission_closed",
                                     "target_deleted",
+                                    "target_archived",
                                     "superseded",
                                     "owner_unresolved"
                                   ],
@@ -73272,6 +73315,7 @@
                             "enum": [
                               "mission_closed",
                               "target_deleted",
+                              "target_archived",
                               "superseded",
                               "owner_unresolved"
                             ],
@@ -73555,6 +73599,7 @@
                             "enum": [
                               "mission_closed",
                               "target_deleted",
+                              "target_archived",
                               "superseded",
                               "owner_unresolved"
                             ],
@@ -108949,6 +108994,18 @@
             "application/json": {
               "schema": {
                 "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "required": [
+                      "title"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "time"
+                    ]
+                  }
+                ],
                 "properties": {
                   "time": {
                     "additionalProperties": false,
@@ -108966,6 +109023,9 @@
                         ]
                       }
                     },
+                    "required": [
+                      "archived"
+                    ],
                     "type": "object"
                   },
                   "title": {
@@ -108977,7 +109037,8 @@
                 "type": "object"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
@@ -118021,6 +118082,45 @@
             "application/json": {
               "schema": {
                 "additionalProperties": false,
+                "allOf": [
+                  {
+                    "not": {
+                      "required": [
+                        "messageID",
+                        "throughMessageID"
+                      ]
+                    }
+                  },
+                  {
+                    "not": {
+                      "properties": {
+                        "isolation": {
+                          "const": "worktree"
+                        },
+                        "purpose": {
+                          "const": "side-chat"
+                        }
+                      },
+                      "required": [
+                        "purpose",
+                        "isolation"
+                      ]
+                    }
+                  },
+                  {
+                    "not": {
+                      "properties": {
+                        "purpose": {
+                          "const": "side-chat"
+                        }
+                      },
+                      "required": [
+                        "purpose",
+                        "title"
+                      ]
+                    }
+                  }
+                ],
                 "properties": {
                   "isolation": {
                     "enum": [
@@ -165418,6 +165518,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "pinned": {
                     "type": "boolean"
@@ -165611,6 +165712,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "pinned": {
                     "type": "boolean"
