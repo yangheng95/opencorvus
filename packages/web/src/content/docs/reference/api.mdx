@@ -189,7 +189,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/interaction/{interactionID}/reply` | Reply to interaction Body: `answers`, `decision`, `message`; Errors: `BadRequestError`, `ConfigCandidateValidationError`, `DirectoryRequiredError`, `NotFoundError`, `PermissionDecisionIneligibleError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `QuestionAlreadyResolvedError`, `QuestionAnswerValidationError`, `QuestionRequestAbandonedError`, `TaskGlobalProjectBindingError`, `UnauthorizedError`. | `interaction.reply` |
 | DELETE | `/mailbox` | Delete selected mailbox items Body: `messageIDs`; Errors: `BadRequestError`, `NotFoundError`, `UnauthorizedError`. | `mailbox.deleteMany` |
 | GET | `/mailbox` | List the global mailbox Errors: `BadRequestError`, `UnauthorizedError`. | `mailbox.list` |
-| PATCH | `/mailbox/read-all` | Mark all active mailbox items as read Errors: `UnauthorizedError`. | `mailbox.readAll` |
+| PATCH | `/mailbox/read-all` | Mark all active mailbox items as read Errors: `BadRequestError`, `UnauthorizedError`. | `mailbox.readAll` |
 | DELETE | `/mailbox/{messageID}` | Delete a mailbox item Errors: `BadRequestError`, `NotFoundError`, `UnauthorizedError`. | `mailbox.delete` |
 | PATCH | `/mailbox/{messageID}` | Update a mailbox item Body: `action`; Errors: `BadRequestError`, `NotFoundError`, `UnauthorizedError`. | `mailbox.acknowledge` |
 | GET | `/mission` | List Missions Errors: `BadRequestError`, `UnauthorizedError`. | `mission.list` |
@@ -571,7 +571,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| GET | `/question` | List pending questions Errors: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `question.list` |
+| GET | `/question` | List pending questions Errors: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `question.list` |
 | POST | `/question/{requestID}/reject` | Reject question request Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `QuestionAlreadyResolvedError`, `QuestionAnswerValidationError`, `QuestionRequestAbandonedError`, `UnauthorizedError`. | `question.reject` |
 | POST | `/question/{requestID}/reply` | Reply to question request Body: `answers`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `QuestionAlreadyResolvedError`, `QuestionAnswerValidationError`, `QuestionRequestAbandonedError`, `UnauthorizedError`. | `question.reply` |
 

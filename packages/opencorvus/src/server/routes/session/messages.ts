@@ -32,6 +32,7 @@ import {
   compactionRequests,
   type CompactionRequestOutcome,
   MissionSessionAuthorityConflict,
+  readCompactionRequestHeader,
 } from "./shared"
 
 async function mutateContent<T>(sessionID: string, mutate: () => Promise<T>) {
@@ -173,23 +174,21 @@ export function SessionMessageRoutes() {
       ),
       validator(
         "json",
-        z.object({
-          providerID: z.string().trim().min(1),
-          modelID: z.string().trim().min(1),
-          auto: z.boolean().optional().default(false),
-          focus: z.string().optional(),
-        }),
+        z
+          .object({
+            providerID: z.string().trim().min(1),
+            modelID: z.string().trim().min(1),
+            auto: z.boolean().optional().default(false),
+            focus: z.string().optional(),
+          })
+          .strict(),
       ),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
         const body = c.req.valid("json")
         const session = await getActiveProjectSession(sessionID)
         assertPublicSessionOperationAuthority(session, "session.summarize")
-        const rawRequestID = c.req.header("x-opencorvus-compaction-request")
-        if (rawRequestID !== undefined && !rawRequestID.trim()) {
-          return c.json(badRequestBody("x-opencorvus-compaction-request header must not be blank"), 400)
-        }
-        const requestID = rawRequestID?.trim() || undefined
+        const requestID = readCompactionRequestHeader(c.req.header("x-opencorvus-compaction-request"))
         const normalizedFocus = body.focus ? body.focus : undefined
         const expectedKind = body.auto ? "compaction_request" : "manual_summarize"
         const requestFingerprint = JSON.stringify({

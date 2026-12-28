@@ -8,10 +8,18 @@ import { ExpertSquadNamespaceSchema } from "./id"
 import { ExpertSquadPackageLocations } from "./locations"
 import type { ExpertSquadConfiguration } from "./protocol-schema"
 
+const ConfigurationFieldTypeSchema = z.enum(["boolean", "text", "secret"])
 const ConfigurationValueSchema = z.union([z.string().min(1), z.boolean()])
+const TypedConfigurationEntrySchema = z
+  .object({
+    type: ConfigurationFieldTypeSchema,
+    value: ConfigurationValueSchema,
+  })
+  .strict()
+const StoredConfigurationEntrySchema = z.union([TypedConfigurationEntrySchema, ConfigurationValueSchema])
 const StoredConfigurationSchema = z.record(
   z.string().min(1),
-  z.record(z.string().regex(/^[a-z][a-z0-9_]*$/), ConfigurationValueSchema),
+  z.record(z.string().regex(/^[a-z][a-z0-9_]*$/), StoredConfigurationEntrySchema),
 )
 
 const ExpertSquadConfigurationIdentitySchema = z
@@ -63,7 +71,22 @@ export const ExpertSquadConfigurationResponseSchema = z
   .strict()
 
 type StoredConfiguration = z.output<typeof StoredConfigurationSchema>
+type StoredConfigurationEntry = z.output<typeof StoredConfigurationEntrySchema>
 type ConfigurationValue = z.output<typeof ConfigurationValueSchema>
+type NormalizedStoredEntry = {
+  type: "boolean" | "text" | "secret" | "legacy_string"
+  value: ConfigurationValue
+}
+
+function normalizeStoredEntry(entry: StoredConfigurationEntry): NormalizedStoredEntry {
+  if (typeof entry === "object" && entry !== null) {
+    return { type: entry.type, value: entry.value }
+  }
+  return {
+    type: typeof entry === "boolean" ? "boolean" : "legacy_string",
+    value: entry,
+  }
+}
 
 function isEnoent(error: unknown): boolean {
   return (
@@ -127,20 +150,44 @@ export namespace ExpertSquadConfigurationStore {
     return [parsed.installationScope, parsed.projectID ?? "global", parsed.namespace, parsed.id].join("/")
   }
 
-  function validateUpdate(field: ExpertSquadConfiguration["fields"][number], value: unknown): ConfigurationValue {
+  function validateUpdate(field: ExpertSquadConfiguration["fields"][number], value: unknown): StoredConfigurationEntry {
     if (field.type === "boolean") {
       if (typeof value !== "boolean") throw new Error(`Expert squad configuration ${field.key} requires a boolean`)
-      return value
+      return { type: "boolean", value }
     }
     if (typeof value !== "string" || value.trim().length === 0) {
       throw new Error(`Expert squad configuration ${field.key} requires a non-empty string`)
     }
-    return value
+    return { type: field.type, value }
   }
 
-  function isCompatibleFieldValue(field: ExpertSquadConfiguration["fields"][number], value: unknown): value is ConfigurationValue {
-    if (field.type === "boolean") return typeof value === "boolean"
-    return typeof value === "string" && value.trim().length > 0
+  function storedCompatibilityError(
+    field: ExpertSquadConfiguration["fields"][number],
+    raw: StoredConfigurationEntry,
+  ): string | undefined {
+    const entry = normalizeStoredEntry(raw)
+    if (field.type === "boolean") {
+      if (typeof entry.value !== "boolean" || entry.type !== "boolean") {
+        return `${field.key} (expected boolean, stored ${entry.type})`
+      }
+      return undefined
+    }
+    if (typeof entry.value !== "string" || entry.value.trim().length === 0) {
+      return `${field.key} (expected non-empty string, stored ${typeof entry.value})`
+    }
+    if (field.type === "text" && entry.type === "secret") {
+      return `${field.key} (expected text, stored secret)`
+    }
+    return undefined
+  }
+
+  function compatibleValueForField(
+    field: ExpertSquadConfiguration["fields"][number],
+    raw: StoredConfigurationEntry | undefined,
+  ): ConfigurationValue | undefined {
+    if (raw === undefined) return undefined
+    if (storedCompatibilityError(field, raw) !== undefined) return undefined
+    return normalizeStoredEntry(raw).value
   }
 
   export async function assertStoredCompatible(input: {
@@ -153,13 +200,10 @@ export namespace ExpertSquadConfigurationStore {
     if (!stored) return
     const mismatches: string[] = []
     for (const field of input.configuration.fields) {
-      const value = stored[field.key]
-      if (value === undefined) continue
-      if (!isCompatibleFieldValue(field, value)) {
-        const actual = typeof value
-        const expected = field.type === "boolean" ? "boolean" : "non-empty string"
-        mismatches.push(`${field.key} (expected ${expected}, stored ${actual})`)
-      }
+      const raw = stored[field.key]
+      if (raw === undefined) continue
+      const mismatch = storedCompatibilityError(field, raw)
+      if (mismatch) mismatches.push(mismatch)
     }
     if (mismatches.length > 0) {
       throw new Error(
@@ -179,8 +223,7 @@ export namespace ExpertSquadConfigurationStore {
       installationScope: identity.installationScope,
       namespace: identity.namespace,
       fields: input.configuration.fields.map((field) => {
-        const raw = values[field.key]
-        const value = raw !== undefined && isCompatibleFieldValue(field, raw) ? raw : undefined
+        const value = compatibleValueForField(field, values[field.key])
         return {
           ...field,
           configured: value !== undefined,
@@ -238,8 +281,8 @@ export namespace ExpertSquadConfigurationStore {
     const stored = (await read())[storageKey(identity)] ?? {}
     const values: Record<string, ConfigurationValue> = {}
     for (const field of input.configuration.fields) {
-      const value = stored[field.key]
-      if (value === undefined || !isCompatibleFieldValue(field, value)) continue
+      const value = compatibleValueForField(field, stored[field.key])
+      if (value === undefined) continue
       values[field.key] = value
     }
     return Object.freeze(values)

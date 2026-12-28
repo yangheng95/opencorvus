@@ -79,10 +79,34 @@ export class SessionDeletionFenceError extends Error {
   }
 }
 
+export type SessionDeletionRuntimeNotSettledReason = "active" | "live_peer_standby"
+
 export class SessionDeletionRuntimeNotSettledError extends Error {
   override readonly name = "SessionDeletionRuntimeNotSettledError"
+  readonly reason: SessionDeletionRuntimeNotSettledReason
+  readonly ownerPid?: number
+
+  constructor(
+    message: string,
+    options?: {
+      reason?: SessionDeletionRuntimeNotSettledReason
+      ownerPid?: number
+    },
+  ) {
+    super(message)
+    this.reason = options?.reason ?? "active"
+    this.ownerPid = options?.ownerPid
+  }
+
   toObject() {
-    return { name: this.name, data: { message: this.message } }
+    return {
+      name: this.name,
+      data: {
+        message: this.message,
+        ...(this.reason !== "active" ? { reason: this.reason } : {}),
+        ...(this.ownerPid !== undefined ? { ownerPid: this.ownerPid } : {}),
+      },
+    }
   }
 }
 
@@ -302,17 +326,26 @@ export function claimSessionDeletionCleanup(
 export function assertSessionDeletionPromptOwnersSettledInTransaction(
   db: Database.TxOrDb,
   sessionIDs: readonly string[],
+  isIdleStandby?: (owner: typeof SessionPromptOwnerTable.$inferSelect) => boolean,
 ): void {
   const promptOwners = rowsForSessionIDs(sessionIDs, (page) =>
     db
-      .select({ sessionID: SessionPromptOwnerTable.session_id })
+      .select()
       .from(SessionPromptOwnerTable)
       .where(inArray(SessionPromptOwnerTable.session_id, page))
       .all(),
   )
-  if (promptOwners.length > 0) {
+  const blocking = promptOwners[0]
+  if (blocking) {
+    if (isIdleStandby?.(blocking)) {
+      throw new SessionDeletionRuntimeNotSettledError(
+        `Session deletion cannot settle while Session ${blocking.session_id} is held in idle standby by live OpenCorvus process (PID ${blocking.owner_pid})`,
+        { reason: "live_peer_standby", ownerPid: blocking.owner_pid },
+      )
+    }
     throw new SessionDeletionRuntimeNotSettledError(
-      `Session deletion cannot settle while Prompt owner ${promptOwners[0]!.sessionID} is active`,
+      `Session deletion cannot settle while Prompt owner ${blocking.session_id} is active`,
+      { reason: "active", ownerPid: blocking.owner_pid },
     )
   }
 }

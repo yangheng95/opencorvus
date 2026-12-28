@@ -66,8 +66,20 @@ export async function readSessionImportFile(file: string) {
   const { Session } = await import("../../session")
   const { assertSupportedSnapshotSchemaVersion } = await import("../../session/snapshot-transfer")
   const { Filesystem } = await import("../../util/filesystem")
+  const { findDuplicateJsonObjectKey } = await import("../../server/json-duplicate-key")
   try {
-    const raw = await Filesystem.readJson<unknown>(file)
+    const rawText = await Filesystem.readText(file)
+    const duplicateKey = findDuplicateJsonObjectKey(rawText)
+    if (duplicateKey) {
+      throw new ImportFileInvalidJsonError({
+        file,
+        message: local(
+          `Import file contains duplicate JSON key "${duplicateKey}": ${file}`,
+          `导入文件包含重复的 JSON 键 "${duplicateKey}"：${file}`,
+        ),
+      })
+    }
+    const raw: unknown = JSON.parse(rawText)
     if (raw && typeof raw === "object" && "schemaVersion" in raw) {
       assertSupportedSnapshotSchemaVersion((raw as { schemaVersion?: unknown }).schemaVersion)
     }

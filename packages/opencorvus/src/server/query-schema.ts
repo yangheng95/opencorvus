@@ -57,7 +57,7 @@ export function compoundCursorDescription(label: string, keys: readonly string[]
   return `${label}. Must be supplied together with all compound cursor fields: ${keys.join(", ")}.`
 }
 
-export const HttpTaskListQuery = z.object({
+export const HttpTaskListQuery = z.strictObject({
   q: z.string().optional(),
   status: TaskActivityStatus.optional(),
   limit: httpQueryLimit(100).optional(),
@@ -79,19 +79,22 @@ export const HttpOptionalDirectoryQuery = z
   })
   .optional()
 
-export const HttpGlobalTaskListQuery = HttpTaskListQuery.extend({
-  taskID: Identifier.schema("task").optional(),
-  directory: HttpOptionalDirectoryQuery,
-  limit: HttpQueryLimit.optional(),
-  cursor: HttpCursorTime.optional().meta({
-    description: compoundCursorDescription("Compound cursor timestamp (milliseconds since epoch)", ["cursor", "cursorTaskID"]),
-  }),
-  cursorTaskID: Identifier.schema("task")
-    .optional()
-    .meta({
-      description: compoundCursorDescription("Compound cursor task ID", ["cursor", "cursorTaskID"]),
+export const HttpGlobalTaskListQuery = z
+  .strictObject({
+    ...HttpTaskListQuery.shape,
+    taskID: Identifier.schema("task").optional(),
+    directory: HttpOptionalDirectoryQuery,
+    limit: HttpQueryLimit.optional(),
+    cursor: HttpCursorTime.optional().meta({
+      description: compoundCursorDescription("Compound cursor timestamp (milliseconds since epoch)", ["cursor", "cursorTaskID"]),
     }),
-}).superRefine(compoundCursor("cursor", "cursorTaskID"))
+    cursorTaskID: Identifier.schema("task")
+      .optional()
+      .meta({
+        description: compoundCursorDescription("Compound cursor task ID", ["cursor", "cursorTaskID"]),
+      }),
+  })
+  .superRefine(compoundCursor("cursor", "cursorTaskID"))
 
 export const HttpTaskEventQuery = z
   .strictObject({

@@ -249,7 +249,15 @@ const PublishCompactionCheckpointInput = z.object({
   part: Message.CompactionPart,
 })
 
-export function writeCheckpoint(db: Database.TxOrDb, input: z.infer<typeof PublishCompactionCheckpointInput>, publish: boolean) {
+export function writeCheckpoint(
+  db: Database.TxOrDb,
+  input: z.infer<typeof PublishCompactionCheckpointInput>,
+  publish: boolean,
+  options?: {
+    snapshot?: boolean
+    copiedPartTime?: number
+  },
+) {
   if (input.info.time.completed === undefined || !CompactionHandoff.isValidSummaryMessage(input.info)) {
     throw new Error(`Compaction checkpoint assistant ${input.info.id} must be a valid completed summary`)
   }
@@ -295,9 +303,22 @@ export function writeCheckpoint(db: Database.TxOrDb, input: z.infer<typeof Publi
   })
   const byID = new Map(sources.map(source => [source.info.id, source]))
   for (const entry of coverage) CompactionCoverage.assertSource(entry, byID.get(entry.messageID))
-  const info = upsertMessageRow(input.info, { publishCreated: false, publishUpdated: publish })
-  const part = updatePartRow(input.part, { publish, completedCompactionCheckpoint: true }, db)
-    .outputPart as Message.CompactionPart
+  const info = upsertMessageRow(input.info, {
+    publishCreated: false,
+    publishUpdated: publish,
+    preserveCreated: options?.snapshot || options?.copiedPartTime !== undefined,
+    snapshot: options?.snapshot,
+  })
+  const part = updatePartRow(
+    input.part,
+    {
+      publish,
+      completedCompactionCheckpoint: true,
+      snapshot: options?.snapshot,
+      copiedPartTime: options?.copiedPartTime,
+    },
+    db,
+  ).outputPart as Message.CompactionPart
   return { info, part }
 }
 

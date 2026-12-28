@@ -1,11 +1,14 @@
 import { Hono } from "hono"
 import { describeRoute } from "hono-openapi"
-import { validator } from "@/server/validator"
+import { validateOptionalJsonRequestBody, validator } from "@/server/validator"
 import { resolver } from "hono-openapi"
 import { Question } from "../../question"
 import z from "zod"
 import { BAD_REQUEST_SCHEMA, errors } from "../error"
 import { lazy } from "@opencorvus-ai/util/lazy"
+
+const QuestionListQuery = z.object({}).strict()
+const QuestionRejectBody = z.object({}).strict()
 
 export const QuestionRoutes = lazy(() =>
   new Hono()
@@ -25,8 +28,10 @@ export const QuestionRoutes = lazy(() =>
               },
             },
           },
+          ...errors(400),
         },
       }),
+      validator("query", QuestionListQuery),
       async (c) => {
         const questions = await Question.list()
         return c.json(questions)
@@ -124,6 +129,9 @@ export const QuestionRoutes = lazy(() =>
       ),
       async (c) => {
         const params = c.req.valid("param")
+        await validateOptionalJsonRequestBody(c.req.raw, QuestionRejectBody, {
+          invalidMessage: "Question reject does not accept request parameters",
+        })
         await Question.reject(params.requestID, { surface: "http.question", text: "Question rejected" })
         return c.json(true)
       },

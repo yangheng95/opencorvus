@@ -1,8 +1,17 @@
+import { HTTPException } from "hono/http-exception"
+
 export function selectProjectDirectory(input: {
   queryDirectory?: string
+  queryDirectories?: readonly string[]
   headerDirectory?: string
 }): string | undefined {
-  if (input.queryDirectory?.trim()) return input.queryDirectory
+  if (input.queryDirectories && input.queryDirectories.length > 1) {
+    throw new HTTPException(400, {
+      message: "Repeated directory query parameter is not allowed",
+    })
+  }
+  const queryDirectory = input.queryDirectories?.[0] ?? input.queryDirectory
+  if (queryDirectory?.trim()) return queryDirectory
   if (input.headerDirectory?.trim()) return input.headerDirectory
   return undefined
 }

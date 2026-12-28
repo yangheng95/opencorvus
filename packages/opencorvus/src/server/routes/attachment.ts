@@ -100,12 +100,19 @@ async function statFileOrMissing(abs: string) {
 }
 
 async function assertExplicitAttachmentProjectBoundary(
-  c: { req: { query(name: string): string | undefined; header(name: string): string | undefined } },
+  c: {
+    req: {
+      query(name: string): string | undefined
+      queries?(name: string): string[] | undefined
+      header(name: string): string | undefined
+    }
+  },
   projectID: string,
   name: string,
 ): Promise<void> {
   const rawDirectory = selectProjectDirectory({
     queryDirectory: c.req.query("directory"),
+    queryDirectories: c.req.queries?.("directory"),
     headerDirectory: c.req.header("x-opencorvus-directory"),
   })
   if (!rawDirectory) return

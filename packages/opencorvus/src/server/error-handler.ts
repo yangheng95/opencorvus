@@ -29,11 +29,21 @@ function isNamedErrorLike(err: unknown): err is NamedErrorLike {
   return typeof candidate.name === "string" && typeof candidate.toObject === "function"
 }
 
-export function readExplicitRequestIDHeader(raw: string | undefined): string | undefined {
+const MAX_EXPLICIT_REQUEST_ID_LENGTH = 200
+
+export function readExplicitRequestIDHeader(
+  raw: string | undefined,
+  maxLength = MAX_EXPLICIT_REQUEST_ID_LENGTH,
+): string | undefined {
   if (raw === undefined) return undefined
   const trimmed = raw.trim()
   if (!trimmed) {
     throw new HTTPException(400, { message: "x-opencorvus-request-id header must not be blank" })
+  }
+  if (trimmed.length > maxLength) {
+    throw new HTTPException(400, {
+      message: `x-opencorvus-request-id header must be at most ${maxLength} characters`,
+    })
   }
   return trimmed
 }

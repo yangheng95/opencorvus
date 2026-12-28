@@ -1,7 +1,7 @@
 import { Hono } from "hono"
 import { HTTPException } from "hono/http-exception"
 import { describeRoute, resolver } from "hono-openapi"
-import { validator } from "@/server/validator"
+import { validateOptionalJsonRequestBody, validator } from "@/server/validator"
 import z from "zod"
 import {
   MailboxCursor,
@@ -23,7 +23,7 @@ import { compoundCursor, compoundCursorDescription, decimalCursor, httpQueryLimi
 const MAILBOX_CURSOR_KEYS = ["cursorCreatedAt", "cursorID"] as const
 
 const MailboxListQuery = z
-  .object({
+  .strictObject({
     view: MailboxView.optional(),
     limit: httpQueryLimit(100).optional(),
     search: z.string().optional(),
@@ -41,10 +41,13 @@ const MailboxListQuery = z
   })
   .superRefine(compoundCursor(...MAILBOX_CURSOR_KEYS))
 
-const MailboxActionInput = z.object({ action: MailboxUpdateAction })
+const MailboxActionInput = z.object({ action: MailboxUpdateAction }).strict()
+
+const MailboxReadAllInput = z.object({}).strict()
 
 const MailboxDeleteManyInput = z
   .object({ messageIDs: z.array(z.string().min(1)).min(1) })
+  .strict()
   .refine((input) => new Set(input.messageIDs).size === input.messageIDs.length, {
     message: "messageIDs must be unique",
     path: ["messageIDs"],
@@ -108,9 +111,15 @@ export const MailboxRoutes = lazy(() =>
             description: "Mailbox read-all result",
             content: { "application/json": { schema: resolver(MailboxReadAllResult) } },
           },
+          ...errors(400),
         },
       }),
-      async (c) => c.json(acknowledgeAllMailboxItemsRead()),
+      async (c) => {
+        await validateOptionalJsonRequestBody(c.req.raw, MailboxReadAllInput, {
+          invalidMessage: "Mailbox read-all does not accept request parameters",
+        })
+        return c.json(acknowledgeAllMailboxItemsRead())
+      },
     )
     .delete(
       "/",

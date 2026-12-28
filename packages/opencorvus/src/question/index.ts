@@ -72,11 +72,13 @@ export namespace Question {
   export const Expiry = _Expiry
   export type Expiry = _ExpiryType
 
-  export const Reply = z.object({
-    answers: z
-      .array(Answer)
-      .describe("User answers in order of questions (each answer is an array of selected option values)"),
-  })
+  export const Reply = z
+    .object({
+      answers: z
+        .array(Answer)
+        .describe("User answers in order of questions (each answer is an array of selected option values)"),
+    })
+    .strict()
   export type Reply = z.infer<typeof Reply>
 
   export const Event = publication.Event

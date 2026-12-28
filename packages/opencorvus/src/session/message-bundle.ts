@@ -154,7 +154,10 @@ export function writeMessageContent(
   if (historical) for (const part of parts) {
     if (part.type !== "compaction") continue
     if (info.role !== "assistant") throw new mutations.ImmutableContentError("Checkpoint requires a summary assistant")
-    commits.writeCheckpoint(db, { info, part }, false)
+    commits.writeCheckpoint(db, { info, part }, false, {
+      snapshot: options.snapshot,
+      copiedPartTime: options.copiedPartTimes?.get(part.id),
+    })
   }
   if (options.publish) {
     if (!existing) Bus.publishOwnedInTransaction(Message.Event.Updated, { info: visible })

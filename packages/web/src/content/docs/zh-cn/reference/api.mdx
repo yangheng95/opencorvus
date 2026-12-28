@@ -189,7 +189,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/interaction/{interactionID}/reply` | 回复交互请求 请求体: `answers`, `decision`, `message`; 错误: `BadRequestError`, `ConfigCandidateValidationError`, `DirectoryRequiredError`, `NotFoundError`, `PermissionDecisionIneligibleError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `QuestionAlreadyResolvedError`, `QuestionAnswerValidationError`, `QuestionRequestAbandonedError`, `TaskGlobalProjectBindingError`, `UnauthorizedError`. | `interaction.reply` |
 | DELETE | `/mailbox` | 删除选中的收件箱条目 请求体: `messageIDs`; 错误: `BadRequestError`, `NotFoundError`, `UnauthorizedError`. | `mailbox.deleteMany` |
 | GET | `/mailbox` | 列出全局收件箱条目 错误: `BadRequestError`, `UnauthorizedError`. | `mailbox.list` |
-| PATCH | `/mailbox/read-all` | 将全部有效条目标为已读 错误: `UnauthorizedError`. | `mailbox.readAll` |
+| PATCH | `/mailbox/read-all` | 将全部有效条目标为已读 错误: `BadRequestError`, `UnauthorizedError`. | `mailbox.readAll` |
 | DELETE | `/mailbox/{messageID}` | 删除收件箱条目 错误: `BadRequestError`, `NotFoundError`, `UnauthorizedError`. | `mailbox.delete` |
 | PATCH | `/mailbox/{messageID}` | 更新收件箱条目 请求体: `action`; 错误: `BadRequestError`, `NotFoundError`, `UnauthorizedError`. | `mailbox.acknowledge` |
 | GET | `/mission` | 列出使命 错误: `BadRequestError`, `UnauthorizedError`. | `mission.list` |
@@ -571,7 +571,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
-| GET | `/question` | 列出待处理的问题 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `question.list` |
+| GET | `/question` | 列出待处理的问题 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `question.list` |
 | POST | `/question/{requestID}/reject` | 拒绝提问请求 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `QuestionAlreadyResolvedError`, `QuestionAnswerValidationError`, `QuestionRequestAbandonedError`, `UnauthorizedError`. | `question.reject` |
 | POST | `/question/{requestID}/reply` | 回复提问请求 请求体: `answers`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `QuestionAlreadyResolvedError`, `QuestionAnswerValidationError`, `QuestionRequestAbandonedError`, `UnauthorizedError`. | `question.reply` |
 

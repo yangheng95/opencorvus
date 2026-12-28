@@ -1,3 +1,4 @@
+import { HTTPException } from "hono/http-exception"
 import { Session } from "@/session"
 import { EngineService } from "@/task-api"
 import { Log } from "@/util/log"
@@ -16,6 +17,27 @@ export type PendingCompactionRequest = {
   controlID: string
   fingerprint: string
   promise: Promise<CompactionRequestOutcome>
+}
+
+const MAX_COMPACTION_REQUEST_ID_LENGTH = 200
+
+export function readCompactionRequestHeader(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined
+  const trimmed = raw.trim()
+  if (!trimmed) {
+    throw new HTTPException(400, { message: "x-opencorvus-compaction-request header must not be blank" })
+  }
+  if (trimmed.includes(",")) {
+    throw new HTTPException(400, {
+      message: "x-opencorvus-compaction-request header must be a single identifier without commas",
+    })
+  }
+  if (trimmed.length > MAX_COMPACTION_REQUEST_ID_LENGTH) {
+    throw new HTTPException(400, {
+      message: `x-opencorvus-compaction-request header must be at most ${MAX_COMPACTION_REQUEST_ID_LENGTH} characters`,
+    })
+  }
+  return trimmed
 }
 
 export function compactionRequestKey(sessionID: string, requestID: string): string {

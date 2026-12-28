@@ -450,6 +450,13 @@ function isGlobalChatOwnedSession(metadata: Record<string, unknown> | undefined)
           errorName: "SchedulerSourceDeletedError",
           message: `Source Session tree ${sessionID} was deleted.`,
         })
+        const deletedSessionInfos = db
+          .select()
+          .from(SessionTable)
+          .where(and(eq(SessionTable.project_id, root.projectID), inArray(SessionTable.id, ids)))
+          .all()
+          .map(sessionFromRow)
+        const deletedInfoByID = new Map(deletedSessionInfos.map((info) => [info.id, info]))
         const deletionBoundaries = claim.authority.leases.map((lease) =>
           ProtocolStore.authorizePhysicalSessionDeletionInTransaction({
             sessionID: lease.sessionID,
@@ -457,14 +464,9 @@ function isGlobalChatOwnedSession(metadata: Record<string, unknown> | undefined)
             leaseID: lease.leaseID,
             ownerOccurrenceID: claim.authority.ownerOccurrenceID,
             now: Date.now(),
+            info: deletedInfoByID.get(lease.sessionID),
           }),
         )
-        const deletedSessionInfos = db
-          .select()
-          .from(SessionTable)
-          .where(and(eq(SessionTable.project_id, root.projectID), inArray(SessionTable.id, ids)))
-          .all()
-          .map(sessionFromRow)
         deleteSettledSessionTreeRows(db, {
           sessionID,
           projectID: root.projectID,

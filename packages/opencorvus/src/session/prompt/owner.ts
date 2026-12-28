@@ -519,17 +519,40 @@ export namespace SessionPromptOwner {
     }
   }
 
-  // Process observation must stay outside the writer lock. Reconcile only
-  // exact dead generations and prove absence again under the deletion fence.
+  // Process observation must stay outside the writer lock. Reconcile dead
+  // generations and this process's own idle standby generations, then classify
+  // any remaining live owner under the deletion fence.
   export function settleForDeletion(sessionIDs: readonly string[]) {
-    const dead = sessionIDs.map(observeCurrent).filter(owner => owner?.observation === "dead_or_reused")
-    Database.immediateTransaction(db => {
-      for (const observed of dead) {
-        if (observed && currentInTransaction(db, observed.authority.session_id)?.generation === observed.authority.generation) {
-          releaseDeadInTransaction(db, { observed })
+    const observed = sessionIDs.map(observeCurrent)
+    const dead = observed.filter((owner) => owner?.observation === "dead_or_reused")
+    const selfProcess = currentRuntimeProcessOccurrence()
+    Database.immediateTransaction((db) => {
+      for (const item of dead) {
+        if (item && currentInTransaction(db, item.authority.session_id)?.generation === item.authority.generation) {
+          releaseDeadInTransaction(db, { observed: item })
         }
       }
-      assertSessionDeletionPromptOwnersSettledInTransaction(db, sessionIDs)
+      for (const sessionID of sessionIDs) {
+        const current = currentInTransaction(db, sessionID)
+        if (!current) continue
+        if (
+          current.owner_process_instance_id === selfProcess.processInstanceID &&
+          current.owner_pid === selfProcess.pid &&
+          isIdleStandbyInTransaction(db, current)
+        ) {
+          db.delete(SessionPromptOwnerTable)
+            .where(
+              and(
+                eq(SessionPromptOwnerTable.session_id, sessionID),
+                eq(SessionPromptOwnerTable.generation, current.generation),
+              ),
+            )
+            .run()
+        }
+      }
+      assertSessionDeletionPromptOwnersSettledInTransaction(db, sessionIDs, (owner) =>
+        isIdleStandbyInTransaction(db, owner),
+      )
     })
   }
 

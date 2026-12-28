@@ -200,6 +200,7 @@ export function createHttpApp(
         // root router; if no handler matches, the request 404s cleanly.
         const selectedDirectory = selectProjectDirectory({
           queryDirectory: c.req.query("directory"),
+          queryDirectories: c.req.queries("directory"),
           headerDirectory: c.req.header("x-opencorvus-directory"),
         })
         if (!routeRequiresProjectDirectory(c.req.path, c.req.method)) {

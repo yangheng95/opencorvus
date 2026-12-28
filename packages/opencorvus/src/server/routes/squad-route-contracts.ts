@@ -91,7 +91,7 @@ export const ExportInput = z
 
 export const ReleasePayloadInput = z.object({}).strict()
 
-export const CatalogQuery = z.object({
+export const CatalogQuery = z.strictObject({
   sessionID: Identifier.schema("session")
     .optional()
     .meta({ description: "Optional root or child session id for session-effective expert-squad catalog view" }),

@@ -57,6 +57,7 @@ type PhysicalSessionDeletionAuthority = {
   readonly [physicalSessionDeletionAuthority]: true
   readonly sessionID: string
   readonly cleanupOperationID: string
+  readonly info?: Record<string, unknown>
 }
 type EventFilter = {
   aggregate?: ProtocolAggregate
@@ -312,6 +313,7 @@ export namespace ProtocolStore {
     leaseID: string
     ownerOccurrenceID: string
     now: number
+    info?: Record<string, unknown>
   }): PhysicalSessionDeletionAuthority {
     Database.requireActiveTransaction("ProtocolStore.authorizePhysicalSessionDeletionInTransaction")
     let ownerOperationID: unknown
@@ -342,6 +344,7 @@ export namespace ProtocolStore {
       [physicalSessionDeletionAuthority]: true,
       sessionID: input.sessionID,
       cleanupOperationID: input.cleanupOperationID,
+      ...(input.info ? { info: input.info } : {}),
     }
   }
 
@@ -353,7 +356,10 @@ export namespace ProtocolStore {
       aggregate: "session",
       aggregate_id: authority.sessionID,
       source: "session.delete",
-      payload: { cleanupOperationID: authority.cleanupOperationID },
+      payload: {
+        cleanupOperationID: authority.cleanupOperationID,
+        ...(authority.info ? { info: authority.info } : {}),
+      },
     }
     const now = monotonicAggregateEmittedAt(input.aggregate, input.aggregate_id, Date.now())
     const seq = nextAggregateSequence(input.aggregate, input.aggregate_id)
