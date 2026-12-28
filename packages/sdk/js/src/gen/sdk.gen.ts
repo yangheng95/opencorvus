@@ -194,6 +194,8 @@ import type {
   ExperimentalWorkspaceListResponses,
   ExperimentalWorkspaceRemoveErrors,
   ExperimentalWorkspaceRemoveResponses,
+  ExpertSquadCapabilitiesErrors,
+  ExpertSquadCapabilitiesResponses,
   ExpertSquadCatalogErrors,
   ExpertSquadCatalogResponses,
   ExpertSquadConfigurationGetErrors,
@@ -950,6 +952,8 @@ import type {
   ToolListResponses,
   UpdateQuickNoteRequest,
   UsagePeriod,
+  VcsBranchDeleteErrors,
+  VcsBranchDeleteResponses,
   VcsBranchesErrors,
   VcsBranchesResponses,
   VcsCommitErrors,
@@ -2913,7 +2917,7 @@ export class Session extends HeyApiClient {
   /**
    * Create right sidebar Chat session
    *
-   * Create a project-bound Chat session for the right sidebar. Reuse requestID to recover the same accepted session after a lost response. Prompting and history use canonical /session routes.
+   * Create a project-bound Chat session for the right sidebar. Reuse requestID with the same initial title (including omission), model and variant to recover the accepted session with its current title. Prompting and history use canonical /session routes.
    */
   public create<ThrowOnError extends boolean = false>(
     parameters?: {
@@ -2921,6 +2925,7 @@ export class Session extends HeyApiClient {
       directory?: string
       model?: string
       requestID?: string
+      title?: string
       variant?: string
     },
     options?: Options<never, ThrowOnError>,
@@ -2934,6 +2939,7 @@ export class Session extends HeyApiClient {
             { in: "query", key: "directory" },
             { in: "body", key: "model" },
             { in: "body", key: "requestID" },
+            { in: "body", key: "title" },
             { in: "body", key: "variant" },
           ],
         },
@@ -3346,7 +3352,7 @@ export class Session2 extends HeyApiClient {
   /**
    * Create right sidebar Work session
    *
-   * Create a project-bound Work session for the right sidebar. Reuse requestID to recover the same accepted session after a lost response. Prompting and history use canonical /session routes.
+   * Create a project-bound Work session for the right sidebar. Reuse requestID with the same initial title (including omission), model and variant to recover the accepted session with its current title. Prompting and history use canonical /session routes.
    */
   public create<ThrowOnError extends boolean = false>(
     parameters?: {
@@ -3354,6 +3360,7 @@ export class Session2 extends HeyApiClient {
       directory?: string
       model?: string
       requestID?: string
+      title?: string
       variant?: string
     },
     options?: Options<never, ThrowOnError>,
@@ -3367,6 +3374,7 @@ export class Session2 extends HeyApiClient {
             { in: "query", key: "directory" },
             { in: "body", key: "model" },
             { in: "body", key: "requestID" },
+            { in: "body", key: "title" },
             { in: "body", key: "variant" },
           ],
         },
@@ -3710,7 +3718,7 @@ export class Command extends HeyApiClient {
 
 export class Computer extends HeyApiClient {
   /**
-   * Inspect native Computer Use driver health and OS permissions
+   * Inspect Computer Use discovery, capture and control readiness
    */
   public health<ThrowOnError extends boolean = false>(
     parameters?: {
@@ -5143,6 +5151,46 @@ export class Configuration extends HeyApiClient {
 }
 
 export class ExpertSquad extends HeyApiClient {
+  /**
+   * Inspect one Expert Squad role and its Skill prerequisites
+   *
+   * Reports prospective eligibility separately from effective grants. Private stage tools are declarations until the matching Session has installed a runtime owner. Binding describes the factory, not approval for an invocation. Browser preview checks apply only to browser-visible reports.
+   */
+  public capabilities<ThrowOnError extends boolean = false>(
+    parameters: {
+      "x-opencorvus-directory"?: string
+      directory?: string
+      sessionID?: string
+      expertSquadID?: string
+      agentID: "orchestrator" | string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "headers", key: "x-opencorvus-directory" },
+            { in: "query", key: "directory" },
+            { in: "query", key: "sessionID" },
+            { in: "query", key: "expertSquadID" },
+            { in: "query", key: "agentID" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<
+      ExpertSquadCapabilitiesResponses,
+      ExpertSquadCapabilitiesErrors,
+      ThrowOnError
+    >({
+      url: "/expert-squad/capabilities",
+      ...options,
+      ...params,
+    })
+  }
+
   /**
    * Resolve the active expert-squad capability projection
    *
@@ -12194,6 +12242,8 @@ export class Task extends HeyApiClient {
 
   /**
    * Delete task
+   *
+   * A committed deletion returns its Task identity and cleanup outcome. Repeat the same deletion to retry cleanup of any reported residue.
    */
   public delete<ThrowOnError extends boolean = false>(
     parameters: {
@@ -18857,7 +18907,9 @@ export class Session4 extends HeyApiClient {
   }
 
   /**
-   * Get session AgentTrace events
+   * Get AgentTrace events for a Task-bound session
+   *
+   * Filters the Task trace by session. Standalone conversations have no Task trace. Read their session evidence via GET /session/{sessionID}/events.
    */
   public trace<ThrowOnError extends boolean = false>(
     parameters: {
@@ -19907,7 +19959,7 @@ export class BrowserPreview extends HeyApiClient {
   /**
    * Resolve task browser preview target
    *
-   * Return the task-scoped browser preview target. Saved EngineArtifact target records are the only preview target source.
+   * Resolve the saved Task target with verified page captures in latestEvidenceIDs and separate revision-scoped region results in latestComparisonEvidence.
    */
   public taskTarget<ThrowOnError extends boolean = false>(
     parameters: {
@@ -20330,6 +20382,47 @@ export class Terminal extends HeyApiClient {
       url: "/terminal/profiles",
       ...options,
       ...params,
+    })
+  }
+}
+
+export class Branch extends HeyApiClient {
+  /**
+   * Delete a reviewed, merged local Git branch
+   *
+   * Requires the exact local name and full commit ID. Git refuses unmerged branches and branches checked out in any worktree.
+   */
+  public delete<ThrowOnError extends boolean = false>(
+    parameters: {
+      "x-opencorvus-directory"?: string
+      directory?: string
+      expectedTip: string
+      name: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "headers", key: "x-opencorvus-directory" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "expectedTip" },
+            { in: "body", key: "name" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<VcsBranchDeleteResponses, VcsBranchDeleteErrors, ThrowOnError>({
+      url: "/vcs/branch/delete",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
     })
   }
 }
@@ -20980,6 +21073,11 @@ export class Vcs extends HeyApiClient {
     })
   }
 
+  private _branch?: Branch
+  get branch(): Branch {
+    return (this._branch ??= new Branch({ client: this.client }))
+  }
+
   private _commitMessage?: CommitMessage
   get commitMessage(): CommitMessage {
     return (this._commitMessage ??= new CommitMessage({ client: this.client }))
@@ -21084,7 +21182,7 @@ export class WorkLedger extends HeyApiClient {
   /**
    * Pin or unpin a Work Ledger item
    *
-   * Persist pin state for a Mission, Task, or Chat shown by the Work Ledger. Use the Task row id (tsk_...) for kind=task, the Mission row sessionID (ses_..., not missionID) for kind=mission, and the Chat row sessionID (ses_...) for kind=chat.
+   * Use the Task row id (tsk_...) for kind=task and the Mission row sessionID (ses_...) for kind=mission. Both Chat and Work right-sidebar conversations use kind=chat and the row sessionID (ses_...). The experience field distinguishes Chat from Work.
    */
   public setItemPinned<ThrowOnError extends boolean = false>(
     parameters: {

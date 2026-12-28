@@ -355,6 +355,7 @@ export type BrowserExtensionStatus = {
   connectedAt: number | null
   currentMode: "isolated" | "extension" | "remote_debugging" | "attached_chrome" | "cdp_endpoint"
   detectedBrowsers: Array<BrowserExtensionDetectedBrowser>
+  extensionState: "connected" | "disconnected" | "paused"
   extensionVersion: string
   installDir: string
   installed: boolean
@@ -390,6 +391,10 @@ export type BrowserNativeRemoteDebuggingStatus = {
   activeBrowser: BrowserNativeRemoteDebuggingBrowser | null
   available: boolean
   browsers: Array<BrowserNativeRemoteDebuggingBrowser>
+  profiles: Array<{
+    id: "chrome" | "edge" | "brave" | "chromium"
+    reason: "profile_absent" | "profile_unreadable" | "profile_invalid" | "stale_endpoint" | "reachable"
+  }>
 }
 
 export type BrowserOperationError = {
@@ -899,20 +904,21 @@ export type ComputerHealthReport = {
     exe_sha256: string
     git_sha: string
     version: string
-    [key: string]: unknown
   }
   checks: Array<{
-    data?: unknown
     message: string
     name: string
     status: string
-    [key: string]: unknown
   }>
   driver_version: string
   overall: string
   platform: string
+  readiness: {
+    capture: boolean
+    control: boolean
+    discovery: boolean
+  }
   schema_version: string
-  [key: string]: unknown
 }
 
 export type Config = {
@@ -3312,6 +3318,10 @@ export type ExportSessionResponse = {
   }>
   session: {
     id: string
+    /**
+     * Latest completed non-summary assistant message, in Unix milliseconds
+     */
+    lastSettledAt?: number
     time: {
       archived?: number
       created: number
@@ -5773,6 +5783,9 @@ export type ProjectConversationCreationUnavailableError = {
   name: "ProjectConversationCreationUnavailableError"
 }
 
+/**
+ * Physical deletion retires the Project generation and its peer invalidations. Global creation allocations retain original requests, frozen configuration and acceptance identities for replay. Durable publication sources (including original payload bytes) and delivery evidence remain subject to their own retention rules. These retained records are independent of the filesystem cleanup residue reported here.
+ */
 export type ProjectDeleteResult = {
   deletedTaskCount: number
   directory: string
@@ -8373,6 +8386,20 @@ export type TaskBoundSessionForkError = {
   }
   name: "TaskBoundSessionForkError"
 }
+
+export type TaskDeleteResult =
+  | {
+      committed: true
+      outcome: "deleted"
+      taskID: string
+    }
+  | {
+      committed: true
+      message: string
+      outcome: "deleted_with_residue"
+      residuePaths: Array<string>
+      taskID: string
+    }
 
 export type TaskGlobalProjectBindingError = {
   data: {
@@ -12509,6 +12536,7 @@ export type CodingChatSessionCreateData = {
   body?: {
     model?: string
     requestID?: string
+    title?: string
     variant?: string
   }
   headers?: {
@@ -13100,6 +13128,7 @@ export type CodingWorkSessionCreateData = {
   body?: {
     model?: string
     requestID?: string
+    title?: string
     variant?: string
   }
   headers?: {
@@ -15816,6 +15845,156 @@ export type WorktreeResetResponses = {
 }
 
 export type WorktreeResetResponse = WorktreeResetResponses[keyof WorktreeResetResponses]
+
+export type ExpertSquadCapabilitiesData = {
+  body?: never
+  headers?: {
+    /**
+     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     */
+    "x-opencorvus-directory"?: string
+  }
+  path?: never
+  query: {
+    /**
+     * Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.
+     */
+    directory?: string
+    sessionID?: string
+    expertSquadID?: string
+    agentID: "orchestrator" | string
+  }
+  url: "/expert-squad/capabilities"
+}
+
+export type ExpertSquadCapabilitiesErrors = {
+  /**
+   * Invalid role or squad selection
+   */
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "PromptProfileNotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SkillMountReferenceError"
+      }
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
+   * Not found
+   */
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+  /**
+   * Saved Provider credentials could not be observed safely
+   */
+  503: AuthReadError
+}
+
+export type ExpertSquadCapabilitiesError = ExpertSquadCapabilitiesErrors[keyof ExpertSquadCapabilitiesErrors]
+
+export type ExpertSquadCapabilitiesResponses = {
+  /**
+   * Role capabilities from the project or session mount matrix
+   */
+  200: {
+    active_profile: string
+    agent: {
+      agent_id: string
+      base_role: string
+      /**
+       * Conditional checks for browser-visible delivery. The renderer starts and captures the preview and the reviewer independently captures it. Other deliverables do not require these tools.
+       */
+      browser_visible_report: {
+        capture: {
+          status: "available" | "not_projected" | "permission_denied" | "runtime_unavailable"
+          tool_id: string
+        }
+        preview: {
+          status: "available" | "not_projected" | "permission_denied" | "runtime_unavailable"
+          tool_id: string
+        }
+      }
+      capability_owner: "package" | "platform"
+      description?: string
+      label: string
+      projected_tool_ids: Array<string>
+      skill_mountable: boolean
+      skill_tool_available: boolean
+      stage?: {
+        dispatch_adapter_id:
+          | "delegated_worker"
+          | "requirements"
+          | "architect"
+          | "frontend_design"
+          | "frontend_research"
+          | "deep_research"
+          | "visual_qa"
+          | "workload_analysis"
+          | "analyze_intent"
+          | "fact_check"
+          | "build"
+          | "explore"
+          | "integrity"
+        tools: Array<{
+          binding: "declared" | "bound" | "unbound"
+          permission_bearing: boolean
+          tool_id: string
+        }>
+      }
+    }
+    disabled_default_mcp_servers?: Array<string>
+    grants: Array<{
+      agent_id: string
+      base_role: string
+      effective: boolean
+      /**
+       * Whether this role could use the Skill if granted. An unselected grant has enabled=null.
+       */
+      eligible: boolean
+      enabled: boolean | null
+      expert_squad_id: string
+      manifest_grant: boolean
+      name: string
+      /**
+       * Skill loader and required tools in this role's projection and runtime configuration.
+       */
+      prerequisites: Array<{
+        status: "available" | "not_projected" | "permission_denied" | "runtime_unavailable"
+        tool_id: string
+      }>
+      project_override: boolean | null
+      reason?: "skill_tool_unavailable" | "permission_denied" | "platform_incompatible" | "missing_required_tool"
+      ref: string
+      session_override: boolean | null
+      source: "default" | "package"
+    }>
+    projection_hash: string
+    scope: "project" | "session"
+  }
+}
+
+export type ExpertSquadCapabilitiesResponse = ExpertSquadCapabilitiesResponses[keyof ExpertSquadCapabilitiesResponses]
 
 export type ExpertSquadCatalogData = {
   body?: never
@@ -28527,7 +28706,10 @@ export type GlobalWelcomeSuggestionsGetResponses = {
       launchMode: "work" | "code" | "mission"
       prompt: string
     }>
+    leaseExpiresAt?: number
     locale: "zh-CN" | "en-US"
+    nextRetryAt?: number
+    refreshState: "idle" | "refreshing" | "backoff" | "leased"
     scope: "project" | "global"
     source: "personalized" | "starter"
     stale: boolean
@@ -28590,7 +28772,10 @@ export type GlobalWelcomeSuggestionsRefreshResponses = {
       launchMode: "work" | "code" | "mission"
       prompt: string
     }>
+    leaseExpiresAt?: number
     locale: "zh-CN" | "en-US"
+    nextRetryAt?: number
+    refreshState: "idle" | "refreshing" | "backoff" | "leased"
     scope: "project" | "global"
     source: "personalized" | "starter"
     stale: boolean
@@ -30603,7 +30788,15 @@ export type McpToolsResponses = {
    */
   200: {
     [key: string]: Array<{
+      commandIssues?: Array<{
+        argumentIndex: number
+        code: "missing_executable" | "invalid_executable" | "missing_resource" | "invalid_resource"
+      }>
       description?: string
+      /**
+       * Other servers exposing the same complete tool definitions
+       */
+      equivalentServerIDs?: Array<string>
       name: string
     }>
   }
@@ -37134,14 +37327,32 @@ export type SessionContextResponses = {
         sharePct: number
         tokens: number
       }>
+      /**
+       * A partial estimate lacks both the active prefix and a current-window prompt measurement.
+       */
+      completeness: "complete" | "partial"
       contextLimitTokens: number | null
       hasActivePrefix: boolean
+      provenance: {
+        anchorMessageID?: string
+        anchorPromptTokens?: number
+        checkpointMessageID?: string
+        source: "message_estimate" | "prefix_estimate" | "request_calibrated"
+      }
       rawEstimatedTokens: number
       skillDetail: {
         catalogTokens: number
         loadedSkillsCount: number
         loadedTokens: number
         mountedSkills: number
+        /**
+         * Prerequisites unverified in the current catalog for visible external Skills
+         */
+        prerequisiteWarnings: Array<{
+          code: "undeclared_external_prerequisites"
+          ecosystem: "agents" | "claude" | "codex" | "dsh"
+          skillName: string
+        }>
         schemaTokens: number
         skills: Array<{
           calls: number
@@ -37207,6 +37418,22 @@ export type SessionContextResponses = {
         textTokens: number
       }
     }
+    /**
+     * Latest measured compaction request, independent of active occupancy
+     */
+    latestCompactionStep?: {
+      cacheHitRatePct: number
+      cacheRead: number
+      finish: string | null
+      messageID: string
+      modelID: string
+      providerID: string
+      source: "step_finish" | "assistant_usage"
+      totalPromptTokens: number
+    }
+    /**
+     * Latest measured ordinary request across all windows
+     */
     latestStep?: {
       cacheHitRatePct: number
       cacheRead: number
@@ -37214,6 +37441,7 @@ export type SessionContextResponses = {
       messageID: string
       modelID: string
       providerID: string
+      source: "step_finish" | "assistant_usage"
       totalPromptTokens: number
     }
     messageCount: number
@@ -40873,7 +41101,7 @@ export type SessionTraceErrors = {
    */
   401: UnauthorizedError
   /**
-   * Not found
+   * Session not found or Task trace unavailable for a standalone session
    */
   404: {
     data: {
@@ -41885,12 +42113,46 @@ export type SkillSetMountOverrideResponses = {
     agents: Array<{
       agent_id: string
       base_role: string
+      /**
+       * Conditional checks for browser-visible delivery. The renderer starts and captures the preview and the reviewer independently captures it. Other deliverables do not require these tools.
+       */
+      browser_visible_report: {
+        capture: {
+          status: "available" | "not_projected" | "permission_denied" | "runtime_unavailable"
+          tool_id: string
+        }
+        preview: {
+          status: "available" | "not_projected" | "permission_denied" | "runtime_unavailable"
+          tool_id: string
+        }
+      }
       capability_owner: "package" | "platform"
       description?: string
       label: string
       projected_tool_ids: Array<string>
       skill_mountable: boolean
       skill_tool_available: boolean
+      stage?: {
+        dispatch_adapter_id:
+          | "delegated_worker"
+          | "requirements"
+          | "architect"
+          | "frontend_design"
+          | "frontend_research"
+          | "deep_research"
+          | "visual_qa"
+          | "workload_analysis"
+          | "analyze_intent"
+          | "fact_check"
+          | "build"
+          | "explore"
+          | "integrity"
+        tools: Array<{
+          binding: "declared" | "bound" | "unbound"
+          permission_bearing: boolean
+          tool_id: string
+        }>
+      }
     }>
     disabled_default_mcp_servers?: Array<string>
     matrix: Array<{
@@ -41900,10 +42162,21 @@ export type SkillSetMountOverrideResponses = {
         agent_id: string
         base_role: string
         effective: boolean
+        /**
+         * Whether this role could use the Skill if granted. An unselected grant has enabled=null.
+         */
+        eligible: boolean
         enabled: boolean | null
         expert_squad_id: string
         manifest_grant: boolean
         name: string
+        /**
+         * Skill loader and required tools in this role's projection and runtime configuration.
+         */
+        prerequisites: Array<{
+          status: "available" | "not_projected" | "permission_denied" | "runtime_unavailable"
+          tool_id: string
+        }>
         project_override: boolean | null
         reason?: "skill_tool_unavailable" | "permission_denied" | "platform_incompatible" | "missing_required_tool"
         ref: string
@@ -42081,12 +42354,46 @@ export type SkillBatchMountOverrideResponses = {
     agents: Array<{
       agent_id: string
       base_role: string
+      /**
+       * Conditional checks for browser-visible delivery. The renderer starts and captures the preview and the reviewer independently captures it. Other deliverables do not require these tools.
+       */
+      browser_visible_report: {
+        capture: {
+          status: "available" | "not_projected" | "permission_denied" | "runtime_unavailable"
+          tool_id: string
+        }
+        preview: {
+          status: "available" | "not_projected" | "permission_denied" | "runtime_unavailable"
+          tool_id: string
+        }
+      }
       capability_owner: "package" | "platform"
       description?: string
       label: string
       projected_tool_ids: Array<string>
       skill_mountable: boolean
       skill_tool_available: boolean
+      stage?: {
+        dispatch_adapter_id:
+          | "delegated_worker"
+          | "requirements"
+          | "architect"
+          | "frontend_design"
+          | "frontend_research"
+          | "deep_research"
+          | "visual_qa"
+          | "workload_analysis"
+          | "analyze_intent"
+          | "fact_check"
+          | "build"
+          | "explore"
+          | "integrity"
+        tools: Array<{
+          binding: "declared" | "bound" | "unbound"
+          permission_bearing: boolean
+          tool_id: string
+        }>
+      }
     }>
     disabled_default_mcp_servers?: Array<string>
     matrix: Array<{
@@ -42096,10 +42403,21 @@ export type SkillBatchMountOverrideResponses = {
         agent_id: string
         base_role: string
         effective: boolean
+        /**
+         * Whether this role could use the Skill if granted. An unselected grant has enabled=null.
+         */
+        eligible: boolean
         enabled: boolean | null
         expert_squad_id: string
         manifest_grant: boolean
         name: string
+        /**
+         * Skill loader and required tools in this role's projection and runtime configuration.
+         */
+        prerequisites: Array<{
+          status: "available" | "not_projected" | "permission_denied" | "runtime_unavailable"
+          tool_id: string
+        }>
         project_override: boolean | null
         reason?: "skill_tool_unavailable" | "permission_denied" | "platform_incompatible" | "missing_required_tool"
         ref: string
@@ -42288,12 +42606,46 @@ export type SkillMountsResponses = {
     agents: Array<{
       agent_id: string
       base_role: string
+      /**
+       * Conditional checks for browser-visible delivery. The renderer starts and captures the preview and the reviewer independently captures it. Other deliverables do not require these tools.
+       */
+      browser_visible_report: {
+        capture: {
+          status: "available" | "not_projected" | "permission_denied" | "runtime_unavailable"
+          tool_id: string
+        }
+        preview: {
+          status: "available" | "not_projected" | "permission_denied" | "runtime_unavailable"
+          tool_id: string
+        }
+      }
       capability_owner: "package" | "platform"
       description?: string
       label: string
       projected_tool_ids: Array<string>
       skill_mountable: boolean
       skill_tool_available: boolean
+      stage?: {
+        dispatch_adapter_id:
+          | "delegated_worker"
+          | "requirements"
+          | "architect"
+          | "frontend_design"
+          | "frontend_research"
+          | "deep_research"
+          | "visual_qa"
+          | "workload_analysis"
+          | "analyze_intent"
+          | "fact_check"
+          | "build"
+          | "explore"
+          | "integrity"
+        tools: Array<{
+          binding: "declared" | "bound" | "unbound"
+          permission_bearing: boolean
+          tool_id: string
+        }>
+      }
     }>
     disabled_default_mcp_servers?: Array<string>
     matrix: Array<{
@@ -42303,10 +42655,21 @@ export type SkillMountsResponses = {
         agent_id: string
         base_role: string
         effective: boolean
+        /**
+         * Whether this role could use the Skill if granted. An unselected grant has enabled=null.
+         */
+        eligible: boolean
         enabled: boolean | null
         expert_squad_id: string
         manifest_grant: boolean
         name: string
+        /**
+         * Skill loader and required tools in this role's projection and runtime configuration.
+         */
+        prerequisites: Array<{
+          status: "available" | "not_projected" | "permission_denied" | "runtime_unavailable"
+          tool_id: string
+        }>
         project_override: boolean | null
         reason?: "skill_tool_unavailable" | "permission_denied" | "platform_incompatible" | "missing_required_tool"
         ref: string
@@ -43443,30 +43806,23 @@ export type TaskDeleteErrors = {
       }
     | ArchiveTargetChangedError
   /**
-   * Task deletion failed or committed with cleanup diagnostics
+   * Task deletion failed before commitment
    */
-  500:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "TaskArtifactDeletionCommittedError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "UnknownError"
-      }
+  500: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "UnknownError"
+  }
 }
 
 export type TaskDeleteError = TaskDeleteErrors[keyof TaskDeleteErrors]
 
 export type TaskDeleteResponses = {
   /**
-   * Task deleted
+   * Task deletion committed, with cleanup paths if residue remains
    */
-  200: true
+  200: TaskDeleteResult
 }
 
 export type TaskDeleteResponse = TaskDeleteResponses[keyof TaskDeleteResponses]
@@ -44963,6 +45319,17 @@ export type BrowserPreviewTaskTargetResponses = {
     diagnostics: Array<string>
     id?: string
     kind: "task-url" | "missing" | "failed"
+    /**
+     * Latest reference comparison per target revision, viewport, state and region, including failed comparisons
+     */
+    latestComparisonEvidence?: Array<{
+      evidenceID: string
+      regionID: string
+      stateID: string
+      status: "passed" | "failed"
+      targetRevision: number
+      viewportID: "desktop" | "tablet" | "mobile"
+    }>
     latestEvidenceIDs?: {
       desktop?: string
       mobile?: string
@@ -45086,6 +45453,17 @@ export type BrowserPreviewCaptureTaskTargetResponses = {
       diagnostics: Array<string>
       id?: string
       kind: "task-url" | "missing" | "failed"
+      /**
+       * Latest reference comparison per target revision, viewport, state and region, including failed comparisons
+       */
+      latestComparisonEvidence?: Array<{
+        evidenceID: string
+        regionID: string
+        stateID: string
+        status: "passed" | "failed"
+        targetRevision: number
+        viewportID: "desktop" | "tablet" | "mobile"
+      }>
       latestEvidenceIDs?: {
         desktop?: string
         mobile?: string
@@ -45667,6 +46045,17 @@ export type BrowserPreviewSelectTaskTargetResponses = {
     diagnostics: Array<string>
     id?: string
     kind: "task-url" | "missing" | "failed"
+    /**
+     * Latest reference comparison per target revision, viewport, state and region, including failed comparisons
+     */
+    latestComparisonEvidence?: Array<{
+      evidenceID: string
+      regionID: string
+      stateID: string
+      status: "passed" | "failed"
+      targetRevision: number
+      viewportID: "desktop" | "tablet" | "mobile"
+    }>
     latestEvidenceIDs?: {
       desktop?: string
       mobile?: string
@@ -51666,6 +52055,62 @@ export type VcsCreateBranchResponses = {
 
 export type VcsCreateBranchResponse = VcsCreateBranchResponses[keyof VcsCreateBranchResponses]
 
+export type VcsBranchDeleteData = {
+  body: {
+    expectedTip: string
+    name: string
+  }
+  headers?: {
+    /**
+     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     */
+    "x-opencorvus-directory"?: string
+  }
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.
+     */
+    directory?: string
+  }
+  url: "/vcs/branch/delete"
+}
+
+export type VcsBranchDeleteErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   */
+  401: UnauthorizedError
+  /**
+   * Local branch deletion prerequisite is not satisfied
+   */
+  412: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "VcsPrerequisiteError"
+  }
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type VcsBranchDeleteError = VcsBranchDeleteErrors[keyof VcsBranchDeleteErrors]
+
+export type VcsBranchDeleteResponses = {
+  /**
+   * Updated Git status
+   */
+  200: VcsInfo
+}
+
+export type VcsBranchDeleteResponse = VcsBranchDeleteResponses[keyof VcsBranchDeleteResponses]
+
 export type VcsBranchesData = {
   body?: never
   headers?: {
@@ -53003,11 +53448,11 @@ export type WorkLedgerSetItemPinnedData = {
   }
   path: {
     /**
-     * Work Ledger item kind (task, mission, or chat)
+     * Work Ledger item kind (task, mission, or chat). Both Chat and Work conversations use chat.
      */
     kind: "mission" | "task" | "chat"
     /**
-     * Canonical backing identifier for the requested kind: Task row `id` (tsk_...) for kind=task; Mission row `sessionID` (ses_..., not missionID) for kind=mission; Chat row `sessionID` (ses_...) for kind=chat.
+     * Canonical backing identifier for the requested kind: Task row `id` (tsk_...) for kind=task; Mission row `sessionID` (ses_..., not missionID) for kind=mission; Chat row `sessionID` (ses_...) for kind=chat. Work uses the same kind=chat sessionID as Chat.
      */
     itemID: string
   }
