@@ -42909,7 +42909,7 @@
             }
           },
           {
-            "description": "Case-insensitive text search",
+            "description": "Case-insensitive text search across title, ID, or directory",
             "in": "query",
             "name": "search",
             "schema": {
@@ -44369,7 +44369,7 @@
             }
           },
           {
-            "description": "Case-insensitive text search",
+            "description": "Case-insensitive text search across title, ID, or directory",
             "in": "query",
             "name": "search",
             "schema": {
@@ -93838,7 +93838,7 @@
             }
           },
           {
-            "description": "Case-insensitive text search",
+            "description": "Case-insensitive text search across title, ID, or directory",
             "in": "query",
             "name": "search",
             "schema": {
@@ -108109,7 +108109,7 @@
             }
           },
           {
-            "description": "Case-insensitive text search",
+            "description": "Case-insensitive text search across title, ID, or directory",
             "in": "query",
             "name": "search",
             "schema": {
