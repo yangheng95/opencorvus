@@ -7,6 +7,9 @@ import {
 import { validateMapping } from "./mapping"
 import { analyzePortableMcp } from "./mcp-analysis"
 import { safeSupportingFilePath } from "./source-reader"
+import { installationExistingPackage } from "../manager/identity-and-recovery"
+import { ExpertSquadPackageLocations } from "../locations"
+import { targetRootForLocation } from "../package-journal"
 import {
   SOURCE_CONTRACT,
   configServerURL,
@@ -24,8 +27,22 @@ export async function previewForSnapshot(
   projectDirectory: string,
 ): Promise<MulticaImportPreview> {
   validateMapping(snapshot, mapping)
+  const targetID = targetSquadID(snapshot.squad.id)
   const mcp = await analyzePortableMcp(snapshot, projectDirectory, mapping)
   const blockers: string[] = [...mcp.blockers]
+  // Use the publisher's scope and namespace checks. Imports carry no replacement authority.
+  const targetLocation = ExpertSquadPackageLocations.project(projectDirectory)
+  try {
+    const existing = await installationExistingPackage({
+      projectDirectory,
+      targetLocation,
+      id: targetID,
+      target: targetRootForLocation(targetLocation, TARGET_NAMESPACE, targetID),
+    })
+    if (existing) blockers.push(`Expert squad ${existing.namespace}/${targetID} is already installed in this project.`)
+  } catch (error) {
+    blockers.push(`Cannot verify installation of ${targetID}: ${error instanceof Error ? error.message : String(error)}`)
+  }
   const nonPortable = [
     "Multica squad leader issue-routing is source-runtime behavior; OpenCorvus keeps Orchestrator as the scheduler.",
   ]
@@ -145,7 +162,7 @@ export async function previewForSnapshot(
     squadName: snapshot.squad.name,
     squadDescription: snapshot.squad.description,
     targetNamespace: TARGET_NAMESPACE,
-    targetID: targetSquadID(snapshot.squad.id),
+    targetID,
     sourceDigest: sourceDigest(snapshot, mcp.servers, mcp.replacements, mcp.omissions),
     mappingDigest: mappingDigest(mapping),
     members: snapshot.members.map((member) => {

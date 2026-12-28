@@ -7,6 +7,7 @@ import {
   type AutomationDefinitionReceipt,
 } from "./contracts"
 import { Database, NotFoundError, and, desc, eq, exists, inArray, ne, or, sql } from "@/storage/db"
+import { historicalAutomationDefinitionInTransaction } from "../automation-projection-core"
 import {
   automationFrontierEntriesForDefinitionsInTransaction,
   currentAutomationDefinitionsInTransaction,
@@ -115,30 +116,29 @@ function pageSize(page: HistoryPage) {
 }
 
 export function listRuns(id: string, page: HistoryPage = {}): AutomationRunView[] {
-  assertPublicDefinition(id)
+  assertPublicHistory(id)
   return listRunsForAutomation(id, undefined, page)
 }
 
 export function listFireHistory(id: string, page: HistoryPage = {}): AutomationFireHistoryView[] {
-  assertPublicDefinition(id)
+  assertPublicHistory(id)
   return Database.use((db) => {
     const f = AutomationFireTable
     const latest = latestAutomationDefinitionInTransaction(db, id)
     const query = () =>
       db.select({ fire: f }).from(f).innerJoin(AutomationTable, eq(AutomationTable.id, f.automation_revision_id))
-    const activeOrExecutedFire = latest
-      ? or(
-          eq(f.automation_revision_id, latest.id),
-          ne(f.origin, "scheduled"),
-          exists(db.select({ id: AutomationRunTable.id }).from(AutomationRunTable).where(eq(AutomationRunTable.fire_id, f.id))),
-          exists(
-            db
-              .select({ id: AutomationFireAttemptTable.id })
-              .from(AutomationFireAttemptTable)
-              .where(eq(AutomationFireAttemptTable.fire_id, f.id)),
-          ),
-        )
-      : undefined
+    // Deletion retires the unattempted scheduled frontier, not execution evidence.
+    const activeOrExecutedFire = or(
+      latest && eq(f.automation_revision_id, latest.id),
+      ne(f.origin, "scheduled"),
+      exists(db.select({ id: AutomationRunTable.id }).from(AutomationRunTable).where(eq(AutomationRunTable.fire_id, f.id))),
+      exists(
+        db
+          .select({ id: AutomationFireAttemptTable.id })
+          .from(AutomationFireAttemptTable)
+          .where(eq(AutomationFireAttemptTable.fire_id, f.id)),
+      ),
+    )
     const scope = and(eq(AutomationTable.definition_id, id), activeOrExecutedFire)
     const cursor = page.cursor
       ? query()
@@ -379,13 +379,15 @@ export function definitionReceiptInTransaction(
   }
 }
 
-function assertPublicDefinition(id: string) {
-  const row = Database.use((db) => latestAutomationDefinitionInTransaction(db, id))
+function assertPublicHistory(id: string) {
+  const row = Database.use((db) => historicalAutomationDefinitionInTransaction(db, id))
   if (!row || row.kind === "delay") throw new NotFoundError({ message: `Automation not found: ${id}` })
-  return row
 }
 
 export function assertPublicAutomation(id: string) {
-  const row = assertPublicDefinition(id)
-  return Database.use((db) => projectAutomationFrontierInTransaction(db, row))
+  return Database.use((db) => {
+    const row = latestAutomationDefinitionInTransaction(db, id)
+    if (!row || row.kind === "delay") throw new NotFoundError({ message: `Automation not found: ${id}` })
+    return projectAutomationFrontierInTransaction(db, row)
+  })
 }

@@ -3,7 +3,10 @@ import { PermissionMode } from "@/permission/mode"
 import { Sandbox } from "../sandbox"
 import { ProjectInstanceContext } from "../project/instance-context"
 import { Overlay, Info, isRecord } from "./schema"
-import { managedSecurity, resolveSecurityPreset, applySecurityPresetOverlay, type ProjectMergePatch } from "./core"
+import {
+  managedSecurity, resolveSecurityPreset, applySecurityPresetOverlay, type ProjectMergePatch,
+  recordConfigLayer, copyConfigMetadata,
+} from "./core"
 import { mergeWithNullDelete } from "./parse"
 
 export class SecurityConflict extends Error {}
@@ -54,8 +57,8 @@ export function mergeOverlay(base: Info, patch: Overlay): Info {
   const merged = mergeWithNullDelete(base, patch)
   const result = structuredClone(applySecurityPresetOverlay(merged, patch)) as Info
   if (hasSecurityOverlay(patch)) assertSecurityLimits(base, result, patch)
-  const limits = managedSecurity.get(base)
-  if (limits) managedSecurity.set(result, limits)
+  copyConfigMetadata(base, result)
+  if (Object.keys(patch).length) recordConfigLayer(result, base, patch, "session")
   return result
 }
 
@@ -78,7 +81,8 @@ export function applyOverlayPatch(current: Overlay, patch: Overlay): Overlay {
 
 export function previewOverlayUpdate(base: Info, current: Overlay, patch: Overlay) {
   const nextOverlay = applyOverlayPatch(current, patch)
-  const effective = Info.parse(mergeOverlay(base, nextOverlay))
+  const merged = mergeOverlay(base, nextOverlay)
+  const effective = copyConfigMetadata(merged, Info.parse(merged))
   return { nextOverlay, effective }
 }
 

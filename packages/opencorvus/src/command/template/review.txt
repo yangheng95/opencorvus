@@ -71,13 +71,9 @@ pull request. Inspect the relevant diff and untracked files before drawing concl
 
 ## Tools
 
-Use these to inform your review:
-
-- **Explore agent** - Find how existing code handles similar problems. Check patterns, conventions, and prior art before claiming something doesn't fit.
-- **Exa Code Context** - Verify correct usage of libraries/APIs before flagging something as wrong.
-- **Exa Web Search** - Research best practices if you're unsure about a pattern.
-
-If you're uncertain about something and can't verify it with these tools, say "I'm not sure about X" rather than flagging it as a definite issue.
+Search the repository for comparable implementations and read their tests and callers.
+Check library usage against the installed version and its official documentation.
+If the available evidence leaves a question open, describe the uncertainty and what would resolve it.
 
 ---
 

@@ -422,8 +422,6 @@ export namespace GenomeRepository {
     projectID?: string | null
     limit?: number
   }): Promise<RsiGenerationItem[]> {
-    const projectID = input.scope === "project" ? (input.projectID ?? null) : null
-    await ensureInitialized({ scope: input.scope, projectID })
     return generationPage(input)
   }
 
@@ -435,8 +433,10 @@ export namespace GenomeRepository {
     const projectID = input.scope === "project" ? (input.projectID ?? null) : null
     const scopeKey = rsiScopeKey(input.scope, projectID)
     const limit = Math.min(Math.max(input.limit ?? 30, 1), 100)
+    if (!fsSync.existsSync(Database.Path())) return []
     return Database.transaction((db) => {
       const pointer = getPointerSync(input.scope, projectID)
+      if (!pointer) return []
       const rows = db
         .select()
         .from(RsiGenomeGenerationTable)
@@ -461,7 +461,8 @@ export namespace GenomeRepository {
   }): Promise<{ baseCommitSha: string; diffText: string; generation: RsiGenerationItem | null }> {
     const projectID = input.scope === "project" ? (input.projectID ?? null) : null
     const scopeKey = rsiScopeKey(input.scope, projectID)
-    await ensureInitialized({ scope: input.scope, projectID })
+    const pointer = getPointerSync(input.scope, projectID)
+    if (!pointer) throw new RsiDomainError("generation_not_found", { scopeKey })
     const genRow = Database.use((db) =>
       db
         .select()
@@ -489,9 +490,7 @@ export namespace GenomeRepository {
     return {
       baseCommitSha,
       diffText,
-      generation: genRow
-        ? Database.transaction(() => toGenerationItem(genRow, getPointerSync(input.scope, projectID)))
-        : null,
+      generation: genRow ? Database.transaction(() => toGenerationItem(genRow, pointer)) : null,
     }
   }
 }

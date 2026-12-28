@@ -13,7 +13,9 @@ import { fetchWellKnownManifest } from "@/auth/wellknown"
 import { ConfigPaths } from "./paths"
 import { Filesystem } from "@/util/filesystem"
 import { Lock } from "@/util/lock"
-import { type LoadStateOptions, TestHooks, mergeConfigConcatArrays, log, managedSecurity } from "./core"
+import {
+  type LoadStateOptions, TestHooks, mergeConfigConcatArrays, log, managedSecurity, recordConfigLayer,
+} from "./core"
 import { type ConfigLoadOptions, Info, type Source, managedConfigDir } from "./schema"
 import {
   type ResourceDirectoryRevision,
@@ -119,6 +121,7 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
           },
           { ...loadOptions, base: result, onInvalidHookEntry: recordHookFailure(false, url) },
         ),
+        "remote",
       )
       log.debug("loaded remote config from well-known", { url: key })
     }
@@ -133,6 +136,7 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
   result = mergeConfigConcatArrays(
     result,
     await loadStateFile(globalFile, { ...loadOptions, base: result, onInvalidHookEntry: recordHookFailure(false, "config.hooks") }),
+    "global",
   )
 
   // Custom config path overrides global config.
@@ -140,6 +144,7 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
     result = mergeConfigConcatArrays(
       result,
       await loadStateFile(Flag.OPENCORVUS_CONFIG, { ...loadOptions, base: result, onInvalidHookEntry: recordHookFailure(false) }),
+      "custom",
     )
     log.debug("loaded custom config", { path: Flag.OPENCORVUS_CONFIG })
   }
@@ -183,7 +188,7 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
         onInvalidHookEntry: recordHookFailure(isExactProjectConfigDir),
       })
       if (isExactProjectConfigDir) projectSource = layer
-      result = mergeConfigConcatArrays(result, layer)
+      result = mergeConfigConcatArrays(result, layer, isExactProjectConfigDir ? "project" : "extra")
       // to satisfy the type checker
       result.agent ??= {}
       result.plugin ??= []
@@ -227,6 +232,12 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
     }
     result.command = mergeDeep(result.command ?? {}, loadedCommands.commands)
     result.plugin.push(...localPlugins)
+    if (localPlugins.length || Object.keys(loadedCommands.commands).length) {
+      recordConfigLayer(result, result, {
+        command: loadedCommands.commands,
+        ...(localPlugins.length ? { plugin: localPlugins } : {}),
+      }, isGlobalConfigDir ? "global" : isNonProjectConfigDir ? "extra" : "project")
+    }
   }
 
   // Track absence too, so a running host can add or remove the inline layer.
@@ -238,7 +249,7 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
   })
   sourceRevisions.set(ConfigPaths.source(layer.revision.origin), layer.revision)
   if (inline.text) {
-    result = mergeConfigConcatArrays(result, layer.config)
+    result = mergeConfigConcatArrays(result, layer.config, "inline")
     for (const name of Object.keys(layer.config.command ?? {})) delete commandDiagnostics[name]
   }
 
@@ -255,7 +266,7 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
   const currentManagedDir = managedConfigDir()
   const managedFile = await ConfigPaths.assertCanonicalDirectory(currentManagedDir)
   const managed = await loadStateFile(managedFile, managedLoadOptions)
-  result = mergeConfigConcatArrays(result, managed)
+  result = mergeConfigConcatArrays(result, managed, "managed")
   for (const name of Object.keys(managed.command ?? {})) delete commandDiagnostics[name]
 
   if (!result.username) result.username = os.userInfo().username
@@ -266,10 +277,11 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
   // Apply flag overrides for compaction settings
   if (Flag.OPENCORVUS_DISABLE_AUTOCOMPACT) {
     result.compaction = { ...result.compaction, auto: false }
+    recordConfigLayer(result, result, { compaction: { auto: false } }, "flag")
   }
 
   result.plugin = deduplicatePlugins(result.plugin ?? [])
-  result = parseEffectiveConfig(result, managedFile)
+  result = recordConfigLayer(parseEffectiveConfig(result, managedFile), result, {}, "default")
   managedSecurity.set(result, {
     security_preset: managed.security_preset,
     permission_mode: managed.permission_mode,

@@ -14,8 +14,8 @@ import { FileTime } from "../../file/time"
 import { EntryNotFoundError, InvalidPathError } from "../../file/contracts"
 import { resolveThroughExistingAncestor } from "@/engine/task-path-boundary"
 import { joinAll } from "@/util/queue"
-import { fileURLToPath, pathToFileURL } from "node:url"
-import { decodeDataUrlBase64Bytes } from "../text-mime"
+import { pathToFileURL } from "node:url"
+import { classifyPromptFile } from "../text-mime"
 
 // The prompt owner supplies the exact message and tool contracts, including
 // the scoped execution authority. This module owns no receipts or registry.
@@ -118,9 +118,9 @@ export function promptFiles(ops: PromptFileTypes["operations"]) {
         await joinAll(
           input.parts.map(async (part): Promise<Draft<Part>[]> => {
             if (part.type === "file") {
-              // before checking the protocol we check if this is an mcp resource because it needs special handling
-              if (part.source?.type === "resource") {
-                const { clientName, uri } = part.source
+              const source = classifyPromptFile(part, `SessionPrompt.createUserMessage file part ${part.filename ?? part.mime}`)
+              if (source.kind === "resource") {
+                const { clientName, uri } = source.source
                 log.info("mcp resource", { clientName, mime: part.mime })
 
                 const resourceContent = await MCP.readResource(clientName, uri, signal)
@@ -181,8 +181,7 @@ export function promptFiles(ops: PromptFileTypes["operations"]) {
                   ...pieces,
                 ]
               }
-              const stored = AttachmentStore.nameFromUrl(part.url)
-              if (stored) {
+              if (source.kind === "stored") {
                 const reference = await verify({
                   projectID: requireByteMaterializationProjectID(input, `stored file part ${part.filename ?? part.mime}`),
                   url: part.url,
@@ -199,17 +198,12 @@ export function promptFiles(ops: PromptFileTypes["operations"]) {
                   },
                 ]
               }
-              const url = new URL(part.url)
-              switch (url.protocol) {
-                case "data:": {
-                  const bytes = decodeDataUrlBase64Bytes(
-                    part.url,
-                    `SessionPrompt.createUserMessage data URL file part ${part.filename ?? part.mime}`,
-                  )
+              switch (source.kind) {
+                case "data": {
                   const fileRef = await AttachmentStore.writeUserUpload(
                     requireByteMaterializationProjectID(input, `data URL file part ${part.filename ?? part.mime}`),
-                    bytes,
-                    part.mime,
+                    source.data.bytes,
+                    source.data.mime,
                     part.filename,
                     signal,
                   )
@@ -222,9 +216,9 @@ export function promptFiles(ops: PromptFileTypes["operations"]) {
                   }
                   return [persistedPart]
                 }
-                case "file:": {
+                case "file": {
                   log.info("file", { mime: part.mime })
-                  const filepath = fileURLToPath(part.url)
+                  const { url, filepath } = source
                   const [canonicalTarget, canonicalDirectory, canonicalWorktree] = await Promise.all([
                     resolveThroughExistingAncestor(filepath),
                     resolveThroughExistingAncestor(ops.directory()),

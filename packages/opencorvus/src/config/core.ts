@@ -59,6 +59,50 @@ export namespace TestHooks {
 // They must never become writable, serializable configuration fields.
 export const managedSecurity = new WeakMap<Info, Pick<Source, "security_preset" | "permission_mode" | "sandbox">>()
 
+export type ConfigLayer =
+  | "default" | "remote" | "global" | "custom" | "project" | "extra" | "inline" | "managed" | "flag" | "session"
+export type ConfigOrigins = { readonly [key: string]: ConfigLayer | ConfigOrigins }
+const origins = new WeakMap<Info, ConfigOrigins>()
+
+/** Metadata belongs to this snapshot only. Never infer a writer from value equality. */
+export function configOrigins(config: Info) {
+  return origins.get(config)
+}
+
+export function recordConfigLayer(result: Info, base: Info, source: Record<string, unknown>, layer: ConfigLayer) {
+  // A preset writes permission_mode even when it matches the inherited value.
+  const declarations = source.security_preset != null ? { ...source, permission_mode: result.permission_mode } : source
+  function project(values: Record<string, unknown>, declared: Record<string, unknown>, prior?: ConfigOrigins): ConfigOrigins {
+    const tree: Record<string, ConfigOrigins | ConfigLayer> = Object.create(null)
+    for (const [key, value] of Object.entries(values)) {
+      const inherited = prior?.[key]
+      const entry = Object.hasOwn(declared, key) ? declared[key] : undefined
+      if (isRecord(value)) {
+        // A sparse session patch can share untouched immutable origin subtrees.
+        const untouched = layer === "session" && entry === undefined && !(key === "sandbox" && source.security_preset)
+        tree[key] = untouched && typeof inherited === "object"
+          ? inherited
+          : project(value, isRecord(entry) ? entry : {}, typeof inherited === "object" ? inherited : undefined)
+      } else {
+        // An array is one leaf, owned by the last layer declaring it.
+        tree[key] = entry !== undefined ? layer : typeof inherited === "string" ? inherited : "default"
+      }
+    }
+    return Object.freeze(tree)
+  }
+  origins.set(result, project(result, declarations, origins.get(base)))
+  return result
+}
+
+/** Schema parsing and snapshot cloning create new object identities. */
+export function copyConfigMetadata(base: Info, result: Info) {
+  const limits = managedSecurity.get(base)
+  if (limits) managedSecurity.set(result, limits)
+  const previous = origins.get(base)
+  if (previous) origins.set(result, previous)
+  return result
+}
+
 export function resolveSecurityPreset(preset: SecurityPreset): Readonly<{
   permission_mode: PermissionMode
   sandbox: Readonly<{
@@ -121,7 +165,7 @@ export function mergeLayerValues(
   return merged
 }
 
-export function mergeConfigConcatArrays(target: Info, source: Source): Info {
+export function mergeConfigConcatArrays(target: Info, source: Source, layer?: ConfigLayer): Info {
   const sourceRecord = isRecord(source) ? (source as Record<string, unknown>) : {}
   const merged = applySecurityPresetOverlay(
     mergeLayerValues(target as Record<string, unknown>, sourceRecord),
@@ -141,7 +185,7 @@ export function mergeConfigConcatArrays(target: Info, source: Source): Info {
     merged.skills = merged.skills || {}
     merged.skills.urls = Array.from(new Set([...target.skills.urls, ...source.skills.urls]))
   }
-  return merged as Info
+  return layer ? recordConfigLayer(merged, target, sourceRecord, layer) : merged
 }
 
 export const ConfigDirectoryTypoError = NamedError.create(

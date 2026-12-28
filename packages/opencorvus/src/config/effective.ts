@@ -5,12 +5,15 @@ import type { Session } from "@/session"
 import { SessionContext } from "@/session/context"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { MissingModelConfigError } from "./model-resolution-error"
+import { configOrigins, copyConfigMetadata } from "./core"
 
 export namespace EffectiveConfig {
   export const TASK_SNAPSHOT_KEY = "taskConfigSnapshot"
+  export const origins = configOrigins
 
   export async function snapshotCurrent(): Promise<Config.Info> {
-    return structuredClone(await Config.get()) as Config.Info
+    const current = await Config.get()
+    return copyConfigMetadata(current, structuredClone(current))
   }
 
   type Scope = { taskID?: string; sessionID?: string }

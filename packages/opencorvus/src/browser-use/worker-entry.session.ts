@@ -32,6 +32,15 @@ import { activateTab, tabViewport } from "./worker-entry.cast"
 import type { Page } from "playwright-core"
 import { logStderr } from "./worker-entry.wire"
 
+/** A per-tab resize never changes the viewport inherited from the owned context. */
+export function isolatedTabViewport(
+  session: Pick<ManagedSession, "viewport">,
+  request?: BrowserSessionParams["viewport"] | { reset: true },
+) {
+  if (!session.viewport) throw new BrowserUseError("BROWSER_WORKER_ERROR", "Missing initial session viewport.")
+  return request && !("reset" in request) ? request : session.viewport
+}
+
 async function openTab(session: ManagedSession, params: BrowserSessionParams, signal: AbortSignal) {
   signal.throwIfAborted()
   if (params.url) {
@@ -49,7 +58,7 @@ async function openTab(session: ManagedSession, params: BrowserSessionParams, si
     const viewport = !session.ownsContext
       ? requested && (await realViewport(page, requested))
       : await configureTabViewport(page, {
-          requested: params.action === "open" ? undefined : requested,
+          requested: params.action === "open" ? undefined : isolatedTabViewport(session, params.viewport),
           required: true,
         })
     signal.throwIfAborted()
@@ -178,7 +187,7 @@ async function handleSession(
       ownsBrowser,
       disposeTransport: connection?.disposeTransport,
       attachment: new FifoPermitPool(1),
-      viewport: ownsContext || runtimeMode === "extension" ? undefined : params.viewport,
+      viewport: ownsContext ? viewport : runtimeMode === "extension" ? undefined : params.viewport,
       tabs: new BrowserTabs<ManagedTab>(
         (tab) => activateTab(session, tab),
         ownsContext || runtimeMode === "extension" ? (signal) => nativeSelection(session, signal) : undefined,

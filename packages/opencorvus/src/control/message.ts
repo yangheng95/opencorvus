@@ -577,9 +577,9 @@ const PanelToolObservation = z
   })
   .strip()
 
-function buildResult(finalMessage: Message.WithParts, turnMessages: Message.WithParts[]): z.infer<typeof ControlMessageResult> {
+export function buildResult(finalMessage: Message.WithParts, turnMessages: Message.WithParts[]): z.infer<typeof ControlMessageResult> {
   const toolResultRefs: z.infer<typeof ControlMessageResult>["tool_result_refs"] = []
-  let observation: z.infer<typeof PanelToolObservation> | undefined
+  const observation: z.infer<typeof PanelToolObservation> = {}
   for (const message of turnMessages) {
     for (const part of message.parts) {
       if (part.type !== "tool" || !part.tool.startsWith("panel_") || part.state.status !== "completed") continue
@@ -594,7 +594,18 @@ function buildResult(finalMessage: Message.WithParts, turnMessages: Message.With
         const parsed = PanelToolObservation.safeParse(
           JSON.parse(rawToolResultOutput(part.state.output, part.state.metadata)),
         )
-        if (parsed.success) observation = parsed.data
+        if (!parsed.success) continue
+        const next = parsed.data
+        // Singular fields describe the first substantive action. Later calls
+        // can supply missing facts, and all completed calls retain their refs.
+        if (next.kind && next.kind !== "panel_response") observation.kind ??= next.kind
+        if (next.task_id) observation.task_id ??= next.task_id
+        if (next.interaction_id && (!next.task_id || next.task_id === observation.task_id)) {
+          observation.interaction_id ??= next.interaction_id
+        }
+        if (next.session_id) observation.session_id ??= next.session_id
+        if (next.local_action) observation.local_action ??= next.local_action
+        if (next.attachments?.length) (observation.attachments ??= []).push(...next.attachments)
       } catch {
         // The durable tool part remains the fact even when its output is not a
         // panel action projection. Do not turn a completed physical call into
@@ -604,15 +615,11 @@ function buildResult(finalMessage: Message.WithParts, turnMessages: Message.With
   }
 
   return ControlMessageResult.parse({
-    kind: observation?.kind ?? "panel_response",
+    ...observation,
+    kind: observation.kind ?? "panel_response",
     message_id: finalMessage.info.id,
     control_session_id: finalMessage.info.sessionID,
     tool_result_refs: toolResultRefs,
-    ...(observation?.task_id ? { task_id: observation.task_id } : {}),
-    ...(observation?.interaction_id ? { interaction_id: observation.interaction_id } : {}),
-    ...(observation?.session_id ? { session_id: observation.session_id } : {}),
-    ...(observation?.local_action ? { local_action: observation.local_action } : {}),
-    ...(observation?.attachments ? { attachments: observation.attachments } : {}),
   })
 }
 

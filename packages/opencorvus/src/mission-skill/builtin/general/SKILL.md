@@ -3,7 +3,6 @@ name: general
 description: Coordinate an operator-defined Mission through native Mission state and fixed-profile Tasks without imposing a domain-specific workflow.
 required_tools:
   - panel_expert_squad_inspect
-  - panel_multica_catalog
   - panel_create_task
   - panel_query_task
   - panel_query_task_artifacts

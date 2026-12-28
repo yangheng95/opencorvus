@@ -1,4 +1,3 @@
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js"
 import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
 import type { SessionExecutionAuthority } from "@/engine/task-session-lineage"
@@ -19,7 +18,6 @@ export interface WebSearchResponse {
   query: string
   provider: "exa"
   results: WebSearchResult[]
-  mcpResult?: CallToolResult
 }
 export const ExaSearchResultFormatError = NamedError.create(
   "ExaSearchResultFormatError",
@@ -90,7 +88,6 @@ export const WebSearchService = {
       query: input.query,
       provider: "exa",
       results: parseExaWebSearchText(response.text).slice(0, input.numResults),
-      mcpResult: response.result,
     }
   },
 }

@@ -1,5 +1,6 @@
 import { Instance } from "@/project/instance"
-import { Database, NotFoundError, and, desc, eq, sql } from "@/storage/db"
+import { Database, NotFoundError, and, desc, eq, getTableColumns, inArray, notExists, sql } from "@/storage/db"
+import { alias } from "drizzle-orm/sqlite-core"
 import { PermissionLedgerTable } from "./permission.sql"
 import { permissionRequestOwnerBelongsToProject } from "./project-authority"
 import { activeGrantRequest, appendEvent, type LedgerRow } from "./authority-ledger"
@@ -16,44 +17,43 @@ export async function history(projectID = Instance.project.id): Promise<LedgerRo
 }
 
 export async function grants(projectID = Instance.project.id): Promise<LedgerRow[]> {
-  const rows = await history(projectID)
-  const inactive = new Set(
-    rows
-      .filter((row) => row.event_type === "revoked" || row.event_type === "expired")
-      .map((row) => row.source_event_id)
-      .filter((value): value is string => Boolean(value)),
-  )
-  const requestedByRequestID = new Map<string, LedgerRow>()
-  for (const row of rows) {
-    if (row.event_type === "requested") {
-      requestedByRequestID.set(row.request_id, row)
-    }
-  }
-  return rows
-    .filter((row) => row.event_type === "grant_created" && !inactive.has(row.id))
-    .map((grant) => {
-      const request = requestedByRequestID.get(grant.request_id)
-      if (!request) return grant
-      return {
-        ...grant,
-        project_id: grant.project_id ?? request.project_id,
-        session_id: grant.session_id ?? request.session_id,
-        task_id: grant.task_id ?? request.task_id,
-        message_id: grant.message_id ?? request.message_id,
-        tool_call_id: grant.tool_call_id ?? request.tool_call_id,
-        mode: grant.mode ?? request.mode,
-        policy_revision: grant.policy_revision ?? request.policy_revision,
-        provider_kind: grant.provider_kind ?? request.provider_kind,
-        provider_id: grant.provider_id ?? request.provider_id,
-        provider_digest: grant.provider_digest ?? request.provider_digest,
-        tool_name: grant.tool_name ?? request.tool_name,
-        effect_class: grant.effect_class ?? request.effect_class,
-        scope_version: grant.scope_version ?? request.scope_version,
-        scope: grant.scope ?? request.scope,
-        fingerprint: grant.fingerprint ?? request.fingerprint,
-        summary: grant.summary ?? request.summary,
-      }
+  const owner = alias(PermissionLedgerTable, "grant_owner")
+  const terminal = alias(PermissionLedgerTable, "grant_terminal")
+  const grant = PermissionLedgerTable
+  return Database.use((db) =>
+    db.select({
+      ...getTableColumns(grant),
+      project_id: owner.project_id,
+      session_id: owner.session_id,
+      task_id: owner.task_id,
+      message_id: owner.message_id,
+      tool_call_id: owner.tool_call_id,
+      mode: owner.mode,
+      policy_revision: owner.policy_revision,
+      provider_kind: owner.provider_kind,
+      provider_id: owner.provider_id,
+      provider_digest: owner.provider_digest,
+      tool_name: owner.tool_name,
+      effect_class: owner.effect_class,
+      scope_version: owner.scope_version,
+      scope: owner.scope,
+      fingerprint: owner.fingerprint,
+      summary: owner.summary,
     })
+      .from(owner)
+      .innerJoin(grant, and(eq(grant.request_id, owner.request_id), eq(grant.event_type, "grant_created")))
+      .where(and(
+        eq(owner.project_id, projectID),
+        eq(owner.event_type, "requested"),
+        notExists(db.select({ id: terminal.id }).from(terminal).where(and(
+          eq(terminal.request_id, grant.request_id),
+          eq(terminal.source_event_id, grant.id),
+          inArray(terminal.event_type, ["revoked", "expired"]),
+        ))),
+      ))
+      .orderBy(desc(sql`${grant}.rowid`))
+      .all(),
+  )
 }
 
 function terminateGrant(grantID: string, actorID: string, action: { type: "revoked" } | { type: "expired"; reason: string }) {

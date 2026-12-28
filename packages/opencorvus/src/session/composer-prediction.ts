@@ -142,23 +142,27 @@ export function predictionEvidence(
   return "[" + entries.reverse().join(",") + "]"
 }
 
-async function snapshot(session: Session.Info, request: Request) {
+const abstain = { kind: "abstain" } as const
+const changed = { kind: "source_changed" } as const
+
+async function predictionEligibility(session: Session.Info, request: Request) {
   const sessionID = session.id
-  if (session.kind !== "assistant" || session.parentID || session.time.archived !== undefined) return
+  if (session.kind !== "assistant" || session.parentID || session.time.archived !== undefined) return abstain
   const config = await EffectiveConfig.effective({ sessionID })
-  if (!config.composer_predictions?.enabled) return
+  if (!config.composer_predictions?.enabled) return abstain
   const [questions, permissions] = await Promise.all([Question.list(), PermissionAuthority.list(session.projectID)])
-  if (questions.some(q => q.sessionID === sessionID) || permissions.some(p => p.sessionID === sessionID)) return
+  if (questions.some(q => q.sessionID === sessionID) || permissions.some(p => p.sessionID === sessionID)) return abstain
   if (resolveSessionActivityStatus(sessionID) !== "idle" || SessionInbox.hasPending(sessionID, { includeClaim: true }) ||
-    MessageStore.hasPendingInput(sessionID) || inheritedContinuousGoal(sessionID)) return
+    MessageStore.hasPendingInput(sessionID) || inheritedContinuousGoal(sessionID)) return abstain
   const terminal = readSessionTerminalReceipt(sessionID, request.inputMessageID)?.status
-  if (terminal && terminal.reason !== "completed") return
+  if (terminal && terminal.reason !== "completed") return abstain
   const tail = await MessageStore.pageAcrossSessions({ sessionIDs: [sessionID], limit: 32 })
   const messages: Message.WithParts[] = tail.messages
   const reply = messages.at(-1)
-  if (!reply || reply.info.id !== request.assistantMessageID || reply.info.copySources ||
-      !isCompletedReplyToUserMessage(reply, request.inputMessageID) ||
-      reply.info.parentID !== request.inputMessageID || reply.info.finish !== "stop") return
+  if (!reply || reply.info.id !== request.assistantMessageID || reply.info.role !== "assistant" ||
+      reply.info.parentID !== request.inputMessageID) return changed
+  if (reply.info.copySources || !isCompletedReplyToUserMessage(reply, request.inputMessageID) ||
+      reply.info.finish !== "stop") return abstain
   // Long tool loops can push the initiating message outside the tail page.
   if (tail.hasMore) {
     const first = MessageStore.firstHumanInputID(sessionID)
@@ -169,20 +173,21 @@ async function snapshot(session: Session.Info, request: Request) {
     if (missing.length) messages.unshift(...await MessageStore.byIDs({ sessionID, messageIDs: missing }))
   }
   const user = messages.findLast(m => m.info.role === "user")?.info
-  if (user?.id !== request.inputMessageID || !isOriginalUserMessage(user)) return
+  if (user && user.id !== request.inputMessageID) return changed
+  if (!user || !isOriginalUserMessage(user)) return abstain
   const { providerID, modelID } = reply.info
-  if (config.model !== providerID + "/" + modelID) return
+  if (config.model !== providerID + "/" + modelID) return abstain
   const model = await Provider.getModel(providerID, modelID, { config })
   const helper = await HelperAgentRegistry.get("prediction", { config })
   const budget = Math.min(8000, ContextBudget.usable({ model, config })) - Token.estimate(helper.prompt ?? "") - 256
   const evidence = predictionEvidence(messages, budget, loadInteractiveArtifactSummaries(messages))
-  if (!evidence) return
   if (MessageStore.latestPosition(sessionID)?.id !== request.assistantMessageID ||
-      MessageStore.latestPosition(sessionID, "user")?.id !== request.inputMessageID) return
-  return { model, config, helper, evidence }
+      MessageStore.latestPosition(sessionID, "user")?.id !== request.inputMessageID) return changed
+  if (!evidence) return abstain
+  return { kind: "eligible" as const, model, config, helper, evidence }
 }
 
-type Snapshot = NonNullable<Awaited<ReturnType<typeof snapshot>>>
+type Snapshot = Extract<Awaited<ReturnType<typeof predictionEligibility>>, { kind: "eligible" }>
 
 async function sample(sessionID: string, source: Snapshot, external: AbortSignal) {
   const { model, config, helper, evidence } = source
@@ -234,9 +239,13 @@ function identity(session: Session.Info, request: Request, source: Snapshot) {
 }
 
 export async function predictNextMessage(session: Session.Info, request: Request, signal: AbortSignal) {
-  const source = await snapshot(session, request)
+  const source = await predictionEligibility(session, request)
   signal.throwIfAborted()
-  if (!source) return
+  if (source.kind === "source_changed") return
+  const response = (suggestion: string | null) => ({
+    inputMessageID: request.inputMessageID, assistantMessageID: request.assistantMessageID, suggestion, promptVersion,
+  })
+  if (source.kind === "abstain") return response(null)
   const cache = predictions()
   const key = identity(session, request, source)
   const id = session.id
@@ -258,10 +267,15 @@ export async function predictNextMessage(session: Session.Info, request: Request
   try {
     const value = await awaitWithAbort(entry.promise, signal)
     const current = await Session.getInProject({ sessionID: id, projectID: session.projectID })
-    const after = await snapshot(current, request)
+    const after = await predictionEligibility(current, request)
     signal.throwIfAborted()
-    if (!after || entry.controller.signal.aborted || identity(current, request, after) !== key) return
-    return { inputMessageID: request.inputMessageID, assistantMessageID: request.assistantMessageID, suggestion: value, promptVersion }
+    // Once sampled, even loss of eligibility invalidates this in-flight source.
+    if (after.kind !== "eligible" || entry.controller.signal.aborted || identity(current, request, after) !== key) return
+    return response(value)
+  } catch (error) {
+    signal.throwIfAborted()
+    if (entry.controller.signal.aborted) return
+    throw error
   } finally {
     if (--entry.readers === 0 && entry.expires === Infinity) {
       entry.controller.abort()

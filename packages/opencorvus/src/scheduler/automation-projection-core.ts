@@ -38,13 +38,18 @@ export function eligibleRecurringRevisions(db: Database.TxOrDb, rows: readonly (
   return eligible
 }
 
-export function latestAutomationDefinitionInTransaction(db: Database.TxOrDb, definitionID: string) {
-  const row = db
+/** Immutable revisions remain addressable after deletion for Fire and Run history. */
+export function historicalAutomationDefinitionInTransaction(db: Database.TxOrDb, definitionID: string) {
+  return db
     .select()
     .from(AutomationTable)
     .where(eq(AutomationTable.definition_id, definitionID))
     .orderBy(desc(AutomationTable.revision), desc(AutomationTable.id))
     .get()
+}
+
+export function latestAutomationDefinitionInTransaction(db: Database.TxOrDb, definitionID: string) {
+  const row = historicalAutomationDefinitionInTransaction(db, definitionID)
   const tombstone = db
     .select()
     .from(AutomationDefinitionTombstoneTable)

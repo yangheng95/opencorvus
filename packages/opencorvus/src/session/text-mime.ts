@@ -1,4 +1,11 @@
 import { decodeText } from "@opencorvus-ai/util/text-decoding"
+import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
+import { fileURLToPath } from "node:url"
+import { parseValidMimeType } from "@/storage/attachment-names"
+import { assertRawBase64Payload } from "@/util/base64"
+import type { FilePart } from "./message-content-parts"
+
+export { decodeRawBase64Payload } from "@/util/base64"
 
 /**
  * Maximum bytes to decode from a text attachment.
@@ -15,45 +22,60 @@ export function decodeTextBytes(raw: Uint8Array, mime?: string): string {
   return text
 }
 
-/**
- * Strictly extract the raw base64 payload from a `data:<mime>;base64,<bytes>`
- * URL. Throws when the input is anything other than a base64 data URL — the
- * caller is forwarding bytes to a strict downstream that rejects empty or
- * garbled buffers (e.g. `Buffer.from(undefined, "base64")` returns an empty
- * buffer that AttachmentStore.write would happily persist as "the user's
- * reference image"). Rule 7 — no silent fallback for binary attachments.
- *
- * Accepts `data:image/png;base64,<bytes>` and the percent-encoded variant
- * with optional padding; rejects URL-encoded payloads, http(s):// URLs, and
- * server-relative `/attachment/...` URLs (those are stored attachments and
- * should NEVER reach this helper — call AttachmentStore lookup instead).
- */
-const DATA_URL_BASE64_PATTERN = /^data:[^;,]+(?:;[^;,]+)*;base64,/i
-
-function extractDataUrlBase64Payload(dataUrl: string, context: string): string {
-  if (typeof dataUrl !== "string" || !DATA_URL_BASE64_PATTERN.test(dataUrl)) {
-    const preview = typeof dataUrl === "string" && dataUrl.length > 60 ? `${dataUrl.slice(0, 60)}…` : String(dataUrl)
-    throw new Error(
-      `${context}: expected data URL of form "data:<mime>;base64,<bytes>", got ${JSON.stringify(preview)}`,
-    )
+/** Validate before admission. Only byte consumers allocate a decoded buffer. */
+function parseDataUrl(dataUrl: string, context: string) {
+  const header = typeof dataUrl === "string" && /^data:([^,]+);base64,/i.exec(dataUrl)
+  if (!header) throw new Error(`${context}: expected data URL of form "data:<mime>;base64,<bytes>"`)
+  const mime = parseValidMimeType(header[1]!)
+  if (!mime) throw new Error(`${context}: invalid data URL media type`)
+  const payload = dataUrl.slice(header[0].length)
+  assertRawBase64Payload(payload, context)
+  return {
+    mime,
+    payload,
+    get bytes() {
+      return Buffer.from(payload, "base64")
+    },
   }
-  return dataUrl.slice(dataUrl.indexOf(",") + 1)
 }
 
-/** Zero-allocation strict validation for `data:<mime>;base64,<bytes>` URLs. */
 export function assertValidDataUrlBase64(dataUrl: string, context: string): void {
-  assertRawBase64Payload(extractDataUrlBase64Payload(dataUrl, context), context)
+  parseDataUrl(dataUrl, context)
 }
 
 export function decodeDataUrlBase64(dataUrl: string, context: string): string {
-  const payload = extractDataUrlBase64Payload(dataUrl, context)
-  assertRawBase64Payload(payload, context)
-  return payload
+  return parseDataUrl(dataUrl, context).payload
 }
 
 export function decodeDataUrlBase64Bytes(dataUrl: string, context: string): Buffer {
-  return decodeRawBase64Payload(extractDataUrlBase64Payload(dataUrl, context), context)
+  return parseDataUrl(dataUrl, context).bytes
 }
 
-import { assertRawBase64Payload, decodeRawBase64Payload } from "@/util/base64"
-export { decodeRawBase64Payload } from "@/util/base64"
+type PromptFile = Pick<FilePart, "type" | "mime" | "url" | "source">
+
+export function classifyPromptFile(part: PromptFile, context: string) {
+  const mime = parseValidMimeType(part.mime)
+  if (!mime) throw new Error(`Invalid attachment media type: ${part.mime}`)
+  if (part.source?.type === "resource") return { kind: "resource", source: part.source } as const
+  if (attachmentNameFromUrl(part.url)) return { kind: "stored" } as const
+  if (/^data:/i.test(part.url)) {
+    const data = parseDataUrl(part.url, context)
+    if (data.mime !== mime) throw new Error(`${context}: data URL media type ${data.mime} does not match ${mime}`)
+    return { kind: "data", data } as const
+  }
+  if (/^file:/i.test(part.url)) {
+    const url = new URL(part.url)
+    return { kind: "file", url, filepath: fileURLToPath(url) } as const
+  }
+  throw new Error(`${context}: unsupported file source`)
+}
+
+export function promptFileRejection(parts: readonly (PromptFile | { type: "text" })[], context: string): string | undefined {
+  try {
+    for (const part of parts) {
+      if (part.type === "file") classifyPromptFile(part, context)
+    }
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error)
+  }
+}

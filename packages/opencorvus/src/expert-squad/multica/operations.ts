@@ -96,13 +96,20 @@ export async function preview(input: {
   configPath?: string
 }): Promise<MulticaImportPreview> {
   const mapping = MulticaOpenCorvusMappingSchema.parse(input.mapping)
-  const config = await loadConfig(input.configPath)
-  const snapshot = await loadSnapshot(config, input.squadID)
-  return validateCanonicalPreview(
+  return (await prepareImport(input, mapping)).preview
+}
+
+async function prepareImport(
+  input: { projectDirectory: string; squadID: string; configPath?: string },
+  mapping: MulticaOpenCorvusMapping,
+) {
+  const snapshot = await loadSnapshot(await loadConfig(input.configPath), input.squadID)
+  const preview = await validateCanonicalPreview(
     snapshot,
     await previewForSnapshot(snapshot, mapping, input.projectDirectory),
     mapping,
   )
+  return { snapshot, preview }
 }
 
 export async function importSquad(input: {
@@ -129,23 +136,18 @@ export async function importSquad(input: {
       `OpenCorvus Multica mapping changed after preview: expected ${expectedMappingDigest}, received ${actualMappingDigest}.`,
     )
   }
-  const config = await loadConfig(input.configPath)
-  const snapshot = await loadSnapshot(config, input.squadID)
-  const preview = await validateCanonicalPreview(
-    snapshot,
-    await previewForSnapshot(snapshot, mapping, input.projectDirectory),
-    mapping,
-  )
+  const { snapshot, preview } = await prepareImport(input, mapping)
   if (preview.sourceDigest !== expectedDigest) {
     throw new Error(
       `Multica source changed after preview: expected ${expectedDigest}, received ${preview.sourceDigest}. Preview again before importing.`,
     )
   }
+  const definition = packageFiles(snapshot, preview, mapping)
   const temporaryRoot = await Global.createTemporaryDirectory("multica-")
   const sourceRoot = path.join(temporaryRoot, "package")
   return ExpertSquadCleanup.run(
     async () => {
-      await writeSourcePackage(sourceRoot, packageFiles(snapshot, preview, mapping))
+      await writeSourcePackage(sourceRoot, definition)
       await ExpertSquadRegistry.loadSourcePackage(sourceRoot)
       const installed = await ExpertSquadPackageManager.importDirectory({
         projectDirectory: input.projectDirectory,

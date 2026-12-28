@@ -1,5 +1,5 @@
 import { awaitWithAbort } from "../util/abort"
-import { DEFAULT_VIEWPORT } from "./worker-entry.registry"
+import { isolatedTabViewport } from "./worker-entry.session"
 import type { ManagedSession, ManagedTab } from "./worker-entry.model"
 import {
   type BrowserOperatorInputAction,
@@ -70,7 +70,7 @@ async function handleSetViewport(session: ManagedSession, tab: ManagedTab, input
   const request = BrowserOperatorViewport.parse(input)
   const viewport = !session.ownsContext
     ? await realViewport(tab.page, request)
-    : await configureTabViewport(tab.page, { requested: "reset" in request ? DEFAULT_VIEWPORT : request, required: true })
+    : await configureTabViewport(tab.page, { requested: isolatedTabViewport(session, request), required: true })
   tab.viewport = !session.ownsContext && "reset" in request ? undefined : viewport
   invalidateSnapshot(tab)
   if (session.screencast?.tab === tab) await startScreencast(session, tab, session.screencast.occurrence)

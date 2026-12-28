@@ -2,13 +2,12 @@ import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
-import { assertValidDataUrlBase64 } from "@/session/text-mime"
-import { parseValidMimeType } from "@/storage/attachment-names"
+import { promptFileRejection } from "@/session/text-mime"
 import { PredictionRequest, PredictionResponse, predictNextMessage } from "@/session/composer-prediction"
 import { SessionInitializer } from "@/session/initialize"
 import { EffectiveConfig } from "@/config/effective"
 import { SessionPrompt } from "@/session/prompt"
-import { checkPublicPromptParts, hasMeaningfulPromptParts } from "@/session/prompt/schema"
+import { checkPublicPromptParts } from "@/session/prompt/schema"
 import { Message } from "@/session/message"
 import { Command } from "@/command"
 import {
@@ -134,38 +133,8 @@ async function preparePublicSessionPrompt(
       message: "Control Agent messages are accepted only through the typed Control ingress.",
     }
   }
-  if (prompt.parts.length === 0) {
-    return {
-      ok: false as const,
-      message: "Message parts must contain at least one item.",
-    }
-  }
-  if (!hasMeaningfulPromptParts(prompt.parts)) {
-    return {
-      ok: false as const,
-      message: "Message parts must include non-whitespace text or a file part.",
-    }
-  }
-  for (const part of prompt.parts) {
-    if (part.type === "file") {
-      if (!parseValidMimeType(part.mime)) {
-        return {
-          ok: false as const,
-          message: `Invalid attachment media type: ${part.mime}`,
-        }
-      }
-      if (typeof part.url === "string" && part.url.trim().toLowerCase().startsWith("data:")) {
-        try {
-          assertValidDataUrlBase64(part.url, "session.prompt file part")
-        } catch (error) {
-          return {
-            ok: false as const,
-            message: error instanceof Error ? error.message : String(error),
-          }
-        }
-      }
-    }
-  }
+  const fileError = promptFileRejection(prompt.parts, "session.prompt file part")
+  if (fileError) return { ok: false as const, message: fileError }
   const runtimeContract = SessionPrompt.getSessionRuntimeContract(sessionID)
   const { maxSteps, appendSystemPrompt, ...identifiedPrompt } = prompt
   const publicSessionPromptIdentity = {
@@ -356,6 +325,8 @@ export function SessionExecutionRoutes() {
         assertPublicSessionOperationAuthority(session, "session.command")
         const rejection = projectedWorkerPublicPromptRejection(sessionID)
         if (rejection) return c.json(badRequestBody(rejection), 400)
+        const fileError = promptFileRejection(body.parts ?? [], "session.command file part")
+        if (fileError) return c.json(badRequestBody(fileError), 400)
         const fingerprint = publicSessionExecutionFingerprint(body)
         const taskID = await validatedRightSidebarConversationTaskID(session)
         const msg = await executePublicSessionExecution({

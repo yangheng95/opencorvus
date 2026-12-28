@@ -4,6 +4,7 @@ import { validator } from "@/server/validator"
 import z from "zod"
 import { EffectiveConfig } from "@/config/effective"
 import { SessionPrompt } from "@/session/prompt"
+import { promptFileRejection } from "@/session/text-mime"
 import { Plugin } from "@/plugin"
 import { preflightInboxSelection } from "@/session/inbox-admission"
 import { SessionInbox } from "@/session/inbox"
@@ -103,6 +104,8 @@ export function SessionInboxRoutes() {
         const { sessionID } = c.req.valid("param")
         const body = c.req.valid("json")
         const session = await getActiveProjectSession(sessionID)
+        const fileError = promptFileRejection(body.parts, "session.inbox file part")
+        if (fileError) return c.json(badRequestBody(fileError), 400)
         if (session.kind !== "assistant" && session.kind !== "mission") {
           return c.json(badRequestBody(`Session kind ${session.kind} does not accept direct inbox prompts`), 400)
         }
