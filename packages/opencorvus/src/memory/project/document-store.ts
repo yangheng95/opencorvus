@@ -1,4 +1,5 @@
 import { Database, eq, and } from "@/storage/db"
+import { ProjectTable } from "@/project/project.sql"
 import { documentFileID, documentChunkID, DocumentEnvelope, initialEnvelope } from "./contracts"
 import { MemoryFileTable, MemoryChunkTable } from "../memory.sql"
 import { assertFileOwnership, assertChunkOwnership } from "../project-memory-entry"
@@ -64,14 +65,22 @@ export function envelopeInTransaction(db: Database.TxOrDb, projectID: string): D
 }
 
 /** Keep established documents on a read snapshot. Only first access needs
- * a writer, and the creator must check again after acquiring that reservation. */
+ * a writer, and the creator must check again after acquiring that reservation.
+ * Passive reads for unregistered Projects return a transient empty envelope
+ * without inserting into SQLite. */
 export function withDocument<T>(projectID: string, select: (db: Database.TxOrDb, envelope: DocumentEnvelope) => T): T {
   const existing = Database.transaction((db) => {
     const envelope = storedEnvelope(db, projectID)
     if (envelope) return { value: select(db, envelope) }
+    const registered = db.select({ id: ProjectTable.id }).from(ProjectTable).where(eq(ProjectTable.id, projectID)).get()
+    if (!registered) return { value: select(db, initialEnvelope()) }
   })
   if (existing) return existing.value
-  return Database.immediateTransaction((db) => ({ value: select(db, envelopeInTransaction(db, projectID)) })).value
+  return Database.immediateTransaction((db) => {
+    const registered = db.select({ id: ProjectTable.id }).from(ProjectTable).where(eq(ProjectTable.id, projectID)).get()
+    if (!registered) return { value: select(db, initialEnvelope()) }
+    return { value: select(db, envelopeInTransaction(db, projectID)) }
+  }).value
 }
 
 export function writeEnvelope(db: Database.TxOrDb, projectID: string, envelope: DocumentEnvelope) {

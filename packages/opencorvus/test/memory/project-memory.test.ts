@@ -1005,7 +1005,10 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
           status: "unavailable",
           pendingCount: 2,
           droppedPendingCount: 1,
-          notice: { generation: "unavailable-generation", acknowledged: false },
+        })
+        expect(ProjectMemory.readForOrganization(Instance.project.id).snapshot).toMatchObject({
+          status: "unavailable",
+          unavailableGeneration: "unavailable-generation",
         })
       },
     })
@@ -1197,7 +1200,7 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
     })
   }, 15_000)
 
-  test("advances unavailable FIFO proof one owner at a time before organizing the next configured Task", async () => {
+  test("uses the next configured Task in the Project when the FIFO head owner has no model", async () => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
@@ -1227,7 +1230,7 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
             baseRevision: 0,
             coveredOccurrenceIDs: ProjectMemory.pending(Instance.project.id).map((entry) => entry.occurrenceID),
             disposition: "organized",
-            markdown: "# Project context\n\nThe configured FIFO successor organized after unavailable heads settled.",
+            markdown: "# Project context\n\nAll pending inputs organized via the Project's configured Task model.",
           })
           return textOnlyLLMStream(candidate)
         })
@@ -1248,23 +1251,6 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
             }
           })
 
-          const firstAttempt = await ProjectMemoryOrganizer.run({ projectID: Instance.project.id })
-          expect(firstAttempt).toMatchObject({ status: "unavailable", droppedOccurrenceIDs: [] })
-          const firstSettlement = await ProjectMemoryOrganizer.run({ projectID: Instance.project.id })
-          expect(firstSettlement).toMatchObject({
-            status: "unavailable",
-            droppedOccurrenceIDs: ["owner-scoped-unavailable-1"],
-          })
-
-          const secondAttempt = await ProjectMemoryOrganizer.run({ projectID: Instance.project.id })
-          expect(secondAttempt).toMatchObject({ status: "unavailable", droppedOccurrenceIDs: [] })
-          expect(ProjectMemory.read(Instance.project.id)).toMatchObject({ pendingCount: 11, droppedPendingCount: 1 })
-          const secondSettlement = await ProjectMemoryOrganizer.run({ projectID: Instance.project.id })
-          expect(secondSettlement).toMatchObject({
-            status: "unavailable",
-            droppedOccurrenceIDs: ["owner-scoped-unavailable-2"],
-          })
-
           const organized = await ProjectMemoryOrganizer.run({ projectID: Instance.project.id })
           expect(organized).toMatchObject({ status: "idle", revision: 1 })
           expect(modelRequests).toEqual([model])
@@ -1277,7 +1263,7 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
             status: "idle",
             revision: 1,
             pendingCount: 0,
-            droppedPendingCount: 2,
+            droppedPendingCount: 0,
           })
         } finally {
           streamSpy.mockRestore()
@@ -1288,7 +1274,7 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
     })
   }, 15_000)
 
-  test("settles a pending Task without a bound root Session as durable unavailable", async () => {
+  test("settles a pending Task without a bound root Session as quiet durable unavailable", async () => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
@@ -1318,10 +1304,12 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
           status: "unavailable",
           revision: 0,
           pendingCount: 1,
-          notice: {
-            acknowledged: false,
-            message: `Project MEMORY.MD pending Task ${task.taskID} has no bound root Session model configuration.`,
-          },
+        })
+        expect(ProjectMemory.readForOrganization(Instance.project.id).snapshot).toMatchObject({
+          status: "unavailable",
+          unavailableGeneration: expect.stringContaining(
+            `Project MEMORY.MD pending Task ${task.taskID} has no bound root Session model configuration.`,
+          ),
         })
       },
     })

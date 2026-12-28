@@ -10,12 +10,12 @@ import { memoryPolicy } from "./policy"
 import { storedEnvelope } from "./project/document-store"
 import { Token } from "@/util/token"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
-import { configuredDefaultModelRef } from "@/agent/model"
 import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
 import { EffectiveConfig } from "@/config/effective"
 import { Config } from "@/config/config"
 import { Instance, reenterActiveInstance, runInstanceBackgroundWork } from "@/project/instance"
 import { Provider } from "@/provider/provider"
+import { resolveMemoryOrganizerModel, type MemoryModelEvidence } from "./organizer-runtime"
 import { ContextBudget } from "@/session/context-budget"
 import { LLM } from "@/session/llm"
 import { Session } from "@/session"
@@ -219,6 +219,15 @@ function unavailableMessage(error: unknown) {
 type OrganizerOwnerResolution = {
   scope: { taskID?: string; sessionID?: string } | undefined
   sessionID?: string
+  evidence?: MemoryModelEvidence
+}
+
+const PROJECT_CANDIDATE_SESSION_LIMIT = 32
+
+function organizerOwnerKey(owner: OrganizerOwnerResolution): string {
+  if (owner.scope?.taskID) return `task:${owner.scope.taskID}`
+  if (owner.scope?.sessionID) return `session:${owner.scope.sessionID}`
+  return "project"
 }
 
 function organizerOwner(entry: Entry): OrganizerOwnerResolution {
@@ -235,32 +244,61 @@ function organizerOwner(entry: Entry): OrganizerOwnerResolution {
         message: `Project MEMORY.MD pending Task ${entry.taskID} has no bound root Session model configuration.`,
       })
     }
-    return { scope: { taskID: entry.taskID }, sessionID: entry.sessionID ?? rootSessionID }
+    const sessionID = entry.sessionID ?? rootSessionID
+    return {
+      scope: { taskID: entry.taskID },
+      sessionID,
+      evidence: {
+        taskID: entry.taskID,
+        sessionID,
+        occurrenceID: entry.occurrenceID,
+        occurrenceKind: entry.occurrenceKind,
+      },
+    }
   }
-  if (entry.sessionID) return { scope: { sessionID: entry.sessionID }, sessionID: entry.sessionID }
+  if (entry.sessionID) {
+    return {
+      scope: { sessionID: entry.sessionID },
+      sessionID: entry.sessionID,
+      evidence: {
+        sessionID: entry.sessionID,
+        occurrenceID: entry.occurrenceID,
+        occurrenceKind: entry.occurrenceKind,
+      },
+    }
+  }
   throw new MissingModelConfigError({
     message: `Project MEMORY.MD pending occurrence ${entry.occurrenceID} has no owning Session model configuration.`,
   })
 }
 
-function rolloutOrganizerOwner(
+function projectSessionCandidates(
   projectID: string,
-  activeRollouts: readonly SessionRolloutMemory.ConsolidationSnapshotItem[],
-  rolloutDiff: RolloutConsolidationDiff,
-): OrganizerOwnerResolution {
-  const candidateSessionIDs = [
-    ...rolloutDiff.added.map((r) => r.sessionID),
-    ...rolloutDiff.updated.map((r) => r.sessionID),
-    ...activeRollouts.map((r) => r.sessionID),
-  ]
+  prioritizedSessionIDs: readonly string[],
+): OrganizerOwnerResolution[] {
   return Database.use((db) => {
-    for (const sessionID of candidateSessionIDs) {
+    const results: OrganizerOwnerResolution[] = []
+    const seen = new Set<string>()
+    const add = (candidate: OrganizerOwnerResolution) => {
+      const key = organizerOwnerKey(candidate)
+      if (seen.has(key)) return
+      seen.add(key)
+      results.push(candidate)
+    }
+    const resolveSessionCandidate = (sessionID: string) => {
       const task = db
         .select({ id: EngineTaskTable.id, sessionID: EngineTaskTable.session_id })
         .from(EngineTaskTable)
         .where(eq(EngineTaskTable.session_id, sessionID))
         .get()
-      if (task?.sessionID) return { scope: { taskID: task.id }, sessionID: task.sessionID }
+      if (task?.sessionID) {
+        add({
+          scope: { taskID: task.id },
+          sessionID: task.sessionID,
+          evidence: { taskID: task.id, sessionID: task.sessionID },
+        })
+        return
+      }
       const session = db
         .select({ id: SessionTable.id })
         .from(SessionTable)
@@ -272,10 +310,18 @@ function rolloutOrganizerOwner(
           ),
         )
         .get()
-      if (session) return { scope: { sessionID: session.id }, sessionID: session.id }
+      if (session) {
+        add({
+          scope: { sessionID: session.id },
+          sessionID: session.id,
+          evidence: { sessionID: session.id },
+        })
+      }
     }
 
-    const latestRoot = db
+    for (const sessionID of prioritizedSessionIDs) resolveSessionCandidate(sessionID)
+
+    const recentRoots = db
       .select({ id: SessionTable.id })
       .from(SessionTable)
       .where(
@@ -285,22 +331,28 @@ function rolloutOrganizerOwner(
           sessionNotDeletedSql(SessionTable.id),
         ),
       )
-      .orderBy(desc(SessionTable.time_updated))
-      .limit(1)
-      .get()
-    if (latestRoot) {
-      const task = db
-        .select({ id: EngineTaskTable.id, sessionID: EngineTaskTable.session_id })
-        .from(EngineTaskTable)
-        .where(eq(EngineTaskTable.session_id, latestRoot.id))
-        .get()
-      if (task?.sessionID) return { scope: { taskID: task.id }, sessionID: task.sessionID }
-      return { scope: { sessionID: latestRoot.id }, sessionID: latestRoot.id }
-    }
+      .orderBy(desc(SessionTable.time_updated), desc(SessionTable.id))
+      .limit(PROJECT_CANDIDATE_SESSION_LIMIT)
+      .all()
+    for (const root of recentRoots) resolveSessionCandidate(root.id)
 
     // All sessions may have been deleted while surgical forgetting cleans MEMORY.MD; fall back to project base config.
-    return { scope: undefined }
+    add({ scope: undefined })
+    return results
   })
+}
+
+function rolloutOrganizerCandidates(
+  projectID: string,
+  activeRollouts: readonly SessionRolloutMemory.ConsolidationSnapshotItem[],
+  rolloutDiff: RolloutConsolidationDiff,
+): OrganizerOwnerResolution[] {
+  const candidateSessionIDs = [
+    ...rolloutDiff.added.map((r) => r.sessionID),
+    ...rolloutDiff.updated.map((r) => r.sessionID),
+    ...activeRollouts.map((r) => r.sessionID),
+  ]
+  return projectSessionCandidates(projectID, candidateSessionIDs)
 }
 
 export namespace ProjectMemoryOrganizer {
@@ -362,22 +414,118 @@ export namespace ProjectMemoryOrganizer {
       let helper!: Awaited<ReturnType<typeof HelperAgentRegistry.get>>
       let model!: Provider.Model
       try {
-        owner =
-          pending.length > 0
-            ? organizerOwner(pending[0]!)
-            : rolloutOrganizerOwner(projectID, activeRollouts, rolloutDiff)
-        config = await EffectiveConfig.effective(owner.scope)
-        if (!memoryPolicy(memory, config.experimental?.memory).enabled) {
+        let primaryError: InstanceType<typeof MissingModelConfigError> | undefined
+        let primaryConfig: Awaited<ReturnType<typeof EffectiveConfig.effective>> | undefined
+        const triedKeys = new Set<string>()
+        const tryCandidate = async (candidate: OrganizerOwnerResolution, primary: boolean) => {
+          const key = organizerOwnerKey(candidate)
+          if (triedKeys.has(key)) return undefined
+          triedKeys.add(key)
+          checkpoint()
+          const candidateConfig = await EffectiveConfig.effective(candidate.scope)
+          if (primary) primaryConfig = candidateConfig
+          if (!memoryPolicy(memory, candidateConfig.experimental?.memory).enabled) {
+            return primary ? ({ kind: "disabled" as const } as const) : undefined
+          }
+          checkpoint()
+          const candidateHelper = await HelperAgentRegistry.get("memory", { config: candidateConfig })
+          try {
+            const candidateModel = await resolveMemoryOrganizerModel({
+              config: candidateConfig,
+              scope: "project",
+              evidence: candidate.evidence,
+            })
+            return {
+              kind: "ready" as const,
+              owner: candidate,
+              config: candidateConfig,
+              helper: candidateHelper,
+              model: candidateModel,
+            }
+          } catch (error) {
+            if (error instanceof MissingModelConfigError) {
+              primaryError ??= error
+              return undefined
+            }
+            if (!primary && Provider.ModelNotFoundError.isInstance(error)) {
+              return undefined
+            }
+            throw error
+          }
+        }
+
+        let resolved:
+          | { kind: "disabled" }
+          | {
+              kind: "ready"
+              owner: OrganizerOwnerResolution
+              config: Awaited<ReturnType<typeof EffectiveConfig.effective>>
+              helper: Awaited<ReturnType<typeof HelperAgentRegistry.get>>
+              model: Provider.Model
+            }
+          | undefined
+
+        if (pending.length > 0) {
+          let headOwner: OrganizerOwnerResolution | undefined
+          try {
+            headOwner = organizerOwner(pending[0]!)
+          } catch (error) {
+            if (!(error instanceof MissingModelConfigError)) throw error
+            primaryError = error
+          }
+          if (headOwner) {
+            resolved = await tryCandidate(headOwner, true)
+          }
+          if (!resolved) {
+            for (const entry of pending.slice(1)) {
+              let nextOwner: OrganizerOwnerResolution
+              try {
+                nextOwner = organizerOwner(entry)
+              } catch (error) {
+                if (!(error instanceof MissingModelConfigError)) throw error
+                continue
+              }
+              resolved = await tryCandidate(nextOwner, false)
+              if (resolved) break
+            }
+          }
+          if (!resolved) {
+            for (const candidate of projectSessionCandidates(projectID, [])) {
+              resolved = await tryCandidate(candidate, false)
+              if (resolved) break
+            }
+          }
+        } else {
+          const candidates = rolloutOrganizerCandidates(projectID, activeRollouts, rolloutDiff)
+          for (let index = 0; index < candidates.length; index += 1) {
+            resolved = await tryCandidate(candidates[index]!, index === 0)
+            if (resolved) break
+          }
+        }
+
+        if (resolved?.kind === "disabled") {
           releaseLease()
           return disabled()
         }
-        checkpoint()
-        helper = await HelperAgentRegistry.get("memory", { config })
-        const modelRef = configuredDefaultModelRef(config)
-        model = await Provider.getModel(modelRef.providerID, modelRef.modelID, { config })
+        if (!resolved) {
+          config = primaryConfig
+          throw primaryError ?? new MissingModelConfigError({
+            message:
+              "No `model` configured (session overlay or opencorvus.jsonc). " +
+              "The project must declare a default model — fallbacks are not allowed.",
+          })
+        }
+        owner = resolved.owner
+        config = resolved.config
+        helper = resolved.helper
+        model = resolved.model
       } catch (error) {
         if (!(error instanceof MissingModelConfigError)) throw error
         const message = unavailableMessage(error)
+        log.info("Project MEMORY.MD organization deferred until a conversation model is available", {
+          projectID,
+          reason: message,
+        })
         if (pending.length > 0) {
           const unavailableKey = unavailableGeneration({
             projectID,
@@ -388,6 +536,7 @@ export namespace ProjectMemoryOrganizer {
           })
           const expectedOccurrenceIDs = pending.map((entry) => entry.occurrenceID)
           const pendingAvailabilityLimit = config?.experimental?.memory?.pending_availability_limit ?? 500
+          const previousUnavailableGeneration = snapshot.unavailableGeneration ?? snapshot.notice?.generation
           checkpoint()
           const unavailable = Database.immediateTransaction((db) =>
             ProjectMemory.markUnavailableAndTrimInTransaction(db, {
@@ -397,7 +546,7 @@ export namespace ProjectMemoryOrganizer {
               expectedRevision: snapshot.revision,
               expectedOccurrenceIDs,
               pendingAvailabilityLimit,
-              allowTrim: snapshot.status === "unavailable" && snapshot.notice?.generation === unavailableKey,
+              allowTrim: snapshot.status === "unavailable" && previousUnavailableGeneration === unavailableKey,
               message,
             }),
           )

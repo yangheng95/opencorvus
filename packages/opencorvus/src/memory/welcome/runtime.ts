@@ -174,8 +174,8 @@ export async function refresh(input?: {
         let organizer: Awaited<ReturnType<typeof memoryOrganizer>>
         try {
           organizer = resolved.scope === "global"
-            ? await memoryOrganizer(undefined, "global")
-            : await memoryOrganizer(await projectConfig(), "project")
+            ? await memoryOrganizer(undefined, "global", { sessionID: evidence.ownerSessionID })
+            : await memoryOrganizer(await projectConfig(), "project", { sessionID: evidence.ownerSessionID })
           if (!permitsEvidence(organizer.config)) {
             releaseWithFailure()
             return

@@ -1,5 +1,6 @@
 import { memoryDeadline } from "./deadline"
 import { Bus } from "@/bus"
+import { GlobalBus } from "@/bus/global"
 import { Config } from "@/config/config"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { Event as EngineEvent } from "@/engine/model"
@@ -356,6 +357,28 @@ export namespace CrossSessionMemoryCoordinator {
           })
         }),
       )
+
+      unsubs.push(
+        Bus.subscribe(Session.Event.ConfigChanged, ({ properties }) => {
+          SessionRolloutMemory.clearMissingModelSuppression(projectID, properties.sessionID)
+          scheduleBackgroundSync({
+            projectID,
+            minIdleMs: 0,
+          })
+        }),
+      )
+
+      const projectConfigListener = () => {
+        SessionRolloutMemory.clearMissingModelSuppression(projectID)
+        scheduleBackgroundSync({
+          projectID,
+          minIdleMs: 0,
+        })
+      }
+      GlobalBus.on("event", projectConfigListener, {
+        matches: (event) => event.directory === directory && event.payload?.type === Config.Event.ProjectChanged.type,
+      })
+      unsubs.push(() => GlobalBus.off("event", projectConfigListener))
 
       const startupTimer = setTimeout(() => {
         if (state.startupTimer === startupTimer) state.startupTimer = undefined

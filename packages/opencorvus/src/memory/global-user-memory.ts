@@ -229,7 +229,7 @@ export namespace GlobalUserMemory {
       if (!(await policy()).enabled) return settle("idle")
       let organizer: Awaited<ReturnType<typeof memoryOrganizer>>
       try {
-        organizer = await memoryOrganizer(undefined, "global")
+        organizer = await memoryOrganizer(undefined, "global", { sessionID: candidateSessionID, taskID: input?.taskID })
       } catch (error) {
         if (error instanceof MissingModelConfigError) {
           return settle("unavailable")

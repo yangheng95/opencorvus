@@ -27,6 +27,7 @@ import { rawToolResultOutput } from "@/session/tool-result-normalization"
 import path from "node:path"
 import { Global } from "@/global"
 import { withProcessLock, CROSS_PROCESS_LOCK_RETRY } from "@/util/process-lock"
+import { Config } from "@/config/config"
 import { EffectiveConfig } from "@/config/effective"
 import { resolveSessionMessageIdentity } from "@/session/message-identity"
 import { provideInitializedProjectExecution } from "@/project/independent-project-execution"
@@ -167,6 +168,14 @@ export namespace ControlMessage {
       const config = await layers.effective()
       const agent = await resolveSessionMessageIdentity({ session, requestedAgentID: prompt.agent, config })
       const modelPreflight = await preflightUserMessageModel({ prompt, config, layers, identity: agent })
+      if (!reusable && !config.model) {
+        session.metadata = {
+          ...session.metadata,
+          configOverlay: Config.Overlay.parse({
+            model: `${modelPreflight.model.providerID}/${modelPreflight.model.modelID}`,
+          }),
+        }
+      }
       const prepared = preparedUserMessageFromPreflight({ prompt, config, identity: agent, modelPreflight, session })
       using _claim = claimPreparedUserMessageRuntime(prepared)
       const message = await materializeUserMessage(prompt, {

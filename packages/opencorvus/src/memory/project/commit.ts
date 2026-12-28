@@ -11,7 +11,7 @@ import {
   DEFAULT_DOCUMENT_TOKEN_LIMIT,
   RECENT_COVERAGE_LIMIT,
 } from "./contracts"
-import { safeMetadata, ProjectMemoryInvariantError, sanitizeText } from "../project-memory-entry"
+import { ProjectMemoryInvariantError, sanitizeText } from "../project-memory-entry"
 import { Bus } from "@/bus"
 import { MemoryChunkTable, MemoryFileTable } from "../memory.sql"
 import type { RolloutSelection } from "./read"
@@ -51,37 +51,31 @@ export function markUnavailableAndTrimInTransaction(
   }
   // One unavailable generation proves only the current FIFO head's owner and
   // configuration. Never use that proof to discard a later owner's evidence.
+  // Missing-model deferral is internal state and never emits a user-facing banner.
   const excess = input.allowTrim && pending.length > input.pendingAvailabilityLimit ? 1 : 0
   const dropped = pending.slice(0, excess)
   const droppedOccurrenceIDs = dropped.map((item) => item.entry.occurrenceID)
-  const message =
-    excess > 0
-      ? `${input.message} ${excess} oldest pending input(s) were removed by the unavailable-only FIFO limit.`
-      : input.message
+  const legacyUnavailableNotice = envelope.notice?.status === "unavailable" ? envelope.notice : undefined
   writeEnvelope(
     db,
     input.projectID,
     DocumentEnvelope.parse({
       ...envelope,
       status: "unavailable",
+      unavailableGeneration: input.generation,
       organizerLease: undefined,
       droppedPendingCount: envelope.droppedPendingCount + excess,
-      notice: {
-        status: "unavailable",
-        message: safeMetadata(message, "Project MEMORY.MD Organizer is unavailable"),
-        generation: input.generation,
-        acknowledged: false,
-      },
+      notice: legacyUnavailableNotice ? undefined : envelope.notice,
       timeUpdated,
     }),
   )
-  Bus.publishOwnedInTransaction(NoticeChanged, {
-    projectID: input.projectID,
-    status: "unavailable",
-    message: safeMetadata(message, "Project MEMORY.MD Organizer is unavailable"),
-    generation: input.generation,
-    acknowledged: false,
-  })
+  if (legacyUnavailableNotice && !legacyUnavailableNotice.acknowledged) {
+    Bus.publishOwnedInTransaction(NoticeChanged, {
+      projectID: input.projectID,
+      ...legacyUnavailableNotice,
+      acknowledged: true,
+    })
+  }
   if (dropped.length > 0) {
     const ids = dropped.map((item) => item.fileID)
     db.delete(MemoryChunkTable)
@@ -202,6 +196,7 @@ export function commitOrganizationInTransaction(
     markdown,
     tokenCount,
     status: "idle",
+    unavailableGeneration: undefined,
     organizerLease: undefined,
     recentCoveredOccurrenceIDs: [...envelope.recentCoveredOccurrenceIDs, ...input.coveredOccurrenceIDs].slice(
       -RECENT_COVERAGE_LIMIT,

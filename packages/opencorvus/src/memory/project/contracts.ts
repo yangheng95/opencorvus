@@ -63,6 +63,7 @@ export const DocumentEnvelope = z.object({
   consolidatedRollouts: z.array(ConsolidatedRolloutRef).default([]),
   droppedPendingCount: z.number().int().nonnegative(),
   availabilityGeneration: z.number().int().nonnegative(),
+  unavailableGeneration: z.string().min(1).optional(),
   organizerLease: z
     .object({
       id: z.string().min(1),

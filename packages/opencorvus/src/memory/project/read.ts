@@ -13,11 +13,12 @@ import { computeRolloutDiff } from "./rollout-diff"
 import { splitsSurrogatePair } from "@/util/utf8"
 
 function promptDocument(envelope: DocumentEnvelope) {
+  const notice = envelope.notice?.status === "unavailable" ? undefined : envelope.notice
   return {
     content: envelope.markdown,
     revision: envelope.revision,
     tokenCount: envelope.tokenCount,
-    notice: envelope.notice,
+    notice,
   }
 }
 

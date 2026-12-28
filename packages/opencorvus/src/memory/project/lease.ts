@@ -65,6 +65,29 @@ export function setStatusInTransaction(
   } else if (envelope.organizerLease) {
     return false
   }
+  if (input.status === "unavailable") {
+    const legacyUnavailableNotice = envelope.notice?.status === "unavailable" ? envelope.notice : undefined
+    writeEnvelope(
+      db,
+      input.projectID,
+      DocumentEnvelope.parse({
+        ...envelope,
+        status: "unavailable",
+        unavailableGeneration: input.generation,
+        organizerLease: undefined,
+        notice: legacyUnavailableNotice ? undefined : envelope.notice,
+        timeUpdated,
+      }),
+    )
+    if (legacyUnavailableNotice && !legacyUnavailableNotice.acknowledged) {
+      Bus.publishOwnedInTransaction(NoticeChanged, {
+        projectID: input.projectID,
+        ...legacyUnavailableNotice,
+        acknowledged: true,
+      })
+    }
+    return true
+  }
   const nextNotice = input.message
     ? {
         status: input.status,
@@ -80,6 +103,7 @@ export function setStatusInTransaction(
     DocumentEnvelope.parse({
       ...envelope,
       status: input.status,
+      unavailableGeneration: undefined,
       organizerLease: undefined,
       notice: nextNotice,
       timeUpdated,
@@ -162,14 +186,24 @@ export function invalidateOrganizerAvailabilityInTransaction(
   input: { projectID: string; timeUpdated?: number },
 ) {
   const envelope = envelopeInTransaction(db, input.projectID)
+  const legacyUnavailableNotice = envelope.notice?.status === "unavailable" ? envelope.notice : undefined
   const next = DocumentEnvelope.parse({
     ...envelope,
     availabilityGeneration: envelope.availabilityGeneration + 1,
+    unavailableGeneration: undefined,
     organizerLease: undefined,
     status: envelope.organizerLease || envelope.status === "unavailable" ? "retry_wait" : envelope.status,
+    notice: legacyUnavailableNotice ? undefined : envelope.notice,
     timeUpdated: input.timeUpdated ?? Date.now(),
   })
   writeEnvelope(db, input.projectID, next)
+  if (legacyUnavailableNotice && !legacyUnavailableNotice.acknowledged) {
+    Bus.publishOwnedInTransaction(NoticeChanged, {
+      projectID: input.projectID,
+      ...legacyUnavailableNotice,
+      acknowledged: true,
+    })
+  }
   return next.availabilityGeneration
 }
 

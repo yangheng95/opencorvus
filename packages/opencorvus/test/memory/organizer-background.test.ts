@@ -120,7 +120,11 @@ describe("organizer runs behind the request, not inside it", () => {
         const current = ProjectMemory.read(projectID)
         expect(current.timeUpdated).toBeGreaterThanOrEqual(lease.expiresAt)
         expect(current).toMatchObject({
-          status: "unavailable", pendingCount: 1, droppedPendingCount: 0, notice: { status: "unavailable" },
+          status: "unavailable", pendingCount: 1, droppedPendingCount: 0,
+        })
+        expect(ProjectMemory.readForOrganization(projectID).snapshot).toMatchObject({
+          status: "unavailable",
+          unavailableGeneration: expect.stringContaining(input.info.id),
         })
         expect(ProjectMemory.pending(projectID).map((row) => row.occurrenceID)).toEqual([input.info.id])
       },

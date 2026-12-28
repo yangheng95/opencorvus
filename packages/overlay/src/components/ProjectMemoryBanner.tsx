@@ -12,15 +12,19 @@ import { AppLog } from "../utils/log"
 
 type NoticeAction = "organize" | "acknowledge"
 
-const NOTICE_SUMMARY_KEYS = {
-  idle: "memory.notice_idle",
-  organizing: "memory.notice_organizing",
+type ActionableNoticeStatus = "capacity_reached" | "evidence_too_large" | "model_context_incompatible"
+
+const ACTIONABLE_NOTICE_SUMMARY_KEYS: Record<ActionableNoticeStatus, string> = {
   capacity_reached: "memory.notice_capacity_reached",
   evidence_too_large: "memory.notice_evidence_too_large",
   model_context_incompatible: "memory.notice_model_context_incompatible",
-  unavailable: "memory.notice_unavailable",
-  retry_wait: "memory.notice_retry_wait",
-} satisfies Record<ProjectMemoryNotice["status"], string>
+}
+
+function noticeSummaryKey(status: ProjectMemoryNotice["status"]): string | undefined {
+  return status in ACTIONABLE_NOTICE_SUMMARY_KEYS
+    ? ACTIONABLE_NOTICE_SUMMARY_KEYS[status as ActionableNoticeStatus]
+    : undefined
+}
 
 interface NoticeOwner {
   authority: ApiAuthority
@@ -43,7 +47,7 @@ export function ProjectMemoryBanner() {
     if (directory !== activeProjectDirectory() || directoryEpoch !== settingsStore.directoryEpoch || authorityRevision !== authority.revision)
       return undefined
     const notice = projection.document.notice
-    if (!notice || notice.acknowledged) return undefined
+    if (!notice || notice.acknowledged || !noticeSummaryKey(notice.status)) return undefined
     return { notice, owner: { directory, directoryEpoch, authority, generation: notice.generation } }
   })
   const owner = createMemo(() => view()?.owner, undefined, {
@@ -53,7 +57,8 @@ export function ProjectMemoryBanner() {
   const [actionState, setActionState] = createSignal<NoticeActionState>()
   const summary = () => {
     const notice = view()?.notice
-    return notice ? t(NOTICE_SUMMARY_KEYS[notice.status]) : undefined
+    const key = notice ? noticeSummaryKey(notice.status) : undefined
+    return key ? t(key) : undefined
   }
   const currentAction = () => {
     const state = actionState()

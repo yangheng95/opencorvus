@@ -455,7 +455,10 @@ export namespace SessionRolloutMemory {
         return { outcome: "skipped", hasGlobalSignals: false }
       }
 
-      const organizer = await memoryOrganizer(config)
+      const organizer = await memoryOrganizer(config, "project", {
+        sessionID: candidate.sessionID,
+        taskID: candidate.taskID ?? undefined,
+      })
       abort?.throwIfAborted()
 
       const { messages, omittedMessages } = loadRecentChronologicalMessages(candidate.sessionID, candidate.orchestratorSessionID)
@@ -658,6 +661,22 @@ export namespace SessionRolloutMemory {
     }
   }
 
+  export function clearMissingModelSuppression(projectID: string, sessionID?: string): void {
+    Database.immediateTransaction((db) => {
+      db.update(MemoryRolloutSummaryTable)
+        .set({ source_updated_at: 0, retry_after: null, last_error: null })
+        .where(
+          and(
+            eq(MemoryRolloutSummaryTable.project_id, projectID),
+            sessionID ? eq(MemoryRolloutSummaryTable.session_id, sessionID) : undefined,
+            eq(MemoryRolloutSummaryTable.extraction_status, "failed"),
+            sql`${MemoryRolloutSummaryTable.last_error} LIKE ${`${MISSING_MODEL_CONFIG_PREFIX}%`}`,
+          ),
+        )
+        .run()
+    })
+  }
+
   export async function extractEligibleForProject(input?: {
     projectID?: string
     sessionID?: string
@@ -689,18 +708,7 @@ export namespace SessionRolloutMemory {
       if (!MissingModelConfigError.isInstance(error)) throw error
     }
     if (hasDefaultModel) {
-      Database.immediateTransaction((db) => {
-        db.update(MemoryRolloutSummaryTable)
-          .set({ source_updated_at: 0, retry_after: null, last_error: null })
-          .where(
-            and(
-              eq(MemoryRolloutSummaryTable.project_id, projectID),
-              eq(MemoryRolloutSummaryTable.extraction_status, "failed"),
-              sql`${MemoryRolloutSummaryTable.last_error} LIKE ${`${MISSING_MODEL_CONFIG_PREFIX}%`}`,
-            ),
-          )
-          .run()
-      })
+      clearMissingModelSuppression(projectID)
     }
     const now = Date.now()
     const maxRolloutAgeDays = memCfg?.max_rollout_age_days ?? DEFAULT_MAX_ROLLOUT_AGE_DAYS
