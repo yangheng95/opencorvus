@@ -266,6 +266,13 @@ export function VirtualizedConversationCards(props: {
           const highlighted = element
           pulse(highlighted)
         } else highlightCard(target.cardID)
+        const active = document.activeElement
+        if (!active || active === document.body || active === document.documentElement) {
+          if (element instanceof HTMLElement) {
+            if (!element.hasAttribute("tabindex") && element.tabIndex < 0) element.setAttribute("tabindex", "-1")
+            element.focus({ preventScroll: true })
+          }
+        }
       }
       return true
     } finally {

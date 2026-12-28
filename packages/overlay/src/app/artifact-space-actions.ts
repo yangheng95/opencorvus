@@ -62,13 +62,33 @@ export function openArtifactSpace(intent?: ArtifactSpaceNavigationIntent): void 
   queueMicrotask(() => document.getElementById("artifactSpaceTitle")?.focus())
 }
 
+function focusArchivedConversationFallback(): void {
+  const active = document.activeElement
+  if (active && active !== document.body && active !== document.documentElement) return
+  const restoreButton = document.querySelector<HTMLButtonElement>(
+    '#archivedWorkNoticeMessage',
+  )?.closest('[role="status"], .oc-feedback')?.querySelector<HTMLButtonElement>("button:not(:disabled)")
+  if (restoreButton?.isConnected) {
+    restoreButton.focus({ preventScroll: true })
+    return
+  }
+  const textarea = document.getElementById("chatTextarea") as HTMLTextAreaElement | null
+  if (textarea?.isConnected && !textarea.disabled) {
+    textarea.focus({ preventScroll: true })
+  }
+}
+
 function scheduleMessageAnchorScroll(
   owns: () => boolean,
   anchor: ReturnType<typeof artifactSourceAnchor>,
   surface: ConversationCardScrollRequest["surface"],
+  archived: boolean,
 ): void {
   const { messageID, sessionID } = anchor
-  if (!messageID) return
+  if (!messageID) {
+    if (archived) window.setTimeout(() => { if (owns()) focusArchivedConversationFallback() }, 80)
+    return
+  }
   let attempts = 0
   const maxAttempts = 12
   const tryScroll = async () => {
@@ -84,9 +104,14 @@ function scheduleMessageAnchorScroll(
       : messageID
     if (cardID && await requestConversationCardScroll({
       ...anchor, cardID, surface, block: "center", highlight: true,
-    })) return
+    })) {
+      if (archived && owns()) focusArchivedConversationFallback()
+      return
+    }
     if (attempts < maxAttempts && owns()) {
       window.setTimeout(tryScroll, 120)
+    } else if (archived && owns()) {
+      focusArchivedConversationFallback()
     }
   }
   window.setTimeout(tryScroll, 80)
@@ -158,7 +183,7 @@ async function navigateToArtifact(item: ArtifactSpaceItem) {
       openSubagentConversation(producer)
     } else return
   }
-  scheduleMessageAnchorScroll(owns, anchor, surface)
+  scheduleMessageAnchorScroll(owns, anchor, surface, item.archived !== null)
   return { target, owns }
 }
 

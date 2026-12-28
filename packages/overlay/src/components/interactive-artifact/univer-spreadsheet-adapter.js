@@ -3,6 +3,8 @@ import {
   CellValueType,
   HorizontalAlign,
   IUndoRedoService,
+  LifecycleService,
+  LifecycleStages,
   LocaleType,
   ThemeService,
   mergeLocales,
@@ -624,6 +626,13 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
       observedStrip.removeEventListener("scroll", handleStripScroll)
     }
     observedStrip = undefined
+    lifecycleSub?.unsubscribe()
+    lifecycleSub = undefined
+    resolveLifecycleWait?.()
+    resolveLifecycleWait = undefined
+    delete host.dataset.initializing
+    host.removeEventListener("click", guardInitializingInteraction, true)
+    host.removeEventListener("pointerdown", guardInitializingInteraction, true)
     host.removeEventListener("click", handleSheetArrowClick, true)
     host.removeEventListener("pointerdown", activate, true)
     host.removeEventListener("keydown", handleKeydownActivate, true)
@@ -639,7 +648,17 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
     doc.removeEventListener("keydown", handleEscape, true)
     univer?.dispose()
   }
+  let lifecycleSub
+  let resolveLifecycleWait
+  const guardInitializingInteraction = (event) => {
+    if (!initializing) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+  }
   try {
+    host.dataset.initializing = "true"
+    host.addEventListener("click", guardInitializingInteraction, true)
+    host.addEventListener("pointerdown", guardInitializingInteraction, true)
     host.addEventListener("click", handleSheetArrowClick, true)
     host.addEventListener("pointerdown", activate, true)
     host.addEventListener("keydown", handleKeydownActivate, true)
@@ -687,6 +706,24 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
     }
     const themeService = univer.__getInjector().get(ThemeService)
     const undoRedoService = univer.__getInjector().get(IUndoRedoService)
+    const lifecycleService = univer.__getInjector().get(LifecycleService)
+    const waitForRenderedStage = () => {
+      if (retired || lifecycleService.stage >= LifecycleStages.Rendered) {
+        return Promise.resolve()
+      }
+      return new Promise((resolve) => {
+        const finish = () => {
+          lifecycleSub?.unsubscribe()
+          lifecycleSub = undefined
+          resolveLifecycleWait = undefined
+          resolve()
+        }
+        resolveLifecycleWait = finish
+        lifecycleSub = lifecycleService.subscribeWithPrevious().subscribe((stage) => {
+          if (retired || stage >= LifecycleStages.Rendered) finish()
+        })
+      })
+    }
     syncAccessorySurfaces()
     ensureStripObserver()
     accessoryObserver = new MutationObserver((records) => {
@@ -713,11 +750,14 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
       ready: async () => {
         if (retired) return
         try {
+          await waitForRenderedStage()
+          if (retired) return
           if (!payload.editable) await workbook.getWorkbookPermission().setReadOnly()
           if (retired) return
           syncAccessorySurfaces()
           scheduleRevealActiveSheetTab()
           initializing = false
+          delete host.dataset.initializing
         } catch (error) {
           dispose()
           throw error

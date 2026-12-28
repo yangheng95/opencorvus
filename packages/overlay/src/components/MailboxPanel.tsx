@@ -15,7 +15,7 @@ import { Checkbox } from "./ui/Checkbox"
 import { Disclosure } from "./ui/Disclosure"
 import { SearchField } from "./ui/SearchField"
 import {
-  createMailboxModel, itemIcon, itemTone, categoryLabel, type MailboxPanelProps,
+  createMailboxModel, formatMailboxItemLabel, itemIcon, itemTone, categoryLabel, type MailboxPanelProps,
 } from "./mailbox-model"
 
 export { type MailboxPanelProps } from "./mailbox-model"
@@ -334,6 +334,7 @@ export function MailboxPanel(props: MailboxPanelProps) {
                                 }
                               })
                               const expanded = () => expandedMessageIDs().has(messageID)
+                              const itemLabel = createMemo(() => formatMailboxItemLabel(item(), items()))
                               const triggerID = createUniqueId()
                               return (
                                 <Collapsible.Root
@@ -358,7 +359,7 @@ export function MailboxPanel(props: MailboxPanelProps) {
                                     data-ui="mailbox-select-item"
                                     checked={selectedMessageIDs().has(item().id)}
                                     readOnly={deletePending()}
-                                    aria-label={t("mailbox.select_message", { subject: item().subject })}
+                                    aria-label={t("mailbox.select_message", { subject: itemLabel() })}
                                     onChange={(selected) => setMessageSelected(item().id, selected)}
                                   />
                                   <div class="mailbox-item__identity">
@@ -382,8 +383,8 @@ export function MailboxPanel(props: MailboxPanelProps) {
                                       onKeyDown={messageNavigation.handleResultKeyDown}
                                       aria-label={
                                         expanded()
-                                          ? t("mailbox.collapse_message", { subject: item().subject })
-                                          : t("mailbox.expand_message", { subject: item().subject })
+                                          ? t("mailbox.collapse_message", { subject: itemLabel() })
+                                          : t("mailbox.expand_message", { subject: itemLabel() })
                                       }
                                     >
                                       <div class="mailbox-item__topline">
@@ -449,7 +450,7 @@ export function MailboxPanel(props: MailboxPanelProps) {
                                         undefined
                                       }
                                       title={t("mailbox.open_task")}
-                                      aria-label={`${t("mailbox.open_task")}: ${item().subject}${item().taskTitle && item().taskTitle !== item().subject ? ` (${item().taskTitle})` : ""}`}
+                                      aria-label={`${t("mailbox.open_task")}: ${itemLabel()}${item().taskTitle && item().taskTitle !== item().subject ? ` (${item().taskTitle})` : ""}`}
                                       onClick={() => {
                                         if (openingMessageID() === null && !mailboxActionPending(item().id, "read") && !deletePending()) {
                                           runOpenTask(item())
@@ -474,7 +475,7 @@ export function MailboxPanel(props: MailboxPanelProps) {
                                       }
                                       aria-busy={deletingMessageIDs().has(item().id) || undefined}
                                       title={t("mailbox.delete")}
-                                      aria-label={`${t("mailbox.delete")}: ${item().subject}${item().taskTitle && item().taskTitle !== item().subject ? ` (${item().taskTitle})` : ""}`}
+                                      aria-label={`${t("mailbox.delete")}: ${itemLabel()}${item().taskTitle && item().taskTitle !== item().subject ? ` (${item().taskTitle})` : ""}`}
                                       onClick={() => {
                                         if (!deletePending() && openingMessageID() !== item().id && !mailboxActionPending(item().id, "read")) {
                                           void confirmDeleteMessages([item()])

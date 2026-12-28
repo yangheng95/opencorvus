@@ -19,6 +19,7 @@ import { isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { loadTasks } from "../store/board"
 import { appStore } from "../store/app"
 import { localeTag, t } from "../utils/i18n"
+import { detailStamp } from "../utils/time"
 import { matchesMailboxSearch } from "../utils/mailbox-presentation"
 import { revealRenderedListRow } from "../utils/rendered-list-navigation"
 import type { IconName } from "./ui/Icon"
@@ -44,6 +45,15 @@ export function itemTone(item: MailboxItem): BadgeTone {
 
 export function categoryLabel(item: MailboxItem): string {
   return t(`mailbox.category.${item.category}`)
+}
+
+export function formatMailboxItemLabel(item: MailboxItem, allItems: readonly MailboxItem[]): string {
+  const sameSubject = allItems.filter((candidate) => candidate.subject === item.subject)
+  if (sameSubject.length <= 1) return item.subject
+  const stamp = detailStamp(item.createdAt)
+  const sameStamp = sameSubject.filter((candidate) => detailStamp(candidate.createdAt) === stamp)
+  const disambiguator = sameStamp.length > 1 ? `${stamp} · #${item.id.slice(-4)}` : stamp
+  return `${item.subject} (${disambiguator})`
 }
 
 function mergeItems(current: MailboxItem[], next: MailboxItem[]): MailboxItem[] {
@@ -377,7 +387,7 @@ export function createMailboxModel(props: MailboxPanelProps) {
         signal: owner.signal,
         title: t("mailbox.delete_title"),
         message: ids.length === 1
-          ? t("mailbox.delete_confirm", { subject: deleteItems[0]!.subject })
+          ? t("mailbox.delete_confirm", { subject: formatMailboxItemLabel(deleteItems[0]!, beforeItems) })
           : t("mailbox.delete_many_confirm", { count: ids.length.toLocaleString(localeTag()) }),
         kind: "mailbox-delete",
         okLabel: t("common.delete"),

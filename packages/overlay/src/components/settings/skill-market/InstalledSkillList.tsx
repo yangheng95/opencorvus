@@ -290,7 +290,39 @@ export function InstalledSkillList(input: { model: SkillModel }) {
                                 data-ui="skill-mount-to-squad"
                                 disabled={!currentMatrix() || !canMutateSkills() || mounting() || mounted() || policyDenied()}
                                 aria-busy={mounting() || undefined}
-                                onClick={() => void handleMountSkillToActiveSquad(item)}
+                                aria-label={`${
+                                  mounting()
+                                    ? t("skill.mounting_to_squad")
+                                    : mounted()
+                                      ? t("skill.mounted_to_squad")
+                                      : t("skill.mount_to_squad")
+                                }: ${item.name}`}
+                                onClick={(event) => {
+                                  const button = event.currentTarget
+                                  const hadFocus = document.activeElement === button
+                                  const skillName = item.name
+                                  const focusSkillSummary = () => {
+                                    if (!hadFocus) return
+                                    const active = document.activeElement
+                                    const lostFocus =
+                                      !active ||
+                                      active === document.body ||
+                                      active === document.documentElement ||
+                                      (active === button && button.disabled)
+                                    if (!lostFocus) return
+                                    const trigger = document.querySelector<HTMLElement>(
+                                      `[data-ui="skill-installed-item"][data-skill-name="${CSS.escape(skillName)}"] > summary`,
+                                    )
+                                    if (trigger?.isConnected) {
+                                      trigger.focus({ preventScroll: true })
+                                    }
+                                  }
+                                  const request = handleMountSkillToActiveSquad(item)
+                                  queueMicrotask(focusSkillSummary)
+                                  void request.then(() => {
+                                    queueMicrotask(focusSkillSummary)
+                                  })
+                                }}
                               >
                                 <Icon
                                   name={mounting() ? "loading" : mounted() ? "check" : "expert-squad"}
@@ -313,6 +345,7 @@ export function InstalledSkillList(input: { model: SkillModel }) {
                                 disabled={!canMutateSkills()}
                                 aria-disabled={!canMutateSkills() || undefined}
                                 aria-busy={loading() || undefined}
+                                aria-label={`${t("skill.update_builtin")}: ${item.name}`}
                                 onClick={() => {
                                   if (canMutateSkills()) void handleUpdateSkill(item, "builtin")
                                 }}
@@ -330,6 +363,7 @@ export function InstalledSkillList(input: { model: SkillModel }) {
                                 disabled={!canMutateSkills() || !packageUpdateServerConfigured()}
                                 aria-disabled={!canMutateSkills() || !packageUpdateServerConfigured() || undefined}
                                 aria-busy={loading() || undefined}
+                                aria-label={`${t("skill.update_server")}: ${item.name}`}
                                 title={
                                   packageUpdateServerConfigured()
                                     ? undefined
@@ -353,7 +387,7 @@ export function InstalledSkillList(input: { model: SkillModel }) {
                                 disabled={!canMutateSkills()}
                                 aria-busy={loading() || undefined}
                                 title={t("skill.delete_button_title")}
-                                aria-label={t("skill.delete_button_title")}
+                                aria-label={`${t("common.delete")}: ${item.name}`}
                                 onClick={() =>
                                   void handleRemoveSkill(item.source || "", skillRemoveKind(item), item.name)
                                 }
@@ -374,7 +408,7 @@ export function InstalledSkillList(input: { model: SkillModel }) {
                                 size="sm"
                                 tone="neutral"
                                 title={skillOpenLabel(item.location!)}
-                                aria-label={skillOpenLabel(item.location!)}
+                                aria-label={`${skillOpenLabel(item.location!)}: ${item.name}`}
                                 onClick={() => handleOpenSkill(item.location!)}
                               >
                                 {skillOpenLabel(item.location!)}

@@ -360,7 +360,7 @@
   }
 }
 
-@container file-editor-pane (max-height: 380px) {
+@container file-editor-pane (max-height: 460px) {
   .file-editor-pane:has(.file-editor-body[data-md-split="true"]) {
     overflow-y: hidden;
   }
@@ -413,8 +413,8 @@
     flex: 1 1 0;
     min-height: 0;
     grid-template-rows:
-      minmax(calc(126px * var(--ui-scale)), 1.55fr)
-      minmax(calc(64px * var(--ui-scale)), 1fr);
+      minmax(calc(136px * var(--ui-scale)), 1.7fr)
+      minmax(calc(60px * var(--ui-scale)), 1fr);
   }
 
   .file-editor-body[data-md-split="true"] > .file-editor-markdown-preview {

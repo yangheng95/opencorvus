@@ -15,6 +15,7 @@ export interface RsiGatewayConversationTarget {
   scope: RsiScope
   projectID: string | null
   projectDirectory?: string
+  returnFocus?: () => HTMLElement | null | undefined
 }
 
 const [rsiGatewayConversationTarget, setTarget] = createSignal<RsiGatewayConversationTarget | null>(null)

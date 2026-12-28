@@ -300,6 +300,12 @@ export function createGenomeController() {
       scope: owner.scope,
       projectID: owner.projectID,
       projectDirectory: projectDirectory() || undefined,
+      returnFocus: () =>
+        refs.panelRoot?.querySelector<HTMLElement>(
+          '[data-ui="rsi-confirm-evolve"]:not(:disabled), [data-ui="rsi-open-conversation"]:not(:disabled), [data-ui="rsi-promote-staged"]:not(:disabled)',
+        ) ??
+        refs.panelRoot?.querySelector<HTMLElement>('[data-ui="rsi-refresh"]:not(:disabled)') ??
+        null,
     })
   }
 

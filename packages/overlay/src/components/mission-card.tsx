@@ -99,6 +99,28 @@ export function MissionBoardCard(props: {
       .slice(0, MISSION_TASK_PREVIEW_LIMIT)
       .map(({ task }) => task)
   })
+  const duplicateTaskTitles = createMemo(() => {
+    const counts = new Map<string, number>()
+    for (const task of props.mission.tasks) {
+      const key = task.title.trim()
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+    return new Set(
+      Array.from(counts.entries())
+        .filter(([, count]) => count > 1)
+        .map(([key]) => key),
+    )
+  })
+  const taskDisplayTitle = (task: MissionTask) => {
+    const key = task.title.trim()
+    if (!duplicateTaskTitles().has(key)) return task.title
+    const siblings = props.mission.tasks.filter((candidate) => candidate.title.trim() === key)
+    const short4 = task.id.slice(-4)
+    const suffix = siblings.filter((candidate) => candidate.id.slice(-4) === short4).length > 1
+      ? task.id.slice(-8)
+      : short4
+    return `${task.title} (#${suffix})`
+  }
   const blockedOutcome = createMemo(() => {
     const outcome = props.mission.outcome
     return outcome?.kind === "blocked" ? outcome : undefined
@@ -201,16 +223,18 @@ export function MissionBoardCard(props: {
           <div class="mission-board-card__tasks" role="group" aria-label={t("mission_board.child_tasks")}>
             <span class="mission-board-card__tasks-label">{t("mission_board.child_tasks")}</span>
             <For each={taskPreview()}>
-              {(task) => (
+              {(task) => {
+                const displayTitle = () => taskDisplayTitle(task)
+                return (
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
                   tone="neutral"
                   class="mission-board-card__task"
-                  title={task.title}
+                  title={displayTitle()}
                   aria-label={t("mission_board.open_task", {
-                    title: task.title,
+                    title: displayTitle(),
                     status: task.latestTurnFailed
                       ? t("permissions.event.execution_failed")
                       : task.latestTurnStopped
@@ -222,7 +246,7 @@ export function MissionBoardCard(props: {
                     if (!props.actionBusy) props.onOpenTask(task)
                   }}
                 >
-                  <span class="mission-board-card__task-title">{task.title}</span>
+                  <span class="mission-board-card__task-title">{displayTitle()}</span>
                   <span class="mission-board-card__task-meta">
                     <Show when={task.latestTurnFailed}>
                       <Badge size="sm" tone="danger">{t("permissions.event.execution_failed")}</Badge>
@@ -238,7 +262,8 @@ export function MissionBoardCard(props: {
                     <Icon name="chevron" size="compact" />
                   </span>
                 </Button>
-              )}
+                )
+              }}
             </For>
             <Show when={remainingTasks() > 0}>
               <Badge size="sm" tone="muted">

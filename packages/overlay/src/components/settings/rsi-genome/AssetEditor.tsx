@@ -129,6 +129,7 @@ export function AssetEditor(input: { model: GenomeModel }) {
                       tone="neutral"
                       data-ui="rsi-asset-edit-btn"
                       data-asset-path={entry.path}
+                      aria-label={`${t("rsi.assets.inspect_edit")}: ${entry.path}`}
                       aria-keyshortcuts="ArrowUp ArrowDown Escape"
                       onKeyDown={assetNavigation.handleResultKeyDown}
                       onClick={(event) => openAssetEditor(entry.path, { focus: true, trigger: event.currentTarget })}

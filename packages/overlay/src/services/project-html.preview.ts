@@ -135,6 +135,34 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
         if (!link || event.defaultPrevented) return
         const href = link.getAttribute("href") ?? link.getAttribute("xlink:href")
         if (!href) return
+        if (href.startsWith("#")) {
+          event.preventDefault()
+          const rawFragment = href.slice(1)
+          let decoded = rawFragment
+          try {
+            decoded = decodeURIComponent(rawFragment)
+          } catch {}
+          if (!decoded || decoded.toLowerCase() === "top") {
+            window.scrollTo({ top: 0, behavior: "auto" })
+            return
+          }
+          const byId =
+            document.getElementById(decoded) ||
+            (decoded !== rawFragment ? document.getElementById(rawFragment) : null)
+          const byName = !byId
+            ? Array.from(document.querySelectorAll("a[name], area[name]")).find(
+                node => node.getAttribute("name") === decoded || node.getAttribute("name") === rawFragment,
+              )
+            : null
+          const target = byId || byName
+          if (!target) return
+          target.scrollIntoView({ block: "start", inline: "nearest", behavior: "auto" })
+          if (target instanceof HTMLElement) {
+            if (!target.hasAttribute("tabindex") && target.tabIndex < 0) target.setAttribute("tabindex", "-1")
+            target.focus({ preventScroll: true })
+          }
+          return
+        }
         const index = Number(link.dataset.projectPage)
         const declared = links[index] === href
         const image = !link.hasAttribute("download") &&

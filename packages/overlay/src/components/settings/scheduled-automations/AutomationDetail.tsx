@@ -1,5 +1,5 @@
 import { Feedback } from "../../ui/Feedback"
-import { createMemo, For, Show } from "solid-js"
+import { createEffect, createMemo, For, Show } from "solid-js"
 import { localeTag, t } from "../../../utils/i18n"
 import { formatLocalizedSessionTitle } from "../../../utils/session-title"
 import { Badge } from "../../ui/Badge"
@@ -84,6 +84,28 @@ export function AutomationDetail(props: {
     selectedRunState, runProjectLabel, loadRuns, returnToList, beginEdit, performRun,
     performStatusChange, confirmRemoveAutomation, openRunSession, projectsByID,
   } = controller
+  let runNowButton: HTMLButtonElement | undefined
+  let runNowOwnedFocus = false
+  const runNowDisabled = () =>
+    deletionNeedsRetry(automation().id) ||
+    isAutomationTargetUnavailable(automation()) ||
+    (selectedPending() && !hasUnconfirmedRun(automation().id))
+  createEffect(() => {
+    const disabled = runNowDisabled()
+    if (!disabled) return
+    if (!runNowOwnedFocus && document.activeElement !== runNowButton) return
+    runNowOwnedFocus = false
+    queueMicrotask(() => {
+      const active = document.activeElement
+      if (active && active !== document.body && active !== document.documentElement && active !== runNowButton) {
+        return
+      }
+      const target = refs.detailBackButton
+      if (target?.isConnected && !target.disabled) {
+        target.focus({ preventScroll: true })
+      }
+    })
+  })
   return (
     <div
       class="automation-detail-view"
@@ -132,14 +154,19 @@ export function AutomationDetail(props: {
       </div>
       <div class="automation-detail-actions">
         <Button
+          ref={(element) => { runNowButton = element }}
           type="button"
           variant="outline"
           size="sm"
           tone="neutral"
           data-ui="automation-run-now"
-          disabled={deletionNeedsRetry(automation().id) ||
-            isAutomationTargetUnavailable(automation()) ||
-            (selectedPending() && !hasUnconfirmedRun(automation().id))}
+          disabled={runNowDisabled()}
+          onFocus={() => { runNowOwnedFocus = true }}
+          onBlur={(event) => {
+            if (event.relatedTarget && event.relatedTarget !== document.body) {
+              runNowOwnedFocus = false
+            }
+          }}
           aria-disabled={Boolean(busyAction()) || checkingStatus() || undefined}
           aria-busy={runningAutomationID() === automation().id || undefined}
           title={isAutomationTargetUnavailable(automation())
