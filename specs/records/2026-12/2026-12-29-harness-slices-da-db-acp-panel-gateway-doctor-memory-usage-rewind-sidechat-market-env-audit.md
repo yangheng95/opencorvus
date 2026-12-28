@@ -142,6 +142,49 @@
 
 ---
 
-## 五、实施与实机复验结果（待执行后回填）
+## 五、实施与实机复验结果
 
-> 待完成源码提交、OpenAPI/SDK 同步与端口 `18777` 可见 Chromium 实机复验后回填精确提交哈希、测试结果、截图清单与隔离清理记录。
+### 5.1 精确提交链（Round 23 · Slices DA / DA-2 / DB）
+
+1. `75b01a69b` — `docs(specs): add Round 23 Slices DA-DB and DA-2 audit and remediation plan`
+2. `ab856eb2c` — `fix(harness): remediate Round 23 Slices DA and DA-2 ACP, control, diagnostics, memory, usage, and rewind contracts`（28 files）
+3. `c77a246ec` — `fix(overlay): remediate Round 23 Slice DB quoted Side Chat split layout, market preview focus/scoping, and env row removal focus`（6 files）
+4. `2af1f3f82` — `chore(sdk,docs): sync OpenAPI schema, JS SDK, and EN/ZH API reference for Round 23 Slices DA-DB`（5 files）
+5. `1aa81ae2d` — `perf(usage): fold terminal provider-activity lookup and measured-receipt count into single SQL reads`（1 file：将 `provider-activity-facts.ts` 终态查询与已计量收据计数折叠为单次标量子查询，同步满足 `provider-activity-fact-storage.test.ts` 的 `reads: 3` 约束）
+6. `3c9469b52` — `fix(overlay): reserve Side Chat composer height before scroll flex growth in short split panes`（1 file：实机 `256px` 矮分屏下定位到 `.side-chat-panel__scroll` `flex: 1 1 auto` 与 `.side-chat-composer` `flex: 0 1 auto` 抢占高度导致引用条压扁至 `7px`、发送按钮下移 `22px` 的深层 flex 根因，统一改为 `.side-chat-panel__scroll { flex: 1 1 0; min-height: 0 }` 与 `.side-chat-composer { flex: 0 0 auto }`）
+
+### 5.2 自动化单测与全仓契约检查
+
+- `bun test packages/opencorvus/test/harness-slices-da-da2-remediation.test.ts packages/opencorvus/test/provider-activity-fact-storage.test.ts`：**11 pass / 0 fail / 82 expect() calls**（覆盖 `DA-01`–`DA-13`、`DA2-01`–`DA2-03` 及 `reads: 3` 恢复约束）。
+- `bun test packages/opencorvus/test/harness-slices-cw-cw2-remediation.test.ts`：**9 pass / 0 fail**（回归零破坏）。
+- `bun test packages/overlay/test/harness-slice-db-contracts.test.ts`：**2 pass / 0 fail / 10 expect() calls**（纯 `.ts` 逻辑契约，零 UI 自动化测试）。
+- `bun run --cwd packages/opencorvus typecheck`：通过（0 errors）。
+- `bun run check:module-topology`：通过（`2153 modules, 12767 static edges, static cycles 0; server cycles including literal imports 0; 11 clean imports passed`）。
+- 洁净 `HEAD` 快照同步与构建：
+  - `bun run --cwd packages/sdk/js build` & `typecheck`：通过。
+  - `bun run docs:api` & `bun run docs:check`：通过（`485 ops, 29 groups`）。
+  - `bun run api:routes-check`：通过（`7 rules and route inventory clean across 73 files, 14 streams`）。
+  - `bun run --cwd packages/overlay typecheck`、`check:i18n`（`2 locales, 6077 top-level keys`）、`build:vite`：全部通过。
+
+### 5.3 端口 `18777` 洁净 `HEAD`（`3c9469b52`）实机复验与高分辨率视觉复核
+
+- **后端 / CLI / ACP 实机复验**（`LIVE_BACKEND_18777_PASS`）：
+  - `DA-01`：真实 `oc acp` stdio JSON-RPC `session/list` 仅列举普通 `assistant` 会话并排除 `mission` 容器 `ses_hz7TChJsRJDVOQJtKjOd`；`session/load` 指向 `mission` 返回 `-32602`（`MissionSessionAuthorityError`、`canonicalOperation: "mission.wake"`）。
+  - `DA-02`：`POST /panel/message` 对 `slack` 缺失 `channel`/`thread` 返回 `400`。
+  - `DA-03` / `DA-06` / `DA-08`：`POST /gateway/control/action` 缺失专家团返回 `404 NotFoundError`、带 `?request_id=dup` 返回 `400`、`agentCursor: "bad"` 返回 `400 ExpertSquadCatalogCursorInvalidError`。
+  - `DA-04`：真实故障上游下，`POST /panel/message` 与 `POST /gateway/control/message` 在**首次投递与同 `request_id` 幂等重放**下均稳定返回 `502 ControlProviderError`（携带 `statusCode: 401`）。
+  - `DA-05`：真实 CLI `oc status --json --attach` 与 `oc doctor --json --attach` 在无效 `--dir` 下保持 `database.healthy = true` / `database.status = "healthy"` / `doctorDbCheck = "ok"`；面对 HTTP `401` 返回 `reachability = "unauthorized"`、`database.status = "unknown"`、`Unauthorized (HTTP 401)`；面对 HTTP `503` 返回 `reachability = "error"`、`statusCode = 503`。
+  - `DA-07` / `DA-09` / `DA-10` / `DA-11` / `DA-12` / `DA-13`：空白及尾部空格游标、8 条 Task/Interactive Artifact 读路由 `?extra=1`、204 字符填充及纯空白 `requestID`、202 字符填充及纯空白 Mission 标题均返回 `400`；实时 `/doc` OpenAPI 确认 `502`、`ExpertSquadCatalogCursorInvalidError`、`uniqueItems: true` 与 4 条消息路由 `anyOf` 均已发布。
+- **可见 GUI Chromium 复验与 12 张高分辨率截图人工视觉复核**（Node.js `25.7.0` + Playwright `1.65.2` + 可见 Chromium，`headless: false`、`deviceScaleFactor: 1`、`--force-device-scale-factor=1`、`pageerror = 0`）：
+  - **`en-US dark @ 125%`（`1280×720`）**：
+    - `DB-01`（`01-en-125-sidechat-split-a.png`、`01-en-125-sidechat-split-b.png`）：`256px` 矮分屏上下互换前后，`Selected text` 引用条（`63px`）、`Ask a side question...` 输入框（`40px`）与发送按钮（`35px`）均 100% 落在面板边界内，清晰无裁切。
+    - `DB-02` / `DB-03`（`02-en-125-market-preview-installed.png`、`02-en-125-market-after-single-escape.png`、`02-en-125-market-preview-squad-b-clean.png`）：安装 `advertising-measurement-brand-safety` 后禁用按钮不再丢焦点，焦点清晰落在预览窗 `Close` 按钮上；单次 `Escape` 直接关闭并归位至画廊 `Details` 按钮；打开 `Agriculture and Food Systems` 预览零旧包提示横幅（`feedbackCount = 0`）。
+    - `DB-04`（`03-en-125-env-remove-tab.png`）：删除末尾环境变量 `VAR_5` 后焦点就近落至可见的 `VAR_4` 删除按钮（`y 472–514`），再按 `Tab` 顺畅落入底部可见 `Setup script` 文本域，不再跳回顶部视口外名称框。
+  - **`zh-CN light @ 110%`（`1280×720`）**：
+    - `DB-01`（`04-zh-110-sidechat-split-a.png`、`04-zh-110-sidechat-split-b.png`）：`293px` 矮分屏上下互换前后，引用卡片（`55px`）、输入框（`35px`）与发送按钮（`31px`）全部完整可见且居中留白均衡。
+    - `DB-02` / `DB-03`（`05-zh-110-market-preview-installed.png`、`05-zh-110-market-after-single-escape.png`、`05-zh-110-market-preview-squad-b-clean.png`）：安装 `agriculture-food-systems` 后焦点清晰落至中文 `关闭` 按钮，单次 `Escape` 归位至列表 `详情`，新开 `AI Model Governance and Evaluation` 零串味横幅（`feedbackCount = 0`）。
+    - `DB-04`（`06-zh-110-env-remove-tab.png`）：删除第 6 行环境变量后焦点就近归位至 `VAR_5` 删除按钮（`y 501–539`），再按 `Tab` 清晰聚焦底部可见的 `初始化脚本` 文本域。
+
+### 5.4 隔离与清理核验
+
+- 临时目录清理：`verify-home-18777`、`verify-work-18777`、`dist-vite-18777` 均已删除；端口 `18777` 监听进程 `PORT_18777_LISTENERS=0`；凭据文件 `AUTH_FILES=0`；并发兄弟工作区未提交文件 100% 原样保留。
