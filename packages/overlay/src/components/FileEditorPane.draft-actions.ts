@@ -171,7 +171,14 @@ export function createFileDraftActions(
   }, { defer: true }))
   createEffect(() => {
     if (!props.active()) return
+    let blurredIntoIframe = false
+    const onWindowBlur = () => {
+      blurredIntoIframe = document.activeElement instanceof HTMLIFrameElement
+    }
     const onWindowFocus = () => {
+      const fromIframe = blurredIntoIframe
+      blurredIntoIframe = false
+      if (fromIframe) return
       const loaded = acceptedContent()
       if (
         !loaded ||
@@ -188,8 +195,12 @@ export function createFileDraftActions(
         resourceID: loaded.value.resourceID,
       })
     }
+    window.addEventListener("blur", onWindowBlur)
     window.addEventListener("focus", onWindowFocus)
-    onCleanup(() => window.removeEventListener("focus", onWindowFocus))
+    onCleanup(() => {
+      window.removeEventListener("blur", onWindowBlur)
+      window.removeEventListener("focus", onWindowFocus)
+    })
   })
   createEffect(() => {
     const request = pendingDiskCheck()

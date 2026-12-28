@@ -98,6 +98,7 @@ export interface WorkLedgerController {
   directoryHints: Accessor<ReadonlyMap<string, string>>
   recentGroup: Accessor<WorkLedgerGroup>
   conversationOrdinals: Accessor<ReadonlyMap<string, number>>
+  taskDisplayTitles: Accessor<ReadonlyMap<string, string>>
   selected: (row: WorkLedgerItemRow) => boolean
   canLocate: Accessor<boolean>
   finishLocate: () => void

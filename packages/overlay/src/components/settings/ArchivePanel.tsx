@@ -339,7 +339,7 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
       return
     }
 
-    const displayTitle = archiveDisplayTitle(row)
+    const displayTitle = archiveDisplayTitle(row, rows())
     runPostCommitUiEffect(
       {
         id: `settings:archive:${action}:projection:${row.kind}:${row.id}`,
@@ -439,7 +439,7 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
       if (currentDelete?.isConnected) return currentDelete
       return searchInput?.isConnected ? searchInput : null
     }
-    const confirmTitle = archiveDisplayTitle(row)
+    const confirmTitle = archiveDisplayTitle(row, rows())
     const message = [
       t("archive.delete_confirm", { title: confirmTitle }),
       "",

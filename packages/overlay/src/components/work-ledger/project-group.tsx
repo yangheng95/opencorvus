@@ -24,6 +24,7 @@ export function WorkLedgerProjectGroupView(props: {
   group: WorkLedgerGroup
   tooltipInput: TooltipInputPriority
   conversationOrdinal: (row: WorkLedgerItemRow) => number | undefined
+  taskTitleOverride?: (row: WorkLedgerItemRow) => string | undefined
   dataUi?: string
   directoryHint?: string
   directoryCollapse: ReturnType<typeof createProjectLedgerGroupCollapseState>
@@ -78,6 +79,7 @@ export function WorkLedgerProjectGroupView(props: {
           row={row}
           tooltipInput={props.tooltipInput}
           conversationOrdinal={props.conversationOrdinal(row)}
+          taskTitleOverride={props.taskTitleOverride?.(row)}
           selected={props.selected(row)}
           isSelected={props.selected}
           onSelect={props.onSelect}

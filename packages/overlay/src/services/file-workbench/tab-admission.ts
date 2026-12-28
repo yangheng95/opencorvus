@@ -14,6 +14,8 @@ export interface FileEditorTarget extends FileOperationScope {
   path: string
   range?: SourceFileRange
   markdownSection?: string
+  htmlFragment?: string
+  historyID?: string
   sourceAbsolutePath?: string
   displayName?: string
   documentPosition?: FileDocumentPosition
@@ -23,6 +25,7 @@ export interface FileEditorTarget extends FileOperationScope {
 export interface FileDocumentOrigin {
   target: FileEditorTarget
   position?: FileDocumentPosition
+  fragment?: string
 }
 
 export interface OpenFileTab {

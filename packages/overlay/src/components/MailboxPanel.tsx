@@ -15,7 +15,7 @@ import { Checkbox } from "./ui/Checkbox"
 import { Disclosure } from "./ui/Disclosure"
 import { SearchField } from "./ui/SearchField"
 import {
-  createMailboxModel, formatMailboxItemLabel, itemIcon, itemTone, categoryLabel, type MailboxPanelProps,
+  createMailboxModel, formatMailboxItemLabel, mailboxItemCollisionSuffix, itemIcon, itemTone, categoryLabel, type MailboxPanelProps,
 } from "./mailbox-model"
 
 export { type MailboxPanelProps } from "./mailbox-model"
@@ -335,6 +335,7 @@ export function MailboxPanel(props: MailboxPanelProps) {
                               })
                               const expanded = () => expandedMessageIDs().has(messageID)
                               const itemLabel = createMemo(() => formatMailboxItemLabel(item(), items()))
+                              const collisionSuffix = createMemo(() => mailboxItemCollisionSuffix(item(), items()))
                               const triggerID = createUniqueId()
                               return (
                                 <Collapsible.Root
@@ -388,7 +389,16 @@ export function MailboxPanel(props: MailboxPanelProps) {
                                       }
                                     >
                                       <div class="mailbox-item__topline">
-                                        <span class="mailbox-item__subject">{item().subject}</span>
+                                        <span class="mailbox-item__subject">
+                                          <span class="mailbox-item__subject-text">{item().subject}</span>
+                                          <Show when={collisionSuffix()}>
+                                            {(suffix) => (
+                                              <span class="mailbox-item__suffix" data-ui="mailbox-item-suffix">
+                                                ({suffix()})
+                                              </span>
+                                            )}
+                                          </Show>
+                                        </span>
                                         <time
                                           class="mailbox-item__time"
                                           datetime={new Date(item().createdAt).toISOString()}

@@ -48,12 +48,20 @@ export function categoryLabel(item: MailboxItem): string {
   return t(`mailbox.category.${item.category}`)
 }
 
+export function mailboxItemCollisionSuffix(item: MailboxItem, allItems: readonly MailboxItem[]): string {
+  const sameSubject = allItems.filter((candidate) => candidate.subject === item.subject)
+  if (sameSubject.length <= 1) return ""
+  const stamp = detailStamp(item.createdAt)
+  const sameStamp = sameSubject.filter((candidate) => detailStamp(candidate.createdAt) === stamp)
+  return sameStamp.length > 1 ? `#${item.id.slice(-4)}` : ""
+}
+
 export function formatMailboxItemLabel(item: MailboxItem, allItems: readonly MailboxItem[]): string {
   const sameSubject = allItems.filter((candidate) => candidate.subject === item.subject)
   if (sameSubject.length <= 1) return item.subject
   const stamp = detailStamp(item.createdAt)
-  const sameStamp = sameSubject.filter((candidate) => detailStamp(candidate.createdAt) === stamp)
-  const disambiguator = sameStamp.length > 1 ? `${stamp} · #${item.id.slice(-4)}` : stamp
+  const suffix = mailboxItemCollisionSuffix(item, allItems)
+  const disambiguator = suffix ? `${stamp} · ${suffix}` : stamp
   return `${item.subject} (${disambiguator})`
 }
 

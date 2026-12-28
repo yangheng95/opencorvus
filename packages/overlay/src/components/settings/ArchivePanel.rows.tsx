@@ -81,7 +81,7 @@ export function archiveProjectContext(row: WorkLedgerItemRow): string {
     : name
 }
 
-export function archiveDisplayTitle(row: WorkLedgerItemRow): string {
+export function archiveBaseDisplayTitle(row: WorkLedgerItemRow): string {
   if (row.kind === "chat") {
     return formatLocalizedSessionTitle(row.title || row.id, {
       experience: row.experience,
@@ -91,8 +91,25 @@ export function archiveDisplayTitle(row: WorkLedgerItemRow): string {
   return formatLocalizedSessionTitle(row.title || row.id)
 }
 
-export function archiveActionText(key: "archive.open_item" | "archive.restore" | "archive.delete_permanently", row: WorkLedgerItemRow): string {
-  return t(key, { title: archiveDisplayTitle(row), project: archiveProjectContext(row) })
+export function archiveDisplayTitle(row: WorkLedgerItemRow, allRows?: readonly WorkLedgerItemRow[]): string {
+  const base = archiveBaseDisplayTitle(row)
+  if (!allRows || allRows.length <= 1) return base
+  const normalized = base.trim()
+  const siblings = allRows.filter((candidate) => archiveBaseDisplayTitle(candidate).trim() === normalized)
+  if (siblings.length <= 1) return base
+  const short4 = row.id.slice(-4)
+  const suffix = siblings.filter((candidate) => candidate.id.slice(-4) === short4).length > 1
+    ? row.id.slice(-8)
+    : short4
+  return `${base} (#${suffix})`
+}
+
+export function archiveActionText(
+  key: "archive.open_item" | "archive.restore" | "archive.delete_permanently",
+  row: WorkLedgerItemRow,
+  allRows?: readonly WorkLedgerItemRow[],
+): string {
+  return t(key, { title: archiveDisplayTitle(row, allRows), project: archiveProjectContext(row) })
 }
 
 export function archivedAt(row: WorkLedgerItemRow): number {

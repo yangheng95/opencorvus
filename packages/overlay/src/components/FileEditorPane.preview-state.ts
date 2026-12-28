@@ -197,6 +197,18 @@ export function createPreviewState(props: FileEditorPaneProps) {
         !isApiAuthorityCurrent(previous.authority)) return
     const entry = currentFileDocumentEntry(previous.target, props.tabID)
     if (entry) return { ...previous, target: entry, active: false }
+    // When navigating Back to an ancestor HTML entry while its source is reloading,
+    // keep the preview tree mounted on that ancestor so its suspended live frame survives.
+    for (let ancestor = previous.target.previousDocument; ancestor; ancestor = ancestor.previousDocument) {
+      if (ancestor.directory !== file.directory) break
+      if (
+        ancestor === file ||
+        (ancestor.historyID !== undefined && ancestor.historyID === file.historyID) ||
+        sameFileResourceTarget(ancestor, file)
+      ) {
+        return { ...previous, target: file, active: false }
+      }
+    }
   })
   async function readImage({ target: document, readerAuthority }: AcceptedFileContent, path: string, signal: AbortSignal) {
     const image = await readFileContent({

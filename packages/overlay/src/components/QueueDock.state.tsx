@@ -92,13 +92,14 @@ export function createQueueState(props: QueueDockProps) {
   const onDocumentFocusIn = (event: FocusEvent) => {
     if (disposed || !list?.isConnected) return
     const target = event.target instanceof Element ? event.target : null
-    const rowEl = target?.closest<HTMLElement>("[data-queue-item-id]")
-    if (rowEl && list.contains(rowEl) && rowEl.dataset.queueItemId) {
-      const allRows = Array.from(list.querySelectorAll<HTMLElement>("[data-queue-item-id]"))
+    const rowEl = target?.closest<HTMLElement>("[data-queue-item-id], [data-queue-unsent-id]")
+    const rowID = rowEl?.dataset.queueItemId ?? rowEl?.dataset.queueUnsentId
+    if (rowEl && list.contains(rowEl) && rowID) {
+      const allRows = Array.from(list.querySelectorAll<HTMLElement>("[data-queue-item-id], [data-queue-unsent-id]"))
       const idx = allRows.indexOf(rowEl)
       focusedQueueRow = {
         owner: occurrence(),
-        itemID: rowEl.dataset.queueItemId,
+        itemID: rowID,
         priorIndex: idx >= 0 ? idx : 0,
         doc: list.ownerDocument,
       }
@@ -235,8 +236,33 @@ export function createQueueState(props: QueueDockProps) {
     })
   }
 
+  function captureUnsentDiscardFocus(id: string) {
+    const owner = occurrence()
+    const doc = list?.ownerDocument
+    if (!doc || !list?.isConnected) return
+    const allRows = Array.from(list.querySelectorAll<HTMLElement>("[data-queue-unsent-id], [data-queue-item-id]"))
+    const rowEl = allRows.find((el) => el.dataset.queueUnsentId === id)
+    if (!rowEl || !rowEl.contains(doc.activeElement)) return
+    const priorIndex = Math.max(0, allRows.indexOf(rowEl))
+    return () => {
+      queueMicrotask(() => {
+        if (disposed || occurrence() !== owner) return
+        const nowActive = doc.activeElement
+        const lostFocus =
+          !nowActive ||
+          nowActive === doc.body ||
+          nowActive === doc.documentElement ||
+          !nowActive.isConnected ||
+          nowActive.matches(":disabled")
+        if (!lostFocus) return
+        focusQueueFallback(doc, priorIndex)
+      })
+    }
+  }
+
   createEffect(() => {
     const currentEntries = entries()
+    const currentUnsent = unsent()
     const currentTotal = totalCount()
     const isParked = parked()
     const pending = pendingDrainFocus
@@ -258,7 +284,11 @@ export function createQueueState(props: QueueDockProps) {
     if (tracked) {
       if (occurrence() !== tracked.owner) {
         clearFocusedQueueRow()
-      } else if (currentTotal === 0 || !currentEntries.some((entry) => entry.id === tracked.itemID)) {
+      } else if (
+        (currentTotal === 0 && currentUnsent.length === 0) ||
+        (!currentEntries.some((entry) => entry.id === tracked.itemID) &&
+          !currentUnsent.some((edit) => edit.id === tracked.itemID))
+      ) {
         clearFocusedQueueRow()
         queueMicrotask(() => {
           window.requestAnimationFrame(() => {
@@ -305,7 +335,7 @@ export function createQueueState(props: QueueDockProps) {
 
   function focusQueueFallback(doc: Document, priorIndex: number) {
     if (list?.isConnected && list.ownerDocument === doc) {
-      const remainingRows = Array.from(list.querySelectorAll<HTMLElement>("[data-queue-item-id]"))
+      const remainingRows = Array.from(list.querySelectorAll<HTMLElement>("[data-queue-unsent-id], [data-queue-item-id]"))
       const fallbackRow =
         remainingRows[Math.min(Math.max(0, priorIndex), Math.max(0, remainingRows.length - 1))] ??
         remainingRows[0]
@@ -316,7 +346,7 @@ export function createQueueState(props: QueueDockProps) {
       }
     }
     const fallbackTarget = doc.querySelector<HTMLElement>(
-      '[data-ui="queue-dock-toggle"]:not(:disabled), #chatTextarea:not(:disabled), [data-ui="chat-composer-input"]:not(:disabled), .chat-composer textarea:not(:disabled)',
+      '[data-ui="queue-dock-toggle"]:not(:disabled), #solidChatComposer textarea:not(:disabled), #chatTextarea:not(:disabled), [data-ui="chat-composer-input"]:not(:disabled), .chat-composer textarea:not(:disabled)',
     )
     fallbackTarget?.focus({ preventScroll: true })
   }
@@ -542,7 +572,7 @@ export function createQueueState(props: QueueDockProps) {
   return {
     listID, setCollapsed, mutatingID, bulkBusy, setErrorMessage, errorMessage, view, nextStep, entries, edits,
     unsent, pendingSubmissions, totalCount, parked, movable, running, canMutate, anyActionBusy, interactionActive,
-    expanded, showHeader, listVisible, formattedCount, runRowAction, captureEditFocus, captureRowActionFocus, saveEdit, handleResumeAll, handleClearAll,
+    expanded, showHeader, listVisible, formattedCount, runRowAction, captureEditFocus, captureRowActionFocus, captureUnsentDiscardFocus, saveEdit, handleResumeAll, handleClearAll,
     get list() { return list },
     set list(value: typeof list) { list = value },
     get focusEditorID() { return focusEditorID },

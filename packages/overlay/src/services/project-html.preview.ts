@@ -128,6 +128,43 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
       const bindings = new WeakMap()
       const images = new Map()
       let returnLink
+      let pendingFocusTarget
+      function focusTargetIfActive(target) {
+        if (!(target instanceof HTMLElement)) return
+        if (!target.hasAttribute("tabindex") && target.tabIndex < 0) target.setAttribute("tabindex", "-1")
+        if (document.hasFocus()) {
+          pendingFocusTarget = undefined
+          target.focus({ preventScroll: true })
+        } else {
+          pendingFocusTarget = target
+        }
+      }
+      function scrollToFragment(rawFragment) {
+        let decoded = rawFragment
+        try {
+          decoded = decodeURIComponent(rawFragment)
+        } catch {}
+        const byId = decoded
+          ? (document.getElementById(decoded) || (decoded !== rawFragment ? document.getElementById(rawFragment) : null))
+          : null
+        const byName = !byId && decoded
+          ? Array.from(document.querySelectorAll("a[name], area[name]")).find(
+              node => node.getAttribute("name") === decoded || node.getAttribute("name") === rawFragment,
+            )
+          : null
+        const target = byId || byName
+        if (target) {
+          target.scrollIntoView({ block: "start", inline: "nearest", behavior: "auto" })
+          focusTargetIfActive(target)
+          return true
+        }
+        if (!decoded || decoded.toLowerCase() === "top") {
+          pendingFocusTarget = undefined
+          window.scrollTo({ top: 0, behavior: "auto" })
+          return true
+        }
+        return false
+      }
       // A script can link to an indexed image without rendering it first.
       // Keep the author's href. Only indices cross the document channel.
       document.addEventListener("click", event => {
@@ -137,30 +174,7 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
         if (!href) return
         if (href.startsWith("#")) {
           event.preventDefault()
-          const rawFragment = href.slice(1)
-          let decoded = rawFragment
-          try {
-            decoded = decodeURIComponent(rawFragment)
-          } catch {}
-          if (!decoded || decoded.toLowerCase() === "top") {
-            window.scrollTo({ top: 0, behavior: "auto" })
-            return
-          }
-          const byId =
-            document.getElementById(decoded) ||
-            (decoded !== rawFragment ? document.getElementById(rawFragment) : null)
-          const byName = !byId
-            ? Array.from(document.querySelectorAll("a[name], area[name]")).find(
-                node => node.getAttribute("name") === decoded || node.getAttribute("name") === rawFragment,
-              )
-            : null
-          const target = byId || byName
-          if (!target) return
-          target.scrollIntoView({ block: "start", inline: "nearest", behavior: "auto" })
-          if (target instanceof HTMLElement) {
-            if (!target.hasAttribute("tabindex") && target.tabIndex < 0) target.setAttribute("tabindex", "-1")
-            target.focus({ preventScroll: true })
-          }
+          scrollToFragment(href.slice(1))
           return
         }
         const index = Number(link.dataset.projectPage)
@@ -286,7 +300,7 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
         if (!returnLink?.requested || !document.hasFocus()) return
         const { link, href } = returnLink
         returnLink = undefined
-        if (document.activeElement === document.body &&
+        if ((document.activeElement === document.body || document.activeElement === null || document.activeElement === link) &&
             link.isConnected && link.ownerDocument === document &&
             (link.getAttribute("href") ?? link.getAttribute("xlink:href")) === href) {
           link.focus({ preventScroll: true, focusVisible: true })
@@ -301,11 +315,39 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
           port1.postMessage({ scroll: { x: window.scrollX, y: window.scrollY } })
         })
       }, { passive: true })
-      addEventListener("focus", restoreLinkFocus)
+      function restorePendingFocus() {
+        restoreLinkFocus()
+        if (!pendingFocusTarget || !document.hasFocus()) return
+        const target = pendingFocusTarget
+        pendingFocusTarget = undefined
+        if (target.isConnected && target.ownerDocument === document &&
+            (document.activeElement === document.body || document.activeElement === null)) {
+          target.focus({ preventScroll: true })
+        }
+      }
+      addEventListener("focus", restorePendingFocus)
+      addEventListener("load", restorePendingFocus)
       port1.onmessage = ({ data }) => {
         if (data === "returnToLink" && returnLink) {
           returnLink.requested = true
           restoreLinkFocus()
+          return
+        }
+        if (data && typeof data === "object" && !Array.isArray(data) && typeof data.scrollToFragment === "string") {
+          const fragment = data.scrollToFragment
+          const applyFragment = () => {
+            scrollToFragment(fragment)
+            restorePendingFocus()
+          }
+          if (document.readyState === "loading") {
+            addEventListener("DOMContentLoaded", applyFragment, { once: true })
+          } else {
+            applyFragment()
+            requestAnimationFrame(() => {
+              applyFragment()
+              requestAnimationFrame(restorePendingFocus)
+            })
+          }
           return
         }
         if (data && typeof data === "object" && !Array.isArray(data) && data.restoreScroll) {

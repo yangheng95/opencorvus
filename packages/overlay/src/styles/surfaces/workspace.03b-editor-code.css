@@ -281,7 +281,7 @@
   }
 
   .file-editor-body[data-md-split="true"] .file-editor-code .cm-panels:has(.cm-search) {
-    max-height: min(68%, max(calc(48px * var(--ui-scale)), calc(100% - calc(34px * var(--ui-scale)))));
+    max-height: min(68%, max(calc(44px * var(--ui-scale)), calc(100% - calc(28px * var(--ui-scale)))));
   }
 }
 
@@ -297,12 +297,12 @@
   }
 
   .file-editor-code .cm-scroller {
-    min-height: clamp(calc(32px * var(--ui-scale)), 35%, calc(54px * var(--ui-scale)));
+    min-height: clamp(calc(24px * var(--ui-scale)), 32%, calc(48px * var(--ui-scale)));
   }
 
   .file-editor-code .cm-panels:has(.cm-search) {
     flex: 0 1 auto;
-    max-height: min(62%, max(calc(36px * var(--ui-scale)), calc(100% - calc(36px * var(--ui-scale)))));
+    max-height: min(66%, max(calc(34px * var(--ui-scale)), calc(100% - calc(26px * var(--ui-scale)))));
     overflow-y: auto;
     overscroll-behavior: contain;
   }

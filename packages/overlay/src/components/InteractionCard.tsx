@@ -148,10 +148,7 @@ export function InteractionCard(props: InteractionCardProps) {
           ? current.filter((candidate) => candidate !== value)
           : [...current, value]
         : [value]
-      if (multiple) return { ...prev, selected: next }
-      const customText = [...prev.customText]
-      customText[qIdx] = ""
-      return { ...prev, selected: next, customText }
+      return { ...prev, selected: next }
     })
   }
 
@@ -159,10 +156,7 @@ export function InteractionCard(props: InteractionCardProps) {
     draftOwner()?.write((prev) => {
       const next = [...prev.customText]
       next[qIdx] = value
-      if (!value.trim() || questions()[qIdx]?.multiple) return { ...prev, customText: next }
-      const selected = [...prev.selected]
-      selected[qIdx] = []
-      return { ...prev, customText: next, selected }
+      return { ...prev, customText: next }
     })
   }
 
@@ -292,8 +286,8 @@ export function InteractionCard(props: InteractionCardProps) {
       const answers = questions().map((question, idx) => {
         const picked = getSelected(idx)
         const custom = customText()[idx] ?? ""
-        if (!question.multiple) return custom.trim() ? [custom] : picked.slice(0, 1)
-        return custom.trim() && !picked.includes(custom) ? [...picked, custom] : picked
+        const base = question.multiple ? picked : picked.slice(0, 1)
+        return custom.trim() && !base.includes(custom) ? [...base, custom] : base
       })
       return replyInteraction(target, "answer", { answers }, endpoint)
     })

@@ -1,4 +1,5 @@
 import { createMemo, createUniqueId, For, Show } from "solid-js"
+import { disambiguatedTaskTitle } from "../utils/task-display-title"
 import { missionTaskCounts, type MissionRecord, type MissionTask } from "../services/mission-board"
 import { missionSearchParts } from "../services/mission"
 import { workLedgerProject } from "../services/work-ledger"
@@ -99,28 +100,7 @@ export function MissionBoardCard(props: {
       .slice(0, MISSION_TASK_PREVIEW_LIMIT)
       .map(({ task }) => task)
   })
-  const duplicateTaskTitles = createMemo(() => {
-    const counts = new Map<string, number>()
-    for (const task of props.mission.tasks) {
-      const key = task.title.trim()
-      counts.set(key, (counts.get(key) ?? 0) + 1)
-    }
-    return new Set(
-      Array.from(counts.entries())
-        .filter(([, count]) => count > 1)
-        .map(([key]) => key),
-    )
-  })
-  const taskDisplayTitle = (task: MissionTask) => {
-    const key = task.title.trim()
-    if (!duplicateTaskTitles().has(key)) return task.title
-    const siblings = props.mission.tasks.filter((candidate) => candidate.title.trim() === key)
-    const short4 = task.id.slice(-4)
-    const suffix = siblings.filter((candidate) => candidate.id.slice(-4) === short4).length > 1
-      ? task.id.slice(-8)
-      : short4
-    return `${task.title} (#${suffix})`
-  }
+  const taskDisplayTitle = (task: MissionTask) => disambiguatedTaskTitle(task, props.mission.tasks)
   const blockedOutcome = createMemo(() => {
     const outcome = props.mission.outcome
     return outcome?.kind === "blocked" ? outcome : undefined

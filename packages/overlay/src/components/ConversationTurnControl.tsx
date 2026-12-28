@@ -23,6 +23,7 @@ function formatInteger(value: number): string {
 
 export interface ConversationTurnControlProps {
   node: CardNode
+  turnLabel?: string
   copyText?: string
   traceOpen?: boolean
   onTraceToggle?: () => void
@@ -153,6 +154,8 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
     }
   }
 
+  const qualifyTurnAction = (label: string) => (props.turnLabel ? `${label} — ${props.turnLabel}` : label)
+
   return (
     <div class="conversation-turn-control" data-ui="conversation-turn-control">
       <div class="conversation-turn-control__actions">
@@ -165,7 +168,7 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
             data-chrome="icon-action"
             data-ui="conversation-turn-copy"
             data-state={copyState()}
-            aria-label={t(copyState() === "copied" ? "chat.message_copied" : "chat.message_copy")}
+            aria-label={qualifyTurnAction(t(copyState() === "copied" ? "chat.message_copied" : "chat.message_copy"))}
             aria-disabled={copying() || undefined}
             aria-busy={copying() || undefined}
             onClick={() => void copyTurn()}
@@ -184,7 +187,7 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
             data-fork-mode={props.forkTurnMode}
             aria-disabled={forking() || undefined}
             aria-busy={forking() || undefined}
-            aria-label={forkLabel()}
+            aria-label={qualifyTurnAction(forkLabel())}
             onClick={() => void forkTurn()}
           >
             <Icon name={forking() ? "loading" : "git-fork"} />
@@ -200,8 +203,8 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
             data-ui="conversation-turn-rewind"
             aria-disabled={rewinding() || undefined}
             aria-busy={rewinding() || undefined}
-            aria-label={props.rewindLabel ?? t("rewind.turn.action")}
-            title={props.rewindLabel ?? t("rewind.turn.action")}
+            aria-label={qualifyTurnAction(props.rewindLabel ?? t("rewind.turn.action"))}
+            title={qualifyTurnAction(props.rewindLabel ?? t("rewind.turn.action"))}
             onClick={() => void rewindTurn()}
           >
             <Icon name={rewinding() ? "loading" : "rewind"} />

@@ -370,7 +370,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                               variant="outline"
                               size="md"
                               tone="danger"
-                              label={t("llm.auth_disconnect_title")}
+                              label={`${t("llm.auth_disconnect_title")} (${providerID})`}
                               armedDescription={t("llm.auth_disconnect_armed", { name: row().name })}
                               onArmedChange={(armed) =>
                                 setRowArmed(providerID, "disconnect", t("llm.auth_disconnect_armed", { name: row().name }), armed)
@@ -397,7 +397,8 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                             onClick={() => void handleTest(providerID)}
                             disabled={testing().has(providerID)}
                             aria-busy={testing().has(providerID) || undefined}
-                            title={t("provider.test.button_title")}
+                            title={`${t("provider.test.button_title")} (${providerID})`}
+                            aria-label={`${t("provider.test.button")} (${providerID})`}
                             data-testid={`provider-test-${providerID}`}
                           >
                             {testing().has(providerID) ? t("provider.test.testing") : t("provider.test.button")}

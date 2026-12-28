@@ -21,6 +21,7 @@ import type { PersistedOverlaySettings } from "../../services/persisted-overlay-
 import { saveSettings, settingsStore, setSettingsStore } from "../../store/settings"
 import { t } from "../../utils/i18n"
 import { projectDirectoryHints, projectDirectoryKey } from "../../utils/project-directory"
+import { buildDisambiguatedTaskTitles } from "../../utils/task-display-title"
 import { createProjectLedgerGroupCollapseState } from "../ProjectLedgerGroup"
 import {
   type WorkLedgerGroup, type RenderWorkLedgerTopLevelItemRow, type WorkLedgerProps, type WorkLedgerController,
@@ -381,6 +382,18 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
     }
   })
   const conversationOrdinals = createMemo(() => workLedgerConversationOrdinals(groups.flatMap((group) => group.items)))
+  const taskDisplayTitles = createMemo(() => {
+    const allTasks: Array<{ id: string; title: string }> = []
+    for (const group of groups) {
+      for (const item of group.items) {
+        if (item.kind === "task") allTasks.push(item)
+        else if (item.kind === "mission") {
+          for (const task of item.tasks) allTasks.push(task)
+        }
+      }
+    }
+    return buildDisambiguatedTaskTitles(allTasks)
+  })
 
   function selected(row: WorkLedgerItemRow): boolean {
     if (props.primarySurface !== "conversation") return false
@@ -606,7 +619,7 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
 
   return {
     refs, missionCounts, busyMissionLanes, oneListGroups, loading, error, directoryCollapse, reload,
-    pinnedProjects, unpinnedGroups, directoryHints, recentGroup, conversationOrdinals, selected, canLocate,
+    pinnedProjects, unpinnedGroups, directoryHints, recentGroup, conversationOrdinals, taskDisplayTitles, selected, canLocate,
     finishLocate, focusFirstExpandedProject, focusExpandedRow, locateCurrentWork, revealGroup, revealRow,
     selectRow, createRowActions, startMulticaImportInCurrentDirectory, startGlobalChat, prepareStartFromScratch,
     finishCreateMenuClose, updateProjectPinned, updateWorkLedgerOrganization, updateWorkLedgerSort,

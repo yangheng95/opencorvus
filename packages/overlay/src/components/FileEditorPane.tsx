@@ -512,7 +512,8 @@ export function FileEditorPane(props: FileEditorPaneProps) {
             }}
             onSelect={(fragment) => {
               const preview = markdownPreview()
-              if (preview && ownsRenderedPreview(preview) && markdownNavigation() === navigation()) {
+              const currentNavigation = navigation()
+              if (preview && ownsRenderedPreview(preview) && markdownNavigation() === currentNavigation) {
                 const decoded = (() => {
                   try {
                     return decodeURIComponent(fragment)
@@ -525,22 +526,22 @@ export function FileEditorPane(props: FileEditorPaneProps) {
                 const splitLine = resolveMarkdownSplitOutlineTargetLine({
                   splitVisible: markdownSplitVisible(),
                   fragment: decoded,
-                  sections: navigation().sections,
+                  sections: currentNavigation.sections,
                   symbols: documentSymbols(),
                 })
                 const paneHeight = preview.closest<HTMLElement>(".file-editor-pane")?.clientHeight ?? 0
                 if (paneHeight > 0 && paneHeight <= 460) {
                   setMarkdownOutlineOpen(false)
                   requestAnimationFrame(() => {
-                    if (!preview.isConnected || !ownsRenderedPreview(preview) || markdownNavigation() !== navigation()) return
-                    navigation().revealSection(fragment)
+                    if (!preview.isConnected || !ownsRenderedPreview(preview) || markdownNavigation() !== currentNavigation) return
+                    currentNavigation.revealSection(fragment)
                     if (splitLine !== undefined) {
                       editorNavigation()?.revealLine(splitLine)
                     }
                   })
                   return
                 }
-                navigation().revealSection(fragment)
+                currentNavigation.revealSection(fragment)
                 if (splitLine !== undefined) {
                   editorNavigation()?.revealLine(splitLine)
                 }

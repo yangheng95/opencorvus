@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { currentFileDocumentEntry, openFileReference, selectedFileTarget, type FileContent, type FileEditorTarget } from "../services/file-workbench"
 import { openImagePreview } from "../services/image-preview"
@@ -18,7 +18,7 @@ import { localeTag, t } from "../utils/i18n"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 
-export function WorkspaceHtmlPreview(props: {
+type WorkspaceHtmlPreviewProps = {
   active: boolean
   title: string
   draft: string
@@ -31,7 +31,94 @@ export function WorkspaceHtmlPreview(props: {
   dependencies: ReturnType<typeof createDocumentReads<FileContent>>
   read: (target: FileEditorTarget, authority: ApiAuthority, signal: AbortSignal) => Promise<FileContent | null>
   download: (path: string, current: () => boolean) => Promise<void>
-}) {
+}
+
+const MAX_SUSPENDED_HTML_HISTORY = 8
+
+function htmlHistorySlotKey(entry: FileEditorTarget): string {
+  return entry.historyID ?? `${entry.directory}\0${entry.sourceAbsolutePath ?? entry.path}`
+}
+
+function sameHistoryEntry(left: FileEditorTarget | undefined, right: FileEditorTarget | undefined): boolean {
+  if (!left || !right) return false
+  if (left === right) return true
+  return left.historyID !== undefined && left.historyID === right.historyID
+}
+
+export function WorkspaceHtmlPreview(props: WorkspaceHtmlPreviewProps) {
+  type HistorySlot = {
+    readonly key: string
+    readonly target: () => FileEditorTarget
+    readonly setTarget: (next: FileEditorTarget) => void
+  }
+
+  const slotRegistry = new Map<string, HistorySlot>()
+  let lastAuthorityRevision = props.authority.revision
+  const slots = createMemo<HistorySlot[]>(() => {
+    const current = props.target
+    if (lastAuthorityRevision !== props.authority.revision) {
+      slotRegistry.clear()
+      lastAuthorityRevision = props.authority.revision
+    }
+    const chain: FileEditorTarget[] = []
+    const seen = new Set<string>()
+    for (let cursor: FileEditorTarget | undefined = current; cursor && chain.length < MAX_SUSPENDED_HTML_HISTORY; cursor = cursor.previousDocument) {
+      if (cursor.directory !== current.directory || cursor.sourceAbsolutePath || cursor.attachment) {
+        if (cursor === current) chain.push(cursor)
+        break
+      }
+      const key = htmlHistorySlotKey(cursor)
+      if (seen.has(key)) break
+      seen.add(key)
+      chain.push(cursor)
+    }
+    chain.reverse()
+    const nextKeys = new Set<string>()
+    const nextSlots: HistorySlot[] = []
+    for (const entry of chain) {
+      const key = htmlHistorySlotKey(entry)
+      nextKeys.add(key)
+      let slot = slotRegistry.get(key)
+      if (!slot) {
+        const [target, setTarget] = createSignal(entry)
+        slot = { key, target, setTarget }
+        slotRegistry.set(key, slot)
+      } else {
+        slot.setTarget(entry)
+      }
+      nextSlots.push(slot)
+    }
+    for (const key of [...slotRegistry.keys()]) {
+      if (!nextKeys.has(key)) slotRegistry.delete(key)
+    }
+    return nextSlots
+  })
+
+  const activeKey = () => htmlHistorySlotKey(props.target)
+
+  return (
+    <For each={slots()}>
+      {(slot) => (
+        <WorkspaceHtmlPreviewEntry
+          active={props.active && slot.key === activeKey()}
+          title={slot.key === activeKey() ? props.title : slot.target().path}
+          draft={props.draft}
+          target={slot.target()}
+          resourceID={slot.key === activeKey() ? props.resourceID : undefined}
+          authority={props.authority}
+          claimReturnFocus={props.claimReturnFocus}
+          revealRevision={slot.key === activeKey() ? props.revealRevision : undefined}
+          refresh={props.refresh}
+          dependencies={props.dependencies}
+          read={props.read}
+          download={props.download}
+        />
+      )}
+    </For>
+  )
+}
+
+function WorkspaceHtmlPreviewEntry(props: WorkspaceHtmlPreviewProps) {
   const [document, setDocument] = createSignal<string>()
   const [ready, setReady] = createSignal(false)
   const [pendingPage, setPendingPage] = createSignal<ProjectMarkup | "checking">()
@@ -46,6 +133,11 @@ export function WorkspaceHtmlPreview(props: {
   let channel: MessagePort | undefined
   let savedScroll: { x: number; y: number } | undefined
   let returnEntry: FileEditorTarget | undefined
+  let pendingFragment: string | undefined = props.target.htmlFragment
+  let appliedFragmentTarget: FileEditorTarget | undefined
+  let triggerReadyFocus: ((allowLinkReturn: boolean) => void) | undefined
+  let activeReadyRaf = 0
+  let disposed = false
   let requestImage: ((index: ScriptImageKey) => void) | undefined
   let reportMissing: (() => void) | undefined
   const requested = new Map<ScriptImageKey, { value?: string; error?: ProjectAssetError }>()
@@ -117,13 +209,16 @@ export function WorkspaceHtmlPreview(props: {
   }
 
   const connect = (event: MessageEvent) => {
-    if (!frame?.isConnected || event.source !== frame.contentWindow || event.origin !== "null" ||
+    if (disposed || !frame?.isConnected || event.source !== frame.contentWindow || event.origin !== "null" ||
         event.data?.type !== PROJECT_RESOURCE_PORT || event.data.revision !== revision ||
         !displayed || channel || event.ports.length !== 1) return
     const port = event.ports[0]!
     channel = port
+    if (props.active && ready()) {
+      triggerReadyFocus?.(true)
+    }
     port.onmessage = ({ data }) => {
-      if (channel !== port) return
+      if (disposed || channel !== port) return
       if (data === "retired") {
         port.close()
         channel = undefined
@@ -161,11 +256,18 @@ export function WorkspaceHtmlPreview(props: {
             },
           })
         } else {
-          void openFileReference(path, { directory: target.directory, authority }, undefined, { target: source })
+          const hashIdx = link ? link.href.indexOf("#") : -1
+          const fragment = hashIdx >= 0 && link ? link.href.slice(hashIdx + 1) : undefined
+          void openFileReference(
+            path,
+            { directory: target.directory, authority },
+            undefined,
+            { target: source, ...(fragment !== undefined ? { fragment } : {}) },
+          )
             .then(opened => {
               if (!opened || channel !== port) return
               const entry = currentFileDocumentEntry(source)
-              if (entry !== source) returnEntry = entry
+              if (entry && entry !== source) returnEntry = entry
             })
             .catch(cause => { if (current()) setFailure({ names: [path], cause }) })
         }
@@ -187,6 +289,12 @@ export function WorkspaceHtmlPreview(props: {
   }
   window.addEventListener("message", connect)
   onCleanup(() => {
+    disposed = true
+    if (activeReadyRaf) {
+      cancelAnimationFrame(activeReadyRaf)
+      activeReadyRaf = 0
+    }
+    triggerReadyFocus = undefined
     window.removeEventListener("message", connect)
     channel?.close()
     channel = undefined
@@ -208,6 +316,7 @@ export function WorkspaceHtmlPreview(props: {
       // the fresh dependency graph before revealing the running document.
       setReady(false)
       setFailure(undefined)
+      triggerReadyFocus = undefined
       return
     }
     const { target, authority, draft, dependencies } = input
@@ -217,6 +326,8 @@ export function WorkspaceHtmlPreview(props: {
     let readyFrameRaf = 0
     onCleanup(() => {
       if (readyFrameRaf) cancelAnimationFrame(readyFrameRaf)
+      if (activeReadyRaf === readyFrameRaf) activeReadyRaf = 0
+      triggerReadyFocus = undefined
       // Retire the previous action immediately, without shifting the live
       // form on every disk notification in a multi-file update.
       setPendingPage(page => page ? "checking" : undefined)
@@ -224,34 +335,49 @@ export function WorkspaceHtmlPreview(props: {
       reportMissing = undefined
       controller.abort()
     })
-    if (target.directory !== owner?.directory || target.path !== owner.path || resourceID !== input.resourceID) {
+    if (target.directory !== owner?.directory || target.path !== owner.path || (resourceID !== undefined && input.resourceID !== undefined && resourceID !== input.resourceID)) {
       replaceDocument()
       setReady(false)
     }
+    if (target.htmlFragment !== undefined && appliedFragmentTarget !== target) {
+      pendingFragment = target.htmlFragment
+      appliedFragmentTarget = target
+    }
     owner = target
-    resourceID = input.resourceID
+    if (input.resourceID !== undefined) resourceID = input.resourceID
     setFailure(undefined)
     const current = () => !signal.aborted && isApiAuthorityCurrent(authority)
     const restoreScrollIfNeeded = () => {
-      if (!current() || !channel || !savedScroll) return
+      if (!current() || !channel || !savedScroll || pendingFragment !== undefined) return
       if (savedScroll.x <= 0 && savedScroll.y <= 0) return
       channel.postMessage({ restoreScroll: savedScroll })
     }
     const focusFrameOnReady = (allowLinkReturn: boolean) => {
-      if (!current() || !frame) return
+      if (disposed || !current() || !frame) return
       const run = () => {
         readyFrameRaf = 0
-        if (!current() || !frame || !props.active || !ready()) return
+        activeReadyRaf = 0
+        if (disposed || !current() || !frame || !props.active || !ready()) return
         if (frame.inert || frame.clientWidth <= 0 || frame.clientHeight <= 0) {
           readyFrameRaf = requestAnimationFrame(run)
+          activeReadyRaf = readyFrameRaf
+          return
+        }
+        if (pendingFragment !== undefined && channel) {
+          const fragment = pendingFragment
+          pendingFragment = undefined
+          if (props.claimReturnFocus(frame) || frame.ownerDocument.activeElement === frame) {
+            frame.focus({ preventScroll: true })
+          }
+          channel.postMessage({ scrollToFragment: fragment })
           return
         }
         restoreScrollIfNeeded()
-        if (allowLinkReturn && returnEntry === target) {
+        if (allowLinkReturn && sameHistoryEntry(returnEntry, target)) {
           returnEntry = undefined
           // Only this visit may reclaim focus. The retained document owns
           // the actual link, including when several links open the same file.
-          if (channel && props.claimReturnFocus(frame)) {
+          if (channel && (props.claimReturnFocus(frame) || frame.ownerDocument.activeElement === frame)) {
             frame.focus({ preventScroll: true })
             if (frame.ownerDocument.activeElement === frame) channel.postMessage("returnToLink")
           }
@@ -264,7 +390,9 @@ export function WorkspaceHtmlPreview(props: {
       if (readyFrameRaf) cancelAnimationFrame(readyFrameRaf)
       // Defer past pointerdown->mousedown default button focus on direct tab clicks.
       readyFrameRaf = requestAnimationFrame(run)
+      activeReadyRaf = readyFrameRaf
     }
+    triggerReadyFocus = focusFrameOnReady
     if (target.sourceAbsolutePath || target.attachment) {
       if (displayed) replaceDocument()
       setDocument(draft)
@@ -324,27 +452,7 @@ export function WorkspaceHtmlPreview(props: {
   createEffect(() => {
     const rev = props.revealRevision
     if (rev === undefined || !props.active || !ready()) return
-    const currentFrame = frame
-    if (!currentFrame) return
-    let raf = 0
-    const run = () => {
-      raf = 0
-      if (!props.active || !ready() || frame !== currentFrame || !currentFrame.isConnected) return
-      if (currentFrame.inert || currentFrame.clientWidth <= 0 || currentFrame.clientHeight <= 0) {
-        raf = requestAnimationFrame(run)
-        return
-      }
-      if (channel && savedScroll && (savedScroll.x > 0 || savedScroll.y > 0)) {
-        channel.postMessage({ restoreScroll: savedScroll })
-      }
-      if (props.claimReturnFocus(currentFrame)) {
-        currentFrame.focus({ preventScroll: true })
-      }
-    }
-    raf = requestAnimationFrame(run)
-    onCleanup(() => {
-      if (raf) cancelAnimationFrame(raf)
-    })
+    triggerReadyFocus?.(true)
   })
 
   return (

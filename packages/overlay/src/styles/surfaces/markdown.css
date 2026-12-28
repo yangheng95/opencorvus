@@ -1,6 +1,6 @@
 .markdown-outline {
   flex: 0 1 auto;
-  max-height: 25vh;
+  max-height: min(25vh, 42cqh);
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
@@ -378,11 +378,23 @@ a[data-api-resource-url][aria-busy="true"],
   border: var(--oc-border-width) solid var(--border);
 }
 
+.md-img[data-intrinsic-size="true"] {
+  width: min(
+    var(--md-img-natural-width),
+    calc(720px * var(--ui-scale)),
+    calc(420px * var(--ui-scale) * var(--md-img-ratio))
+  );
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: var(--md-img-aspect);
+}
+
 /* A preview owns a line even when prose follows it in the same paragraph.
    Keep the focus ring and hit area on the image, not the empty column. */
 .md-frozen-block .oc-button[data-ui="image-preview-trigger"].msg-image-trigger {
   display: flex;
   width: fit-content;
+  max-width: 100%;
   margin-block: var(--ui-gap-md);
 }
 

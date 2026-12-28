@@ -67,7 +67,9 @@ export function ArchiveResults(props: {
         </Show>
       }>
         <For each={rows()}>
-          {(row) => (
+          {(row) => {
+            const title = () => archiveDisplayTitle(row, rows())
+            return (
             <SettingsRow
               class="archive-row"
               align="center"
@@ -76,13 +78,13 @@ export function ArchiveResults(props: {
               data-experience={row.kind === "chat" ? row.experience : undefined}
               data-row-id={row.id}
               data-archive-row-key={archiveRowKey(row)}
-              nativeTitle={archiveDisplayTitle(row)}
+              nativeTitle={title()}
               title={
                 <span class="archive-row-title">
                   <span class="archive-row-title__icon" aria-hidden="true">
                     <Icon name={kindIcon(row)} size="medium" />
                   </span>
-                  <span class="archive-row-title__text">{archiveDisplayTitle(row)}</span>
+                  <span class="archive-row-title__text">{title()}</span>
                 </span>
               }
               desc={row.kind === "mission" && row.pendingPromptText ? (
@@ -108,7 +110,7 @@ export function ArchiveResults(props: {
                     variant="outline"
                     size="sm"
                     tone="neutral"
-                    aria-label={archiveActionText("archive.open_item", row)}
+                    aria-label={archiveActionText("archive.open_item", row, rows())}
                     aria-keyshortcuts={canOpenRow(row) ? "ArrowUp ArrowDown PageUp PageDown Escape" : undefined}
                     data-archive-action="open"
                     disabled={!canOpenRow(row)}
@@ -125,8 +127,8 @@ export function ArchiveResults(props: {
                     data-chrome="icon-action"
                     data-ui="archive-restore"
                     data-archive-action="restore"
-                    title={archiveActionText("archive.restore", row)}
-                    aria-label={archiveActionText("archive.restore", row)}
+                    title={archiveActionText("archive.restore", row, rows())}
+                    aria-label={archiveActionText("archive.restore", row, rows())}
                     disabled={!!busyID() || loading() || deletionUnconfirmed(row)}
                     onClick={(event) => props.onRestore(row, event.currentTarget)}
                   >
@@ -140,8 +142,8 @@ export function ArchiveResults(props: {
                     data-ui="archive-delete"
                     data-archive-action="delete"
                     disabled={!!busyID() || loading() || deletionUnconfirmed(row)}
-                    title={archiveActionText("archive.delete_permanently", row)}
-                    aria-label={archiveActionText("archive.delete_permanently", row)}
+                    title={archiveActionText("archive.delete_permanently", row, rows())}
+                    aria-label={archiveActionText("archive.delete_permanently", row, rows())}
                     onClick={(event) => props.onDelete(row, event.currentTarget)}
                   >
                     <Icon name="delete" />
@@ -149,7 +151,8 @@ export function ArchiveResults(props: {
                 </>
               }
             />
-          )}
+            )
+          }}
         </For>
       </Show>
     </SettingsDetailSection>

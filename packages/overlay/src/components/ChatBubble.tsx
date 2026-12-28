@@ -1,6 +1,6 @@
 import { For, Match, Show, Switch, createMemo, createSignal } from "solid-js"
 
-import type { CardNode } from "../store/card-tree"
+import { cardTreeStore, type CardNode } from "../store/card-tree"
 import { rootTaskSessionID, activeTaskID, boardStore, selectedTaskDirectory } from "../store/board"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api-state"
 import { showAppDialog } from "../services/app-dialog"
@@ -394,11 +394,23 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
     (props.node.pendingInputCount ?? 0) > 0 ||
     Boolean(props.node.steered)
 
+  const turnAccessibleLabel = createMemo(() => {
+    const speaker = isUser()
+      ? userMessageAuthorLabel(props.node.author)
+      : agentIdentityLabel(props.node.agentID, normalizedRole())
+    const index = cardTreeStore.order.indexOf(props.node.id)
+    const ordinal = index >= 0
+      ? (index + 1).toLocaleString(localeTag(), { useGrouping: false })
+      : props.node.id.slice(-4)
+    return `${speaker} #${ordinal}`
+  })
+
   return (
     <Show when={!hiddenGoalController()}>
       <article
         ref={articleRef}
         class="chat-bubble-row"
+        aria-label={turnAccessibleLabel()}
       data-card-id={props.node.id}
       data-kind={props.node.kind}
       data-role={normalizedRole()}
@@ -515,6 +527,7 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
         <Show when={hasFinalTurnOutput() || steerTargetSessionID() || Boolean(traceSessionID()) || Boolean(turnForkBoundary()) || Boolean(turnRewindTarget()) || canTaskRewind()}>
           <ConversationTurnControl
             node={props.node}
+            turnLabel={turnAccessibleLabel()}
             copyText={hasFinalTurnOutput() ? answerText() : undefined}
             traceOpen={traceOpen()}
             onTraceToggle={traceSessionID() ? onTraceToggle : undefined}

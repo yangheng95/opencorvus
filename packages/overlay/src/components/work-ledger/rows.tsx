@@ -4,6 +4,7 @@ import type { TooltipInputPriority } from "../ui/createTooltipInputPriority"
 import { WorkOutcomeBadge } from "../WorkOutcomeBadge"
 import { DropdownMenu } from "../ui/DropdownMenu"
 import { createMemo, createSignal, For, Show, type JSX } from "solid-js"
+import { buildDisambiguatedTaskTitles } from "../../utils/task-display-title"
 import {
   workLedgerArchiveLabel,
   workLedgerConversationTitle,
@@ -97,6 +98,7 @@ export function WorkLedgerRowView(props: {
   row: WorkLedgerItemRow
   tooltipInput: TooltipInputPriority
   conversationOrdinal?: number
+  taskTitleOverride?: string
   selected: boolean
   isSelected?: (row: WorkLedgerItemRow) => boolean
   onSelect: (row: WorkLedgerItemRow) => void
@@ -108,7 +110,8 @@ export function WorkLedgerRowView(props: {
     const current = row()
     return current.kind === "chat" && composerDraftText(workspaceComposerDraftKey("", current.sessionID, "")).trim().length > 0
   })
-  const presentationTitle = () => workLedgerConversationTitle(row(), props.conversationOrdinal)
+  const presentationTitle = () =>
+    props.taskTitleOverride ?? workLedgerConversationTitle(row(), props.conversationOrdinal)
   const tooltipTitle = () => presentationTitle().trim() || row().title.trim()
   const actionsLabel = () => {
     const title = presentationTitle().trim()
@@ -543,24 +546,33 @@ export function WorkLedgerRowView(props: {
         </div>
       </div>
       <Show when={showChildren()}>
-        <div class="work-row-child-drawer">
-          <ul class="work-row-child-list" aria-label={t("mission.ledger.tasks_label")}>
-            <Show when={childPages.pages() > 1}><li><childPages.Controls /></li></Show>
-            <For each={childPages.visible()}>
-              {(task, insertionIndex) => (
-                <WorkLedgerTaskChildRow
-                  tooltipInput={props.tooltipInput}
-                  task={task}
-                  insertionIndex={insertionIndex()}
-                  selected={props.isSelected?.(task) ?? false}
-                  isSelected={props.isSelected}
-                  onSelect={props.onSelect}
-                  rows={props.rows}
-                />
-              )}
-            </For>
-          </ul>
-        </div>
+        {(() => {
+          const childTaskTitles = createMemo(() => {
+            const current = row()
+            return current.kind === "mission" ? buildDisambiguatedTaskTitles(current.tasks) : new Map<string, string>()
+          })
+          return (
+            <div class="work-row-child-drawer">
+              <ul class="work-row-child-list" aria-label={t("mission.ledger.tasks_label")}>
+                <Show when={childPages.pages() > 1}><li><childPages.Controls /></li></Show>
+                <For each={childPages.visible()}>
+                  {(task, insertionIndex) => (
+                    <WorkLedgerTaskChildRow
+                      tooltipInput={props.tooltipInput}
+                      task={task}
+                      taskTitleOverride={childTaskTitles().get(task.id)}
+                      insertionIndex={insertionIndex()}
+                      selected={props.isSelected?.(task) ?? false}
+                      isSelected={props.isSelected}
+                      onSelect={props.onSelect}
+                      rows={props.rows}
+                    />
+                  )}
+                </For>
+              </ul>
+            </div>
+          )
+        })()}
       </Show>
     </div>
   )
@@ -568,6 +580,7 @@ export function WorkLedgerRowView(props: {
 
 function WorkLedgerTaskChildRow(props: {
   task: WorkLedgerTaskRow
+  taskTitleOverride?: string
   tooltipInput: TooltipInputPriority
   insertionIndex: number
   selected: boolean
@@ -586,6 +599,7 @@ function WorkLedgerTaskChildRow(props: {
     >
       <WorkLedgerRowView
         row={props.task}
+        taskTitleOverride={props.taskTitleOverride}
         tooltipInput={props.tooltipInput}
         selected={props.selected}
         isSelected={props.isSelected}

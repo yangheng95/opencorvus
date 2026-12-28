@@ -268,7 +268,7 @@ export function QueueDock(props: QueueDockProps) {
               rows={3}
               class="oc-queue-dock__editor"
               data-ui="queue-dock-inline-editor"
-              aria-label={t("queue.edit_input_aria")}
+              aria-label={rowActionAriaLabel(t("queue.edit_input_aria"))}
               value={editing()?.text ?? ""}
               readOnly={anyActionBusy()}
               aria-busy={mutatingID() === entry.id || undefined}
@@ -436,6 +436,7 @@ export function QueueDock(props: QueueDockProps) {
                 id="queue-dock-edit-cancel"
                 icon="close"
                 label={t("queue.cancel_edit")}
+                ariaLabel={rowActionAriaLabel(t("queue.cancel_edit"))}
                 busy={anyActionBusy()}
                 onClick={cancelEdit}
               />
@@ -557,21 +558,37 @@ export function QueueDock(props: QueueDockProps) {
           <ul ref={queue.list} id={listID} class="oc-queue-dock__list" hidden={!listVisible()}>
             <Show when={listVisible()}>
               <For each={unsent()}>
-                {(edit) => {
+                {(edit, unsentIndex) => {
+                  const statusID = `${listID}-unsent-status-${edit.id}`
+                  const targetSummary = createMemo(() => {
+                    const base = (edit.original || "").replace(/\s+/g, " ").trim() || t("queue.unsent_edit")
+                    const duplicateCount = unsent().filter(
+                      (candidate) => ((candidate.original || "").replace(/\s+/g, " ").trim() || t("queue.unsent_edit")) === base,
+                    ).length
+                    if (duplicateCount > 1) {
+                      return `${base} (${(unsentIndex() + 1).toLocaleString(localeTag(), { useGrouping: false })})`
+                    }
+                    return base
+                  })
                   const clipboard = createClipboardCopy({
                     text: () => edit.text,
-                    label: () => t("common.copy"),
+                    label: () => `${t("common.copy")}: ${targetSummary()}`,
                     diagnosticID: "queue-unsent-edit",
                   })
                   return (
-                    <li class="oc-queue-dock__row">
+                    <li
+                      class="oc-queue-dock__row"
+                      data-queue-unsent-id={edit.id}
+                      data-ui="queue-dock-unsent-row"
+                    >
                       <div class="oc-queue-dock__unsent">
-                        <span role="status">{t("queue.unsent_edit")}</span>
+                        <span id={statusID} role="status">{t("queue.unsent_edit")}</span>
                         <textarea
                           rows={2}
                           class="oc-queue-dock__editor"
                           readOnly
-                          aria-label={t("queue.unsent_edit")}
+                          aria-label={`${t("queue.edit_input_aria")}: ${targetSummary()}`}
+                          aria-describedby={statusID}
                           value={edit.text}
                           ref={(el) => queueMicrotask(() => { if (el.isConnected) sizeChat(el) })}
                         />
@@ -584,6 +601,8 @@ export function QueueDock(props: QueueDockProps) {
                         variant="ghost"
                         size="sm"
                         tone="neutral"
+                        aria-label={`${clipboard.copied() ? t("common.copied") : t("common.copy")}: ${targetSummary()}`}
+                        aria-describedby={statusID}
                         aria-disabled={clipboard.pending() || undefined}
                         aria-busy={clipboard.pending() || undefined}
                         onClick={() => {
@@ -597,7 +616,14 @@ export function QueueDock(props: QueueDockProps) {
                         variant="ghost"
                         size="sm"
                         tone="neutral"
-                        onClick={() => discardInboxEdit(props.sessionID, edit)}
+                        data-ui="queue-dock-unsent-discard"
+                        aria-label={`${t("queue.discard_edit")}: ${targetSummary()}`}
+                        aria-describedby={statusID}
+                        onClick={() => {
+                          const restoreFocus = queue.captureUnsentDiscardFocus(edit.id)
+                          discardInboxEdit(props.sessionID, edit)
+                          restoreFocus?.()
+                        }}
                       >
                         {t("queue.discard_edit")}
                       </Button>

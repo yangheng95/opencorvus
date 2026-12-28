@@ -86,8 +86,45 @@ export function PreviewableImage(props: {
   const imageClass = () => ["md-img", props.imageClass].filter(Boolean).join(" ")
   const imageAttributes = () => props.imageAttributes ?? {}
   const [failedSource, setFailedSource] = createSignal<string | null>(null)
+  const [intrinsicSize, setIntrinsicSize] = createSignal<{ width: number; height: number } | null>(null)
   const failed = () => failedSource() === props.src
   const delegatedPreview = () => !props.resourceUrl
+
+  let imageElement: HTMLImageElement | undefined
+  const captureIntrinsicSize = (element: HTMLImageElement) => {
+    if (element.getAttribute("src") !== props.src) return
+    const width = element.naturalWidth
+    const height = element.naturalHeight
+    if (width > 0 && height > 0) {
+      setIntrinsicSize({ width, height })
+    }
+  }
+
+  createEffect(() => {
+    void props.src
+    setIntrinsicSize(null)
+    queueMicrotask(() => {
+      if (imageElement?.isConnected && imageElement.complete && imageElement.naturalWidth > 0) {
+        captureIntrinsicSize(imageElement)
+      }
+    })
+  })
+
+  const resolvedImageStyle = createMemo<JSX.CSSProperties | string | undefined>(() => {
+    const base = imageAttributes().style
+    const size = intrinsicSize()
+    if (!size) return base
+    const intrinsicVars: Record<string, string> = {
+      "--md-img-natural-width": `${size.width}px`,
+      "--md-img-aspect": `${size.width} / ${size.height}`,
+      "--md-img-ratio": `${size.width / size.height}`,
+    }
+    if (typeof base === "string") {
+      const prefix = base.trim() ? `${base.replace(/;?\s*$/, "; ")}` : ""
+      return `${prefix}--md-img-natural-width: ${size.width}px; --md-img-aspect: ${size.width} / ${size.height}; --md-img-ratio: ${size.width / size.height};`
+    }
+    return { ...(base ?? {}), ...intrinsicVars } as JSX.CSSProperties
+  })
 
   onMount(() => {
     const origin = props.focusOrigin
@@ -128,16 +165,28 @@ export function PreviewableImage(props: {
     >
       <img
         {...imageAttributes()}
+        ref={(el) => {
+          imageElement = el
+          if (el.complete && el.naturalWidth > 0) captureIntrinsicSize(el)
+        }}
         class={imageClass()}
+        style={resolvedImageStyle()}
+        data-intrinsic-size={intrinsicSize() ? "true" : undefined}
         src={props.src}
         alt={alt()}
         loading="lazy"
         data-ui={props.imageDataUI}
         onError={(event) => {
-          if (event.currentTarget.getAttribute("src") === props.src) setFailedSource(props.src)
+          if (event.currentTarget.getAttribute("src") === props.src) {
+            setIntrinsicSize(null)
+            setFailedSource(props.src)
+          }
         }}
         onLoad={(event) => {
-          if (event.currentTarget.getAttribute("src") === props.src) setFailedSource(null)
+          if (event.currentTarget.getAttribute("src") === props.src) {
+            setFailedSource(null)
+            captureIntrinsicSize(event.currentTarget)
+          }
         }}
       />
       <Show when={failed()}>

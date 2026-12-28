@@ -58,6 +58,7 @@ export function normalizeFileEditorTarget(
   return {
     path: normalizeProjectFilePath(next, directory),
     directory,
+    historyID: randomUUID(),
     ...fileEditorLocation(location),
   }
 }
@@ -79,6 +80,7 @@ function normalizeSourceFileEditorTarget(
   return {
     path: sourceAbsolutePath,
     directory,
+    historyID: randomUUID(),
     sourceAbsolutePath,
     ...(displayName === undefined ? {} : { displayName }),
     ...fileEditorLocation(location),
@@ -90,6 +92,7 @@ function sameFileEditorTarget(left: FileEditorTarget | null, right: FileEditorTa
     sameFileEditorResource(left, right) &&
     left?.displayName === right?.displayName &&
     left?.markdownSection === right?.markdownSection &&
+    left?.htmlFragment === right?.htmlFragment &&
     left?.documentPosition === right?.documentPosition &&
     left?.previousDocument === right?.previousDocument &&
     left?.range?.startLine === right?.range?.startLine &&
@@ -176,20 +179,32 @@ export function createFileDocuments(
     const existing = fileTabByID(tabID)
     if (!existing) return openOrFocusFileTarget(target, authority, boundary, reveal)
     const sameResource = sameFileEditorResource(existing.target, target)
+    const duplicate = openFileTabs().find((tab) => tab.id !== tabID && sameFileEditorResource(tab.target, target))
+    const preserveSourceTab = Boolean(duplicate && target.previousDocument)
+    const affectedTabIDs = preserveSourceTab && duplicate ? [tabID, duplicate.id] : [tabID]
     return runTabAdmission({
-      affectedTabIDs: [tabID],
-      needsDecision: !sameResource,
+      affectedTabIDs,
+      needsDecision: !sameResource || preserveSourceTab,
       apply: () => {
-        // If navigating in-place lands on a resource already open in another tab, focus that tab
-        // and close the replaced source tab so each physical file has at most one live tab owner.
-        const duplicate = openFileTabs().find((tab) => tab.id !== tabID && sameFileEditorResource(tab.target, target))
-        if (duplicate) {
+        // Keep one live tab owner per physical file. When navigating in-tab with a
+        // return history chain, retain the source tab so suspended ancestor previews survive.
+        const currentDuplicate = openFileTabs().find((tab) => tab.id !== tabID && sameFileEditorResource(tab.target, target))
+        if (currentDuplicate) {
+          if (target.previousDocument) {
+            setOpenFileTabs((current) =>
+              current
+                .filter((tab) => tab.id !== currentDuplicate.id)
+                .map((tab) => (tab.id === tabID ? { ...tab, target } : tab)),
+            )
+            setActiveFileTabID(tabID)
+            return
+          }
           setOpenFileTabs((current) =>
             current
               .filter((tab) => tab.id !== tabID)
-              .map((tab) => (tab.id === duplicate.id ? { ...tab, target } : tab)),
+              .map((tab) => (tab.id === currentDuplicate.id ? { ...tab, target } : tab)),
           )
-          setActiveFileTabID(duplicate.id)
+          setActiveFileTabID(currentDuplicate.id)
           return
         }
         if (!sameFileEditorTarget(existing.target, target)) {
@@ -251,15 +266,22 @@ export function createFileDocuments(
       const source = document.target
       const sourceTab = openFileTabs().find((tab) => tab.target === source)
       if (!sourceTab) return Promise.resolve(false)
-      if (sameFileEditorResource(source, target)) target.previousDocument = source.previousDocument
-      else {
-        const { path, directory, sourceAbsolutePath, displayName, previousDocument } = source
+      if (document.fragment !== undefined) target.htmlFragment = document.fragment
+      if (sameFileEditorResource(source, target)) {
+        target.historyID = source.historyID
+        target.previousDocument = source.previousDocument
+      } else {
+        const sourceHistoryID = source.historyID ?? randomUUID()
+        source.historyID = sourceHistoryID
+        const { path, directory, sourceAbsolutePath, displayName, previousDocument, htmlFragment } = source
         target.previousDocument = {
           path,
           directory,
+          historyID: sourceHistoryID,
           sourceAbsolutePath,
           displayName,
           previousDocument,
+          htmlFragment,
           documentPosition: document.position,
         }
       }

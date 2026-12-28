@@ -136,6 +136,7 @@ export function createProviderViewModel(controller: ProvidersController) {
             spellcheck={false}
             autocomplete="off"
             disabled={busy()}
+            aria-label={`${t("provider.api_key.label")} (${id()})`}
             placeholder={apiKeyPlaceholder(id())}
             value={apiKeyInput(id())}
             onKeyDown={(event) => {
@@ -159,6 +160,7 @@ export function createProviderViewModel(controller: ProvidersController) {
           variant="outline"
           size="control"
           tone="neutral"
+          aria-label={`${t("provider.api_key.save")} (${id()})`}
           onClick={() => void handleSaveApiKey(id())}
           disabled={!canSaveKey()}
           aria-busy={busy() || undefined}
