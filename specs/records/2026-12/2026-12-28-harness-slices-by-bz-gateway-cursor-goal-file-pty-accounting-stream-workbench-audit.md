@@ -2,7 +2,7 @@
 
 > **记录日期**：2026-12-28  
 > **审计模式**：三路并行只读 Astra（`gpt-6.3-astra`，`xhigh`）独立环境实机审计（Slice BY 控制面 + Slice BY-2 真实 `deepseek/deepseek-v4-flash` 流式执行与强杀恢复 + Slice BZ Windows Node.js Playwright 有头可见 Chromium `headless: false` 双语/明暗/缩放全界面实测）  
-> **状态**：方案落盘，准备进入实施与实机复验（22/22 项全部 `[CLEAN]` 零碰撞）
+> **状态**：已完成 22/22 项全部根治修复、全门禁验证、OCV2 `v33 → v34` 保留数据升级实测及 11 组可见 Chromium 高分辨率视觉复核
 
 ---
 
@@ -118,4 +118,55 @@
 
 ## 五、交付台账（Delivery Ledger）
 
-> 待实施与实机复验完成后回填提交哈希、测试命令回执、实机迁移与 API 探针回执及可见 Chromium 视觉复核清单。
+### 1. 本轮精确提交记录（按时间顺序）
+
+| 提交哈希 | 范围与内容 |
+| :--- | :--- |
+| `bdceddffe` | `docs(specs): record Recall and 22-item remediation plan for Slices BY, BY-2, and BZ` — 落盘 Recall、横向共享机制审计、22 项改造矩阵并更新 `specs/README.md` 与 `specs/records/2026-12/README.md` |
+| `ee52f78df` | `fix(opencorvus): resolve Slices BY and BY-2 backend control-plane, OCV2 v34 accounting, stream recovery, and message search defects` — 落地全部 13 项后端修复（含 OCV2 `v34` `provider_unmeasured_attempt` 迁移）、`BZ-05` 后端消息检索及 12 项聚焦正向契约测试（30 文件） |
+| `087b487df` | `fix(overlay): resolve all 9 Slice BZ workbench, preview find, top-layer menu, chart export, and search UX defects` — 落地全部 9 项 Overlay UI/UX 修复、Kobalte `:popover-open` 顶层裁剪边界补丁（`patches/@kobalte%2Fcore@0.13.11.patch`）及纯算法正向单元测试（24 文件；注：`file-download.ts` 与 `mission-board.01-board.css` 精确变更已并入同分支相邻提交 `102fb0229`） |
+| `780bf700f` | `chore(sdk,web): sync OpenAPI schema, JS SDK, and bilingual API docs for Slices BY and BY-2` — 基于干净 `HEAD` 快照重新生成并同步 `packages/sdk/openapi.json`、`packages/sdk/js/src/gen/types.gen.ts`、`packages/sdk/js/src/gen/sdk.gen.ts` |
+| `cfa856d77` | `fix(overlay): allow narrow flat-ledger rows with stacked project badges to expand vertically without clipping` — 高分辨率视觉复核中捕获 `BZ-08` 220px 单一列表双行徽章受 `.oc-button[data-size="sm"]` 固定高度垂直裁切，于 `work-ledger.css` 放开容器窄宽行高（1 文件） |
+| `c8ebbfb70` | `fix(overlay): tighten mission board search excerpt window so late tokens stay visible within two lines` — 高分辨率视觉复核中捕获 `BZ-03` `1280×720 110%` 窄看板卡片内 76 字摘录导致末尾 `台账编号 GZ-26` 被两行截断，收紧 `missionCardMatchExcerpt` 窗口至 38 字且不向左回拉（2 文件） |
+
+### 2. 自动化门禁与契约校验回执
+
+- **后端类型检查**：`bun run --cwd packages/opencorvus typecheck` → **exit 0**
+- **后端聚焦正向契约测试**：
+  - `bun run --cwd packages/opencorvus test test/harness-slices-by-bz-backend-remediation.test.ts` → **12 pass / 0 fail / 48 expect() calls**
+  - `bun run --cwd packages/opencorvus test test/usage/usage-stats.test.ts` → **30 pass / 0 fail / 238 expect() calls**
+  - `bun run --cwd packages/opencorvus test test/round17-slices-bm-bp-remediation.test.ts` → **11 pass / 0 fail / 53 expect() calls**
+- **数据库版本化迁移门禁**：`bun run check:database-migrations` → **`database-migrations check ok — OCV2 target version 34, 34 steps replayed with foreign keys checked, 118 Drizzle mappings, 282 indexes, 132 foreign keys`**
+- **模块拓扑无环门禁**：`bun run --cwd packages/opencorvus check:module-topology` → **`module-topology ok (working-tree) — 2144 modules, 12566 static edges, static cycles 0`**
+- **Overlay 纯算法单测 / i18n / 类型检查**：
+  - `bun run --cwd packages/overlay test:unit test/harness-slices-by-bz-ui-contracts.test.ts test/vega-embed-policy.test.ts` → **6 pass / 0 fail**（更新 `BZ-03` 窗口后复跑 `harness-slices-by-bz-ui-contracts.test.ts`：**5 pass / 0 fail / 25 expect() calls**）
+  - `bun run --cwd packages/overlay test:unit test/artifact-export-filenames.test.ts test/artifact-export.test.ts` → **75 pass / 0 fail**
+  - `bun run --cwd packages/overlay check:i18n` → **ok（2 locales, 6052 top-level keys）**
+  - `bun run --cwd packages/overlay typecheck` → **exit 0**
+- **干净 `HEAD` 快照依赖补丁、OpenAPI / SDK / 双语文档与前端生产构建**：
+  - `bun install --frozen-lockfile --ignore-scripts` → **exit 0**（1,701 packages，`patches/@kobalte%2Fcore@0.13.11.patch` 零模糊干净应用）
+  - `bun run --cwd packages/sdk/js build` + `bun run docs:api` + `bun run api:routes-check`（73 files, 14 streams）+ `bun run docs:check`（483 ops, 29 groups）→ **全部 exit 0**
+  - `bun run --cwd packages/overlay build` → **`vite v6.4.6` 生产构建成功 + `renderer public surface check passed (1 assignment, 1 declared global)`**
+
+### 3. 隔离实机升级、HTTP 探针与有头可见 Chromium（`headless: false`）视觉复核回执
+
+- **隔离环境与凭据安全**：以 `home-bz`（`PRE_USER_VERSION=33`，`PRE_SESSIONS=10`，`VERIFY_HOME_AUTH_FILES=0`）完整副本在独立端口 `127.0.0.1:18577` 启动干净 `HEAD` 快照服务；结束时 `PORT_18577_LISTENERS_AFTER=0`，全程 0 `pageerror`。
+- **OCV2 `v33 → v34` 保留数据升级实测**：`PRE_USER_VERSION=33 PRE_SESSIONS=10` → **`POST_USER_VERSION=34 HAS_V34_TABLE=true SESSIONS_PRESERVED=10`**。
+- **实时 HTTP 探针回执**：
+  - `BY-01`：`GET /gateway/stats?limit=1` → `200`（`total` 与 `summary.total_tasks` 同源一致，另由后端单测实测多任务分页下 `limit=1` 仍保留全量聚合统计）
+  - `BY-03`：创建会话 → 创建 Goal A (`200`) → 完成 Goal A (`200`) → 创建 Goal B (`200`) → 重放旧 `requestID`（Goal A）→ **`409 revision_conflict`**
+  - `BY-04`：`GET /task/:id/conversation/events?cursor=9` → **`400`**
+  - `BY-05` + `BY-06`：`GET /file/content` 返回 `entryIdentity` → 首次 `PATCH /file/content` (`200`) 返回更新后的 `entryIdentity` → 连续第二次受保护 `PATCH` 直接成功 (`200`)；Windows 仅大小写重命名后 `GET /file/download` 返回规范磁盘拼写 `attachment; filename*=UTF-8''caseverifylive.md`
+  - `BY-07`：`GET /expert-squad/search?search=finance` → **`400`**（`?query=finance` → `200`）；`GET /space/artifacts?query=harbor` → **`400`**（`?search=harbor` → `200`）
+  - `BY-08`：`POST /pty`（`profileID="pwsh"`, `size: { rows: 28, cols: 96 }`）→ `200` 返回 `size: { rows: 28, cols: 96 }`；`PUT /pty/:id` 调整为 `{ rows: 38, cols: 124 }` → `200` 与后续 `GET /pty/:id` 均精确返回 `{ rows: 38, cols: 124 }`
+  - `BZ-05` 后端：`GET /work-ledger?search=bilingual` → `200`，精准命中 `chat:Harbor / 交接 · Runbook`
+- **Windows Node.js Playwright 有头可见 Chromium（`headless: false`，11 组全视口 PNG 均经高分辨率人工逐张目视复核）**：
+  1. `v01-bz01-quick-open-from-settings.png`（`1440×900` `en-US` Dark `100%`）：设置页自动关闭（`primaryActive="true"`, `primaryInert=false`），右侧打开 `Launch.md` 精准定位于 `L163 ## Phase 11 · 验收`，顶部面包屑 `h2 Phase 11 · 验收`、徽章 `L163`，焦点落入 CodeMirror 编辑器 `cm-content`。
+  2. `v02-bz02-preview-find-copy.png`（`1280×720` `en-US` Dark `110%`）：Markdown 预览 `Ctrl+F` 搜索 `Phase 11` 高亮命中，面包屑同步更新为 `h2 Phase 11 · 验收`，徽章显示 `✓ L163` 且剪贴板实测为 `Launch.md:L163`。
+  3. `v03a-bz03-board-siblings.png` & `v03b-bz03-board-gz26.png`（`1280×720` `en-US` Light `110%`）：`dispatch` 搜索下双草稿清晰展示 `Harbor dispatch rev… — Guangzhou` 与 `Harbor dispatch revi… — Shanghai`（`scrollH=35, clientH=35` 无截断）；搜索 `GZ-26` 后卡片摘要清晰展示 `…turnover. 台账编号 GZ-26`（完整落于两行内无截断）。
+  4. `v04-bz04-diagram-fit.png`（`1280×720` `zh-CN` Dark `100%`，右侧资源管理器展开）：`跨境物流流程` 经`原始大小`切回`适合窗口`后 `scrollLeft=0`、`scrollWidth=532 === clientWidth=532`，6 个节点`订舱 → 装箱 → 报关 → 装船 → 清关 → 派送`完整居中无裁切。
+  5. `v05a-bz05-global-search-bilingual.png` & `v05b-bz05-shortcuts-about.png`（`1280×720` `zh-CN`/`en-US` Light）：`Ctrl+G` 搜索 `bilingual` 直接命中 `Harbor / 交接 · Runbook`；设置 → 关于 → 快捷键清单清晰列出 `Search Ctrl+G`。
+  6. `v06-bz06-expanded-menu-explorer.png`（`1280×720` `zh-CN` Dark `100%`，右侧资源管理器展开）：展开态 `:popover-open` 弹窗中点击`下载`菜单，右边缘与触发按钮零像素偏差对齐（`triggerRight=1053`, `menuRight=1053`, `deltaRight=0px`）。
+  7. `v07-bz07-chart-download-menu.png`（`1440×900` `zh-CN` Dark `100%`）：Chart 卡片无重复 Vega `...` 菜单（`vegaActions=0`），顶栏`下载`菜单统一展示 `各港口 Units 对比.png`、`各港口 Units 对比.svg`、`各港口 Units 对比.vl.json`。
+  8. `v08-bz08-flat-ledger-220px.png`（`1280×720` `zh-CN` Light `100%`）：单一列表侧栏拖至 `220px` 最小宽度时，`repo-one` / `repo-two` 项目徽章自然换至第二行，`truncated=false` 且 `verticallyClipped=false`（`badgeHeight=15`, `rowButtonHeight=36`），零水平/垂直裁切。
+  9. `v09-bz09-release-notes-quick-open.png`（`1280×720` `en-US` Light `100%`）：更新日志搜索 `Quick Open` 时，`v0.3.12` 预览行居中展示并 `<mark>` 高亮 `…diff/VCS commit flows, Quick Open, LSP diagnostics…`。
