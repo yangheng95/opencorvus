@@ -108,7 +108,11 @@ export const GlobalUserMemoryNoteTable = sqliteTable(
     source_session_id: text().references(() => SessionTable.id, { onDelete: "set null" }),
     ...Timestamps,
   },
-  (table) => [index("global_user_memory_note_time_idx").on(table.time_created, table.id)],
+  (table) => [
+    index("global_user_memory_note_time_idx").on(table.time_created, table.id),
+    index("global_user_memory_note_source_project_idx").on(table.source_project_id),
+    index("global_user_memory_note_source_session_idx").on(table.source_session_id),
+  ],
 )
 
 export const WelcomeSuggestionCacheTable = sqliteTable(

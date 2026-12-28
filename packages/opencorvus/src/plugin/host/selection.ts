@@ -1,5 +1,5 @@
 import { resolveRuntimeProfile } from "@/runtime/extension-host"
-import { type HookEntry, log, type RuntimeHooks, PluginManifest, pluginFileKind, readPluginManifest } from "./contracts"
+import { type HookEntry, log, PluginManifest, pluginFileKind, readPluginManifest } from "./contracts"
 import { credentials, sessions, INTERNAL_PLUGINS } from "./internal-providers"
 import { Instance } from "../../project/instance"
 import { IN_PROCESS_BASE_URL } from "@/server/in-process-client"
@@ -17,9 +17,10 @@ import {
 } from "./artifacts"
 import { pathToFileURL } from "node:url"
 import { Config } from "../../config/config"
+import { PluginHookLifetime } from "./hook-lifetime"
 import { BunProc } from "../../bun"
 
-export async function loadSelection(specifiers: readonly string[]) {
+export async function loadSelection(specifiers: readonly string[], lifetime = new PluginHookLifetime()) {
   const profile = resolveRuntimeProfile()
   const hooks: HookEntry[] = []
   const baseInput = {
@@ -31,9 +32,14 @@ export async function loadSelection(specifiers: readonly string[]) {
     serverUrl: new URL(IN_PROCESS_BASE_URL),
   }
 
-  function pluginInput(resources: PluginResources = emptyResources(), specifier = "anonymous"): PluginInput {
+  function pluginInput(
+    resources: PluginResources,
+    specifier: string,
+    initialization: PluginInput["initialization"],
+  ): PluginInput {
     return {
       ...baseInput,
+      initialization,
       process: supervisedHostProcessFacade(`plugin:${specifier}`, false),
       resources,
     }
@@ -51,7 +57,8 @@ export async function loadSelection(specifiers: readonly string[]) {
             specifier,
             opencorvus_version: Installation.VERSION,
           }).sha256,
-          hook: (await plugin(pluginInput(emptyResources(), specifier))) as RuntimeHooks,
+          hook: await lifetime.run(`initialization (${specifier})`, context =>
+            plugin(pluginInput(emptyResources(), specifier, context))),
         })
       } catch (cause) {
         throw pluginFailure("initialization", specifier, cause)
@@ -95,7 +102,8 @@ export async function loadSelection(specifiers: readonly string[]) {
           specifier: diagnosticSpecifier,
           serviceID,
           revision: moduleRevision,
-          hook: await fn(pluginInput(resources, diagnosticSpecifier)),
+          hook: await lifetime.run(`initialization (${diagnosticSpecifier})`, context =>
+            fn(pluginInput(resources, diagnosticSpecifier, context))),
         })
       }
       if (loaded.length === 0) throw new Error("Plugin module does not export a plugin factory")

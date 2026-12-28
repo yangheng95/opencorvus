@@ -176,8 +176,14 @@ describe("Clean OCV2 database baseline, legacy auto-archival, incremental migrat
     ]
     try {
       baseline.exec("PRAGMA journal_mode=WAL")
-      baseline.exec(DATABASE_MIGRATIONS[0]!.ddl!)
-      for (const migration of DATABASE_MIGRATIONS.slice(1, from)) baseline.exec(migration.sql!)
+      // Build the empty historical schema from its last complete definition.
+      // Data-only steps have no SQL to execute before the fixture rows exist.
+      const steps = DATABASE_MIGRATIONS.slice(0, from)
+      const anchor = steps.findLast(step => step.ddl !== undefined)!
+      baseline.exec(anchor.ddl!)
+      for (const step of steps.slice(anchor.version)) {
+        if (step.sql) baseline.exec(step.sql)
+      }
       baseline.exec(`PRAGMA application_id = ${DATABASE_APPLICATION_ID}; PRAGMA user_version = ${from}`)
       baseline.run("INSERT INTO database_authority(key, instance_id, time_created) VALUES('primary', ?, 1)", [identity])
       baseline.run(
@@ -191,11 +197,11 @@ describe("Clean OCV2 database baseline, legacy auto-archival, incremental migrat
           VALUES('source', 's', 2, 2, '{"role":"user","author":"user"}'),
                 ('msg_running', 's', 3, 3, '{"role":"user","author":"user"}');
         INSERT INTO engine_task(id,project_id,source,product_pillar,title,request,system_artifacts,priority,time_created)
-          VALUES('task','p','test','code','Migration','Read input','[]','normal',1);
+          VALUES('tsk_history','p','test','code','Migration','Read input','[]','normal',1);
         INSERT INTO engine_task_root_ingress_policy(id,semantic_turn_limit,activation_limit,time_created)
           VALUES('policy',1,1,1);
         INSERT INTO engine_task_root_ingress(id,task_id,project_id,execution_epoch,sequence,source,source_id,policy_id,time_accepted)
-          VALUES('ingress','task','p',1,1,'message','source','policy',2);
+          VALUES('ingress','tsk_history','p',1,1,'message','source','policy',2);
         INSERT INTO protocol_event(id,kind,type,aggregate_type,aggregate_id,source,seq,emitted_at,payload)
           VALUES('execution','event','agent.execution.lifecycle','session','s','session',1,3,
             '{"inputMessageID":"msg_running","status":{"type":"streaming"}}');
@@ -259,6 +265,9 @@ describe("Clean OCV2 database baseline, legacy auto-archival, incremental migrat
       const marked = "SELECT rowid, id, data FROM message WHERE session_id = 's' AND json_extract(data, '$.pendingDelivery') = 1"
       expect(queryAllFinalized(original, marked + " ORDER BY rowid")).toEqual(deliveries)
       expect(Database.allFinalized(marked + " ORDER BY rowid")).toEqual(deliveries)
+      // A full schema rebuild changes index creation order. Give SQLite the
+      // real marker selectivity before comparing two session_id access paths.
+      Database.use(db => db.run("ANALYZE message"))
       expect(Database.allFinalized(`EXPLAIN QUERY PLAN ${marked}`)).toMatchObject([
         { detail: expect.stringContaining("message_pending_delivery_idx") },
       ])

@@ -1,6 +1,7 @@
 import { extensionExecution, sessionExecution } from "@/application/execution"
 import { Config } from "@/config/config"
-import { type PluginServiceRegistration } from "@opencorvus-ai/plugin"
+import type { PluginHookContext, PluginServiceRegistration } from "@opencorvus-ai/plugin"
+import { PluginHookError, PluginHookLifetime, publishHookOutput } from "./hook-lifetime"
 import {
   PluginServiceRegistrationSchema, type PluginServiceInfo,
   PluginServiceRegistrationError, PluginServiceDuplicateIDError, type HookEntry,
@@ -21,59 +22,51 @@ import {
 } from "@/hooks/dispatch"
 import { DeclarativeHooks } from "@/hooks"
 
-export async function prepareGeneration(config: Config.Info) {
+export async function prepareGeneration(config: Config.Info, parent?: AbortSignal) {
   const specifiers = config.plugin ?? []
   const selectedSpecifiers = Object.freeze([...specifiers])
-  const { hooks, profile } = await loadSelection(selectedSpecifiers)
-  const host = ExtensionHost.create({ profile })
-  for (let index = 0; index < hooks.length; index++) {
-    const entry = hooks[index]!
-    await host.register({
-      id: `${entry.owner}:${index}:${entry.specifier}`,
-      kind: entry.owner === "internal" ? "auth-plugin" : "js-plugin",
-      register(ctx) {
-        for (const key of Object.keys(entry.hook) as Array<keyof RuntimeHooks>) {
-          if (key === "auth" || key === "event" || key === "service" || key === "provider" || key === "config") {
-            continue
-          }
-          const fn = entry.hook[key]
-          if (typeof fn !== "function") continue
-          ctx.registerHook(String(key), async (eventName, hookInput, hookOutput) => {
-            try {
-              await (fn as (input: unknown, output: unknown) => unknown)(hookInput, hookOutput)
-            } catch (cause) {
-              throw pluginFailure(`hook ${eventName}`, entry.specifier, cause)
-            }
-          })
-        }
-      },
-    })
-  }
+  const lifetime = new PluginHookLifetime(parent)
+  const { hooks, profile } = await loadSelection(selectedSpecifiers, lifetime)
+  const host = ExtensionHost.create({ profile, lifetime })
   try {
+    for (const [index, entry] of hooks.entries()) {
+      await host.register({
+        id: `${entry.owner}:${index}:${entry.specifier}`,
+        kind: entry.owner === "internal" ? "auth-plugin" : "js-plugin",
+        register(ctx) {
+          for (const key of Object.keys(entry.hook) as Array<keyof RuntimeHooks>) {
+            if (key === "auth" || key === "event" || key === "service" || key === "provider" || key === "config") {
+              continue
+            }
+            const fn = entry.hook[key]
+            if (typeof fn !== "function") continue
+            ctx.registerHook(String(key), async (eventName, input, output, context) => {
+              try {
+                const invoke = fn as (input: unknown, output: unknown, context?: PluginHookContext) => unknown
+                await invoke(input, output, context)
+              } catch (cause) {
+                throw pluginFailure(`hook ${eventName}`, entry.specifier, cause)
+              }
+            })
+          }
+        },
+      })
+    }
+    let staged = config
     for (const entry of hooks) {
-      if (!entry.hook.config) continue
+      const configure = entry.hook.config
+      if (!configure) continue
       try {
-        await entry.hook.config(config)
+        staged = await lifetime.transform(`config (${entry.specifier})`, undefined, staged,
+          (_, draft, context) => configure.call(entry.hook, draft, context))
       } catch (cause) {
         throw pluginFailure("config hook", entry.specifier, cause)
       }
     }
-    const services = await registerServices({ hooks, host })
-    const pending = new Set<Promise<unknown>>()
-    async function run<T>(fn: () => Promise<T>): Promise<T> {
-      const operation = Promise.resolve().then(fn)
-      pending.add(operation)
-      try {
-        return await operation
-      } finally {
-        pending.delete(operation)
-      }
-    }
-    async function retire() {
-      while (pending.size) await Promise.allSettled([...pending])
-      await host.dispose()
-    }
-    return { specifiers: selectedSpecifiers, hooks, host, services, run, retire }
+    const services = await registerServices({ hooks, host, lifetime })
+    if (lifetime.signal.aborted) throw new PluginHookError("PLUGIN_HOOK_CANCELLED", "initialization")
+    publishHookOutput(config, staged)
+    return { specifiers: selectedSpecifiers, hooks, host, services, lifetime, retire: host.dispose }
   } catch (error) {
     await host.dispose()
     throw error
@@ -84,8 +77,9 @@ type Generation = Awaited<ReturnType<typeof prepareGeneration>>
 
 // Keep shells, tools and the one directory lifecycle dispatcher mounted across selections.
 export async function loadState(config: Config.Info) {
-  let current = await prepareGeneration(config)
-  const host = ExtensionHost.create({ profile: current.host.profile, plugins: () => current })
+  const lifetime = new PluginHookLifetime()
+  let current = await prepareGeneration(config, lifetime.signal)
+  const host = ExtensionHost.create({ profile: current.host.profile, plugins: () => current, lifetime })
   if (host.profile.features.coreTools) {
     await host.register({
       id: "builtin:tool-registry",
@@ -213,8 +207,13 @@ export async function loadState(config: Config.Info) {
     host,
     unregisterLifecycle,
     directory,
+    signal: lifetime.signal,
     get current() { return current },
     async replace(next: Generation) {
+      if (host.disposed) {
+        await next.retire()
+        throw new PluginHookError("PLUGIN_HOOK_CANCELLED", "replacement")
+      }
       const previous = current
       current = next
       await previous.retire()
@@ -242,7 +241,11 @@ function manifestServiceOwner(entry: { specifier: string; serviceID?: string }) 
   return entry.serviceID ? `${entry.specifier}\u0000${entry.serviceID}` : undefined
 }
 
-async function registerServices(current: { hooks: HookEntry[]; host: ReturnType<typeof ExtensionHost.create> }) {
+async function registerServices(current: {
+  hooks: HookEntry[]
+  host: ReturnType<typeof ExtensionHost.create>
+  lifetime: PluginHookLifetime
+}) {
   const services = new Map<string, PluginServiceInfo>()
   const manifestOwners = new Map<string, { specifier: string; serviceID: string }>()
   const fulfilledManifestOwners = new Set<string>()
@@ -253,11 +256,15 @@ async function registerServices(current: { hooks: HookEntry[]; host: ReturnType<
     }
   }
   for (const entry of current.hooks) {
-    if (!entry.hook.service) continue
+    const service = entry.hook.service
+    if (!service) continue
     let registrations: PluginServiceRegistration[]
     try {
-      registrations = registrationList(await entry.hook.service())
+      registrations = registrationList(await current.lifetime.run(
+        `service (${entry.specifier})`, context => service.call(entry.hook, context),
+      ))
     } catch (cause) {
+      if (cause instanceof PluginHookError) throw cause
       const message = cause instanceof Error ? cause.message : String(cause)
       throw new PluginServiceRegistrationError(
         { message, serviceID: entry.serviceID, specifier: entry.specifier },

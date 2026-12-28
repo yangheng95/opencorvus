@@ -57,6 +57,8 @@ export type ProviderContext = {
 type UserMessage = Extract<VisibleMessage, { role: "user" }>
 
 export type PluginInput = {
+  /** Valid only while the factory initializes this plugin. */
+  readonly initialization?: PluginHookContext
   credentials: PluginCredentials
   sessions: PluginSessions
   project: Project
@@ -65,6 +67,13 @@ export type PluginInput = {
   serverUrl: URL
   process: ProcessFacade
   resources: PluginResources
+}
+
+/** The host revokes the signal on return, timeout, caller cancellation or retirement. */
+export type PluginHookContext = {
+  readonly signal: AbortSignal
+  /** Absolute deadline in milliseconds since the Unix epoch. */
+  readonly deadline: number
 }
 
 export type Plugin = (input: PluginInput) => Promise<Hooks>
@@ -242,9 +251,9 @@ export type ProviderHook = {
 }
 
 export interface Hooks {
-  event?: (input: { event: Event; signal?: AbortSignal }) => Promise<void>
-  service?: () => Promise<PluginServiceRegistration | PluginServiceRegistration[] | void>
-  config?: (input: Config) => Promise<void>
+  event?: (input: { event: Event; signal?: AbortSignal }, context?: PluginHookContext) => Promise<void>
+  service?: (context?: PluginHookContext) => Promise<PluginServiceRegistration | PluginServiceRegistration[] | void>
+  config?: (input: Config, context?: PluginHookContext) => Promise<void>
   auth?: AuthHook
   provider?: ProviderHook
   /**
@@ -260,6 +269,7 @@ export interface Hooks {
       variant?: string
     },
     output: { message: UserMessage; parts: Part[] },
+    context?: PluginHookContext,
   ) => Promise<void>
   /**
    * Modify parameters sent to LLM
@@ -273,22 +283,27 @@ export interface Hooks {
       maxOutputTokens: number | undefined
       options: Record<string, unknown>
     },
+    context?: PluginHookContext,
   ) => Promise<void>
   "chat.headers"?: (
     input: { sessionID: string; agent: string; model: Model; provider: ProviderContext; message: UserMessage },
     output: { headers: Record<string, string> },
+    context?: PluginHookContext,
   ) => Promise<void>
   "command.execute.before"?: (
     input: { command: string; sessionID: string; arguments: string },
     output: { parts: Part[] },
+    context?: PluginHookContext,
   ) => Promise<void>
   "tool.execute.before"?: (
     input: { tool: string; sessionID: string; callID: string; abortSignal?: AbortSignal },
     output: { args: unknown },
+    context?: PluginHookContext,
   ) => Promise<void>
   "shell.env"?: (
     input: { cwd: string; sessionID?: string; callID?: string },
     output: { env: Record<string, string> },
+    context?: PluginHookContext,
   ) => Promise<void>
   "tool.execute.after"?: (
     input: { tool: string; sessionID: string; callID: string; args: unknown; abortSignal?: AbortSignal },
@@ -297,6 +312,7 @@ export interface Hooks {
       output: string
       metadata: Record<string, unknown>
     },
+    context?: PluginHookContext,
   ) => Promise<void>
   "experimental.chat.messages.transform"?: (
     input: {},
@@ -306,12 +322,14 @@ export interface Hooks {
         parts: Part[]
       }[]
     },
+    context?: PluginHookContext,
   ) => Promise<void>
   "experimental.chat.system.transform"?: (
     input: { sessionID?: string; model: Model },
     output: {
       system: string[]
     },
+    context?: PluginHookContext,
   ) => Promise<void>
   /**
    * Called before session compaction starts. Allows plugins to append
@@ -319,13 +337,22 @@ export interface Hooks {
    *
    * - `context`: Additional context strings appended to the default prompt
    */
-  "experimental.session.compacting"?: (input: { sessionID: string; abortSignal?: AbortSignal }, output: { context: string[] }) => Promise<void>
+  "experimental.session.compacting"?: (
+    input: { sessionID: string; abortSignal?: AbortSignal },
+    output: { context: string[] },
+    context?: PluginHookContext,
+  ) => Promise<void>
   "experimental.text.complete"?: (
     input: { sessionID: string; messageID: string; partID: string },
     output: { text: string },
+    context?: PluginHookContext,
   ) => Promise<void>
   /**
    * Modify tool definitions (description and parameters) sent to LLM
    */
-  "tool.definition"?: (input: { toolID: string }, output: { description: string; parameters: ZodType }) => Promise<void>
+  "tool.definition"?: (
+    input: { toolID: string },
+    output: { description: string; parameters: ZodType },
+    context?: PluginHookContext,
+  ) => Promise<void>
 }

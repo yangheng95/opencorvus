@@ -1,5 +1,6 @@
 import { reconcilePlugins, sameSpecifiers, state, activeProfilesByDirectory } from "./state-and-services"
-import type { Hooks } from "@opencorvus-ai/plugin"
+import { PluginHookLifetime, publishHookOutput } from "./hook-lifetime"
+import type { Hooks, PluginHookContext } from "@opencorvus-ai/plugin"
 import type { ProviderInfo } from "@/provider/model-schema"
 import type { Message } from "@/session/message"
 import type { PromptInput } from "@/session/prompt/schema"
@@ -20,12 +21,14 @@ export async function services() {
   return (await state()).current.services
 }
 
-export async function withServices<T>(use: (registry: Awaited<ReturnType<typeof services>>) => Promise<T>) {
+export async function withServices<T>(
+  use: (registry: Awaited<ReturnType<typeof services>>, context: PluginHookContext) => Promise<T>,
+) {
   const { current } = await state()
-  return current.run(() => use(current.services))
+  return current.lifetime.run("service request", context => use(current.services, context))
 }
 
-type HookName = Exclude<keyof Hooks, "auth" | "event" | "service" | "provider">
+type HookName = Exclude<keyof Hooks, "auth" | "event" | "service" | "provider" | "config">
 type HookArgs<Name extends HookName> = Parameters<Required<Hooks>[Name]>
 
 // The host prepares commands before assigning part identities and passes native
@@ -118,25 +121,33 @@ export async function triggerPhysicalProvider<
   Output = Parameters<Required<PhysicalProviderHooks>[Name]>[1],
 >(name: Name, input: Input, output: Output): Promise<Output> {
   const generation = (await state()).current
-  return generation.run(() => applyPhysicalProviderHooks(name, input, output, generation.hooks))
+  return applyPhysicalProviderHooks(name, input, output, generation.hooks, generation.lifetime)
 }
 
 export async function applyPhysicalProviderHooks<
   Name extends keyof Required<PhysicalProviderHooks>,
   Input = Parameters<Required<PhysicalProviderHooks>[Name]>[0],
   Output = Parameters<Required<PhysicalProviderHooks>[Name]>[1],
->(name: Name, input: Input, output: Output, entries: HookEntry[]): Promise<Output> {
+>(
+  name: Name,
+  input: Input,
+  output: Output,
+  entries: HookEntry[],
+  lifetime = new PluginHookLifetime(),
+): Promise<Output> {
+  let staged = output
   for (const entry of entries) {
     if (entry.owner !== "internal") continue
     const fn = entry.hook[name]
     if (!fn) continue
     try {
-      await (fn as (input: Input, output: Output) => unknown)(input, output)
+      const invoke = fn as (input: Input, output: Output, context: PluginHookContext) => unknown
+      staged = await lifetime.transform(`${name} (${entry.specifier})`, input, staged, invoke)
     } catch (cause) {
       throw pluginFailure(`physical Provider hook ${String(name)}`, entry.specifier, cause)
     }
   }
-  return output
+  return publishHookOutput(output, staged)
 }
 
 /** Explicit selection belongs to the supplied candidate, including an empty selection. */

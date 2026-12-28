@@ -149,6 +149,7 @@ export const EngineTaskTable = sqliteTable(
   },
   (table) => [
     index("engine_task_project_idx").on(table.project_id),
+    index("engine_task_session_idx").on(table.session_id),
     index("engine_task_time_created_idx").on(table.time_created, table.id),
     index("engine_task_project_time_created_idx").on(table.project_id, table.time_created, table.id),
     index("engine_task_time_archived_idx").on(table.time_archived),

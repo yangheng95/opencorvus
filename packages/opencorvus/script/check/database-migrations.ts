@@ -62,6 +62,10 @@ const sqlOnlyIndexes = [
   "rsi_plan_member.rsi_plan_member_revision",
   "rsi_operation.rsi_operation_scope_kind_updated",
   "rsi_operation.rsi_operation_scope_non_observe",
+  // v39 deletion references on the retained v16 tables.
+  "rsi_capsule_v16.rsi_capsule_v16_project_idx",
+  "rsi_capsule_v16.rsi_capsule_v16_source_session_idx",
+  "rsi_skill_v16.rsi_skill_v16_project_idx",
 ]
 
 // Omitted actions mean SQLite's NO ACTION. Keep composite relationships intact:
@@ -250,6 +254,7 @@ export function checkDatabaseMigrations() {
       INSERT INTO artifact_space_pin VALUES('ia:s:a','p',71),('orphan','p',1);
       INSERT INTO database_derived_index(name,definition_version,rebuilt_at)
         VALUES('artifact_space_fts','artifact_space_fts@v1-han-space',1);`],
+    [38, "DROP INDEX protocol_event_stream_idx"],
   ])
   const snapshots = new Map<number, Buffer>()
   migrateSchema({

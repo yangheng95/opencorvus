@@ -17,11 +17,7 @@ const mounted = createInstanceState(
   async loaded => {
     loaded.unregisterLifecycle()
     activeProfilesByDirectory.delete(loaded.directory)
-    try {
-      await loaded.host.dispose()
-    } finally {
-      await loaded.current.retire()
-    }
+    await loaded.host.dispose()
   },
   "plugin",
 )
@@ -37,7 +33,7 @@ export async function reconcilePlugins(config: Config.Info) {
   if (sameSpecifiers(loaded.current.specifiers, config.plugin ?? [])) return
   await using lock = await Lock.write("plugin-generation:" + Instance.directory)
   if (sameSpecifiers(loaded.current.specifiers, config.plugin ?? [])) return
-  const next = await prepareGeneration(config)
+  const next = await prepareGeneration(config, loaded.signal)
   try {
     for (const id of next.services.keys()) {
       if (!loaded.current.services.has(id) && loaded.host.listServices().has(id))

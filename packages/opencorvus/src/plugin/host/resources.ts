@@ -1,3 +1,4 @@
+import { PluginHookError } from "./hook-lifetime"
 import type { PluginResources, PluginResourceManifestEntry, PluginResource } from "@opencorvus-ai/plugin"
 import path from "node:path"
 import { capturePluginResource, publishPluginResource } from "./artifacts"
@@ -71,6 +72,7 @@ export async function createPluginResources(
 }
 
 export function pluginFailure(phase: string, specifier: string, cause: unknown) {
+  if (cause instanceof PluginHookError) return cause
   const message = cause instanceof Error ? cause.message : String(cause)
   return new Error(`Plugin ${phase} failed for ${specifier}: ${message}`, { cause })
 }

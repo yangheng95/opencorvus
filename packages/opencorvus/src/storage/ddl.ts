@@ -1,3 +1,4 @@
+import { RSI_DELETION_INDEXES_V39_DDL } from "./migrations/deletion-and-protocol-indexes-v39"
 import { DISPATCH_CANCELLED_OUTCOME_V38_DDL } from "./migrations/dispatch-cancelled-outcome-v38"
 import { CHANNEL_DELIVERY_REJECTION_V37_DDL } from "./migrations/structural-integrity-and-delivery-v37"
 import { PROVIDER_UNMEASURED_ATTEMPT_V34_DDL } from "./migrations/provider-unmeasured-attempt-v34"
@@ -370,4 +371,5 @@ export const SCHEMA_DDL = [
   USAGE_ATTRIBUTION_DIMENSIONS_V35_DDL,
   CHANNEL_DELIVERY_REJECTION_V37_DDL,
   DISPATCH_CANCELLED_OUTCOME_V38_DDL,
+  RSI_DELETION_INDEXES_V39_DDL,
 ].join("\n\n")

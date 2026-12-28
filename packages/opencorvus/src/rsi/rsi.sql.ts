@@ -228,6 +228,7 @@ export const RsiGenomeGenerationTable = sqliteTable(
   (table) => [
     primaryKey({ name: "rsi_genome_generation_pk", columns: [table.scope_key, table.commit_sha] }),
     index("rsi_genome_generation_scope_time_idx").on(table.scope_key, table.time_created),
+    index("rsi_genome_generation_project_idx").on(table.project_id),
     index("rsi_genome_generation_status_idx").on(table.scope_key, table.status),
   ],
 )
@@ -319,6 +320,7 @@ export const RsiAuditLogTable = sqliteTable(
   },
   (table) => [
     index("rsi_audit_log_scope_time_idx").on(table.scope_key, table.time_created),
+    index("rsi_audit_log_project_idx").on(table.project_id),
     index("rsi_audit_log_action_time_idx").on(table.action, table.time_created),
   ],
 )

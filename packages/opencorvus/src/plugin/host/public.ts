@@ -1,3 +1,4 @@
+export { PluginHookError } from "./hook-lifetime"
 export {
   PluginServiceNotFoundError,
   PluginServiceRegistrationError,

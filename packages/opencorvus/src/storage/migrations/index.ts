@@ -1,3 +1,4 @@
+import { DELETION_AND_PROTOCOL_INDEXES_V39_DDL } from "./deletion-and-protocol-indexes-v39"
 import { DISPATCH_CANCELLED_OUTCOME_V38_DDL } from "./dispatch-cancelled-outcome-v38"
 import {
   STRUCTURAL_INTEGRITY_AND_DELIVERY_V37_DDL,
@@ -249,5 +250,10 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
     version: 38,
     name: "Admit targeted worker cancellation outcome on dispatch settlement",
     sql: DISPATCH_CANCELLED_OUTCOME_V38_DDL,
+  },
+  {
+    version: 39,
+    name: "Index project and session deletion references and sparsify protocol event correlations",
+    sql: DELETION_AND_PROTOCOL_INDEXES_V39_DDL,
   },
 ]

@@ -72,7 +72,7 @@ export const ProtocolEventTable = sqliteTable(
       .where(
         sql`${table.aggregate_type} = 'session' AND ${table.type} IN ('mission.execution.opened','mission.execution.closing','mission.execution.closed') AND ${table.correlation_id} IS NOT NULL`,
       ),
-    index("protocol_event_task_idx").on(table.task_id, table.seq),
+    index("protocol_event_task_idx").on(table.task_id, table.seq).where(sql`${table.task_id} IS NOT NULL`),
     check("protocol_event_task_identity_shape", sql`${table.aggregate_type} <> 'task' OR ${table.task_id} IS NULL`),
     check(
       "protocol_event_session_identity_shape",
@@ -89,18 +89,18 @@ export const ProtocolEventTable = sqliteTable(
       AND (${table.type} NOT IN ('task.completed','task.failed','task.cancelled') OR json_type(${table.payload}, '$.timeCompleted') IS NULL)
     `,
     ),
-    index("protocol_event_session_idx").on(table.session_id, table.seq),
-    index("protocol_event_interaction_idx").on(table.interaction_id, table.seq),
-    index("protocol_event_stream_idx").on(table.stream_id, table.seq),
+    index("protocol_event_session_idx").on(table.session_id, table.seq).where(sql`${table.session_id} IS NOT NULL`),
+    index("protocol_event_interaction_idx")
+      .on(table.interaction_id, table.seq)
+      .where(sql`${table.interaction_id} IS NOT NULL`),
+    index("protocol_event_stream_idx").on(table.stream_id, table.seq).where(sql`${table.stream_id} IS NOT NULL`),
     index("protocol_event_type_idx").on(table.type),
-    index("protocol_event_task_type_session_status_idx").on(
-      table.task_id,
-      table.type,
-      table.session_id,
-      table.emitted_at,
-      table.seq,
-    ),
-    index("protocol_event_session_type_status_order_idx").on(table.session_id, table.type, table.emitted_at, table.seq),
+    index("protocol_event_task_type_session_status_idx")
+      .on(table.task_id, table.type, table.session_id, table.emitted_at, table.seq)
+      .where(sql`${table.task_id} IS NOT NULL`),
+    index("protocol_event_session_type_status_order_idx")
+      .on(table.session_id, table.type, table.emitted_at, table.seq)
+      .where(sql`${table.session_id} IS NOT NULL`),
   ],
 )
 

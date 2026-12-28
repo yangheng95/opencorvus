@@ -1,4 +1,6 @@
 import z from "zod"
+import type { PluginHookContext } from "@opencorvus-ai/plugin"
+import { PluginHookLifetime, publishHookOutput } from "../plugin/host/hook-lifetime"
 
 const BuiltinRuntimeProfileIDSchema = z.enum(["cli-minimal", "studio-full"])
 type BuiltinRuntimeProfileID = z.infer<typeof BuiltinRuntimeProfileIDSchema>
@@ -221,6 +223,7 @@ export type ExtensionHookHandler = (
   eventName: string,
   input: unknown,
   output: unknown,
+  context?: PluginHookContext,
 ) => void | Promise<void>
 
 interface ExtensionToolProviderDescriptor<ToolDef = unknown> {
@@ -284,12 +287,12 @@ interface ActiveExtensionRecord {
   readonly id: string
   readonly kind: ExtensionKind
   readonly disposers: ExtensionDisposer[]
-  revoked: boolean
+  readonly controller: AbortController
 }
 
 interface RegisteredHookEntry {
   readonly order: number
-  readonly extensionID: string
+  readonly record: ActiveExtensionRecord
   readonly eventName: string
   readonly handler: ExtensionHookHandler
 }
@@ -332,7 +335,8 @@ export namespace ExtensionHost {
    * on partial registration failure, `unregister`, `reload`, or `dispose`.
    */
   export function create(options?: {
-    plugins?: () => { host: ExtensionHostInstance; run<T>(fn: () => Promise<T>): Promise<T> }
+    plugins?: () => { host: ExtensionHostInstance }
+    lifetime?: PluginHookLifetime
     profile?: RuntimeProfile | RuntimeProfileID
     featureOverrides?: Partial<RuntimeProfileFeatures>
   }): ExtensionHostInstance {
@@ -349,6 +353,7 @@ export namespace ExtensionHost {
         })
       : resolvedBase
 
+    const lifetime = options?.lifetime ?? new PluginHookLifetime()
     const extensions: ActiveExtensionRecord[] = []
     const skipped = new Map<string, ExtensionRegistrationSummary>()
     const hooksByEvent = new Map<string, RegisteredHookEntry[]>()
@@ -369,7 +374,7 @@ export namespace ExtensionHost {
 
     const assertRegistrationActive = (record: ActiveExtensionRecord) => {
       assertLive()
-      if (record.revoked) {
+      if (record.controller.signal.aborted) {
         throw new ExtensionHostError(
           "EXTENSION_RETIRED",
           `Cannot mutate retired extension registration ${JSON.stringify(record.id)}`,
@@ -407,7 +412,7 @@ export namespace ExtensionHost {
         },
         registerHook(eventName, handler) {
           assertRegistrationActive(record)
-          const entry: RegisteredHookEntry = { order: hookSequence++, extensionID, eventName, handler }
+          const entry: RegisteredHookEntry = { order: hookSequence++, record, eventName, handler }
           addHookEntry(entry)
           let active = true
           const dispose = () => {
@@ -465,7 +470,7 @@ export namespace ExtensionHost {
     }
 
     const retireRecord = (record: ActiveExtensionRecord): Promise<void> => {
-      record.revoked = true
+      record.controller.abort()
       const retirement = Promise.resolve().then(async () => {
         const errors = await runDisposersLIFO(record.disposers)
         if (errors.length === 1) throw errors[0]
@@ -511,7 +516,7 @@ export namespace ExtensionHost {
         id: descriptor.id,
         kind: descriptor.kind,
         disposers: [],
-        revoked: false,
+        controller: new AbortController(),
       }
       const ctx = createContext(record)
       // Reserve the identity before invoking user code, including reentrant register().
@@ -525,7 +530,7 @@ export namespace ExtensionHost {
           extensions.push(record)
           return { id: descriptor.id, kind: descriptor.kind, status: "registered" }
         } catch (error) {
-          record.revoked = true
+          record.controller.abort()
           const rollback = await runDisposersLIFO(record.disposers)
           if (rollback.length) throw new AggregateError([error, ...rollback], `Extension ${descriptor.id} registration failed`, { cause: error })
           throw error
@@ -567,14 +572,22 @@ export namespace ExtensionHost {
     }
 
     const dispose = (): Promise<void> => {
+      if (disposal) return disposal
       isDisposed = true
-      return disposal ??= drain()
+      // Publish the drain before revocation can re-enter dispose via an abort listener.
+      const completion = Promise.withResolvers<void>()
+      disposal = completion.promise
+      void drain().then(completion.resolve, completion.reject)
+      return disposal
     }
 
     async function drain() {
       const errors: unknown[] = []
+      await lifetime.retire()
       const collectRejection = (reason: unknown, ignoreDisposed = false) => {
-        const failures = reason instanceof AggregateError ? reason.errors : [reason]
+        // Only registration rollback may combine an expected disposal signal
+        // with real failures. Preserve a retiring owner's original error otherwise.
+        const failures = ignoreDisposed && reason instanceof AggregateError ? reason.errors : [reason]
         for (const error of failures) {
           if (ignoreDisposed && error instanceof ExtensionHostError && error.code === "EXTENSION_HOST_DISPOSED") continue
           errors.push(error)
@@ -600,6 +613,8 @@ export namespace ExtensionHost {
           }
         }
       }
+      const plugins = options?.plugins?.()
+      if (plugins) await plugins.host.dispose().catch(collectRejection)
       skipped.clear()
       hooksByEvent.clear()
       services.clear()
@@ -615,9 +630,10 @@ export namespace ExtensionHost {
       input: unknown,
       output: Output,
     ): Promise<Output> => {
+      assertLive()
       if (!eventName) return output
       const plugins = options?.plugins?.()
-      if (plugins) await plugins.run(() => plugins.host.triggerHook(eventName, input, output))
+      if (plugins) await plugins.host.triggerHook(eventName, input, output)
       const exact = hooksByEvent.get(eventName)
       const wildcard = eventName === "*" ? undefined : hooksByEvent.get("*")
       if ((!exact || exact.length === 0) && (!wildcard || wildcard.length === 0)) return output
@@ -636,10 +652,19 @@ export namespace ExtensionHost {
       } else {
         candidates = exact && exact.length > 0 ? [...exact] : [...wildcard!]
       }
-      for (const entry of candidates) {
-        await entry.handler(eventName, input, output)
+      let staged = output
+      for (const { record, handler } of candidates) {
+        if (record.kind === "js-plugin" || record.kind === "auth-plugin") {
+          staged = await lifetime.transform(
+            `${eventName} (${record.id})`, input, staged,
+            (request, draft, context) => handler(eventName, request, draft, context),
+            record.controller.signal,
+          )
+        } else {
+          await handler(eventName, input, staged)
+        }
       }
-      return output
+      return publishHookOutput(output, staged)
     }
 
     const mountedPlugins = options?.plugins
@@ -654,8 +679,8 @@ export namespace ExtensionHost {
           ? new Set(options.excludeExtensionIDs)
           : undefined
       if (!excluded) return true
-      if (exact?.some((entry) => !excluded.has(entry.extensionID))) return true
-      if (wildcard?.some((entry) => !excluded.has(entry.extensionID))) return true
+      if (exact?.some((entry) => !excluded.has(entry.record.id))) return true
+      if (wildcard?.some((entry) => !excluded.has(entry.record.id))) return true
       return false
     }
 
