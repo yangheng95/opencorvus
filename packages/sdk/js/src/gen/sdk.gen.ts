@@ -1250,6 +1250,7 @@ export class Quicknote extends HeyApiClient {
       "x-opencorvus-directory"?: string
       noteID: string
       directory?: string
+      expectedRevision?: number
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -1261,6 +1262,7 @@ export class Quicknote extends HeyApiClient {
             { in: "headers", key: "x-opencorvus-directory" },
             { in: "path", key: "noteID" },
             { in: "query", key: "directory" },
+            { in: "query", key: "expectedRevision" },
           ],
         },
       ],
@@ -2964,7 +2966,7 @@ export class Session extends HeyApiClient {
   /**
    * Delete right sidebar Chat session
    *
-   * Retire a project-bound right sidebar Chat session. Domain-owned sessions retain immutable audit history; standalone sessions report their physical cleanup disposition.
+   * Retire a project-bound right sidebar Chat session. Domain-owned sessions retain immutable audit history. Standalone sessions report their physical cleanup disposition. SessionDeleteResult reports retainedProjectMemoryEntries, the count of unresolved project-memory inputs retained for recovery across the session tree.
    */
   public delete<ThrowOnError extends boolean = false>(
     parameters: {
@@ -3399,7 +3401,7 @@ export class Session2 extends HeyApiClient {
   /**
    * Delete right sidebar Work session
    *
-   * Retire a project-bound right sidebar Work session. Domain-owned sessions retain immutable audit history; standalone sessions report their physical cleanup disposition.
+   * Retire a project-bound right sidebar Work session. Domain-owned sessions retain immutable audit history. Standalone sessions report their physical cleanup disposition. SessionDeleteResult reports retainedProjectMemoryEntries, the count of unresolved project-memory inputs retained for recovery across the session tree.
    */
   public delete<ThrowOnError extends boolean = false>(
     parameters: {
@@ -7608,7 +7610,7 @@ export class Control extends HeyApiClient {
   /**
    * Handle gateway control message
    *
-   * Route a remote/mobile natural-language control message through the shared control plane.
+   * Route a remote/mobile natural-language control message through the shared control plane. The response returns control_session_id, message_id and tool_result_refs. Read assistant text from canonical Session messages. The response omits inline assistant prose.
    */
   public message<ThrowOnError extends boolean = false>(
     parameters: {
@@ -12243,7 +12245,7 @@ export class Task extends HeyApiClient {
   /**
    * Delete task
    *
-   * A committed deletion returns its Task identity and cleanup outcome. Repeat the same deletion to retry cleanup of any reported residue.
+   * Irreversibly tombstone the Task and retain its replayable audit graph. The receipt reports whether Browser Preview targets or evidence remain stored. Repeat the same deletion to retry cleanup of reported residue.
    */
   public delete<ThrowOnError extends boolean = false>(
     parameters: {
@@ -15122,7 +15124,7 @@ export class Message extends HeyApiClient {
   /**
    * Handle desktop panel message with streaming
    *
-   * Stream desktop panel lifecycle events (start, tool, done or error) via Server-Sent Events. Each stream sends start, zero or more tool events, and one terminal done or error event. Subscribe to GET /event for incremental assistant text.
+   * Stream desktop panel lifecycle events (start, tool, done or error) via Server-Sent Events. Each stream sends start, zero or more tool events, and one terminal done or error event. The done event carries the result. The result returns control_session_id, message_id and tool_result_refs. Read assistant text from canonical Session messages. The result omits inline assistant prose. Subscribe to GET /event for incremental assistant text.
    */
   public stream<ThrowOnError extends boolean = false>(
     parameters: {
@@ -15280,7 +15282,7 @@ export class Panel extends HeyApiClient {
   /**
    * Handle desktop panel message
    *
-   * Route a desktop panel chat or button intent through the control message service.
+   * Route a desktop panel chat or button intent through the control message service. The result returns control_session_id, message_id and tool_result_refs. Read assistant text from canonical Session messages. The result omits inline assistant prose.
    */
   public message<ThrowOnError extends boolean = false>(
     parameters: {
@@ -15973,22 +15975,14 @@ export class Project2 extends HeyApiClient {
       "x-opencorvus-directory"?: string
       projectID: string
       directory?: string
-      body: (
-        | unknown
-        | {
-            icon: unknown
-          }
-        | {
-            commands: unknown
-          }
-      ) & {
+      body: unknown & {
         commands?: {
           /**
            * Startup script to run when creating a new workspace (worktree)
            */
-          start?: string
+          start: string
         }
-        icon?: {
+        icon?: unknown & {
           color?: string
           url?: string
         }
@@ -17411,7 +17405,7 @@ export class Inbox extends HeyApiClient {
   /**
    * Enqueue session inbox message
    *
-   * Persist an interactive follow-up (next_turn) or mid-turn steering (next_step) message into the session's durable inbox and wake the driver without blocking on turn completion.
+   * Persist an interactive follow-up (next_turn) or mid-turn steering (next_step) message into the session's durable inbox and wake the driver without blocking on turn completion. Use requestID for idempotent inbox acceptance. The direct /message and /shell endpoints use messageID to identify a message.
    */
   public enqueue<ThrowOnError extends boolean = false>(
     parameters: {
@@ -17816,7 +17810,7 @@ export class Session4 extends HeyApiClient {
   /**
    * Delete session
    *
-   * Retire a Task-, Mission-, Panel- or Global-Chat-owned session as an immutable audit tombstone. A standalone session without durable domain ownership is physically deleted with its conversation runtime data.
+   * Retire a Task-, Mission-, Panel- or Global-Chat-owned session as an immutable audit tombstone. A standalone session without durable domain ownership is physically deleted with its conversation runtime data. SessionDeleteResult reports retainedProjectMemoryEntries, the count of unresolved project-memory inputs retained for recovery across the session tree.
    */
   public delete<ThrowOnError extends boolean = false>(
     parameters: {

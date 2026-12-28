@@ -1493,6 +1493,7 @@ export type CreateQuickNoteResponse = {
   code: 200
   data: {
     note_id: string
+    revision: number
     summary: string
   }
 }
@@ -3688,6 +3689,9 @@ export type GlobalSession = {
   }>
   project: ProjectSummary | null
   projectID: string
+  /**
+   * Historical session-share link metadata retained for storage compatibility. Session sharing is not implemented in this runtime and no route creates or publishes shares.
+   */
   share?: {
     url: string
   }
@@ -6539,6 +6543,7 @@ export type QuickNoteItem = {
   content: string
   id: string
   project_id: string | null
+  revision: number
   status: string
   summary: string
   time_created: number
@@ -7232,6 +7237,9 @@ export type Session = {
     permission: string
   }>
   projectID: string
+  /**
+   * Historical session-share link metadata retained for storage compatibility. Session sharing is not implemented in this runtime and no route creates or publishes shares.
+   */
   share?: {
     url: string
   }
@@ -7817,6 +7825,10 @@ export type SessionDeleteResult =
         message: string
         path: string
       }>
+      /**
+       * Count of unresolved pending project-memory user_message entries referencing this Session tree that remain retained per project-memory recovery rules.
+       */
+      retainedProjectMemoryEntries?: number
       sessionHistoryRetained: true
       sessionID: string
       status: "tombstoned"
@@ -7829,6 +7841,10 @@ export type SessionDeleteResult =
         message: string
         path: string
       }>
+      /**
+       * Count of unresolved pending project-memory user_message entries referencing this Session tree that remain retained per project-memory recovery rules.
+       */
+      retainedProjectMemoryEntries?: number
       retainedWorktrees?: Array<{
         directory: string
         owner: "project_sandbox"
@@ -7845,6 +7861,10 @@ export type SessionDeleteResult =
         message: string
         path: string
       }>
+      /**
+       * Count of unresolved pending project-memory user_message entries referencing this Session tree that remain retained per project-memory recovery rules.
+       */
+      retainedProjectMemoryEntries?: number
       retainedWorktrees?: Array<{
         directory: string
         owner: "project_sandbox"
@@ -8409,12 +8429,18 @@ export type TaskBoundSessionForkError = {
 
 export type TaskDeleteResult =
   | {
+      auditGraphRetained: true
+      browserPreviewEvidenceRetained: boolean
       committed: true
+      disposition: "tombstoned"
       outcome: "deleted"
       taskID: string
     }
   | {
+      auditGraphRetained: true
+      browserPreviewEvidenceRetained: boolean
       committed: true
+      disposition: "tombstoned"
       message: string
       outcome: "deleted_with_residue"
       residuePaths: Array<string>
@@ -8859,6 +8885,10 @@ export type UnknownError = {
 
 export type UpdateQuickNoteRequest = {
   content: string
+  /**
+   * Optional optimistic concurrency revision; mismatches return 409 QuickNoteRevisionConflictError.
+   */
+  expectedRevision?: number
 }
 
 export type UsageBillingCoverage = {
@@ -9705,6 +9735,10 @@ export type WorktreeRemoveInput = {
    * Confirmation for this exact worktree occurrence and reviewed index and filesystem contents
    */
   forceDirtyDigest?: string
+  /**
+   * Confirmation for this exact worktree occurrence, branch, and unmerged HEAD commit
+   */
+  forceUnmergedDigest?: string
   occurrenceID: string
 }
 
@@ -9887,6 +9921,10 @@ export type QuicknoteDeleteData = {
   }
   query?: {
     directory?: string
+    /**
+     * Optional optimistic concurrency revision; mismatches return 409 QuickNoteRevisionConflictError.
+     */
+    expectedRevision?: number
   }
   url: "/api/v1/notes/{noteID}"
 }
@@ -9908,6 +9946,15 @@ export type QuicknoteDeleteErrors = {
       [key: string]: unknown
     }
     name: "NotFoundError"
+  }
+  /**
+   * QuickNote was modified concurrently
+   */
+  409: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "QuickNoteRevisionConflictError"
   }
 }
 
@@ -10004,6 +10051,15 @@ export type QuicknoteUpdateErrors = {
       [key: string]: unknown
     }
     name: "NotFoundError"
+  }
+  /**
+   * QuickNote was modified concurrently
+   */
+  409: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "QuickNoteRevisionConflictError"
   }
 }
 
@@ -21163,6 +21219,9 @@ export type GatewayRsiAssetData = {
   body?: never
   path?: never
   query: {
+    /**
+     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID or directory is provided, otherwise "global".
+     */
     scope?: "global" | "project"
     directory?: string
     projectID?: string
@@ -21388,6 +21447,9 @@ export type GatewayRsiConversationsData = {
   query?: {
     directory?: string
     projectID?: string
+    /**
+     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID or directory is provided, otherwise "global".
+     */
     scope?: "global" | "project"
     limit?: number
   }
@@ -21801,6 +21863,9 @@ export type GatewayRsiGenerationDiffData = {
   query: {
     directory?: string
     projectID?: string
+    /**
+     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID or directory is provided, otherwise "global".
+     */
     scope?: "global" | "project"
     commitSha: string
     baseCommitSha?: string
@@ -21907,6 +21972,9 @@ export type GatewayRsiGenerationsData = {
   query?: {
     directory?: string
     projectID?: string
+    /**
+     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID or directory is provided, otherwise "global".
+     */
     scope?: "global" | "project"
     limit?: number
   }
@@ -22258,6 +22326,9 @@ export type GatewayRsiOverviewData = {
   query?: {
     directory?: string
     projectID?: string
+    /**
+     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID or directory is provided, otherwise "global".
+     */
     scope?: "global" | "project"
   }
   url: "/gateway/rsi/overview"
@@ -25660,6 +25731,9 @@ export type GlobalRsiAssetData = {
   body?: never
   path?: never
   query: {
+    /**
+     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID or directory is provided, otherwise "global".
+     */
     scope?: "global" | "project"
     directory?: string
     projectID?: string
@@ -25885,6 +25959,9 @@ export type GlobalRsiConversationsData = {
   query?: {
     directory?: string
     projectID?: string
+    /**
+     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID or directory is provided, otherwise "global".
+     */
     scope?: "global" | "project"
     limit?: number
   }
@@ -26298,6 +26375,9 @@ export type GlobalRsiGenerationDiffData = {
   query: {
     directory?: string
     projectID?: string
+    /**
+     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID or directory is provided, otherwise "global".
+     */
     scope?: "global" | "project"
     commitSha: string
     baseCommitSha?: string
@@ -26403,6 +26483,9 @@ export type GlobalRsiGenerationsData = {
   query?: {
     directory?: string
     projectID?: string
+    /**
+     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID or directory is provided, otherwise "global".
+     */
     scope?: "global" | "project"
     limit?: number
   }
@@ -26754,6 +26837,9 @@ export type GlobalRsiOverviewData = {
   query?: {
     directory?: string
     projectID?: string
+    /**
+     * Target RSI scope ("global" or "project"). When omitted, defaults to "project" if projectID or directory is provided, otherwise "global".
+     */
     scope?: "global" | "project"
   }
   url: "/global/rsi/overview"
@@ -33740,6 +33826,12 @@ export type ProjectCurrentDeleteErrors = {
         }
         name: "WorktreeDirtyError"
       }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "WorktreeUnmergedError"
+      }
 }
 
 export type ProjectCurrentDeleteError = ProjectCurrentDeleteErrors[keyof ProjectCurrentDeleteErrors]
@@ -34078,7 +34170,7 @@ export type ProjectCurrentWorktreesData = {
 
 export type ProjectCurrentWorktreesErrors = {
   /**
-   * Project directory or Git registry read rejected
+   * Project directory or Git worktree operation rejected
    */
   400:
     | BadRequestError
@@ -34155,9 +34247,24 @@ export type ProjectWorktreeRemoveData = {
 
 export type ProjectWorktreeRemoveErrors = {
   /**
-   * Bad request
+   * Project directory or Git worktree operation rejected
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "DirectoryRequiredError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "WorktreeRemoveFailedError"
+      }
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -34172,7 +34279,7 @@ export type ProjectWorktreeRemoveErrors = {
     name: "NotFoundError"
   }
   /**
-   * Selected worktree changed, is owned by a Workspace lifecycle, or contains uncommitted changes
+   * Selected worktree changed, is owned by a Workspace lifecycle, contains uncommitted changes, or has unmerged commits
    */
   409:
     | {
@@ -34186,6 +34293,12 @@ export type ProjectWorktreeRemoveErrors = {
           [key: string]: unknown
         }
         name: "WorktreeDirtyError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "WorktreeUnmergedError"
       }
     | {
         data: {
@@ -34300,6 +34413,12 @@ export type ProjectDeleteErrors = {
         }
         name: "WorktreeDirtyError"
       }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "WorktreeUnmergedError"
+      }
 }
 
 export type ProjectDeleteError = ProjectDeleteErrors[keyof ProjectDeleteErrors]
@@ -34314,22 +34433,14 @@ export type ProjectDeleteResponses = {
 export type ProjectDeleteResponse = ProjectDeleteResponses[keyof ProjectDeleteResponses]
 
 export type ProjectUpdateData = {
-  body: (
-    | unknown
-    | {
-        icon: unknown
-      }
-    | {
-        commands: unknown
-      }
-  ) & {
+  body: unknown & {
     commands?: {
       /**
        * Startup script to run when creating a new workspace (worktree)
        */
-      start?: string
+      start: string
     }
-    icon?: {
+    icon?: unknown & {
       color?: string
       url?: string
     }
@@ -39195,6 +39306,9 @@ export type SessionInboxEnqueueData = {
       providerID: string
     }
     parts: Array<TextPartInput | FilePartInput>
+    /**
+     * Idempotency key for inbox acceptance. Reuse it when retrying the same submission. It is distinct from messageID on direct /message and /shell requests.
+     */
     requestID?: string
     variant?: string
     wakeup?: boolean
@@ -43916,7 +44030,7 @@ export type TaskDeleteError = TaskDeleteErrors[keyof TaskDeleteErrors]
 
 export type TaskDeleteResponses = {
   /**
-   * Task deletion committed, with cleanup paths if residue remains
+   * Task tombstone committed, with retention disclosures and any remaining cleanup paths
    */
   200: TaskDeleteResult
 }

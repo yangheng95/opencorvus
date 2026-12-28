@@ -5182,13 +5182,19 @@
               "note_id": {
                 "type": "string"
               },
+              "revision": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
               "summary": {
                 "type": "string"
               }
             },
             "required": [
               "note_id",
-              "summary"
+              "summary",
+              "revision"
             ],
             "type": "object"
           }
@@ -13505,6 +13511,7 @@
             "type": "string"
           },
           "share": {
+            "description": "Historical session-share link metadata retained for storage compatibility. Session sharing is not implemented in this runtime and no route creates or publishes shares.",
             "properties": {
               "url": {
                 "type": "string"
@@ -23542,6 +23549,11 @@
               "null"
             ]
           },
+          "revision": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
           "status": {
             "type": "string"
           },
@@ -23565,6 +23577,7 @@
           "content",
           "summary",
           "status",
+          "revision",
           "time_created",
           "time_updated"
         ],
@@ -26086,6 +26099,7 @@
             "type": "string"
           },
           "share": {
+            "description": "Historical session-share link metadata retained for storage compatibility. Session sharing is not implemented in this runtime and no route creates or publishes shares.",
             "properties": {
               "url": {
                 "type": "string"
@@ -28606,6 +28620,12 @@
                 },
                 "type": "array"
               },
+              "retainedProjectMemoryEntries": {
+                "description": "Count of unresolved pending project-memory user_message entries referencing this Session tree that remain retained per project-memory recovery rules.",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
               "sessionHistoryRetained": {
                 "const": true,
                 "type": "boolean"
@@ -28665,6 +28685,12 @@
                 },
                 "maxItems": 0,
                 "type": "array"
+              },
+              "retainedProjectMemoryEntries": {
+                "description": "Count of unresolved pending project-memory user_message entries referencing this Session tree that remain retained per project-memory recovery rules.",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
               },
               "retainedWorktrees": {
                 "items": {
@@ -28748,6 +28774,12 @@
                 },
                 "minItems": 1,
                 "type": "array"
+              },
+              "retainedProjectMemoryEntries": {
+                "description": "Count of unresolved pending project-memory user_message entries referencing this Session tree that remain retained per project-memory recovery rules.",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
               },
               "retainedWorktrees": {
                 "items": {
@@ -30580,9 +30612,20 @@
           {
             "additionalProperties": false,
             "properties": {
+              "auditGraphRetained": {
+                "const": true,
+                "type": "boolean"
+              },
+              "browserPreviewEvidenceRetained": {
+                "type": "boolean"
+              },
               "committed": {
                 "const": true,
                 "type": "boolean"
+              },
+              "disposition": {
+                "const": "tombstoned",
+                "type": "string"
               },
               "outcome": {
                 "const": "deleted",
@@ -30596,6 +30639,9 @@
             "required": [
               "taskID",
               "committed",
+              "disposition",
+              "auditGraphRetained",
+              "browserPreviewEvidenceRetained",
               "outcome"
             ],
             "type": "object"
@@ -30603,9 +30649,20 @@
           {
             "additionalProperties": false,
             "properties": {
+              "auditGraphRetained": {
+                "const": true,
+                "type": "boolean"
+              },
+              "browserPreviewEvidenceRetained": {
+                "type": "boolean"
+              },
               "committed": {
                 "const": true,
                 "type": "boolean"
+              },
+              "disposition": {
+                "const": "tombstoned",
+                "type": "string"
               },
               "message": {
                 "minLength": 1,
@@ -30631,6 +30688,9 @@
             "required": [
               "taskID",
               "committed",
+              "disposition",
+              "auditGraphRetained",
+              "browserPreviewEvidenceRetained",
               "outcome",
               "message",
               "residuePaths"
@@ -31985,6 +32045,12 @@
             "maxLength": 2000,
             "pattern": "\\S",
             "type": "string"
+          },
+          "expectedRevision": {
+            "description": "Optional optimistic concurrency revision; mismatches return 409 QuickNoteRevisionConflictError.",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
           }
         },
         "required": [
@@ -35070,6 +35136,11 @@
             "pattern": "^[a-f0-9]{64}$",
             "type": "string"
           },
+          "forceUnmergedDigest": {
+            "description": "Confirmation for this exact worktree occurrence, branch, and unmerged HEAD commit",
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+          },
           "occurrenceID": {
             "minLength": 1,
             "type": "string"
@@ -35480,6 +35551,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Optional optimistic concurrency revision; mismatches return 409 QuickNoteRevisionConflictError.",
+            "in": "query",
+            "name": "expectedRevision",
+            "schema": {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -35552,6 +35633,33 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "QuickNoteRevisionConflictError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "QuickNote was modified concurrently"
           }
         },
         "summary": "Delete QuickNote",
@@ -35784,6 +35892,33 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "QuickNoteRevisionConflictError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "QuickNote was modified concurrently"
           }
         },
         "summary": "Update QuickNote",
@@ -43145,7 +43280,7 @@
     },
     "/coding/chat/session/{sessionID}": {
       "delete": {
-        "description": "Retire a project-bound right sidebar Chat session. Domain-owned sessions retain immutable audit history; standalone sessions report their physical cleanup disposition.",
+        "description": "Retire a project-bound right sidebar Chat session. Domain-owned sessions retain immutable audit history. Standalone sessions report their physical cleanup disposition. SessionDeleteResult reports retainedProjectMemoryEntries, the count of unresolved project-memory inputs retained for recovery across the session tree.",
         "operationId": "coding.chat.session.delete",
         "parameters": [
           {
@@ -44610,7 +44745,7 @@
     },
     "/coding/work/session/{sessionID}": {
       "delete": {
-        "description": "Retire a project-bound right sidebar Work session. Domain-owned sessions retain immutable audit history; standalone sessions report their physical cleanup disposition.",
+        "description": "Retire a project-bound right sidebar Work session. Domain-owned sessions retain immutable audit history. Standalone sessions report their physical cleanup disposition. SessionDeleteResult reports retainedProjectMemoryEntries, the count of unresolved project-memory inputs retained for recovery across the session tree.",
         "operationId": "coding.work.session.delete",
         "parameters": [
           {
@@ -66370,7 +66505,7 @@
     },
     "/gateway/control/message": {
       "post": {
-        "description": "Route a remote/mobile natural-language control message through the shared control plane.",
+        "description": "Route a remote/mobile natural-language control message through the shared control plane. The response returns control_session_id, message_id and tool_result_refs. Read assistant text from canonical Session messages. The response omits inline assistant prose.",
         "operationId": "gateway.control.message",
         "parameters": [
           {
@@ -66822,10 +66957,10 @@
         "operationId": "gateway.rsi.asset",
         "parameters": [
           {
+            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID or directory is provided, otherwise \"global\".",
             "in": "query",
             "name": "scope",
             "schema": {
-              "default": "global",
               "enum": [
                 "global",
                 "project"
@@ -67523,6 +67658,7 @@
             }
           },
           {
+            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID or directory is provided, otherwise \"global\".",
             "in": "query",
             "name": "scope",
             "schema": {
@@ -68694,10 +68830,10 @@
             }
           },
           {
+            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID or directory is provided, otherwise \"global\".",
             "in": "query",
             "name": "scope",
             "schema": {
-              "default": "global",
               "enum": [
                 "global",
                 "project"
@@ -69141,10 +69277,10 @@
             }
           },
           {
+            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID or directory is provided, otherwise \"global\".",
             "in": "query",
             "name": "scope",
             "schema": {
-              "default": "global",
               "enum": [
                 "global",
                 "project"
@@ -70266,6 +70402,7 @@
             }
           },
           {
+            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID or directory is provided, otherwise \"global\".",
             "in": "query",
             "name": "scope",
             "schema": {
@@ -80456,10 +80593,10 @@
         "operationId": "global.rsi.asset",
         "parameters": [
           {
+            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID or directory is provided, otherwise \"global\".",
             "in": "query",
             "name": "scope",
             "schema": {
-              "default": "global",
               "enum": [
                 "global",
                 "project"
@@ -81157,6 +81294,7 @@
             }
           },
           {
+            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID or directory is provided, otherwise \"global\".",
             "in": "query",
             "name": "scope",
             "schema": {
@@ -82328,10 +82466,10 @@
             }
           },
           {
+            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID or directory is provided, otherwise \"global\".",
             "in": "query",
             "name": "scope",
             "schema": {
-              "default": "global",
               "enum": [
                 "global",
                 "project"
@@ -82775,10 +82913,10 @@
             }
           },
           {
+            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID or directory is provided, otherwise \"global\".",
             "in": "query",
             "name": "scope",
             "schema": {
-              "default": "global",
               "enum": [
                 "global",
                 "project"
@@ -83900,6 +84038,7 @@
             }
           },
           {
+            "description": "Target RSI scope (\"global\" or \"project\"). When omitted, defaults to \"project\" if projectID or directory is provided, otherwise \"global\".",
             "in": "query",
             "name": "scope",
             "schema": {
@@ -102405,7 +102544,7 @@
     },
     "/panel/message": {
       "post": {
-        "description": "Route a desktop panel chat or button intent through the control message service.",
+        "description": "Route a desktop panel chat or button intent through the control message service. The result returns control_session_id, message_id and tool_result_refs. Read assistant text from canonical Session messages. The result omits inline assistant prose.",
         "operationId": "panel.message",
         "parameters": [
           {
@@ -103139,7 +103278,7 @@
     },
     "/panel/message/stream": {
       "post": {
-        "description": "Stream desktop panel lifecycle events (start, tool, done or error) via Server-Sent Events. Each stream sends start, zero or more tool events, and one terminal done or error event. Subscribe to GET /event for incremental assistant text.",
+        "description": "Stream desktop panel lifecycle events (start, tool, done or error) via Server-Sent Events. Each stream sends start, zero or more tool events, and one terminal done or error event. The done event carries the result. The result returns control_session_id, message_id and tool_result_refs. Read assistant text from canonical Session messages. The result omits inline assistant prose. Subscribe to GET /event for incremental assistant text.",
         "operationId": "panel.message.stream",
         "parameters": [
           {
@@ -105287,6 +105426,26 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "WorktreeUnmergedError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
                   ]
                 }
@@ -105437,6 +105596,7 @@
                 "properties": {
                   "name": {
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   }
                 },
@@ -106145,7 +106305,7 @@
                 }
               }
             },
-            "description": "Project directory or Git registry read rejected"
+            "description": "Project directory or Git worktree operation rejected"
           },
           "401": {
             "content": {
@@ -106352,7 +106512,44 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
-                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "DirectoryRequiredError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "WorktreeRemoveFailedError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     },
                     {
                       "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
@@ -106364,7 +106561,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Project directory or Git worktree operation rejected"
           },
           "401": {
             "content": {
@@ -106458,6 +106655,26 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "WorktreeUnmergedError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "WorkspaceLifecycleIdentityConflictError",
                           "type": "string"
                         }
@@ -106472,7 +106689,7 @@
                 }
               }
             },
-            "description": "Selected worktree changed, is owned by a Workspace lifecycle, or contains uncommitted changes"
+            "description": "Selected worktree changed, is owned by a Workspace lifecycle, contains uncommitted changes, or has unmerged commits"
           },
           "412": {
             "content": {
@@ -106714,6 +106931,26 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "WorktreeUnmergedError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
                   ]
                 }
@@ -106773,34 +107010,11 @@
                     ]
                   },
                   {
-                    "properties": {
-                      "icon": {
-                        "anyOf": [
-                          {
-                            "required": [
-                              "url"
-                            ]
-                          },
-                          {
-                            "required": [
-                              "color"
-                            ]
-                          }
-                        ]
-                      }
-                    },
                     "required": [
                       "icon"
                     ]
                   },
                   {
-                    "properties": {
-                      "commands": {
-                        "required": [
-                          "start"
-                        ]
-                      }
-                    },
                     "required": [
                       "commands"
                     ]
@@ -106815,10 +107029,25 @@
                         "type": "string"
                       }
                     },
+                    "required": [
+                      "start"
+                    ],
                     "type": "object"
                   },
                   "icon": {
                     "additionalProperties": false,
+                    "anyOf": [
+                      {
+                        "required": [
+                          "url"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "color"
+                        ]
+                      }
+                    ],
                     "properties": {
                       "color": {
                         "type": "string"
@@ -106831,6 +107060,7 @@
                   },
                   "name": {
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   }
                 },
@@ -111650,7 +111880,7 @@
     },
     "/session/{sessionID}": {
       "delete": {
-        "description": "Retire a Task-, Mission-, Panel- or Global-Chat-owned session as an immutable audit tombstone. A standalone session without durable domain ownership is physically deleted with its conversation runtime data.",
+        "description": "Retire a Task-, Mission-, Panel- or Global-Chat-owned session as an immutable audit tombstone. A standalone session without durable domain ownership is physically deleted with its conversation runtime data. SessionDeleteResult reports retainedProjectMemoryEntries, the count of unresolved project-memory inputs retained for recovery across the session tree.",
         "operationId": "session.delete",
         "parameters": [
           {
@@ -122101,7 +122331,7 @@
         ]
       },
       "post": {
-        "description": "Persist an interactive follow-up (next_turn) or mid-turn steering (next_step) message into the session's durable inbox and wake the driver without blocking on turn completion.",
+        "description": "Persist an interactive follow-up (next_turn) or mid-turn steering (next_step) message into the session's durable inbox and wake the driver without blocking on turn completion. Use requestID for idempotent inbox acceptance. The direct /message and /shell endpoints use messageID to identify a message.",
         "operationId": "session.inbox.enqueue",
         "parameters": [
           {
@@ -122181,6 +122411,7 @@
                     "type": "array"
                   },
                   "requestID": {
+                    "description": "Idempotency key for inbox acceptance. Reuse it when retrying the same submission. It is distinct from messageID on direct /message and /shell requests.",
                     "maxLength": 200,
                     "minLength": 1,
                     "type": "string"
@@ -136299,7 +136530,7 @@
     },
     "/task/{taskID}": {
       "delete": {
-        "description": "A committed deletion returns its Task identity and cleanup outcome. Repeat the same deletion to retry cleanup of any reported residue.",
+        "description": "Irreversibly tombstone the Task and retain its replayable audit graph. The receipt reports whether Browser Preview targets or evidence remain stored. Repeat the same deletion to retry cleanup of reported residue.",
         "operationId": "task.delete",
         "parameters": [
           {
@@ -136388,7 +136619,7 @@
                 }
               }
             },
-            "description": "Task deletion committed, with cleanup paths if residue remains"
+            "description": "Task tombstone committed, with retention disclosures and any remaining cleanup paths"
           },
           "400": {
             "content": {
