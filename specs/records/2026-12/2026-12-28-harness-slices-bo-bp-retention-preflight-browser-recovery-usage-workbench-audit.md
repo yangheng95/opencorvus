@@ -1,6 +1,6 @@
 # OpenCorvus Harness 深度实机审计（Stale Archive Delete / Task Preflight Side Effects / Global Chat Start Atomicity / Browser Stale Tab Takeover / Task Binding 500s / Global Chat Retention Parity / Strict Automation History Filters / LSP Lookup Availability / Task Cancel Open Reasoning Part / Cold Recovery Dead Standby Owners / Conversation ZIP Artifact Records / Usage Project Attribution OCV2 v33 / Interrupted Attempt Usage Visibility / Preview Bold Target / Closed Tab Rename Remap / Web-Safe New Chat Shortcut / Peak Heatmap Focus / Heatmap Tooltip Placement / Automation Blank Prompt Feedback / Mermaid Pie Palette / Flat Sidebar Heading，Slices BO–BP + BO-2）源码优化与实机复验方案
 
-> **状态**：方案落盘中（实施前）
+> **状态**：已完成并实机复验（21/21 根治落地）
 > **基线提交**：`321ee0805`（启动基线） / `8907020c6`（审计收尾主线）
 > **审计轨道**：三路并行只读 Astra (`gpt-6.3-astra`, `xhigh`) 实机审计 — **Slice BO**（端口 `18551`/`18553`，非 LLM 控制面、自动化、浏览器/终端、Work Ledger 与 CLI）、**Slice BO-2**（端口 `18555`/`18556`，真实 `deepseek/deepseek-v4-flash` 多步 Task 编排、产物、定时任务、流式中断与冷重启恢复）、**Slice BP**（端口 `18552`/`18554`，Windows Node.js Playwright 可见有头 Chromium 159 `headless: false` 全 12 组双语明暗/视口/缩放组合 + 3 轮真实 LLM 交付）
 
@@ -99,4 +99,48 @@
 
 ## 五、交付台账（Delivery Ledger）
 
-> 待实施与实机复验完成后回填提交列表、测试结果、实机 HTTP 复验与人工视觉复核截图台账。
+### 5.1 提交清单（主工作目录单一主线提交）
+
+| 提交哈希 | 范围 | 说明 |
+|---|---|---|
+| `077b5414f` | `specs/` | 落盘 Slices BO–BP + BO-2 `Recall`、横向审计与 21 项根治方案及索引更新 |
+| `1eefa458d` | `packages/opencorvus/`（21 文件） | 根治 `BO-01`–`BO-08` 与 `BO2-01`–`BO2-05`，新增 OCV2 v33 迁移（`provider_usage_event.project_id` 与开放 timed part 幂等收口）及正向契约单测 `harness-slices-bo-bp-backend-remediation.test.ts` |
+| `71b7c94bc` | `packages/overlay/`（26 文件） | 根治 `BP-01`–`BP-08` 与 `BO2-03` 对话 ZIP/JSON 规范产物导出，含手术式仅暂存本任务新增词条的 `en-US.json`/`zh-CN.json` 与纯逻辑正向契约单测 `harness-slices-bo-bp-ui-contracts.test.ts` |
+| `eb7290204` | `packages/sdk/` & `packages/web/`（5 文件） | 基于纯净 `HEAD` 快照同步 OpenAPI、JS SDK 与中英双语 API 文档（零污染并行脏路由） |
+
+### 5.2 自动化正向契约测试与静态门禁证据
+
+- **后端类型检查与单测**：
+  - `bun run --cwd packages/opencorvus typecheck`：0 报错通过；
+  - `bun run --cwd packages/opencorvus test test/harness-slices-bo-bp-backend-remediation.test.ts`：**7/7 PASS（52 项断言）**；
+  - `bun run --cwd packages/opencorvus test test/usage/usage-stats.test.ts`：**30/30 PASS（238 项断言）**；
+  - `bun run check:database-migrations`：**PASS**（OCV2 目标版本 33，33 步全量外键重放、117 项 Drizzle 映射、279 个索引、132 条外键与 v10–v29 升级全绿）；
+  - `bun run --cwd packages/opencorvus check:module-topology`：**PASS**（2132 模块、12452 静态边、0 静态环、0 动态环、11 项纯净导入通过）。
+- **Overlay 类型检查、纯逻辑单测与文档门禁**：
+  - `bun run --cwd packages/overlay typecheck`：0 报错通过；
+  - `bun run --cwd packages/overlay test:unit test/harness-slices-bo-bp-ui-contracts.test.ts test/conversation-export.test.ts test/conversation-export-bundle.test.ts test/right-dock-store.test.ts test/scheduled-automation-dirty.test.ts test/wave51-controller-splits.test.ts`：**85/85 PASS（303 项断言，0 JSX/DOM/Playwright UI 自动化测试）**；
+  - `bun run --cwd packages/overlay check:i18n`：**PASS**（2 种语言，6051 顶层键对齐）；
+  - 纯净 `HEAD` 快照内 `bun run api:routes-check`（73 文件 / 14 路流全绿）与 `bun run docs:check`（483 操作 / 29 组全绿）；
+  - `bun run check:architecture-index`：**PASS**。
+
+### 5.3 隔离 `HEAD` 快照实机 HTTP、OCV2 v33 在线升级与可见有头 Chromium 视觉复验（端口 `18557`，零 `auth.json`）
+
+- **真实 v32 → v33 数据库在线升级（`BO2-04`）**：基于 Slice BP 真实 DeepSeek 会话库（升级前 `PRAGMA user_version = 32`，16 条 `provider_usage_event`）启动已提交 `HEAD` 隔离服务后，自动升级至 **`user_version = 33`**，全部 **9/9 条存活会话用量行（1 条 `project_memory` + 8 条 `session`）100% 完成 `project_id` 回填**。
+- **实机 HTTP 复验（`127.0.0.1:18557`）**：
+  - `BO-01`：过期 `expectedArchivedAt` 删除返回 `409 ArchiveTargetChangedError`，最新时间戳返回 `200`；
+  - `BO-02`：缺失目录携带非法 `artifactSources` 返回 `400` 且磁盘零建目录 / 零 `.git`；
+  - `BO-03`：纯空白 `POST /global/chat/start` 返回 `400` 且零分配；
+  - `BO-05`：错配 `project` ID 返回 `409 TaskGlobalProjectBindingError`，非 Git 执行目录返回 `412 WorktreeNotGitError`；
+  - `BO-06`：`POST /global/chat` 会话删除返回 `200 { status: "tombstoned", sessionHistoryRetained: true, residue: [] }`；
+  - `BO-07`：`/global/automations/:id/{runs,fires}` 非法查询键均返回 `400`；
+  - `BO-08`：Markdown 文件 `/lsp/hover` 与 `/lsp/definition` 明确返回 `status: "unavailable"`；
+  - `BO2-03`：`GET /export/session/ses_hKxvSHp3dKOu46Q7dtSN` 返回全部 4 项规范交互产物记录（`document@1`、`table@1`、`chart@1`、`diagram@1`）；
+  - `BO2-05`：`GET /global/usage?period=year&timeZone=Asia/Shanghai` 返回完整 `calls`、`tokens` 与 `unmeasuredInterruptedAttempts` 字段。
+- **可见有头 Chromium（`headless: false`，Windows Node.js Playwright，0 `pageerror`）逐张高分辨率人工视觉复核台账（共 16 张全视口截图）**：
+  - `BP-01`（`v14-bp01-preview-disabled-zh-light.png`）：`zh-CN` Light `1280×720` `110%`，纯预览态下 Markdown 写作工具栏全部按钮明确呈禁用灰态，正文 `# 销售表` / `总计：97` 完好无损；
+  - `BP-02`（`v15-bp02-reopen-after-rename-zh-light.png`）：关闭 `销售校验.md` 后在资源管理器重命名为 `销售校验-新名.md`，按 `Ctrl+Alt+T` 准确重开 `销售校验-新名.md` 且零「找不到文件」报错；
+  - `BP-03`（`v03-bp03-file-menu-web.png`、`v04-bp03-ctrl-alt-n-works.png`、`v05-bp03-about-shortcuts.png`）：Web 宿主下 File 菜单与「关于 → 快捷键」统一标注 `Ctrl+Alt+N`（移除浏览器保留的 `Ctrl+Shift+N`/`Ctrl+W` 死提示），实按 `Ctrl+Alt+N` 原窗口直接切入新建对话且不弹空白 Chromium 新窗口；
+  - `BP-04` & `BP-05`（`v08-bp04-bp05-usage-dark-tooltip.png`、`v09-bp04-usage-dark-esc-focus.png`、`v10-bp04-bp05-usage-zh-light-tooltip.png`、`v11-bp04-usage-zh-light-esc-focus.png`）：`en-US` Dark 与 `zh-CN` Light 双主题下，年度热力图首行峰值格 tooltip 均向下弹出完全不遮挡「本月 / 今年 / 刷新」工具栏；按 `Esc` 关闭提示后，深浅双主题下的峰值格均清晰呈现双色外扩高对比焦点环；
+  - `BP-06`（`v12-bp06-sched-blank-zh-light.png`、`v13-bp06-sched-ready-zh-light.png`）：空白提示词立即在顶部与提示词字段下方同步显示红色本地化阻塞提示「请输入定时任务的提示词。」并保持「保存」禁用；填入有效提示词后错误清除、「保存」立即可用；
+  - `BP-07`（`v06-bp07-pie-dark.png`、`v07-bp07-pie-light.png`）：深浅双主题下 Mermaid 饼图均以高对比蓝/绿/橙色块与清晰描边渲染，图例色块与扇区完全清晰可辨；
+  - `BP-08`（`v01-bp08-flat-en-dark.png`、`v02-bp08-group-en-dark.png`、`v16-bp08-flat-zh-light.png`）：扁平视图下标题在英文/中文分别切换为 `WORK` / `全部工作` 并为各工作行显示紧凑项目徽章（`repo-one`、`repo-two`），切回按项目分组时恢复 `PROJECTS` / `项目`。
