@@ -170,13 +170,14 @@ export function completedToolExecutionResult(db: Database.TxOrDb, part: Message.
   return completed[0]
 }
 
-/** A committed denial belongs to this exact accepted invocation when no execution started. */
+/** A committed denial or cancellation belongs to this exact accepted invocation when no execution started. */
 export function deniedToolPermissionDecision(db: Database.TxOrDb, part: Message.ToolPart): {
   requestID: string
   projectID: string
   decidedAt: number
   reason?: string
   automatic: boolean
+  eventType: "denied" | "cancelled"
 } | undefined {
   const owner = db.select({ projectID: SessionTable.project_id, request: ToolPartRequestTable.data }).from(ToolPartRequestTable)
     .innerJoin(MessageTable, eq(MessageTable.id, ToolPartRequestTable.message_id))
@@ -193,13 +194,21 @@ export function deniedToolPermissionDecision(db: Database.TxOrDb, part: Message.
   )).all()
   const denied = requests.flatMap((request) => {
     const facts = readPermissionRequestFacts(db, request.id)
-    if (!facts?.authority || facts.authority.event_type !== "denied" || facts.start) return []
+    if (
+      !facts?.authority ||
+      (facts.authority.event_type !== "denied" && facts.authority.event_type !== "cancelled") ||
+      facts.start
+    ) {
+      return []
+    }
     return [{
       requestID: request.id,
       projectID: owner.projectID,
       decidedAt: facts.authority.time_created,
       reason: facts.authority.reason ?? undefined,
-      automatic: hasAutomaticReplyPublication(db, facts.request, facts.authority, "deny"),
+      automatic:
+        facts.authority.event_type === "denied" && hasAutomaticReplyPublication(db, facts.request, facts.authority, "deny"),
+      eventType: facts.authority.event_type,
     }]
   })
   if (denied.length > 1) throw new HostProcessingFaultError(`Tool ${part.id} has multiple denied Permission decisions`)

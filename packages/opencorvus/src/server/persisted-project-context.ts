@@ -11,11 +11,15 @@ type PersistedProjectBinding = {
 const binding = Context.create<PersistedProjectBinding>("persisted-project")
 
 export namespace PersistedProjectContext {
+  export function requireRegistered(directory: string): PersistedProjectBinding {
+    const resolved = Filesystem.resolve(directory)
+    const registered = Project.findByRegisteredDirectory(resolved)
+    if (!registered) throw new NotFoundError({ message: `Project not found: ${resolved}` })
+    return { project: registered.project, directory: registered.directory }
+  }
+
   export function provide<R>(input: { directory: string; fn: () => R }): R {
-    const directory = Filesystem.resolve(input.directory)
-    const registered = Project.findByRegisteredDirectory(directory)
-    if (!registered) throw new NotFoundError({ message: `Project not found: ${directory}` })
-    return binding.provide({ project: registered.project, directory: registered.directory }, input.fn)
+    return binding.provide(requireRegistered(input.directory), input.fn)
   }
 
   export function use(): PersistedProjectBinding {

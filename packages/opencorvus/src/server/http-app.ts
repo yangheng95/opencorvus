@@ -31,7 +31,7 @@ import { SkillReadDiagnostics } from "@/skill/read-diagnostics"
 import { isAllowedCorsOrigin, isAllowedRequestOrigin } from "./cors"
 import { selectProjectDirectory } from "./directory"
 import { Filesystem } from "@/util/filesystem"
-import { projectRouteContextKind } from "./project-route-context"
+import { projectRouteAllowsRegistration, projectRouteContextKind } from "./project-route-context"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
 
 async function enterBoundedProjectRuntime<R>(run: () => Promise<R>): Promise<R> {
@@ -233,13 +233,20 @@ export function createHttpApp(
         if (projectContext === "persisted") {
           return enterBoundedProjectRuntime(() => PersistedProjectContext.provide({ directory, fn: () => next() }))
         }
+        const persistRegistration = projectRouteAllowsRegistration(c.req.path, c.req.method)
         if (projectContext === "identity") {
           return enterBoundedProjectRuntime(() =>
-            Instance.provideProjectIdentity({ directory, signal: c.req.raw.signal, fn: () => next() }),
+            Instance.provideProjectIdentity({ directory, persistRegistration, signal: c.req.raw.signal, fn: () => next() }),
           )
         }
         return enterBoundedProjectRuntime(() =>
-          Instance.provide({ directory, init: InstanceBootstrap, signal: c.req.raw.signal, fn: () => next() }),
+          Instance.provide({
+            directory,
+            init: InstanceBootstrap,
+            persistRegistration,
+            signal: c.req.raw.signal,
+            fn: () => next(),
+          }),
         )
       })
       .all("*", async (c) => {

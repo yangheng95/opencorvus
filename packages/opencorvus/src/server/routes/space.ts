@@ -12,7 +12,7 @@ import {
   ArtifactSpaceSourceKind,
 } from "@opencorvus-ai/transport-protocol"
 import { ArtifactSpace } from "@/artifact-space"
-import { Instance } from "@/project/instance"
+import { PersistedProjectContext } from "@/server/persisted-project-context"
 import { validator } from "@/server/validator"
 import { errors } from "../error"
 import { HttpCursorTime, HttpQueryBoolean, httpQueryLimit } from "../query-schema"
@@ -196,8 +196,8 @@ export function ArtifactSpaceRoutes() {
         return c.json(
           ArtifactSpace.setPin({
             entryID,
-            projectID: Instance.project.id,
-            directory: Instance.directory,
+            projectID: PersistedProjectContext.currentProject().id,
+            directory: PersistedProjectContext.currentDirectory(),
             pinned,
           }),
         )

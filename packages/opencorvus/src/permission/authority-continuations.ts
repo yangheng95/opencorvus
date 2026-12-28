@@ -5,6 +5,7 @@ import { Instance } from "@/project/instance"
 import { Database, NotFoundError, and, asc, eq, or, sql } from "@/storage/db"
 import { PermissionLedgerTable } from "./permission.sql"
 import { SessionTable, MessageTable, ToolPartRequestTable, ToolPartOutcomeTable } from "@/session/session.sql"
+import { sessionNotDeletedSql } from "@/session/retention-read"
 import { ExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import type { SessionLoop } from "@/session/loop"
 import { Request, log, StaleContinuationError, exactContinuation } from "./authority-contracts"
@@ -46,8 +47,9 @@ function requestedRows(
     EXISTS (
       SELECT 1 FROM permission_ledger d
       WHERE d.decision_slot = ${PermissionLedgerTable.request_id}
-        AND d.event_type = 'denied'
+        AND d.event_type IN ('denied', 'cancelled')
     )
+    AND ${sessionNotDeletedSql(PermissionLedgerTable.session_id)}
     AND NOT EXISTS (
       SELECT 1 FROM permission_ledger s
       WHERE s.request_id = ${PermissionLedgerTable.request_id}
@@ -229,8 +231,11 @@ export async function resumeExactContinuation(
     throw error
   }
   if (outcome === "unresumable") {
-    const denied = Database.use((db) => readPermissionRequestFacts(db, request.id)?.authority?.event_type === "denied")
-    if (!denied) {
+    const terminated = Database.use((db) => {
+      const type = readPermissionRequestFacts(db, request.id)?.authority?.event_type
+      return type === "denied" || type === "cancelled"
+    })
+    if (!terminated) {
       retireContinuation(request, "The persisted ToolPart is already terminal; no continuation can advance it")
     }
     return outcome
@@ -268,7 +273,7 @@ export function retireMessageContinuations(input: { sessionID: string; messageID
       if (!outcome) continue
       const { request } = facts
       if (facts.authority) {
-        if (facts.authority.event_type !== "denied") {
+        if (facts.authority.event_type !== "denied" && facts.authority.event_type !== "cancelled") {
           retireContinuation(request, "The continuation reached its persisted conclusion")
         }
       } else {
@@ -309,6 +314,7 @@ function hasUnsettledDeniedInvocation(request: Request): boolean {
             eq(ToolPartRequestTable.message_id, request.messageID),
             eq(sql<string>`json_extract(${ToolPartRequestTable.data}, '$.callID')`, request.toolCallID),
             eq(sql<string>`json_extract(${ToolPartRequestTable.data}, '$.tool')`, request.toolName),
+            sessionNotDeletedSql(MessageTable.session_id),
             sql`(
               NOT EXISTS (SELECT 1 FROM tool_part_outcome o WHERE o.request_part_id = ${ToolPartRequestTable.id})
               OR json_extract(${MessageTable.data}, '$.time.completed') IS NULL
@@ -323,7 +329,11 @@ function hasUnsettledDeniedInvocation(request: Request): boolean {
 function continuationReady(facts: PermissionRequestFacts): boolean {
   if (facts.retirement || !facts.authority) return false
   if (facts.decision === "deny") {
-    return facts.authority.event_type === "denied" && !facts.start && hasUnsettledDeniedInvocation(facts.request)
+    return (
+      (facts.authority.event_type === "denied" || facts.authority.event_type === "cancelled") &&
+      !facts.start &&
+      hasUnsettledDeniedInvocation(facts.request)
+    )
   }
   if (!facts.start) return true
   if (facts.outcome) return facts.outcome.event_type === "execution_succeeded"

@@ -8,7 +8,7 @@ import { validator } from "@/server/validator"
 import z from "zod"
 import { errors } from "../error"
 import { lazy } from "@opencorvus-ai/util/lazy"
-import { getActiveProjectSession } from "../active-project-session"
+import { PersistedProjectContext } from "@/server/persisted-project-context"
 import { Identifier } from "@/id/id"
 
 /**
@@ -45,7 +45,10 @@ export const ExportRoutes = lazy(() =>
     validator("param", z.object({ sessionID: Identifier.schema("session") })),
     async (c) => {
       const sessionID = c.req.valid("param").sessionID
-      const session = await getActiveProjectSession(sessionID)
+      const session = await Session.assertLineageInProject({
+        sessionID,
+        projectID: PersistedProjectContext.currentProject().id,
+      })
       const messages = await Session.messages({ sessionID })
       const artifacts: InteractiveArtifactRecord[] = []
       const seenArtifacts = new Set<string>()

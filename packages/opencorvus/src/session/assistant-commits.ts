@@ -26,16 +26,19 @@ export const updateMessage = fn(Message.Info, async (msg) => {
 
 type RecoveryTarget = { sessionID: string; messageID: string }
 type InterruptedTurn = { completedAt: number; interruption: Error }
+type CancelledTurn = { completedAt: number; reason: string }
 
 /** Close a recovered assistant from its current complete invocation facts.
  * The caller holds the existing physical Prompt owner through model handoff. */
-export function completeRecoveredToolMessage(input: RecoveryTarget & { owner: SessionPromptOwner.Authority }) {
+export function completeRecoveredToolMessage(
+  input: RecoveryTarget & { owner: SessionPromptOwner.Authority; cancelled?: CancelledTurn },
+) {
   return Database.immediateTransaction((db) => {
     const owner = SessionPromptOwner.currentInTransaction(db, input.sessionID)
     if (input.owner.session_id !== input.sessionID || owner?.generation !== input.owner.generation) {
       throw new HostProcessingFaultError(`Session ${input.sessionID} permission recovery owner changed before settlement`)
     }
-    return settleRecoveredAssistant(db, input)
+    return settleRecoveredAssistant(db, input, undefined, input.cancelled)
   })
 }
 
@@ -59,6 +62,7 @@ function settleRecoveredAssistant(
   db: Database.TxOrDb,
   input: RecoveryTarget,
   turn?: InterruptedTurn,
+  cancelled?: CancelledTurn,
 ): { status: "waiting" | "settled" | "completed"; info: Message.Assistant; disposition: ToolResultDisposition } {
   const row = db.select().from(MessageTable).where(and(
     eq(MessageTable.id, input.messageID), eq(MessageTable.session_id, input.sessionID),
@@ -109,7 +113,7 @@ function settleRecoveredAssistant(
     const next = toolResultDisposition(control)
     if (next === "park" || (next === "handoff" && disposition === "continue")) disposition = next
   }
-  const now = turn?.completedAt ?? Date.now()
+  const now = turn?.completedAt ?? cancelled?.completedAt ?? Date.now()
   const abandoned = settleAbandonedProviderActivity({
     assistantMessageID: info.id, now,
     reason: turn?.interruption.message ?? `Previous Prompt owner ended before Provider activity for Message ${info.id} completed`,
@@ -144,6 +148,12 @@ function settleRecoveredAssistant(
     (outcome?.outcome === "completed" ||
       (outcome?.outcome === "failed" && outcome.failure.kind === "agent-coordination-action-superseded")),
   )
+  if (cancelled) {
+    if (!info.error) {
+      info.error = new Message.AbortedError({ message: cancelled.reason }).toObject()
+    }
+    disposition = "park"
+  }
   if (!info.error && turn && !coordinationSettled && disposition === "continue") {
     const phase =
       allProviderActivitiesDone && (info.finish === "stop" || hasPersistedStepFinish)

@@ -89,7 +89,10 @@ const MissionListCommand = cmd({
   describe: local("list Missions", "列出使命"),
   builder: (yargs: Argv) =>
     withAttachOptions(yargs)
-      .option("search", { type: "string", describe: local("filter Missions by title", "按标题筛选使命") })
+      .option("search", {
+        type: "string",
+        describe: local("filter Missions by title, Mission ID, or directory", "按标题、使命标识或目录筛选使命"),
+      })
       .option("limit", {
         type: "string",
         requiresArg: true,

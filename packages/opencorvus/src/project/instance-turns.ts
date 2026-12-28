@@ -30,6 +30,7 @@ export interface CacheEntry {
   }>
   context: Promise<Context>
   identityKnown: Promise<void>
+  persisted?: boolean
   lastAccess: number
   initialized: boolean
   recovery?: Promise<void>

@@ -92,26 +92,37 @@ export function createInstanceAdmission(
     })
   }
 
-  async function getOrCreateCacheEntry(directory: string, key: string, replayRunID?: string): Promise<CacheEntry> {
+  async function getOrCreateCacheEntry(
+    directory: string,
+    key: string,
+    replayRunID?: string,
+    persistRegistration?: boolean,
+  ): Promise<CacheEntry> {
     const existing = cache.get(key)
     if (existing) {
       await existing.identityKnown
-      assertReplayOwner(existing.occurrence?.replayRoot ?? directory, existing.occurrence?.replayRunID, replayRunID)
-      try {
-        await assertDirectoryIntegrity(directory)
-      } catch (error) {
-        if (Project.DirectoryIntegrityError.isInstance(error) && cache.get(key) === existing) {
-          // Park only this entry. disposeEntry evicts it after its serving leases drain,
-          // so a replacement cannot inherit state from the vanished directory.
-          const cleanup = disposeInvalidDirectory(key, existing).catch(cause => {
-            Log.Default.error("invalid project directory disposal failed", { directory, cause })
-          })
-          if (existing.activeLeases.size === 0) await cleanup
+      if (persistRegistration !== false && existing.persisted === false) {
+        // Promote an ephemeral non-registered entry by disposing it and running
+        // authoritative durable registration for explicit open/create routes.
+        await disposeInvalidDirectory(key, existing)
+      } else {
+        assertReplayOwner(existing.occurrence?.replayRoot ?? directory, existing.occurrence?.replayRunID, replayRunID)
+        try {
+          await assertDirectoryIntegrity(directory)
+        } catch (error) {
+          if (Project.DirectoryIntegrityError.isInstance(error) && cache.get(key) === existing) {
+            // Park only this entry. disposeEntry evicts it after its serving leases drain,
+            // so a replacement cannot inherit state from the vanished directory.
+            const cleanup = disposeInvalidDirectory(key, existing).catch(cause => {
+              Log.Default.error("invalid project directory disposal failed", { directory, cause })
+            })
+            if (existing.activeLeases.size === 0) await cleanup
+          }
+          throw error
         }
-        throw error
+        retainProjectIdentity(key, existing)
+        return existing
       }
-      retainProjectIdentity(key, existing)
-      return existing
     }
     const ambient = ProjectReplayContext.current()
     if (ambient && instanceCacheKey(ambient.directory) === key) replayRunID ??= ambient.runID
@@ -119,7 +130,7 @@ export function createInstanceAdmission(
     const create = () => {
       assertNotDisposing(directory)
       assertInheritedLeaseOpen(leaseContext.tryUse(), "create an instance")
-      const entry = createDiscoveredCacheEntry(directory, key, replayRunID)
+      const entry = createDiscoveredCacheEntry(directory, key, replayRunID, persistRegistration)
       retainProjectIdentity(key, entry)
       return entry
     }
@@ -145,9 +156,14 @@ export function createInstanceAdmission(
     return outcome!.value
   }
 
-  function createDiscoveredCacheEntry(directory: string, key: string, replayRunID?: string): CacheEntry {
+  function createDiscoveredCacheEntry(
+    directory: string,
+    key: string,
+    replayRunID?: string,
+    persistRegistration?: boolean,
+  ): CacheEntry {
     const existing = cache.get(key)
-    if (existing) return existing
+    if (existing && (persistRegistration === false || existing.persisted !== false)) return existing
     Log.Default.info("creating instance", { directory })
     let settleIdentity!: () => void
     const identityKnown = new Promise<void>((resolve) => {
@@ -156,13 +172,14 @@ export function createInstanceAdmission(
     const blockedProjectIDs = new Set(closedProjectAdmissions.keys())
     let created!: CacheEntry
     const contextPromise = iife(async () => {
-      const { project, sandbox, generation } = await ProjectOpenLifecycle.stage(
+      const discovered = await ProjectOpenLifecycle.stage(
         "project.from-directory",
         { directory },
-        () => Project.fromDirectory(directory, { blockedProjectIDs, replayRunID }),
+        () => Project.fromDirectory(directory, { blockedProjectIDs, replayRunID, persistRegistration }),
       )
-      const context = refreshedContext(directory, { project, sandbox, generation })
-      assertReplayOwner(project.worktree, context.replayRunID, replayRunID)
+      created.persisted = discovered.persisted
+      const context = refreshedContext(directory, discovered)
+      assertReplayOwner(discovered.project.worktree, context.replayRunID, replayRunID)
       bindOccurrence(created, context)
       settleIdentity()
       assertEntryProjectAdmissionOpen(created)
@@ -244,6 +261,7 @@ export function createInstanceAdmission(
     async provide<R>(input: {
       directory: string
       replayRunID?: string
+      persistRegistration?: boolean
       init?: InstanceInit
       signal?: AbortSignal
       fn: () => R
@@ -303,7 +321,10 @@ export function createInstanceAdmission(
       for (;;) {
         input.signal?.throwIfAborted()
         assertNotDisposing(directory)
-        const entry = await awaitWithAbort(getOrCreateCacheEntry(directory, key, input.replayRunID), input.signal)
+        const entry = await awaitWithAbort(
+          getOrCreateCacheEntry(directory, key, input.replayRunID, input.persistRegistration),
+          input.signal,
+        )
         touchEntry(entry)
         // Project discovery is the authority for this exact entry. Await it
         // before capability preflight so a deterministic discovery failure is
@@ -392,12 +413,17 @@ export function createInstanceAdmission(
           }
           return await leaseContext.provide(lease, () =>
             provideLeaseContext(lease, initial, async () => {
-              if (input.init) await recoverAfterAdmission(entry)
+              if (input.init && entry.persisted !== false) await recoverAfterAdmission(entry)
               return input.fn()
             }),
           )
         } finally {
           await closeLease(lease)
+          if (entry.persisted === false && entry.activeLeases.size === 0 && cache.get(key) === entry) {
+            await disposeInvalidDirectory(key, entry).catch((cause) => {
+              Log.Default.warn("ephemeral project instance disposal failed", { directory, cause })
+            })
+          }
         }
       }
     },
@@ -436,7 +462,12 @@ export function createInstanceAdmission(
       if (errors.length) throw new AggregateError(errors, "Project identity scope settlement failed")
       return result
     },
-    async provideProjectIdentity<R>(input: { directory: string; signal?: AbortSignal; fn: () => R }): Promise<R> {
+    async provideProjectIdentity<R>(input: {
+      directory: string
+      persistRegistration?: boolean
+      signal?: AbortSignal
+      fn: () => R
+    }): Promise<R> {
       input.signal?.throwIfAborted()
       const directory = Filesystem.resolve(input.directory)
       assertNotDisposing(directory)
@@ -457,7 +488,7 @@ export function createInstanceAdmission(
       for (;;) {
         input.signal?.throwIfAborted()
         assertNotDisposing(directory)
-        const entry = await getOrCreateCacheEntry(directory, key)
+        const entry = await getOrCreateCacheEntry(directory, key, undefined, input.persistRegistration)
         retainProjectIdentity(key, entry)
         touchEntry(entry)
         const ctx = await awaitWithAbort(entry.context, input.signal)
@@ -474,6 +505,11 @@ export function createInstanceAdmission(
           return await leaseContext.provide(lease, () => provideLeaseContext(lease, ctx, async () => input.fn()))
         } finally {
           await closeLease(lease)
+          if (entry.persisted === false && entry.activeLeases.size === 0 && cache.get(key) === entry) {
+            await disposeInvalidDirectory(key, entry).catch((cause) => {
+              Log.Default.warn("ephemeral project identity disposal failed", { directory, cause })
+            })
+          }
         }
       }
     },

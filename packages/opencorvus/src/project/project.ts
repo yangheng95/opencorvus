@@ -99,6 +99,7 @@ export namespace Project {
     options: {
       blockedProjectIDs?: ReadonlySet<string>
       replayRunID?: string
+      persistRegistration?: boolean
       commitInTransaction?: (
         db: Database.TxOrDb,
         project: { id: string; generation: string; worktree: string; timeCreated: number },
@@ -196,6 +197,27 @@ export namespace Project {
       }
       return { id: current.id, sandbox: directory, worktree: directory }
     })
+    if (options.persistRegistration === false && !findByRegisteredDirectory(directory)) {
+      if (options.blockedProjectIDs?.has(data.id)) {
+        throw new DurableAdmissionClosedError({
+          projectID: data.id,
+          message: `Project ${data.id} discovery was admitted while deletion was in progress`,
+        })
+      }
+      await assertProjectDeletionCleanupAdmissionOpen(data.id)
+      Database.use((db) => assertRegistryAdmissionOpen(db, data.id))
+      const existingRow = Database.use((db) => db.select().from(ProjectTable).where(eq(ProjectTable.id, data.id)).get())
+      if (!existingRow) {
+        const resolvedAt = Date.now()
+        const ephemeral: Info = {
+          id: data.id,
+          worktree: data.worktree,
+          sandboxes: [],
+          time: { created: resolvedAt, updated: resolvedAt },
+        }
+        return { project: ephemeral, sandbox: data.sandbox, generation: randomUUID(), persisted: false }
+      }
+    }
     // An abandoned reset owns a child namespace that would otherwise close
     // registration of the whole Project. Its domain settles exact dead owners
     // from durable evidence before this new registration is admitted.
@@ -263,7 +285,7 @@ export namespace Project {
           worktree: result.worktree,
           timeCreated: result.time.created,
         })
-        return { project: result, sandbox: data.sandbox, generation: row.generation }
+        return { project: result, sandbox: data.sandbox, generation: row.generation, persisted: true }
       })
     }
 
@@ -320,10 +342,21 @@ export namespace Project {
         Database.use((db) => assertRegistryAdmissionOpen(db, data.id))
         await afterDiscoveryAdmission?.({ projectID: data.id, directory, proposedSandbox })
 
-        let committed!: { result: Info; changed: boolean; generation: string }
+        let committed!: { result: Info; changed: boolean; generation: string; persisted: boolean }
         ProjectDirectoryAdmission.settleMany(registrations, (db) => {
           assertRegistryAdmissionOpen(db, data.id)
           const currentRow = db.select().from(ProjectTable).where(eq(ProjectTable.id, data.id)).get()
+          if (options.persistRegistration === false && !currentRow) {
+            const resolvedAt = Date.now()
+            const ephemeral: Info = {
+              id: data.id,
+              worktree: data.worktree,
+              sandboxes: [],
+              time: { created: resolvedAt, updated: resolvedAt },
+            }
+            committed = { result: ephemeral, changed: false, generation: randomUUID(), persisted: false }
+            return
+          }
           if(currentRow?.replay_run_id && ProjectReplayContext.current()?.runID!==currentRow.replay_run_id)
             throw new Error("A replay project requires its owning execution")
           if (currentRow && options.replayRunID && currentRow.replay_run_id !== options.replayRunID) {
@@ -341,7 +374,9 @@ export namespace Project {
           const sandboxes = [...current.sandboxes]
           if (proposedSandbox && !sandboxes.some(sandbox => samePath(sandbox, proposedSandbox))) sandboxes.push(proposedSandbox)
           const changed =
-            !currentRow || current.worktree !== data.worktree || !sameDirectoryList(current.sandboxes, sandboxes)
+            options.persistRegistration === false
+              ? false
+              : !currentRow || current.worktree !== data.worktree || !sameDirectoryList(current.sandboxes, sandboxes)
           const generation = currentRow?.generation ?? randomUUID()
           const result: Info = {
             ...current,
@@ -356,7 +391,7 @@ export namespace Project {
               worktree: result.worktree,
               timeCreated: result.time.created,
             })
-            committed = { result, changed, generation }
+            committed = { result, changed, generation, persisted: Boolean(currentRow) }
             return
           }
 
@@ -399,23 +434,27 @@ export namespace Project {
             worktree: result.worktree,
             timeCreated: result.time.created,
           })
-          committed = { result, changed, generation }
+          committed = { result, changed, generation, persisted: true }
         })
         settled = true
         const result = committed.result
-        if (options.replayRunID) return { project: result, sandbox: data.sandbox, generation: committed.generation }
-        if (Flag.OPENCORVUS_EXPERIMENTAL_ICON_DISCOVERY) {
+        if (options.replayRunID) {
+          return { project: result, sandbox: data.sandbox, generation: committed.generation, persisted: committed.persisted }
+        }
+        if (committed.persisted && Flag.OPENCORVUS_EXPERIMENTAL_ICON_DISCOVERY) {
           void discoverIcon(result, committed.generation).catch(error =>
             log.warn("Project icon discovery failed", { projectID: result.id, error: String(error) }))
         }
-        if (!committed.changed) return { project: result, sandbox: data.sandbox, generation: committed.generation }
+        if (!committed.changed) {
+          return { project: result, sandbox: data.sandbox, generation: committed.generation, persisted: committed.persisted }
+        }
         GlobalBus.emit("event", {
           payload: {
             type: Event.Updated.type,
             properties: result,
           },
         })
-        return { project: result, sandbox: data.sandbox, generation: committed.generation }
+        return { project: result, sandbox: data.sandbox, generation: committed.generation, persisted: committed.persisted }
       } finally {
         if (!settled) ProjectDirectoryAdmission.settleMany(registrations, () => undefined)
       }

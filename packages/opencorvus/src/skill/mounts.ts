@@ -23,6 +23,7 @@ import { SkillManager } from "./manager"
 import { SkillMountAgentIDSchema } from "./mount-config"
 import { skillDisabledReason, skillLoaderAvailable } from "./eligibility"
 import { taskPackageRevisionForSession } from "@/engine/task-package-projection"
+import { Identifier } from "@/id/id"
 import { NamedError } from "@opencorvus-ai/util/error"
 
 export namespace SkillMount {
@@ -103,6 +104,16 @@ export namespace SkillMount {
     })
     .strict()
   export type MatrixRow = z.infer<typeof MatrixRow>
+
+  export const MatrixQuery = z.strictObject({
+    sessionID: Identifier.schema("session").optional(),
+    expertSquadID: ExpertSquadIDSchema.optional(),
+    refresh: z
+      .literal("true")
+      .optional()
+      .transform((value) => value === "true"),
+  })
+  export type MatrixQuery = z.infer<typeof MatrixQuery>
 
   export const Matrix = z
     .object({

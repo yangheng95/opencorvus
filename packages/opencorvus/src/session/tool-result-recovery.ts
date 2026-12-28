@@ -55,7 +55,7 @@ export async function recoverDeniedToolPermission(
   const rejected = new PermissionAuthority.RejectedError(
     decision.requestID,
     decision.reason,
-    decision.automatic ? "automatic" : "operator",
+    decision.eventType === "cancelled" ? "cancelled" : decision.automatic ? "automatic" : "operator",
   )
   const failure = toolFailureCauseFromUnknown({
     error: rejected,

@@ -172,14 +172,51 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
     let ids = requested.sessionIDs
     const deletionSessions = requested.promptSessions
     const runtimeResidue = new Map<string, { path: string; message: string }>()
-    const settleRuntime = async (options: { allowTreeExpansion?: boolean; deadline?: number } = {}) => {
-      const cancellation = await requestSessionPromptSubtreeCancellation({
-        sessionID,
-        projectID: root.projectID,
-        handle: "EngineService.deleteSession",
-        admission: admit,
-        origin: executionCancellationOrigin,
-      })
+    const requestUnionSubtreeCancellation = async (extraRootSessionIDs: readonly string[] = []) => {
+      const rootSessionIDs = [sessionID, ...new Set(extraRootSessionIDs.filter((id) => id && id !== sessionID))]
+      const mergedSessionIDs: string[] = []
+      const seenSessionIDs = new Set<string>()
+      const mergedPromptSessions: typeof requested.promptSessions = []
+      const seenPromptSessions = new Set<string>()
+      const mergedCancelledSessions: typeof requested.cancelledSessions = []
+      const seenCancelledSessions = new Set<string>()
+      const mergedFailures: unknown[] = []
+      for (const rootSessionID of rootSessionIDs) {
+        const part = await requestSessionPromptSubtreeCancellation({
+          sessionID: rootSessionID,
+          projectID: root.projectID,
+          handle: "EngineService.deleteSession",
+          admission: admit,
+          origin: executionCancellationOrigin,
+        })
+        for (const id of part.sessionIDs) {
+          if (seenSessionIDs.has(id)) continue
+          seenSessionIDs.add(id)
+          mergedSessionIDs.push(id)
+        }
+        for (const promptSession of part.promptSessions) {
+          if (seenPromptSessions.has(promptSession.id)) continue
+          seenPromptSessions.add(promptSession.id)
+          mergedPromptSessions.push(promptSession)
+        }
+        for (const cancelledSession of part.cancelledSessions) {
+          if (seenCancelledSessions.has(cancelledSession.id)) continue
+          seenCancelledSessions.add(cancelledSession.id)
+          mergedCancelledSessions.push(cancelledSession)
+        }
+        mergedFailures.push(...part.failures)
+      }
+      return {
+        sessionIDs: mergedSessionIDs,
+        promptSessions: mergedPromptSessions,
+        cancelledSessions: mergedCancelledSessions,
+        failures: mergedFailures,
+      }
+    }
+    const settleRuntime = async (
+      options: { allowTreeExpansion?: boolean; deadline?: number; extraRootSessionIDs?: readonly string[] } = {},
+    ) => {
+      const cancellation = await requestUnionSubtreeCancellation(options.extraRootSessionIDs)
       if (cancellation.sessionIDs.length !== ids.length || cancellation.sessionIDs.some((id) => !ids.includes(id))) {
         if (!options.allowTreeExpansion) throw new Error(`Session tree ${sessionID} changed during deletion settlement`)
         ids = cancellation.sessionIDs
@@ -192,6 +229,7 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
       await PermissionAuthority.cancelPendingForSessions(ids, reason, "system", {
         ...(options.deadline === undefined ? {} : { deadline: options.deadline }),
         ...(options.allowTreeExpansion ? { maxBatchesPerPage: 1 } : {}),
+        skipOrphanSettlement: true,
       })
       signal?.throwIfAborted()
       await assertSessionPromptSubtreeFinished({
@@ -220,6 +258,7 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
       await PermissionAuthority.cancelPendingForSessions(ids, reason, "system", {
         ...(options.deadline === undefined ? {} : { deadline: options.deadline }),
         ...(options.allowTreeExpansion ? { maxBatchesPerPage: 1 } : {}),
+        skipOrphanSettlement: true,
       })
       signal?.throwIfAborted()
       await disposeSessionRuntimes(cancellation.promptSessions, signal, runtimeResidue)
@@ -257,6 +296,9 @@ function isGlobalChatOwnedSession(metadata: Record<string, unknown> | undefined)
           await Worktree.releaseManagedWorktreeTaskOwners(item.id)
         }
       }
+      const boundTaskRootSessionIDs = input?.deleteTasks
+        ? [...new Set(tasksForDelete.flatMap((task) => (task.session_id && task.session_id !== sessionID ? [task.session_id] : [])))]
+        : []
       let cleanupTargets: TaskCleanupTarget[]
       const settlementDeadline =
         Date.now() + retainedSessionDeletionSettlementTimeoutForTest(sessionID, CANCEL_INGRESS_SETTLE_INACTIVITY_MS)
@@ -264,7 +306,11 @@ function isGlobalChatOwnedSession(metadata: Record<string, unknown> | undefined)
       let terminalRounds = 0
       while (true) {
         terminalRounds += 1
-        await settleRuntime({ allowTreeExpansion: true, deadline: settlementDeadline })
+        await settleRuntime({
+          allowTreeExpansion: true,
+          deadline: settlementDeadline,
+          extraRootSessionIDs: boundTaskRootSessionIDs,
+        })
         cleanupTargets = initialBindings.map(taskCleanupTarget)
         await settleTaskCleanupOwners(cleanupTargets, signal)
         await runBeforeRetainedSessionDeletionBoundaryCommitForTest(sessionID)
@@ -272,7 +318,7 @@ function isGlobalChatOwnedSession(metadata: Record<string, unknown> | undefined)
           SessionPromptOwner.settleForDeletion(ids)
           worktrees = Database.immediateTransaction((db) => {
             admit(db)
-            assertDeletionTree(db, sessionID, root.projectID, ids)
+            assertDeletionTree(db, sessionID, root.projectID, ids, boundTaskRootSessionIDs)
             assertSessionDeletionPromptOwnersSettledInTransaction(db, ids)
             PermissionAuthority.assertRequestsSettledForSessionsInTransaction(db, ids)
             const bindings = boundTaskRowsForSessionsInTransaction(db, root.projectID, ids)

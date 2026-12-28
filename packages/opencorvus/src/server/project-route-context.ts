@@ -86,6 +86,9 @@ const PROJECT_PERSISTED_ROUTE_PATTERNS = [
   /^DELETE \/goal\/[^/]+$/,
   /^DELETE \/task\/[^/]+$/,
   /^DELETE \/mission\/[^/]+$/,
+  /^GET \/mission\/[^/]+\/(?:status|activity-cursor|project-archive)$/,
+  /^GET \/export\/session\/[^/]+$/,
+  /^PATCH \/space\/artifacts\/[^/]+\/pin$/,
   /^(?:GET|POST|DELETE) \/panel\/knowledge\/memory(?:\/.*)?$/,
 ]
 
@@ -100,8 +103,6 @@ const PROJECT_IDENTITY_CONVERSATION_ROUTE_PATTERNS = [
   /^PATCH \/mission\/[^/]+\/(?:draft|title)$/,
   /^PATCH \/task\/[^/]+\/title$/,
   /^PATCH \/work-ledger\/item\/(?:mission|task|chat)\/[^/]+\/pin$/,
-  /^PATCH \/space\/artifacts\/[^/]+\/pin$/,
-  /^GET \/mission\/[^/]+\/(?:status|activity-cursor|project-archive)$/,
   /^GET \/task\/[^/]+\/(?:turn-artifacts(?:\/detail)?|project-archive)$/,
   /^POST \/task\/[^/]+\/artifact-read$/,
   /^(?:GET|POST|PATCH) \/continuous-goal\/(?:chat|task|mission)\/[^/]+$/,
@@ -130,11 +131,55 @@ const PROJECT_IDENTITY_CONVERSATION_ROUTE_PATTERNS = [
   /^GET \/session\/[^/]+\/(?:events|native-control-events)$/,
   /^(?:GET|POST) \/session\/[^/]+\/side-chat$/,
   /^POST \/session\/[^/]+\/fork$/,
-  /^GET \/export\/session\/[^/]+$/,
   /^(?:GET|DELETE) \/experimental\/project-memory\/rollouts\/[^/]+$/,
   /^(?:GET|PUT|DELETE) \/pty\/[^/]+$/,
   /^GET \/pty\/[^/]+\/output$/,
   /^POST \/pty\/[^/]+\/input$/,
+]
+
+/**
+ * Only explicit project-opening, initialization, and top-level creation
+ * workflows may register an unregistered directory in the Project registry.
+ * Passive reads, diagnostics, lookups, and existing-resource mutations must
+ * resolve an already-registered Project so failed or stale requests never
+ * resurrect a removed Project.
+ */
+const PROJECT_REGISTRATION_ROUTE_KEYS = new Set([
+  "GET /project/current",
+  "POST /project/current/init-git",
+  "POST /project/current/promote-anonymous",
+  "POST /task",
+  "POST /mission/draft",
+  "POST /mission/wake",
+  "POST /session",
+  "POST /coding/chat/session",
+  "POST /coding/work/session",
+  "POST /pty",
+  "POST /terminal/open",
+  "POST /worktree",
+  "POST /file/item",
+  "PATCH /file/content",
+  "POST /file/upload",
+  "POST /attachment",
+  "POST /attachment/directory-reference",
+  "PATCH /config",
+  "POST /provider/refresh",
+  "POST /provider/models/refresh",
+  "POST /provider/discover-models",
+  "POST /expert-squad/import-folder",
+  "POST /expert-squad/import-file",
+  "POST /expert-squad/import-exact-file",
+  "POST /expert-squad/install-payload",
+  "POST /expert-squad/repair-bundled",
+  "POST /expert-squad/update",
+  "POST /skill/install",
+  "POST /skill/import-file",
+  "POST /skill/import-folder",
+  "POST /mission-skill/directory",
+])
+
+const PROJECT_REGISTRATION_ROUTE_PATTERNS = [
+  /^POST \/provider\/[^/]+\/(?:test|auth\/prompts|auth\/execute|oauth\/authorize|oauth\/callback)$/,
 ]
 
 /** Selects the least-capable Project authority required by the exact route. */
@@ -154,4 +199,20 @@ export function projectRouteContextKind(routePath: string, method?: string): Pro
     return "identity"
   }
   return "runtime"
+}
+
+/**
+ * True only when the exact route is an explicit project open/init/create entry
+ * point allowed to register a previously unregistered directory.
+ */
+export function projectRouteAllowsRegistration(routePath: string, method?: string): boolean {
+  const routeMethod = String(method || "GET").toUpperCase()
+  const routeKey = `${routeMethod} ${normalizedServerRoutePath(routePath)}`
+  if (PROJECT_PERSISTED_ROUTE_PATTERNS.some((pattern) => pattern.test(routeKey))) {
+    return false
+  }
+  return (
+    PROJECT_REGISTRATION_ROUTE_KEYS.has(routeKey) ||
+    PROJECT_REGISTRATION_ROUTE_PATTERNS.some((pattern) => pattern.test(routeKey))
+  )
 }

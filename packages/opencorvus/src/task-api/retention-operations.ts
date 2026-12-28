@@ -54,8 +54,38 @@ import {
 import { awaitTaskRootIngressSettled, settleTaskSessionWork, CANCEL_INGRESS_SETTLE_INACTIVITY_MS } from "./cancellation"
 
 export function createRetentionOperations(cancelTask: (taskID: string, options: CancelTaskOptions) => Promise<boolean>) {
-  function assertDeletionTree(db: Database.TxOrDb, sessionID: string, projectID: string, ids: readonly string[]) {
-    const terminal = Session.treeInProjectInTransaction(db, { sessionID, projectID })
+  function deletionSessionIDsForTreesInTransaction(
+    db: Database.TxOrDb,
+    input: { rootSessionIDs: readonly string[]; projectID: string; includeDeletedRoot?: boolean },
+  ): string[] {
+    const merged: string[] = []
+    const seen = new Set<string>()
+    for (const rootSessionID of input.rootSessionIDs) {
+      if (!rootSessionID || seen.has(rootSessionID)) continue
+      for (const id of Session.treeInProjectInTransaction(db, {
+        sessionID: rootSessionID,
+        projectID: input.projectID,
+        includeDeletedRoot: input.includeDeletedRoot,
+      })) {
+        if (seen.has(id)) continue
+        seen.add(id)
+        merged.push(id)
+      }
+    }
+    return merged
+  }
+
+  function assertDeletionTree(
+    db: Database.TxOrDb,
+    sessionID: string,
+    projectID: string,
+    ids: readonly string[],
+    extraRootSessionIDs: readonly string[] = [],
+  ) {
+    const terminal = deletionSessionIDsForTreesInTransaction(db, {
+      rootSessionIDs: [sessionID, ...extraRootSessionIDs],
+      projectID,
+    })
     const settled = new Set(ids)
     if (terminal.length !== settled.size || terminal.some(id => !settled.has(id))) {
       throw new SessionDeletionRuntimeNotSettledError(`Session tree ${sessionID} changed before retained deletion committed`)
@@ -424,12 +454,12 @@ export function createRetentionOperations(cancelTask: (taskID: string, options: 
       if (current && retainedRoot.project_id !== current.project.id) return undefined
       const rootInfo = Session.fromRow(retainedRoot)
       assertSessionDeletionReplayAuthority(sessionID, sessionDeletionRootIdentity(rootInfo), input.authority)
-      const sessionIDs = Session.treeInProjectInTransaction(db, {
+      const rootTreeIDs = Session.treeInProjectInTransaction(db, {
         sessionID,
         projectID: retainedRoot.project_id,
         includeDeletedRoot: true,
       })
-      const tasks = boundTaskRowsForSessionsInTransaction(db, retainedRoot.project_id, sessionIDs)
+      const tasks = boundTaskRowsForSessionsInTransaction(db, retainedRoot.project_id, rootTreeIDs)
       const active = tasks.filter((task) => !taskDeletedInTransaction(db, task.id))
       if (active.length > 0) {
         throw new TaskBoundSessionDeletionError({
@@ -438,6 +468,12 @@ export function createRetentionOperations(cancelTask: (taskID: string, options: 
           taskIDs: active.map((task) => task.id),
         })
       }
+      const sessionIDs = deletionSessionIDsForTreesInTransaction(db, {
+        rootSessionIDs: [sessionID, ...tasks.flatMap((task) => (task.session_id ? [task.session_id] : []))],
+        projectID: retainedRoot.project_id,
+        includeDeletedRoot: true,
+      })
+      const missingTombstoneIDs = sessionIDs.filter((id) => !Session.deletedInTransaction(db, id))
       // Prompt selection excludes tombstones. Retained rows still identify every runtime owner.
       const owners: RuntimeOwner[] = []
       for (let offset = 0; offset < sessionIDs.length; offset += 64) {
@@ -446,9 +482,44 @@ export function createRetentionOperations(cancelTask: (taskID: string, options: 
           .where(and(eq(SessionTable.project_id, retainedRoot.project_id), inArray(SessionTable.id, sessionIDs.slice(offset, offset + 64))))
           .all())
       }
-      return { owners, tasks: tasks.map(taskCleanupTarget), worktrees: sessionDeletionWorktrees(db, retainedRoot.project_id, sessionIDs) }
+      return {
+        projectID: retainedRoot.project_id,
+        missingTombstoneIDs,
+        owners,
+        tasks: tasks.map(taskCleanupTarget),
+        worktrees: sessionDeletionWorktrees(db, retainedRoot.project_id, sessionIDs),
+      }
     })
     if (!retainedRetry) return
+    if (retainedRetry.missingTombstoneIDs.length > 0) {
+      Database.immediateTransaction((db) => {
+        const missing = retainedRetry.missingTombstoneIDs.filter((id) => !Session.deletedInTransaction(db, id))
+        if (missing.length === 0) return
+        deadLetterSchedulerSessionDeliveriesInTransaction(db, {
+          sessionIDs: missing,
+          errorName: "SchedulerRecipientDeletedError",
+          message: `Recipient Session tree ${sessionID} was tombstoned.`,
+        })
+        deadLetterSchedulerSourceDeliveriesInTransaction(db, {
+          sessionIDs: missing,
+          errorName: "SchedulerSourceDeletedError",
+          message: `Source Session tree ${sessionID} was tombstoned.`,
+        })
+        const deletedSessionInfos: Session.Info[] = []
+        for (let offset = 0; offset < missing.length; offset += 64) {
+          deletedSessionInfos.push(
+            ...db
+              .select()
+              .from(SessionTable)
+              .where(and(eq(SessionTable.project_id, retainedRetry.projectID), inArray(SessionTable.id, missing.slice(offset, offset + 64))))
+              .all()
+              .map(Session.fromRow),
+          )
+        }
+        for (const id of missing) appendSessionDeletedBoundaryInTransaction(db, id)
+        for (const deletedSession of deletedSessionInfos) publishSessionDeletionInTransaction(db, deletedSession)
+      })
+    }
     const runtimeResidue = await disposeSessionRuntimes(retainedRetry.owners, input.signal)
     await removeTombstonedTaskProjections(retainedRetry.tasks)
     return SessionDeleteResult.parse({
@@ -463,6 +534,7 @@ export function createRetentionOperations(cancelTask: (taskID: string, options: 
 
   return {
     deleteTask, setTaskArchived, replaySessionDeletion, assertDeletionTree,
+    deletionSessionIDsForTreesInTransaction,
     boundTaskRowsForSessionsInTransaction, disposeSessionRuntimes,
     sessionDeletionRootIdentity, assertSessionDeletionReplayAuthority,
   }

@@ -232,6 +232,7 @@ export function createInstancePreparation(
       await Project.fromDirectory(current.directory, {
         replayRunID: current.replayRunID,
         blockedProjectIDs: new Set(closedProjectAdmissions.keys()),
+        persistRegistration: entry.persisted,
       }),
     )
     assertReplayOwner(next.project.worktree, next.replayRunID, current.replayRunID)
@@ -283,7 +284,7 @@ export function createInstancePreparation(
     const current = await entry.context
     // Retire obsolete owners before running health checks or bootstrapping a
     // previously identity-only entry against a superseded registration.
-    if (needsProjectRefresh(current)) {
+    if (needsProjectRefresh(current, entry)) {
       SchedulerTaskOwner.assertCanStartLifecycleDisposal("instance refresh")
       if (otherServingOpen(entry, chain)) return TEARDOWN_REQUIRED
       return await refreshContextInTurn(key, entry, lease, init)
@@ -390,7 +391,7 @@ export function createInstancePreparation(
   function contextPreparationRequired(entry: CacheEntry, current: Context, init?: InstanceInit): boolean {
     if (entry.rollback) return true
     if (!entry.initialized) return true
-    if (needsProjectRefresh(current)) return true
+    if (needsProjectRefresh(current, entry)) return true
     return Boolean(init) && !entry.initRuns.has(init!)
   }
 
@@ -473,7 +474,8 @@ export function createInstancePreparation(
     })
   }
 
-  function needsProjectRefresh(ctx: Context) {
+  function needsProjectRefresh(ctx: Context, entry?: CacheEntry) {
+    if (entry?.persisted === false) return false
     if (
       Project.occurrence(ctx.project.id)?.generation !== ctx.projectGeneration ||
       Project.replayOwner(ctx.project.id) !== ctx.replayRunID
@@ -497,10 +499,12 @@ export function createInstancePreparation(
         Filesystem.resolve(ctx.project.worktree),
         Filesystem.resolve(ctx.directory),
       )
-    const { ensureGitProjectMetadata } = await import("@/engine/git-project-metadata")
-    await ProjectOpenLifecycle.stage("engine.git.ensure-project-metadata", lifecycleContext, () =>
-      ensureGitProjectMetadata(managedWorktree ? ctx.project.worktree : ctx.directory),
-    )
+    if (entry.persisted !== false) {
+      const { ensureGitProjectMetadata } = await import("@/engine/git-project-metadata")
+      await ProjectOpenLifecycle.stage("engine.git.ensure-project-metadata", lifecycleContext, () =>
+        ensureGitProjectMetadata(managedWorktree ? ctx.project.worktree : ctx.directory),
+      )
+    }
     await ProjectOpenLifecycle.stage("expert-squad.discover", lifecycleContext, async () => {
       const result = await projectLifecycle.get().discover(ctx.project.worktree)
       for (const issue of result.issues) {
@@ -510,9 +514,11 @@ export function createInstancePreparation(
         })
       }
     })
-    await ProjectOpenLifecycle.stage("attachment-store.sweep", lifecycleContext, () =>
-      projectLifecycle.get().sweep(ctx.project.id),
-    )
+    if (entry.persisted !== false) {
+      await ProjectOpenLifecycle.stage("attachment-store.sweep", lifecycleContext, () =>
+        projectLifecycle.get().sweep(ctx.project.id),
+      )
+    }
     await ProjectOpenLifecycle.stage("instance.init", lifecycleContext, async () => {
       for (const init of inits) await runContextInit(entry, init)
     })

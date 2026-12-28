@@ -98,17 +98,7 @@ export function SkillRoutes() {
           ...errors(404),
         },
       }),
-      validator(
-        "query",
-        z.object({
-          sessionID: Identifier.schema("session").optional(),
-          expertSquadID: ExpertSquadIDSchema.optional(),
-          refresh: z
-            .literal("true")
-            .optional()
-            .transform((value) => value === "true"),
-        }),
-      ),
+      validator("query", SkillMount.MatrixQuery),
       async (c) => {
         const input = c.req.valid("query")
         await assertInputSessionInActiveProject(input)

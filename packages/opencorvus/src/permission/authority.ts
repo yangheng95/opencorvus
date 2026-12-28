@@ -85,6 +85,7 @@ export namespace PermissionAuthority {
       deadline?: number
       requestIDs?: readonly string[]
       projectDeletionAdmission?: ProjectDeletionAdmission
+      skipOrphanSettlement?: boolean
     } = {},
   ): Promise<number> {
     const uniqueSessionIDs = [...new Set(sessionIDs)]
@@ -149,6 +150,18 @@ export namespace PermissionAuthority {
           )
           if (won) {
             cancelled += 1
+            if (!waiterCount && !options.projectDeletionAdmission && !options.skipOrphanSettlement) {
+              // No live in-process tool waiter owns this cancelled invocation anymore
+              // (e.g. cold-recovered standalone permission wait). Settle the tool
+              // outcome and unfinished assistant message through the single
+              // permission-continuation authority so transcripts converge immediately.
+              const { runWithInitializedIndependentProject } = await import("@/project/independent-project-execution")
+              await awaitWithinSessionDeletionDeadline(
+                runWithInitializedIndependentProject({ directory: owner.directory, fn: () => resumeRequest(request) }),
+                options.deadline,
+                `settling cancelled Permission request ${request.id}`,
+              )
+            }
             continue
           }
           if (["denied", "cancelled", "stale"].includes(settled.event_type)) continue

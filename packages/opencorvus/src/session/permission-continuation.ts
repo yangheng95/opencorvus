@@ -19,6 +19,11 @@ import { MessageStore } from "@/session/message-store"
 import { SessionProcessor } from "@/session/processor"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { SessionPromptState } from "@/session/prompt/state"
+import { SessionStatus } from "@/session/status"
+import { publishSettledSessionTerminalStatusInCurrentProject } from "@/session/status-publication"
+import { readSessionTerminalReceipt } from "@/session/terminal-receipt"
+import { ProtocolStore } from "@/protocol/store"
+import { taskIDForSession } from "@/engine/task-session-lineage"
 import { SessionRuntimeContractStore, type SessionRuntimeContract } from "@/session/runtime-contract"
 import { toolFailureCauseFromUnknown } from "@/session/tool-failure-cause"
 import { normalizeToolResult } from "@/session/tool-result-normalization"
@@ -119,15 +124,18 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
     if (!assistant.parentID) {
       throw new Error(`Permission continuation ${request.id} assistant has no parent user message`)
     }
-    const denied = Database.use((db) => readPermissionRequestFacts(db, request.id)?.authority?.event_type === "denied")
-    if (denied) {
+    const terminated = Database.use((db) => {
+      const authority = readPermissionRequestFacts(db, request.id)?.authority
+      return authority?.event_type === "denied" || authority?.event_type === "cancelled"
+    })
+    if (terminated) {
       if (toolPart.state.status === "error") return "resumed"
       if (toolPart.state.status === "completed") return "unresumable"
       const settled = await recoverDeniedToolPermission(toolPart)
       if (!settled) {
         throw new PermissionAuthority.StaleContinuationError(
           request.id,
-          `Denied Permission continuation ${request.id} could not settle its ToolPart`,
+          `Terminated Permission continuation ${request.id} could not settle its ToolPart`,
         )
       }
       return "resumed"
@@ -346,11 +354,22 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
         const owner = SessionPromptOwner.current(session.id)
         if (!owner) throw new Error(`Session ${session.id} recovered Prompt has no durable owner`)
         SessionPromptState.bindMessageOwner(session.id, request.messageID, abort)
+        let cancelledAuthority: { completedAt: number; reason: string } | undefined
+        const recordCancelledAuthority = (candidate: PermissionAuthority.Request) => {
+          const authority = Database.use((db) => readPermissionRequestFacts(db, candidate.id)?.authority)
+          if (authority?.event_type === "cancelled") {
+            cancelledAuthority = {
+              completedAt: authority.time_created,
+              reason: authority.reason ?? "Permission cancelled",
+            }
+          }
+        }
         const peers = readyPeers()
         while (next) {
           abort.throwIfAborted()
           const current = next
           visited.add(current.id)
+          recordCancelledAuthority(current)
           try {
             const outcome = await PermissionAuthority.resumeExactContinuation(current, () =>
               resumeOwnedPermissionInvocation(current, session, abort),
@@ -374,8 +393,31 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
           sessionID: session.id,
           messageID: request.messageID,
           owner,
+          ...(cancelledAuthority ? { cancelled: cancelledAuthority } : {}),
         })
         if (settled.status !== "waiting") PermissionAuthority.retireMessageContinuations(request)
+        if (cancelledAuthority && settled.status === "completed" && settled.info.parentID) {
+          const taskID = taskIDForSession(session.id)
+          const existingLifecycle = ProtocolStore.latestSessionOccurrenceEvent(
+            session.id,
+            SessionStatus.Event.Status.type,
+            settled.info.parentID,
+          )
+          if (existingLifecycle && !readSessionTerminalReceipt(session.id, settled.info.parentID, taskID)) {
+            await publishSettledSessionTerminalStatusInCurrentProject({
+              session,
+              ...(taskID ? { taskID } : {}),
+              inputMessageID: settled.info.parentID,
+              status: {
+                type: "terminal",
+                reason: "aborted",
+                error: cancelledAuthority.reason,
+                final_message_id: settled.info.id,
+              },
+              signal: abort,
+            })
+          }
+        }
         if (recoveredAny && !primaryFailure && settled.status === "completed" && settled.disposition === "continue") {
           // A detached projected turn belongs to its Task owner. No Tool remains to reconstruct.
           const runtime = await deps.prepareProjectedPermissionRuntime({ session, request, signal: abort, assistant: settled.info })

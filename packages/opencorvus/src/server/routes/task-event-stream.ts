@@ -7,6 +7,8 @@ import { HTTPException } from "hono/http-exception"
 import z from "zod"
 import { TaskEvent, Task } from "@/engine/model"
 import { requireTaskInCurrentProject } from "@/engine/task-project-read"
+import { taskDeletedInTransaction } from "@/engine/store"
+import { Database } from "@/storage/db"
 import { ProtocolStore } from "@/protocol/store"
 import { SessionWakeHub } from "@/session/wake-hub"
 import { errors, TaskProjectConflict } from "../error"
@@ -27,22 +29,31 @@ function errorMessage(error: unknown): string {
 }
 
 type TaskEvent = ReturnType<typeof ProtocolStore.listTaskEventsAfter>[number]
-type TaskFrame = { sequence: number; liveSequence: number; liveEpoch?: number; data?: string }
+type TaskFrame = { sequence: number; liveSequence: number; liveEpoch?: number; terminal: boolean; data?: string }
 
 /** Omitted frames are ordered markers. They must wait behind visible frames. */
-export function taskEventReplay(cursor: number, liveCursor: number, write: (data: string) => Promise<void>, liveEpoch?: number) {
+export function taskEventReplay(
+  cursor: number,
+  liveCursor: number,
+  write: (data: string) => Promise<void>,
+  liveEpoch?: number,
+  onTerminal?: (delivery?: Promise<void>) => void,
+) {
   const buffered: TaskFrame[] = []
   let bytes = 0
+  let terminated = false
   function project(event: TaskEvent): TaskFrame {
     return {
       sequence: event.sequence,
       liveSequence: event.liveSequence ?? 0,
       liveEpoch: event.liveEpoch,
+      terminal: event.type === "task.deleted",
       data: conversationTransportEventDisposition(event.type, event.payload) === "omit"
         ? undefined : JSON.stringify(protocolTaskEvent(event)),
     }
   }
   function deliver(frame: TaskFrame) {
+    if (terminated) return
     if (frame.sequence > 0) {
       if (frame.sequence <= cursor) return
       cursor = frame.sequence
@@ -55,10 +66,16 @@ export function taskEventReplay(cursor: number, liveCursor: number, write: (data
       if (frame.liveSequence <= liveCursor) return
       liveCursor = frame.liveSequence
     }
-    if (frame.data !== undefined) return write(frame.data)
+    const delivery = frame.data !== undefined ? write(frame.data) : undefined
+    if (frame.terminal) {
+      terminated = true
+      onTerminal?.(delivery)
+    }
+    return delivery
   }
   return {
     get cursor() { return cursor },
+    get terminated() { return terminated },
     deliver(event: TaskEvent) { return deliver(project(event)) },
     buffer(event: TaskEvent, withinCapacity: (count: number, bytes: number) => boolean) {
       const frame = project(event)
@@ -66,7 +83,10 @@ export function taskEventReplay(cursor: number, liveCursor: number, write: (data
       if (withinCapacity(buffered.length + 1, bytes)) buffered.push(frame)
     },
     drain() {
-      for (const frame of buffered) void deliver(frame)
+      for (const frame of buffered) {
+        if (terminated) break
+        void deliver(frame)
+      }
       buffered.length = bytes = 0
     },
   }
@@ -166,7 +186,17 @@ export function TaskEventStreamRoutes() {
           })
           const writer = createSerializedSSEWriter(stream, (error) => cleanup({ error }))
           const writeData = (data: string) => closed ? writer.idle() : writer.write(data)
-          const replay = taskEventReplay(after, afterLive, writeData, afterLiveEpoch)
+          let closingAfterTerminal = false
+          const closeAfterTerminal = (delivery?: Promise<void>) => {
+            if (closingAfterTerminal || closed) return
+            closingAfterTerminal = true
+            void Promise.resolve(delivery)
+              .catch(() => undefined)
+              .finally(() => {
+                void writer.idle().finally(() => cleanup({ closeStream: true }))
+              })
+          }
+          const replay = taskEventReplay(after, afterLive, writeData, afterLiveEpoch, closeAfterTerminal)
           const expireForPeer = async () => {
             const event = ProtocolStore.expireTaskLiveReplayForPeer(taskID)
             await writeData(JSON.stringify(protocolTaskEvent(event)))
@@ -216,8 +246,13 @@ export function TaskEventStreamRoutes() {
             : undefined
           const replayed = ProtocolStore.iterateTaskEvents(taskID, after)
           for (const event of replayed) {
-            if (closed) return
+            if (closed || replay.terminated) break
             await replay.deliver(event)
+          }
+          if (replay.terminated) {
+            await writer.idle()
+            cleanup({ closeStream: true })
+            return
           }
           if (liveReplay) {
             if (liveReplay.expired) {
@@ -226,12 +261,13 @@ export function TaskEventStreamRoutes() {
               return
             }
             for (const event of liveReplay.events) {
-              if (closed) return
+              if (closed || replay.terminated) break
               await replay.deliver(event)
             }
           }
-          if (closed) {
+          if (closed || replay.terminated) {
             await writer.idle()
+            if (replay.terminated) cleanup({ closeStream: true })
             return
           }
           if (peerChanged) {
@@ -241,6 +277,12 @@ export function TaskEventStreamRoutes() {
           ready = true
           catchUp()
           replay.drain()
+          if (replay.terminated || Database.use((db) => taskDeletedInTransaction(db, taskID))) {
+            catchUp()
+            await writer.idle()
+            cleanup({ closeStream: true })
+            return
+          }
           const connData = JSON.stringify(
             taskEvent(taskID, {
               type: "task.connected",

@@ -113,7 +113,7 @@ export const HttpTaskEventQuery = z
   })
 
 export const HttpSessionPageQuery = z
-  .object({
+  .strictObject({
     cursorUpdated: HttpCursorTime.optional().meta({
       description: compoundCursorDescription("Compound cursor updated timestamp (milliseconds since epoch)", [
         "cursorUpdated",
@@ -125,7 +125,7 @@ export const HttpSessionPageQuery = z
       .meta({
         description: compoundCursorDescription("Compound cursor session ID", ["cursorUpdated", "cursorSessionID"]),
       }),
-    search: z.string().optional().meta({ description: "Case-insensitive text search" }),
+    search: z.string().optional().meta({ description: "Case-insensitive text search across title, ID, or directory" }),
     limit: HttpQueryLimit.optional().meta({ description: "Maximum number of sessions to return" }),
   })
   .superRefine(compoundCursor("cursorUpdated", "cursorSessionID"))

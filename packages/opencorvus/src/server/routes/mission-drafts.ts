@@ -5,6 +5,7 @@ import { validator } from "@/server/validator"
 import z from "zod"
 import { conversationMessageHasDisplay } from "@/conversation/view"
 import { Instance } from "@/project/instance"
+import { PersistedProjectContext } from "@/server/persisted-project-context"
 import {
   createMissionDraft,
   MissionExpertSquadSnapshotMismatchError,
@@ -61,6 +62,14 @@ export type MissionSessionRecord = Awaited<ReturnType<typeof getMissionSessionBy
 
 export function missionRouteSession(missionID: string): Promise<MissionSessionRecord> {
   return getMissionSessionByDirectory({ projectID: Instance.project.id, missionID, directory: Instance.directory })
+}
+
+function persistedMissionRouteSession(missionID: string): Promise<MissionSessionRecord> {
+  return getMissionSessionByDirectory({
+    projectID: PersistedProjectContext.currentProject().id,
+    missionID,
+    directory: PersistedProjectContext.currentDirectory(),
+  })
 }
 
 export function missionWakeBadRequest(c: Context, error: unknown): never {
@@ -172,7 +181,7 @@ export function missionDraftRoutes() {
       }),
       validator("param", MissionParam),
       async (c) => {
-        const session = await missionRouteSession(c.req.valid("param").missionID)
+        const session = await persistedMissionRouteSession(c.req.valid("param").missionID)
         return c.json(missionStatusRecord(session))
       },
     )
@@ -193,7 +202,7 @@ export function missionDraftRoutes() {
       }),
       validator("param", MissionParam),
       async (c) => {
-        const session = await missionRouteSession(c.req.valid("param").missionID)
+        const session = await persistedMissionRouteSession(c.req.valid("param").missionID)
         return c.json(
           readMissionDurableActivity({
             projectID: session.projectID,
@@ -232,7 +241,7 @@ export function missionDraftRoutes() {
       }),
       validator("param", MissionParam),
       async (c) => {
-        const session = await missionRouteSession(c.req.valid("param").missionID)
+        const session = await persistedMissionRouteSession(c.req.valid("param").missionID)
         const record = missionRecord(session)
         const archiveStatus = missionStatusRecord(session)
         try {

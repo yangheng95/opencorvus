@@ -134,6 +134,9 @@ export function runInstanceBackgroundWork(
   if (!entry) {
     throw new Error(`Instance background work has no live instance for ${directory}`)
   }
+  if (entry.persisted === false) {
+    return Promise.resolve()
+  }
   const controller = new AbortController()
   const signal = ownerSignal ? AbortSignal.any([controller.signal, ownerSignal]) : controller.signal
   entry.backgroundWork.add(controller)
@@ -146,6 +149,7 @@ export function runInstanceBackgroundWork(
   return runOutsideInstanceContext(() =>
     Instance.provide({
       directory,
+      persistRegistration: false,
       signal,
       fn: async () => {
         signal.throwIfAborted()

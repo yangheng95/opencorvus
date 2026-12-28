@@ -315,6 +315,18 @@ function isMailboxSourceEvent(type: string, payload: unknown): boolean {
   return mailboxPresentation(type, payloadRecord(payload)) !== undefined
 }
 
+function systemMailboxSourceAgentID(
+  event: Pick<typeof ProtocolEventTable.$inferSelect, "type" | "source">,
+  payload: Record<string, unknown>,
+): string {
+  // Human operator steering names the addressed worker in payload.agent while
+  // the authentic author is recorded on the protocol envelope source ("operator").
+  if (event.type === "agent.coordination.requested" && event.source === "operator") {
+    return event.source
+  }
+  return textField(payload, "agent") ?? event.source
+}
+
 function mailboxItemFromRow(input: {
   row: MailboxSourceRow
   state?: MailboxState
@@ -348,7 +360,7 @@ function mailboxItemFromRow(input: {
 
   const presentation = mailboxPresentation(event.type, payload)
   if (!presentation) throw new Error(`Unsupported mailbox source event ${event.type}`)
-  const agent = textField(payload, "agent") ?? event.source
+  const agent = systemMailboxSourceAgentID(event, payload)
   return MailboxItem.parse({
     id: event.id,
     eventType: event.type,
