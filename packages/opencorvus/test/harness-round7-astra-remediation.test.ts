@@ -207,7 +207,7 @@ describe("Round 7 Astra backend remediation positive contracts", () => {
     ).toBe(false)
   })
 
-  test("U-01 & U-12: Completed assistant message preserves MCP App context on modify/clear and findInteractiveArtifact reports corrupt JSON as InteractiveArtifactCorruptionError", async () => {
+  test("U-01 & U-12: live context replaces sealed publication context and corrupt artifact JSON has a typed error", async () => {
     const dir = await makeTempDir("oc-r7-artifact-")
     try {
       await Instance.provide({
@@ -299,7 +299,7 @@ describe("Round 7 Astra backend remediation positive contracts", () => {
             }),
           ).resolves.toEqual({})
 
-          // Modifying after completion throws ImmutableContentError and preserves ctx-v1
+          // A changed selection belongs to the App, leaving the original Part sealed.
           await expect(
             handleMcpAppHostRequest({
               sessionID: session.id,
@@ -309,9 +309,14 @@ describe("Round 7 Astra backend remediation positive contracts", () => {
                 params: { content: [{ type: "text", text: "ctx-v2" }] },
               },
             }),
-          ).rejects.toBeInstanceOf(Session.ImmutableContentError)
+          ).resolves.toEqual({})
+          const live = (await Session.messages({ sessionID: session.id })).at(-1)!
+          expect(live).toMatchObject({
+            info: { role: "user", author: "mcp_app", extra: { sourceArtifactID: artifact.id } },
+            parts: [{ type: "text", source: "mcp_app", text: "[MCP App context: R7 App]\nctx-v2" }],
+          })
 
-          // Clearing after completion throws ImmutableContentError and preserves ctx-v1
+          // Clearing replaces that same live selection.
           await expect(
             handleMcpAppHostRequest({
               sessionID: session.id,
@@ -321,7 +326,10 @@ describe("Round 7 Astra backend remediation positive contracts", () => {
                 params: { content: [] },
               },
             }),
-          ).rejects.toBeInstanceOf(Session.ImmutableContentError)
+          ).resolves.toEqual({})
+          expect(await MessageStore.parts(live.info.id)).toMatchObject([
+            { id: live.parts[0]!.id, type: "text", text: "", source: "mcp_app" },
+          ])
 
           // Direct part removal on completed assistant message also throws ImmutableContentError
           await expect(

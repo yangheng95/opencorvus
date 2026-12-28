@@ -20,6 +20,7 @@ import { protocolCapabilities } from "@/provider/protocol-resolver"
 import * as schema from "./message-schema"
 import * as history from "./message-history"
 import { projectCompactionAnchor } from "./compaction-context"
+import { appSourceArtifact, projectMcpAppContexts } from "@/interactive-artifact/mcp-app-interaction"
 import * as errors from "./message-errors"
 
 export {
@@ -228,12 +229,15 @@ export namespace Message {
     const toModelOutput = ({ output }: { output: ToolResultPart["output"] }) => output
     let compactionCheckpoint: { id: string; created: number } | undefined
 
-    for (const msg of input) {
+    for (const msg of projectMcpAppContexts(input)) {
       const diagnostics = msg.info.role === "assistant" && !coveredDiagnostics.has(msg.info.id)
         ? AssistantDiagnostics.project(msg.info) : undefined
       if (msg.parts.length === 0 && !diagnostics) continue
 
       if (msg.info.role === "user") {
+        // The App participant's tool evidence belongs to the transcript only.
+        // Its current context is the only input sent on the next provider turn.
+        const app = appSourceArtifact(msg.info)
         const userMessage: UIMessage = {
           id: msg.info.id,
           role: "user",
@@ -241,6 +245,7 @@ export namespace Message {
         }
         const segments: UIMessage["parts"][] = []
         for (const { part, index } of indexedUserParts(msg.parts)) {
+          if (app && !(part.type === "text" && part.source === "mcp_app" && part.kind === "context")) continue
           if (part.type === "text")
             userMessage.parts.push({
               type: "text",
@@ -305,7 +310,7 @@ export namespace Message {
           userSegments.set(userMessage, segments)
         }
         if (segments.length || userMessage.parts.length) {
-          lastUserID = msg.info.id
+          if (!app) lastUserID = msg.info.id
           result.push(userMessage)
         }
       }
@@ -393,9 +398,8 @@ export namespace Message {
               type: "step-start",
             })
           if (part.type === "tool") {
-            // MCP App calls are real, visible tool evidence, but they are not
-            // provider-authored tool calls. Replaying them to the model would
-            // manufacture an unmatched provider tool_call_id.
+            // Published App evidence can also predate the separate participant.
+            // Only provider-authored invocations have a provider tool_call_id.
             if (part.metadata?.origin === "mcp-app") continue
             const binding = computerBinding(part.tool, part.callID, part.metadata)
             const nativeRoute = part.tool === COMPUTER_TOOL && options.nativeComputer !== false &&
@@ -557,7 +561,25 @@ export namespace Message {
   export const isPendingInput = history.isPendingInput
   export const isCompactionTailBoundary = history.isCompactionTailBoundary
   export const retainedUserInputs = history.retainedUserInputs
-  export const { filterCompacted, compactedHistory } = history.createHistoryProjection(projectCompactionAnchor)
+  const projection = history.createHistoryProjection(projectCompactionAnchor)
+
+  export async function filterCompacted(stream: AsyncIterable<WithParts> | Iterable<WithParts>) {
+    return projectMcpAppContexts(await projection.filterCompacted(stream))
+  }
+
+  export async function compactedHistory(stream: AsyncIterable<WithParts> | Iterable<WithParts>) {
+    const view = await projection.compactedHistory(stream)
+    // Turn admission uses the last input as the reply target. App interactions
+    // become context when the next actual input arrives, never a prompt by themselves.
+    const messages = projectMcpAppContexts(view.messages)
+    const lastInput = messages.findLastIndex(row => row.info.role === "user" && !appSourceArtifact(row.info))
+    return {
+      ...view,
+      messages: messages.filter((row, index) =>
+        !appSourceArtifact(row.info) || index < lastInput),
+      inputHistory: view.inputHistory.filter(row => !appSourceArtifact(row.info)),
+    }
+  }
 
   export const fromError = errors.fromError
 }

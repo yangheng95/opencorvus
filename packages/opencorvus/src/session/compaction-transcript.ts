@@ -1,4 +1,5 @@
 import { Message } from "./message"
+import { appSourceArtifact, projectMcpAppContexts } from "@/interactive-artifact/mcp-app-interaction"
 import {
   explicitSnapshotRead,
   indexedUserParts,
@@ -593,10 +594,12 @@ export function createCompactionTranscript(
   prunedToolText: ReadonlyMap<string, string> = new Map(),
 ) {
   const coveredDiagnostics = CompactionCoverage.coveredDiagnostics(messages)
-  const entries = messages.map((msg): TranscriptRow => {
+  const entries = projectMcpAppContexts(messages).map((msg): TranscriptRow => {
     const info = msg.info
     const replyTo = info.role === "assistant" ? ` parent_id="${escapeTranscriptAttribute(info.parentID)}"` : ""
-    const header = `<message id="${escapeTranscriptAttribute(info.id)}" role="${info.role}" agent="${escapeTranscriptAttribute(info.agent)}" author="${escapeTranscriptAttribute(info.author)}"${replyTo}>\n`
+    const app = appSourceArtifact(info)
+    const source = app ? ` source_artifact_id="${escapeTranscriptAttribute(app)}"` : ""
+    const header = `<message id="${escapeTranscriptAttribute(info.id)}" role="${info.role}" agent="${escapeTranscriptAttribute(info.agent)}" author="${escapeTranscriptAttribute(info.author)}"${replyTo}${source}>\n`
     const lines: TranscriptSegment[] = [header]
     const diagnostics =
       info.role === "assistant" && !coveredDiagnostics.has(info.id) ? AssistantDiagnostics.project(info) : undefined

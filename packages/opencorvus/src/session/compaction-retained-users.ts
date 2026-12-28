@@ -1,4 +1,5 @@
 import type { Message } from "./message"
+import { supersededAppContexts } from "@/interactive-artifact/mcp-app-interaction"
 import { indexedUserParts, typedFileNote } from "./attachment-index"
 import { isHostRuntimeContextPart } from "./runtime-context-part"
 import { RUNTIME_CONTEXT_METADATA_KEY } from "@opencorvus-ai/transport-protocol"
@@ -158,6 +159,9 @@ export namespace CompactionRetainedUsers {
       ? input.chronological.findIndex((message) => message.info.id === input.anchorID)
       : -1
 
+    // Resolve replacements before budgeting. An empty update consumes no
+    // excerpt space but must still retire the prior selection at this cut.
+    const superseded = supersededAppContexts(input.chronological)
     const selected = new Map<Message.WithParts, Reservation>()
     const retainedNotices = new Set<string>()
     let remainingTotal = maxTotalChars
@@ -167,6 +171,7 @@ export namespace CompactionRetainedUsers {
       if (remainingTotal < MIN_SLICE_BUDGET) break
       const candidate = input.chronological[index]!
       if (candidate.info.role !== "user") continue
+      if (superseded.size && candidate.parts.some(part => superseded.has(part))) continue
       if (input.alreadyIncludedIDs.has(candidate.info.id)) continue
       const messageBudget = Math.min(maxMessageChars, remainingTotal)
       const reservation = reserveUserMessage(candidate, messageBudget, retainedNotices)

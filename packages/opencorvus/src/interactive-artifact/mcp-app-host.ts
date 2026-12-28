@@ -1,6 +1,7 @@
 import { removePartInTransaction } from "@/session/message-part-operations"
-import { ImmutableContentError } from "@/session/message-mutations"
-import { Database } from "@/storage/db"
+import { upsertMessageRow } from "@/session/message-row-writers"
+import { Database, NotFoundError } from "@/storage/db"
+import { appendEvent } from "@/permission/authority-ledger"
 import { collectMcpToolPages } from "@/mcp/pagination"
 import { isToolVisibilityModelOnly } from "@modelcontextprotocol/ext-apps/app-bridge"
 import {
@@ -18,7 +19,6 @@ import { Message, Session } from "@/session"
 import { MessageStore } from "@/session/message-store"
 import { toolFailureCauseFromUnknown } from "@/session/tool-failure-cause"
 import { SessionRuntimeContractStore } from "@/session/runtime-contract"
-import { NotFoundError } from "@/storage/db"
 import { projectedTaskToolRuntimeBindingOf } from "@/tool/task-tool-execution-scope"
 import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
@@ -259,20 +259,44 @@ function appContextText(
   return `[MCP App context: ${artifact.payload.title}]\n${content.join("\n\n")}`
 }
 
-async function updateModelContext(
+type App = ReturnType<typeof requireMcpApp>
+
+function publicationInTransaction(db: Database.TxOrDb, app: App) {
+  const current = requireMcpApp({ sessionID: app.sessionID, artifactID: app.id })
+  if (current.messageID !== app.messageID || current.mcpToolCallID !== app.mcpToolCallID ||
+    current.payload.server.id !== app.payload.server.id ||
+    current.payload.server.configDigest !== app.payload.server.configDigest) {
+    forbidden("MCP App publication ownership changed")
+  }
+  const publication = MessageStore.getInTransaction(db, app)
+  if (publication.info.role !== "assistant") forbidden("MCP App requires an assistant publication")
+  return { info: publication.info, parts: publication.parts }
+}
+
+// The Session input role carries real non-model participants. Keep the publishing
+// turn's routing identity, but never claim a new assistant reply or enqueue a prompt.
+function beginInteraction(app: App, publisher: Message.Assistant, method: "tools/call" | "ui/update-model-context") {
+  const id = Identifier.ascending("message")
+  const info = Message.User.parse({
+    id, sessionID: app.sessionID, role: "user", author: "mcp_app",
+    agent: publisher.agent, model: { providerID: publisher.providerID, modelID: publisher.modelID },
+    time: { created: Date.now() },
+    extra: { sourceArtifactID: app.id, method },
+  })
+  upsertMessageRow(info, { publishCreated: true, publishUpdated: true })
+  return { sessionID: app.sessionID, messageID: id }
+}
+
+function updateModelContext(
   artifact: ReturnType<typeof requireMcpApp>,
   params: z.infer<typeof McpAppUpdateModelContextRequestSchema>["params"],
-): Promise<Record<string, never>> {
+): Record<string, never> {
   const metadata = { origin: "mcp-app-context", artifactID: artifact.id, mcpToolCallID: artifact.mcpToolCallID }
   const text = appContextText(artifact, params)
   const owner = { sessionID: artifact.sessionID, messageID: artifact.messageID }
   const id = Identifier.deterministic("part", JSON.stringify([metadata.origin, owner.sessionID, owner.messageID, artifact.id]))
   return Database.immediateTransaction(db => {
-    const current = requireMcpApp({ sessionID: owner.sessionID, artifactID: artifact.id })
-    if (current.messageID !== owner.messageID || current.mcpToolCallID !== metadata.mcpToolCallID)
-      forbidden("MCP App context ownership changed")
-    const message = MessageStore.getInTransaction(db, owner)
-    const completed = message.info.role === "assistant" && message.info.time.completed !== undefined
+    const message = publicationInTransaction(db, artifact)
     const matching: Message.TextPart[] = []
     for (const part of message.parts) {
       const matches = part.type === "text" && part.metadata?.origin === metadata.origin && part.metadata.artifactID === artifact.id
@@ -281,10 +305,26 @@ async function updateModelContext(
         forbidden("MCP App context identity conflict")
       matching.push(part)
     }
-    if (completed) {
-      if (!text && matching.length === 0) return {}
-      if (text && matching.length === 1 && matching[0]!.id === id && matching[0]!.text === text) return {}
-      throw new ImmutableContentError(`MCP App context for ${artifact.id} is immutable after assistant completion`)
+    if (message.info.time.completed !== undefined) {
+      const live = MessageStore.appContextInTransaction(db, artifact.sessionID, artifact.id)
+      const part = live?.message.parts[0]
+      if (live && (live.message.parts.length !== 1 || part?.type !== "text" || part.kind !== "context" ||
+          part.source !== "mcp_app" || part.metadata?.origin !== metadata.origin ||
+          part.metadata.mcpToolCallID !== metadata.mcpToolCallID)) forbidden("MCP App context identity conflict")
+      if ((part?.type === "text" ? part.text : matching[0]?.text ?? "") === text) return {}
+
+      // An empty update supersedes even a sealed publication context. Keep that
+      // fact across restart instead of deleting it and reviving the old text.
+      if (live && !live.sealed && part?.type === "text") {
+        Session.writePartInTransaction(db, { ...part, text })
+      } else {
+        Session.writePartInTransaction(db, {
+          ...beginInteraction(artifact, message.info, "ui/update-model-context"),
+          id: Identifier.ascending("part"), type: "text", text, kind: "context", source: "mcp_app",
+          metadata: { origin: metadata.origin, mcpToolCallID: artifact.mcpToolCallID },
+        })
+      }
+      return {}
     }
     for (const part of matching) {
       if (!text || part.id !== id) removePartInTransaction(db, { ...owner, partID: part.id })
@@ -315,104 +355,85 @@ async function callTool(input: {
   const start = Date.now()
   const source = {
     origin: "mcp-app",
-    artifactID: input.artifact.id,
     mcpToolCallID: input.artifact.mcpToolCallID,
     serverID: input.artifact.payload.server.id,
     toolName: currentTool.name,
   }
 
-  await Session.updatePart({
-    id: partID,
-    sessionID: input.artifact.sessionID,
-    messageID: input.artifact.messageID,
-    type: "tool",
-    callID,
-    tool: toolName,
-    metadata: source,
-    state: {
-      status: "running",
-      input: args,
-      title: currentTool.title ?? currentTool.name,
-      metadata: source,
-      time: { start },
-    },
+  const title = currentTool.title ?? currentTool.name
+  const invocation = Database.immediateTransaction(db => {
+    const publication = publicationInTransaction(db, input.artifact)
+    const owner = beginInteraction(input.artifact, publication.info, "tools/call")
+    const tool = { ...owner, id: partID, type: "tool" as const, callID, tool: toolName, metadata: source }
+    Session.writePartInTransaction(db, {
+      ...tool,
+      state: { status: "running", input: args, title, metadata: source, time: { start } },
+    })
+    return tool
   })
 
-  try {
-    const result = CallToolResultSchema.parse(
-      await PermissionAuthority.authorizeAndExecute(
-        {
-          projectID: Instance.project.id,
-          sessionID: input.artifact.sessionID,
-          messageID: input.artifact.messageID,
-          toolCallID: callID,
-          toolPartID: partID,
-          providerKind: "mcp_app",
-          providerID: input.artifact.payload.server.id,
-          providerDigest: `${input.artifact.payload.server.configDigest}:${MCP.toolDefinitionDigest(currentTool)}`,
-          toolName,
-          args: {
-            arguments: args,
-            destructiveHint: currentTool.annotations?.destructiveHint === true,
-          },
-        },
-        () =>
-          MCP.callToolWithTaskRecovery({
-            client: input.client,
-            tool: currentTool,
-            args,
-            timeout: input.timeout,
-            signal: input.signal,
-          }),
-        input.signal,
-      ),
-    )
-    const materialized = await materializeMcpToolResult({
+  function settle(state: Message.ToolStateCompleted | Message.ToolStateError) {
+    Database.immediateTransaction(db => {
+      Session.writePartInTransaction(db, { ...invocation, state })
+      // There is no assistant completion to retire this participant's decision.
+      for (const request of PermissionAuthority.approvedMessageContinuations(invocation)) {
+        if (request.toolCallID === callID && request.providerKind === "mcp_app") {
+          appendEvent(request, "stale", { reason: "MCP App interaction reached its persisted outcome" })
+        }
+      }
+    })
+  }
+
+  const execution = await PermissionAuthority.authorizeAndExecute(
+    {
       projectID: Instance.project.id,
-      result,
-    })
-    await Session.updatePart({
-      id: partID,
-      sessionID: input.artifact.sessionID,
-      messageID: input.artifact.messageID,
-      type: "tool",
-      callID,
-      tool: toolName,
-      metadata: source,
-      state: {
-        status: "completed",
-        input: args,
-        output: materialized.text,
-        title: currentTool.title ?? currentTool.name,
-        metadata: { ...materialized.metadata, ...source },
-        attachments: toolResultFileParts(materialized.attachments, input.artifact),
-        time: Message.completedToolTime(start),
+      sessionID: invocation.sessionID,
+      messageID: invocation.messageID,
+      toolCallID: callID,
+      toolPartID: partID,
+      providerKind: "mcp_app",
+      providerID: input.artifact.payload.server.id,
+      providerDigest: `${input.artifact.payload.server.configDigest}:${MCP.toolDefinitionDigest(currentTool)}`,
+      toolName,
+      args: {
+        arguments: args,
+        destructiveHint: currentTool.annotations?.destructiveHint === true,
       },
-    })
-    return result
-  } catch (error) {
-    await Session.updatePart({
-      id: partID,
-      sessionID: input.artifact.sessionID,
-      messageID: input.artifact.messageID,
-      type: "tool",
-      callID,
-      tool: toolName,
+    },
+    async () => {
+      const result = CallToolResultSchema.parse(await MCP.callToolWithTaskRecovery({
+        client: input.client,
+        tool: currentTool,
+        args,
+        timeout: input.timeout,
+        signal: input.signal,
+      }))
+      // Session reads project the visible output from the permission receipt.
+      const materialized = await materializeMcpToolResult({ projectID: Instance.project.id, result })
+      return { result, output: materialized.text, metadata: materialized.metadata, attachments: materialized.attachments }
+    },
+    input.signal,
+  ).catch((error: unknown) => {
+    settle({
+      status: "error",
+      input: args,
+      failure: toolFailureCauseFromUnknown({
+        error,
+        originSite: "interactive-artifact.mcp-app-host",
+        classification: "tool-execution",
+      }),
       metadata: source,
-      state: {
-        status: "error",
-        input: args,
-        failure: toolFailureCauseFromUnknown({
-          error,
-          originSite: "interactive-artifact.mcp-app-host",
-          classification: "tool-execution",
-        }),
-        metadata: source,
-        time: Message.completedToolTime(start),
-      },
+      time: Message.completedToolTime(start),
     })
     throw error
-  }
+  })
+  settle({
+    status: "completed", input: args, title, output: execution.output,
+    metadata: { ...execution.metadata, ...source },
+    attachments: toolResultFileParts(execution.attachments, invocation),
+    time: Message.completedToolTime(start),
+  })
+  return execution.result
 }
 
 export async function handleMcpAppHostRequest(input: {

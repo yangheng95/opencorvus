@@ -10,6 +10,7 @@ import { projectCandlestickSeries } from "@opencorvus-ai/util/candlestick-series
 import { createHash } from "node:crypto"
 import z from "zod"
 import { InteractiveArtifactPayload, type InteractiveArtifactRecord } from "./schema"
+import { copiedAppParticipantBindings } from "./copy"
 import {
   syncInteractiveArtifactInTransaction,
   type ToolAttachmentInput,
@@ -311,6 +312,7 @@ export function copyMessageInteractiveArtifactsInTransaction(
   },
 ): void {
   Database.requireActiveTransaction("copyMessageInteractiveArtifactsInTransaction")
+  const apps = new Map<string, string>()
   for (const message of input.messages) {
     if (!message.artifacts.size) continue
     const target = db.select({ id: MessageTable.id }).from(MessageTable)
@@ -331,6 +333,7 @@ export function copyMessageInteractiveArtifactsInTransaction(
       db.insert(InteractiveArtifactTable).values({
         ...source.artifact, id, message_id: message.messageID,
       }).run()
+      if (source.artifact.payload.renderer === "mcp-app@1") apps.set(sourceID, id)
       syncInteractiveArtifactInTransaction(db, {
         record: {
           id,
@@ -347,4 +350,5 @@ export function copyMessageInteractiveArtifactsInTransaction(
       reason: "Copied history has no live MCP App tool execution",
     })
   }
+  if (apps.size) db.run(copiedAppParticipantBindings(input.sessionID, apps))
 }

@@ -338,6 +338,29 @@ export namespace MessageStore {
       .where(pendingInput(sessionID)).get()?.count ?? 0)
   }
 
+  // App input envelopes record interactions, not new conversation requests.
+  const appParticipant = sql`(json_extract(${MessageTable.data}, '$.role') IS 'user'
+    AND json_extract(${MessageTable.data}, '$.author') IS 'mcp_app'
+    AND json_type(${MessageTable.data}, '$.extra.sourceArtifactID') IS 'text')`
+
+  /** An intervening conversation turn seals its input. Other App actions can
+   * interleave without multiplying the live selection for this artifact. */
+  export function appContextInTransaction(db: Database.TxOrDb, sessionID: string, artifactID: string) {
+    Database.requireActiveTransaction("MessageStore.appContextInTransaction")
+    const session = eq(MessageTable.session_id, sessionID)
+    const row = db.select().from(MessageTable).where(and(
+      session, appParticipant,
+      sql`json_extract(${MessageTable.data}, '$.extra.sourceArtifactID') = ${artifactID}`,
+      sql`json_extract(${MessageTable.data}, '$.extra.method') = 'ui/update-model-context'`,
+    )).orderBy(desc(MessageTable.time_created), desc(MessageTable.id)).limit(1).get()
+    if (!row) return
+    const message = fromRowInTransaction(db, row)
+    const sealed = message.info.copySources !== undefined || !!db.select({ id: MessageTable.id }).from(MessageTable)
+      .where(and(session, afterPosition({ id: row.id, timeCreated: row.time_created }), sql`NOT ${appParticipant}`))
+      .limit(1).get()
+    return { message, sealed }
+  }
+
   /** Same order as stream(), without hydrating message bodies or loading the page of parts. */
   export function latestPosition(sessionID: string, role?: Message.Info["role"], options?: { localOnly?: boolean }) {
     return Database.use((db) =>
@@ -347,6 +370,7 @@ export namespace MessageStore {
         .where(and(
           eq(MessageTable.session_id, sessionID),
           role === undefined ? undefined : sql`json_extract(${MessageTable.data}, '$.role') = ${role}`,
+          role === "user" ? sql`NOT ${appParticipant}` : undefined,
           options?.localOnly ? sql`json_type(${MessageTable.data}, '$.copySources') IS NULL` : undefined,
         ))
         .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
@@ -371,6 +395,7 @@ export namespace MessageStore {
         eq(MessageTable.session_id, sessionID),
         after && afterPosition(after),
         sql`json_extract(${MessageTable.data}, '$.role') = 'user'`,
+        sql`NOT ${appParticipant}`,
       )).limit(1).get() !== undefined)
   }
 

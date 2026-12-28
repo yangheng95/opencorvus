@@ -27,6 +27,7 @@ import * as ProjectRegistry from "./project-registry"
 import * as ProjectContracts from "./project-contracts"
 import * as ProjectIdentity from "./project-identity"
 import * as projectSandboxes from "./project-sandboxes"
+import { ProjectRuntimePaths } from "./runtime-paths"
 
 export namespace Project {
   export const DurableAdmissionClosedError = ProjectRegistry.DurableAdmissionClosedError
@@ -700,7 +701,8 @@ export namespace Project {
       if (!projects.has(key)) projects.set(key, project)
     }
 
-    for (const project of list()) {
+    const registered = list()
+    for (const project of registered) {
       add({
         id: project.id,
         directory: project.worktree,
@@ -708,6 +710,7 @@ export namespace Project {
         marker: path.join(project.worktree, ".opencorvus"),
       })
       for (const sandbox of project.sandboxes) {
+        if (ProjectRuntimePaths.isManagedWorktreePath(project.worktree, sandbox)) continue
         add({
           id: project.id,
           directory: sandbox,
@@ -718,6 +721,9 @@ export namespace Project {
     }
 
     for (const directory of candidates) {
+      // A managed checkout can itself be the launch root or a marked child.
+      // Keep its launch and registry identities independent of the picker.
+      if (registered.some(project => ProjectRuntimePaths.isManagedWorktreePath(project.worktree, directory))) continue
       if (!(await hasOpenCorvusMarker(directory))) continue
       add({
         directory,

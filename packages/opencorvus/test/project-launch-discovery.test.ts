@@ -1,7 +1,9 @@
 import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
+import { Identifier } from "@/id/id"
 import { Project } from "@/project/project"
+import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Server } from "@/server/server"
 import { tmpdir } from "./fixture/fixture"
 import { resetMemoryDatabase } from "./fixture/memory"
@@ -51,6 +53,27 @@ test("launch discovery returns registered projects together with the launch proj
       ],
     },
   })
+})
+
+test("managed worktrees retain their launch and sandbox identities under one selectable primary project", async () => {
+  await using primary = await tmpdir()
+  await using external = await tmpdir()
+  const { project } = await Project.fromDirectory(primary.path)
+  const scoped = ProjectRuntimePaths.worktreeDir(primary.path, Identifier.ascending("task"), Identifier.ascending("session"))
+  const unscoped = path.join(ProjectRuntimePaths.worktreesRoot(primary.path), "review")
+  for (const directory of [scoped, unscoped, external.path]) {
+    await fs.mkdir(path.join(directory, ".opencorvus"), { recursive: true })
+    await Project.addSandbox(project.id, directory)
+  }
+  const projects = [registeredEntry(project), registeredEntry({ ...project, worktree: external.path })]
+  for (const root of [primary.path, scoped, unscoped, path.dirname(unscoped), external.path]) {
+    expect(await discover(root)).toEqual({ status: 200, body: { root, defaultDirectory: root, projects } })
+  }
+  await fs.rm(scoped, { recursive: true })
+  expect(await discover(scoped)).toEqual({ status: 200, body: { root: scoped, defaultDirectory: "", projects } })
+  for (const directory of [scoped, unscoped, external.path]) {
+    expect(Project.findByRegisteredDirectory(directory)).toMatchObject({ directory, project: { id: project.id } })
+  }
 })
 
 test.each(["missing", "file"] as const)("%s launch root returns the registered inventory and a directory-free default", async (kind) => {
