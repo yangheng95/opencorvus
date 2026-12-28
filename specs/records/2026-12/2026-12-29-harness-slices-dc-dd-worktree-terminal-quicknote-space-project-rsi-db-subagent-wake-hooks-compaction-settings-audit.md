@@ -46,10 +46,10 @@
 | `DC2-03` | Medium | 矛盾感 | 结构化 JSON 钩子输出格式损坏（非截断、以 `{` 开头但解析失败）时静默降级为普通文本并绕过 `fail_closed: true` 阻断 | `[CLEAN]` | `hooks/index.ts` |
 | `DC2-04` | Medium | 矛盾感 | 被拒压缩尝试正文已在模型提示构筑中剔除，但 `/context` 计量仍将其全部字符计入 `assistantText` 与 `activeAssistantSteps` | `[CLEAN]` | `session/{compaction-handoff,message,context-composition}.ts` |
 | `DC2-05` | Low | 历史债 | 中断的工具输入重置提示把纯错误态工具部件也文案写成 `preserving completed tool results` | `[CLEAN]` | `session/processor-provider-step.ts` |
-| `DD-01` | P1 | 破碎感 | 终端查找栏在常规窄面板宽度下输入框塌缩至 0px、`Clear` 压盖 `Match case` | `[DEFERRED_SIBLING_DIRTY]`（Step 6 前复查） | `packages/overlay/src/styles/surfaces/inspector.06-terminal.css`（当前由 Wave 178 未提交改动持有） |
-| `DD-02` | P1 | 破碎感 | CSV 冲突横幅在 125% 缩放下完全遮挡数据行，展开 Details 后表格塌缩至 0px | `[DEFERRED_SIBLING_CONCURRENT]` | `packages/overlay/src/styles/surfaces/workspace.03a-editor-preview.css`（Wave 178 未提交改动已切至 `@container file-editor-body` 并设置最小表高） |
-| `DD-03` | P2 | 破碎感 | 终端 `Exited (0)` 徽章在 110% 下直接叠压 `+` 与 Split 图标 | `[DEFERRED_SIBLING_DIRTY]`（Step 6 前复查） | `packages/overlay/src/styles/surfaces/inspector.06-terminal.css`（当前由 Wave 178 未提交改动持有） |
-| `DD-04` | P2 | 历史债 | CSV 冲突点 Revert 后焦点跌落 `BODY`，后续 Tab 跳至左上角侧边栏开关 | `[DEFERRED_SIBLING_DIRTY]`（Step 6 前复查） | `packages/overlay/src/components/FileEditorPane.draft-actions.ts`（当前由 Wave 178 未提交改动持有） |
+| `DD-01` | P1 | 破碎感 | 终端查找栏在常规窄面板宽度下输入框塌缩至 0px、`Clear` 压盖 `Match case` | `[CLEAN]`（Wave 178 提交释放后纳管根治） | `packages/overlay/src/styles/surfaces/inspector.06-terminal.css` |
+| `DD-02` | P1 | 破碎感 | CSV 冲突横幅在 125% 缩放下完全遮挡数据行，展开 Details 后表格塌缩至 0px | `[CONCURRENT_RESOLVED_VERIFIED]` | 已由 `2fbfe5975` 修复并在端口 `18787` 实机高分辨率复验确认 |
+| `DD-03` | P2 | 破碎感 | 终端 `Exited (0)` 徽章在 110% 下直接叠压 `+` 与 Split 图标 | `[CLEAN]`（Wave 178 提交释放后纳管根治） | `packages/overlay/src/styles/surfaces/inspector.06-terminal.css` |
+| `DD-04` | P2 | 历史债 | CSV 冲突点 Revert 后焦点跌落 `BODY`，后续 Tab 跳至左上角侧边栏开关 | `[CLEAN]`（Wave 178 提交释放后纳管根治） | `packages/overlay/src/components/FileEditorPane.{preview-navigation,draft-actions}.ts` |
 | `DD-05` | P2 | 历史债 | 已安装专家团 Configuration 点 Reload -> Discard 后因按钮同步禁用导致对话框无法还焦，焦点跌落 `BODY` | `[CLEAN]` | `packages/overlay/src/components/settings/expert-squad/{ConfigurationEditor.tsx,actions.ts}` |
 | `DD-06` | P2 | 矛盾感 | Providers 本地环境发现行激活 `Use <model>` 后原按钮仍可见但焦点丢失至 `BODY` | `[CLEAN]` | `packages/overlay/src/components/settings/providers/views.tsx` |
 | `DD-07` | P2 | 历史债 | Providers 新增表单移除未保存模型行后，焦点随移除按钮销毁跌落 `BODY` | `[CLEAN]` | `packages/overlay/src/components/settings/providers/ProviderEditor.tsx` |
@@ -132,6 +132,44 @@
 
 ---
 
-## 五、实施与实机复验结果（待执行完成后回填）
+## 五、实施与实机复验结果
 
-> 待 Step 5–Step 8 完成后回填精确提交哈希、测试与检查输出、端口 `18787` 实机回执、高分辨率视觉验收观察与清场核验结果。
+### 1. 提交清单（20/20 项确证缺陷全部在 `main` 闭环）
+- `ae6ceadd2`：`docs(specs): add Round 24 harness audit and remediation plan (Slices DC-DD + DC-2)`
+- `d90b4bf5c`：`fix(opencorvus): Round 24 backend, CLI, and runtime remediation (DC-01..DC-08, DC2-01..DC2-05)`（40 文件，含 OCV2 v41 `quick-note-revision-v41.ts` 迁移与 `worktree/branch-merge-state.ts` 共享合入检查）
+- `5ae708ffa`：`fix(overlay): Round 24 Slice DD terminal layout and settings focus remediation (DD-01, DD-03, DD-05..DD-07)`（8 文件，含纯逻辑契约测试 `packages/overlay/test/harness-slice-dd-contracts.test.ts`）
+- `b42d87408`：干净 `HEAD` OpenAPI（`packages/sdk/openapi.json`）、JS SDK（`packages/sdk/js/src/gen/**`）与中英 API 文档（`packages/web/src/content/docs/{,zh-cn/}reference/api.mdx`）同步（经 `sync-sdk-and-build-overlay.ts` 复核字节一致，完整包含 `WorktreeUnmergedError` 与 `QuickNoteRevisionConflictError`）
+- `f00043ca4`：`fix(overlay): preserve visible preview/table focus after FileEditorPane Revert (DD-04)`（Wave 178 提交释放后零冲突纳管修复）
+- `2fbfe5975`（并行 Wave 178 合入）：解决 `DD-02`（CSV 冲突表格容器查询与最小高度），已于本轮端口 `18787` 实机高分辨率复验确认
+
+### 2. 自动化与静态契约验证结果
+- `bun test packages/opencorvus/test/harness-slices-dc-dc2-remediation.test.ts`：**11 pass / 0 fail**（100 `expect()`，覆盖全部 13 项后端/CLI/运行时修复与 OCV2 v40 -> v41 数据无损升级）
+- 受触及子系统回归（`terminal-profile-preservation.test.ts`、`wave34-workspace.test.ts`、`harness-round8-yz-astra-remediation.test.ts`、`harness-round12-astra-remediation.test.ts`）：**21 pass / 0 fail**（199 `expect()`）
+- `bun run check:database-migrations`：**通过**（OCV2 target version 41，41 步外键回放，119 Drizzle 映射，292 索引，131 外键）
+- `bun run --cwd packages/opencorvus typecheck`：**通过**（0 errors）
+- `bun run check:module-topology`：**通过**（2155 modules，12804 static edges，0 static cycles，0 dynamic cycles，11 clean imports passed）
+- `bun test packages/overlay/test/harness-slice-dd-contracts.test.ts`：**3 pass / 0 fail**（14 `expect()`，纯 `.ts` 焦点转移契约，零 UI 自动化）
+- `bun run --cwd packages/overlay typecheck` & `check:i18n`：**通过**（2 locales，6107 top-level keys）
+- 干净 `HEAD` 同步与构建检查：`packages/sdk/js build`、`docs:api`（487 ops, 29 groups）、`api:routes-check`（73 files, 14 streams）、`docs:check`、`packages/sdk/js typecheck`、`packages/overlay typecheck`、`packages/overlay build:vite` 全部通过
+
+### 3. 端口 `18787` 干净 `HEAD` 实机与可见 GUI Chromium 高分辨率复验
+- **实机后端与 CLI（`LIVE_BACKEND_18787_OK`）**：
+  - `/doc` OpenAPI 确认 `/project/worktree/remove` 400 含 `WorktreeRemoveFailedError` + 409 含 `WorktreeUnmergedError` + `forceUnmergedDigest`，`/project/{projectID}` PATCH `name` 含 `\S` 且 `icon` 独立约束 `url`/`color`。
+  - `DC-01`：未合入工作树分支删除返回 `409 WorktreeUnmergedError` 且分支提交完整保留，带精确 `forceUnmergedDigest` 返回 `200`。
+  - `DC-02`：仅含 `terminal.default_profile_id: "cmd"` 的项目 `GET /terminal/profiles` 返回 `200`（`defaultProfileID: "cmd"`, 4 个默认终端）；`PATCH /config` 传入未知默认值在落盘前即 `400` 拒收。
+  - `DC-03`：QuickNote 创建 `revision=1`，更新 `expectedRevision=1` 得 `revision=2`，旧版本 `PATCH`/`DELETE` 均返回 `409 QuickNoteRevisionConflictError`，正确版本 `DELETE ?expectedRevision=2` 返回 `200`。
+  - `DC-06`：空白名称与嵌套空对象 `{"name":"Birch","icon":{}}` 均返回 `400`。
+  - `DC-07`：省略 `scope` 仅传 `projectID` 时 `/overview`、`/generations`、`/logs` 均返回 `200` 项目作用域，传 `scope=global&projectID` 返回 `400`。
+  - `DC-08`：实机 CLI `db --format tsv` 0 行输出 `id\tsummary`，`NULL` / `""` / `"\N"` / `X'00FF'` 编码为 `\N` / 空串 / `\\N` / `\x00ff`。
+- **可见 GUI Chromium（Node.js Playwright `1.65.2`，`headless: false`, `deviceScaleFactor: 1`, `pageErrors = 0`，10/10 完整视口 PNG 经 `MediaResolution: "high"` 人工视觉复核）**：
+  - `01-dd01-en125-terminal-find.png`（`en-US dark @ 125%`）：终端 Find 输入框宽 `183px`，`Clear` 与 `Match case` 零重叠，状态与关闭控件优雅折至第二行。
+  - `02-dd02-en125-csv-conflict.png`（`en-US dark @ 125%`）：磁盘冲突横幅上方仍清晰可见多行可编辑 CSV 数据，表格未塌缩。
+  - `03-dd04-en125-csv-revert-focus.png`（`en-US dark @ 125%`）：确认 Revert 后冲突消除、表格刷新至 31 行，焦点直接回到 `orders.csv, table reading area`（`role="region"`），未跌落 `BODY`。
+  - `04-dd05-en125-squad-reload-focus.png`（`en-US dark @ 125%`）& `09-dd05-zh110-squad-reload-focus.png`（`zh-CN light @ 110%`）：已安装专家团 `Frontend Innovate` 配置页放弃草稿并重新加载后，焦点精确保持在 `Reload` / `重新加载` 按钮（带清晰聚焦环）。
+  - `05-dd06-en125-discovery-action-focus.png`（`en-US dark @ 125%`）：Providers 本地环境发现激活 `Use Orchid` 后，刷新后的同名按钮仍保有完整聚焦环。
+  - `06-dd07-en125-model-remove-focus.png`（`en-US dark @ 125%`）& `10-dd07-zh110-model-remove-focus.png`（`zh-CN light @ 110%`）：移除中间模型 `lily` 后焦点精准移至 `rose` 的 `×` 移除按钮；继续移除 `rose` -> `orchid` -> `Models` 文本框全程无丢焦。
+  - `07-dd03-en110-terminal-exit.png`（`en-US dark @ 110%`）& `08-dd01-dd03-zh110-terminal.png`（`zh-CN light @ 110%`）：终端退出/失效状态（`Exited (0)` / `会话已失效`）与右侧工具栏图标零重叠，中文查找栏输入框宽 `295px`。
+
+### 4. 清场与工作区安全核验
+- 已删除临时目录 `verify-home-18787`、`verify-work-18787`、`dist-vite-18787`、`dist-vite-18785`。
+- 核实 `PORT_18787_LISTENERS=0`、`AUTH_FILES=0`，工作区中所有无关并行未提交文件保持原样未受干扰。
