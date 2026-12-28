@@ -33,7 +33,7 @@ export const RewindTaskInput = z.object({
     }).strict(),
   ]),
   reason: z.string().optional(),
-})
+}).strict()
 export type RewindTaskInput = z.infer<typeof RewindTaskInput>
 
 export interface RewindTaskResult {

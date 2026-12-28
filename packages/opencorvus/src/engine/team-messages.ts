@@ -95,6 +95,8 @@ function settlementMemberStatus(
     case "domain_incomplete":
     case "partial":
       return { status: "partial", finalMessageID: outcome.final_message_id }
+    case "cancelled":
+      return { status: "cancelled", finalMessageID: outcome.final_message_id }
     case "infrastructure_failure":
       return { status: "failed", finalMessageID: outcome.final_message_id }
   }

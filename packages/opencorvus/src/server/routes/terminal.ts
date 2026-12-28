@@ -5,6 +5,7 @@ import { HTTPException } from "hono/http-exception"
 import { TerminalProfile } from "@/system-terminal/profile"
 import { SystemTerminal } from "@/system-terminal"
 import { errors, namedErrorResponse } from "../error"
+import { HttpEmptyQuery } from "../query-schema"
 
 export function TerminalRoutes() {
   return new Hono()
@@ -27,6 +28,7 @@ export function TerminalRoutes() {
           409: namedErrorResponse("Non-canonical configuration file", "NonCanonicalConfigFileError"),
         },
       }),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const profiles = await TerminalProfile.list().catch((error) => {
           if (error instanceof TerminalProfile.ConfigError) {
@@ -55,6 +57,7 @@ export function TerminalRoutes() {
           ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", SystemTerminal.OpenInput),
       async (c) => {
         const result = await SystemTerminal.open(c.req.valid("json")).catch((error) => {

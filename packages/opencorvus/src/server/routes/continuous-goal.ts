@@ -17,6 +17,7 @@ import {
 } from "@/continuous-goal/store"
 import { errors, namedErrorResponse } from "@/server/error"
 import { resolveIdempotentRequestID } from "@/server/error-handler"
+import { HttpEmptyQuery } from "@/server/query-schema"
 
 const OwnerParams = z.object({ kind: z.enum(["chat", "task", "mission"]), ownerID: ContinuousGoalOwnerID })
 const response = {
@@ -39,6 +40,7 @@ export function ContinuousGoalRoutes() {
         },
       }),
       validator("param", OwnerParams),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const { kind, ownerID: id } = c.req.valid("param")
         const owner = resolveGoalOwner({ kind, id }, { includeArchived: true })
@@ -61,6 +63,7 @@ export function ContinuousGoalRoutes() {
         },
       }),
       validator("param", OwnerParams),
+      validator("query", HttpEmptyQuery),
       validator("json", ContinuousGoalCreate),
       async (c) => {
         const { kind, ownerID: id } = c.req.valid("param")
@@ -83,6 +86,7 @@ export function ContinuousGoalRoutes() {
         },
       }),
       validator("param", OwnerParams),
+      validator("query", HttpEmptyQuery),
       validator("json", ContinuousGoalUpdate),
       async (c) => {
         const { kind, ownerID: id } = c.req.valid("param")

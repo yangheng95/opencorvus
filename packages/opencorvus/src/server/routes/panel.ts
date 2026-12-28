@@ -1,6 +1,6 @@
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
-import { validator } from "@/server/validator"
+import { validateEmptyOptionalJsonBody, validator } from "@/server/validator"
 import { sseEncodingResponses, createSerializedSSEWriter, streamAbortSignal, streamProjectSSE } from "../sse"
 import z from "zod"
 import { ControlMessage } from "@/control/message"
@@ -13,6 +13,7 @@ import { PersistedProjectContext } from "@/server/persisted-project-context"
 import { Log } from "@/util/log"
 import { NotFoundError } from "@/storage/db"
 import { badRequestOrNamedErrorResponse, errors, namedErrorResponse } from "../error"
+import { resolveIdempotentRequestID } from "../error-handler"
 import { HttpEmptyQuery } from "../query-schema"
 
 const log = Log.create({ service: "server.routes.panel" })
@@ -80,9 +81,17 @@ export function PanelRoutes() {
             },
           },
         }),
+        validator("query", HttpEmptyQuery),
         validator("json", ControlMessageInput),
         async (c) => {
-          return c.json(await ControlMessage.handle(c.req.valid("json")))
+          const input = c.req.valid("json")
+          const requestID = resolveIdempotentRequestID(c, input.request_id)
+          return c.json(
+            await ControlMessage.handle({
+              ...input,
+              ...(requestID !== undefined ? { request_id: requestID } : {}),
+            }),
+          )
         },
       )
       .post(
@@ -101,9 +110,15 @@ export function PanelRoutes() {
             },
           },
         }),
+        validator("query", HttpEmptyQuery),
         validator("json", ControlMessageInput),
         async (c) => {
-          const input = c.req.valid("json")
+          const rawInput = c.req.valid("json")
+          const requestID = resolveIdempotentRequestID(c, rawInput.request_id)
+          const input = {
+            ...rawInput,
+            ...(requestID !== undefined ? { request_id: requestID } : {}),
+          }
           const admission = await ControlMessage.admit(input, c.req.raw.signal)
           c.header("X-Accel-Buffering", "no")
           c.header("X-Content-Type-Options", "nosniff")
@@ -195,6 +210,7 @@ export function PanelRoutes() {
             ...errors(400),
           },
         }),
+        validator("query", HttpEmptyQuery),
         validator(
           "json",
           z
@@ -241,6 +257,7 @@ export function PanelRoutes() {
           },
         }),
         validator("query", HttpEmptyQuery),
+        validateEmptyOptionalJsonBody,
         async (c) => {
           const id = c.req.param("id")
           const file = Memory.deleteFileInProject({ fileId: id, projectId: projectId() })

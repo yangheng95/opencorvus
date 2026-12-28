@@ -3,7 +3,7 @@ import { Hono } from "hono"
 import { HTTPException } from "hono/http-exception"
 import { describeRoute, resolver } from "hono-openapi"
 import { decimalCursor } from "../query-schema"
-import { validator } from "@/server/validator"
+import { validateEmptyOptionalJsonBody, validator } from "@/server/validator"
 import z from "zod"
 import { Pty } from "@/pty"
 import { TerminalProfile } from "@/system-terminal/profile"
@@ -214,6 +214,7 @@ export const PtyRoutes = lazy(() =>
       }),
       validator("param", z.object({ ptyID: z.string() })),
       validator("query", z.object({}).strict()),
+      validateEmptyOptionalJsonBody,
       async (c) => {
         const id = c.req.valid("param").ptyID
         const removed = await Pty.remove(id)

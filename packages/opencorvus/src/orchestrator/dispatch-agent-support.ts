@@ -2,6 +2,7 @@ import { type detachDispatchExecution } from "./dispatch-execution"
 import z from "zod"
 import {
   isExecutionCancellationError,
+  isTargetedChildCancellation,
   isTaskWideCancellationReason,
 } from "@/session/prompt/cancellation"
 import {
@@ -57,6 +58,56 @@ export function dispatchSupport(ops: DispatchSupportTypes["operations"]) {
     )
   }
 
+  async function reconcileTargetedChildCancellation(input: {
+    taskID: string
+    dispatchID: string
+    sessionID: string
+    error: unknown
+  }): Promise<boolean> {
+    if (
+      !isTargetedChildCancellation(input.error, {
+        taskID: input.taskID,
+        sessionID: input.sessionID,
+      })
+    ) {
+      return false
+    }
+    const { origin } = input.error
+    settleDispatchOrReturnExisting({
+      taskID: input.taskID,
+      dispatchID: input.dispatchID,
+      outcome: DispatchOutcome.cancelled({
+        sessionID: input.sessionID,
+        actor: origin.actor,
+        source: origin.source,
+        reason: origin.reason,
+        requestID: origin.requestID,
+      }),
+    })
+    const { reconcileTerminalAgentLifecycleDelivery, reconcileSettledDispatchDelivery } = await ops.ingress()
+    let result = await reconcileTerminalAgentLifecycleDelivery({
+      taskID: input.taskID,
+      sessionID: input.sessionID,
+      dispatchID: input.dispatchID,
+    })
+    if (result === "missing_descriptor" || result === "nonterminal") {
+      result = await reconcileSettledDispatchDelivery({
+        taskID: input.taskID,
+        sessionID: input.sessionID,
+        dispatchID: input.dispatchID,
+      })
+    }
+    if (
+      result === "delivered" ||
+      result === "already_delivered" ||
+      result === "collection_pending" ||
+      result === "suppressed_budget_exhausted"
+    ) {
+      return true
+    }
+    throw new Error(`Targeted child cancellation delivery is ${result} for Session ${input.sessionID}`)
+  }
+
   /** Reconcile one detached member. The collection owns delivery readiness
    * only after this member's failure has been settled durably. */
   async function reconcileDetachedDispatchFailure(
@@ -69,6 +120,16 @@ export function dispatchSupport(ops: DispatchSupportTypes["operations"]) {
         taskID: input.taskID,
         sessionID: completedSessionID,
         dispatchID: input.dispatchID,
+        error: executionError ?? error,
+      })
+    ) {
+      return
+    }
+    if (
+      await reconcileTargetedChildCancellation({
+        taskID: input.taskID,
+        dispatchID: input.dispatchID,
+        sessionID: completedSessionID,
         error: executionError ?? error,
       })
     ) {
@@ -310,5 +371,5 @@ export function dispatchSupport(ops: DispatchSupportTypes["operations"]) {
 
   return { preparePlacement, dispatchAgentBindings, dispatchAgentExecutionContract, inspectDispatchRepository,
     workerTurnSettlementFailureOutcome, resolveConcurrentWriteWorktreeUsage, isAuthorizedTaskStopCancellation,
-    reconcileDetachedDispatchFailure }
+    reconcileTargetedChildCancellation, reconcileDetachedDispatchFailure }
 }

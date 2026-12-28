@@ -7,7 +7,7 @@ import { NativeAgentInfoSchema } from "@/agent/native-agent-info"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { Global } from "@/global"
 import { generateOpenApi } from "../openapi"
-import { HttpQueryBoolean, httpQueryLimit } from "../query-schema"
+import { HttpEmptyQuery, HttpQueryBoolean, httpQueryLimit } from "../query-schema"
 import { Instance } from "@/project/instance"
 import { Command } from "@/command"
 import { Format } from "@/format"
@@ -16,7 +16,7 @@ import { buildLogSupportBundle } from "@/util/log-support-bundle"
 import { Env } from "@/runtime/env"
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
-import { validator } from "@/server/validator"
+import { validateEmptyOptionalJsonBody, validator } from "@/server/validator"
 import { sseEncodingResponses, createSerializedSSEWriter, streamGlobalSSE } from "../sse"
 import z from "zod"
 import { badRequestBody, OwnedPromptControllersResponse, errors, namedErrorResponse } from "../error"
@@ -350,9 +350,12 @@ export function AppRoutes() {
               },
             },
           },
+          ...errors(400),
           409: OwnedPromptControllersResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
+      validateEmptyOptionalJsonBody,
       async (c) => {
         const {
           ownedPromptControllersError,
@@ -427,7 +430,7 @@ export function AppRoutes() {
           500: namedErrorResponse("Command list failed", "UnknownError"),
         },
       }),
-      validator("query", z.object({ catalog: HttpQueryBoolean.optional() })),
+      validator("query", z.object({ catalog: HttpQueryBoolean.optional() }).strict()),
       async (c) => {
         const resolveHeader = c.req.header("x-opencorvus-command-resolve")
         if (resolveHeader !== undefined) {
@@ -642,8 +645,10 @@ export function AppRoutes() {
               },
             },
           },
+          ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         return c.json(await PrimaryAssistantRegistry.list())
       },
@@ -663,8 +668,10 @@ export function AppRoutes() {
               },
             },
           },
+          ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         return c.json(await Format.status())
       },

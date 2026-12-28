@@ -58,7 +58,7 @@ declare module "./dispatch-agent-support" {
 }
 const { preparePlacement, dispatchAgentBindings, dispatchAgentExecutionContract, inspectDispatchRepository,
   workerTurnSettlementFailureOutcome, resolveConcurrentWriteWorktreeUsage, isAuthorizedTaskStopCancellation,
-  reconcileDetachedDispatchFailure } = dispatchSupport(supportOperations)
+  reconcileTargetedChildCancellation, reconcileDetachedDispatchFailure } = dispatchSupport(supportOperations)
 export { dispatchAgentExecutionContract, inspectDispatchRepository, resolveConcurrentWriteWorktreeUsage,
   reconcileDetachedDispatchFailure, DispatchRepositoryInspectionError }
 export type { RunDispatchAgentInWorktree, DispatchAgentExecutionContract } from "./dispatch-agent-support"
@@ -430,6 +430,16 @@ export function createDispatchAgentTool(input: {
                   taskID: input.taskID,
                   sessionID: completedSessionID,
                   dispatchID: dispatch.dispatchID,
+                  error: executionError,
+                })
+              ) {
+                return
+              }
+              if (
+                await reconcileTargetedChildCancellation({
+                  taskID: input.taskID,
+                  dispatchID: dispatch.dispatchID,
+                  sessionID: completedSessionID,
                   error: executionError,
                 })
               ) {

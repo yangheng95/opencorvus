@@ -193,3 +193,33 @@ export function isTaskWideCancellationReason(value: unknown): boolean {
   if (!isExecutionCancellationError(value)) return false
   return TASK_WIDE_CANCELLATION_SOURCES.has(value.origin.source)
 }
+
+/** True only when a typed cancellation origin explicitly targets one worker
+ * Session through an authorized operator or Orchestrator child-abort path. */
+export function isTargetedChildCancellationOrigin(
+  origin: ExecutionCancellationOrigin | undefined,
+  target: { taskID: string; sessionID: string },
+): origin is ExecutionCancellationOrigin & {
+  actor: "user" | "orchestrator"
+  source: "engine.child_execution_abort"
+} {
+  if (!origin) return false
+  return (
+    origin.source === "engine.child_execution_abort" &&
+    (origin.actor === "user" || origin.actor === "orchestrator") &&
+    origin.targetSessionID === target.sessionID &&
+    (!origin.taskID || origin.taskID === target.taskID)
+  )
+}
+
+export function isTargetedChildCancellation(
+  value: unknown,
+  target: { taskID: string; sessionID: string },
+): value is ExecutionCancellationError & {
+  origin: ExecutionCancellationOrigin & {
+    actor: "user" | "orchestrator"
+    source: "engine.child_execution_abort"
+  }
+} {
+  return isExecutionCancellationError(value) && isTargetedChildCancellationOrigin(value.origin, target)
+}

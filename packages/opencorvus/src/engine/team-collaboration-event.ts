@@ -162,7 +162,7 @@ export function projectTeamBoardEventPayload(event: TeamProtocolEnvelope): TeamB
   })
 }
 
-const TeamMemberStatusSchema = z.enum(["running", "completed", "blocked", "partial", "failed"])
+const TeamMemberStatusSchema = z.enum(["running", "completed", "blocked", "partial", "failed", "cancelled"])
 export type TeamMemberStatus = z.infer<typeof TeamMemberStatusSchema>
 
 const TeamRosterMemberSchema = z.object({

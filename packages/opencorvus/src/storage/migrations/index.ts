@@ -1,3 +1,4 @@
+import { DISPATCH_CANCELLED_OUTCOME_V38_DDL } from "./dispatch-cancelled-outcome-v38"
 import {
   STRUCTURAL_INTEGRITY_AND_DELIVERY_V37_DDL,
   migrateStructuralIntegrityAndDeliveryV37,
@@ -243,5 +244,10 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
     // Build the declarative target from shipped definitions, independent of the live Drizzle registry.
     ddl: [...throughV36.map((step) => step.ddl ?? step.sql), STRUCTURAL_INTEGRITY_AND_DELIVERY_V37_DDL].join("\n;\n"),
     migrate: migrateStructuralIntegrityAndDeliveryV37,
+  },
+  {
+    version: 38,
+    name: "Admit targeted worker cancellation outcome on dispatch settlement",
+    sql: DISPATCH_CANCELLED_OUTCOME_V38_DDL,
   },
 ]

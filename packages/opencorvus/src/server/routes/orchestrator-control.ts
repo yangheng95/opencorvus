@@ -1,6 +1,6 @@
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
-import { validator } from "@/server/validator"
+import { validateEmptyOptionalJsonBody, validator } from "@/server/validator"
 import { HTTPException } from "hono/http-exception"
 import z from "zod"
 import {
@@ -31,7 +31,8 @@ import {
   TaskProjectConflict,
   TaskCancellationConflict,
 } from "../error"
-import { requestID as resolveRequestID } from "../error-handler"
+import { requestID as resolveRequestID, resolveIdempotentRequestID } from "../error-handler"
+import { HttpEmptyQuery } from "../query-schema"
 import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import { sessionRole, taskIDForSession } from "@/engine/task-session-lineage"
 import { TaskCancellationRequestBody } from "@opencorvus-ai/transport-protocol"
@@ -68,9 +69,18 @@ export function orchestratorControl() {
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
+      validator("query", HttpEmptyQuery),
       validator("json", TaskMessageInput),
       async (c) => {
-        return c.json(await EngineService.handleTaskMessage(c.req.valid("param").taskID, c.req.valid("json")), 202)
+        const body = c.req.valid("json")
+        const requestID = resolveIdempotentRequestID(c, body.requestID)
+        return c.json(
+          await EngineService.handleTaskMessage(c.req.valid("param").taskID, {
+            ...body,
+            ...(requestID !== undefined ? { requestID } : {}),
+          }),
+          202,
+        )
       },
     )
     .post(
@@ -98,6 +108,7 @@ export function orchestratorControl() {
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id, sessionID: z.string().min(1) })),
+      validator("query", HttpEmptyQuery),
       validator("json", AgentSessionOperatorSteerInput),
       async (c) => {
         const params = c.req.valid("param")
@@ -127,6 +138,8 @@ export function orchestratorControl() {
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id, sessionID: z.string().min(1) })),
+      validator("query", HttpEmptyQuery),
+      validateEmptyOptionalJsonBody,
       async (c) => {
         const params = c.req.valid("param")
         const target = await assertDirectAgentSession(params.taskID, params.sessionID)
@@ -174,6 +187,7 @@ export function orchestratorControl() {
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
+      validator("query", HttpEmptyQuery),
       validator("json", TaskCancellationRequestBody),
       async (c) => {
         const body = c.req.valid("json")
@@ -218,6 +232,7 @@ export function orchestratorControl() {
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
+      validator("query", HttpEmptyQuery),
       validator("json", RewindTaskInput.omit({ taskID: true })),
       async (c) => {
         const { rewindTask } = await import("@/engine/rewind")
@@ -245,11 +260,13 @@ export function orchestratorControl() {
               },
             },
           },
-          ...errors(404),
+          ...errors(400, 404),
           409: TaskMutationConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
+      validator("query", HttpEmptyQuery),
+      validateEmptyOptionalJsonBody,
       async (c) => {
         const { clearRewindCursor } = await import("@/engine/rewind")
         const { taskID } = c.req.valid("param")

@@ -398,7 +398,12 @@ export async function failProjectedWorkerTurn<C>(input: {
       outcome: "cancelled",
       finalMessageID: input.finalMessage?.info.id,
       promptGenerationOwner,
-      status: { type: "terminal", reason: "aborted", error: cancellation.message },
+      status: {
+        type: "terminal",
+        reason: "aborted",
+        error: cancellation.message,
+        cancellation_origin: cancellation.origin,
+      },
       evidence: input.evidence,
     })
     throw cancellation

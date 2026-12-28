@@ -23,7 +23,7 @@ import {
 } from "../error"
 import { requestID as resolveRequestID } from "../error-handler"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
-import { ArchiveDeleteQuery, ArchiveDeleteBody } from "../query-schema"
+import { ArchiveDeleteQuery, ArchiveDeleteBody, HttpEmptyQuery } from "../query-schema"
 import { TaskArchiveRequestBody } from "@opencorvus-ai/transport-protocol"
 import { TaskGlobalProjectBindingError } from "@/engine/task-project-error"
 import { Question } from "@/question"
@@ -259,6 +259,7 @@ export function orchestratorMutations() {
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
+      validator("query", HttpEmptyQuery),
       validator("json", TaskArchiveRequestBody),
       async (c) => {
         const body = c.req.valid("json")
@@ -296,7 +297,8 @@ export function orchestratorMutations() {
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
-      validator("json", z.object({ budget: Budget.nullable() })),
+      validator("query", HttpEmptyQuery),
+      validator("json", z.object({ budget: Budget.nullable() }).strict()),
       async (c) => {
         const { budget } = c.req.valid("json")
         return c.json(await EngineService.updateTaskBudget(c.req.valid("param").taskID, budget))
@@ -314,6 +316,7 @@ export function orchestratorMutations() {
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
+      validator("query", HttpEmptyQuery),
       validator(
         "json",
         z

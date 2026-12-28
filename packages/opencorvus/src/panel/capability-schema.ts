@@ -49,7 +49,7 @@ export function derivePanelActor(agent: string | undefined): Exclude<PanelActor,
 }
 export const PanelCapabilityQuery = z.object({
   surface: PanelSurface.default("panel"),
-})
+}).strict()
 
 export const allProjectSurfaces = PanelSurface.options
 export const sharedSurfaces = SharedChannelSurface.options

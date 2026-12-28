@@ -9,6 +9,7 @@ import { EditorPathError, LspManager } from "@/lsp/manager"
 import { maxDiagnostics, maxFiles } from "@/lsp/typescript-service"
 import { validator } from "../validator"
 import { errors } from "../error"
+import { HttpEmptyQuery } from "../query-schema"
 
 const Coordinate = z.number().int().positive()
 const Range = z.strictObject({ line: Coordinate, character: Coordinate, endLine: Coordinate, endCharacter: Coordinate })
@@ -102,6 +103,7 @@ export function LspRoutes() {
           ...errors(400, 500),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", Document),
       async (c) =>
         c.json(
@@ -125,6 +127,7 @@ export function LspRoutes() {
           ...errors(400, 500),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", Position),
       async (c) =>
         c.json(
@@ -148,6 +151,7 @@ export function LspRoutes() {
           ...errors(400, 500),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", Position),
       async (c) =>
         c.json(
@@ -171,6 +175,7 @@ export function LspRoutes() {
           ...errors(400, 500),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", Scan),
       async (c) =>
         c.json(

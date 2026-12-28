@@ -1,4 +1,4 @@
-import { decimalCursor, HttpEventCursor, HttpOptionalDirectoryQuery, HttpQueryBoolean, httpQueryLimit } from "../query-schema"
+import { decimalCursor, HttpEmptyQuery, HttpEventCursor, HttpOptionalDirectoryQuery, HttpQueryBoolean, httpQueryLimit } from "../query-schema"
 import { sseEncodingResponses, createSerializedSSEWriter, streamGlobalSSE } from "../sse"
 import { RsiConversation } from "@/rsi/conversation"
 import { RsiEventFeed } from "@/rsi/event-feed"
@@ -422,6 +422,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
         },
       }),
       validator("param", ConversationParams),
+      validator("query", HttpEmptyQuery),
       (c) => {
         try {
           return c.json(RsiConversation.get(c.req.valid("param").correlationID))
@@ -565,6 +566,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
         operationId: op("evolve"),
         responses: { 202: operation, ...errors },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", RsiEvolveRequestSchema),
       async (c) => {
         try {
@@ -582,6 +584,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
         operationId: op("editAsset"),
         responses: { 202: operation, ...errors },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", RsiAssetEditRequestSchema),
       async (c) => {
         try {
@@ -599,6 +602,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
         operationId: op("promote"),
         responses: { 200: operation, ...errors },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", RsiPromoteRequestSchema),
       async (c) => {
         try {
@@ -618,6 +622,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
         operationId: op("rollback"),
         responses: { 200: operation, ...errors },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", RsiRollbackRequestSchema),
       async (c) => {
         try {
@@ -635,6 +640,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
         operationId: op("revert"),
         responses: { 202: operation, ...errors },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", RsiRevertRequestSchema),
       async (c) => {
         try {
@@ -652,6 +658,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
         operationId: op("updatePolicy"),
         responses: { 200: operation, ...errors },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", RsiPolicyUpdateRequestSchema),
       async (c) => {
         try {
@@ -669,6 +676,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
         operationId: op("skillAction"),
         responses: { 202: operation, ...errors },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", RsiSkillActionRequestSchema),
       async (c) => {
         try {
@@ -686,6 +694,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
         operationId: op("resolveBudget"),
         responses: { 200: operation, ...errors },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", RsiBudgetResolveRequestSchema),
       async (c) => {
         try {
@@ -704,6 +713,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
         responses: { 202: operation, ...errors },
       }),
       validator("param", z.strictObject({ id: NonBlankOpaqueRefSchema })),
+      validator("query", HttpEmptyQuery),
       validator("json", RsiMutationSchema),
       async (c) => {
         try {
@@ -729,6 +739,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
         },
       }),
       validator("param", z.strictObject({ id: NonBlankOpaqueRefSchema })),
+      validator("query", HttpEmptyQuery),
       (c) => {
         try {
           return c.json(Store.details(c.req.valid("param").id))

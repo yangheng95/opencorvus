@@ -8,6 +8,7 @@ import { Identifier } from "@/id/id"
 import { timelineOrderKey, timelineOrderKeyDomain } from "@/timeline/order"
 import { runAsInstanceActivity } from "@/project/instance"
 import { Context } from "@/util/context"
+import { ExecutionCancellationOrigin } from "./prompt/cancellation"
 
 export function sessionLifecycleOrderKey(sessionID: string): string {
   const row = Database.use((db) =>
@@ -83,6 +84,7 @@ export namespace SessionStatus {
         reason: z.enum(["completed", "coordinated", "error", "aborted"]),
         error: z.string().optional(),
         final_message_id: Identifier.schema("message").optional(),
+        cancellation_origin: ExecutionCancellationOrigin.optional(),
       }),
     ])
     .meta({
@@ -123,7 +125,11 @@ export namespace SessionStatus {
       return (
         left.reason === right.reason &&
         left.error === right.error &&
-        left.final_message_id === right.final_message_id
+        left.final_message_id === right.final_message_id &&
+        left.cancellation_origin?.actor === right.cancellation_origin?.actor &&
+        left.cancellation_origin?.source === right.cancellation_origin?.source &&
+        left.cancellation_origin?.requestID === right.cancellation_origin?.requestID &&
+        left.cancellation_origin?.targetSessionID === right.cancellation_origin?.targetSessionID
       )
     }
     return false

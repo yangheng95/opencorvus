@@ -4,7 +4,7 @@ import { MissionSessionAuthorityError } from "@/mission/public-session-authority
 import { type Context } from "hono"
 import { HTTPException } from "hono/http-exception"
 import { describeRoute, resolver } from "hono-openapi"
-import { validator } from "@/server/validator"
+import { validateOptionalJsonRequestBody, validator } from "@/server/validator"
 import z from "zod"
 import { randomUUID } from "node:crypto"
 import { Instance } from "@/project/instance"
@@ -37,7 +37,7 @@ import { requestID as resolveRequestID, resolveIdempotentRequestID } from "../er
 import { PersistedProjectContext } from "@/server/persisted-project-context"
 import { NotFoundError } from "@/storage/db"
 import { ArchivedSessionMutationError, assertArchiveTarget } from "@/session/archive-target"
-import { ArchiveDeleteQuery, ArchiveDeleteBody } from "../query-schema"
+import { ArchiveDeleteQuery, ArchiveDeleteBody, HttpEmptyQuery } from "../query-schema"
 import {
   TaskArchiveRequestBody,
   TaskCancellationRequestBody,
@@ -161,6 +161,7 @@ export function MissionRoutes() {
         },
       }),
       validator("param", MissionParam),
+      validator("query", HttpEmptyQuery),
       validator("json", MissionTitleInput),
       async (c) => {
         const missionID = c.req.valid("param").missionID
@@ -199,6 +200,7 @@ export function MissionRoutes() {
         },
       }),
       validator("param", MissionParam),
+      validator("query", HttpEmptyQuery),
       validator("json", MissionArchiveInput),
       async (c) => {
         const missionID = c.req.valid("param").missionID
@@ -259,6 +261,7 @@ export function MissionRoutes() {
         },
       }),
       validator("param", MissionParam),
+      validator("query", HttpEmptyQuery),
       validator("json", TaskCancellationRequestBody),
       async (c) => {
         const session = await missionRouteSession(c.req.valid("param").missionID)
@@ -358,6 +361,14 @@ export function MissionRoutes() {
           "Supply requestID to replay one exact accepted input even after the model catalog changes; " +
           "reusing it with changed model or prompt facts returns a conflict.",
         operationId: "mission.dispatch",
+        requestBody: {
+          required: false,
+          content: {
+            "application/json": {
+              schema: z.toJSONSchema(MissionDispatchInput, { target: "openapi-3.0" }) as { type: "object" },
+            },
+          },
+        },
         responses: {
           200: {
             description: "Mission dispatch accepted",
@@ -381,10 +392,10 @@ export function MissionRoutes() {
         },
       }),
       validator("param", MissionParam),
-      validator("json", MissionDispatchInput),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const missionID = c.req.valid("param").missionID
-        const input = c.req.valid("json")
+        const input = await validateOptionalJsonRequestBody(c.req.raw, MissionDispatchInput)
         const session = await missionRouteSession(missionID)
         const requestID = resolveIdempotentRequestID(c, input.requestID) ?? resolveRequestID(c)
         await dispatchMissionDraft(
@@ -436,6 +447,7 @@ export function MissionRoutes() {
           503: AuthReadUnavailableResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", MissionWakeInput),
       async (c) => {
         const input = c.req.valid("json")

@@ -6,7 +6,7 @@ import {
   TaskCancellationRequestBody,
 } from "@opencorvus-ai/transport-protocol"
 import { describeRoute } from "hono-openapi"
-import { validator } from "@/server/validator"
+import { validateEmptyOptionalJsonBody, validator } from "@/server/validator"
 import { resolver } from "hono-openapi"
 import { Instance } from "../../project/instance"
 import { Project } from "../../project/project"
@@ -16,7 +16,8 @@ import { WorktreeGC } from "../../worktree/gc"
 import { deleteProject, ProjectDeleteResult } from "../../project/delete"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
 import z from "zod"
-import { BAD_REQUEST_SCHEMA, errors, namedErrorResponse, OwnedPromptControllersResponse, WorktreeNotGitResponse } from "../error"
+import { BAD_REQUEST_SCHEMA, badRequestOrNamedErrorResponse, errors, namedErrorResponse, OwnedPromptControllersResponse, WorktreeNotGitResponse } from "../error"
+import { HttpEmptyQuery } from "../query-schema"
 import { requestID as resolveRequestID } from "../error-handler"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { NotFoundError } from "../../storage/db"
@@ -186,6 +187,7 @@ export const ProjectRoutes = lazy(() =>
           ...errors(400, 404),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", CurrentProjectUpdateInput),
       async (c) => {
         const body = c.req.valid("json")
@@ -242,6 +244,7 @@ export const ProjectRoutes = lazy(() =>
           },
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", ImplicitProject.PromotionInput),
       async (c) => {
         await retireProjectIdleStandbyPromptControllers()
@@ -281,6 +284,8 @@ export const ProjectRoutes = lazy(() =>
           ...errors(400, 404),
         },
       }),
+      validator("query", HttpEmptyQuery),
+      validateEmptyOptionalJsonBody,
       async (c) => {
         if (!Project.isGitRepo(Instance.directory)) {
           await retireProjectIdleStandbyPromptControllers()
@@ -310,11 +315,12 @@ export const ProjectRoutes = lazy(() =>
               },
             },
           },
-          400: namedErrorResponse("Project directory or Git registry read rejected", "DirectoryRequiredError", "WorktreeRemoveFailedError"),
+          400: badRequestOrNamedErrorResponse("Project directory or Git registry read rejected", "DirectoryRequiredError", "WorktreeRemoveFailedError"),
           412: WorktreeNotGitResponse,
           ...errors(404, 500),
         },
       }),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         return c.json(await Worktree.listProjectWorktrees())
       },
@@ -338,6 +344,7 @@ export const ProjectRoutes = lazy(() =>
           ...errors(400, 404, 503),
         },
       }),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const [worktreeOrphans, gcPlan] = await Promise.all([
           Ownership.Worktree.orphans({ primaryWorktreeDir: Instance.directory }),
@@ -390,6 +397,7 @@ export const ProjectRoutes = lazy(() =>
           412: WorktreeNotGitResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", Worktree.RemoveInput),
       async (c) => {
         const body = c.req.valid("json")
@@ -416,6 +424,7 @@ export const ProjectRoutes = lazy(() =>
         },
       }),
       validator("param", z.object({ projectID: z.string() })),
+      validator("query", HttpEmptyQuery),
       validator("json", Project.UpdateBody),
       async (c) => {
         const projectID = c.req.valid("param").projectID

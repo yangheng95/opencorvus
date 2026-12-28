@@ -20,6 +20,7 @@ export { TASK_INFRASTRUCTURE_INGRESS_BUDGET } from "./task-ingress-budget"
  * reconciler below.
  */
 import { readTaskWorkerTerminalOccurrence } from "./task-worker-terminal-facts"
+import { isTargetedChildCancellationOrigin } from "@/session/prompt/cancellation"
 import { Identifier } from "@/id/id"
 import { OrchestratorEventSchema, type OrchestratorEvent } from "./orchestrator-event"
 import { Instance, reenterActiveInstance } from "@/project/instance"
@@ -584,72 +585,103 @@ export async function reconcileTerminalAgentLifecycleDelivery(input: {
         }).length === 1,
     )
     if (!activeMember) return "already_delivered"
-    const settlement = settleTerminalAgentLifecycleFailure({
-      taskID: input.taskID,
-      dispatchID: input.dispatchID,
-      sessionID: input.sessionID,
-      lineageArtifactID: lineage.artifactID,
-      descriptor,
-      lifecycle,
-      lifecycleStatus: {
-        type: "terminal",
-        reason: lifecycleStatus.reason,
-        ...(lifecycleStatus.error ? { error: lifecycleStatus.error } : {}),
-        ...(lifecycleStatus.final_message_id ? { final_message_id: lifecycleStatus.final_message_id } : {}),
-      },
-    })
-    const outcome = settlement.payload.outcome
-    if (outcome.kind !== "infrastructure_failure" || !outcome.infrastructure_error) {
-      throw new Error(
-        `Terminal lifecycle ${lifecycle.id} failure conflicts with dispatch ${input.dispatchID} settlement ${outcome.kind}`,
-      )
-    }
-    const infrastructureError = outcome.infrastructure_error
-    const collection = collectionDeliveryPlan(input)
-    if (collection.kind === "pending") return "collection_pending"
-    if (collection.kind === "delivered") return "already_delivered"
-    if (collection.kind === "ready") {
-      return deliverReadyCollection({ ...input, source: collection.source, event: collection.event })
-    }
-    const existed = Database.use((db) =>
-      db
-        .select({ id: EngineTaskRootIngressTable.id })
-        .from(EngineTaskRootIngressTable)
-        .where(
-          and(
-            eq(EngineTaskRootIngressTable.task_id, input.taskID),
-            eq(EngineTaskRootIngressTable.source, "engine_artifact"),
-            eq(EngineTaskRootIngressTable.source_id, infrastructureError.artifact_id),
-          ),
-        )
-        .get(),
-    )
-    if (existed) return "already_delivered"
-    await beforeTerminalLifecycleDeliveryForTest?.({
-      taskID: input.taskID,
-      dispatchID: input.dispatchID,
-      settlementArtifactID: settlement.artifactID,
-    })
-    const result = await dispatchTaskLoop({
-      taskID: input.taskID,
-      admitInTransaction: (db) =>
-        dispatchRecoveryCandidateExistsInTransaction(db, {
-          taskID: input.taskID,
+    if (
+      lifecycleStatus.reason === "aborted" &&
+      isTargetedChildCancellationOrigin(lifecycleStatus.cancellation_origin, {
+        taskID: input.taskID,
+        sessionID: input.sessionID,
+      })
+    ) {
+      const origin = lifecycleStatus.cancellation_origin
+      const finalMessageID = lifecycleStatus.final_message_id
+        ? requireTerminalLifecycleFinalMessageAuthority({
+            lifecycleID: lifecycle.id,
+            dispatchID: input.dispatchID,
+            sessionID: input.sessionID,
+            inputMessageID: descriptor.payload.messageAuthority.user_message_id,
+            finalMessageID: lifecycleStatus.final_message_id,
+          })
+        : undefined
+      settleDispatchOrReturnExisting({
+        taskID: input.taskID,
+        dispatchID: input.dispatchID,
+        outcome: DispatchOutcome.cancelled({
           sessionID: input.sessionID,
-          dispatchID: input.dispatchID,
+          actor: origin.actor,
+          source: origin.source,
+          reason: origin.reason,
+          requestID: origin.requestID,
+          ...(finalMessageID ? { finalMessageID } : {}),
         }),
-      event: {
-        note:
-          `Worker Session ${input.sessionID} ended dispatch ${input.dispatchID} ` +
-          `with lifecycle reason ${lifecycleStatus.reason}.`,
-        dispatchInfrastructureFailure: {
-          infrastructureFactID: infrastructureError.artifact_id,
-          outcome,
+      })
+    } else {
+      const settlement = settleTerminalAgentLifecycleFailure({
+        taskID: input.taskID,
+        dispatchID: input.dispatchID,
+        sessionID: input.sessionID,
+        lineageArtifactID: lineage.artifactID,
+        descriptor,
+        lifecycle,
+        lifecycleStatus: {
+          type: "terminal",
+          reason: lifecycleStatus.reason,
+          ...(lifecycleStatus.error ? { error: lifecycleStatus.error } : {}),
+          ...(lifecycleStatus.final_message_id ? { final_message_id: lifecycleStatus.final_message_id } : {}),
         },
-      },
-    })
-    if (result === "suppressed_budget_exhausted") return "suppressed_budget_exhausted"
-    return result === "ignored" ? "already_delivered" : "delivered"
+      })
+      const outcome = settlement.payload.outcome
+      if (outcome.kind !== "infrastructure_failure" || !outcome.infrastructure_error) {
+        throw new Error(
+          `Terminal lifecycle ${lifecycle.id} failure conflicts with dispatch ${input.dispatchID} settlement ${outcome.kind}`,
+        )
+      }
+      const infrastructureError = outcome.infrastructure_error
+      const collection = collectionDeliveryPlan(input)
+      if (collection.kind === "pending") return "collection_pending"
+      if (collection.kind === "delivered") return "already_delivered"
+      if (collection.kind === "ready") {
+        return deliverReadyCollection({ ...input, source: collection.source, event: collection.event })
+      }
+      const existed = Database.use((db) =>
+        db
+          .select({ id: EngineTaskRootIngressTable.id })
+          .from(EngineTaskRootIngressTable)
+          .where(
+            and(
+              eq(EngineTaskRootIngressTable.task_id, input.taskID),
+              eq(EngineTaskRootIngressTable.source, "engine_artifact"),
+              eq(EngineTaskRootIngressTable.source_id, infrastructureError.artifact_id),
+            ),
+          )
+          .get(),
+      )
+      if (existed) return "already_delivered"
+      await beforeTerminalLifecycleDeliveryForTest?.({
+        taskID: input.taskID,
+        dispatchID: input.dispatchID,
+        settlementArtifactID: settlement.artifactID,
+      })
+      const result = await dispatchTaskLoop({
+        taskID: input.taskID,
+        admitInTransaction: (db) =>
+          dispatchRecoveryCandidateExistsInTransaction(db, {
+            taskID: input.taskID,
+            sessionID: input.sessionID,
+            dispatchID: input.dispatchID,
+          }),
+        event: {
+          note:
+            `Worker Session ${input.sessionID} ended dispatch ${input.dispatchID} ` +
+            `with lifecycle reason ${lifecycleStatus.reason}.`,
+          dispatchInfrastructureFailure: {
+            infrastructureFactID: infrastructureError.artifact_id,
+            outcome,
+          },
+        },
+      })
+      if (result === "suppressed_budget_exhausted") return "suppressed_budget_exhausted"
+      return result === "ignored" ? "already_delivered" : "delivered"
+    }
   }
   if (!findDispatchSettlementByDispatchID({ taskID: input.taskID, dispatchID: input.dispatchID })) {
     const finalMessageID = lifecycleStatus.final_message_id

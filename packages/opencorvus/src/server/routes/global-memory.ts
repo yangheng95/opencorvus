@@ -3,7 +3,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validateEmptyOptionalJsonBody, validator, validateOptionalJsonRequestBody } from "@/server/validator"
 import z from "zod"
 import { badRequestBody, errors, namedErrorResponse } from "../error"
-import { compoundCursor, compoundCursorDescription, HttpCursorTime, HttpQueryLimit } from "../query-schema"
+import { compoundCursor, compoundCursorDescription, HttpCursorTime, HttpEmptyQuery, HttpQueryLimit } from "../query-schema"
 import { GlobalUserMemory } from "@/memory/global-user-memory"
 
 async function settleOrganizer(abort: AbortSignal, changed = true) {
@@ -131,6 +131,7 @@ export function GlobalMemoryRoutes() {
           ),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "json",
         z

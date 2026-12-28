@@ -174,6 +174,20 @@ export const DispatchOutcomeSchema = z.discriminatedUnion("kind", [
     .describe(
       "A real terminal worker Turn exists, but a required post-Turn operation did not complete without typed deterministic contract-failure evidence.",
     ),
+  z
+    .object({
+      kind: z.literal("cancelled"),
+      session_id: IdentifierSchema,
+      actor: z.enum(["user", "orchestrator"]),
+      source: z.literal("engine.child_execution_abort"),
+      reason: InfrastructureMessageSchema,
+      request_id: IdentifierSchema.optional(),
+      final_message_id: IdentifierSchema.optional(),
+    })
+    .strict()
+    .describe(
+      "The worker dispatch was intentionally cancelled by an authorized operator or Orchestrator target-cancellation request. This terminal outcome is not an infrastructure failure and does not consume automatic recovery budget.",
+    ),
   DispatchInfrastructureFailureOutcomeSchema,
 ])
 
@@ -269,6 +283,25 @@ export namespace DispatchOutcome {
       final_message_id: input.finalMessageID,
       failed_operation: normalizeIdentifier(input.failedOperation, "persist_domain_artifact"),
       ...(input.infrastructureError ? { infrastructure_error: input.infrastructureError } : {}),
+    })
+  }
+
+  export function cancelled(input: {
+    sessionID: string
+    actor: "user" | "orchestrator"
+    source: "engine.child_execution_abort"
+    reason: string
+    requestID?: string
+    finalMessageID?: string
+  }): DispatchOutcome {
+    return parse({
+      kind: "cancelled",
+      session_id: input.sessionID,
+      actor: input.actor,
+      source: input.source,
+      reason: normalizeInfrastructureMessage(input.reason),
+      ...(input.requestID ? { request_id: normalizeIdentifier(input.requestID, "cancelled") } : {}),
+      ...(input.finalMessageID ? { final_message_id: input.finalMessageID } : {}),
     })
   }
 
