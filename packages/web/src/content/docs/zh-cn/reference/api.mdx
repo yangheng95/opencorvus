@@ -51,7 +51,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/global/projects/check-directory` | 检查现有工作区目录 必填查询参数 `path`; 错误: `BadRequestError`, `InvalidDirectoryError`, `ProjectDirectoryIntegrityError`, `UnauthorizedError`, `UnknownError`. | `global.projects.checkDirectory` |
 | GET | `/global/projects/discover` | 查找本地 OpenCorvus 项目 错误: `BadRequestError`, `UnauthorizedError`, `UnknownError`. | `global.projects.discover` |
 | GET | `/global/providers` | 列出新建全局任务可用的模型服务商 错误: `BadRequestError`, `UnauthorizedError`. | `global.providers.list` |
-| GET | `/global/providers/auth` | 获取全局服务商认证方式 错误: `UnauthorizedError`. | `global.providers.auth` |
+| GET | `/global/providers/auth` | 获取全局服务商认证方式 错误: `BadRequestError`, `UnauthorizedError`. | `global.providers.auth` |
 | POST | `/global/providers/discover-models` | 发现全局服务商模型 请求体: `api`, `apiKey`, `npm`, `protocol`, `providerID`; 错误: `AuthReadError`, `BadRequestError`, `DiscoverProviderModelsResult`, `UnauthorizedError`. | `global.providers.discover.models` |
 | GET | `/global/providers/discovery` | 扫描全局服务商凭据、命令行工具和本地模型运行时 错误: `AuthReadError`, `BadRequestError`, `UnauthorizedError`. | `global.providers.discovery.scan` |
 | POST | `/global/providers/discovery/activate` | 在全局启用发现的本地凭据或运行时 请求体: `expectedFingerprint`, `targetID`; 错误: `AuthReadError`, `BadRequestError`, `ProviderDiscoveryStaleSelectionError`, `ProviderDiscoveryTargetNotFoundError`, `UnauthorizedError`. | `global.providers.discovery.activate` |
@@ -66,8 +66,8 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/global/providers/{providerID}/oauth/callback` | 完成全局服务商订阅授权 请求体: `code`, `flowID`, `method`; 错误: `AuthReadError`, `BadRequestError`, `ProviderAuthOAuthExchangeActiveError`, `ProviderAuthOAuthExchangeUncertainError`, `ProviderCredentialExchangeFailedError`, `ProviderCredentialExchangeReplacedError`, `UnauthorizedError`. | `global.providers.oauth.callback` |
 | POST | `/global/providers/{providerID}/oauth/cancel` | 取消待处理的服务商授权 请求体: `flowID`, `method`; 错误: `AuthReadError`, `BadRequestError`, `ProviderAuthOAuthExchangeActiveError`, `UnauthorizedError`. | `global.providers.oauth.cancel` |
 | POST | `/global/providers/{providerID}/test` | 测试全局服务商连接 请求体: `modelID`, `npm`, `protocol`; 错误: `AuthReadError`, `BadRequestError`, `ProviderConnectionTestResult`, `UnauthorizedError`. | `global.providers.test` |
-| GET | `/global/publication` | 列出持久化发布记录 必填查询参数 `projectID`; 错误: `BadRequestError`, `UnauthorizedError`. | `global.publication.list` |
-| GET | `/global/publication/source` | 读取持久化发布证据 必填查询参数 `projectID`, `occurrenceID`; 错误: `BadRequestError`, `NotFoundError`, `UnauthorizedError`. | `global.publication.read` |
+| GET | `/global/publication` | 列出持久化发布记录 必填查询参数 `projectID`; 错误: `BadRequestError`, `OperatorAccessForbiddenError`, `RequestOriginForbiddenError`, `UnauthorizedError`. | `global.publication.list` |
+| GET | `/global/publication/source` | 读取持久化发布证据 必填查询参数 `projectID`, `occurrenceID`; 错误: `BadRequestError`, `NotFoundError`, `OperatorAccessForbiddenError`, `RequestOriginForbiddenError`, `UnauthorizedError`. | `global.publication.read` |
 | GET | `/global/rsi/asset` | 读取指定作用域内的基因组资产 必填查询参数 `path`; 错误: `BadRequestError`, `RsiDomainError`, `UnauthorizedError`. | `global.rsi.asset` |
 | POST | `/global/rsi/assets/edit` | 编辑基因组资产 请求体: `content`, `expected`, `extraEdits`, `hypothesis`, `idempotencyKey`, `microToolSource`, `path`, `projectID`, `scope`, `title`; 错误: `RsiDomainError`, `UnauthorizedError`. | `global.rsi.editAsset` |
 | POST | `/global/rsi/budget/resolve` | 审计结算不确定费用或确认超报价冻结 请求体: `action`, `callID`, `expected`, `idempotencyKey`, `projectID`, `reason`, `resolvedMicroUsd`, `scope`; 错误: `RsiDomainError`, `UnauthorizedError`. | `global.rsi.resolveBudget` |
@@ -183,8 +183,8 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
-| DELETE | `/goal/{goalID}` | 删除目标 错误: `BadRequestError`, `DirectoryRequiredError`, `GoalRevisionConflictError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `TaskProjectMismatchError`, `UnauthorizedError`. | `goal.delete` |
-| PATCH | `/goal/{goalID}` | 更新目标标题 请求体: `title`; 错误: `BadRequestError`, `DirectoryRequiredError`, `GoalRevisionConflictError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `TaskProjectMismatchError`, `UnauthorizedError`. | `goal.updateTitle` |
+| DELETE | `/goal/{goalID}` | 删除交付切片 错误: `BadRequestError`, `DirectoryRequiredError`, `GoalRevisionConflictError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `TaskProjectMismatchError`, `UnauthorizedError`. | `goal.delete` |
+| PATCH | `/goal/{goalID}` | 更新交付切片标题 请求体: `title`; 错误: `BadRequestError`, `DirectoryRequiredError`, `GoalRevisionConflictError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `TaskProjectMismatchError`, `UnauthorizedError`. | `goal.updateTitle` |
 | POST | `/interaction/{interactionID}/reject` | 拒绝交互请求 请求体: `message`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `PermissionDecisionIneligibleError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `QuestionAlreadyResolvedError`, `QuestionAnswerValidationError`, `QuestionRequestAbandonedError`, `TaskGlobalProjectBindingError`, `UnauthorizedError`. | `interaction.reject` |
 | POST | `/interaction/{interactionID}/reply` | 回复交互请求 请求体: `answers`, `decision`, `message`; 错误: `BadRequestError`, `ConfigCandidateValidationError`, `DirectoryRequiredError`, `NotFoundError`, `PermissionDecisionIneligibleError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `QuestionAlreadyResolvedError`, `QuestionAnswerValidationError`, `QuestionRequestAbandonedError`, `TaskGlobalProjectBindingError`, `UnauthorizedError`. | `interaction.reply` |
 | DELETE | `/mailbox` | 删除选中的收件箱条目 请求体: `messageIDs`; 错误: `BadRequestError`, `NotFoundError`, `UnauthorizedError`. | `mailbox.deleteMany` |
@@ -313,7 +313,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 |---|---|---|---|
 | GET | `/continuous-goal/{kind}/{ownerID}` | 读取持续目标 错误: `BadRequestError`, `ContinuousGoalError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `continuousGoal.get` |
 | PATCH | `/continuous-goal/{kind}/{ownerID}` | 更新持续目标 请求体: `expectedRevision`, `goalID`, `reason`, `requestID`, `status`, `tokenBudget`, `turnBudget`; 错误: `BadRequestError`, `ContinuousGoalError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `continuousGoal.update` |
-| POST | `/continuous-goal/{kind}/{ownerID}` | 创建持续目标 请求体: `objective`, `requestID`, `tokenBudget`, `turnBudget`; 错误: `BadRequestError`, `ContinuousGoalError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `continuousGoal.create` |
+| POST | `/continuous-goal/{kind}/{ownerID}` | 创建活跃持续目标并立即启动自动续跑 请求体: `objective`, `requestID`, `tokenBudget`, `turnBudget`; 错误: `BadRequestError`, `ContinuousGoalError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `continuousGoal.create` |
 
 ### 编程
 
@@ -387,6 +387,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 |---|---|---|---|
 | POST | `/attachment` | 上传对话附件 必填查询参数 `filename`; 错误: `AttachmentInvalidImageError`, `AttachmentMediaTypeConflictError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `attachment.create` |
 | POST | `/attachment/directory-reference` | 引用本地目录 请求体: `path`; 错误: `AttachmentMediaTypeConflictError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `attachment.createDirectoryReference` |
+| DELETE | `/attachment/{projectID}/{name}` | 删除未被引用的已发布附件 错误: `AttachmentReferencedError`, `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `OperatorAccessForbiddenError`, `ProjectDirectoryIntegrityError`, `ProjectDurableAdmissionClosedError`, `ProjectGitDiscoveryError`, `RequestOriginForbiddenError`, `UnauthorizedError`, `UnknownError`. | `attachment.delete` |
 | GET | `/attachment/{projectID}/{name}` | 获取任务附件 错误: `AttachmentImageRenditionError`, `AttachmentProjectBoundaryError`, `BadRequestError`, `UnauthorizedError`, `UnknownError`. | `attachment.get` |
 | GET | `/attachment/{projectID}/{name}/reference` | 读取已验证的附件引用 错误: `AttachmentProjectBoundaryError`, `BadRequestError`, `UnauthorizedError`, `UnknownError`. | `attachment.reference` |
 
@@ -442,9 +443,9 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
-| GET | `/chat/capability` | 查看原生聊天能力 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `chat.capability.get` |
+| GET | `/chat/capability` | 查看原生聊天能力 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `chat.capability.get` |
 | PATCH | `/chat/capability` | 更新原生聊天能力分配 请求体: `domain`, `kind`, `policy`, `ref`, `state`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `chat.capability.update` |
-| GET | `/work/capability` | 查看原生工作能力 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `work.capability.get` |
+| GET | `/work/capability` | 查看原生工作能力 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `work.capability.get` |
 | PATCH | `/work/capability` | 更新原生工作能力分配 请求体: `domain`, `kind`, `policy`, `ref`, `state`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `work.capability.update` |
 
 ### 技能
@@ -489,33 +490,33 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
-| GET | `/browser/sessions` | 列出对话中活跃的原生浏览器会话 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.sessions` |
+| GET | `/browser/sessions` | 发现所选项目中的浏览器会话 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.sessions` |
 | POST | `/browser/sessions/open` | 为对话打开浏览器会话 请求体: `browserTabId`, `headless`, `mode`, `ownership`, `sessionID`, `url`, `viewport`; 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.open` |
-| POST | `/browser/{browserSessionID}/close` | 关闭浏览器会话及其受管标签页 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.close` |
-| GET | `/browser/{browserSessionID}/devtools` | 在保留当前控制权的情况下读取标签页日志、请求和性能数据 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.devtools` |
-| POST | `/browser/{browserSessionID}/devtools/clear` | 在保留当前控制权的情况下清除控制台、网络或全部遥测数据 请求体: `scope`, `tabId`; 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.devtoolsClear` |
-| POST | `/browser/{browserSessionID}/eval` | 由用户接管标签页并计算 JavaScript 表达式 请求体: `expression`, `tabId`; 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.eval` |
-| POST | `/browser/{browserSessionID}/input` | 接管浏览器并发送输入或导航请求 请求体: `action`, `tabId`; 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.input` |
-| POST | `/browser/{browserSessionID}/inspect` | 在保留当前控制权的情况下按视口坐标或 CSS 选择器检查元素 请求体: `selector`, `tabId`, `x`, `y`; 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.inspect` |
-| POST | `/browser/{browserSessionID}/return` | 将浏览器会话交还助手控制 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.return` |
-| POST | `/browser/{browserSessionID}/screenshot` | 截取并保存浏览器标签页的 PNG 图像 请求体: `fullPage`, `tabId`; 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.screenshot` |
-| GET | `/browser/{browserSessionID}/stream` | 通过服务端发送事件流传输浏览器实时画面 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.stream` |
-| GET | `/browser/{browserSessionID}/tabs` | 列出受管标签页、选中项、视口和导航历史 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.tabs` |
-| POST | `/browser/{browserSessionID}/tabs` | 打开并选中新标签页 请求体: `url`; 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.newTab` |
-| POST | `/browser/{browserSessionID}/tabs/attach` | 连接并选中现有浏览器标签页 请求体: `browserTabId`; 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.attachTab` |
-| DELETE | `/browser/{browserSessionID}/tabs/{tabId}` | 关闭标签页并返回剩余的选中项 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.closeTab` |
-| POST | `/browser/{browserSessionID}/tabs/{tabId}/select` | 选择活动标签页 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.selectTab` |
-| POST | `/browser/{browserSessionID}/takeover` | 接管浏览器会话以协同浏览 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.takeover` |
-| POST | `/browser/{browserSessionID}/viewport` | 按 CSS 像素调整视口或恢复浏览器原生视口 请求体: `height`, `reset`, `tabId`, `width`; 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.viewport` |
+| POST | `/browser/{browserSessionID}/close` | 关闭浏览器会话及其受管标签页 必填查询参数 `sessionID`; 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.close` |
+| GET | `/browser/{browserSessionID}/devtools` | 在保留当前控制权的情况下读取标签页日志、请求和性能数据 必填查询参数 `sessionID`; 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.devtools` |
+| POST | `/browser/{browserSessionID}/devtools/clear` | 在保留当前控制权的情况下清除控制台、网络或全部遥测数据 必填查询参数 `sessionID`; 请求体: `scope`, `tabId`; 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.devtoolsClear` |
+| POST | `/browser/{browserSessionID}/eval` | 由用户接管标签页并计算 JavaScript 表达式 必填查询参数 `sessionID`; 请求体: `expression`, `tabId`; 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.eval` |
+| POST | `/browser/{browserSessionID}/input` | 接管浏览器并发送输入或导航请求 必填查询参数 `sessionID`; 请求体: `action`, `tabId`; 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.input` |
+| POST | `/browser/{browserSessionID}/inspect` | 在保留当前控制权的情况下按视口坐标或 CSS 选择器检查元素 必填查询参数 `sessionID`; 请求体: `selector`, `tabId`, `x`, `y`; 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.inspect` |
+| POST | `/browser/{browserSessionID}/return` | 将浏览器会话交还助手控制 必填查询参数 `sessionID`; 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.return` |
+| POST | `/browser/{browserSessionID}/screenshot` | 截取并保存浏览器标签页的 PNG 图像 必填查询参数 `sessionID`; 请求体: `fullPage`, `tabId`; 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.screenshot` |
+| GET | `/browser/{browserSessionID}/stream` | 通过服务端发送事件流传输浏览器实时画面 必填查询参数 `sessionID`; 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.stream` |
+| GET | `/browser/{browserSessionID}/tabs` | 列出受管标签页、选中项、视口和导航历史 必填查询参数 `sessionID`; 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.tabs` |
+| POST | `/browser/{browserSessionID}/tabs` | 打开并选中新标签页 必填查询参数 `sessionID`; 请求体: `url`; 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.newTab` |
+| POST | `/browser/{browserSessionID}/tabs/attach` | 连接并选中现有浏览器标签页 必填查询参数 `sessionID`; 请求体: `browserTabId`; 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.attachTab` |
+| DELETE | `/browser/{browserSessionID}/tabs/{tabId}` | 关闭标签页并返回剩余的选中项 必填查询参数 `sessionID`; 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.closeTab` |
+| POST | `/browser/{browserSessionID}/tabs/{tabId}/select` | 选择活动标签页 必填查询参数 `sessionID`; 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.selectTab` |
+| POST | `/browser/{browserSessionID}/takeover` | 接管浏览器会话以协同浏览 必填查询参数 `sessionID`; 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.takeover` |
+| POST | `/browser/{browserSessionID}/viewport` | 按 CSS 像素调整视口或恢复浏览器原生视口 必填查询参数 `sessionID`; 请求体: `height`, `reset`, `tabId`, `width`; 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `browser.viewport` |
 
 ### 桌面控制
 
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
 | GET | `/computer/health` | 检查原生桌面驱动状态及系统权限 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `computer.health` |
-| POST | `/computer/return` | 将桌面控制权交还助手 请求体: `computerID`, `displayID`, `sessionID`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `computer.return` |
-| POST | `/computer/status` | 获取桌面控制权归属 请求体: `computerID`, `displayID`, `sessionID`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `computer.status` |
-| POST | `/computer/takeover` | 接管当前桌面 请求体: `computerID`, `displayID`, `sessionID`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `computer.takeover` |
+| POST | `/computer/return` | 将桌面控制权交还助手 请求体: `computerID`, `sessionID`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `computer.return` |
+| POST | `/computer/status` | 获取桌面控制权归属 请求体: `computerID`, `sessionID`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `computer.status` |
+| POST | `/computer/takeover` | 接管当前桌面 请求体: `computerID`, `sessionID`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`, `UnknownError`. | `computer.takeover` |
 
 ### 模型上下文协议（MCP）
 
@@ -551,7 +552,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
 | GET | `/provider` | 列出服务商 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `provider.list` |
-| GET | `/provider/auth` | 获取服务商认证方式 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `provider.auth` |
+| GET | `/provider/auth` | 获取服务商认证方式 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `provider.auth` |
 | POST | `/provider/discover-models` | 发现兼容 OpenAI 接口的服务商模型 请求体: `api`, `apiKey`, `npm`, `protocol`, `providerID`; 错误: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `DiscoverProviderModelsResult`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `provider.discover.models` |
 | GET | `/provider/discovery` | 扫描本地服务商凭据、命令行工具和模型运行时 错误: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `provider.discovery.scan` |
 | POST | `/provider/discovery/activate` | 启用发现的本地服务商凭据或运行时 请求体: `expectedFingerprint`, `targetID`; 错误: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `ProviderDiscoveryStaleSelectionError`, `ProviderDiscoveryTargetNotFoundError`, `UnauthorizedError`. | `provider.discovery.activate` |

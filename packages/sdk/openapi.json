@@ -242,6 +242,7 @@
         "type": "object"
       },
       "ApiAuth": {
+        "additionalProperties": false,
         "properties": {
           "key": {
             "minLength": 1,
@@ -625,6 +626,71 @@
         ],
         "type": "object"
       },
+      "AttachmentDeletionReceipt": {
+        "oneOf": [
+          {
+            "properties": {
+              "bytesFreed": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "status": {
+                "const": "deleted",
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "url",
+              "bytesFreed"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "bytesFreed": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "code": {
+                "enum": [
+                  "EBUSY",
+                  "EPERM",
+                  "EACCES"
+                ],
+                "type": "string"
+              },
+              "phase": {
+                "enum": [
+                  "blob",
+                  "metadata"
+                ],
+                "type": "string"
+              },
+              "status": {
+                "const": "retry",
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "url",
+              "phase",
+              "code",
+              "bytesFreed"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "AttachmentImageRenditionError": {
         "properties": {
           "data": {
@@ -758,6 +824,42 @@
           },
           "name": {
             "const": "AttachmentProjectBoundaryError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
+      "AttachmentReferencedError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "referenced",
+                  "binding"
+                ],
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message",
+              "url",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "AttachmentReferencedError",
             "type": "string"
           }
         },
@@ -2920,17 +3022,6 @@
             "type": "string"
           }
         },
-        "type": "object"
-      },
-      "CodingCliOpenResponse": {
-        "properties": {
-          "ok": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "ok"
-        ],
         "type": "object"
       },
       "CodingCliProfile": {
@@ -12099,6 +12190,7 @@
         "type": "object"
       },
       "ExternalAuth": {
+        "additionalProperties": false,
         "properties": {
           "metadata": {
             "additionalProperties": {
@@ -19483,6 +19575,7 @@
         "type": "object"
       },
       "OAuth": {
+        "additionalProperties": false,
         "properties": {
           "access": {
             "type": "string"
@@ -30203,14 +30296,54 @@
         },
         "type": "object"
       },
-      "SystemTerminalOpenResponse": {
+      "SystemTerminalLaunchReceipt": {
         "properties": {
-          "ok": {
-            "type": "boolean"
+          "commandStart": {
+            "enum": [
+              "started",
+              "failed",
+              "timed_out",
+              "unobserved"
+            ],
+            "type": "string"
+          },
+          "exitCode": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "launcher": {
+            "enum": [
+              "launched",
+              "failed",
+              "timed_out"
+            ],
+            "type": "string"
+          },
+          "processOccurrenceID": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "signal": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
-          "ok"
+          "processOccurrenceID",
+          "launcher",
+          "exitCode",
+          "signal",
+          "commandStart"
         ],
         "type": "object"
       },
@@ -33873,6 +34006,7 @@
         "type": "object"
       },
       "WellKnownAuth": {
+        "additionalProperties": false,
         "properties": {
           "key": {
             "minLength": 1,
@@ -35722,6 +35856,208 @@
       }
     },
     "/attachment/{projectID}/{name}": {
+      "delete": {
+        "description": "Requires authenticated operator access and the owning project directory. Retry the same request for pending cleanup.",
+        "operationId": "attachment.delete",
+        "parameters": [
+          {
+            "description": "Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.",
+            "in": "header",
+            "name": "x-opencorvus-directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "projectID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentDeletionReceipt"
+                }
+              }
+            },
+            "description": "Physical deletion receipt or retryable cleanup with the blocked phase and bytes freed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectGitDiscoveryError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedError"
+                }
+              }
+            },
+            "description": "Missing or invalid server operator HTTP Basic credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "OperatorAccessForbiddenError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "RequestOriginForbiddenError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Operator access is disabled without OPENCORVUS_SERVER_PASSWORD, or the request origin is forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NotFoundError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AttachmentReferencedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDurableAdmissionClosedError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A durable reference, concurrent binding or project deletion prevents removal"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnknownError"
+                }
+              }
+            },
+            "description": "Attachment storage failure"
+          }
+        },
+        "security": [
+          {
+            "basicAuth": []
+          }
+        ],
+        "summary": "Delete an unreferenced published attachment",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.attachment.delete({\n  ...\n})"
+          }
+        ]
+      },
       "get": {
         "operationId": "attachment.get",
         "parameters": [
@@ -36289,6 +36625,7 @@
     },
     "/browser/sessions": {
       "get": {
+        "description": "Omit sessionID to list only this Project instance's local sessions. Supply sessionID to list one conversation's sessions on its owning process. Individual operations require that conversation ID.",
         "operationId": "browser.sessions",
         "parameters": [
           {
@@ -36301,11 +36638,11 @@
             }
           },
           {
-            "description": "Conversation owning the browser, including on another local service. Omit for this instance only.",
+            "description": "Conversation that owns this browser session in the selected Project.",
             "in": "query",
             "name": "sessionID",
             "schema": {
-              "minLength": 1,
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -36417,7 +36754,7 @@
             "description": "Internal server error"
           }
         },
-        "summary": "List active native Browser Use sessions for a conversation",
+        "summary": "Discover browser sessions in the selected Project",
         "x-codeSamples": [
           {
             "lang": "js",
@@ -36481,7 +36818,8 @@
                     "type": "string"
                   },
                   "sessionID": {
-                    "minLength": 1,
+                    "description": "Conversation that owns this browser session in the selected Project.",
+                    "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                     "type": "string"
                   },
                   "url": {
@@ -36724,11 +37062,12 @@
             }
           },
           {
-            "description": "Conversation owning the browser, including on another local service. Omit for this instance only.",
+            "description": "Conversation that owns this browser session in the selected Project.",
             "in": "query",
             "name": "sessionID",
+            "required": true,
             "schema": {
-              "minLength": 1,
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -36844,11 +37183,12 @@
             }
           },
           {
-            "description": "Conversation owning the browser, including on another local service. Omit for this instance only.",
+            "description": "Conversation that owns this browser session in the selected Project.",
             "in": "query",
             "name": "sessionID",
+            "required": true,
             "schema": {
-              "minLength": 1,
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -37151,11 +37491,12 @@
             }
           },
           {
-            "description": "Conversation owning the browser, including on another local service. Omit for this instance only.",
+            "description": "Conversation that owns this browser session in the selected Project.",
             "in": "query",
             "name": "sessionID",
+            "required": true,
             "schema": {
-              "minLength": 1,
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -37303,11 +37644,12 @@
             }
           },
           {
-            "description": "Conversation owning the browser, including on another local service. Omit for this instance only.",
+            "description": "Conversation that owns this browser session in the selected Project.",
             "in": "query",
             "name": "sessionID",
+            "required": true,
             "schema": {
-              "minLength": 1,
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -37503,11 +37845,12 @@
             }
           },
           {
-            "description": "Conversation owning the browser, including on another local service. Omit for this instance only.",
+            "description": "Conversation that owns this browser session in the selected Project.",
             "in": "query",
             "name": "sessionID",
+            "required": true,
             "schema": {
-              "minLength": 1,
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -37951,11 +38294,12 @@
             }
           },
           {
-            "description": "Conversation owning the browser, including on another local service. Omit for this instance only.",
+            "description": "Conversation that owns this browser session in the selected Project.",
             "in": "query",
             "name": "sessionID",
+            "required": true,
             "schema": {
-              "minLength": 1,
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -38228,25 +38572,27 @@
             }
           },
           {
-            "description": "Conversation owning the browser, including on another local service. Omit for this instance only.",
+            "in": "path",
+            "name": "browserSessionID",
+            "required": true,
+            "schema": {
+              "pattern": "^[\\w-]+$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Conversation that owns this browser session in the selected Project.",
             "in": "query",
             "name": "sessionID",
+            "required": true,
             "schema": {
-              "minLength": 1,
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
           {
             "in": "query",
             "name": "directory",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "browserSessionID",
-            "required": true,
             "schema": {
               "type": "string"
             }
@@ -38375,11 +38721,12 @@
             }
           },
           {
-            "description": "Conversation owning the browser, including on another local service. Omit for this instance only.",
+            "description": "Conversation that owns this browser session in the selected Project.",
             "in": "query",
             "name": "sessionID",
+            "required": true,
             "schema": {
-              "minLength": 1,
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -38546,25 +38893,27 @@
             }
           },
           {
-            "description": "Conversation owning the browser, including on another local service. Omit for this instance only.",
+            "in": "path",
+            "name": "browserSessionID",
+            "required": true,
+            "schema": {
+              "pattern": "^[\\w-]+$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Conversation that owns this browser session in the selected Project.",
             "in": "query",
             "name": "sessionID",
+            "required": true,
             "schema": {
-              "minLength": 1,
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
           {
             "in": "query",
             "name": "directory",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "browserSessionID",
-            "required": true,
             "schema": {
               "type": "string"
             }
@@ -38775,11 +39124,12 @@
             }
           },
           {
-            "description": "Conversation owning the browser, including on another local service. Omit for this instance only.",
+            "description": "Conversation that owns this browser session in the selected Project.",
             "in": "query",
             "name": "sessionID",
+            "required": true,
             "schema": {
-              "minLength": 1,
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -38968,11 +39318,12 @@
             }
           },
           {
-            "description": "Conversation owning the browser, including on another local service. Omit for this instance only.",
+            "description": "Conversation that owns this browser session in the selected Project.",
             "in": "query",
             "name": "sessionID",
+            "required": true,
             "schema": {
-              "minLength": 1,
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -39179,11 +39530,12 @@
             }
           },
           {
-            "description": "Conversation owning the browser, including on another local service. Omit for this instance only.",
+            "description": "Conversation that owns this browser session in the selected Project.",
             "in": "query",
             "name": "sessionID",
+            "required": true,
             "schema": {
-              "minLength": 1,
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -39404,11 +39756,12 @@
             }
           },
           {
-            "description": "Conversation owning the browser, including on another local service. Omit for this instance only.",
+            "description": "Conversation that owns this browser session in the selected Project.",
             "in": "query",
             "name": "sessionID",
+            "required": true,
             "schema": {
-              "minLength": 1,
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -39679,11 +40032,12 @@
             }
           },
           {
-            "description": "Conversation owning the browser, including on another local service. Omit for this instance only.",
+            "description": "Conversation that owns this browser session in the selected Project.",
             "in": "query",
             "name": "sessionID",
+            "required": true,
             "schema": {
-              "minLength": 1,
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -39865,25 +40219,27 @@
             }
           },
           {
-            "description": "Conversation owning the browser, including on another local service. Omit for this instance only.",
+            "in": "path",
+            "name": "browserSessionID",
+            "required": true,
+            "schema": {
+              "pattern": "^[\\w-]+$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Conversation that owns this browser session in the selected Project.",
             "in": "query",
             "name": "sessionID",
+            "required": true,
             "schema": {
-              "minLength": 1,
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
           {
             "in": "query",
             "name": "directory",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "browserSessionID",
-            "required": true,
             "schema": {
               "type": "string"
             }
@@ -40012,11 +40368,12 @@
             }
           },
           {
-            "description": "Conversation owning the browser, including on another local service. Omit for this instance only.",
+            "description": "Conversation that owns this browser session in the selected Project.",
             "in": "query",
             "name": "sessionID",
+            "required": true,
             "schema": {
-              "minLength": 1,
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -42174,6 +42531,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -42186,7 +42546,7 @@
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -43647,11 +44007,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CodingCliOpenResponse"
+                  "$ref": "#/components/schemas/SystemTerminalLaunchReceipt"
                 }
               }
             },
-            "description": "Coding CLI launch result"
+            "description": "Detached launcher disposition and independently observed coding command startup. A timeout leaves ownership with the terminal."
           },
           "400": {
             "content": {
@@ -45368,10 +45728,6 @@
                     "minLength": 1,
                     "type": "string"
                   },
-                  "displayID": {
-                    "minLength": 1,
-                    "type": "string"
-                  },
                   "sessionID": {
                     "minLength": 1,
                     "type": "string"
@@ -45554,10 +45910,6 @@
                     "minLength": 1,
                     "type": "string"
                   },
-                  "displayID": {
-                    "minLength": 1,
-                    "type": "string"
-                  },
                   "sessionID": {
                     "minLength": 1,
                     "type": "string"
@@ -45737,10 +46089,6 @@
                 "additionalProperties": false,
                 "properties": {
                   "computerID": {
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "displayID": {
                     "minLength": 1,
                     "type": "string"
                   },
@@ -46614,7 +46962,7 @@
     },
     "/continuous-goal/{kind}/{ownerID}": {
       "get": {
-        "description": "Read the ongoing goal for a Chat Session, Task or Mission Session in the selected Project, including archived owners. Reading does not restore or resume the owner. Separate from Delivery Slice Goals.",
+        "description": "Read the Continuous Goal for Chat or Work (kind chat), a Task or a Mission Session, including archived owners. Reading leaves the owner unchanged. Delivery Slices belong to the Task plan.",
         "operationId": "continuousGoal.get",
         "parameters": [
           {
@@ -46636,6 +46984,7 @@
             }
           },
           {
+            "description": "Use chat for standalone Chat and Work conversations, task for a Task, or mission for a Mission Session.",
             "in": "path",
             "name": "kind",
             "required": true,
@@ -46649,6 +46998,7 @@
             }
           },
           {
+            "description": "Session ID for chat and mission, Task ID for task.",
             "in": "path",
             "name": "ownerID",
             "required": true,
@@ -46806,7 +47156,7 @@
                 }
               }
             },
-            "description": "Current durable continuous goal. Budgets stop new automatic turns; accepted work may settle."
+            "description": "Current Continuous Goal. Reaching a budget stops new automatic turns. Already accepted work can finish."
           },
           "400": {
             "content": {
@@ -46878,7 +47228,7 @@
         ]
       },
       "patch": {
-        "description": "Pause, explicitly resume, block, complete or change explicit budgets using the exact current goal ID and revision. Usage remains cumulative.",
+        "description": "Pause, explicitly resume, block, complete or change budgets using the current Continuous Goal ID and revision. Usage remains cumulative. Pausing stops new automatic turns until resumed. Completion ends the goal. In both cases already accepted work can finish and consume tokens.",
         "operationId": "continuousGoal.update",
         "parameters": [
           {
@@ -46900,6 +47250,7 @@
             }
           },
           {
+            "description": "Use chat for standalone Chat and Work conversations, task for a Task, or mission for a Mission Session.",
             "in": "path",
             "name": "kind",
             "required": true,
@@ -46913,6 +47264,7 @@
             }
           },
           {
+            "description": "Session ID for chat and mission, Task ID for task.",
             "in": "path",
             "name": "ownerID",
             "required": true,
@@ -47133,7 +47485,7 @@
                 }
               }
             },
-            "description": "Current durable continuous goal. Budgets stop new automatic turns; accepted work may settle."
+            "description": "Current Continuous Goal. Reaching a budget stops new automatic turns. Already accepted work can finish."
           },
           "400": {
             "content": {
@@ -47205,7 +47557,7 @@
         ]
       },
       "post": {
-        "description": "Explicitly authorize an ongoing goal on an existing owner. requestID is idempotent; one unresolved goal per execution scope.",
+        "description": "Use kind chat for standalone Chat and Work conversations. As with create_continuous_goal, creation requires explicit user authorization. The goal starts active and immediately triggers automatic continuation when eligible. Accepted automatic turns consume the turn budget. Token usage includes descendants. Pausing stops new automatic turns until resumed. Completion ends the goal. In both cases already accepted work can finish and consume tokens. Only one unresolved goal is allowed per execution scope. Reuse requestID for idempotent retries.",
         "operationId": "continuousGoal.create",
         "parameters": [
           {
@@ -47227,6 +47579,7 @@
             }
           },
           {
+            "description": "Use chat for standalone Chat and Work conversations, task for a Task, or mission for a Mission Session.",
             "in": "path",
             "name": "kind",
             "required": true,
@@ -47240,6 +47593,7 @@
             }
           },
           {
+            "description": "Session ID for chat and mission, Task ID for task.",
             "in": "path",
             "name": "ownerID",
             "required": true,
@@ -47436,7 +47790,7 @@
                 }
               }
             },
-            "description": "Current durable continuous goal. Budgets stop new automatic turns; accepted work may settle."
+            "description": "Current Continuous Goal. Reaching a budget stops new automatic turns. Already accepted work can finish."
           },
           "400": {
             "content": {
@@ -47499,7 +47853,7 @@
             "description": "Goal owner or request conflict."
           }
         },
-        "summary": "Create continuous goal",
+        "summary": "Create an active Continuous Goal and start automatic continuation",
         "x-codeSamples": [
           {
             "lang": "js",
@@ -63946,7 +64300,7 @@
                     "additionalProperties": false,
                     "properties": {
                       "acceptance_specs": {
-                        "description": "Complete replacement acceptance specs for the goal.",
+                        "description": "Complete replacement acceptance specifications for this Delivery Slice.",
                         "items": {
                           "additionalProperties": false,
                           "properties": {
@@ -64286,11 +64640,11 @@
                         "type": "string"
                       },
                       "goalID": {
-                        "description": "Goal ID to update.",
+                        "description": "Delivery Slice goalID from the Task plan.",
                         "type": "string"
                       },
                       "title": {
-                        "description": "Replacement goal title.",
+                        "description": "Replacement Delivery Slice title.",
                         "minLength": 1,
                         "type": "string"
                       }
@@ -64311,7 +64665,7 @@
                         "type": "string"
                       },
                       "goalID": {
-                        "description": "Goal ID to delete.",
+                        "description": "Delivery Slice goalID from the Task plan.",
                         "type": "string"
                       }
                     },
@@ -71711,7 +72065,6 @@
                 "properties": {
                   "action": {
                     "enum": [
-                      "activate",
                       "promote_global",
                       "archive"
                     ],
@@ -76032,6 +76385,7 @@
       "patch": {
         "description": "Update global OpenCorvus configuration settings and preferences.",
         "operationId": "global.config.update",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -76961,6 +77315,7 @@
       "get": {
         "description": "Retrieve built-in Provider authentication methods without requiring an active project.",
         "operationId": "global.providers.auth",
+        "parameters": [],
         "responses": {
           "200": {
             "content": {
@@ -76980,6 +77335,16 @@
               }
             },
             "description": "Global Provider auth methods"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -78733,6 +79098,7 @@
     },
     "/global/publication": {
       "get": {
+        "description": "Requires authenticated server operator access, including for retired project generations.",
         "operationId": "global.publication.list",
         "parameters": [
           {
@@ -78844,9 +79210,65 @@
                 }
               }
             },
-            "description": "Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured"
+            "description": "Missing or invalid server operator HTTP Basic credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "OperatorAccessForbiddenError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "RequestOriginForbiddenError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Operator access is disabled without OPENCORVUS_SERVER_PASSWORD, or the request origin is forbidden"
           }
         },
+        "security": [
+          {
+            "basicAuth": []
+          }
+        ],
         "summary": "List durable publication history",
         "x-codeSamples": [
           {
@@ -78858,6 +79280,7 @@
     },
     "/global/publication/source": {
       "get": {
+        "description": "Requires authenticated server operator access. Returns the original stored bytes without redaction.",
         "operationId": "global.publication.read",
         "parameters": [
           {
@@ -79079,7 +79502,58 @@
                 }
               }
             },
-            "description": "Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured"
+            "description": "Missing or invalid server operator HTTP Basic credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "OperatorAccessForbiddenError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "RequestOriginForbiddenError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Operator access is disabled without OPENCORVUS_SERVER_PASSWORD, or the request origin is forbidden"
           },
           "404": {
             "content": {
@@ -79109,6 +79583,11 @@
             "description": "Not found"
           }
         },
+        "security": [
+          {
+            "basicAuth": []
+          }
+        ],
         "summary": "Read durable publication evidence",
         "x-codeSamples": [
           {
@@ -85212,7 +85691,6 @@
                 "properties": {
                   "action": {
                     "enum": [
-                      "activate",
                       "promote_global",
                       "archive"
                     ],
@@ -89862,6 +90340,7 @@
     },
     "/goal/{goalID}": {
       "delete": {
+        "description": "Use the Delivery Slice goalID to remove it from the Task plan. Any Continuous Goal and its automatic continuation remain unchanged.",
         "operationId": "goal.delete",
         "parameters": [
           {
@@ -89947,7 +90426,7 @@
                 }
               }
             },
-            "description": "Goal deleted"
+            "description": "Delivery Slice removed from the Task plan"
           },
           "400": {
             "content": {
@@ -90058,10 +90537,10 @@
                 }
               }
             },
-            "description": "Task project or stale goal revision conflict"
+            "description": "Task project or stale Delivery Slice revision conflict"
           }
         },
-        "summary": "Delete goal",
+        "summary": "Delete a Delivery Slice",
         "x-codeSamples": [
           {
             "lang": "js",
@@ -90070,6 +90549,7 @@
         ]
       },
       "patch": {
+        "description": "Use the Task's Delivery Slice goalID to revise its title. Its acceptance contract and any Continuous Goal remain unchanged.",
         "operationId": "goal.updateTitle",
         "parameters": [
           {
@@ -90175,7 +90655,7 @@
                 }
               }
             },
-            "description": "Goal updated"
+            "description": "Delivery Slice title updated"
           },
           "400": {
             "content": {
@@ -90286,10 +90766,10 @@
                 }
               }
             },
-            "description": "Task project or stale goal revision conflict"
+            "description": "Task project or stale Delivery Slice revision conflict"
           }
         },
-        "summary": "Update goal title",
+        "summary": "Update a Delivery Slice title",
         "x-codeSamples": [
           {
             "lang": "js",
@@ -105099,6 +105579,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -105111,7 +105594,7 @@
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -162145,11 +162628,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SystemTerminalOpenResponse"
+                  "$ref": "#/components/schemas/SystemTerminalLaunchReceipt"
                 }
               }
             },
-            "description": "Terminal launch result"
+            "description": "Detached launcher disposition and independently observed shell startup. A timeout leaves ownership with the terminal."
           },
           "400": {
             "content": {
@@ -167742,6 +168225,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -167754,7 +168240,7 @@
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "401": {
             "content": {

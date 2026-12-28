@@ -5,6 +5,236 @@ import { type ProjectMergePatch } from "./core";
 import { type Source, Info } from "./schema";
 export declare function withConfigMutationAuthority<T>(mutate: () => Promise<T>): Promise<T>;
 export declare function withMutationOwner<T>(mutate: () => Promise<T>): Promise<T>;
+export declare const ProjectConfigDisabledError: {
+    new (data: {
+        message: string;
+    }, options?: ErrorOptions): {
+        readonly name: "ProjectConfigDisabledError";
+        readonly data: {
+            message: string;
+        };
+        schema(): z.ZodObject<{
+            name: z.ZodLiteral<"ProjectConfigDisabledError">;
+            data: z.ZodObject<{
+                message: z.ZodString;
+            }, z.core.$strip>;
+        }, z.core.$strip>;
+        toObject(): {
+            name: "ProjectConfigDisabledError";
+            data: {
+                message: string;
+            };
+        };
+        toString(): string;
+        message: string;
+        stack?: string;
+        cause?: unknown;
+    };
+    readonly Schema: z.ZodObject<{
+        name: z.ZodLiteral<"ProjectConfigDisabledError">;
+        data: z.ZodObject<{
+            message: z.ZodString;
+        }, z.core.$strip>;
+    }, z.core.$strip>;
+    isInstance(input: unknown): input is {
+        readonly name: "ProjectConfigDisabledError";
+        readonly data: {
+            message: string;
+        };
+        schema(): z.ZodObject<{
+            name: z.ZodLiteral<"ProjectConfigDisabledError">;
+            data: z.ZodObject<{
+                message: z.ZodString;
+            }, z.core.$strip>;
+        }, z.core.$strip>;
+        toObject(): {
+            name: "ProjectConfigDisabledError";
+            data: {
+                message: string;
+            };
+        };
+        toString(): string;
+        message: string;
+        stack?: string;
+        cause?: unknown;
+    };
+    create<Name extends string, Data extends z.core.$ZodType>(name: Name, data: Data): {
+        new (data: z.input<Data>, options?: ErrorOptions): {
+            readonly name: Name;
+            readonly data: z.core.input<Data>;
+            schema(): z.ZodObject<{
+                name: z.ZodLiteral<Name>;
+                data: Data;
+            }, z.core.$strip>;
+            toObject(): {
+                name: Name;
+                data: z.core.input<Data>;
+            };
+            toString(): string;
+            message: string;
+            stack?: string;
+            cause?: unknown;
+        };
+        readonly Schema: z.ZodObject<{
+            name: z.ZodLiteral<Name>;
+            data: Data;
+        }, z.core.$strip>;
+        isInstance(input: unknown): input is unknown;
+        create<Name extends string, Data extends z.core.$ZodType>(name: Name, data: Data): unknown;
+        readonly Unknown: {
+            new (data: {
+                message: string;
+            }, options?: ErrorOptions): {
+                readonly name: "UnknownError";
+                readonly data: {
+                    message: string;
+                };
+                schema(): z.ZodObject<{
+                    name: z.ZodLiteral<"UnknownError">;
+                    data: z.ZodObject<{
+                        message: z.ZodString;
+                    }, z.core.$strip>;
+                }, z.core.$strip>;
+                toObject(): {
+                    name: "UnknownError";
+                    data: {
+                        message: string;
+                    };
+                };
+                toString(): string;
+                message: string;
+                stack?: string;
+                cause?: unknown;
+            };
+            readonly Schema: z.ZodObject<{
+                name: z.ZodLiteral<"UnknownError">;
+                data: z.ZodObject<{
+                    message: z.ZodString;
+                }, z.core.$strip>;
+            }, z.core.$strip>;
+            isInstance(input: unknown): input is {
+                readonly name: "UnknownError";
+                readonly data: {
+                    message: string;
+                };
+                schema(): z.ZodObject<{
+                    name: z.ZodLiteral<"UnknownError">;
+                    data: z.ZodObject<{
+                        message: z.ZodString;
+                    }, z.core.$strip>;
+                }, z.core.$strip>;
+                toObject(): {
+                    name: "UnknownError";
+                    data: {
+                        message: string;
+                    };
+                };
+                toString(): string;
+                message: string;
+                stack?: string;
+                cause?: unknown;
+            };
+            create<Name extends string, Data extends z.core.$ZodType>(name: Name, data: Data): unknown;
+            readonly Unknown: unknown;
+            captureStackTrace(targetObject: object, constructorOpt?: Function): void;
+            prepareStackTrace?: ((err: Error, stackTraces: NodeJS.CallSite[]) => unknown) | undefined;
+            stackTraceLimit: number;
+        };
+        captureStackTrace(targetObject: object, constructorOpt?: Function): void;
+        prepareStackTrace?: ((err: Error, stackTraces: NodeJS.CallSite[]) => unknown) | undefined;
+        stackTraceLimit: number;
+    };
+    readonly Unknown: {
+        new (data: {
+            message: string;
+        }, options?: ErrorOptions): {
+            readonly name: "UnknownError";
+            readonly data: {
+                message: string;
+            };
+            schema(): z.ZodObject<{
+                name: z.ZodLiteral<"UnknownError">;
+                data: z.ZodObject<{
+                    message: z.ZodString;
+                }, z.core.$strip>;
+            }, z.core.$strip>;
+            toObject(): {
+                name: "UnknownError";
+                data: {
+                    message: string;
+                };
+            };
+            toString(): string;
+            message: string;
+            stack?: string;
+            cause?: unknown;
+        };
+        readonly Schema: z.ZodObject<{
+            name: z.ZodLiteral<"UnknownError">;
+            data: z.ZodObject<{
+                message: z.ZodString;
+            }, z.core.$strip>;
+        }, z.core.$strip>;
+        isInstance(input: unknown): input is {
+            readonly name: "UnknownError";
+            readonly data: {
+                message: string;
+            };
+            schema(): z.ZodObject<{
+                name: z.ZodLiteral<"UnknownError">;
+                data: z.ZodObject<{
+                    message: z.ZodString;
+                }, z.core.$strip>;
+            }, z.core.$strip>;
+            toObject(): {
+                name: "UnknownError";
+                data: {
+                    message: string;
+                };
+            };
+            toString(): string;
+            message: string;
+            stack?: string;
+            cause?: unknown;
+        };
+        create<Name extends string, Data extends z.core.$ZodType>(name: Name, data: Data): {
+            new (data: z.input<Data>, options?: ErrorOptions): {
+                readonly name: Name;
+                readonly data: z.core.input<Data>;
+                schema(): z.ZodObject<{
+                    name: z.ZodLiteral<Name>;
+                    data: Data;
+                }, z.core.$strip>;
+                toObject(): {
+                    name: Name;
+                    data: z.core.input<Data>;
+                };
+                toString(): string;
+                message: string;
+                stack?: string;
+                cause?: unknown;
+            };
+            readonly Schema: z.ZodObject<{
+                name: z.ZodLiteral<Name>;
+                data: Data;
+            }, z.core.$strip>;
+            isInstance(input: unknown): input is unknown;
+            create<Name extends string, Data extends z.core.$ZodType>(name: Name, data: Data): unknown;
+            readonly Unknown: unknown;
+            captureStackTrace(targetObject: object, constructorOpt?: Function): void;
+            prepareStackTrace?: ((err: Error, stackTraces: NodeJS.CallSite[]) => unknown) | undefined;
+            stackTraceLimit: number;
+        };
+        readonly Unknown: unknown;
+        captureStackTrace(targetObject: object, constructorOpt?: Function): void;
+        prepareStackTrace?: ((err: Error, stackTraces: NodeJS.CallSite[]) => unknown) | undefined;
+        stackTraceLimit: number;
+    };
+    captureStackTrace(targetObject: object, constructorOpt?: Function): void;
+    prepareStackTrace?: ((err: Error, stackTraces: NodeJS.CallSite[]) => unknown) | undefined;
+    stackTraceLimit: number;
+};
+export declare function assertProjectConfigWritable(): void;
 export declare function writeProjectPatch(patch: ProjectMergePatch | ((currentProject: Source) => ProjectMergePatch | Promise<ProjectMergePatch>), options?: {
     literalField?: "mcp";
     validate?: (candidate: Info) => Promise<void>;

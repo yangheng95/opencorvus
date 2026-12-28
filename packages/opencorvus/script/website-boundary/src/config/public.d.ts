@@ -8,6 +8,6 @@ export { Event } from "./parse";
 export { global } from "./global";
 export { get, snapshotForProject, getProject, projectConfigDirectory, projectConfigFile, resolveMcpConfigFile, } from "./read";
 export { writeMcpConfigEntry } from "./entry";
-export { withMutationOwner, updateProjectPatch, updateProjectPatchAtomic, update } from "./project-write";
+export { ProjectConfigDisabledError, assertProjectConfigWritable, withMutationOwner, updateProjectPatch, updateProjectPatchAtomic, update, } from "./project-write";
 export { SecurityConflict, hasSecurityOverlay, mergeOverlay, parseStoredOverlay, applyOverlayPatch, previewOverlayUpdate, mergePatch, } from "./overlay";
 export { assertNoProjectOwnedConfig, writeGlobal, updateGlobalPatch, updateGlobalPatchAtomic } from "./global-write";

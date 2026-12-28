@@ -175,6 +175,20 @@ export type AssistantMessage = {
   variant?: string
 }
 
+export type AttachmentDeletionReceipt =
+  | {
+      bytesFreed: number
+      status: "deleted"
+      url: string
+    }
+  | {
+      bytesFreed: number
+      code: "EBUSY" | "EPERM" | "EACCES"
+      phase: "blob" | "metadata"
+      status: "retry"
+      url: string
+    }
+
 export type AttachmentImageRenditionError = {
   data: {
     message: string
@@ -211,6 +225,15 @@ export type AttachmentProjectBoundaryError = {
     url: string
   }
   name: "AttachmentProjectBoundaryError"
+}
+
+export type AttachmentReferencedError = {
+  data: {
+    message: string
+    reason: "referenced" | "binding"
+    url: string
+  }
+  name: "AttachmentReferencedError"
 }
 
 export type Auth = OAuth | ApiAuth | ExternalAuth | WellKnownAuth
@@ -747,10 +770,6 @@ export type ClickClackChannelConfig = {
    * ClickClack workspace ID, slug, or name
    */
   workspace?: string
-}
-
-export type CodingCliOpenResponse = {
-  ok: boolean
 }
 
 export type CodingCliProfile = {
@@ -8325,8 +8344,12 @@ export type SynologyChatChannelConfig = {
   token?: string
 }
 
-export type SystemTerminalOpenResponse = {
-  ok: boolean
+export type SystemTerminalLaunchReceipt = {
+  commandStart: "started" | "failed" | "timed_out" | "unobserved"
+  exitCode: number | null
+  launcher: "launched" | "failed" | "timed_out"
+  processOccurrenceID: string
+  signal: string | null
 }
 
 export type TaskBoundSessionForkError = {
@@ -10054,6 +10077,82 @@ export type AttachmentCreateDirectoryReferenceResponses = {
 export type AttachmentCreateDirectoryReferenceResponse =
   AttachmentCreateDirectoryReferenceResponses[keyof AttachmentCreateDirectoryReferenceResponses]
 
+export type AttachmentDeleteData = {
+  body?: never
+  headers?: {
+    /**
+     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     */
+    "x-opencorvus-directory"?: string
+  }
+  path: {
+    projectID: string
+    name: string
+  }
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.
+     */
+    directory?: string
+  }
+  url: "/attachment/{projectID}/{name}"
+}
+
+export type AttachmentDeleteErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  /**
+   * Missing or invalid server operator HTTP Basic credentials
+   */
+  401: UnauthorizedError
+  /**
+   * Operator access is disabled without OPENCORVUS_SERVER_PASSWORD, or the request origin is forbidden
+   */
+  403:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "OperatorAccessForbiddenError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "RequestOriginForbiddenError"
+      }
+  /**
+   * Not found
+   */
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
+  /**
+   * A durable reference, concurrent binding or project deletion prevents removal
+   */
+  409: AttachmentReferencedError | ProjectDurableAdmissionClosedError
+  /**
+   * Attachment storage failure
+   */
+  500: UnknownError
+}
+
+export type AttachmentDeleteError = AttachmentDeleteErrors[keyof AttachmentDeleteErrors]
+
+export type AttachmentDeleteResponses = {
+  /**
+   * Physical deletion receipt or retryable cleanup with the blocked phase and bytes freed
+   */
+  200: AttachmentDeletionReceipt
+}
+
+export type AttachmentDeleteResponse = AttachmentDeleteResponses[keyof AttachmentDeleteResponses]
+
 export type AttachmentGetData = {
   body?: never
   headers?: {
@@ -10285,7 +10384,7 @@ export type BrowserSessionsData = {
   path?: never
   query?: {
     /**
-     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     * Conversation that owns this browser session in the selected Project.
      */
     sessionID?: string
     directory?: string
@@ -10335,6 +10434,9 @@ export type BrowserOpenData = {
     headless?: boolean
     mode?: "isolated" | "extension" | "remote_debugging" | "attached_chrome" | "cdp_endpoint"
     ownership?: "human" | "agent"
+    /**
+     * Conversation that owns this browser session in the selected Project.
+     */
     sessionID: string
     url?: string
     viewport?: {
@@ -10426,11 +10528,11 @@ export type BrowserCloseData = {
   path: {
     browserSessionID: string
   }
-  query?: {
+  query: {
     /**
-     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     * Conversation that owns this browser session in the selected Project.
      */
-    sessionID?: string
+    sessionID: string
     directory?: string
   }
   url: "/browser/{browserSessionID}/close"
@@ -10481,11 +10583,11 @@ export type BrowserDevtoolsData = {
   path: {
     browserSessionID: string
   }
-  query?: {
+  query: {
     /**
-     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     * Conversation that owns this browser session in the selected Project.
      */
-    sessionID?: string
+    sessionID: string
     directory?: string
     tabId?: string
   }
@@ -10578,11 +10680,11 @@ export type BrowserDevtoolsClearData = {
   path: {
     browserSessionID: string
   }
-  query?: {
+  query: {
     /**
-     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     * Conversation that owns this browser session in the selected Project.
      */
-    sessionID?: string
+    sessionID: string
     directory?: string
   }
   url: "/browser/{browserSessionID}/devtools/clear"
@@ -10637,11 +10739,11 @@ export type BrowserEvalData = {
   path: {
     browserSessionID: string
   }
-  query?: {
+  query: {
     /**
-     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     * Conversation that owns this browser session in the selected Project.
      */
-    sessionID?: string
+    sessionID: string
     directory?: string
   }
   url: "/browser/{browserSessionID}/eval"
@@ -10767,11 +10869,11 @@ export type BrowserInputData = {
   path: {
     browserSessionID: string
   }
-  query?: {
+  query: {
     /**
-     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     * Conversation that owns this browser session in the selected Project.
      */
-    sessionID?: string
+    sessionID: string
     directory?: string
   }
   url: "/browser/{browserSessionID}/input"
@@ -10832,11 +10934,11 @@ export type BrowserInspectData = {
   path: {
     browserSessionID: string
   }
-  query?: {
+  query: {
     /**
-     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     * Conversation that owns this browser session in the selected Project.
      */
-    sessionID?: string
+    sessionID: string
     directory?: string
   }
   url: "/browser/{browserSessionID}/inspect"
@@ -10922,11 +11024,11 @@ export type BrowserReturnData = {
   path: {
     browserSessionID: string
   }
-  query?: {
+  query: {
     /**
-     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     * Conversation that owns this browser session in the selected Project.
      */
-    sessionID?: string
+    sessionID: string
     directory?: string
   }
   url: "/browser/{browserSessionID}/return"
@@ -10985,11 +11087,11 @@ export type BrowserScreenshotData = {
   path: {
     browserSessionID: string
   }
-  query?: {
+  query: {
     /**
-     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     * Conversation that owns this browser session in the selected Project.
      */
-    sessionID?: string
+    sessionID: string
     directory?: string
   }
   url: "/browser/{browserSessionID}/screenshot"
@@ -11049,11 +11151,11 @@ export type BrowserStreamData = {
   path: {
     browserSessionID: string
   }
-  query?: {
+  query: {
     /**
-     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     * Conversation that owns this browser session in the selected Project.
      */
-    sessionID?: string
+    sessionID: string
     directory?: string
   }
   url: "/browser/{browserSessionID}/stream"
@@ -11130,11 +11232,11 @@ export type BrowserTabsData = {
   path: {
     browserSessionID: string
   }
-  query?: {
+  query: {
     /**
-     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     * Conversation that owns this browser session in the selected Project.
      */
-    sessionID?: string
+    sessionID: string
     directory?: string
   }
   url: "/browser/{browserSessionID}/tabs"
@@ -11201,11 +11303,11 @@ export type BrowserNewTabData = {
   path: {
     browserSessionID: string
   }
-  query?: {
+  query: {
     /**
-     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     * Conversation that owns this browser session in the selected Project.
      */
-    sessionID?: string
+    sessionID: string
     directory?: string
   }
   url: "/browser/{browserSessionID}/tabs"
@@ -11272,11 +11374,11 @@ export type BrowserAttachTabData = {
   path: {
     browserSessionID: string
   }
-  query?: {
+  query: {
     /**
-     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     * Conversation that owns this browser session in the selected Project.
      */
-    sessionID?: string
+    sessionID: string
     directory?: string
   }
   url: "/browser/{browserSessionID}/tabs/attach"
@@ -11342,11 +11444,11 @@ export type BrowserCloseTabData = {
     browserSessionID: string
     tabId: string
   }
-  query?: {
+  query: {
     /**
-     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     * Conversation that owns this browser session in the selected Project.
      */
-    sessionID?: string
+    sessionID: string
     directory?: string
   }
   url: "/browser/{browserSessionID}/tabs/{tabId}"
@@ -11427,11 +11529,11 @@ export type BrowserSelectTabData = {
     browserSessionID: string
     tabId: string
   }
-  query?: {
+  query: {
     /**
-     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     * Conversation that owns this browser session in the selected Project.
      */
-    sessionID?: string
+    sessionID: string
     directory?: string
   }
   url: "/browser/{browserSessionID}/tabs/{tabId}/select"
@@ -11496,11 +11598,11 @@ export type BrowserTakeoverData = {
   path: {
     browserSessionID: string
   }
-  query?: {
+  query: {
     /**
-     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     * Conversation that owns this browser session in the selected Project.
      */
-    sessionID?: string
+    sessionID: string
     directory?: string
   }
   url: "/browser/{browserSessionID}/takeover"
@@ -11565,11 +11667,11 @@ export type BrowserViewportData = {
   path: {
     browserSessionID: string
   }
-  query?: {
+  query: {
     /**
-     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     * Conversation that owns this browser session in the selected Project.
      */
-    sessionID?: string
+    sessionID: string
     directory?: string
   }
   url: "/browser/{browserSessionID}/viewport"
@@ -12321,9 +12423,9 @@ export type ChatCapabilityGetData = {
 
 export type ChatCapabilityGetErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -12933,12 +13035,12 @@ export type CodingCliOpenError = CodingCliOpenErrors[keyof CodingCliOpenErrors]
 
 export type CodingCliOpenResponses = {
   /**
-   * Coding CLI launch result
+   * Detached launcher disposition and independently observed coding command startup. A timeout leaves ownership with the terminal.
    */
-  200: CodingCliOpenResponse
+  200: SystemTerminalLaunchReceipt
 }
 
-export type CodingCliOpenResponse2 = CodingCliOpenResponses[keyof CodingCliOpenResponses]
+export type CodingCliOpenResponse = CodingCliOpenResponses[keyof CodingCliOpenResponses]
 
 export type CodingCliProfilesData = {
   body?: never
@@ -13608,7 +13710,6 @@ export type ComputerHealthResponse = ComputerHealthResponses[keyof ComputerHealt
 export type ComputerReturnData = {
   body: {
     computerID?: string
-    displayID?: string
     sessionID: string
   }
   headers?: {
@@ -13674,7 +13775,6 @@ export type ComputerReturnResponse = ComputerReturnResponses[keyof ComputerRetur
 export type ComputerStatusData = {
   body: {
     computerID?: string
-    displayID?: string
     sessionID: string
   }
   headers?: {
@@ -13740,7 +13840,6 @@ export type ComputerStatusResponse = ComputerStatusResponses[keyof ComputerStatu
 export type ComputerTakeoverData = {
   body: {
     computerID?: string
-    displayID?: string
     sessionID: string
   }
   headers?: {
@@ -14115,7 +14214,13 @@ export type ContinuousGoalGetData = {
     "x-opencorvus-directory"?: string
   }
   path: {
+    /**
+     * Use chat for standalone Chat and Work conversations, task for a Task, or mission for a Mission Session.
+     */
     kind: "chat" | "task" | "mission"
+    /**
+     * Session ID for chat and mission, Task ID for task.
+     */
     ownerID: string
   }
   query?: {
@@ -14151,7 +14256,7 @@ export type ContinuousGoalGetError = ContinuousGoalGetErrors[keyof ContinuousGoa
 
 export type ContinuousGoalGetResponses = {
   /**
-   * Current durable continuous goal. Budgets stop new automatic turns; accepted work may settle.
+   * Current Continuous Goal. Reaching a budget stops new automatic turns. Already accepted work can finish.
    */
   200: {
     createdAt: number
@@ -14203,7 +14308,13 @@ export type ContinuousGoalUpdateData = {
     "x-opencorvus-directory"?: string
   }
   path: {
+    /**
+     * Use chat for standalone Chat and Work conversations, task for a Task, or mission for a Mission Session.
+     */
     kind: "chat" | "task" | "mission"
+    /**
+     * Session ID for chat and mission, Task ID for task.
+     */
     ownerID: string
   }
   query?: {
@@ -14239,7 +14350,7 @@ export type ContinuousGoalUpdateError = ContinuousGoalUpdateErrors[keyof Continu
 
 export type ContinuousGoalUpdateResponses = {
   /**
-   * Current durable continuous goal. Budgets stop new automatic turns; accepted work may settle.
+   * Current Continuous Goal. Reaching a budget stops new automatic turns. Already accepted work can finish.
    */
   200: {
     createdAt: number
@@ -14288,7 +14399,13 @@ export type ContinuousGoalCreateData = {
     "x-opencorvus-directory"?: string
   }
   path: {
+    /**
+     * Use chat for standalone Chat and Work conversations, task for a Task, or mission for a Mission Session.
+     */
     kind: "chat" | "task" | "mission"
+    /**
+     * Session ID for chat and mission, Task ID for task.
+     */
     ownerID: string
   }
   query?: {
@@ -14324,7 +14441,7 @@ export type ContinuousGoalCreateError = ContinuousGoalCreateErrors[keyof Continu
 
 export type ContinuousGoalCreateResponses = {
   /**
-   * Current durable continuous goal. Budgets stop new automatic turns; accepted work may settle.
+   * Current Continuous Goal. Reaching a budget stops new automatic turns. Already accepted work can finish.
    */
   200: {
     createdAt: number
@@ -20236,7 +20353,7 @@ export type GatewayControlActionData = {
       }
     | {
         /**
-         * Complete replacement acceptance specs for the goal.
+         * Complete replacement acceptance specifications for this Delivery Slice.
          */
         acceptance_specs: Array<{
           /**
@@ -20367,18 +20484,18 @@ export type GatewayControlActionData = {
         }>
         action: "update_goal"
         /**
-         * Goal ID to update.
+         * Delivery Slice goalID from the Task plan.
          */
         goalID: string
         /**
-         * Replacement goal title.
+         * Replacement Delivery Slice title.
          */
         title: string
       }
     | {
         action: "delete_goal"
         /**
-         * Goal ID to delete.
+         * Delivery Slice goalID from the Task plan.
          */
         goalID: string
       }
@@ -22577,7 +22694,7 @@ export type GatewayRsiSkillsResponse = GatewayRsiSkillsResponses[keyof GatewayRs
 
 export type GatewayRsiSkillActionData = {
   body: {
-    action: "activate" | "promote_global" | "archive"
+    action: "promote_global" | "archive"
     expected: RsiDeploymentRef
     idempotencyKey: string
     projectID: string | null
@@ -24389,6 +24506,10 @@ export type GlobalProvidersAuthData = {
 
 export type GlobalProvidersAuthErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
@@ -25167,9 +25288,25 @@ export type GlobalPublicationListErrors = {
    */
   400: BadRequestError
   /**
-   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   * Missing or invalid server operator HTTP Basic credentials
    */
   401: UnauthorizedError
+  /**
+   * Operator access is disabled without OPENCORVUS_SERVER_PASSWORD, or the request origin is forbidden
+   */
+  403:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "OperatorAccessForbiddenError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "RequestOriginForbiddenError"
+      }
 }
 
 export type GlobalPublicationListError = GlobalPublicationListErrors[keyof GlobalPublicationListErrors]
@@ -25215,9 +25352,25 @@ export type GlobalPublicationReadErrors = {
    */
   400: BadRequestError
   /**
-   * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
+   * Missing or invalid server operator HTTP Basic credentials
    */
   401: UnauthorizedError
+  /**
+   * Operator access is disabled without OPENCORVUS_SERVER_PASSWORD, or the request origin is forbidden
+   */
+  403:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "OperatorAccessForbiddenError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "RequestOriginForbiddenError"
+      }
   /**
    * Not found
    */
@@ -27037,7 +27190,7 @@ export type GlobalRsiSkillsResponse = GlobalRsiSkillsResponses[keyof GlobalRsiSk
 
 export type GlobalRsiSkillActionData = {
   body: {
-    action: "activate" | "promote_global" | "archive"
+    action: "promote_global" | "archive"
     expected: RsiDeploymentRef
     idempotencyKey: string
     projectID: string | null
@@ -28529,7 +28682,7 @@ export type GoalDeleteErrors = {
     name: "NotFoundError"
   }
   /**
-   * Task project or stale goal revision conflict
+   * Task project or stale Delivery Slice revision conflict
    */
   409:
     | {
@@ -28550,7 +28703,7 @@ export type GoalDeleteError = GoalDeleteErrors[keyof GoalDeleteErrors]
 
 export type GoalDeleteResponses = {
   /**
-   * Goal deleted
+   * Delivery Slice removed from the Task plan
    */
   200: {
     goalGraphProjectionArtifactLocator: {
@@ -28607,7 +28760,7 @@ export type GoalUpdateTitleErrors = {
     name: "NotFoundError"
   }
   /**
-   * Task project or stale goal revision conflict
+   * Task project or stale Delivery Slice revision conflict
    */
   409:
     | {
@@ -28628,7 +28781,7 @@ export type GoalUpdateTitleError = GoalUpdateTitleErrors[keyof GoalUpdateTitleEr
 
 export type GoalUpdateTitleResponses = {
   /**
-   * Goal updated
+   * Delivery Slice title updated
    */
   200: {
     goalGraphProjectionArtifactLocator: {
@@ -33974,9 +34127,9 @@ export type ProviderAuthData = {
 
 export type ProviderAuthErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -51206,9 +51359,9 @@ export type TerminalOpenError = TerminalOpenErrors[keyof TerminalOpenErrors]
 
 export type TerminalOpenResponses = {
   /**
-   * Terminal launch result
+   * Detached launcher disposition and independently observed shell startup. A timeout leaves ownership with the terminal.
    */
-  200: SystemTerminalOpenResponse
+  200: SystemTerminalLaunchReceipt
 }
 
 export type TerminalOpenResponse = TerminalOpenResponses[keyof TerminalOpenResponses]
@@ -53064,9 +53217,9 @@ export type WorkCapabilityGetData = {
 
 export type WorkCapabilityGetErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
