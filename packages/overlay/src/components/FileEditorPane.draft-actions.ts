@@ -3,7 +3,7 @@ import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../service
 import { showAppDialog } from "../services/app-dialog"
 import {
   activeFileTabID, bumpFileWorkbenchRevision, uploadDroppedFiles, closeFileTab, fileEditorRevealRevision,
-  fileEditorAdmissionPhase, fileEditorReserved, registerFileEditorBeforeNavigate,
+  fileEditorAdmissionPhase, fileEditorReserved, observeFileEditorDiskChange, registerFileEditorBeforeNavigate,
   requestFileExplorerFolder, requestOpenFileDiskCheck, returnToFileDocument,
 } from "../services/file-workbench"
 import { createDocumentSelection, observeMarkdownSelection } from "./DocumentSelectionActions"
@@ -500,11 +500,12 @@ export function createFileDraftActions(
         if (!currentBase) return
         reverted = true
         updateDraft(currentBase.content)
-        setError((current) =>
-          current?.messageKey === "file_editor.save_conflict" || current?.messageKey === "file_editor.reload_edited"
-            ? current
-            : null,
-        )
+        setError((current) => {
+          if (current?.messageKey === "file_editor.save_conflict" || current?.messageKey === "file_editor.reload_edited") {
+            observeFileEditorDiskChange(file.directory)
+          }
+          return null
+        })
       },
     })
   }

@@ -135,6 +135,35 @@ body .sidebar-header.oc-surface-header {
   margin-bottom: var(--ui-gap-sm);
 }
 
+@media (max-height: 820px) {
+  .sidebar-codex-static-nav {
+    gap: 1px;
+    padding-block: 1px;
+  }
+
+  .sidebar-codex-primary-nav {
+    padding-block: 2px var(--ui-gap-xs);
+  }
+
+  .sidebar-codex-shortcuts {
+    padding-block: 0 2px;
+  }
+
+  .sidebar-codex-settings-region {
+    padding-block: 1px var(--ui-gap-xs);
+    margin-bottom: 2px;
+  }
+
+  .sidebar-codex-action.oc-button,
+  .sidebar-codex-action {
+    --oc-button-height: calc(25px * var(--ui-scale));
+  }
+
+  .sidebar-codex-primary-row .sidebar-codex-action.oc-button {
+    --oc-button-height: calc(28px * var(--ui-scale));
+  }
+}
+
 .sidebar-codex-action.oc-button,
 .sidebar-codex-action {
   --oc-button-height: var(--sidebar-static-nav-row-height);

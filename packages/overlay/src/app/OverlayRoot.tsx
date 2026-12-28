@@ -1,4 +1,4 @@
-import { formatLocalizedSessionTitle, isPendingDefaultConversationTitle } from "../utils/session-title"
+import { formatLocalizedSessionTitle, formatLocalizedSessionTitleParts, isPendingDefaultConversationTitle } from "../utils/session-title"
 import { createOverlayState } from "./overlay-state"
 import { App } from "../components/App"
 import {
@@ -38,7 +38,7 @@ import { settingsStore, setSettingsStore } from "../store/settings"
 import { conversationSourceExperience, isConversationSource } from "../services/conversation-session"
 import { conversationExperienceFromProductPillar } from "@opencorvus-ai/transport-protocol"
 import { boardStore, activeTaskID, activeSessionID } from "../store/board"
-import { workLedgerActiveItem, workLedgerDisambiguatedItemTitle } from "../services/work-ledger"
+import { workLedgerActiveItem, workLedgerDisambiguatedItemTitle, workLedgerDisambiguatedItemTitleParts } from "../services/work-ledger"
 import { t } from "../utils/i18n"
 import { Button } from "../components/ui/Button"
 import { sidebarCollapsedForLayout, sidebarNeedsReadingSpace, setNarrowSidebarExpanded } from "./layout"
@@ -161,6 +161,26 @@ export function OverlayRoot() {
           ? conversationExperienceFromProductPillar(composerIntent().productPillar)
           : undefined)
       }
+      conversationTitleParts={() => {
+        settingsStore.locale
+        if (missionSubmitActive() || conversationSubmitActive()) return undefined
+        const selected = boardStore.selectedSource
+        const activeItem =
+          readableSelectedItem() ??
+          (selected?.kind === "task"
+            ? workLedgerActiveItem({ taskID: selected.id })
+            : selected?.kind === "session"
+              ? workLedgerActiveItem({ sessionID: selected.id })
+              : null)
+        if (!activeItem?.title) return undefined
+        if (activeItem.kind === "task" || activeItem.kind === "mission") {
+          return workLedgerDisambiguatedItemTitleParts(activeItem)
+        }
+        return formatLocalizedSessionTitleParts(activeItem.title, {
+          experience: activeItem.experience,
+          pendingDefaultTitle: isPendingDefaultConversationTitle(activeItem),
+        })
+      }}
       conversationTitle={() => {
         settingsStore.locale
         const selected = boardStore.selectedSource

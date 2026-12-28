@@ -1,6 +1,12 @@
 .file-editor-compare-feedback {
   flex-direction: column;
+  flex-wrap: nowrap;
   align-items: stretch;
+  overflow-x: hidden;
+}
+
+.file-editor-compare-feedback > .oc-feedback__copy {
+  flex: 0 0 auto;
 }
 
 .file-editor-compare-feedback > .oc-feedback__actions {

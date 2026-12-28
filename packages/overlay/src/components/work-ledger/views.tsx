@@ -10,6 +10,7 @@ import { activeProjectDirectory } from "../../services/project-directory"
 import { browseDirectory } from "../../services/workspace"
 import { settingsStore } from "../../store/settings"
 import { localeTag, t } from "../../utils/i18n"
+import { formatLocalizedSessionTitleParts, isPendingDefaultConversationTitle } from "../../utils/session-title"
 import { isImplicitProjectDirectory } from "../../utils/project-directory"
 import { Icon } from "../ui/Icon"
 import { Button } from "../ui/Button"
@@ -57,7 +58,12 @@ export function WorkLedgerView(props: WorkLedgerProps & {
       itemTitleParts={(row) =>
         row.kind === "task" || row.kind === "mission"
           ? itemDisplayTitleParts().get(`${row.kind}:${row.id}`)
-          : undefined
+          : row.kind === "chat"
+            ? formatLocalizedSessionTitleParts(row.title, {
+                experience: row.experience,
+                pendingDefaultTitle: isPendingDefaultConversationTitle(row),
+              })
+            : undefined
       }
       dataUi={dataUi}
       directoryHint={directoryHints().get(group().directory)}

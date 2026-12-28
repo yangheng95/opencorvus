@@ -9,11 +9,12 @@ import { appStore } from "../../store/app"
 import { boardStore } from "../../store/board"
 import { dialogStore, setDialogStore } from "../../store/dialog"
 import {
-  canRetrySecurityWrite, clearPermissionModeWriteIssue, confirmedSecurity, currentPermissionMode,
-  modeOptions, networkDescription, networkLabel, pendingSecurity, pendingSecurityChange,
-  permissionOwnerDirectory, permissionModeIssue, permissionModeWriteIssue, presetOptions,
-  refreshPermissionMode, retryPermissionModeWrite, sandboxDescription, sandboxOptions, securityOrigin, securityScope, securitySummary,
-  selectSecurityScope, sessionSecurityEligible, setNetworkAccess, setPermissionMode, setSandboxMode,
+  canRetrySecurityWrite, clearPermissionModeWriteIssue, settingsConfirmedSecurity, settingsPermissionMode,
+  modeOptions, networkDescription, networkLabel, settingsPendingSecurity, settingsPendingSecurityChange,
+  permissionOwnerDirectory, settingsPermissionModeIssue, settingsPermissionModeWriteIssue, presetOptions,
+  refreshPermissionMode, retryPermissionModeWrite, sandboxDescription, sandboxOptions, securityOrigin,
+  settingsSecurityScope, securitySummary, selectSecurityScope, syncSettingsSecurityScopeToActive,
+  sessionSecurityEligible, setNetworkAccess, setPermissionMode, setSandboxMode,
   setSecurityPreset, type SecurityScope,
 } from "../../services/permission-mode"
 import { directoryScopedPath } from "../../services/task-path"
@@ -33,9 +34,10 @@ import {
 } from "./PermissionLedger"
 
 export function PermissionsSettingsGroup() {
-  const mode = createMemo(currentPermissionMode)
-  const security = createMemo(confirmedSecurity)
-  const sessionScope = () => securityScope() === "session"
+  onCleanup(() => { syncSettingsSecurityScopeToActive() })
+  const mode = createMemo(settingsPermissionMode)
+  const security = createMemo(settingsConfirmedSecurity)
+  const sessionScope = () => settingsSecurityScope() === "session"
   const scopes = createMemo(() => {
     const options: { value: SecurityScope; label: string }[] = [
       { value: "global", label: t("permissions.security.global") },
@@ -54,12 +56,12 @@ export function PermissionsSettingsGroup() {
     const allowed = security()?.allowNetwork
     return allowed === undefined ? "" : allowed ? "allowed" : "restricted"
   }
-  const modeWriteIssue = createMemo(permissionModeWriteIssue)
+  const modeWriteIssue = createMemo(settingsPermissionModeWriteIssue)
   const directory = permissionOwnerDirectory
   const modeScope = createMemo(() => appStore.connected
-    ? { directory: activeProjectDirectory(), authority: captureApiAuthority(), epoch: boardStore.selectEpoch, scope: securityScope() }
+    ? { directory: activeProjectDirectory(), authority: captureApiAuthority(), epoch: boardStore.selectEpoch, scope: settingsSecurityScope() }
     : undefined)
-  const modeIssue = permissionModeIssue
+  const modeIssue = settingsPermissionModeIssue
   const [modeReload, setModeReload] = createSignal<{
     scope: NonNullable<ReturnType<typeof modeScope>>
     button: HTMLButtonElement
@@ -70,6 +72,7 @@ export function PermissionsSettingsGroup() {
     return reload !== undefined && reload.scope === modeScope()
   }
   let modeControl: HTMLDivElement | undefined
+  let scopeControl: HTMLDivElement | undefined
   let recordsTrigger: HTMLElement | undefined
   let projectRow: HTMLDivElement | undefined
   let modeMounted = true
@@ -87,7 +90,7 @@ export function PermissionsSettingsGroup() {
       modeMounted && modeReload() === reload && modeScope() === scope && isApiAuthorityCurrent(scope.authority)
     setModeReload(reload)
     try {
-      await refreshPermissionMode({ reload: true })
+      await refreshPermissionMode({ reload: true, surface: "settings" })
       if (!owns() || !reload.focused || !mode() || !modeControl?.isConnected) return
       if (document.activeElement !== button && document.activeElement !== document.body) return
       modeControl.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.focus()
@@ -195,15 +198,17 @@ export function PermissionsSettingsGroup() {
       <SettingsRow
         align="center"
         title={t("permissions.security.scope")}
-        desc={securityScope() === "project" ? directory() : undefined}
+        desc={settingsSecurityScope() === "project" ? directory() : undefined}
         actions={
-          <SegmentedControl
-            ariaLabel={t("permissions.security.scope")}
-            options={scopes()}
-            value={securityScope()}
-            readOnly={!appStore.connected}
-            onChange={selectSecurityScope}
-          />
+          <div ref={scopeControl}>
+            <SegmentedControl
+              ariaLabel={t("permissions.security.scope")}
+              options={scopes()}
+              value={settingsSecurityScope()}
+              readOnly={!appStore.connected}
+              onChange={selectSecurityScope}
+            />
+          </div>
         }
       />
       <Show when={mode()}>
@@ -216,18 +221,18 @@ export function PermissionsSettingsGroup() {
             <>
               <SegmentedControl
                 ariaLabel={t("permissions.security.preset")}
-                ariaBusy={!!pendingSecurity("preset")}
+                ariaBusy={!!settingsPendingSecurity("preset")}
                 options={presetOptions()}
                 value={security()?.securityPreset ?? ""}
                 onActivate={value => {
-                  if (value && value === security()?.securityPreset && pendingSecurity("preset")) setSecurityPreset(value)
+                  if (value && value === security()?.securityPreset && settingsPendingSecurity("preset")) setSecurityPreset(value, "settings")
                 }}
-                onChange={value => { if (value) setSecurityPreset(value) }}
+                onChange={value => { if (value) setSecurityPreset(value, "settings") }}
               />
               <Show when={security()?.securityPreset}>
                 {preset => (
-                  <Button size="sm" variant="outline" tone="neutral" disabled={!!pendingSecurity("preset")}
-                    onClick={() => setSecurityPreset(preset())}>
+                  <Button size="sm" variant="outline" tone="neutral" disabled={!!settingsPendingSecurity("preset")}
+                    onClick={() => setSecurityPreset(preset(), "settings")}>
                     {t("permissions.security.apply")}
                   </Button>
                 )}
@@ -271,17 +276,17 @@ export function PermissionsSettingsGroup() {
               </Button>
             }
           >
-            <div ref={modeControl} data-pending-mode={pendingSecurity("authorization")?.patch.permission_mode}>
+            <div ref={modeControl} data-pending-mode={settingsPendingSecurity("authorization")?.patch.permission_mode}>
               <SegmentedControl
                 ariaLabel={t("permissions.mode")}
                 size="md"
                 options={modeOptions()}
                 value={mode()!}
-                ariaBusy={pendingSecurityChange("authorization")}
+                ariaBusy={settingsPendingSecurityChange("authorization")}
                 onActivate={value => {
-                  if (value === mode() && pendingSecurityChange("authorization")) setPermissionMode(value)
+                  if (value === mode() && settingsPendingSecurityChange("authorization")) setPermissionMode(value, "settings")
                 }}
-                onChange={setPermissionMode}
+                onChange={value => setPermissionMode(value, "settings")}
               />
             </div>
           </Show>
@@ -295,13 +300,13 @@ export function PermissionsSettingsGroup() {
           actions={
             <SegmentedControl
               ariaLabel={t("permissions.security.sandbox")}
-              ariaBusy={pendingSecurityChange("sandbox")}
+              ariaBusy={settingsPendingSecurityChange("sandbox")}
               options={sandboxOptions()}
               value={security()?.sandboxMode ?? ""}
               onActivate={value => {
-                if (value && value === security()?.sandboxMode && pendingSecurityChange("sandbox")) setSandboxMode(value)
+                if (value && value === security()?.sandboxMode && settingsPendingSecurityChange("sandbox")) setSandboxMode(value, "settings")
               }}
-              onChange={value => { if (value) setSandboxMode(value) }}
+              onChange={value => { if (value) setSandboxMode(value, "settings") }}
             />
           }
         />
@@ -320,7 +325,7 @@ export function PermissionsSettingsGroup() {
           actions={
             <SegmentedControl
               ariaLabel={t("permissions.security.network")}
-              ariaBusy={!sessionScope() && pendingSecurityChange("network")}
+              ariaBusy={!sessionScope() && settingsPendingSecurityChange("network")}
               options={[
                 { value: "restricted", label: networkLabel(false), disabled: sessionScope() },
                 { value: "allowed", label: networkLabel(true), disabled: sessionScope() },
@@ -328,19 +333,19 @@ export function PermissionsSettingsGroup() {
               value={networkValue()}
               readOnly={sessionScope()}
               onActivate={value => {
-                if (value === networkValue() && pendingSecurityChange("network")) setNetworkAccess(value === "allowed")
+                if (value === networkValue() && settingsPendingSecurityChange("network")) setNetworkAccess(value === "allowed", "settings")
               }}
-              onChange={next => setNetworkAccess(next === "allowed")}
+              onChange={next => setNetworkAccess(next === "allowed", "settings")}
             />
           }
         />
         <SettingsRow
           align="center"
           desc={securitySummary(security())}
-          meta={pendingSecurity() && t("common.saving")}
+          meta={settingsPendingSecurity() && t("common.saving")}
           actions={
-            <Button variant="outline" tone="neutral" size="sm" disabled={!!pendingSecurity("preset")}
-              onClick={() => setSecurityPreset(null)}>
+            <Button variant="outline" tone="neutral" size="sm" disabled={!!settingsPendingSecurity("preset")}
+              onClick={() => setSecurityPreset(null, "settings")}>
               {t("permissions.security.reset")}
             </Button>
           }
@@ -354,41 +359,59 @@ export function PermissionsSettingsGroup() {
         )}
       </Show>
       <Show when={modeWriteIssue()}>
-        {(issue) => (
-          <Feedback
-            tone={issue().message === "permissions.security.save_failed" ? "error" : "warning"}
-            data-ui="permissions-mode-write-error"
-            details={formatErrorDetails(issue().cause)}
-            actions={
-              <>
-                <Show when={canRetrySecurityWrite(issue())}>
+        {(issue) => {
+          const restoreFocus = () => {
+            queueMicrotask(() => {
+              const target =
+                modeControl?.querySelector<HTMLInputElement>('input[type="radio"]:checked') ??
+                scopeControl?.querySelector<HTMLInputElement>('input[type="radio"]:checked')
+              if (target?.isConnected) target.focus({ preventScroll: true })
+            })
+          }
+          return (
+            <Feedback
+              tone={issue().message === "permissions.security.save_failed" ? "error" : "warning"}
+              data-ui="permissions-mode-write-error"
+              details={formatErrorDetails(issue().cause)}
+              actions={
+                <>
+                  <Show when={canRetrySecurityWrite(issue(), "settings")}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      tone="neutral"
+                      data-ui="permissions-mode-write-retry"
+                      onClick={(event) => {
+                        const hadFocus = document.activeElement === event.currentTarget
+                        retryPermissionModeWrite(issue(), "settings")
+                        if (hadFocus) restoreFocus()
+                      }}
+                    >
+                      {t("common.retry")}
+                    </Button>
+                  </Show>
                   <Button
                     type="button"
-                    variant="outline"
+                    variant="ghost"
                     size="sm"
                     tone="neutral"
-                    data-ui="permissions-mode-write-retry"
-                    onClick={() => retryPermissionModeWrite(issue())}
+                    data-ui="permissions-mode-write-dismiss"
+                    onClick={(event) => {
+                      const hadFocus = document.activeElement === event.currentTarget
+                      clearPermissionModeWriteIssue(issue())
+                      if (hadFocus) restoreFocus()
+                    }}
                   >
-                    {t("common.retry")}
+                    {t("common.dismiss")}
                   </Button>
-                </Show>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  tone="neutral"
-                  data-ui="permissions-mode-write-dismiss"
-                  onClick={() => clearPermissionModeWriteIssue(issue())}
-                >
-                  {t("common.dismiss")}
-                </Button>
-              </>
-            }
-          >
-            {t(issue().message)}
-          </Feedback>
-        )}
+                </>
+              }
+            >
+              {t(issue().message)}
+            </Feedback>
+          )
+        }}
       </Show>
       <Show
         when={directory()}

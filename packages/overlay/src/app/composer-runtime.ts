@@ -12,6 +12,7 @@ import { captureApiAuthority } from "../services/api"
 import { type Quotation } from "../services/quotation"
 import { fileEditorReserved } from "../services/file-workbench"
 import { setComposerQuotation, workspaceComposerDraftKey } from "../services/composer-draft"
+import { rightDockExpanded, setRightDockExpanded, setRightDockVisible } from "../store/right-dock"
 import { projectComposerIntent } from "../services/project-composer-preferences"
 import { settingsStore } from "../store/settings"
 import { type WorkLedgerChangeIdentity, workLedgerRefreshScope } from "../services/work-ledger"
@@ -46,7 +47,31 @@ export function sideChatSource() {
 export function quoteInMain(quotation: Quotation) {
   if (fileEditorReserved()) return
   setComposerQuotation(panelComposerDraftKey(), quotation)
-  queueMicrotask(() => document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")?.focus())
+  const openWorkspaces = Array.from(
+    document.querySelectorAll<HTMLElement>("[data-artifact-workspace]:popover-open"),
+  )
+  for (const workspace of openWorkspaces) {
+    workspace.dataset.artifactFocusHandoff = "composer"
+    if (typeof workspace.hidePopover === "function") {
+      try { workspace.hidePopover() } catch {}
+    }
+  }
+  const wasExpanded = rightDockExpanded()
+  if (wasExpanded) setRightDockExpanded(false)
+  const compactSingle =
+    document.getElementById("workspaceMain")?.dataset.rightDockCompactSingle === "true"
+  if (compactSingle) setRightDockVisible(false)
+  const focusComposer = () => {
+    const textarea = document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")
+    if (textarea?.isConnected && !textarea.disabled && !textarea.readOnly) {
+      textarea.focus({ preventScroll: true })
+    }
+  }
+  if (wasExpanded || compactSingle || openWorkspaces.length > 0) {
+    requestAnimationFrame(focusComposer)
+  } else {
+    queueMicrotask(focusComposer)
+  }
 }
 
 const initialComposerIntent = projectComposerIntent(settingsStore.serverUrl, activeDirectory())

@@ -31,6 +31,7 @@ import {
   type WorkLedgerChatRow,
   type WorkLedgerItemRow,
 } from "../services/work-ledger"
+import type { DisambiguatedTitleParts } from "../utils/task-display-title"
 
 type ChatExportState =
   | { kind: "reading"; controller: AbortController }
@@ -44,6 +45,7 @@ export type CopyConversationDebug = (ownsAction: () => boolean) => Promise<void>
 export function ChatViewTitle(props: {
   active: boolean
   title: () => string
+  titleParts?: () => DisambiguatedTitleParts | undefined
   item: () => WorkLedgerItemRow | null
   onCopyDebug: CopyConversationDebug
   onPinnedChange: (row: WorkLedgerItemRow, pinned: boolean) => void | Promise<void>
@@ -308,7 +310,13 @@ export function ChatViewTitle(props: {
         gutter={8}
         fitViewport
         onOpenChange={(open) => {
-          if (open && titleElement) setTitleClipped(titleElement.scrollWidth > titleElement.clientWidth)
+          if (open && titleElement) {
+            const baseEl = titleElement.querySelector<HTMLElement>(".chat-title__base")
+            setTitleClipped(
+              titleElement.scrollWidth > titleElement.clientWidth ||
+                Boolean(baseEl && baseEl.scrollWidth > baseEl.clientWidth),
+            )
+          }
         }}
       >
         <Tooltip.Trigger
@@ -319,7 +327,15 @@ export function ChatViewTitle(props: {
           id="chatViewTitle"
           onDblClick={() => void copyDebugInfo()}
         >
-          {props.title()}
+          <Show when={props.titleParts?.()?.suffix} fallback={props.title()}>
+            {(suffix) => (
+              <>
+                <span class="chat-title__base">{props.titleParts?.()?.base ?? props.title()}</span>
+                {" "}
+                <span class="chat-title__suffix">{suffix()}</span>
+              </>
+            )}
+          </Show>
         </Tooltip.Trigger>
         <Tooltip.Portal>
           <Tooltip.Content class="chat-title-usage-tooltip" data-ui="chat-title-usage-tooltip">

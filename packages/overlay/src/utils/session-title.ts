@@ -1,4 +1,5 @@
 import { t } from "./i18n"
+import type { DisambiguatedTitleParts } from "./task-display-title"
 
 const GENERATED_FORK_SUFFIX = /^(.+) \(fork #(\d+)\)$/
 
@@ -30,14 +31,31 @@ export function isPendingDefaultConversationTitle(row: {
  * conversation titles ("Work" / "Chat") for UI display while preserving
  * user-authored titles and the persisted backend numbering key.
  */
-export function formatLocalizedSessionTitle(title: string, context?: SessionTitleLocalizationContext): string {
+export function formatLocalizedSessionTitleParts(
+  title: string,
+  context?: SessionTitleLocalizationContext,
+): DisambiguatedTitleParts | undefined {
   if (context?.pendingDefaultTitle) {
-    if (context.experience === "work" && title === "Work") return t("chat.composer_mode_work")
-    if (context.experience === "chat" && title === "Chat") return t("chat.composer_mode_code")
+    if (context.experience === "work" && title === "Work") {
+      const localized = t("chat.composer_mode_work")
+      return { base: localized, full: localized }
+    }
+    if (context.experience === "chat" && title === "Chat") {
+      const localized = t("chat.composer_mode_code")
+      return { base: localized, full: localized }
+    }
   }
   const match = GENERATED_FORK_SUFFIX.exec(title)
-  if (!match) return title
-  return t("fork.title.numbered", { title: match[1]!, count: match[2]! })
+  if (!match) return undefined
+  const base = match[1]!
+  const count = match[2]!
+  const full = t("fork.title.numbered", { title: base, count })
+  const suffix = t("fork.title.numbered", { title: "", count }).trim()
+  return suffix ? { base, suffix, full } : { base: full, full }
+}
+
+export function formatLocalizedSessionTitle(title: string, context?: SessionTitleLocalizationContext): string {
+  return formatLocalizedSessionTitleParts(title, context)?.full ?? title
 }
 
 export function archiveFallbackForkSearchQuery(rawQuery: string): string | undefined {

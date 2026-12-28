@@ -148,42 +148,64 @@ export function ChatComposer(props: ChatComposerProps) {
         )}
       </Show>
       <Show when={permissionModeWriteIssue()}>
-        {(issue) => (
-          <Feedback
-            tone={issue().message === "permissions.security.save_failed" ? "error" : "warning"}
-            data-ui="composer-permission-error"
-            title={t("permissions.title")}
-            details={formatErrorDetails(issue().cause)}
-            actions={
-              <>
-                <Show when={canRetrySecurityWrite(issue())}>
+        {(issue) => {
+          const restorePermissionFocus = (origin: HTMLButtonElement) => {
+            if (document.activeElement !== origin) return
+            queueMicrotask(() => {
+              const control =
+                origin.closest(".chat-composer-stack")?.querySelector<HTMLElement>('[data-ui="composer-permission-control"]:not([disabled])') ??
+                document.querySelector<HTMLElement>('[data-ui="composer-permission-control"]:not([disabled])') ??
+                refs.textareaRef
+              if (control?.isConnected && control.getClientRects().length > 0) {
+                control.focus({ preventScroll: true })
+              }
+            })
+          }
+          return (
+            <Feedback
+              tone={issue().message === "permissions.security.save_failed" ? "error" : "warning"}
+              data-ui="composer-permission-error"
+              title={t("permissions.title")}
+              details={formatErrorDetails(issue().cause)}
+              actions={
+                <>
+                  <Show when={canRetrySecurityWrite(issue())}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      tone="neutral"
+                      data-ui="composer-permission-error-retry"
+                      onClick={(event) => {
+                        const origin = event.currentTarget
+                        retryPermissionModeWrite(issue())
+                        restorePermissionFocus(origin)
+                      }}
+                    >
+                      {t("common.retry")}
+                    </Button>
+                  </Show>
                   <Button
                     type="button"
-                    variant="outline"
+                    variant="ghost"
                     size="sm"
                     tone="neutral"
-                    data-ui="composer-permission-error-retry"
-                    onClick={() => retryPermissionModeWrite(issue())}
+                    data-ui="composer-permission-error-dismiss"
+                    onClick={(event) => {
+                      const origin = event.currentTarget
+                      clearPermissionModeWriteIssue(issue())
+                      restorePermissionFocus(origin)
+                    }}
                   >
-                    {t("common.retry")}
+                    {t("common.dismiss")}
                   </Button>
-                </Show>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  tone="neutral"
-                  data-ui="composer-permission-error-dismiss"
-                  onClick={() => clearPermissionModeWriteIssue(issue())}
-                >
-                  {t("common.dismiss")}
-                </Button>
-              </>
-            }
-          >
-            {t(issue().message)}
-          </Feedback>
-        )}
+                </>
+              }
+            >
+              {t(issue().message)}
+            </Feedback>
+          )
+        }}
       </Show>
       <Show when={submissionError()}>
         {(failure) => (

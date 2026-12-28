@@ -13,6 +13,7 @@ import {
   type ProjectMarkup,
 } from "../services/project-html"
 import { formatErrorDetails } from "../utils/error-details"
+import { projectWebResource } from "../utils/server-path"
 import type { ScriptImageKey } from "../utils/project-modules"
 import { localeTag, t } from "../utils/i18n"
 import { Button } from "./ui/Button"
@@ -232,6 +233,34 @@ function WorkspaceHtmlPreviewEntry(props: WorkspaceHtmlPreviewProps) {
         if (props.active && ready()) {
           savedScroll = { x: data.scroll.x, y: data.scroll.y }
         }
+      } else if (typeof data?.formAction === "string") {
+        const source = selectedFileTarget()
+        const { authority, target } = props
+        const current = () => channel === port && ready() && props.active && isApiAuthorityCurrent(authority) &&
+          owner?.directory === target.directory && owner.path === target.path
+        if (!current() || !frame?.isConnected || frame.ownerDocument.activeElement !== frame ||
+            !source || source.path !== target.path || source.directory !== target.directory) return
+        let resolved: ReturnType<typeof projectWebResource>
+        try {
+          resolved = projectWebResource(data.formAction, { directory: target.directory, path: target.path })
+        } catch (cause) {
+          if (current()) setFailure({ names: [data.formAction], cause })
+          return
+        }
+        if (!resolved) return
+        const fragment = resolved.fragment ? resolved.fragment.slice(1) : undefined
+        void openFileReference(
+          resolved.path,
+          { directory: target.directory, authority },
+          undefined,
+          { target: source, ...(fragment !== undefined ? { fragment } : {}) },
+        )
+          .then(opened => {
+            if (!opened || channel !== port) return
+            const entry = currentFileDocumentEntry(source)
+            if (entry && entry !== source) returnEntry = entry
+          })
+          .catch(cause => { if (current()) setFailure({ names: [resolved!.path], cause }) })
       } else if (Number.isSafeInteger(data?.link) || Number.isSafeInteger(data?.imageLink) || typeof data?.imageLink === "string") {
         const source = selectedFileTarget()
         const { authority, target } = props

@@ -3,17 +3,17 @@
   min-height: 0;
   flex: 1;
   flex-direction: column;
-  overflow-y: auto;
-  overflow-x: hidden;
+  overflow: hidden;
   overscroll-behavior: contain;
 }
 
 .work-ledger-projects-scroll {
   container: work-ledger-list / inline-size;
   flex: 1 1 0%;
-  min-height: min(calc(144px * var(--ui-scale)), 100%);
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior: contain;
 }
 
 .work-ledger-projects-toolbar {

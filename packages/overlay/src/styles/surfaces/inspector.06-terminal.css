@@ -503,6 +503,12 @@
   background: var(--surface);
 }
 
+.terminal-panel__scroll-bottom--inline {
+  position: static;
+  flex: 0 0 auto;
+  box-shadow: none;
+}
+
 .terminal-panel__exit-banner {
   flex: 0 0 auto;
   display: flex;

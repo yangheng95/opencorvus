@@ -170,45 +170,87 @@ interface SecurityRead extends SecurityTarget {
   issue?: ConfigLoadIssue
 }
 
-const [choice, setChoice] = createSignal<Selection & { scope: SecurityScope }>()
-const [read, setRead] = createSignal<SecurityRead>()
-let readGeneration = 0
+type SecuritySurface = "composer" | "settings"
+
+const [composerOverrideScope, setComposerOverrideScope] = createSignal<Selection & { scope: SecurityScope }>()
+const [composerRead, setComposerRead] = createSignal<SecurityRead>()
+const [settingsChoice, setSettingsChoice] = createSignal<Selection & { scope: SecurityScope }>()
+const [settingsRead, setSettingsRead] = createSignal<SecurityRead>()
+let composerReadGeneration = 0
+let settingsReadGeneration = 0
 
 export function securityScope(): SecurityScope {
-  const target = choice()
-  if (target && isCurrent(target)) return target.scope
+  const target = composerOverrideScope()
+  if (target && isCurrent(target) && (target.scope !== "session" || sessionSecurityEligible())) return target.scope
   return activeProjectDirectory().trim() ? "project" : "global"
+}
+
+export function settingsSecurityScope(): SecurityScope {
+  const target = settingsChoice()
+  if (
+    target &&
+    isCurrent(target) &&
+    (target.scope !== "session" || sessionSecurityEligible()) &&
+    (target.scope !== "project" || Boolean(activeProjectDirectory().trim()))
+  ) {
+    return target.scope
+  }
+  return securityScope()
 }
 
 export function selectSecurityScope(scope: SecurityScope) {
   if (!appStore.connected || (scope === "session" && !sessionSecurityEligible()) ||
     (scope === "project" && !activeProjectDirectory().trim())) return
-  setChoice({ ...selection(), scope })
+  setSettingsChoice({ ...selection(), scope })
 }
 
-function currentRead() {
-  const result = read()
-  if (result && isCurrent(result) && result.scope === securityScope()) return result
+export function syncSettingsSecurityScopeToActive() {
+  setSettingsChoice(undefined)
+}
+
+function surfaceScope(surface: SecuritySurface): SecurityScope {
+  return surface === "settings" ? settingsSecurityScope() : securityScope()
+}
+
+function currentRead(surface: SecuritySurface = "composer") {
+  const result = surface === "settings" ? settingsRead() : composerRead()
+  if (result && isCurrent(result) && result.scope === surfaceScope(surface)) return result
 }
 
 export function permissionOwnerDirectory() {
-  const result = read()
+  const result = settingsRead() ?? composerRead()
   if (result && isCurrent(result)) return result.ownerDirectory
   const directory = activeProjectDirectory().trim()
   return isManagedWorktreePath(directory) ? "" : directory
 }
 
 export function permissionModeIssue() {
-  return currentRead()?.issue
+  return currentRead("composer")?.issue
+}
+
+export function settingsPermissionModeIssue() {
+  return currentRead("settings")?.issue
+}
+
+function confirmedSecurityFor(surface: SecuritySurface) {
+  if (surfaceScope(surface) === "session" && !sessionSecurityEligible()) return
+  return currentRead(surface)?.security
 }
 
 export function confirmedSecurity() {
-  if (securityScope() === "session" && !sessionSecurityEligible()) return
-  return currentRead()?.security
+  return confirmedSecurityFor("composer")
+}
+
+export function settingsConfirmedSecurity() {
+  return confirmedSecurityFor("settings")
 }
 
 export function currentPermissionMode(): PermissionMode | undefined {
-  return confirmedSecurity()?.permissionMode
+  return confirmedSecurityFor("composer")?.permissionMode
+}
+
+export function settingsPermissionMode(): PermissionMode | undefined {
+  return confirmedSecurityFor("settings")?.permissionMode
 }
 
 function projectPath(directory: string) {
@@ -226,18 +268,27 @@ function sessionOverrides(origin: Security["origin"]) {
     securityOrigin(origin, "mode") === "session"
 }
 
-export async function refreshPermissionMode({ reload = false } = {}): Promise<void> {
-  const generation = ++readGeneration
+async function refreshSurfacePermissionMode(
+  surface: SecuritySurface,
+  { reload = false } = {},
+): Promise<void> {
+  const generation = surface === "settings" ? ++settingsReadGeneration : ++composerReadGeneration
+  const isCurrentGen = () =>
+    generation === (surface === "settings" ? settingsReadGeneration : composerReadGeneration)
+  const writeRead = (next: SecurityRead | undefined) => {
+    if (surface === "settings") setSettingsRead(next)
+    else setComposerRead(next)
+  }
   if (!appStore.connected) {
-    setRead(undefined)
+    writeRead(undefined)
     return
   }
   const context = selection()
   const { authority, activeDirectory, sessionID } = context
-  const scope = securityScope()
+  const scope = surfaceScope(surface)
   const eligible = sessionSecurityEligible()
-  const explicit = choice()
-  const owns = () => generation === readGeneration && isCurrent(context) && scope === securityScope() &&
+  const explicit = surface === "settings" ? settingsChoice() : composerOverrideScope()
+  const owns = () => isCurrentGen() && isCurrent(context) && scope === surfaceScope(surface) &&
     eligible === sessionSecurityEligible()
   let ownerDirectory = isManagedWorktreePath(activeDirectory) ? "" : activeDirectory
   try {
@@ -251,42 +302,65 @@ export async function refreshPermissionMode({ reload = false } = {}): Promise<vo
       if (!owns()) return
       if (scope === "session" || sessionOverrides(origin)) {
         batch(() => {
-          setRead({ ...target, scope: "session", security: projectSecurity("session", config, origin) })
-          if (scope !== "session") selectSecurityScope("session")
+          writeRead({ ...target, scope: "session", security: projectSecurity("session", config, origin) })
+          if (surface === "composer" && scope !== "session") {
+            setComposerOverrideScope({ ...context, scope: "session" })
+          }
         })
         return
       }
+      if (surface === "composer" && composerOverrideScope()?.scope === "session") {
+        setComposerOverrideScope(undefined)
+      }
     }
     if (scope === "session") {
-      setRead(target)
+      writeRead(target)
       return
     }
     const detached = scope === "global" ? !!activeDirectory : ownerDirectory !== activeDirectory
     const path = scope === "global" ? "global/config" : projectPath(ownerDirectory)
     if (detached) {
       const { value, issue } = await readConfigSnapshot(path, authority)
-      if (owns()) setRead({ ...target, issue, security: value && projectSecurity(scope, value) })
+      if (owns()) writeRead({ ...target, issue, security: value && projectSecurity(scope, value) })
       return
     }
     if (reload) await beginConfigSnapshotRead(path, authority, owns).result
     if (!owns()) return
     const issue = appStore.configLoadIssues.find(item => item.resource === "config")
-    setRead({ ...target, issue, security: !issue && appStore.config ? projectSecurity(scope, appStore.config) : undefined })
+    writeRead({ ...target, issue, security: !issue && appStore.config ? projectSecurity(scope, appStore.config) : undefined })
   } catch (cause) {
-    if (owns()) setRead({
+    if (owns()) writeRead({
       ...context, scope, ownerDirectory,
       issue: { resource: "config", message: formatErrorSummary(cause), cause },
     })
   }
 }
 
+export async function refreshPermissionMode(options: { reload?: boolean; surface?: SecuritySurface } = {}): Promise<void> {
+  if (options.surface) {
+    await refreshSurfacePermissionMode(options.surface, { reload: options.reload })
+    return
+  }
+  await Promise.all([
+    refreshSurfacePermissionMode("composer", { reload: options.reload }),
+    refreshSurfacePermissionMode("settings", { reload: options.reload }),
+  ])
+}
+
 createRoot(() => {
   createEffect(() => {
     sessionConfigRefreshToken()
-    // Solid reconciles accepted snapshots in place. Observe the security leaves.
     if (appStore.config) projectSecurity("project", appStore.config)
     void appStore.configLoadIssues.find(issue => issue.resource === "config")
-    void refreshPermissionMode()
+    void securityScope()
+    void refreshSurfacePermissionMode("composer")
+  })
+  createEffect(() => {
+    sessionConfigRefreshToken()
+    if (appStore.config) projectSecurity("project", appStore.config)
+    void appStore.configLoadIssues.find(issue => issue.resource === "config")
+    void settingsSecurityScope()
+    void refreshSurfacePermissionMode("settings")
   })
 })
 
@@ -318,36 +392,51 @@ function ownsTarget(target: SecurityTarget) {
     (target.scope !== "session" || sessionSecurityEligible())
 }
 
-function visible(target: SecurityTarget) {
-  return target.scope === securityScope() && ownsTarget(target)
+function visible(target: SecurityTarget, surface: SecuritySurface = "composer") {
+  return target.scope === surfaceScope(surface) && ownsTarget(target)
 }
 
-export function pendingSecurity(setting?: Setting) {
-  return pending().findLast(intent => visible(intent) && (!setting || intent.setting === setting))
+export function pendingSecurity(setting?: Setting, surface: SecuritySurface = "composer") {
+  return pending().findLast(intent => visible(intent, surface) && (!setting || intent.setting === setting))
+}
+
+export function settingsPendingSecurity(setting?: Setting) {
+  return pendingSecurity(setting, "settings")
 }
 
 // A click on the still-confirmed value can reverse an in-flight edit. A
 // segmented control only emits change events for a different radio value.
-export function pendingSecurityChange(setting: Setting) {
-  return !!pendingSecurity(setting) || !!pendingSecurity("preset")
+export function pendingSecurityChange(setting: Setting, surface: SecuritySurface = "composer") {
+  return !!pendingSecurity(setting, surface) || !!pendingSecurity("preset", surface)
 }
 
-export function permissionModeWriteIssue() {
-  return issues().find(visible)
+export function settingsPendingSecurityChange(setting: Setting) {
+  return pendingSecurityChange(setting, "settings")
+}
+
+export function permissionModeWriteIssue(surface: SecuritySurface = "composer") {
+  return issues().find(issue => visible(issue, surface))
+}
+
+export function settingsPermissionModeWriteIssue() {
+  return permissionModeWriteIssue("settings")
 }
 
 export function clearPermissionModeWriteIssue(issue: WriteIssue) {
   setIssues(current => current.filter(item => item.generation !== issue.generation))
 }
 
-export function canRetrySecurityWrite(issue: WriteIssue) {
-  return issue.message !== "channel.config_saved_with_issues" && visible(issue) &&
-    !!confirmedSecurity()?.permissionMode && issues().includes(issue)
+export function canRetrySecurityWrite(issue: WriteIssue, surface: SecuritySurface = "composer") {
+  return issue.message !== "channel.config_saved_with_issues" &&
+    issue.message !== "permissions.security.overridden" &&
+    visible(issue, surface) &&
+    !!confirmedSecurityFor(surface)?.permissionMode &&
+    issues().includes(issue)
 }
 
-export function retryPermissionModeWrite(issue: WriteIssue) {
-  if (!canRetrySecurityWrite(issue)) return
-  enqueue(issue, issue.setting, issue.patch)
+export function retryPermissionModeWrite(issue: WriteIssue, surface: SecuritySurface = "composer") {
+  if (!canRetrySecurityWrite(issue, surface)) return
+  enqueue(issue, issue.setting, issue.patch, surface)
 }
 
 function failureMessage(cause: unknown): WriteIssue["message"] {
@@ -355,11 +444,15 @@ function failureMessage(cause: unknown): WriteIssue["message"] {
     if (cause.status === 409 && cause.body.name === "SessionSecurityTransitionConflict") {
       return "permissions.security.session_busy"
     }
+    if (cause.status === 400 && cause.body.name === "ProjectConfigDisabledError") {
+      return "permissions.security.overridden"
+    }
     // The session route returns these SecurityConflict errors as untyped bad requests.
     if (cause.status === 400 && isRecord(cause.body.data) && (
       cause.body.data.message === "Session security would exceed managed policy" ||
       cause.body.data.message === "Session sandbox conflicts with the server sandbox environment" ||
-      cause.body.data.message === "Project configuration is disabled (OPENCORVUS_DISABLE_PROJECT_CONFIG); update global configuration to change permission_mode."
+      (typeof cause.body.data.message === "string" &&
+        cause.body.data.message.includes("OPENCORVUS_DISABLE_PROJECT_CONFIG"))
     )) return "permissions.security.overridden"
   }
   return "permissions.security.save_failed"
@@ -450,12 +543,19 @@ async function runWrite(intent: Intent) {
     recordFailure(intent, "channel.config_saved_with_issues", cause)
   }
   if (!ownsTarget(intent)) return
-  if (visible(intent)) {
-    ++readGeneration
-    const { authority, selectionEpoch, activeDirectory, ownerDirectory, sessionID, scope } = intent
-    setRead({ authority, selectionEpoch, activeDirectory, ownerDirectory, sessionID, scope, security })
+  const { authority, selectionEpoch, activeDirectory, ownerDirectory, sessionID, scope } = intent
+  const snapshot: SecurityRead = { authority, selectionEpoch, activeDirectory, ownerDirectory, sessionID, scope, security }
+  if (visible(intent, "composer")) {
+    ++composerReadGeneration
+    setComposerRead(snapshot)
   } else {
-    void refreshPermissionMode()
+    void refreshSurfacePermissionMode("composer")
+  }
+  if (visible(intent, "settings")) {
+    ++settingsReadGeneration
+    setSettingsRead(snapshot)
+  } else {
+    void refreshSurfacePermissionMode("settings")
   }
   try {
     const override = await effectiveOverride(intent, security)
@@ -467,8 +567,8 @@ async function runWrite(intent: Intent) {
   }
 }
 
-function enqueue(target: SecurityTarget, setting: Setting, patch: SecurityPatch) {
-  if (!visible(target) || !confirmedSecurity()?.permissionMode) return
+function enqueue(target: SecurityTarget, setting: Setting, patch: SecurityPatch, surface: SecuritySurface = "composer") {
+  if (!visible(target, surface) || !confirmedSecurityFor(surface)?.permissionMode) return
   if (target.scope === "session" && patch.sandbox && "allow_network" in patch.sandbox) return
   const { authority, selectionEpoch, activeDirectory, ownerDirectory, sessionID, scope } = target
   const intent: Intent = {
@@ -483,26 +583,26 @@ function enqueue(target: SecurityTarget, setting: Setting, patch: SecurityPatch)
   }).finally(() => setPending(current => current.filter(item => item.generation !== intent.generation)))
 }
 
-export function setPermissionMode(mode: PermissionMode) {
-  const target = currentRead()
-  if (target) enqueue(target, "authorization", { permission_mode: mode })
+export function setPermissionMode(mode: PermissionMode, surface: SecuritySurface = "composer") {
+  const target = currentRead(surface)
+  if (target) enqueue(target, "authorization", { permission_mode: mode }, surface)
 }
 
-export function setSecurityPreset(preset: SecurityPreset | null) {
-  const target = currentRead()
+export function setSecurityPreset(preset: SecurityPreset | null, surface: SecuritySurface = "composer") {
+  const target = currentRead(surface)
   if (target) enqueue(target, "preset", {
     security_preset: preset,
     permission_mode: null,
     sandbox: target.scope === "session" ? { mode: null } : { mode: null, allow_network: null },
-  })
+  }, surface)
 }
 
-export function setSandboxMode(mode: SandboxMode) {
-  const target = currentRead()
-  if (target) enqueue(target, "sandbox", { sandbox: { mode } })
+export function setSandboxMode(mode: SandboxMode, surface: SecuritySurface = "composer") {
+  const target = currentRead(surface)
+  if (target) enqueue(target, "sandbox", { sandbox: { mode } }, surface)
 }
 
-export function setNetworkAccess(allow_network: boolean) {
-  const target = currentRead()
-  if (target && target.scope !== "session") enqueue(target, "network", { sandbox: { allow_network } })
+export function setNetworkAccess(allow_network: boolean, surface: SecuritySurface = "composer") {
+  const target = currentRead(surface)
+  if (target && target.scope !== "session") enqueue(target, "network", { sandbox: { allow_network } }, surface)
 }

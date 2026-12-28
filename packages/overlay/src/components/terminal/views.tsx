@@ -356,6 +356,25 @@ function TerminalPane(props: TerminalPaneProps) {
               </span>
             )}
           </Show>
+          <Show when={scrolledUp()}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              tone="neutral"
+              class="terminal-panel__scroll-bottom terminal-panel__scroll-bottom--inline"
+              data-ui="terminal-scroll-bottom"
+              onClick={(event) => {
+                event.stopPropagation()
+                bindings.terminal?.scrollToBottom()
+                setScrolledUp(false)
+                bindings.restoreTerminalFocus(undefined, { explicit: true })
+              }}
+            >
+              <Icon name="chevron-down" size="compact" />
+              <span>{t("terminal.scroll_to_bottom")}</span>
+            </Button>
+          </Show>
           <Button
             type="button"
             variant="ghost"
@@ -416,7 +435,7 @@ function TerminalPane(props: TerminalPaneProps) {
             bindings.viewportHost = el
           }}
         />
-        <Show when={scrolledUp()}>
+        <Show when={scrolledUp() && !searchOpen()}>
           <Button
             type="button"
             variant="outline"

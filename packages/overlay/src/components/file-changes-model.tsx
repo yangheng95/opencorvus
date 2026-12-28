@@ -339,7 +339,9 @@ export function createFileChangesModel(props: FileChangesViewProps) {
       title: status === "changed"
         ? t("files.status.changed_hint")
         : status === "modified"
-          ? t("files.status.modified_hint")
+          ? props.git
+            ? statusFilterLabel(status)
+            : t("files.status.modified_hint")
           : statusFilterLabel(status),
     })),
   )

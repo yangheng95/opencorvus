@@ -49,6 +49,7 @@ import { prewarmCommandMenuSurface } from "../services/command-menu-surface"
 import type { AutomationRunSession } from "../services/automations"
 import type { WorkLedgerChatRow, WorkLedgerItemRow, WorkLedgerMissionRow } from "../services/work-ledger"
 import { ChatViewTitle, type CopyConversationDebug } from "./App.chat-title"
+import type { DisambiguatedTitleParts } from "../utils/task-display-title"
 
 export interface AppProps extends AppSidebarProps {
   sidebarToggle: JSX.Element
@@ -82,6 +83,7 @@ export interface AppProps extends AppSidebarProps {
   onSelectChat: (sessionID: string, directory: string, experience: "chat" | "work") => Promise<void>
   conversationExperience: () => "chat" | "work" | undefined
   conversationTitle: () => string
+  conversationTitleParts?: () => DisambiguatedTitleParts | undefined
   conversationItem: () => WorkLedgerItemRow | null
   conversationReadError: () => unknown
   conversationReadRetained: () => boolean
@@ -254,6 +256,7 @@ export function App(props: AppProps) {
                                 <ChatViewTitle
                                   active={props.primarySurface() === "conversation" && !props.homeActive && !dialogStore.config.open}
                                   title={props.conversationTitle}
+                                  titleParts={props.conversationTitleParts}
                                   item={props.conversationItem}
                                   onCopyDebug={props.onCopyConversationDebug}
                                   onPinnedChange={props.onConversationPinnedChange}

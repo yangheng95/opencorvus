@@ -32,13 +32,18 @@ import {
 type ArchiveCommit = { action: "restore" | "delete"; title: string; receipt?: SessionDeleteResult }
 
 function commitFeedback({ action, title, receipt }: ArchiveCommit) {
-  const warning = receipt && receipt.status !== "physically_deleted"
+  const deletedCleanly =
+    !receipt || receipt.status === "physically_deleted" || receipt.status === "tombstoned"
   return {
-    title: action === "restore" ? t("archive.restore_succeeded")
-      : receipt?.status === "physically_deleted" ? t("archive.delete_succeeded") : t("archive.title"),
-    message: warning ? `${title} · ${receipt.status}` : title,
+    title:
+      action === "restore"
+        ? t("archive.restore_succeeded")
+        : deletedCleanly
+          ? t("archive.delete_succeeded")
+          : t("archive.delete_unconfirmed"),
+    message: title,
     details: receipt && JSON.stringify(receipt, null, 2),
-    tone: warning ? "warning" as const : "success" as const,
+    tone: deletedCleanly ? ("success" as const) : ("warning" as const),
   }
 }
 

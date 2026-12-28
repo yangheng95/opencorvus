@@ -189,6 +189,23 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
         if (declared && !images.get(image)?.value?.startsWith("data:image/")) port1.postMessage({ link: index })
         else port1.postMessage({ imageLink: image })
       })
+      document.addEventListener("submit", event => {
+        if (event.defaultPrevented) return
+        const form = event.target instanceof HTMLFormElement ? event.target : event.target?.closest?.("form")
+        if (!form) return
+        event.preventDefault()
+        if (!event.isTrusted) return
+        const submitter = event.submitter instanceof HTMLElement ? event.submitter : null
+        const method = (submitter?.getAttribute("formmethod") || form.getAttribute("method") || "get").trim().toLowerCase()
+        if (method !== "get") return
+        const rawAction = (submitter?.getAttribute("formaction") ?? form.getAttribute("action") ?? "").trim()
+        if (!rawAction) return
+        if (rawAction.startsWith("#")) {
+          scrollToFragment(rawAction.slice(1))
+          return
+        }
+        port1.postMessage({ formAction: rawAction })
+      })
       let observer
       if (files.length || templates.length) {
         const prototype = HTMLImageElement.prototype

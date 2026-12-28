@@ -12,9 +12,29 @@
 }
 
 .chat-title-usage-trigger {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--ui-gap-3xs);
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.chat-title__base {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-title__suffix {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
 }
 
 .chat-title-usage-tooltip {
