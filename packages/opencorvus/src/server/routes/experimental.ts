@@ -16,15 +16,15 @@ import { ProjectMemory } from "../../memory/project-memory"
 import { MemoryInjection } from "../../memory/injection"
 import { CrossSessionMemoryCoordinator } from "../../memory/cross-session-coordinator"
 import { SessionRolloutMemory } from "../../memory/rollout-summary"
+import { EventJobCreateInput, EventJobUpdateInput, EventJobView } from "../../scheduler/event-contracts"
 import { EventService } from "../../scheduler/event-service"
 import { canonicalToolInputSchema } from "@/provider/tool-execution-input"
-import { errors, namedErrorResponse, WorktreeNotGitResponse } from "../error"
+import { badRequestOrNamedErrorResponse, errors, namedErrorResponse, WorktreeNotGitResponse } from "../error"
 import { decimalCursor, httpQueryLimit } from "../query-schema"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { NotFoundError } from "../../storage/db"
 import { assertActiveProjectSession } from "../active-project-session"
 import { ProjectWorktreeDeleteReceipt } from "@opencorvus-ai/transport-protocol"
-
 const WorkspaceConflict = namedErrorResponse(
   "Workspace identity or lifecycle conflict",
   "WorkspaceLifecycleIdentityConflictError",
@@ -111,34 +111,14 @@ const WorkspaceRoutes = lazy(() =>
     ),
 )
 
-const EventJobView = z.object({
-  id: z.string(),
-  name: z.string(),
-  eventType: z.string(),
-  match: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
-  prompt: z.string(),
-  enabled: z.boolean(),
-  oneShot: z.boolean(),
-  cooldownMs: z.number(),
-  lastRun: z.number().nullable(),
-  lastEvent: z.string().nullable(),
-})
+const EventJobBadRequest = badRequestOrNamedErrorResponse(
+  "Invalid event task input or lifecycle transition",
+  EventService.EventJobValidationError.Schema,
+)
 
 const ProjectScopedRouteQuery = z
   .object({
     directory: z.string().optional(),
-  })
-  .strict()
-
-const CreateEventScheduleBody = z
-  .object({
-    name: z.string(),
-    eventType: z.string(),
-    match: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
-    prompt: z.string(),
-    sessionId: z.string().optional(),
-    oneShot: z.boolean().optional(),
-    cooldownMs: z.number().int().min(0).optional(),
   })
   .strict()
 
@@ -333,23 +313,45 @@ export const ExperimentalRoutes = lazy(() =>
       "/event-schedule",
       describeRoute({
         summary: "Create event-triggered task",
+        description: "Create a task that matches events immediately unless enabled is false.",
         operationId: "experimental.eventschedule.create",
         responses: {
           200: {
             description: "Created event task",
-            content: {
-              "application/json": {
-                schema: resolver(z.object({ id: z.string(), name: z.string(), eventType: z.string() })),
-              },
-            },
+            content: { "application/json": { schema: resolver(EventJobView) } },
           },
-          ...errors(400, 404),
+          400: EventJobBadRequest,
+          ...errors(404),
         },
       }),
-      validator("json", CreateEventScheduleBody),
+      validator("json", EventJobCreateInput),
       async (c) => {
         const body = c.req.valid("json")
         return c.json(await EventService.create({ ...body, projectId: Instance.project.id }))
+      },
+    )
+    .patch(
+      "/event-schedule/:id",
+      describeRoute({
+        summary: "Pause or resume an event-triggered task",
+        description: "Pausing stops future matches. Already accepted fires continue on their original revision. Completed one-shot tasks cannot resume.",
+        operationId: "experimental.eventschedule.update",
+        responses: {
+          200: {
+            description: "Updated event task",
+            content: { "application/json": { schema: resolver(EventJobView) } },
+          },
+          400: EventJobBadRequest,
+          ...errors(404),
+        },
+      }),
+      validator("param", z.object({ id: EventJobView.shape.id })),
+      validator("query", ProjectScopedRouteQuery),
+      validator("json", EventJobUpdateInput),
+      async (c) => {
+        const { id } = c.req.valid("param")
+        const { enabled } = c.req.valid("json")
+        return c.json(EventService.setEnabled({ projectId: Instance.project.id, id, enabled }))
       },
     )
     .delete(
@@ -378,26 +380,12 @@ export const ExperimentalRoutes = lazy(() =>
     .get(
       "/task-plan",
       describeRoute({
-        summary: "List tasks for a session",
+        summary: "List historical task plans for a session",
         operationId: "experimental.taskplan.list",
         responses: {
           200: {
-            description: "Tasks",
-            content: {
-              "application/json": {
-                schema: resolver(
-                  z.array(
-                    z.object({
-                      id: z.string(),
-                      goal: z.string(),
-                      status: z.string(),
-                      parentID: z.string().nullable(),
-                      progressPct: z.number(),
-                    }),
-                  ),
-                ),
-              },
-            },
+            description: "Read-only historical task plans",
+            content: { "application/json": { schema: resolver(z.array(TaskPlan.Task)) } },
           },
           ...errors(400, 404),
         },
@@ -730,18 +718,23 @@ export const ExperimentalRoutes = lazy(() =>
       "/resource",
       describeRoute({
         summary: "Get MCP resources",
-        description: "Get all available MCP resources from connected servers. Optionally filter by name.",
+        description: "Get resources from connected MCP servers. The optional name filter matches resource.name exactly and is case-sensitive. Surrounding whitespace is trimmed.",
         operationId: "experimental.resource.list",
         responses: {
           200: {
             description: "MCP resources",
             content: { "application/json": { schema: resolver(z.record(z.string(), MCP.Resource)) } },
           },
+          ...errors(400),
           500: namedErrorResponse("MCP resources failed", "UnknownError"),
         },
       }),
+      validator("query", ProjectScopedRouteQuery.extend({ name: z.string().trim().min(1).optional() })),
       async (c) => {
-        return c.json(await MCP.resources())
+        const { name } = c.req.valid("query")
+        const resources = await MCP.resources()
+        if (name === undefined) return c.json(resources)
+        return c.json(Object.fromEntries(Object.entries(resources).filter(([, resource]) => resource.name === name)))
       },
     ),
 )

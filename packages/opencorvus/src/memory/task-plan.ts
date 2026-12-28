@@ -10,7 +10,8 @@ import { TaskPlanTable } from "./task-plan.sql"
  * continuity, and historical compaction projections.
  */
 export namespace TaskPlan {
-  export type Status = "pending" | "in_progress" | "completed" | "blocked" | "cancelled"
+  export const Status = z.enum(["pending", "in_progress", "completed", "blocked", "cancelled"])
+  export type Status = z.infer<typeof Status>
 
   export const Event = {
     Updated: BusEvent.define(
@@ -26,18 +27,21 @@ export namespace TaskPlan {
     ),
   }
 
-  export interface Task {
-    id: string
-    sessionID: string
-    parentID: string | null
-    goal: string
-    status: Status
-    priority: number
-    notes: string | null
-    progressPct: number
-    timeCreated: number
-    timeUpdated: number
-  }
+  export const Task = z
+    .object({
+      id: z.string(),
+      sessionID: z.string(),
+      parentID: z.string().nullable(),
+      goal: z.string(),
+      status: Status,
+      priority: z.number(),
+      notes: z.string().nullable(),
+      progressPct: z.number(),
+      timeCreated: z.number(),
+      timeUpdated: z.number(),
+    })
+    .meta({ ref: "TaskPlanTask" })
+  export type Task = z.infer<typeof Task>
 
   function fromRow(row: typeof TaskPlanTable.$inferSelect): Task {
     return {
@@ -45,7 +49,7 @@ export namespace TaskPlan {
       sessionID: row.session_id,
       parentID: row.parent_id,
       goal: row.goal,
-      status: row.status as Status,
+      status: row.status,
       priority: row.priority,
       notes: row.notes,
       progressPct: row.progress_pct,

@@ -219,10 +219,12 @@ export namespace EventService {
   }
 
   export const list = definitions.list
+  export const EventJobValidationError = definitions.EventJobValidationError
   export const definitionReceiptInTransaction = definitions.definitionReceiptInTransaction
   export const deletionReceiptInTransaction = definitions.deletionReceiptInTransaction
   export const create = definitions.create
   export const createFromTool = definitions.createFromTool
+  export const setEnabled = definitions.setEnabled
   export const remove = definitions.remove
   export const removeFromTool = definitions.removeFromTool
 

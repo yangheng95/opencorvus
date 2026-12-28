@@ -1,5 +1,5 @@
 import { Instance } from "@/project/instance"
-import { Database, and, eq, sql } from "@/storage/db"
+import { Database, NotFoundError, and, eq, sql } from "@/storage/db"
 import { Session } from "@/session"
 import { SessionTable } from "@/session/session.sql"
 import { currentMissionExecutionClosureInTransaction } from "@/mission/execution-closure-facts"
@@ -22,6 +22,7 @@ import {
   type ScheduleToolCausation,
   type EventJobView,
   type CreateEventJobInput,
+  type UpdateEventJobInput,
 } from "./event-contracts"
 
 function latestEventDefinitionInTransaction(db: Database.TxOrDb, definitionID: string) {
@@ -70,35 +71,43 @@ export function retireProjectEventsInTransaction(db: Database.TxOrDb, projectID:
   }
 }
 
+function eventJobViewInTransaction(
+  db: Database.TxOrDb,
+  row: typeof EventJobTable.$inferSelect,
+  now: number,
+): EventJobView {
+  const j = projectEventJobInTransaction(db, row, now)
+  return {
+    id: j.id,
+    name: j.name,
+    eventType: j.event_type,
+    match: j.match_json ?? {},
+    prompt: j.prompt,
+    sessionId: j.session_id ?? null,
+    enabled: j.enabled,
+    oneShot: j.one_shot,
+    cooldownMs: j.cooldown_ms,
+    lastRun: j.last_run,
+    lastEvent: j.last_event ?? null,
+    failureCount: j.failure_count,
+    lastError: j.last_error ?? null,
+  }
+}
+
 export function list(projectID: string): EventJobView[] {
-  const rows = Database.use((db) => {
-    const selected: Array<typeof EventJobTable.$inferSelect> = []
+  return Database.readSnapshot((db) => {
+    const now = Date.now()
+    const selected: EventJobView[] = []
     let afterDefinitionID: string | undefined
     while (true) {
       const page = currentEventDefinitionPageInTransaction(db, { projectID, afterDefinitionID })
-      selected.push(...page.rows)
+      for (const row of page.rows) selected.push(eventJobViewInTransaction(db, row, now))
       if (!page.hasMore) break
       afterDefinitionID = page.rows.at(-1)?.definition_id
       if (!afterDefinitionID) throw new Error("Event definition page has no cursor")
     }
     return selected
   })
-  return rows
-    .map((row) => Database.use((db) => projectEventJobInTransaction(db, row, Date.now())))
-    .map((j) => ({
-      id: j.id,
-      name: j.name,
-      eventType: j.event_type,
-      match: j.match_json ?? {},
-      prompt: j.prompt,
-      enabled: j.enabled,
-      oneShot: j.one_shot,
-      cooldownMs: j.cooldown_ms,
-      lastRun: j.last_run,
-      lastEvent: j.last_event ?? null,
-      failureCount: j.failure_count,
-      lastError: j.last_error ?? null,
-    }))
 }
 
 export const EventJobValidationError = NamedError.create(
@@ -171,27 +180,20 @@ export function deletionReceiptInTransaction(
   return { id: definition.definition_id, name: definition.name, projectID: definition.project_id }
 }
 
-export async function create(input: CreateEventJobInput): Promise<{ id: string; name: string; eventType: string }> {
-  const receipt = await createEventJob(input)
-  return { id: receipt.id, name: receipt.name, eventType: receipt.eventType }
+export async function create(input: CreateEventJobInput): Promise<EventJobView> {
+  const definition = await prepareEventJob(input, Identifier.ascending("event_job"))
+  return Database.immediateTransaction((db) => {
+    const row = createEventJobInTransaction(db, definition)
+    return eventJobViewInTransaction(db, row, Date.now())
+  })
 }
 
 export async function createFromTool(
   input: CreateEventJobInput,
   causation: ScheduleToolCausation,
 ): Promise<ReturnType<typeof definitionReceiptInTransaction>> {
-  return createEventJob(input, causation)
-}
-
-async function createEventJob(
-  input: CreateEventJobInput,
-  causation?: ScheduleToolCausation,
-): Promise<ReturnType<typeof definitionReceiptInTransaction>> {
-  const id = causation
-    ? Identifier.deterministic("event_job", `event-job-definition-v1\0${causation.occurrence.toolPartID}`)
-    : Identifier.ascending("event_job")
+  const id = Identifier.deterministic("event_job", `event-job-definition-v1\0${causation.occurrence.toolPartID}`)
   const readAccepted = (db: Database.TxOrDb) => {
-    if (!causation) return
     const existing = db
       .select()
       .from(EventJobTable)
@@ -203,10 +205,20 @@ async function createEventJob(
     }
     return existing
   }
-  if (causation) {
-    const replay = Database.immediateTransaction(readAccepted)
-    if (replay) return definitionReceiptInTransaction(replay)
-  }
+  const replay = Database.immediateTransaction(readAccepted)
+  if (replay) return definitionReceiptInTransaction(replay)
+  const definition = await prepareEventJob(input, id, causation)
+  return Database.immediateTransaction((db) => {
+    const row = createEventJobInTransaction(db, definition, readAccepted)
+    return definitionReceiptInTransaction(row)
+  })
+}
+
+async function prepareEventJob(
+  input: CreateEventJobInput,
+  id: string,
+  causation?: ScheduleToolCausation,
+): Promise<typeof EventJobTable.$inferInsert> {
   const normalizedName = input.name.trim()
   if (!normalizedName) {
     throw new EventJobValidationError({ path: "name", message: "Event job name must be non-empty" })
@@ -220,35 +232,69 @@ async function createEventJob(
   }
   validateMatchPaths(input.match)
   const normalizedSessionId = await assertSessionInProject({ sessionId: input.sessionId, projectId: input.projectId })
-  const row = Database.immediateTransaction((db) => {
-    assertSchedulerProjectOwner(db, {
-      occurrenceID: id,
-      projectID: input.projectId,
-      generation: Instance.projectGeneration,
-    })
-    const accepted = readAccepted(db)
-    if (accepted) return accepted
-    db.insert(EventJobTable)
-      .values({
-        id,
-        definition_id: id,
-        revision: 1,
-        project_id: input.projectId,
-        session_id: normalizedSessionId ?? null,
-        name: normalizedName,
-        event_type: normalizedEventType,
-        match_json: input.match,
-        prompt: input.prompt,
-        enabled: true,
-        one_shot: input.oneShot ?? false,
-        cooldown_ms: input.cooldownMs ?? 0,
-        tool_part_id: causation?.occurrence.toolPartID,
-        tool_input_digest: causation?.inputDigest,
-      })
-      .run()
-    return db.select().from(EventJobTable).where(eq(EventJobTable.id, id)).get()!
+  return {
+    id,
+    definition_id: id,
+    revision: 1,
+    project_id: input.projectId,
+    session_id: normalizedSessionId ?? null,
+    name: normalizedName,
+    event_type: normalizedEventType,
+    match_json: input.match,
+    prompt: input.prompt,
+    enabled: input.enabled ?? true,
+    one_shot: input.oneShot ?? false,
+    cooldown_ms: input.cooldownMs ?? 0,
+    tool_part_id: causation?.occurrence.toolPartID,
+    tool_input_digest: causation?.inputDigest,
+  }
+}
+
+function createEventJobInTransaction(
+  db: Database.TxOrDb,
+  definition: typeof EventJobTable.$inferInsert,
+  readAccepted?: (db: Database.TxOrDb) => typeof EventJobTable.$inferSelect | undefined,
+) {
+  assertSchedulerProjectOwner(db, {
+    occurrenceID: definition.id,
+    projectID: definition.project_id,
+    generation: Instance.projectGeneration,
   })
-  return definitionReceiptInTransaction(row)
+  // A concurrent tool call may have committed while session validation was awaiting the project.
+  const accepted = readAccepted?.(db)
+  if (accepted) return accepted
+  return db.insert(EventJobTable).values(definition).returning().get()
+}
+
+export function setEnabled({ projectId, id, enabled }: UpdateEventJobInput): EventJobView {
+  return Database.immediateTransaction((db) => {
+    assertSchedulerProjectOwner(db, { occurrenceID: id, projectID: projectId, generation: Instance.projectGeneration })
+    const row = latestEventDefinitionInTransaction(db, id)
+    if (!row || row.project_id !== projectId) throw new NotFoundError({ message: `Event task not found: ${id}` })
+
+    const completed = completedOneShotEventDefinitionIDsInTransaction(db, [row]).has(id)
+    if (completed && enabled) {
+      throw new EventJobValidationError({ path: "enabled", message: "A completed one-shot event task cannot be resumed" })
+    }
+    const now = Date.now()
+    if (completed || row.enabled === enabled) return eventJobViewInTransaction(db, row, now)
+
+    // Accepted fires and the tool receipt stay bound to their original revision.
+    const revision = db
+      .insert(EventJobTable)
+      .values({
+        ...row,
+        id: Identifier.ascending("event_job"),
+        revision: row.revision + 1,
+        enabled,
+        time_created: now,
+        tool_part_id: null,
+        tool_input_digest: null,
+      })
+      .returning()
+      .get()
+    return eventJobViewInTransaction(db, revision, now)
+  })
 }
 
 export function remove(id: string, projectID: string): boolean {

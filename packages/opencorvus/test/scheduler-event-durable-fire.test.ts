@@ -129,9 +129,16 @@ describe("Event Job durable fact authority", () => {
           heldExpertSquadIDs: ["base"],
         })
         using _loop = SessionWake.TestHooks.installWakeLoopExecutor(async () => undefined)
-        expect(() => observeReservation(mission.id)).toThrow(
-          `Scheduler fact for Mission Session ${mission.id} has no exact opened occurrence binding`,
-        )
+        expect(observeReservation(mission.id)).toEqual({
+          reservation: {
+            kind: "mission_not_opened",
+            missionID: mission.missionID,
+            openedEventID: null,
+            disposition: null,
+            closureEventID: null,
+          },
+          reads: 2,
+        })
         await openMissionOccurrence(mission, "event-old-occurrence")
         const opened = currentMissionExecutionClosure(mission.id)!
         const active = observeReservation(mission.id)
@@ -591,7 +598,9 @@ describe("Event Job durable fact authority", () => {
       expect(EventService.TestHooks.fires(Instance.project.id)).toEqual([
         expect.objectContaining({ event_job_id: job.id, event_occurrence_id: "event:transient:1", status: "succeeded" }),
       ])
-      expect(EventService.list(Instance.project.id)[0]).toMatchObject({ id: job.id, enabled: false, lastEvent: "event:transient:1" })
+      expect(EventService.list(Instance.project.id)).toEqual([
+        { ...job, enabled: false, sessionId: null, lastRun: expect.any(Number), lastEvent: "event:transient:1" },
+      ])
       expect(Database.use((db) => db.select().from(EventJobTable).where(eq(EventJobTable.definition_id, job.id)).get())?.enabled).toBe(true)
     } })
   })
@@ -735,7 +744,7 @@ describe("Event Job durable fact authority", () => {
     } })
   })
 
-  test("a retry keeps the same fire identity and appends ordered receipts", async () => {
+  test("a paused job settles its accepted retry on the original revision and keeps ordered receipts", async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {
       const job = await EventService.create({ name: "retry", eventType: TYPE, prompt: "wake", projectId: Instance.project.id })
@@ -746,12 +755,33 @@ describe("Event Job durable fact authority", () => {
         return { sessionID: fire.target_session_id, messageID: `message:${fire.id}` }
       })
       await EventService.TestHooks.acceptEnvelope({ occurrenceID: "event:retry:1", type: TYPE, properties: {} })
-      while (EventService.TestHooks.fires(Instance.project.id)[0]?.status !== "retry_wait") await Bun.sleep(5)
+      await EventService.TestHooks.waitForIdle()
+      const [retry] = EventService.TestHooks.fires(Instance.project.id)
+      expect(retry).toMatchObject({ status: "retry_wait", event_job_revision_id: job.id })
+      const failed = {
+        ...job, sessionId: null, lastRun: null, lastEvent: "event:retry:1", failureCount: 1, lastError: "Error: retryable",
+      }
+      expect(EventService.list(Instance.project.id)).toEqual([failed])
+      const target = { projectId: Instance.project.id, id: job.id }
+      expect(EventService.setEnabled({ ...target, enabled: false })).toEqual({ ...failed, enabled: false })
+      await EventService.TestHooks.acceptEnvelope({ occurrenceID: "event:while-paused", type: TYPE, properties: {} })
       await Bun.sleep(1_050)
       EventService.TestHooks.recoverProjectFires()
       await EventService.TestHooks.waitForIdle()
-      const fire = EventService.TestHooks.fires(Instance.project.id)[0]!
-      expect({ calls, fire }).toMatchObject({ calls: 2, fire: { event_job_id: job.id, event_occurrence_id: "event:retry:1", status: "succeeded" } })
+      const fires = EventService.TestHooks.fires(Instance.project.id)
+      expect({ calls, fires }).toMatchObject({
+        calls: 2,
+        fires: [{
+          id: retry.id, event_job_id: job.id, event_job_revision_id: job.id, event_occurrence_id: "event:retry:1",
+          status: "succeeded", target_session_id: retry.target_session_id,
+        }],
+      })
+      const [fire] = fires
+      const recovered = {
+        ...job, sessionId: null, lastRun: fire.time_completed, lastEvent: "event:retry:1", failureCount: 0, lastError: null,
+      }
+      expect(EventService.list(Instance.project.id)).toEqual([{ ...recovered, enabled: false }])
+      expect(EventService.setEnabled({ ...target, enabled: true })).toEqual(recovered)
       expect(Database.use((db) => db.select().from(EventJobFireReceiptTable).where(eq(EventJobFireReceiptTable.fire_id, fire.id)).orderBy(EventJobFireReceiptTable.time_created).all()).map((row) => row.outcome)).toEqual(["retry_wait", "succeeded"])
     } })
   }, 10_000)

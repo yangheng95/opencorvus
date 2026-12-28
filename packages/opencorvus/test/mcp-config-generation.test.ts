@@ -6,6 +6,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { Config } from "@/config/config"
 import { ConfigPaths } from "@/config/paths"
 import { MCP } from "@/mcp"
+import { resourceIdentity } from "@/mcp/catalog-bindings"
 import { Instance } from "@/project/instance"
 import { Server } from "@/server/server"
 import { withTimeout } from "@/util/await-with-timeout"
@@ -128,6 +129,9 @@ test("the first project MCP action uses the committed peer configuration", async
   try {
     await fs.mkdir(path.dirname(target), { recursive: true })
     await writeSource("initial")
+    // The peer transition needs a registered project whose runtime survives the first request.
+    const opened = await app.request("/project/current", { headers })
+    expect(await opened.json()).toMatchObject({ worktree: project.path })
     const initial = await control("connect")
     expect(await initial.json()).toBe(true)
 
@@ -143,6 +147,11 @@ test("the first project MCP action uses the committed peer configuration", async
     expect(Object.values(await inventory.json())).toEqual(expect.arrayContaining([
       expect.objectContaining({ client: name, uri: "mcp://peer/resource" }),
     ]))
+    const filtered = await afterPeerWrite("filtered", () => app.request("/experimental/resource?name=report", { headers }))
+    expect(filtered.status).toBe(200)
+    expect(await filtered.json()).toEqual({
+      [resourceIdentity(name, "mcp://peer/filtered")]: { name: "report", client: name, uri: "mcp://peer/filtered" },
+    })
   } finally {
     await Promise.all([...peers].map((server) => server.close()))
     await transportServer.stop(true)

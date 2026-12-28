@@ -595,6 +595,7 @@ export const chineseReference: Record<string, { title: string; summaries: Record
     summaries: {
       "experimental.eventschedule.list": "列出事件触发的任务",
       "experimental.eventschedule.create": "创建事件触发的任务",
+      "experimental.eventschedule.update": "暂停或恢复事件触发的任务",
       "experimental.eventschedule.delete": "取消事件触发的任务",
       "experimental.memory.get": "读取会话 MEMORY.MD 文档",
       "experimental.projectMemory.get": "读取整理后的项目 MEMORY.MD 上下文",
@@ -603,8 +604,8 @@ export const chineseReference: Record<string, { title: string; summaries: Record
       "experimental.projectMemory.rolloutList": "列出或搜索当前项目的会话交接摘要",
       "experimental.projectMemory.rolloutDelete": "删除会话交接摘要并安排定向遗忘",
       "experimental.projectMemory.rolloutGet": "读取会话交接摘要的完整 Markdown 内容",
-      "experimental.resource.list": "获取 MCP 资源",
-      "experimental.taskplan.list": "列出会话任务",
+      "experimental.resource.list": "获取 MCP 资源，可按资源名称精确筛选（区分大小写）",
+      "experimental.taskplan.list": "列出会话的历史任务计划",
       "tool.list": "列出工具",
       "tool.ids": "列出工具标识",
       "experimental.workspace.list": "列出工作区",

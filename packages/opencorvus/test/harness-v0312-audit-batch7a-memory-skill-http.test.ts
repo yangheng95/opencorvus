@@ -193,7 +193,21 @@ test("F-38 event target admission, fire allocation and exact receipts survive a 
       body: JSON.stringify({ name: "public", eventType: "audit.public", prompt: "Review", sessionId: existing.id }),
     })
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ id: expect.any(String), name: "public", eventType: "audit.public" })
+    expect(await response.json()).toEqual({
+      id: expect.any(String),
+      name: "public",
+      eventType: "audit.public",
+      match: {},
+      prompt: "Review",
+      sessionId: existing.id,
+      enabled: true,
+      oneShot: false,
+      cooldownMs: 0,
+      lastRun: null,
+      lastEvent: null,
+      failureCount: 0,
+      lastError: null,
+    })
     return { receipts: [resume, allocate, started], targets: new Map(fires.map(row => [row.id, row.target_session_id])) }
   } })
   await reopenStorage()
