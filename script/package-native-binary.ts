@@ -21,6 +21,7 @@ import {
 } from "../packages/opencorvus/script/runtime-executable-contract"
 import { preparePackageBuildEnvironment, publicRuntimePackageBuildCommands } from "./package-build-environment"
 import { writeOverlayPayloadStamp } from "../packages/opencorvus/script/build-overlay-payload-stamp"
+import { signWorkArtifactBinaries } from "../packages/opencorvus/script/finalize-work-artifact-package"
 import { WORK_ARTIFACT_RUNTIME_LOCK } from "../packages/opencorvus/script/work-artifact-runtime-lock"
 import { officeCliRuntime } from "../packages/opencorvus/src/work-artifact/runtime/runtime-lock"
 import {
@@ -65,14 +66,6 @@ export interface NativeBinaryFinalization {
   writeManifest: () => Promise<void>
   writeStamp: () => Promise<void>
   verify: () => Promise<void>
-}
-
-export function nativeBinaryCodeSignCommands(executables: readonly string[], platform: NodeJS.Platform): string[][] {
-  if (platform !== "darwin") return []
-  return executables.flatMap((executable) => [
-    ["codesign", "--force", "--sign", "-", executable],
-    ["codesign", "--verify", "--strict", "--verbose=2", executable],
-  ])
 }
 
 export function nativeBinaryPlatform(platform: NodeJS.Platform): NativeBinaryPlatform {
@@ -302,19 +295,6 @@ export async function finalizeNativeBinaryArtifact(finalization: NativeBinaryFin
   await finalization.verify()
 }
 
-export async function signNativeBinaryArtifact(
-  artifact: NativeBinaryArtifact,
-  platform: NodeJS.Platform,
-): Promise<void> {
-  const executableClosure = await inspectArtifactExecutableClosure({ root: artifact.bundleDir, os: platform })
-  for (const argv of nativeBinaryCodeSignCommands(
-    executableClosure.map((executable) => executable.path),
-    platform,
-  )) {
-    await $`${argv}`
-  }
-}
-
 export async function archiveNativeBinaryArtifact(
   artifact: NativeBinaryArtifact,
   _platform: NodeJS.Platform,
@@ -475,7 +455,7 @@ export async function packageNativeBinary(
     await normalizeArtifactExecutablePermissions({ root: artifact.bundleDir, os: platform })
     await finalizeNativeBinaryArtifact({
       smoke: () => verifyNativeBinaryRuntimeSmoke(artifact, platform, arch, env.OPENCORVUS_VERSION!),
-      sign: () => signNativeBinaryArtifact(artifact, platform),
+      sign: () => signWorkArtifactBinaries({ root: artifact.bundleDir, target: { os: platform, arch }, env }),
       writeManifest: async () => {
         await writeWorkArtifactTargetPackageManifest({
           root: artifact.bundleDir,

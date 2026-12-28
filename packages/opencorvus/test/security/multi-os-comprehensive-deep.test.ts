@@ -21,7 +21,7 @@ import { Global } from "@/global"
 import { Instance } from "@/project/instance"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Sandbox } from "@/sandbox"
-import { configureCorsOrigins, isAllowedCorsOrigin, isAllowedRequestOrigin } from "@/server/cors"
+import { configureCorsOrigins, isAllowedRequestOrigin } from "@/server/cors"
 import { Server } from "@/server/server"
 import { createStreamSocketTransport } from "@/server/stream-socket"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
@@ -311,32 +311,21 @@ describe("Comprehensive multi-OS SSRF, IPv6, origin, and live proxy enforcement"
 })
 
 describe("Comprehensive live HTTP server, CORS, auth, WebSocket, file traversal, attachment, and computer health tests", () => {
-  test("CORS and Request Origin allow localhost, 127.0.0.1, IPv6 [::1], and Tauri origins while rejecting untrusted origins", () => {
-    for (const allowed of [
-      "http://localhost:5173",
-      "http://127.0.0.1:7878",
-      "http://[::1]:7878",
-      "http://[::1]",
-      "tauri://localhost",
-      "http://tauri.localhost",
-      "https://tauri.localhost",
-      "https://opencorvus.ai",
-      "https://app.opencorvus.ai",
-    ]) {
-      expect(isAllowedCorsOrigin(allowed)).toBe(true)
-      expect(isAllowedRequestOrigin(allowed, "127.0.0.1:7878")).toBe(true)
+  test("the request policy combines exact listener, desktop and configured origins", () => {
+    configureCorsOrigins(["http://[::1]:5173"])
+    const origins = {
+      "http://127.0.0.1:7878": true,
+      "tauri://localhost": true,
+      "http://tauri.localhost": true,
+      "https://tauri.localhost": true,
+      "http://[::1]:5173": true,
+      "http://[::1]:7878": false,
+      "http://localhost:5173": false,
+      "https://opencorvus.ai": false,
     }
-
-    for (const rejected of [
-      "https://evil.example",
-      "https://opencorvus.ai.evil.example",
-      "http://evil.localhost:7878",
-      "https://user:pass@localhost:7878",
-      "http://127.0.0.1:7878/path",
-      "javascript:alert(1)",
-    ]) {
-      expect(isAllowedCorsOrigin(rejected)).toBe(false)
-      expect(isAllowedRequestOrigin(rejected, "127.0.0.1:7878")).toBe(false)
+    for (const [origin, allowed] of Object.entries(origins)) {
+      const request = new Request("http://127.0.0.1:7878/global/health", { headers: { origin } })
+      expect(isAllowedRequestOrigin(request)).toBe(allowed)
     }
   })
 
@@ -352,7 +341,8 @@ describe("Comprehensive live HTTP server, CORS, auth, WebSocket, file traversal,
     await fs.writeFile(outsideSecret, "TOP_SECRET_OUTSIDE_PROJECT")
     await fs.symlink(outside.path, escapeLink, process.platform === "win32" ? "junction" : "dir")
 
-    // 1. Live CORS (including IPv6 loopback [::1]) and Origin enforcement on Server.App()
+    // The separate development server needs an explicit origin.
+    configureCorsOrigins(["http://[::1]:5173"])
     const okIpv6Cors = await Server.App().request("/global/health", {
       headers: {
         Origin: "http://[::1]:5173",
@@ -375,6 +365,8 @@ describe("Comprehensive live HTTP server, CORS, auth, WebSocket, file traversal,
         "-e",
         `
         import { Server } from "./src/server/server"
+        import { configureCorsOrigins } from "./src/server/cors"
+        configureCorsOrigins(["http://[::1]:5173"])
         const noAuth = await Server.App().request("/global/health")
         const wrongAuth = await Server.App().request("/global/health", {
           headers: { Authorization: "Basic " + Buffer.from("auditor:wrong").toString("base64") },
@@ -451,7 +443,7 @@ describe("Comprehensive live HTTP server, CORS, auth, WebSocket, file traversal,
         new Request("http://127.0.0.1:7878/global/transport/ws", {
           headers: {
             Host: "127.0.0.1:7878",
-            Origin: "http://127.0.0.1:5173",
+            Origin: "http://127.0.0.1:7878",
             "sec-websocket-protocol": `${STREAM_SOCKET_PROTOCOL}, ${STREAM_SOCKET_TICKET_PREFIX}${ticket}`,
           },
         }),

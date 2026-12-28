@@ -385,15 +385,15 @@ describe("Conversation Artifact byte route", () => {
       },
       0,
       65_536,
-      "http://localhost:5173",
+      "https://tauri.localhost",
     )
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(expected)
     expect(response.headers.get("content-disposition")).toBe("attachment; filename*=UTF-8''preview.png")
     expect(response.headers.get("content-range")).toBe(`bytes 0-${expected.byteLength - 1}/${expected.byteLength}`)
     expect(response.headers.get("content-type")).toBe("image/png")
     expect(response.headers.get("etag")).toBe(`"sha256:${resource.sha256}"`)
-    expect(response.headers.get("access-control-expose-headers")).toBe(
-      "Content-Disposition,Content-Range,ETag,x-opencorvus-request-id,x-next-cursor-updated,x-next-cursor-session-id",
+    expect(response.headers.get("access-control-expose-headers")?.split(",")).toEqual(
+      expect.arrayContaining(["Content-Disposition", "Content-Range", "ETag", "x-opencorvus-request-id"]),
     )
   })
 })

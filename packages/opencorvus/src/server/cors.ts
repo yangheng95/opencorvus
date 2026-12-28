@@ -1,56 +1,35 @@
-const OPENCORVUS_ORIGIN = /^https:\/\/([a-z0-9-]+\.)*opencorvus\.ai$/
+import { tryServerUrl } from "./runtime-url"
+
 const TAURI_ORIGINS = new Set(["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"])
+let allowedOrigins = new Set<string>()
 
-let allowedOrigins: readonly string[] = []
-
+// Vite connects directly. For `tauri dev`, opt in with OPENCORVUS_CORS=http://localhost:5173.
+// The listener already merges server.cors and repeatable --cors options.
 export function configureCorsOrigins(input: readonly string[] = []) {
-  allowedOrigins = [...input]
-}
-
-function parseHttpOrigin(input: string): URL | undefined {
-  let parsed: URL
-  try {
-    parsed = new URL(input)
-  } catch {
-    return undefined
-  }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined
-  if (parsed.username || parsed.password || parsed.pathname !== "/" || parsed.search || parsed.hash) return undefined
-  if (parsed.origin !== input) return undefined
-  return parsed
+  const environment = (process.env.OPENCORVUS_CORS ?? "").split(",").map((origin) => origin.trim())
+  allowedOrigins = new Set(
+    [...input, ...environment].filter((origin) => {
+      const url = URL.parse(origin)
+      return url && (url.protocol === "http:" || url.protocol === "https:") && url.origin === origin
+    }),
+  )
 }
 
 export function isDesktopOrigin(input: string | undefined) {
   return input !== undefined && TAURI_ORIGINS.has(input)
 }
 
-export function isAllowedCorsOrigin(input: string | undefined) {
-  if (!input) return true
-  const parsed = parseHttpOrigin(input)
-  if (
-    parsed &&
-    parsed.protocol === "http:" &&
-    (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1" || parsed.hostname === "[::1]")
-  ) {
-    return true
-  }
-  if (isDesktopOrigin(input)) return true
-  if (OPENCORVUS_ORIGIN.test(input)) return true
-  return allowedOrigins.includes(input)
-}
+export function isAllowedRequestOrigin(request: Request) {
+  const origin = request.headers.get("origin")
+  if (origin === null || isDesktopOrigin(origin) || allowedOrigins.has(origin)) return true
 
-export function isAllowedRequestOrigin(input: string | undefined, host: string | undefined) {
-  if (!input) return true
-  if (host && sameHost(input, host)) return true
-  return isAllowedCorsOrigin(input)
-}
-
-function sameHost(origin: string, host: string) {
-  const parsed = parseHttpOrigin(origin)
-  if (!parsed) return false
-  const normalizedHost = host.trim().toLowerCase()
-  if (!normalizedHost) return false
-  if (parsed.host === normalizedHost) return true
-  const defaultPort = parsed.protocol === "https:" ? ":443" : ":80"
-  return parsed.port === "" && `${parsed.host}${defaultPort}` === normalizedHost
+  // Bun constructs the URL from Host. Bind both to the listener when serving over the network.
+  const url = new URL(request.url)
+  if ((url.protocol !== "http:" && url.protocol !== "https:") || origin !== url.origin) return false
+  const listener = tryServerUrl()
+  if (listener && listener.origin !== origin) return false
+  const host = request.headers.get("host")?.toLowerCase()
+  if (host === undefined || host === url.host) return true
+  const defaultPort = url.protocol === "https:" ? "443" : "80"
+  return !url.port && host === `${url.host}:${defaultPort}`
 }

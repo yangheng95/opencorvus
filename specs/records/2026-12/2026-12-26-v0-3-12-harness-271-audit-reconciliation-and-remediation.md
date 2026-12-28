@@ -814,10 +814,27 @@
     - **英文（`en-US`，`01_f67_composer_menu_en.png` ~ `05_f67_settings_after_reset_en.png`）**：Composer 菜单并列展示 `Security preset · This project`（`Read-only` / `Automatic` / `Full access`）、`Authorization mode`、`Reset overrides` 与 `Approvals & history…`；选中 `Read-only` 后胶囊加粗显示 `Read-only` 并经页面刷新持久化；Settings → Permissions 清晰呈现 `Apply to`（`Global defaults` / `This project` / `This session`）、`Security preset` + `Apply preset`、`Authorization mode`、`Sandbox mode`、`Network access` + `Allowed domains · api.example.test and docs.example.test` 及 `Reset overrides`；切至 `This session` 后 `Network access` 双项正确禁用且保留说明文案；在项目作用域切换网络并重置覆盖后，服务端准确保留 `sandbox.allowed_domains: ["api.example.test", "docs.example.test"]` 而不下发 `sandbox: null`。
     - **简体中文（`zh-CN`，`06_f67_composer_menu_zh.png` ~ `09_f67_settings_session_zh.png`）**：Composer 菜单（`安全预设 · 当前项目` / `只读` / `自动` / `完全访问` / `授权模式` / `重置覆盖设置`）、胶囊（`只读`）及 Settings 全部 6 行权限与作用域控件（`应用范围` / `全局默认设置` / `当前项目` / `当前会话` / `安全预设` / `沙箱模式` / `网络访问` / `重置覆盖设置`）均为完整中文无原始键名泄露，会话作用域下 `网络访问`（`受限` / `允许`）灰显禁用，零布局溢出。
 
-### 6.13 271 项最终收口与遗留阻塞总览
-- **已验证关闭 / 核心根治累计（100% 非 macOS、非架构锁定项全部闭环）**：
-  - 初始 `HEAD` 已修复：**8 项** + Astra 基线核销：**22 项** + Audit 6B 核销：**9 项** + Audit 7 核销：**3 项** = **42 项**。
-  - 本任务实机交付并已推送：**Batch 1（26）+ Batch 2（12）+ Batch 3（8）+ Batch 2B UI（4）+ Wave 4A（8）+ Wave 4B（26）+ Wave 4C-1 UI（19）+ Wave 4D（8）+ Wave 5A/5B/5C/5D（7 完整 + 14 专项）+ Wave 6A/6B/6C（12）+ Wave 7A/7B/7C/7D（28）+ Wave 8A/8B/8C（3 完整 + `F-214` 补完）+ Wave 9A/9B/9C（6 完整 + `F-199` 后端）+ Wave 10A/10B/10C（7 项 OpenAPI/SDK/文档同步闭环）+ Wave 11A/11B/11C（最终 5 项非 macOS/非架构锁定项：`F-98`、`F-55`、`F-66` 资源过滤、`F-242`、`F-67` 前端及 OpenAPI/SDK/文档同步）**。
-- **明确保留的真实外部阻塞（严格按 `AGENTS.md` 第一节如实列明，并行脏文件阻塞已清零）**：
-  1. **macOS 原生宿主与签名 / 打包环境阻塞（2 项原生打包 + 1 项物理机复测）**：`F-04`、`F-89`（macOS App Bundle / Mach-O 部署目标与 Hardened Runtime 签名及 TCC 授权打包，需 macOS 宿主环境与签名证书）；`F-152` 代码根因已在 Wave 8B 修复，物理 macOS 混合大小写卷实机复测留待 macOS 宿主验证。
-  2. **架构既定契约与需跨子系统架构/数据迁移决策项（39 项）**：`F-10`、`F-12`、`F-15`、`F-21`、`F-23`、`F-25`、`F-43`、`F-44`、`F-47`、`F-51`、`F-53`、`F-57`、`F-64`、`F-66`（会话创建标题不可变重放身份与版本化迁移）、`F-74`、`F-78`、`F-82`、`F-87`、`F-88`、`F-105`、`F-108`、`F-109`、`F-115`、`F-116`、`F-123`、`F-127`、`F-136`、`F-142`、`F-157`、`F-159`、`F-163`、`F-165`、`F-192`、`F-194`、`F-207`、`F-209`、`F-230`、`F-255`、`F-268` 等受 `specs/current/architecture/**` 显式契约或持久化迁移约束，调整需架构层决策。
+### 6.13 Astra Audit 10（41 项遗留条目深度复核）与 Wave 12–14 收口路线图
+- **Recall（基线 `eb0d39c09`，全量 271/271 项已核对 0 遗漏）**：
+  - **用户要求**：继续用 Astra（`gpt-6.3-astra`, `xhigh`）完成全部剩余可落地根因修复。
+  - **Audit 10A（前 21 项）+ Audit 10B（后 20 项）核查裁决**：
+    - **`ALREADY_FIXED_IN_HEAD`（2 项核销）**：`F-115`（上传文件名已校验单段安全名且 `02-data.md` 明确区分展示名与原始发布名）、`F-165`（OpenAPI 声明与 JS SDK `Blob` 媒体类型保留及 409 冲突已闭环，6/6 SDK 断言通过）。
+    - **`GENUINELY_ARCHITECTURE_OR_EXTERNAL_LOCKED`（收窄至 8 项）**：`F-43`（Inbox `requestID`/预测消息对/HTML 渲染器显式契约）、`F-53`（MCP App 渲染器隔离与脚本变异策略）、`F-57`（受保护项目记忆未决证据留存契约）、`F-109`（Task 删除保留可重放审计墓碑）、`F-123`（过期内置 Squad 自动修复策略）、`F-136`（聚合已于 `8bba17794` 修复，仅引用不回传正文为 `03-control.md` 既定契约）、`F-194`（`02-data.md`/`task-control-plane.md`/`07-panel.md` 之间验收权威存在规格冲突需架构拍板）、`F-268`（分享能力保留或退役需跨持久化/配置决策）。
+    - **`FIXABLE_NOW`（31 项架构合规根因修复）**：拆分为零冲突多波交付——**Wave 12（9 项无脏文件冲突，三路并行）**、**Wave 13（核心持久化/安全/路由契约：`F-192`、`F-105`、`F-108`、`F-163`、`F-207`、`F-127`、`F-142`、`F-157`、`F-66` 标题、`F-88`、`F-82`、`F-51`、`F-15`、`F-64`、`F-74`）** 与 **Wave 14（双语/诊断/桌面 UI 整合与可见浏览器复核：`F-04`、`F-10`、`F-44`、`F-47`、`F-230`、`F-116`、`F-159`）**。
+- **Wave 12 交付与验证（9 项，零脏文件冲突、三路文件互斥）**：
+  - **Wave 12A（运行时/安全/Schema：`F-12`、`F-23`、`F-21`、`F-209`，14 个精确文件）**：
+    - `F-12`（`rsi/replay-harness.ts`、`sandbox/{backend,index,policy-schema}.ts`、`test/rsi/replay-harness.test.ts`）：取消 Linux `bubblewrap` 名称硬编码，改为核验真实内核工作区与网络隔离能力并加固 Seatbelt 重放配置，严格保留 Windows fail-closed 行为（注：物理 macOS Seatbelt 执行已补充 Darwin 专项测试，待 macOS 宿主补跑）。
+    - `F-23`（`tool/external-directory.ts`、`permission/{authority-policy,authority-execution}.ts`）：抽取单一有效可写范围判定原语并在 `workspace-write` 自动授权落账前预检不可达外部目标，同时保留执行期实时复验与构建目录/前端设计骨架合法写放行。
+    - `F-21`（`session/{event-log-scorecard,background-wakeup}.ts`、`rsi/occurrence.ts`）：在两套 scorecard 投影与 RSI 证据中分离人类输入与系统参与者（`author: "process"` / `tool_context`）归因，并改进进程完成唤醒上下文提示。
+    - `F-209`（`tool/publish-interactive-artifact.ts`、`test/interactive-artifact-tool-schema.test.ts`）：采用 `z.toJSONSchema(..., { reused: "ref", cycles: "ref" })` 统一去重提供方 Schema（Anthropic `24,351 -> 19,766` 降幅 **18.8%**、OpenAI `27,103 -> 22,125` 降幅 **18.4%**），全部 19 种渲染器分支与严格执行校验保持一致。
+    - 独立验证：`batch12a` + `replay-harness` + `interactive-artifact-tool-schema` **24 pass / 0 fail（180 assertions）**。
+  - **Wave 12B（插件钩子收敛与数据库前向迁移 `v39`：`F-255`、`F-25`、`F-78`，21 个精确文件）**：
+    - `F-255`（`packages/plugin/src/index.ts`、`plugin/host/{hook-lifetime,initialization,mount,operations,public,resources,selection,state-and-services}.ts`、`runtime/extension-host.ts`）：建立代际取消信号、5 秒钩子超时边界、类型化超时/取消错误、不阻塞代际替换/销毁的收敛排空与输出对象隔离，防止超时后迟到回调污染宿主输出。
+    - `F-25` + `F-78`（新增前向数据保留迁移 [deletion-and-protocol-indexes-v39.ts](file:///d:/myhexin-local/opencorvus/packages/opencorvus/src/storage/migrations/deletion-and-protocol-indexes-v39.ts) 及权威表定义 `workspace/engine/memory/rsi/protocol.sql.ts`、`storage/ddl.ts`、`storage/migrations/index.ts`，严禁修改 `v1..v38`）：新增 9 个外键索引消除全部 9 处 Project/Session 删除全表扫描，并将 6 个稀疏 `protocol_event` 二级索引升级为等价 `IS NOT NULL` 部分索引（总索引 `413 -> 422`）。
+    - 独立验证：`check:database-migrations`（OCV2 `v39` 39 步与 11 条历史升级全通过，688 对象新旧 Schema 逐项一致）、`batch12b` + `ocv2-baseline-and-derived-index` **52 pass / 0 fail（1,176 assertions）**、`packages/plugin` 与 `packages/opencorvus` `typecheck` 通过。
+  - **Wave 12C（macOS 原生打包策略收敛与默认 CORS 策略：`F-89`、`F-87`，16 个精确文件 + 本账本）**：
+    - `F-89`（`packages/overlay/src-tauri/tauri.conf.json`、`script/{macos-codesign,package-native-binary,package-native-binary.test}.ts`、`packages/opencorvus/script/finalize-work-artifact-package.ts`、`packages/overlay/script/dmg-bundler.ts`）：显式声明 macOS `minimumSystemVersion: "13.0"`，合并两套重复签名逻辑为单一权威 `macos-codesign.ts`（区分 ad-hoc 与 Developer ID 的 Hardened Runtime、`--timestamp` 与 entitlements 策略）并补充按架构 Mach-O 部署版本/签名/运行时校验（物理 Apple Silicon / Intel 签名与挂载验证留待 macOS 宿主）。
+    - `F-87`（`server/{cors,http-app,stream-socket}.ts` 及对应契约测试）：统一 HTTP、CORS、流票据与 WebSocket 升级来源校验，移除任意回环端口与 `opencorvus.ai` 泛子域默认信任，仅放行精确桌面来源、已验证同源与显式配置来源。
+    - 独立验证：`script/package-native-binary.test.ts`（14 pass / 52 assertions）+ `round12-cors-watchdog-wildcard` / `cors-response-headers` / `stream-socket`（47 pass / 149 assertions）+ `package-topology` / `module-topology` / `architecture-index` 全通过。
+- **当前收口总览**：
+  - **已验证关闭 / 核销累计**：初始 `HEAD`（8）+ Astra 基线（22）+ Audit 6B（9）+ Audit 7（3）+ Audit 10（2：`F-115`、`F-165`）= **44 项**；实机交付推送 Batch 1–3 + Wave 4–12（含 Wave 12 新增 9 项）全部闭环；后续继续推进 **Wave 13–14**（剩余 22 项架构合规根因修复），最终仅保留 8 项真正架构/决策锁定项及 macOS 物理签名/混合卷/Seatbelt 实机补测边界。

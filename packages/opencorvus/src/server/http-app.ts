@@ -30,7 +30,7 @@ import { OverlayUI, type FrozenOverlayUiSource } from "./overlay-ui"
 import { requestID, serverErrorResponse } from "./error-handler"
 import { sseCompletion } from "./sse"
 import { SkillReadDiagnostics } from "@/skill/read-diagnostics"
-import { isAllowedCorsOrigin, isAllowedRequestOrigin } from "./cors"
+import { isAllowedRequestOrigin } from "./cors"
 import { selectProjectDirectory } from "./directory"
 import { Filesystem } from "@/util/filesystem"
 import { projectRouteAllowsRegistration, projectRouteContextKind } from "./project-route-context"
@@ -152,20 +152,15 @@ export function createHttpApp(
           throw error
         }
       })
-      .use(async (c, next) => {
-        const origin = c.req.header("origin")
-        const host = c.req.header("host")
-        if (isAllowedRequestOrigin(origin, host)) return next()
-        throw new RequestOriginForbiddenError({
-          message: `Request Origin is not allowed: ${origin}`,
-          origin: origin!,
-          host,
-        })
-      })
       .use(
         cors({
-          origin(input) {
-            return isAllowedCorsOrigin(input) ? input : undefined
+          origin(origin, c) {
+            if (isAllowedRequestOrigin(c.req.raw)) return origin
+            throw new RequestOriginForbiddenError({
+              message: `Request Origin is not allowed: ${origin}`,
+              origin,
+              host: c.req.header("host"),
+            })
           },
           // ETag means Entity Tag, the immutable digest validator for the returned Artifact bytes.
           exposeHeaders: [

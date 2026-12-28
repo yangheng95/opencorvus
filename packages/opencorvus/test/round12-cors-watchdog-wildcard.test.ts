@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
-import { configureCorsOrigins, isAllowedCorsOrigin, isAllowedRequestOrigin } from "../src/server/cors"
+import { configureCorsOrigins, isAllowedRequestOrigin } from "../src/server/cors"
 import { ParentWatchdog } from "../src/server/parent-watchdog"
 import type { RuntimeProcessOccurrenceInfo } from "../src/runtime/process-occurrence"
 import { Wildcard } from "../src/util/wildcard"
@@ -15,104 +15,79 @@ describe("Round 12: server/cors origin validation contract", () => {
     configureCorsOrigins([])
   })
 
-  test("accepts canonical loopback, Tauri, opencorvus.ai, and configured origins", () => {
-    const custom = ["https://console.example.internal"]
+  function allowed(origin: string | undefined, url = "http://localhost:7878", host?: string) {
+    const headers = new Headers()
+    if (origin !== undefined) headers.set("origin", origin)
+    if (host !== undefined) headers.set("host", host)
+    return isAllowedRequestOrigin(new Request(url + "/global/health", { headers }))
+  }
+
+  test("admits native clients, exact desktop origins and the configured snapshot", () => {
+    configureCorsOrigins()
+    expect([allowed("tauri://localhost"), allowed("http://localhost:9999"), allowed("https://evil.example")]).toEqual([
+      true,
+      false,
+      false,
+    ])
+    const custom = ["https://console.example.internal", "http://localhost:9999"]
     configureCorsOrigins(custom)
-    // Mutating caller's input array must not alter configured origins.
-    custom.push("https://mutated.attacker.example")
-
-    const results = {
-      missing: isAllowedCorsOrigin(undefined),
-      empty: isAllowedCorsOrigin(""),
-      localhostDefaultPort: isAllowedCorsOrigin("http://localhost"),
-      localhostPort: isAllowedCorsOrigin("http://localhost:3000"),
-      ipv4DefaultPort: isAllowedCorsOrigin("http://127.0.0.1"),
-      ipv4Port: isAllowedCorsOrigin("http://127.0.0.1:7878"),
-      tauriCustomScheme: isAllowedCorsOrigin("tauri://localhost"),
-      tauriHttp: isAllowedCorsOrigin("http://tauri.localhost"),
-      tauriHttps: isAllowedCorsOrigin("https://tauri.localhost"),
-      opencorvusRoot: isAllowedCorsOrigin("https://opencorvus.ai"),
-      opencorvusSubdomain: isAllowedCorsOrigin("https://app.opencorvus.ai"),
-      configured: isAllowedCorsOrigin("https://console.example.internal"),
-      mutatedCallerEntry: isAllowedCorsOrigin("https://mutated.attacker.example"),
-    }
-
-    expect(results).toEqual({
-      missing: true,
-      empty: true,
-      localhostDefaultPort: true,
-      localhostPort: true,
-      ipv4DefaultPort: true,
-      ipv4Port: true,
-      tauriCustomScheme: true,
-      tauriHttp: true,
-      tauriHttps: true,
-      opencorvusRoot: true,
-      opencorvusSubdomain: true,
+    custom.push("https://mutated.example")
+    expect({
+      native: allowed(undefined),
+      tauri: allowed("tauri://localhost"),
+      windows: allowed("http://tauri.localhost"),
+      secure: allowed("https://tauri.localhost"),
+      configured: allowed("https://console.example.internal"),
+      configuredPort: allowed("http://localhost:9999"),
+      mutation: allowed("https://mutated.example"),
+    }).toEqual({
+      native: true,
+      tauri: true,
+      windows: true,
+      secure: true,
       configured: true,
-      mutatedCallerEntry: false,
+      configuredPort: true,
+      mutation: false,
     })
   })
 
-  test("rejects prefix-spoofed, userinfo, non-HTTP(S), and path-bearing origins", () => {
-    const cases = {
-      localhostUserinfoSpoof: isAllowedCorsOrigin("http://localhost:80@evil.com"),
-      localhostSubdomainSpoof: isAllowedCorsOrigin("http://localhost:3000.evil.com"),
-      ipv4UserinfoSpoof: isAllowedCorsOrigin("http://127.0.0.1:80@evil.com"),
-      ipv4SubdomainSpoof: isAllowedCorsOrigin("http://127.0.0.1:7878.evil.com"),
-      localhostSuffixHost: isAllowedCorsOrigin("http://localhost.evil.com:3000"),
-      emptyPortColon: isAllowedCorsOrigin("http://localhost:"),
-      trailingSlash: isAllowedCorsOrigin("http://localhost:3000/"),
-      pathSmuggling: isAllowedCorsOrigin("http://localhost:3000/api"),
-      querySmuggling: isAllowedCorsOrigin("http://localhost:3000?next=evil"),
-      hashSmuggling: isAllowedCorsOrigin("http://localhost:3000#frag"),
-      userinfoBeforeLoopback: isAllowedCorsOrigin("http://user@localhost:3000"),
-      httpsLoopback: isAllowedCorsOrigin("https://localhost:3000"),
-      ftpScheme: isAllowedCorsOrigin("ftp://localhost:3000"),
-      javascriptScheme: isAllowedCorsOrigin("javascript://localhost:3000"),
+  test("Vite and remote development origins require exact opt-in alongside server.cors", () => {
+    const previous = process.env.OPENCORVUS_CORS
+    try {
+      process.env.OPENCORVUS_CORS = "http://localhost:5173, https://console.example"
+      configureCorsOrigins(["http://[::1]:7878"])
+      expect([
+        allowed("http://localhost:5173"),
+        allowed("https://console.example"),
+        allowed("http://[::1]:7878"),
+        allowed("http://127.0.0.1:5173"),
+        allowed("http://localhost:5174"),
+      ]).toEqual([true, true, true, false, false])
+    } finally {
+      if (previous === undefined) delete process.env.OPENCORVUS_CORS
+      else process.env.OPENCORVUS_CORS = previous
     }
-
-    expect(cases).toEqual({
-      localhostUserinfoSpoof: false,
-      localhostSubdomainSpoof: false,
-      ipv4UserinfoSpoof: false,
-      ipv4SubdomainSpoof: false,
-      localhostSuffixHost: false,
-      emptyPortColon: false,
-      trailingSlash: false,
-      pathSmuggling: false,
-      querySmuggling: false,
-      hashSmuggling: false,
-      userinfoBeforeLoopback: false,
-      httpsLoopback: false,
-      ftpScheme: false,
-      javascriptScheme: false,
-    })
   })
 
-  test("enforces canonical HTTP(S) same-host matching in isAllowedRequestOrigin", () => {
-    const cases = {
-      exactHttpHostPort: isAllowedRequestOrigin("http://example.com:8080", "example.com:8080"),
-      caseInsensitiveHost: isAllowedRequestOrigin("https://example.com:8443", "EXAMPLE.COM:8443"),
-      httpsDefaultPort: isAllowedRequestOrigin("https://example.com", "example.com:443"),
-      httpDefaultPort: isAllowedRequestOrigin("http://example.com", "example.com:80"),
-      mismatchedDefaultPort: isAllowedRequestOrigin("http://example.com", "example.com:443"),
-      nonHttpSchemeSameHost: isAllowedRequestOrigin("ftp://example.com:8080", "example.com:8080"),
-      userinfoSameHost: isAllowedRequestOrigin("http://user@example.com:8080", "example.com:8080"),
-      pathSameHost: isAllowedRequestOrigin("http://example.com:8080/api", "example.com:8080"),
-      spoofedLoopbackWithOtherHost: isAllowedRequestOrigin("http://localhost:80@evil.com", "example.com:8080"),
-    }
-
-    expect(cases).toEqual({
-      exactHttpHostPort: true,
-      caseInsensitiveHost: true,
-      httpsDefaultPort: true,
-      httpDefaultPort: true,
-      mismatchedDefaultPort: false,
-      nonHttpSchemeSameHost: false,
-      userinfoSameHost: false,
-      pathSameHost: false,
-      spoofedLoopbackWithOtherHost: false,
+  test("same-origin requires the canonical HTTP(S) scheme, host and port of the request", () => {
+    expect({
+      localhost: allowed("http://localhost:7878"),
+      ipv4: allowed("http://127.0.0.1:7878", "http://127.0.0.1:7878"),
+      ipv6: allowed("http://[::1]:7878", "http://[::1]:7878", "[::1]:7878"),
+      http: allowed("http://example.com", "http://example.com", "example.com:80"),
+      https: allowed("https://example.com", "https://example.com", "EXAMPLE.COM:443"),
+      scheme: allowed("https://localhost:7878"),
+      conflictingHost: allowed("http://localhost:7878", "http://localhost:7878", "localhost:9999"),
+      conflictingUrl: allowed("http://localhost:9999", "http://localhost:7878", "localhost:9999"),
+    }).toEqual({
+      localhost: true,
+      ipv4: true,
+      ipv6: true,
+      http: true,
+      https: true,
+      scheme: false,
+      conflictingHost: false,
+      conflictingUrl: false,
     })
   })
 })

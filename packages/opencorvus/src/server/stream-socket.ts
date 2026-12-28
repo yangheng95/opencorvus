@@ -117,6 +117,8 @@ export function createStreamSocketTransport(dispatch: (request: Request) => Prom
 
   async function prepare(request: Request): Promise<Response> {
     if (disposed) return unavailable()
+    if (!isAllowedRequestOrigin(request))
+      return failure(403, "origin-forbidden", "The WebSocket Origin is not allowed")
     const method = request.headers.get(STREAM_SOCKET_METHOD_HEADER)
     const path = request.headers.get(STREAM_SOCKET_TARGET_HEADER)
     const base = new URL(request.url)
@@ -196,9 +198,9 @@ export function createStreamSocketTransport(dispatch: (request: Request) => Prom
     },
   ): Response | undefined {
     if (disposed) return unavailable()
-    const origin = request.headers.get("origin")
-    if (!isAllowedRequestOrigin(origin ?? undefined, request.headers.get("host") ?? undefined))
+    if (!isAllowedRequestOrigin(request))
       return failure(403, "origin-forbidden", "The WebSocket Origin is not allowed")
+    const origin = request.headers.get("origin")
     const protocols =
       request.headers
         .get("sec-websocket-protocol")

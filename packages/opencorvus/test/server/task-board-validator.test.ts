@@ -153,7 +153,7 @@ test("real HTTP Board uses its complete weak entity tag for GET lists, wildcard,
   const { taskID } = await Instance.provide({ directory: project.path, fn: taskFixture })
   const server = Server.listen({ hostname: "127.0.0.1", port: 0, randomPort: true })
   const url = new URL(`/task/${taskID}/board`, server.url)
-  const headers = { "x-opencorvus-directory": project.path, origin: "http://localhost:5173" }
+  const headers = { "x-opencorvus-directory": project.path, origin: server.url.origin }
   try {
     const first = await fetch(url, { headers }),
       board = BoardSchema.parse(await first.json())

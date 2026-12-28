@@ -263,7 +263,7 @@ test("authority rotation settles the original stream and admits the successor wi
 
 test("canonical error responses settle as transport failures for the reconnect owner", async () => {
   listener(() => Response.json({ name: "ProjectNotFoundError", data: { message: "project removed" } }, { status: 404 }))
-  const errors: string[] = []
+  const errors: Error[] = []
   const reason = await new Promise<string>((resolve) => {
     handles.push(
       createTauriTransport().openStream(
@@ -271,14 +271,17 @@ test("canonical error responses settle as transport failures for the reconnect o
         {
           onEvent() {},
           onError(error) {
-            errors.push(error.message)
+            errors.push(error)
           },
           onClose: resolve,
         },
       ),
     )
   })
-  expect(JSON.parse(errors[0]!)).toEqual({ name: "ProjectNotFoundError", data: { message: "project removed" } })
+  expect(errors).toMatchObject([{
+    name: "StreamRejection", phase: "response", status: 404,
+    responseMessage: JSON.stringify({ name: "ProjectNotFoundError", data: { message: "project removed" } }),
+  }])
   expect(reason).toBe("stream-socket-error")
 })
 
@@ -306,6 +309,9 @@ test("ticket admission reports exact target, origin, consumption and expiry cont
       },
     )!
   try {
+    const foreignTicket = await prepare("/events", "http://localhost:19169")
+    expect(foreignTicket.status).toBe(403)
+    expect((await foreignTicket.json()).data.code).toBe("origin-forbidden")
     const invalid = await prepare("//remote.example/events")
     expect(invalid.status).toBe(400)
     expect((await invalid.json()).data.code).toBe("invalid-target")
@@ -316,7 +322,10 @@ test("ticket admission reports exact target, origin, consumption and expiry cont
     const forbidden = upgrade(ticket, "https://remote.example")
     expect(forbidden.status).toBe(403)
     expect((await forbidden.json()).data.code).toBe("origin-forbidden")
-    const mismatched = upgrade(ticket, "http://localhost:19169")
+    const foreignPort = upgrade(ticket, "http://localhost:19169")
+    expect(foreignPort.status).toBe(403)
+    expect((await foreignPort.json()).data.code).toBe("origin-forbidden")
+    const mismatched = upgrade(ticket, "tauri://localhost")
     expect(mismatched.status).toBe(401)
     expect((await mismatched.json()).data.code).toBe("ticket-required")
     const consumed = upgrade(ticket)
@@ -364,7 +373,7 @@ test("listener disposal settles an admitted reader through the original request 
 test("Basic Auth admission errors retain their HTTP status for the stream owner", async () => {
   listener(() => body("data: authorized\n\n"), true)
   configure({ password: "wrong" })
-  const errors: string[] = []
+  const errors: Error[] = []
   const reason = await new Promise<string>((resolve) => {
     handles.push(
       createTauriTransport().openStream(
@@ -372,14 +381,16 @@ test("Basic Auth admission errors retain their HTTP status for the stream owner"
         {
           onEvent() {},
           onError(error) {
-            errors.push(error.message)
+            errors.push(error)
           },
           onClose: resolve,
         },
       ),
     )
   })
-  expect(errors).toEqual(["Stream admission 401: Unauthorized"])
+  expect(errors).toMatchObject([{
+    name: "StreamRejection", phase: "admission", status: 401, statusText: "Unauthorized", responseMessage: "Unauthorized",
+  }])
   expect(reason).toBe("stream-socket-error")
 })
 

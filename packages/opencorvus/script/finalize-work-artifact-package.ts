@@ -1,7 +1,11 @@
 import fs from "node:fs/promises"
 import path from "node:path"
-import { $ } from "bun"
-import type { ArtifactNodeRuntimeTarget } from "./build-artifact"
+import { macOSPolicy, macOSToolShell, signMacOSBinaries } from "../../../script/macos-codesign"
+import {
+  artifactBrowserNodeExecutableName,
+  artifactExecutableName,
+  type ArtifactNodeRuntimeTarget,
+} from "./build-artifact"
 import { WORK_ARTIFACT_RUNTIME_LOCK } from "./work-artifact-runtime-lock"
 import { inspectArtifactExecutableClosure, normalizeArtifactExecutablePermissions } from "./runtime-executable-contract"
 import {
@@ -10,25 +14,43 @@ import {
   type WorkArtifactPackageTarget,
 } from "../src/work-artifact/runtime/package-manifest"
 
-export async function finalizeWorkArtifactPackage(input: {
+interface WorkArtifactPackageInput {
   root: string
   target: ArtifactNodeRuntimeTarget
   closure?: "application" | "office-runtime"
-}): Promise<void> {
-  if (input.closure !== "office-runtime") {
-    await normalizeArtifactExecutablePermissions({ root: input.root, os: input.target.os })
-  }
-  if (input.target.os === "darwin") {
-    const closure = input.closure === "office-runtime"
-      ? workArtifactManagedPackageFiles({ lock: WORK_ARTIFACT_RUNTIME_LOCK, target: input.target as WorkArtifactPackageTarget })
+  env?: NodeJS.ProcessEnv
+}
+
+export async function signWorkArtifactBinaries(input: WorkArtifactPackageInput): Promise<void> {
+  if (input.target.os !== "darwin") return
+  const env = input.env ?? process.env
+  const policy = macOSPolicy(input.target.arch, env)
+  const closure =
+    input.closure === "office-runtime"
+      ? workArtifactManagedPackageFiles({
+          lock: WORK_ARTIFACT_RUNTIME_LOCK,
+          target: input.target as WorkArtifactPackageTarget,
+        })
           .filter((file) => file.kind === "executable")
           .map((file) => ({ path: path.join(input.root, file.path) }))
       : await inspectArtifactExecutableClosure({ root: input.root, os: input.target.os })
-    for (const file of closure) {
-      await $`codesign --force --sign - ${file.path}`
-      await $`codesign --verify --strict --verbose=2 ${file.path}`
-    }
+  // Just-in-time compilation exceptions belong only to the Bun and Node.js hosts.
+  const engines = new Set([
+    path.resolve(input.root, artifactExecutableName(input.target.os)),
+    path.resolve(input.root, "browser-runtime-node", artifactBrowserNodeExecutableName(input.target.os)),
+  ])
+  const files = closure.map((file) => ({
+    path: file.path,
+    entitlements: engines.has(path.resolve(file.path)) ? env.OPENCORVUS_MACOS_JIT_ENTITLEMENTS : undefined,
+  }))
+  await signMacOSBinaries(macOSToolShell(env), files, policy)
+}
+
+export async function finalizeWorkArtifactPackage(input: WorkArtifactPackageInput): Promise<void> {
+  if (input.closure !== "office-runtime") {
+    await normalizeArtifactExecutablePermissions({ root: input.root, os: input.target.os })
   }
+  await signWorkArtifactBinaries(input)
   await writeWorkArtifactTargetPackageManifest({
     root: input.root,
     target: input.target as WorkArtifactPackageTarget,
@@ -46,6 +68,10 @@ if (import.meta.main) {
     throw new Error("Usage: finalize-work-artifact-package.ts ROOT <darwin|linux|win32> <arm64|x64> [musl]")
   }
   const resolved = path.resolve(root)
-  if (!(await fs.stat(resolved)).isDirectory()) throw new Error(`Work Artifact package root is not a directory: ${resolved}`)
-  await finalizeWorkArtifactPackage({ root: resolved, target: { os: os!, arch: arch!, ...(abi === "musl" ? { abi } : {}) } })
+  if (!(await fs.stat(resolved)).isDirectory())
+    throw new Error(`Work Artifact package root is not a directory: ${resolved}`)
+  await finalizeWorkArtifactPackage({
+    root: resolved,
+    target: { os: os!, arch: arch!, ...(abi === "musl" ? { abi } : {}) },
+  })
 }

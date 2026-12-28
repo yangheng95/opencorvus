@@ -79,6 +79,8 @@
       "icons/icon.ico"
     ],
     "macOS": {
+      "minimumSystemVersion": "13.0",
+      "hardenedRuntime": true,
       "dmg": {
         "windowSize": {
           "width": 660,

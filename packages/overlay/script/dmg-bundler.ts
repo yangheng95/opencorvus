@@ -1,8 +1,10 @@
-import { $ } from "bun"
+import type { $ } from "bun"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
+import { macOSPolicy, macOSToolShell, verifyMachO } from "../../../script/macos-codesign"
 import { overlayBundleArchitecture } from "../../../script/release-asset-contract"
+import { discoverArtifactBinaryPaths } from "../../opencorvus/script/runtime-executable-contract"
 import type { OverlayArtifactArch } from "./artifact-names"
 
 export const CREATE_DMG_VERSION = "1.3.0"
@@ -14,6 +16,7 @@ export type DmgConfiguration = {
   bundle: {
     icon: string[]
     macOS: {
+      minimumSystemVersion: string
       dmg: { windowSize: { width: number; height: number }; appPosition: Point; applicationFolderPosition: Point }
     }
   }
@@ -72,13 +75,30 @@ export function dmgCommand(input: {
   return { executable: "create-dmg", args, image, app, volumeIcon }
 }
 
+async function verifyApplication(shell: $, app: string, configuration: DmgConfiguration, arch: OverlayArtifactArch) {
+  const policy = macOSPolicy(arch)
+  await shell`codesign --verify --deep --strict --all-architectures ${app}`
+  const plist = path.join(app, "Contents", "Info.plist")
+  const read = async (key: string) => (await shell`plutil -extract ${key} raw -o - ${plist}`.text()).trim()
+  const version = await read("CFBundleShortVersionString")
+  if (version !== configuration.version)
+    throw new Error(`${app} version mismatch: ${version}; expected ${configuration.version}`)
+  const minimum = await read("LSMinimumSystemVersion")
+  if (minimum !== policy.minimumSystemVersion || minimum !== configuration.bundle.macOS.minimumSystemVersion)
+    throw new Error(`${app} minimum macOS version mismatch: ${minimum}; expected ${policy.minimumSystemVersion}`)
+  const executable = await read("CFBundleExecutable")
+  const main = path.join(app, "Contents", "MacOS", executable)
+  const images = await discoverArtifactBinaryPaths(app)
+  if (path.basename(executable) !== executable || !images.includes(main))
+    throw new Error(`Missing main Mach-O executable in ${app}: ${executable}`)
+  for (const file of images) await verifyMachO(shell, file, policy, file === main)
+}
+
 /** One DMG producer; Tauri remains the app and signed updater-archive owner. */
 export async function prepareDmgBundler() {
   if (process.platform !== "darwin") throw new Error("DMG packaging requires its native macOS host")
-  const environment = Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !name.startsWith("TAURI_SIGNING_")),
-  )
-  const version = requireCreateDmgVersion(await $`create-dmg --pure-version`.env(environment).text())
+  const shell = macOSToolShell()
+  const version = requireCreateDmgVersion(await shell`create-dmg --pure-version`.text())
   console.log(`[package] create-dmg ${version}`)
   return async (input: {
     configuration: DmgConfiguration
@@ -96,25 +116,18 @@ export async function prepareDmgBundler() {
       await fs.access(command.volumeIcon)
       const app = path.join(input.release, "bundle", "macos", command.app)
       const staged = path.join(source, command.app)
-      await $`ditto ${app} ${staged}`.env(environment)
-      await $`codesign --verify --deep --strict ${staged}`.env(environment)
-      await $`${command.executable} ${command.args}`.env(environment)
-      await $`hdiutil verify ${command.image}`.env(environment)
-      await $`hdiutil attach -readonly -nobrowse -noautoopen -mountpoint ${mount} ${command.image}`.env(environment)
+      await shell`ditto ${app} ${staged}`
+      await verifyApplication(shell, staged, input.configuration, input.arch)
+      await shell`${command.executable} ${command.args}`
+      await shell`hdiutil verify ${command.image}`
+      await shell`hdiutil attach -readonly -nobrowse -noautoopen -mountpoint ${mount} ${command.image}`
       mounted = true
       const installedApp = path.join(mount, command.app)
-      await $`codesign --verify --deep --strict ${installedApp}`.env(environment)
-      const version = (
-        await $`plutil -extract CFBundleShortVersionString raw -o - ${path.join(installedApp, "Contents", "Info.plist")}`
-          .env(environment)
-          .text()
-      ).trim()
-      if (version !== input.configuration.version)
-        throw new Error(`Mounted DMG version mismatch: ${version}; expected ${input.configuration.version}`)
-      console.log(`[package] Mounted ${command.app} ${version} verified`)
+      await verifyApplication(shell, installedApp, input.configuration, input.arch)
+      console.log(`[package] Mounted ${command.app} ${input.configuration.version} verified`)
       return command.image
     } finally {
-      if (mounted) await $`hdiutil detach ${mount}`.env(environment)
+      if (mounted) await shell`hdiutil detach ${mount}`
       await fs.rmdir(mount).catch((error) => {
         if (error.code !== "ENOENT") throw error
       })

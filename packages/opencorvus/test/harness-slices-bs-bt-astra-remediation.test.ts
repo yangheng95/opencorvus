@@ -226,7 +226,7 @@ describe("Round 18 Slices BS & BT positive remediation contracts", () => {
     const res = await app.request("/global/automations", {
       method: "GET",
       headers: {
-        origin: "http://localhost:5173",
+        origin: "tauri://localhost",
       },
     })
     expect(res.status).toBe(200)
