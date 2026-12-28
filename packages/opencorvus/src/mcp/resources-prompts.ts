@@ -23,7 +23,7 @@ import {
 import { queueConnectionCleanup, settleConnectionCleanup } from "./connection-cleanup"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { refreshConnectionCapabilityInventory } from "./inventory"
-import { collectMcpPromptPages, collectMcpResourcePages } from "./pagination"
+import { collectMcpPromptPages } from "./pagination"
 import { Config } from "../config/config"
 import { exactConnectedRuntime, ensureConfiguredConnections, effectiveRuntimeMcp } from "./project-connections"
 import { runInOwningProject, owningProjectDirectory, state, clients } from "./instance-state"
@@ -97,25 +97,6 @@ async function fetchPromptsForClient(
     return await collectMcpPromptPages(client, timeout)
   } catch (error) {
     return failClientList(state, clientName, "prompts", error, connection)
-  }
-}
-
-async function fetchResourcesForClient(
-  state: McpState,
-  clientName: string,
-  client: Client,
-  timeout: number,
-  connection?: McpConnection,
-) {
-  if (!client.getServerCapabilities()?.resources) return []
-  try {
-    if (connection) {
-      await refreshConnectionCapabilityInventory(connection, timeout, "resource")
-      return [...connection.capabilitySnapshot.resource_definitions]
-    }
-    return await collectMcpResourcePages(client, timeout)
-  } catch (error) {
-    return failClientList(state, clientName, "resources", error, connection)
   }
 }
 
@@ -213,23 +194,39 @@ async function resourcesForConfig(config: NonNullable<Config.Info["mcp"]>, defau
   await ensureConfiguredConnections(s, config, false, true, false, cwd)
   const clientsSnapshot = await clients()
 
-  const result = Object.fromEntries(
-    (
-      await Promise.all(
-        entries(clientsSnapshot).map(async ([clientName, client]) => {
-          const runtime = exactConnectedRuntime(s, clientName, config[clientName])
-          if (!runtime || runtime.client !== client) return []
-          const timeout = effectiveTimeout(runtime.mcp, defaultTimeout)
-          const values = await fetchResourcesForClient(s, clientName, client, timeout, runtime.connection)
-          if (exactConnectedRuntime(s, clientName, config[clientName])?.connection !== runtime.connection) return []
-          return values.map((resource) => {
-            return [resourceIdentity(clientName, resource.uri), { ...resource, client: clientName }] as const
-          })
-        }),
-      )
-    ).flat(),
-  ) as Record<string, ResourceInfo & { client: string }>
-
+  const servers = entries(clientsSnapshot).flatMap(([clientName, client]) => {
+    const runtime = exactConnectedRuntime(s, clientName, config[clientName])
+    return runtime?.client === client ? [{ clientName, ...runtime }] : []
+  })
+  const refreshes = await Promise.allSettled(
+    servers.map(async ({ client, connection, mcp }) => {
+      if (client.getServerCapabilities()?.resources) {
+        await refreshConnectionCapabilityInventory(connection, effectiveTimeout(mcp, defaultTimeout), "resource")
+      }
+    }),
+  )
+  for (const [index, refresh] of refreshes.entries()) {
+    if (refresh.status === "fulfilled") continue
+    const { clientName, connection } = servers[index]
+    if (exactConnectedRuntime(s, clientName, config[clientName])?.connection !== connection) continue
+    const error = refresh.reason
+    if (error instanceof McpError && error.code === ErrorCode.ConnectionClosed) {
+      await markClientListFailure(s, clientName, "resources", error, connection)
+      continue
+    }
+    log.warn("MCP resource refresh rejected, retaining the last valid inventory", {
+      clientName,
+      error: errorMessage(error),
+    })
+  }
+  // Cleanup can yield. Project only the inventory still owned by each exact generation.
+  const result: Record<string, ResourceInfo & { client: string }> = {}
+  for (const { clientName, connection } of servers) {
+    if (exactConnectedRuntime(s, clientName, config[clientName])?.connection !== connection) continue
+    for (const resource of connection.capabilitySnapshot.resource_definitions) {
+      result[resourceIdentity(clientName, resource.uri)] = { ...resource, client: clientName }
+    }
+  }
   return result
 }
 

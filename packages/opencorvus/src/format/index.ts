@@ -43,10 +43,12 @@ export namespace Format {
   export type Status = z.infer<typeof Status>
 
   const MAX_ENABLED_CACHE_ENTRIES = 128
+  const PROBE_LIFETIME_MS = 5_000
+  type Availability = { enabled: boolean; expiresAt: number }
 
   type FormatInstanceState = {
     config: Config.Info | undefined
-    enabled: Map<string, Map<string, boolean>>
+    enabled: Map<string, Map<string, Availability>>
     inFlight: Map<string, Promise<boolean>>
     formatters: Map<string, Formatter.Info>
     byExtension: Map<string, Formatter.Info[]>
@@ -129,7 +131,7 @@ export namespace Format {
     async (): Promise<FormatInstanceState> => {
       const current: FormatInstanceState = {
         config: undefined,
-        enabled: new Map<string, Map<string, boolean>>(),
+        enabled: new Map<string, Map<string, Availability>>(),
         inFlight: new Map<string, Promise<boolean>>(),
         formatters: new Map<string, Formatter.Info>(),
         byExtension: new Map<string, Formatter.Info[]>(),
@@ -161,7 +163,7 @@ export namespace Format {
     return authority.kind === "task" ? `task:${authority.taskID}:${authority.cwd}` : `host:${authority.cwd}`
   }
 
-  function setBoundedEnabled(statuses: Map<string, boolean>, key: string, value: boolean) {
+  function setBoundedEnabled(statuses: Map<string, Availability>, key: string, value: Availability) {
     if (statuses.has(key)) statuses.delete(key)
     statuses.set(key, value)
     while (statuses.size > MAX_ENABLED_CACHE_ENTRIES) {
@@ -175,14 +177,14 @@ export namespace Format {
     const s = await currentState()
     let statuses = s.enabled.get(item.name)
     if (!statuses) {
-      statuses = new Map<string, boolean>()
+      statuses = new Map<string, Availability>()
       s.enabled.set(item.name, statuses)
     }
     const key = authorityKey(authority)
     const cached = statuses.get(key)
-    if (cached !== undefined) {
+    if (cached && cached.expiresAt > Date.now()) {
       setBoundedEnabled(statuses, key, cached)
-      return cached
+      return cached.enabled
     }
     const flightKey = `${item.name}\0${key}`
     const pending = s.inFlight.get(flightKey)
@@ -190,7 +192,7 @@ export namespace Format {
     const probe = Promise.resolve()
       .then(() => item.enabled(formatterTimeout(item.timeout), authority))
       .then((status) => {
-        setBoundedEnabled(statuses!, key, status)
+        setBoundedEnabled(statuses!, key, { enabled: status, expiresAt: Date.now() + PROBE_LIFETIME_MS })
         return status
       })
       .finally(() => {

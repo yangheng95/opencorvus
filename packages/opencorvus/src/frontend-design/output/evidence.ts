@@ -1,4 +1,5 @@
 import fs from "node:fs"
+import { sameFileIdentity } from "@/task-artifact/file-digest"
 import { isDeepStrictEqual } from "node:util"
 import { evaluateTrueSizeRegionVisual, withVisualComparison } from "@/browser-preview/visual/evaluate"
 import {
@@ -49,7 +50,11 @@ export async function createFrontendComparison(
       compare,
     }),
   )
-  const { dimensionsMatch, mismatchedPixels, totalPixels, pixelDiffPercent, ssimScore } = report
+  const { dimensionsMatch, mismatchedPixels, totalPixels, pixelDiffPercent } = report
+  // Floating-point window averaging can exceed 1 on identical constant rasters.
+  const ssimScore = dimensionsMatch && reference.image.data.equals(implementation.image.data)
+    ? 1
+    : report.ssimScore
   const manifest = FrontendComparisonManifest.parse({
     operation: "reference-comparison",
     viewport,
@@ -92,7 +97,7 @@ function visualEvidenceLabel(item: VisualValidationEvidence): string {
 }
 
 export async function inspectVisualEvidence(
-  design: FrontendDesignPayload,
+  design: Pick<FrontendDesignPayload, "reference_artifacts" | "visual_validation_evidence">,
   options: FrontendSnapshotContext,
 ): Promise<VisualEvidenceValidationDiagnostic[]> {
   const findings: VisualEvidenceValidationDiagnostic[] = []
@@ -132,15 +137,6 @@ async function validateRenderedScreenshotEvidenceForSnapshot(
   const label = visualEvidenceLabel(item)
   if (item.render_target !== "visual-html-skeleton") {
     return visualEvidenceFailure("render_target_invalid", `${label} render_target must be visual-html-skeleton`)
-  }
-  if (
-    item.kind === "reference_comparison" &&
-    item.screenshot_sha256.toLowerCase() === item.source_reference_sha256.toLowerCase()
-  ) {
-    return visualEvidenceFailure(
-      "screenshot_equals_source_reference",
-      `${label} screenshot_sha256 must not equal source_reference_sha256`,
-    )
   }
 
   const entrypoint = resolveEvidenceArtifactPath(options, item.rendered_entrypoint, "visual-html-skeleton")
@@ -186,7 +182,7 @@ async function validateRenderedScreenshotEvidenceForSnapshot(
   if (!RenderedSkeletonPreviewArtifactSchema.safeParse(screenshot.relativePath).success) {
     return visualEvidenceFailure(
       "screenshot_artifact_not_rendered_preview",
-      `${label} screenshot_artifact must be a rendered screenshot/preview artifact, not source/reference evidence`,
+      `${label} screenshot_artifact must name a generated PNG (.png) preview under visual-html-skeleton`,
     )
   }
   if (diff && !VisualValidationDiffArtifactSchema.safeParse(diff.relativePath).success) {
@@ -226,10 +222,22 @@ async function validateRenderedScreenshotEvidenceForSnapshot(
       `${label} diff_artifact is not a readable file under the real visual-html-skeleton artifact root`,
     )
   }
-  if (!(await isDecodedRasterImageFile(verifiedScreenshot))) {
+  if (
+    verifiedSourceReference &&
+    sameFileIdentity(
+      fs.statSync(verifiedScreenshot, { bigint: true }),
+      fs.statSync(verifiedSourceReference, { bigint: true }),
+    )
+  ) {
+    return visualEvidenceFailure(
+      "screenshot_artifact_is_source_reference",
+      `${label} screenshot_artifact and source_reference_artifact must be separate files`,
+    )
+  }
+  if (!(await isDecodedRasterImageFile(verifiedScreenshot, "generated"))) {
     return visualEvidenceFailure(
       "screenshot_artifact_not_raster",
-      `${label} screenshot_artifact must decode as a PNG, JPEG, or WebP image`,
+      `${label} screenshot_artifact must decode as PNG and have a .png extension`,
     )
   }
   if (verifiedSourceReference && !(await isDecodedRasterImageFile(verifiedSourceReference))) {
@@ -251,12 +259,6 @@ async function validateRenderedScreenshotEvidenceForSnapshot(
     return visualEvidenceFailure(
       "source_reference_sha256_mismatch",
       `${label} source_reference_sha256=${item.source_reference_sha256.toLowerCase()} does not match file hash ${sourceReferenceSha}`,
-    )
-  }
-  if (sourceReferenceSha && screenshotSha === sourceReferenceSha) {
-    return visualEvidenceFailure(
-      "screenshot_equals_source_reference",
-      `${label} screenshot_artifact and source_reference_artifact have the same SHA-256 digest`,
     )
   }
 

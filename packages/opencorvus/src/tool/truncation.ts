@@ -291,7 +291,13 @@ export namespace Truncate {
     }
   }
 
-  function previewWindow(lines: readonly string[], direction: "head" | "tail", maxLines: number, maxBytes: number) {
+  function previewWindow(
+    lines: readonly string[],
+    direction: "head" | "tail",
+    maxLines: number,
+    maxBytes: number,
+    preferCompleteLines = false,
+  ) {
     const head = direction === "head"
     const out: string[] = []
     let bytes = 0
@@ -307,7 +313,7 @@ export namespace Truncate {
         continue
       }
       hitBytes = true
-      if (remaining <= 0) break
+      if (remaining <= 0 || (preferCompleteLines && out.some(line => line.trim().length > 0))) break
       // One byte can cover at most one UTF-16 unit. Bound the allocation
       // before encoding a fragment of a potentially very long line.
       const edge = head ? sliceUtf16(line, 0, remaining) : sliceUtf16(line, line.length - remaining)
@@ -321,6 +327,37 @@ export namespace Truncate {
     }
     if (!head) out.reverse()
     return { text: out.join("\n"), count: out.length, bytes, hitBytes }
+  }
+
+  /** Format a line-first preview only after the full body's recovery location is known. */
+  export async function formattedHead(
+    text: string,
+    options: Pick<Options, "sessionID" | "executionAuthority"> & { maxBytes: number },
+    surface: ToolExecutionSurface,
+    notice: (counts: { originalBytes: number; shownBytes: number; omittedBytes: number }) => string,
+  ) {
+    const originalBytes = Buffer.byteLength(text)
+    let shownBytes = originalBytes
+    const preview = await modelResult({
+      output: text,
+      metadata: {},
+      summarize(outputPath) {
+        const head = previewWindow(text.split("\n", MAX_LINES), "head", MAX_LINES, options.maxBytes, true)
+        shownBytes = head.bytes
+        const marker = notice({ originalBytes, shownBytes, omittedBytes: originalBytes - shownBytes })
+        const hint = outputPath ? "\n\n" + toolOutputRecoveryHint(outputPath) : ""
+        return head.text + "\n\n" + marker + hint
+      },
+    }, options, surface)
+    return {
+      output: preview.output,
+      metadata: {
+        ...preview.metadata,
+        originalBytes,
+        shownBytes,
+        omittedBytes: originalBytes - shownBytes,
+      },
+    }
   }
 
   export function headTailPreview(text: string, input: {

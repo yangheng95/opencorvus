@@ -555,7 +555,7 @@ export namespace AgentLoop {
         beforeRequest,
         async beforeCompaction(error) {
           const request = requestState.final
-          if (!request || (error && !Message.ContextOverflowError.isInstance(error))) return error
+          if (!request?.contextBudget.auto || (error && !Message.ContextOverflowError.isInstance(error))) return error
           // The current rejection was not part of the request that exceeded capacity.
           const messages = await prepared.readPostStepMessages()
           if (!fullyCompacted(messages, input.lastUser.id, error ? prepared.assistantMessageID : undefined)) return

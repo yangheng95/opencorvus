@@ -525,9 +525,12 @@ export class ExtensionBundle {
     if (moved) await fs.rm(backup, { recursive: true, force: true }).catch(() => {})
   }
 
+  // The relay holds the root lock and defers listener handoff through the mode reset.
   async uninstall() {
+    if (!this.isCurrent()) return "superseded"
     await fs.rm(this.auth, { force: true })
     await fs.rm(this.installDir, { recursive: true, force: true })
+    return "not_installed"
   }
 
   async reveal() {

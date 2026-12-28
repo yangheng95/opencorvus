@@ -200,13 +200,8 @@ export namespace Command {
     for (const root of roots) await loadExternalCommandDirectory(root, target, requested)
   }
 
-  async function definitions(requested?: string, sessionID?: string) {
-    const { config: cfg, commandDiagnostics } = await Config.getForProjectRuntimeState()
-
-    const result: Record<string, Definition> = Object.create(null)
-    // Preserve catalog order. A named lookup needs external files only if no higher-priority source owns it.
-    if (requested === undefined) await loadExternalCommands(result)
-    result[Default.INIT] = {
+  export function initialization(): LocalDefinition & { worktree: string } {
+    return {
       name: Default.INIT,
       description: "create/update AGENTS.md",
       builtin: true,
@@ -215,6 +210,15 @@ export namespace Command {
       worktree: Instance.worktree,
       hints: hints(PROMPT_INITIALIZE),
     }
+  }
+
+  async function definitions(requested?: string, sessionID?: string) {
+    const { config: cfg, commandDiagnostics } = await Config.getForProjectRuntimeState()
+
+    const result: Record<string, Definition> = Object.create(null)
+    // Preserve catalog order. A named lookup needs external files only if no higher-priority source owns it.
+    if (requested === undefined) await loadExternalCommands(result)
+    result[Default.INIT] = initialization()
     result[Default.REVIEW] = {
       name: Default.REVIEW,
       description: "review changes [commit|branch|pr], defaults to uncommitted",
@@ -304,7 +308,7 @@ export namespace Command {
 
   export async function list(): Promise<Info[]> {
     const available = objectValues(await definitions())
-    const settled = await Promise.allSettled(
+    return Promise.all(
       available.map(async (definition) => {
         if (definition.source !== "mcp") {
           const { worktree, ...command } = definition
@@ -312,13 +316,17 @@ export namespace Command {
           return command
         }
         const { readTemplate, ...command } = definition
-        if (command.arguments.length === 0) return { ...command, template: await readTemplate({}) }
-        return command
+        if (command.arguments.length) return command
+        try {
+          return { ...command, template: await readTemplate({}) }
+        } catch (error) {
+          log.warn("MCP command template unavailable", {
+            command: command.name,
+            error: error instanceof Error ? error.message : String(error),
+          })
+          return command
+        }
       }),
     )
-    return settled.map((result) => {
-      if (result.status === "rejected") throw result.reason
-      return result.value
-    })
   }
 }

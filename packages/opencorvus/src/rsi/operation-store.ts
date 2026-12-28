@@ -16,6 +16,7 @@ import { RsiAuditLog, type RecordRsiAuditInput } from "./audit-log"
 import { RsiConversation } from "./conversation"
 import { projectRsiOperation, projectRsiOperations } from "./operation-view"
 import { RsiBudgetLedger, type RsiAccountingContext } from "./budget-ledger"
+import { canonicalRsiRequest } from "./contracts/mutations"
 import { daemonLimits } from "./kernel-limits"
 import { EvaluationPlan, verifierRevision } from "./evaluation-plan"
 import { admitWindow } from "./trace-projection"
@@ -204,13 +205,17 @@ export namespace RsiOperationStore {
     if (request.scope === "global" && request.projectID !== null) throw new RsiDomainError("invalid_request")
     const scope_key = rsiScopeKey(request.scope, request.projectID)
     if (request.expected.scopeKey !== scope_key) throw new RsiDomainError("invalid_request")
+    const identity = canonicalRsiRequest(kind, request)
     return Database.immediateTransaction((db) => {
       const existing = db.get<{ id: string }>(
         sql`SELECT id FROM rsi_operation WHERE scope_key=${scope_key} AND idem=${request.idempotencyKey}`,
       )
       if (existing) {
         const prior = row(db, existing.id)
-        if (prior.kind !== kind || !isDeepStrictEqual(prior.request, JSON.parse(JSON.stringify(request))))
+        if (
+          prior.kind !== kind ||
+          !isDeepStrictEqual(canonicalRsiRequest(prior.kind, prior.request), JSON.parse(JSON.stringify(identity)))
+        )
           throw new RsiDomainError("idempotency_conflict")
         return { op: prior, created: false }
       }
@@ -236,7 +241,7 @@ export namespace RsiOperationStore {
               correlation_id: correlationID,
               idem: request.idempotencyKey,
               kind,
-              request,
+              request: identity,
               state: "done",
               phase: "done",
               result: {
@@ -273,7 +278,7 @@ export namespace RsiOperationStore {
           correlation_id: correlationID,
           idem: request.idempotencyKey,
           kind,
-          request,
+          request: identity,
           state: "queued",
           phase: "queued",
           due_ms: now,

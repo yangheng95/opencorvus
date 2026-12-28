@@ -220,6 +220,13 @@ export const RsiBudgetResolveRequestSchema = RsiMutationSchema.extend({
   resolvedMicroUsd: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
   reason: z.string().trim().min(1).max(400),
 })
+/** Acknowledgments have no monetary effect, including when replaying a stored request. */
+export function canonicalRsiRequest(kind: string, request: Record<string, unknown>) {
+  if (kind !== "budget_resolve" || request.action !== "acknowledge_overrun") return request
+  const { resolvedMicroUsd: _amount, ...identity } = request
+  return identity
+}
+
 export type RsiMutation = z.infer<typeof RsiMutationSchema>
 export type RsiEvolveRequest = z.infer<typeof RsiEvolveRequestSchema>
 export type RsiPolicyUpdateRequest = z.infer<typeof RsiPolicyUpdateRequestSchema>

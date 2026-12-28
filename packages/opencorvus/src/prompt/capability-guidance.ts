@@ -1,4 +1,4 @@
-import { CHAT_INTERACTIVE_ARTIFACT_GUIDANCE } from "./fragments/interactive-artifact-guidance"
+import { CHAT_INTERACTIVE_ARTIFACT_GUIDANCE, WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE } from "./fragments/interactive-artifact-guidance"
 import { renderTaskRequestScopeGuidance } from "./fragments/task-request-scope"
 import {
   WORK_ARTIFACT_DELIVER_TOOL_ID,
@@ -130,7 +130,7 @@ function buildCapabilityGuidanceSections(input: CapabilityBoundGuidanceInput): R
 
   // 7. Office operations can be projected independently, including read-only review.
   const office = WORK_ARTIFACT_TOOL_IDS.filter((id) => reachable.has(id))
-  if (input.agentID === "work" && office.length) {
+  if (office.length) {
     const parts = ["# Work Office artifacts"]
     const deferredOffice = office.filter((id) => !permanent.has(id))
     if (deferredOffice.length) {
@@ -163,6 +163,7 @@ function buildCapabilityGuidanceSections(input: CapabilityBoundGuidanceInput): R
         }
         steps.push(
           `Publish only reviewed, validated work from this parent Work conversation with \`${WORK_ARTIFACT_DELIVER_TOOL_ID}\`.`,
+          WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE,
         )
       }
       parts.push(steps.join(" "))

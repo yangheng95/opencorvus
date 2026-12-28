@@ -197,11 +197,13 @@ export function readVisualRegionBindingManifest(
   return parsed
 }
 
-export async function isDecodedRasterImageFile(file: string): Promise<boolean> {
+export async function isDecodedRasterImageFile(file: string, kind: "reference" | "generated" = "reference"): Promise<boolean> {
   try {
     const metadata = await sharp(file).metadata()
     return (
-      (metadata.format === "png" || metadata.format === "jpeg" || metadata.format === "webp") &&
+      (kind === "generated"
+        ? path.extname(file).toLowerCase() === ".png" && metadata.format === "png"
+        : metadata.format === "png" || metadata.format === "jpeg" || metadata.format === "webp") &&
       typeof metadata.width === "number" &&
       metadata.width > 0 &&
       typeof metadata.height === "number" &&

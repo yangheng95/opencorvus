@@ -79,15 +79,26 @@ export async function AzureAuthPlugin(
   const acquireToken = options.acquireToken ?? runAzAccessToken
   const envResource = process.env.AZURE_RESOURCE_NAME || process.env.AZURE_COGNITIVE_SERVICES_RESOURCE_NAME
   const tokenCache = new Map<string, AzureCliToken>()
+  const inFlight = new Map<string, Promise<AzureCliToken>>()
 
   const getToken = async (scope: string): Promise<AzureCliToken> => {
     const cached = tokenCache.get(scope)
     if (cached && cached.expires - Date.now() > TOKEN_REFRESH_SKEW_MS) {
       return cached
     }
-    const fresh = await acquireToken(scope)
-    tokenCache.set(scope, fresh)
-    return fresh
+    const pending = inFlight.get(scope)
+    if (pending) return pending
+    const request = Promise.resolve()
+      .then(() => acquireToken(scope))
+      .then((token) => {
+        tokenCache.set(scope, token)
+        return token
+      })
+      .finally(() => {
+        if (inFlight.get(scope) === request) inFlight.delete(scope)
+      })
+    inFlight.set(scope, request)
+    return request
   }
 
   const apiPrompts = envResource

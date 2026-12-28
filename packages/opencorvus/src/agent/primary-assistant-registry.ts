@@ -99,45 +99,27 @@ async function buildState(config: Config.Info): Promise<PrimaryAssistantState> {
     coding: {
       ...definitions.coding,
       ...PrimaryAssistantRegistry.prompt("coding", config).runtime,
-      permission: permissions.nonDesign(CapabilityRules.fromConfig({ question: "allow", webfetch: "allow" })),
+      permission: permissions.nonDesign(),
     },
     chat: {
       ...definitions.chat,
       ...PrimaryAssistantRegistry.prompt("chat", config).runtime,
-      permission: permissions.nonDesign(
-        CapabilityRules.fromConfig({ question: "allow", webfetch: "allow", panel: "allow" }),
-      ),
+      permission: permissions.nonDesign(),
     },
     work: {
       ...definitions.work,
       ...PrimaryAssistantRegistry.prompt("work", config).runtime,
-      permission: permissions.nonDesign(
-        CapabilityRules.fromConfig({ question: "allow", webfetch: "allow", panel: "allow" }),
-      ),
+      permission: permissions.nonDesign(),
     },
     control: {
       ...definitions.control,
       ...PrimaryAssistantRegistry.prompt("control", config).runtime,
-      permission: permissions.nonDesign(CapabilityRules.fromConfig({ panel: "allow" })),
+      permission: permissions.nonDesign(),
     },
     mission: {
       ...definitions.mission,
       ...PrimaryAssistantRegistry.prompt("mission", config).runtime,
-      permission: permissions.nonDesign(
-        CapabilityRules.fromConfig({
-          bash: "allow",
-          read: "allow",
-          glob: "allow",
-          search_code: "allow",
-          panel: "allow",
-          mission_state: "allow",
-          wait: "allow",
-          webfetch: "allow",
-          websearch: "allow",
-          memory: "allow",
-          question: "allow",
-        }),
-      ),
+      permission: permissions.nonDesign(CapabilityRules.fromConfig({ mission_state: "allow", wait: "allow" })),
     },
   }
   const materialized = materializeNativeAgentDefinitions({

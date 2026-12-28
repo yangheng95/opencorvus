@@ -58,8 +58,8 @@ export const RenderedSkeletonPreviewArtifactSchema = z
     message:
       "screenshot_artifact must point to a task-scoped visual-html-skeleton artifact, not temporary or localhost preview output",
   })
-  .refine(isRasterScreenshotArtifact, {
-    message: "screenshot_artifact must name a PNG, JPEG, or WebP file under visual-html-skeleton",
+  .refine((value) => artifactBasename(value).endsWith(".png"), {
+    message: "screenshot_artifact must name a generated PNG (.png) file under visual-html-skeleton",
   })
 
 export const EvidenceViewport = WebpageCaptureViewport.extend({ label: z.string().min(1).default("desktop") })
@@ -369,7 +369,7 @@ export const VisualValidationEvidenceBaseSchema = z
       .min(1)
       .describe("Rendered HTML entrypoint, normally visual-html-skeleton/index.html."),
     screenshot_artifact: RenderedSkeletonPreviewArtifactSchema.describe(
-      "Task-scoped rendered skeleton preview artifact under visual-html-skeleton produced from rendered_entrypoint; never a copied source reference image or temporary browser capture path.",
+      "Task-scoped rendered PNG preview artifact under visual-html-skeleton produced from rendered_entrypoint; never a copied source reference image or temporary browser capture path.",
     ),
     renderer: z
       .enum(["task_scoped_backend_browser", "node_playwright_static_file", "preview_target_browser"])
@@ -415,7 +415,7 @@ export const ReferenceVisualValidationEvidenceSchema = VisualValidationEvidenceB
   kind: z
     .literal("reference_comparison")
     .describe(
-      "Rendered comparison against an explicitly declared source reference; this branch alone carries the source-reference digest and optional visual-diff artifact.",
+      "A rendered comparison requires the declared source reference and its digest, the generated comparison manifest (diff_artifact) and its digest (diff_sha256).",
     ),
   source_reference_artifact: z
     .string()
@@ -438,7 +438,7 @@ export const VisualValidationEvidenceSchema = z.discriminatedUnion("kind", [
 export type VisualValidationEvidence = z.infer<typeof VisualValidationEvidenceSchema>
 
 export const VisualValidationEvidenceListDescription =
-  "Structured rendered-screenshot evidence for visual-html-skeleton acceptance. Required when frontend_project.role=visual_baseline_input. A render_review records rendered-original inspection without source-reference fields; only a reference_comparison binds the rendered artifact to an explicitly declared source reference, its digest, and an optional diff artifact. Every item records the rendered entrypoint, task-scoped renderer, rendered screenshot artifact and digest, viewport dimensions, capture mode, and review status. Text-only screenshot paths do not satisfy visual baseline acceptance."
+  "Structured rendered-screenshot evidence for visual-html-skeleton acceptance. Required when frontend_project.role=visual_baseline_input. A render_review records rendered-original inspection without source-reference fields; only a reference_comparison binds the rendered artifact to an explicitly declared source reference, its digest, and the required comparison manifest (diff_artifact) and its digest (diff_sha256). Every item records the rendered entrypoint, task-scoped renderer, rendered PNG screenshot artifact and digest, viewport dimensions, capture mode, and review status. Text-only screenshot paths do not satisfy visual baseline acceptance."
 
 export const CompetitorReferenceEvidenceSchema = z
   .object({

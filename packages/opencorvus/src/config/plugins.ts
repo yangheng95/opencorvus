@@ -347,8 +347,12 @@ export async function loadPlugin(dir: string) {
   return plugins
 }
 
+function modulePath(specifier: string): string {
+  return Filesystem.normalizeForCompare(fileURLToPath(specifier))
+}
+
 /**
- * Extracts a canonical plugin name from a plugin specifier.
+ * Extracts a display name from a plugin specifier.
  * - File manifests are identified by the declared service. Modules use the filename stem.
  * - For npm packages: extracts package name without version
  *
@@ -357,21 +361,10 @@ export async function loadPlugin(dir: string) {
  * getPluginName("oh-my-opencorvus@2.4.3") // "oh-my-opencorvus"
  * getPluginName("@scope/pkg@1.0.0") // "@scope/pkg"
  */
-function fileModuleStem(specifier: string): string {
-  try {
-    const filePath = fileURLToPath(specifier)
-    const canonical = process.platform === "win32" ? Filesystem.normalizeForCompare(filePath) : filePath
-    return path.parse(canonical).name
-  } catch {
-    const stem = path.parse(decodeURIComponent(new URL(specifier).pathname)).name
-    return process.platform === "win32" ? stem.toLowerCase() : stem
-  }
-}
-
 export function getPluginName(plugin: string): string {
   if (plugin.startsWith("file://")) {
     if (pluginFileKind(plugin) !== "module") return "service:" + readPluginManifest(plugin).manifest.serviceID
-    return fileModuleStem(plugin)
+    return path.parse(modulePath(plugin)).name
   }
   const lastAt = plugin.lastIndexOf("@")
   if (lastAt > 0) {
@@ -381,7 +374,7 @@ export function getPluginName(plugin: string): string {
 }
 
 /**
- * Deduplicates plugins by name, with later entries (higher priority) winning.
+ * Deduplicates plugins by resolved module, service or package identity, with later entries (higher priority) winning.
  * Priority order (highest to lowest):
  * 1. Local plugin/ directory
  * 2. Local opencorvus.jsonc
@@ -392,18 +385,18 @@ export function getPluginName(plugin: string): string {
  * we reverse, deduplicate (keeping first occurrence), then restore order.
  */
 export function deduplicatePlugins(plugins: string[]): string[] {
-  // seenNames: canonical plugin names for duplicate detection
-  // e.g., "oh-my-opencorvus", "@scope/pkg"
-  const seenNames = new Set<string>()
+  const seen = new Set<string>()
 
   // uniqueSpecifiers: full plugin specifiers to return
   // e.g., "oh-my-opencorvus@2.4.3", "file:///path/to/plugin.js"
   const uniqueSpecifiers: string[] = []
 
   for (const specifier of plugins.toReversed()) {
-    const name = getPluginName(specifier)
-    if (!seenNames.has(name)) {
-      seenNames.add(name)
+    const identity = specifier.startsWith("file://") && pluginFileKind(specifier) === "module"
+      ? "module:" + modulePath(specifier)
+      : getPluginName(specifier)
+    if (!seen.has(identity)) {
+      seen.add(identity)
       uniqueSpecifiers.push(specifier)
     }
   }

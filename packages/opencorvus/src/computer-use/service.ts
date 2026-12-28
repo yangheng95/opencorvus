@@ -41,10 +41,15 @@ function destroyedSession(sessionId: string): ComputerToolResult {
   }
 }
 
+interface AttachedSession extends ComputerSessionEntry {
+  readonly configuredScope: ComputerUseConfig["default_capture_scope"]
+  readonly agentCursor: boolean
+}
+
 interface ComputerOwner {
   controller: AbortController
   operations: Map<Promise<unknown>, string | undefined>
-  session?: ComputerSessionEntry
+  session?: AttachedSession
   cleanupID?: string
   closing?: Promise<void>
 }
@@ -107,7 +112,7 @@ export class ComputerUseService {
     }
   }
 
-  private requireSession(ownerSessionID: string, sessionId: string): ComputerSessionEntry {
+  private requireSession(ownerSessionID: string, sessionId: string): AttachedSession {
     const entry = this.owners.get(ownerSessionID)?.session
     if (!entry || entry.sessionId !== sessionId) {
       throw new ComputerUseError(
@@ -183,6 +188,10 @@ export class ComputerUseService {
     }
   }
 
+  private toolStatus(entry: AttachedSession) {
+    return { ...this.toStatus(entry), configuredScope: entry.configuredScope, agentCursor: entry.agentCursor }
+  }
+
   async session(
     ownerSessionID: string,
     input: ComputerSessionParams,
@@ -235,14 +244,29 @@ export class ComputerUseService {
                 this.revoke(entry, "Native session ended.")
                 owner.session = entry = undefined
               }
-              if (entry) control.throwIfAborted()
+              if (entry) {
+                control.throwIfAborted()
+                if (
+                  (params.session_id !== undefined && params.session_id !== entry.sessionId) ||
+                  (params.capture_scope !== undefined && params.capture_scope !== entry.configuredScope) ||
+                  (params.agent_cursor !== undefined && params.agent_cursor !== entry.agentCursor)
+                ) {
+                  throw new ComputerUseError(
+                    "COMPUTER_SESSION_IDENTITY_MISMATCH",
+                    "Attachment options conflict with the active session. Reuse its settings or destroy it before attaching with new settings.",
+                    { ...this.toolStatus(entry), recoverable: true },
+                  )
+                }
+              }
             }
             if (!entry) {
+              const configuredScope = params.capture_scope ?? config.default_capture_scope
+              const agentCursor = params.agent_cursor ?? config.agent_cursor
               const sessionId = `cs_${randomUUID()}`
               const started = await this.backend
                 .startSession({
                   sessionId,
-                  agentCursor: params.agent_cursor ?? config.agent_cursor,
+                  agentCursor,
                 })
                 .catch((error) => {
                   if (error instanceof NativeSessionCleanupError) owner.cleanupID = error.sessionId
@@ -256,7 +280,9 @@ export class ComputerUseService {
               entry = {
                 sessionId,
                 ownerSessionID,
-                scope: params.capture_scope ?? config.default_capture_scope,
+                scope: configuredScope,
+                configuredScope,
+                agentCursor,
                 driverVersion: started.driverVersion,
                 ownership: "agent",
                 abortController: new ComputerControl(),
@@ -266,7 +292,7 @@ export class ComputerUseService {
               this.recordOwnershipEvent(entry)
             }
             this.assertAgentOwned(entry)
-            const status = this.toStatus(entry)
+            const status = this.toolStatus(entry)
             return {
               title: `Computer session attached (${status.effectiveScope})`,
               output: JSON.stringify({ ...status, instructions: builtinGuidance("computer-use") }, null, 2),
@@ -276,7 +302,7 @@ export class ComputerUseService {
 
           if (params.action === "status" && params.session_id === undefined) {
             // Resolve the live owner under the same lock as attach and destroy.
-            const sessions = owner.session ? [this.toStatus(owner.session)] : []
+            const sessions = owner.session ? [this.toolStatus(owner.session)] : []
             return {
               title: "Computer session status",
               output: JSON.stringify({ sessions }, null, 2),
@@ -293,7 +319,7 @@ export class ComputerUseService {
           }
           const entry = this.requireSession(ownerSessionID, id)
           if (params.action === "status") {
-            const status = this.toStatus(entry)
+            const status = this.toolStatus(entry)
             return {
               title: `Computer session status (${status.ownership})`,
               output: JSON.stringify(status, null, 2),
@@ -306,7 +332,7 @@ export class ComputerUseService {
             if (!params.reason) {
               throw new ComputerUseError("COMPUTER_BACKEND_ERROR", "escalate_desktop requires an explicit `reason`.")
             }
-            if (entry.scope === "window") {
+            if (entry.configuredScope === "window") {
               throw new ComputerUseError(
                 "COMPUTER_DESKTOP_NOT_ESCALATED",
                 "This session was attached with window-only capture scope.",
@@ -318,7 +344,7 @@ export class ComputerUseService {
             control.throwIfAborted()
             entry.scope = "desktop"
             this.recordOwnershipEvent(entry)
-            const status = this.toStatus(entry)
+            const status = this.toolStatus(entry)
             return {
               title: "Computer session escalated to desktop scope",
               output: JSON.stringify(status, null, 2),

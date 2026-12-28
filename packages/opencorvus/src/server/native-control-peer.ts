@@ -40,16 +40,27 @@ const BrowserCommand = z.discriminatedUnion("action", [
 ])
 export type BrowserCommand = z.infer<typeof BrowserCommand>
 
-const Control = z.discriminatedUnion("kind", [
+// Parsing the public input here projects only the identity used by this kind of stop.
+export const ConversationAbortTarget = z.discriminatedUnion("stopKind", [
+  z.object({ stopKind: z.literal("foreground"), expectedInputMessageID: z.string().min(1) }),
+  z.object({ stopKind: z.literal("background"), expectedUpdatedAt: z.number() }),
+])
+
+const Control = z.union([
   z.strictObject({
     kind: z.literal("abort"), sessionID: z.string().min(1),
-    surface: z.enum(["session", "chat", "work"]),
+    surface: z.literal("session"),
     clearInbox: z.boolean(),
     stopBackground: z.boolean().optional(),
     inputMessageID: z.string().min(1).nullable(),
     expectedInputMessageID: z.string().min(1).optional(),
     expectedControlID: z.string().min(1).optional(),
-    expectedUpdatedAt: z.number().optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("abort"), sessionID: z.string().min(1),
+    surface: z.enum(["chat", "work"]),
+    inputMessageID: z.string().min(1).nullable(),
+    target: ConversationAbortTarget,
   }),
   z.strictObject({ kind: z.literal("list"), sessionID: z.string().min(1) }),
   z.strictObject({ kind: z.literal("browserOperator"), sessionID: z.string().min(1), command: BrowserCommand }),
@@ -138,9 +149,7 @@ function requestFor(control: Control, owner: Authority, signal: AbortSignal) {
           expectedInputMessageID: control.expectedInputMessageID,
           expectedControlID: control.expectedControlID,
         }
-      : control.expectedInputMessageID
-        ? { stopKind: "foreground", expectedInputMessageID: control.expectedInputMessageID }
-        : { stopKind: "background", expectedUpdatedAt: control.expectedUpdatedAt })
+      : control.target)
   } else if (control.kind === "computer") {
     headers.set("content-type", "application/json")
     const { sessionID, computerID, displayID } = control
@@ -303,9 +312,24 @@ function unavailable() {
 }
 
 export function sessionAbortPeer(
-  request: Request, sessionID: string, surface: "session" | "chat" | "work", clearInbox = false, expectedInputMessageID?: string, expectedUpdatedAt?: number,
-  expectedControlID?: string, stopBackground = false,
+  request: Request,
+  sessionID: string,
+  ...args:
+    | [
+        surface: "session",
+        clearInbox: boolean | undefined,
+        expectedInputMessageID: string | undefined,
+        expectedUpdatedAt: undefined,
+        expectedControlID: string | undefined,
+        stopBackground: boolean,
+      ]
+    | [surface: "chat" | "work", target: z.infer<typeof ConversationAbortTarget>]
 ) {
+  if (args[0] !== "session") {
+    const [surface, target] = args
+    return nativeControlPeer(request, { kind: "abort", sessionID, surface, target, inputMessageID: null })
+  }
+  const [surface, clearInbox = false, expectedInputMessageID, , expectedControlID, stopBackground] = args
   return nativeControlPeer(request, {
     kind: "abort",
     sessionID,
@@ -314,7 +338,6 @@ export function sessionAbortPeer(
     ...(stopBackground ? { stopBackground: true } : {}),
     inputMessageID: null,
     expectedInputMessageID,
-    expectedUpdatedAt,
     expectedControlID,
   })
 }
@@ -323,16 +346,20 @@ export function nativeControlPeer(request: Request, control: Control) {
   const generation = request.headers.get(ownerHeader)
   const owner = SessionPromptOwner.current(control.sessionID)
   const local = currentRuntimeProcessOccurrence()
+  const target = control.kind === "abort" && control.surface !== "session" ? control.target : undefined
+  const expectedInput = control.kind === "abort" && control.surface === "session"
+    ? control.expectedInputMessageID
+    : target?.stopKind === "foreground" ? target.expectedInputMessageID : undefined
   if (!owner || owner.project_id !== Instance.project.id || owner.directory !== Instance.directory) {
     if (owner || generation) return unavailable()
     return
   }
   if (owner.owner_occurrence_id === local.occurrenceID) {
     if (generation && generation !== owner.generation) return unavailable()
-    if (generation && control.kind === "abort" && !control.expectedControlID) {
+    if (generation && control.kind === "abort" && (control.surface !== "session" || !control.expectedControlID)) {
       const expected = request.headers.get(inputHeader)
       const current = SessionStatus.executionOccurrence(control.sessionID)
-      if (control.expectedInputMessageID && current?.inputMessageID !== control.expectedInputMessageID)
+      if (expectedInput && current?.inputMessageID !== expectedInput)
         return Response.json(false)
       // The same standby owner can run several inputs. A delayed interrupt
       // must never cross that boundary or clear a successor's queue.
@@ -348,8 +375,8 @@ export function nativeControlPeer(request: Request, control: Control) {
   if (observation === "unknown_live") return unavailable()
   if (control.kind === "abort") {
     const active = SessionPromptOwner.activeExecution(control.sessionID)
-    if (control.expectedUpdatedAt !== undefined && active) return Response.json(false)
-    if (control.expectedInputMessageID && active?.inputMessageID !== control.expectedInputMessageID)
+    if (target?.stopKind === "background" && active) return Response.json(false)
+    if (expectedInput && active?.inputMessageID !== expectedInput)
       return Response.json(false)
     if (active && (active.authority.generation !== owner.generation || !active.inputMessageID)) return unavailable()
     control = { ...control, inputMessageID: active?.inputMessageID ?? null }

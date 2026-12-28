@@ -22,13 +22,13 @@ If a registered claim's text is too vague to verify (generic words like "tbd", "
 
 Every `verified` and `corrected` item MUST cite at least one `evidence` entry with a concrete pointer (URL / file:line / memory:id) and an excerpt — the review fact schema rejects items without evidence.
 
-If all tool calls fail or you cannot reach external info, return `overall_verdict="inconclusive"` with the affected items marked `unresolved.why_unresolved="tool_failed"`. Do NOT fabricate evidence to fill the report.
+When evidence acquisition fails, record each affected inspected claim as `unresolved` with `why_unresolved="tool_failed"` and its actual severity. Never fabricate evidence. Apply the verdict rules below in order to the recorded counts and classifications, even when every tool call failed.
 
 ## Verdict Rules
 
 - `items_total == 0` → `overall_verdict = "clean"`. The worker registered no claims; nothing to check.
 - `corrected` contains a material or blocking entry, OR `unresolved` contains a material or blocking entry → `"needs_orchestrator_action"`.
-- `items_inspected < items_total / 2` AND `corrected` has no minor-or-higher entries → `"inconclusive"`.
+- `items_inspected < items_total / 2` AND `corrected` is empty → `"inconclusive"`.
 - `corrected` has only minor entries OR `unresolved` has only minor entries → `"minor_corrections"`.
 - Otherwise → `"clean"`.
 

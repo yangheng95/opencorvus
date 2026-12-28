@@ -167,7 +167,9 @@ function createWorkspace(
   configFile: string | undefined,
   configDeps: readonly string[],
   configVersion: string,
+  serviceKey: string,
 ) {
+  const configDirectory = configFile ? path.dirname(configFile) : root
   const defaults: ts.CompilerOptions = {
     allowJs: true,
     checkJs: true,
@@ -188,7 +190,7 @@ function createWorkspace(
   const parsedProject = ts.parseJsonConfigFileContent(
     config ?? {},
     configFile ? ts.sys : { ...ts.sys, readDirectory: () => [] },
-    root,
+    configDirectory,
     configFile ? { allowJs: true, noEmit: true } : defaults,
     configFile,
   )
@@ -206,7 +208,7 @@ function createWorkspace(
     }
     const rawNames =
       projectFileNames ??
-      ts.parseJsonConfigFileContent(config ?? {}, ts.sys, root, settings, configFile).fileNames
+      ts.parseJsonConfigFileContent(config ?? {}, ts.sys, configDirectory, settings, configFile).fileNames
     const nextByKey = new Map<string, string>()
     for (const name of rawNames) {
       if (!declaration.test(name)) continue
@@ -222,7 +224,7 @@ function createWorkspace(
   }
   const discoverProjectFiles = () => {
     const project = configFile
-      ? ts.parseJsonConfigFileContent(config ?? {}, ts.sys, root, settings, configFile)
+      ? ts.parseJsonConfigFileContent(config ?? {}, ts.sys, configDirectory, settings, configFile)
       : ts.parseJsonConfigFileContent(config ?? {}, ts.sys, root, settings)
     // Compiler roots include ambient declarations even when the reportable
     // sources have filled the workspace scan budget.
@@ -271,7 +273,7 @@ function createWorkspace(
     ...ts.sys,
     useCaseSensitiveFileNames: () => ts.sys.useCaseSensitiveFileNames,
     getCompilationSettings: () => settings,
-    getCurrentDirectory: () => root,
+    getCurrentDirectory: () => configDirectory,
     getDefaultLibFileName: (options) =>
       libDir ? path.join(libDir, ts.getDefaultLibFileName(options)) : ts.getDefaultLibFilePath(options),
     getScriptFileNames: () => {
@@ -339,6 +341,7 @@ function createWorkspace(
   }
 
   return {
+    owner: Filesystem.normalizeForCompare(root),
     configFile,
     configDeps,
     configVersion,
@@ -346,32 +349,10 @@ function createWorkspace(
     prepare,
     diagnostics,
     position,
-    projectFiles(paths: string[]) {
-      const discovered = discoverProjectFiles()
-      const merged = new Map<string, string>()
-      for (const candidate of [...paths, ...discovered]) {
-        if (!supportsScript(candidate) || declaration.test(candidate)) continue
-        const resolved = path.resolve(candidate)
-        const key = Filesystem.normalizeForCompare(resolved)
-        if (!merged.has(key)) merged.set(key, resolved)
-      }
-      files = [...merged.values()].slice(0, maxFiles)
-      buffer = undefined
-      if (paths.length > 0) {
-        const requested = new Map<string, string>()
-        for (const candidate of paths) {
-          if (!supportsScript(candidate) || declaration.test(candidate)) continue
-          const resolved = path.resolve(candidate)
-          const key = Filesystem.normalizeForCompare(resolved)
-          if (!requested.has(key)) requested.set(key, resolved)
-        }
-        return [...requested.values()]
-      }
-      return files
-    },
+    projectFiles: discoverProjectFiles,
     touch(ms: number) {
       clearTimeout(timer)
-      timer = setTimeout(() => disposeWorkspace(root), ms)
+      timer = setTimeout(() => disposeService(serviceKey), ms)
       timer.unref?.()
     },
     dispose() {
@@ -381,31 +362,50 @@ function createWorkspace(
   }
 }
 
-export function disposeWorkspace(root: string) {
-  const key = Filesystem.normalizeForCompare(root)
+function disposeService(key: string) {
   services.get(key)?.dispose()
   services.delete(key)
 }
 
-export function disposeAll() {
-  for (const root of services.keys()) disposeWorkspace(root)
+export function disposeWorkspace(root: string) {
+  const owner = Filesystem.normalizeForCompare(root)
+  for (const [key, service] of services) {
+    if (service.owner === owner) disposeService(key)
+  }
 }
 
-function workspace(root: string, idle?: number) {
-  const key = Filesystem.normalizeForCompare(root)
-  const config = ["tsconfig.json", "jsconfig.json"].map((file) => path.join(root, file)).find(ts.sys.fileExists)
+export function disposeAll() {
+  for (const key of services.keys()) disposeService(key)
+}
+
+function owningConfig(root: string, file?: string) {
+  let directory = file ? path.dirname(path.resolve(file)) : path.resolve(root)
+  while (Filesystem.contains(root, directory)) {
+    for (const name of ["tsconfig.json", "jsconfig.json"]) {
+      const candidate = path.join(directory, name)
+      if (ts.sys.fileExists(candidate) && workspaceRelative(root, candidate)) return candidate
+    }
+    const parent = path.dirname(directory)
+    if (parent === directory) break
+    directory = parent
+  }
+}
+
+function workspace(root: string, idle?: number, file?: string) {
+  const config = owningConfig(root, file)
+  const key = Filesystem.normalizeForCompare(root) + "\0" + (config ? Filesystem.normalizeForCompare(config) : "")
   let current = services.get(key)
   if (current) {
     const currentStamp = configStamp(root, current.configDeps)
     if (current.configFile !== config || current.configVersion !== currentStamp) {
-      disposeWorkspace(root)
+      disposeService(key)
       current = undefined
     }
   }
-  if (!current && services.size >= maxWorkspaces) disposeWorkspace(services.keys().next().value!)
+  if (!current && services.size >= maxWorkspaces) disposeService(services.keys().next().value!)
   if (!current) {
     const deps = collectConfigDependencyPaths(config)
-    current = createWorkspace(root, config, deps, configStamp(root, deps))
+    current = createWorkspace(root, config, deps, configStamp(root, deps), key)
   }
   services.delete(key)
   services.set(key, current)
@@ -419,13 +419,13 @@ export function diagnostics(root: string, file: string, content?: string, idle?:
 
 /** Workspace aggregation needs every severity before it clips display items. */
 export function documentDiagnostics(root: string, file: string, content?: string, idle?: number) {
-  const project = workspace(root, idle)
+  const project = workspace(root, idle, file)
   project.prepare(file, content)
   return project.diagnostics(file)
 }
 
 export function hover(root: string, file: string, line: number, character: number, content?: string, idle?: number) {
-  const project = workspace(root, idle)
+  const project = workspace(root, idle, file)
   project.prepare(file, content)
   const pos = project.position(file, line, character)
   if (!pos) return { found: false }
@@ -444,7 +444,8 @@ export function hover(root: string, file: string, line: number, character: numbe
   }
 }
 
-export function definition(
+function navigation(
+  operation: "getDefinitionAtPosition" | "getReferencesAtPosition",
   root: string,
   file: string,
   line: number,
@@ -452,17 +453,25 @@ export function definition(
   content?: string,
   idle?: number,
 ) {
-  const project = workspace(root, idle)
+  const project = workspace(root, idle, file)
   project.prepare(file, content)
   const pos = project.position(file, line, character)
   if (!pos) return []
-  return (project.service.getDefinitionAtPosition(file, pos.offset) ?? []).flatMap((target) => {
+  return (project.service[operation](file, pos.offset) ?? []).flatMap((target) => {
     const relative = workspaceRelative(root, target.fileName)
     const source = project.service.getProgram()?.getSourceFile(target.fileName)
     return source && relative
       ? [{ path: relative, ...span(source, target.textSpan.start, target.textSpan.length) }]
       : []
   })
+}
+
+export function definition(root: string, file: string, line: number, character: number, content?: string, idle?: number) {
+  return navigation("getDefinitionAtPosition", root, file, line, character, content, idle)
+}
+
+export function references(root: string, file: string, line: number, character: number, content?: string, idle?: number) {
+  return navigation("getReferencesAtPosition", root, file, line, character, content, idle)
 }
 
 export type Diagnostic = Omit<ReturnType<typeof diagnostics>[number], "severity" | "code" | "source"> & {
@@ -491,11 +500,9 @@ export async function workspaceProblems(
     inspect?: (file: string) => Promise<FileDiagnosticInspection>
   } = {},
 ) {
-  const project = workspace(root, options.idle)
   const paths = options.paths ?? []
-  const discovered = project.projectFiles(paths)
   const candidatesByKey = new Map<string, string>()
-  const sourceList = paths.length > 0 ? paths : discovered
+  const sourceList = paths.length > 0 ? paths : workspace(root, options.idle).projectFiles()
   for (const candidate of sourceList) {
     if (declaration.test(candidate)) continue
     const resolved = path.resolve(candidate)
@@ -527,7 +534,7 @@ export async function workspaceProblems(
     if (options.inspect) {
       summary = await options.inspect(file)
     } else {
-      const items = project.diagnostics(file)
+      const items = documentDiagnostics(root, file, undefined, options.idle)
       summary = {
         diagnostics: items,
         totalErrors: items.filter((item) => item.severity === "error").length,

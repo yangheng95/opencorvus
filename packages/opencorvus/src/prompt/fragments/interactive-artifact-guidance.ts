@@ -1,5 +1,5 @@
 const INTERACTIVE_ARTIFACT_RENDERER_SELECTION =
-  "`document@1` (Markdown), `table@1` (filterable/sortable/paginated rows), `chart@1` (inline-data Vega-Lite v6), `diagram@1` (Mermaid), `code@1`/`diff@1` (source), `candlestick@1` (OHLCV), `media@1`/`file-preview@1` (canonical project attachments), `map@1` (inline GeoJSON, no remote tiles), `notebook@1` (display-only cells/outputs, never executes code), `presentation@1` (ordered Markdown slides, no HTML/scripts), `spreadsheet@1` (declarative cells/formulas, no macros/external links), `dashboard@1` (coordinated inline views/filters), `timeline@1`/`network@1`/`tree@1` (inline stable IDs), `terminal@1` (immutable ANSI replay), `model-3d@1` (canonical glTF 2.0/GLB attachments with embedded resources only)."
+  "`document@1` (Markdown), `table@1` (filterable/sortable/paginated rows), `chart@1` (inline-data Vega-Lite v6), `diagram@1` (Mermaid), `code@1`/`diff@1` (source), `candlestick@1` (OHLCV), `media@1`/`file-preview@1` (canonical project attachments), `map@1` (inline GeoJSON only, with an application-managed external basemap and offline rendering when unavailable. Never supply remote styles, tiles, scripts, or data), `notebook@1` (display-only cells/outputs, never executes code), `presentation@1` (ordered Markdown slides, no HTML/scripts), `spreadsheet@1` (declarative cells/formulas, no macros/external links), `dashboard@1` (coordinated inline views/filters), `timeline@1`/`network@1`/`tree@1` (inline stable IDs), `terminal@1` (immutable ANSI replay), `model-3d@1` (canonical glTF 2.0/GLB attachments with embedded resources only)."
 
 export const CHART_ARTIFACT_BAR_SPACING_GUIDANCE =
   "For separate categorical bars, omit mark.size and set scale.paddingInner on the categorical axis to preserve gaps after layout."
@@ -45,7 +45,6 @@ export const PUBLISH_INTERACTIVE_ARTIFACT_DESCRIPTION = [
   TABLE_ARTIFACT_DOWNLOAD_GUIDANCE,
   INTERACTIVE_ARTIFACT_MARKDOWN_RESOURCE_GUIDANCE,
   MODEL3D_ARTIFACT_VIEWING_GUIDANCE,
-  WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE,
 ].join(" ")
 
 export const CHAT_INTERACTIVE_ARTIFACT_EXAMPLE_INPUTS = {
@@ -86,5 +85,4 @@ export const CHAT_INTERACTIVE_ARTIFACT_GUIDANCE = [
   "Keep ordinary explanations, short lists, and small code snippets as normal Markdown text. When a structured chart, table, diagram, dashboard, presentation, spreadsheet, timeline, map, or 3D/media preview materially improves inspection, reveal `publish_interactive_artifact` via `capability_search` (if not already in your active tool definitions) and publish it in the same turn, then briefly summarize its controls without duplicating full data in prose.",
   "- After a connected Model Context Protocol (MCP) tool returns structured multi-item data, prefer the appropriate native interactive artifact when filtering, comparison, or item-by-item review materially improves the response.",
   "- Treat an automatically produced `mcp-app@1` as the sole interactive presentation for that tool result.",
-  `- ${WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE}`,
 ].join("\n")

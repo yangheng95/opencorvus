@@ -345,6 +345,7 @@ export namespace SessionInbox {
         active = !!owner.active && !owner.active.authority.inbox_closing
       }
       if (send) assertSessionNotArchivedInTransaction(db, input.sessionID, input.itemID)
+      if (send && input.kind === "send_now" && active) throw conflict()
       if (send && input.kind === "steer" && !active) {
         throw new SteerUnavailableError({
           sessionID: input.sessionID,
@@ -352,7 +353,7 @@ export namespace SessionInbox {
           message: "Current Session is not actively running; use send_now or resume instead",
         })
       }
-      const steered = send && active
+      const steered = send && input.kind === "steer"
       const current = positionsForUpdate(db, input.sessionID)
       if (!active) prepareTurnQueue(db, current)
       const fromIndex = current.nextTurn.findIndex((entry) => entry.id === input.itemID)

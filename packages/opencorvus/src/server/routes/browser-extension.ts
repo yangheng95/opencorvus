@@ -168,13 +168,12 @@ export function BrowserExtensionRoutes() {
       async (c) => {
         const relay = c.env.extensionRelay
         return relay.bundle.exclusive(async () => {
-          BrowserExtensionRelay.unpair()
-          await relay.bundle.uninstall()
-          if (c.req.valid("json")?.resetMode !== false && (await Config.getGlobal()).browser?.mode === "extension") {
+          await relay.uninstall(async () => {
+            if (c.req.valid("json")?.resetMode === false || (await Config.getGlobal()).browser?.mode !== "extension") return
             await updateGlobalConfigPatchAtomic((config) =>
               config.browser?.mode === "extension" ? { browser: { mode: "isolated" } } : {},
             )
-          }
+          })
           return c.json(await status(relay))
         })
       },

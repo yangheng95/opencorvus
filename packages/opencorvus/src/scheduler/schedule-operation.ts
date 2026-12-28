@@ -24,10 +24,11 @@ const AutomationCreateFields = {
   reasoningEffort: z.string().min(1).optional().describe("Optional model reasoning-effort override"),
   scope: z
     .enum(["session", "project", "global"])
-    .default("session")
+    .optional()
     .describe("Where the automation runs; session resumes this conversation"),
   projectIds: z
     .array(z.string().min(1))
+    .min(1)
     .optional()
     .describe("Exact project IDs for project scope; defaults to the current project"),
 }
@@ -50,7 +51,7 @@ const AutomationUpdateFields = {
     .optional()
     .describe("Replacement reasoning-effort override, or null to clear it"),
   scope: z.enum(["session", "project", "global"]).optional().describe("Replacement execution scope"),
-  projectIds: z.array(z.string().min(1)).optional().describe("Replacement project targets for project scope"),
+  projectIds: z.array(z.string().min(1)).min(1).optional().describe("Replacement project targets for project scope"),
 }
 
 const ScheduleCreateParameters = z.object({
@@ -72,6 +73,12 @@ const ScheduleCreateEventParameters = z.object({
   oneShot: z.boolean().default(false).describe("Execute only once"),
   cooldownMs: z.number().int().min(0).optional().describe("Minimum ms between runs for this job"),
 })
+
+function normalizeTargetScope<T extends Record<string, unknown>>(input: T): T {
+  if (input.scope !== undefined || (input.action !== "create" && input.action !== "update")) return input
+  if (Array.isArray(input.projectIds) && input.projectIds.length) return { ...input, scope: "project" }
+  return input.action === "create" ? { ...input, scope: "session" } : input
+}
 
 export const ScheduleToolParameters = z
   .union([
@@ -103,16 +110,20 @@ export const ScheduleToolParameters = z
     z.object({ action: z.literal("list_event") }),
     z.object({ action: z.literal("cancel_event"), jobId: z.string().describe("The event task ID") }),
   ])
+  .overwrite(normalizeTargetScope)
   .superRefine((input, ctx) => {
     if (input.action !== "create" && input.action !== "update") return
+    if (input.projectIds && input.scope !== "project") {
+      ctx.addIssue({ code: "custom", path: ["projectIds"], message: "Project IDs require project scope" })
+    }
     const issue = AutomationService.executionModeIssue(input)
     if (issue) ctx.addIssue(issue)
   })
 
 export function normalizeScheduleToolInputForDigest(input: Record<string, unknown>): Record<string, unknown> {
-  if (input.action === "create") return ScheduleCreateParameters.parse(input)
-  if (input.action === "create_event") return ScheduleCreateEventParameters.parse(input)
-  return input
+  if (input.action === "create" || input.action === "create_event") return ScheduleToolParameters.parse(input)
+  // Replay hashes accepted mutations independently of current revision admission.
+  return normalizeTargetScope(input)
 }
 
 export function formatScheduleDefinitionResult(
@@ -161,7 +172,7 @@ export function formatScheduleEventCancellationResult(deleted: { id: string; nam
 export type ScheduleToolInput = z.infer<typeof ScheduleToolParameters>
 
 export async function executeScheduleToolInput(
-  params: ScheduleToolInput,
+  input: ScheduleToolInput,
   ctx: {
     sessionID: string
     projectID: string
@@ -171,19 +182,21 @@ export async function executeScheduleToolInput(
 ) {
   const projectID = ctx.projectID
   const occurrence = ctx.occurrence
+  const params = ScheduleToolParameters.parse(input)
   const causation = {
     occurrence,
-    inputDigest: scheduledToolInputDigest("schedule", normalizeScheduleToolInputForDigest(params)),
+    inputDigest: scheduledToolInputDigest("schedule", params),
+  }
+
+  function targetFor(scope: "session" | "project" | "global", projectIds?: string[]) {
+    if (scope === "session") return { scope, sessionId: ctx.sessionID }
+    if (scope === "project") return { scope, projectIds: projectIds ?? [projectID] }
+    return { scope }
   }
 
   switch (params.action) {
     case "create": {
-      const target =
-        params.scope === "session"
-          ? ({ scope: "session", sessionId: ctx.sessionID } as const)
-          : params.scope === "project"
-            ? ({ scope: "project", projectIds: params.projectIds ?? [projectID] } as const)
-            : ({ scope: "global" } as const)
+      const target = targetFor(params.scope!, params.projectIds)
       const automation = await AutomationService.createFromTool(
         {
           name: params.name,
@@ -211,14 +224,7 @@ export async function executeScheduleToolInput(
       )
     }
     case "update": {
-      const target =
-        params.scope === undefined
-          ? undefined
-          : params.scope === "session"
-            ? ({ scope: "session", sessionId: ctx.sessionID } as const)
-            : params.scope === "project"
-              ? ({ scope: "project", projectIds: params.projectIds ?? [projectID] } as const)
-              : ({ scope: "global" } as const)
+      const target = params.scope === undefined ? undefined : targetFor(params.scope, params.projectIds)
       const automation = await AutomationService.updateFromTool(
         {
           id: params.automationId,

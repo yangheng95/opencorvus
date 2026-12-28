@@ -203,8 +203,6 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
     { EngineEventLog },
     { EngineInteraction },
     PermissionAuthority,
-    { Command },
-    { Project },
   ] = await Promise.all([
     import("@/task-api"),
     import("@/protocol/scheduler-message"),
@@ -219,8 +217,6 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
     import("@/engine/event-log"),
     import("@/engine/interaction"),
     import("@/permission/authority-execution"),
-    import("../command"),
-    import("./project"),
   ])
 
   EngineService.bindTaskExecutionDirectoryInitializer(InstanceBootstrap)
@@ -293,9 +289,4 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
     initializeProjectCleanupControl(),
   )
   await mountIndependentEdgeSubsystems()
-  Bus.subscribe(Command.Event.Executed, async (payload) => {
-    if (payload.properties.name === Command.Default.INIT) {
-      await Project.setInitialized(Instance.project.id)
-    }
-  })
 }, validateInstanceConversationCapabilities)

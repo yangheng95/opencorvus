@@ -228,10 +228,9 @@ function conversationActivityRowsPage(
   const requested = JSON.stringify(scopes.map(scope => [
     scope.executionID, scope.sessionID, scope.inputMessageID, scope.cursor?.timeCreated, scope.cursor?.id,
   ]))
-  const rewind = beforeOrAt == null ? sql.empty() : sql`AND p.time_created <= ${beforeOrAt}`
+  const rewind = beforeOrAt == null ? sql.empty() : sql`AND time_created <= ${beforeOrAt}`
   const withinPage = sql`
     p.message_id = m.message_id
-    ${rewind}
     AND (m.cursor_time IS NULL OR (p.time_created, p.id) < (m.cursor_time, m.cursor_id))`
   return db.all<ConversationActivityQueryRow>(sql`
     WITH requested(execution_id, session_id, input_id, cursor_time, cursor_id) AS MATERIALIZED (
@@ -243,6 +242,7 @@ function conversationActivityRowsPage(
       FROM message
       WHERE session_id IN (SELECT session_id FROM requested)
         AND json_extract(data, '$.role') = 'assistant'
+        ${rewind}
     ), assistants AS MATERIALIZED (
       SELECT r.execution_id, r.session_id, m.id AS message_id, r.cursor_time, r.cursor_id
       FROM replies m JOIN requested r ON r.session_id = m.session_id AND r.input_id = m.input_id

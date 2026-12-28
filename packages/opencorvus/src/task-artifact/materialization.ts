@@ -25,13 +25,22 @@ import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { inventoryTree } from "./snapshot-catalog"
 import { committedTreeFiles, readCommittedBlobs } from "./committed-tree"
 
+export function materializedArtifactFilename(sha256: string, artifactPath: string): string {
+  // The physical component is ASCII. Keep the immutable identity and reserve the extension first.
+  const name = path.basename(artifactPath).replaceAll(/[^A-Za-z0-9._-]/gu, "_")
+  const prefix = `${sha256}-`
+  const budget = 255 - Buffer.byteLength(prefix)
+  const { name: stem, ext } = path.parse(name)
+  const extension = ext.length < budget ? ext : ""
+  return prefix + stem.slice(0, budget - extension.length) + extension
+}
+
 export async function materializeTaskArtifactResource(input: TaskArtifactReadAuthority & { ref: TaskArtifactRef }) {
   const { bytes, sha256 } = await readTaskArtifactContent(input)
-  const name = path.basename(input.ref.path).replaceAll(/[^A-Za-z0-9._-]/g, "_") || "artifact"
   const directory = ProjectRuntimePaths.taskArtifactReadMaterializationRoot(input.projectDirectory, input.taskID)
   const managed = { projectDirectory: input.projectDirectory, target: directory, context: "artifact_read materialization" }
   await assertManagedDirectoryPath({ ...managed, create: true })
-  const target = path.join(directory, `${sha256}-${name}`)
+  const target = path.join(directory, materializedArtifactFilename(sha256, input.ref.path))
   const stage = path.join(directory, `.${sha256}-${randomUUID()}.tmp`)
   const handle = await fs.open(stage, "wx", 0o600)
   try {

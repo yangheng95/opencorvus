@@ -56,7 +56,11 @@ const DeletePayload = z
   .strict()
 
 const Payload = z.discriminatedUnion("lifecycle", [CreatePayload, DeletePayload])
-export type CreateEntry = z.infer<typeof CreatePayload> & { occurrenceID: string; terminal: boolean }
+export type CreateEntry = z.infer<typeof CreatePayload> & {
+  occurrenceID: string
+  terminal: boolean
+  rollbackReason?: string
+}
 export type DeleteEntry = z.infer<typeof DeletePayload> & { occurrenceID: string; terminal: boolean }
 export type Entry = CreateEntry | DeleteEntry
 
@@ -104,6 +108,10 @@ function entryFromOccurrence(occurrence: DurablePublicationOccurrence): Entry {
     throw new Error(`Workspace lifecycle kind identity changed: ${occurrence.intent.occurrenceID}`)
   }
   if (occurrence.terminal?.outcome === "rolled_back") {
+    if (payload.lifecycle === "creating") {
+      const rollbackReason = z.string().min(1).parse(occurrence.terminal.payload.reason)
+      return { ...payload, occurrenceID: expected, terminal: true, rollbackReason }
+    }
     throw new Error(`Workspace lifecycle ${occurrence.intent.occurrenceID} is rolled back`)
   }
   return { ...payload, occurrenceID: expected, terminal: occurrence.terminal?.outcome === "committed" }

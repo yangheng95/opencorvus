@@ -84,7 +84,8 @@ test("actual HTTP output keeps complete UTF-8 prefixes and exact clipping metada
           expect(result.metadata).toEqual({
             originalBytes,
             shownBytes,
-            ...(item.clipped ? { omittedBytes } : {}),
+            omittedBytes,
+            truncated: item.clipped,
             webfetchOutputClipped: item.clipped,
             webfetchEmbeddedAttachmentCount: 0,
           })

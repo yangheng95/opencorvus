@@ -334,19 +334,15 @@ export namespace SessionInboxRunner {
     return result
   }
 
-  /**
-   * Dispatch a specific queued item immediately:
-   * - If the Session is running, promotes it to `next_step` steering.
-   * - If the Session is idle/parked, moves it to the head of `next_turn` and resumes draining.
-   */
+  /** Resume a parked queue with the selected input first. Active turns require explicit steering. */
   export function sendNow(input: { sessionID: string; directory: string; itemID: string }): {
-    mode: "steered" | "resumed"
+    mode: "resumed"
     view: SessionInbox.View
   } {
     SessionInbox.recoverDeadOwnerClaim(input.sessionID)
-    const { view, steered } = SessionInbox.move({ sessionID: input.sessionID, itemID: input.itemID, kind: "send_now" })
-    if (!steered) wakeAfterCommit(input.sessionID, input.directory, "resume", view.revision)
-    return { mode: steered ? "steered" : "resumed", view }
+    const { view } = SessionInbox.move({ sessionID: input.sessionID, itemID: input.itemID, kind: "send_now" })
+    wakeAfterCommit(input.sessionID, input.directory, "resume", view.revision)
+    return { mode: "resumed", view }
   }
 
   /**

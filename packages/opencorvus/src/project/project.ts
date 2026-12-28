@@ -5,6 +5,8 @@ import { ProjectInstanceContext, ProjectReplayContext } from "./instance-context
 import z from "zod"
 import { Filesystem } from "../util/filesystem"
 import path from "path"
+import { lstat } from "node:fs/promises"
+import { decodeText } from "@opencorvus-ai/util/text-decoding"
 import { randomUUID } from "crypto"
 import { and, Database, eq, NotFoundError } from "../storage/db"
 import { ProjectMaintenanceFenceTable, ProjectTable, registeredProject } from "./project.sql"
@@ -514,8 +516,18 @@ export namespace Project {
     writeAttributes(input.id, { icon_url: url, time_updated: Date.now() }, generation, input.worktree, expectedIconURL)
   }
 
-  export function setInitialized(id: string) {
-    writeAttributes(id, { time_initialized: Date.now() })
+  export async function completeInitialization(id: string) {
+    const { project, projectGeneration, worktree } = ProjectInstanceContext.use()
+    if (project.id !== id) throw new Error("Project initialization belongs to another project")
+    const instructions = path.join(worktree, "AGENTS.md")
+    try {
+      if (!(await lstat(instructions)).isFile()) throw new Error("Expected a regular file")
+      const content = decodeText(await Filesystem.readBytes(instructions), undefined, { fatal: true })
+      if (!content.trim() || content.includes("\0")) throw new Error("Expected non-empty text")
+    } catch (cause) {
+      throw new Error(`Project initialization requires a readable, non-empty AGENTS.md at ${instructions}`, { cause })
+    }
+    return writeAttributes(id, { time_initialized: Date.now() }, projectGeneration, project.worktree)
   }
 
   export function relocate(

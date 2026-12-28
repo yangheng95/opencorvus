@@ -158,7 +158,8 @@ for (const item of cases)
           expect(result.metadata).toEqual({
             originalBytes,
             shownBytes,
-            ...(item.clipped ? { omittedBytes } : {}),
+            omittedBytes,
+            truncated: item.clipped ?? false,
             webfetchOutputClipped: item.clipped ?? false,
             webfetchEmbeddedAttachmentCount: item.attachments?.length ?? 0,
           })

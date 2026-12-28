@@ -18,7 +18,7 @@ import { Question } from "@/question"
 import { awaitSessionPromptFinishedInScope, cancelSessionPromptInScope } from "@/engine/cancellation-scope"
 import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import { requestID as resolveRequestID } from "../error-handler"
-import { sessionAbortPeer } from "../native-control-peer"
+import { ConversationAbortTarget, sessionAbortPeer } from "../native-control-peer"
 import {
   RightSidebarConversationSessionResponse,
   ProjectConversationCreationConflictError,
@@ -401,15 +401,15 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
         const session = await assertRightSidebarConversationSession(sessionID, experience)
-        const { stopKind, expectedInputMessageID, expectedUpdatedAt } = c.req.valid("json")
-        const peer = sessionAbortPeer(c.req.raw, sessionID, experience, false, expectedInputMessageID, expectedUpdatedAt)
+        const target = ConversationAbortTarget.parse(c.req.valid("json"))
+        const peer = sessionAbortPeer(c.req.raw, sessionID, experience, target)
         if (peer) return peer
         // Keep admission synchronous through cancelSessionPromptInScope, including on the owning peer.
         if (session.time.archived !== undefined) return c.json(false)
-        if (stopKind === "foreground") {
-          if (!expectedInputMessageID || !SessionPromptState.ownsExecutingInput(sessionID, session.directory, expectedInputMessageID))
+        if (target.stopKind === "foreground") {
+          if (!SessionPromptState.ownsExecutingInput(sessionID, session.directory, target.expectedInputMessageID))
             return c.json(false)
-        } else if (session.time.updated !== expectedUpdatedAt || resolveSessionActivityStatus(sessionID) !== "idle") {
+        } else if (session.time.updated !== target.expectedUpdatedAt || resolveSessionActivityStatus(sessionID) !== "idle") {
           return c.json(false)
         }
         await closeRightSidebarConversationSession(

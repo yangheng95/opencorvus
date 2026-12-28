@@ -1,5 +1,6 @@
 import { officeOperationSignal, officeRendererIdentity, assertWorkArtifactRenderPng } from "../office-runtime-base"
 import path from "node:path"
+import { decodeUtf8Prefix } from "@/util/utf8"
 import fs from "node:fs/promises"
 import z from "zod"
 import {
@@ -30,6 +31,12 @@ import { officeDisplaySource } from "../office-source"
 import { officePreviewCharts } from "../office-chart"
 import { renderOfficeHtml } from "../office-html-render"
 import { reviewedWorkArtifactRenders } from "../reviewed-renders"
+
+export function officePreviewFilename(filename: string): string {
+  const suffix = "-preview.pdf"
+  const stem = Buffer.from(path.parse(filename).name)
+  return decodeUtf8Prefix(stem, 255 - Buffer.byteLength(suffix)) + suffix
+}
 
 export async function validateOfficeArtifact(input: Operation & { reviewedPreview?: Buffer }) {
   const started = performance.now(),
@@ -133,7 +140,7 @@ export async function validateOfficeArtifact(input: Operation & { reviewedPrevie
         currentProjectID,
         pdf,
         "application/pdf",
-        `${path.parse(source.filename ?? "office").name}-preview.pdf`,
+        officePreviewFilename(source.filename ?? "office"),
         input.abort,
       )
       const runtime = await (input.dependencies ?? defaultOfficeRuntimeDependencies).runtimeIdentity()

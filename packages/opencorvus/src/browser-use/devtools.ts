@@ -68,29 +68,34 @@ export async function evaluateExpression(expression: string) {
   }
 }
 
-export function inspectElement(target: { selector?: string; x?: number; y?: number }): BrowserInspectedElement | undefined {
+export function inspectElement(
+  target: { selector?: string; x?: number; y?: number },
+  query: (selector: string) => ArrayLike<Element> = selector => document.querySelectorAll(selector),
+): BrowserInspectedElement | undefined {
+  function unique(selector: string) {
+    const matches = query(selector)
+    if (matches.length === 1) return matches[0]
+  }
   const element = target.selector !== undefined
-    ? document.querySelector(target.selector)
+    ? unique(target.selector)
     : document.elementFromPoint(target.x!, target.y!)
   if (!element) return
   function selectorFor(node: Element) {
     const path: string[] = []
-    for (let current: Element | null = node; current && path.length < 4; current = current.parentElement) {
+    for (let current: Element | null = node; current; current = current.parentElement) {
       const id = current.id && `#${CSS.escape(current.id)}`
-      if (id && document.querySelectorAll(id).length === 1) {
-        path.unshift(id)
-        break
-      }
       const tag = current.localName
       const classes = Array.from(current.classList).slice(0, 2).map((name) => `.${CSS.escape(name)}`).join("")
-      let part = CSS.escape(tag) + classes
+      let part = id && unique(id) === current ? id : CSS.escape(tag) + classes
       const siblings = Array.from(current.parentElement?.children ?? []).filter((child) => child.localName === tag)
       if (siblings.filter((child) => child.matches(part)).length > 1) part += `:nth-of-type(${siblings.indexOf(current) + 1})`
       path.unshift(part)
-      if (document.querySelectorAll(path.join(" > ")).length === 1) break
+      const selector = path.join(" > ")
+      if (unique(selector) === node) return selector
     }
-    return path.join(" > ")
   }
+  const selector = selectorFor(element)
+  if (!selector) return
   const clean = (text?: string | null) => text?.trim().replace(/\s+/g, " ").slice(0, 240) || undefined
   const attribute = (name: string) => element.getAttribute(name)
   const labels = (element as HTMLInputElement).labels
@@ -105,7 +110,7 @@ export function inspectElement(target: { selector?: string; x?: number; y?: numb
   const { x, y, width, height } = element.getBoundingClientRect()
   const style = getComputedStyle(element)
   return {
-    tag: element.localName, id: element.id || undefined, classes: Array.from(element.classList), selector: selectorFor(element),
+    tag: element.localName, id: element.id || undefined, classes: Array.from(element.classList), selector,
     role: clean(attribute("role")), accessibleName, textPreview: clean(element.textContent), attributes, rect: { x, y, width, height },
     computedStyles: {
       display: style.display, position: style.position, color: style.color, backgroundColor: style.backgroundColor,

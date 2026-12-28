@@ -150,11 +150,51 @@ export namespace Workspace {
     })
   }
 
+  // The retained admission is the publication owner after a crash between
+  // journal rollback and settlement. Replaying a retired occurrence is read-only.
+  function settleRolledBackCreate(entry: CreateEntry, observeProcessOccurrence?: RuntimeProcessOccurrenceObserver) {
+    const admission = WorkspaceLifecycle.getCreateAdmission(entry.occurrenceID)
+    if (!admission || entry.rollbackReason === undefined) return
+    if (
+      admission.project_generation !== entry.projectGeneration ||
+      Instance.project.id !== entry.projectID ||
+      Instance.projectGeneration !== entry.projectGeneration
+    ) {
+      throw new WorkspaceLifecycleIdentityConflictError({
+        projectID: entry.projectID,
+        workspaceID: entry.workspaceID,
+        message: "Rolled-back workspace admission belongs to another project generation",
+      })
+    }
+    WorkspaceLifecycle.settleConflictingCreateAdmission({
+      occurrenceID: entry.occurrenceID,
+      projectID: entry.projectID,
+      workspaceID: entry.workspaceID,
+      observeProcessOccurrence,
+    })
+    if (WorkspaceLifecycle.getCreateAdmission(entry.occurrenceID)) {
+      throw new WorkspaceLifecycleAdmissionConflictError({
+        projectID: entry.projectID,
+        workspaceID: entry.workspaceID,
+        occurrenceID: entry.occurrenceID,
+        message: "Rolled-back workspace creation is still owned by another process",
+      })
+    }
+    GlobalBus.emit("event", {
+      directory: Instance.directory,
+      payload: {
+        type: Event.Failed.type,
+        occurrenceID: entry.occurrenceID,
+        properties: { message: `Workspace ${entry.workspaceID} creation rolled back: ${entry.rollbackReason}` },
+      },
+    })
+  }
+
   async function retireConflictingCreate(
     entry: CreateEntry,
+    reason: string,
     observeProcessOccurrence?: RuntimeProcessOccurrenceObserver,
   ): Promise<void> {
-    if (entry.terminal) return
     const directory = entry.plan.info.directory
     const referencedByAnotherRow = Database.use((db) =>
       db
@@ -174,13 +214,8 @@ export namespace Workspace {
         // Preserve any modified or externally owned worktree while retiring the rejected journal.
       }
     }
-    await WorkspaceLifecycle.rollback(entry, "cross_project_workspace_id_conflict")
-    WorkspaceLifecycle.settleConflictingCreateAdmission({
-      occurrenceID: entry.occurrenceID,
-      projectID: entry.projectID,
-      workspaceID: entry.workspaceID,
-      observeProcessOccurrence,
-    })
+    await WorkspaceLifecycle.rollback(entry, reason)
+    settleRolledBackCreate((await WorkspaceLifecycle.read(entry)) as CreateEntry, observeProcessOccurrence)
   }
 
   async function reduceCreate(
@@ -190,21 +225,32 @@ export namespace Workspace {
     return WorkspaceLifecycle.withWorkspaceIDOwner(entry.workspaceID, () =>
       WorkspaceLifecycle.withOwner(entry, async () => {
         const currentEntry = (await WorkspaceLifecycle.read(entry)) as CreateEntry
-        const expected = expectedCreateInfo(currentEntry)
-        const binding = {
-          projectID: expected.projectID,
-          workspaceID: expected.id,
-          directory: expected.config.directory,
-          branch: expected.branch,
+        if (currentEntry.rollbackReason !== undefined) {
+          settleRolledBackCreate(currentEntry, options.observeProcessOccurrence)
+          throw new WorkspaceLifecycleIdentityConflictError({
+            workspaceID: currentEntry.workspaceID,
+            projectID: currentEntry.projectID,
+            message: currentEntry.rollbackReason,
+          })
         }
-        try {
-          assertWorkspaceOwnership(binding)
-        } catch (error) {
-          if (error instanceof WorkspaceLifecycleIdentityConflictError && !currentEntry.terminal) {
-            await retireConflictingCreate(currentEntry, options.observeProcessOccurrence)
-          }
-          throw error
-        }
+        return advanceCreate(currentEntry, options)
+      }),
+    )
+  }
+
+  async function advanceCreate(
+    currentEntry: CreateEntry,
+    options: { admission?: CreateAdmission; observeProcessOccurrence?: RuntimeProcessOccurrenceObserver },
+  ): Promise<Info> {
+    try {
+      const expected = expectedCreateInfo(currentEntry)
+      const binding = {
+        projectID: expected.projectID,
+        workspaceID: expected.id,
+        directory: expected.config.directory,
+        branch: expected.branch,
+      }
+      assertWorkspaceOwnership(binding)
       const existing = persisted(expected.id, expected.projectID)
       if (currentEntry.terminal) {
         if (!existing || !sameInfo(existing, expected)) {
@@ -254,25 +300,14 @@ export namespace Workspace {
         }
         return existing
       }
-      const createAdmission =
-        options.admission ??
-        (() => {
-          try {
-            return WorkspaceLifecycle.acquireCreateAdmission({
-              projectID: currentEntry.projectID,
-              projectGeneration: currentEntry.projectGeneration,
-              workspaceID: currentEntry.workspaceID,
-              occurrenceID: currentEntry.occurrenceID,
-              plan: currentEntry.plan,
-              observeProcessOccurrence: options.observeProcessOccurrence,
-            })
-          } catch (error) {
-            if (error instanceof WorkspaceLifecycleIdentityConflictError) {
-              throw error
-            }
-            throw error
-          }
-        })()
+      const createAdmission = options.admission ?? WorkspaceLifecycle.acquireCreateAdmission({
+        projectID: currentEntry.projectID,
+        projectGeneration: currentEntry.projectGeneration,
+        workspaceID: currentEntry.workspaceID,
+        occurrenceID: currentEntry.occurrenceID,
+        plan: currentEntry.plan,
+        observeProcessOccurrence: options.observeProcessOccurrence,
+      })
       requireCurrentProjectGeneration(currentEntry.projectID, currentEntry.projectGeneration, currentEntry.workspaceID)
       const worktree = await Worktree.create({
         plan: currentEntry.plan,
@@ -328,57 +363,50 @@ export namespace Workspace {
 
       await beforeWorkspaceRowPublication?.(expected)
 
-      let inserted = false
-      try {
-        Database.immediateTransaction((db) => {
-          WorkspaceLifecycle.assertCreateAdmission(db, createAdmission)
-          assertWorkspaceOwnership(binding, db)
-          const project = db
-            .select({ generation: ProjectTable.generation })
-            .from(ProjectTable)
-            .where(eq(ProjectTable.id, currentEntry.projectID))
-            .get()
-          if (project?.generation !== currentEntry.projectGeneration) {
+      Database.immediateTransaction((db) => {
+        WorkspaceLifecycle.assertCreateAdmission(db, createAdmission)
+        assertWorkspaceOwnership(binding, db)
+        const project = db
+          .select({ generation: ProjectTable.generation })
+          .from(ProjectTable)
+          .where(eq(ProjectTable.id, currentEntry.projectID))
+          .get()
+        if (project?.generation !== currentEntry.projectGeneration) {
+          throw new WorkspaceLifecycleIdentityConflictError({
+            workspaceID: expected.id,
+            projectID: expected.projectID,
+            message: `Project generation changed before Workspace publication: ${expected.id}`,
+          })
+        }
+        const row = db.select().from(WorkspaceTable).where(eq(WorkspaceTable.id, expected.id)).get()
+        if (row) {
+          if (!sameInfo(fromRow(row), expected)) {
             throw new WorkspaceLifecycleIdentityConflictError({
               workspaceID: expected.id,
               projectID: expected.projectID,
-              message: `Project generation changed before Workspace publication: ${expected.id}`,
+              message: `Workspace ID already names another immutable workspace: ${expected.id}`,
             })
           }
-          const row = db.select().from(WorkspaceTable).where(eq(WorkspaceTable.id, expected.id)).get()
-          if (row) {
-            if (!sameInfo(fromRow(row), expected)) {
-              throw new WorkspaceLifecycleIdentityConflictError({
-                workspaceID: expected.id,
-                projectID: expected.projectID,
-                message: `Workspace ID already names another immutable workspace: ${expected.id}`,
-              })
-            }
-            return
-          }
-          db.insert(WorkspaceTable)
-            .values({ id: expected.id, branch: expected.branch, project_id: expected.projectID, config: expected.config })
-            .run()
-          inserted = true
-        })
-      } catch (error) {
-        if (error instanceof WorkspaceLifecycleIdentityConflictError) {
-          await retireConflictingCreate(currentEntry, options.observeProcessOccurrence)
+          return
         }
-        throw error
-      }
+        db.insert(WorkspaceTable)
+          .values({ id: expected.id, branch: expected.branch, project_id: expected.projectID, config: expected.config })
+          .run()
+      })
       await WorkspaceLifecycle.appendPhase(currentEntry, 4, "workspace_row_published")
       await WorkspaceLifecycle.commit(currentEntry)
       WorkspaceLifecycle.settleCreateAdmission(createAdmission)
-      if (inserted) {
-        GlobalBus.emit("event", {
-          directory: Instance.directory,
-          payload: { type: Event.Ready.type, properties: { name: currentEntry.plan.info.name } },
-        })
-      }
+      GlobalBus.emit("event", {
+        directory: Instance.directory,
+        payload: { type: Event.Ready.type, properties: { name: currentEntry.plan.info.name } },
+      })
       return expected
-      }),
-    )
+    } catch (error) {
+      if (error instanceof WorkspaceLifecycleIdentityConflictError && !currentEntry.terminal) {
+        await retireConflictingCreate(currentEntry, error.data.message, options.observeProcessOccurrence)
+      }
+      throw error
+    }
   }
 
   export const create = fn(
@@ -615,7 +643,7 @@ export namespace Workspace {
     for (const row of WorkspaceLifecycle.listCreateAdmissions()) {
       try {
         const entry = await WorkspaceLifecycle.get(row.project_id, row.workspace_id, "creating")
-        if (entry && !entry.terminal) continue
+        if (entry && (!entry.terminal || (entry.lifecycle === "creating" && entry.rollbackReason !== undefined))) continue
         const admission = WorkspaceLifecycle.acquireCreateAdmission({
           projectID: row.project_id,
           projectGeneration: row.project_generation,
@@ -631,7 +659,15 @@ export namespace Workspace {
     for (const entry of await WorkspaceLifecycle.currentEntries(undefined, observeProcessOccurrence)) {
       try {
         if (entry.terminal) {
-          if (entry.lifecycle === "deleting" && entry.removal.authority.kind === "project_delete") {
+          if (entry.lifecycle === "creating" && entry.rollbackReason !== undefined) {
+            await Instance.provideProjectIdentity({
+              directory: entry.plan.primaryDirectory,
+              fn: () => WorkspaceLifecycle.withWorkspaceIDOwner(entry.workspaceID, () =>
+                WorkspaceLifecycle.withOwner(entry, async () => settleRolledBackCreate(entry, observeProcessOccurrence)),
+              ),
+            })
+            result.recovered += 1
+          } else if (entry.lifecycle === "deleting" && entry.removal.authority.kind === "project_delete") {
             result.retainedProjectDeletion += 1
           } else if (entry.lifecycle === "deleting") {
             WorkspaceLifecycle.settleDeleteFrontier(entry, false)

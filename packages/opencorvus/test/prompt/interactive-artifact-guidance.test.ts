@@ -36,7 +36,6 @@ describe("interactive artifact prompt guidance", () => {
       TABLE_ARTIFACT_DOWNLOAD_GUIDANCE,
       INTERACTIVE_ARTIFACT_MARKDOWN_RESOURCE_GUIDANCE,
       MODEL3D_ARTIFACT_VIEWING_GUIDANCE,
-      WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE,
     ]) {
       expect(PUBLISH_INTERACTIVE_ARTIFACT_DESCRIPTION).toContain(clause)
       expect(initDesc).toContain(clause)
@@ -44,8 +43,7 @@ describe("interactive artifact prompt guidance", () => {
     }
   })
 
-  test("projects the completed Office delivery presentation through both tools and capability-bound Chat and Work guidance", async () => {
-    expect(PUBLISH_INTERACTIVE_ARTIFACT_DESCRIPTION).toContain(WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE)
+  test("projects the Office presentation contract through the delivery tool and reachable Work guidance", async () => {
     expect((await WorkArtifactDeliverTool.init()).description).toContain(WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE)
     const chatGuidance = renderCapabilityBoundGuidance({
       agentID: "chat",
@@ -55,9 +53,9 @@ describe("interactive artifact prompt guidance", () => {
     const workGuidance = renderCapabilityBoundGuidance({
       agentID: "work",
       permanentToolIDs: ["capability_search", "read"],
-      deferredToolIDs: ["publish_interactive_artifact"],
+      deferredToolIDs: ["publish_interactive_artifact", "work_artifact_deliver"],
     })
-    expect(chatGuidance).toContain(WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE)
+    expect(chatGuidance).toContain(CHAT_INTERACTIVE_ARTIFACT_GUIDANCE)
     expect(workGuidance).toContain(WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE)
   })
 

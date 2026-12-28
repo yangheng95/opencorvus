@@ -2,6 +2,7 @@ import z from "zod"
 import { Command } from "../command"
 import { Identifier } from "../id/id"
 import { fn } from "@opencorvus-ai/util/fn"
+import { SessionCommand } from "./command-exec"
 import { SessionPrompt } from "./prompt/execution"
 
 export namespace SessionInitializer {
@@ -16,14 +17,18 @@ export namespace SessionInitializer {
       extra: z.record(z.string(), z.any()).optional(),
     }),
     async (input) => {
-      return SessionPrompt.command({
-        sessionID: input.sessionID,
-        messageID: input.messageID,
-        model: input.providerID + "/" + input.modelID,
-        command: Command.Default.INIT,
-        arguments: "",
-        extra: input.extra,
-      })
+      return SessionCommand.command(
+        {
+          sessionID: input.sessionID,
+          messageID: input.messageID,
+          model: input.providerID + "/" + input.modelID,
+          command: Command.Default.INIT,
+          arguments: "",
+          extra: input.extra,
+        },
+        SessionPrompt.prompt,
+        "project_initialization",
+      )
     },
   )
 }

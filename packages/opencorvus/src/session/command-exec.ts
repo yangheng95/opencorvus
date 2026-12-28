@@ -30,6 +30,9 @@ import {
   type UserMessagePersistenceHooks,
 } from "./prompt/parts"
 import { PromptInput } from "./prompt/schema"
+import { isCompletedReplyToUserMessage } from "./reply-boundary"
+import { Project } from "../project/project"
+import { Instance } from "../project/instance"
 import { ProjectMemory } from "@/memory/project-memory"
 
 export namespace SessionCommand {
@@ -177,6 +180,7 @@ export namespace SessionCommand {
       input: PromptInput,
       hooks: { prepared: PreparedUserMessage; preflightBundle?: UserMessagePersistenceHooks["preflightBundle"] },
     ) => Promise<Message.WithParts>,
+    origin: "command" | "project_initialization" = "command",
   ) {
     log.info("command", input)
     // Capture inbox entries that were already ahead of this command when it
@@ -191,7 +195,14 @@ export namespace SessionCommand {
     return await runInCommandOrder(input.sessionID, async () => {
       const session = await Session.get(input.sessionID)
       assertSessionExecutionNotArchived(session, input.messageID ?? "command")
-      const cmd = await Command.get(input.command, input.sessionID)
+      const initializing = origin === "project_initialization"
+      if (
+        initializing &&
+        (session.projectID !== Instance.project.id || input.command !== Command.Default.INIT || !input.messageID)
+      ) {
+        throw new Error("Project initialization requires the active project's session and input message")
+      }
+      const cmd = initializing ? Command.initialization() : await Command.get(input.command, input.sessionID)
       const layers = await EffectiveConfig.layers({ sessionID: input.sessionID })
       const config = await layers.effective()
       const requestedAgentID = conversationExecutionAgent(session, cmd.agent ?? input.agent) ?? (await PrimaryAssistantRegistry.defaultID({ config }))
@@ -218,7 +229,7 @@ export namespace SessionCommand {
           ? { text: await readMcpTemplate(cmd, args, input.arguments), files: [] }
           : renderStaticTemplate(cmd, args, input.arguments)
 
-      const selected = cmd.model || input.model
+      const selected = initializing ? input.model : cmd.model || input.model
       const modelPreflight = await preflightUserMessageModel({
         prompt: {
           sessionID: input.sessionID,
@@ -288,6 +299,13 @@ export namespace SessionCommand {
           Database.use((db) => assertSessionExecutionNotArchivedInTransaction(db, input.sessionID, message.id)),
       })
 
+      if (
+        initializing && input.messageID &&
+        result.info.sessionID === session.id &&
+        isCompletedReplyToUserMessage(result, input.messageID)
+      ) {
+        await Project.completeInitialization(session.projectID)
+      }
       await Bus.publishAfterCommit(Command.Event.Executed, {
         name: input.command,
         sessionID: input.sessionID,

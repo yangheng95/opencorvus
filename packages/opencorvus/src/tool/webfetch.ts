@@ -315,8 +315,21 @@ export async function executeWebFetch(params: z.infer<typeof WebFetchParameters>
     const externalized = externalizeEmbeddedDataUrls([formatted, excerptText])
     const excerpt = decodeUtf8Prefix(Buffer.from(externalized.outputs[1]!, "utf8"), SOURCE_EXCERPT_MAX_BYTES).trim()
     if (excerpt) source.snippet = excerpt
+    const preview = await Truncate.formattedHead(
+      externalized.outputs[0]!,
+      { maxBytes: TEXT_OUTPUT_MAX_BYTES, sessionID: ctx.sessionID, executionAuthority },
+      ctx.executionSurface,
+      ({ originalBytes, shownBytes, omittedBytes }) =>
+        `[webfetch output clipped: ${shownBytes} of ${originalBytes} bytes shown, ${omittedBytes} bytes omitted from model context]`,
+    )
     return {
-      ...formatFetchedText(externalized.outputs[0]!, externalized.attachments),
+      output: preview.output,
+      metadata: {
+        ...preview.metadata,
+        webfetchOutputClipped: preview.metadata.truncated,
+        webfetchEmbeddedAttachmentCount: externalized.attachments.length,
+      },
+      ...(externalized.attachments.length ? { attachments: externalized.attachments } : {}),
       title,
       sources: [source],
     }
@@ -419,58 +432,6 @@ function externalizeEmbeddedDataUrls(texts: readonly string[]) {
     }),
   )
   return { outputs, attachments }
-}
-
-function formatFetchedText(
-  content: string,
-  attachments: ReturnType<typeof externalizeEmbeddedDataUrls>["attachments"],
-) {
-  // Converters own formatting; native text owns its whitespace. The output
-  // boundary applies the byte budget after the body and excerpt share attachment identities.
-  const originalBytes = Buffer.byteLength(content, "utf8")
-  if (originalBytes <= TEXT_OUTPUT_MAX_BYTES) {
-    return {
-      output: content,
-      metadata: {
-        originalBytes,
-        shownBytes: originalBytes,
-        webfetchOutputClipped: false,
-        webfetchEmbeddedAttachmentCount: attachments.length,
-      },
-      ...(attachments.length > 0 ? { attachments } : {}),
-    }
-  }
-
-  const lines = content.split("\n")
-  const shown: string[] = []
-  let shownBytes = 0
-  for (const line of lines) {
-    const lineBytes = Buffer.byteLength(line, "utf8")
-    const separatorBytes = shown.length === 0 ? 0 : 1
-    if (shownBytes + separatorBytes + lineBytes > TEXT_OUTPUT_MAX_BYTES) break
-    shown.push(line)
-    shownBytes += separatorBytes + lineBytes
-  }
-  if (shown.length === 0) {
-    const head = decodeUtf8Prefix(Buffer.from(content, "utf8"), TEXT_OUTPUT_MAX_BYTES)
-    shown.push(head)
-    shownBytes = Buffer.byteLength(head, "utf8")
-  }
-  const prefix = shown.join("\n")
-  const omittedBytes = originalBytes - shownBytes
-  return {
-    output:
-      prefix +
-      `\n\n[webfetch output clipped: ${shownBytes} of ${originalBytes} bytes shown, ${omittedBytes} bytes omitted from model context]`,
-    metadata: {
-      originalBytes,
-      shownBytes,
-      omittedBytes,
-      webfetchOutputClipped: true,
-      webfetchEmbeddedAttachmentCount: attachments.length,
-    },
-    ...(attachments.length > 0 ? { attachments } : {}),
-  }
 }
 
 function convertHTMLDocumentToMarkdown(document: ReturnType<typeof createDocument>, responseUrl: string): string {

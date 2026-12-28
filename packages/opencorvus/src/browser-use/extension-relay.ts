@@ -158,6 +158,7 @@ export class BrowserExtensionRelay {
   private static active?: BrowserExtensionRelay
   private static readonly listeners = new Map<string, BrowserExtensionRelay>()
   private readonly listenerRoot: string
+  private handoff?: { next?: BrowserExtensionRelay }
   private syncing = true
   private syncFailed = false
   private readonly waiting = new Set<Channel>()
@@ -167,12 +168,37 @@ export class BrowserExtensionRelay {
   readonly bundle: ExtensionBundle
 
   constructor(readonly port: number) {
-    this.bundle = new ExtensionBundle(port, () => BrowserExtensionRelay.listeners.get(this.listenerRoot) === this)
+    this.bundle = new ExtensionBundle(port, () => this.ownsInstallation())
     this.listenerRoot = this.bundle.root
-    BrowserExtensionRelay.listeners.set(this.listenerRoot, this)
+    const current = BrowserExtensionRelay.listeners.get(this.listenerRoot)
+    if (current?.handoff) current.handoff.next = this
+    else BrowserExtensionRelay.listeners.set(this.listenerRoot, this)
     void this.bundle.syncPortIfInstalled()
       .catch(() => { this.syncFailed = true })
       .finally(() => { this.syncing = false })
+  }
+
+  private ownsInstallation() {
+    return this.bundle.root === this.listenerRoot && BrowserExtensionRelay.listeners.get(this.listenerRoot) === this
+  }
+
+  // Called under bundle.exclusive. Registration can supersede a queued request,
+  // but cannot take ownership partway through revocation and the mode change.
+  async uninstall(resetMode: () => Promise<void>) {
+    if (!this.ownsInstallation()) return "superseded"
+    const transfer: { next?: BrowserExtensionRelay } = {}
+    this.handoff = transfer
+    try {
+      const active = BrowserExtensionRelay.active
+      if (active?.listenerRoot === this.listenerRoot) active.disconnect()
+      const result = await this.bundle.uninstall()
+      if (result === "not_installed") await resetMode()
+      return result
+    } finally {
+      this.handoff = undefined
+      if (transfer.next && !transfer.next.disposed) BrowserExtensionRelay.listeners.set(this.listenerRoot, transfer.next)
+      else if (transfer.next || this.disposed) BrowserExtensionRelay.listeners.delete(this.listenerRoot)
+    }
   }
 
   async portSyncStatus() {
@@ -256,7 +282,9 @@ export class BrowserExtensionRelay {
 
   dispose() {
     this.disposed = true
-    if (BrowserExtensionRelay.listeners.get(this.listenerRoot) === this) BrowserExtensionRelay.listeners.delete(this.listenerRoot)
+    if (!this.handoff && BrowserExtensionRelay.listeners.get(this.listenerRoot) === this) {
+      BrowserExtensionRelay.listeners.delete(this.listenerRoot)
+    }
     this.disconnect()
     for (const socket of this.waiting) socket.close(1001)
     this.waiting.clear()
@@ -279,7 +307,7 @@ export class BrowserExtensionRelay {
       await this.bundle.exclusive(async () => {
         const expected = await this.bundle.readToken()
         if (!this.waiting.has(socket) || this.disposed) return
-        if (!equal(token, expected)) return fail()
+        if (!this.ownsInstallation() || !equal(token, expected)) return fail()
         clearTimeout(timeout)
         this.waiting.delete(socket)
         BrowserExtensionRelay.active?.disconnect(true)

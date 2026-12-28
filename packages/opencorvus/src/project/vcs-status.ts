@@ -451,6 +451,12 @@ export const ReviewComparison = z.object({
   deletions: z.number(),
 })
 
+async function requireBranchHead(cwd: string) {
+  if (!(await hasHead(cwd))) {
+    throw new PrerequisiteError({ reason: "unborn_head", message: "Branch comparison requires a committed HEAD" })
+  }
+}
+
 /** Compare immutable revisions only. No dirty checkout or untracked files in a branch review. */
 export async function review(kind: "base" | "commit", revision: string): Promise<z.infer<typeof ReviewComparison>> {
   const cwd = gitDirectory()
@@ -475,6 +481,7 @@ export async function review(kind: "base" | "commit", revision: string): Promise
     if (revision.startsWith("-") || /[\0\r\n]/.test(revision)) invalid()
     const checked = await run(["check-ref-format", "--branch", revision])
     if (checked.exitCode || checked.text().trimEnd() !== revision) invalid()
+    await requireBranchHead(cwd)
     const matches = await Promise.all(["refs/heads/", "refs/remotes/"].map(prefix =>
       run(["show-ref", "--verify", "--hash", prefix + revision])))
     const refs = matches.filter(ref => ref.exitCode === 0)
@@ -505,9 +512,7 @@ export async function diff(mode: Mode, options?: DiffOptions): Promise<PhysicalF
     return diffAgainstRef(currentProject().directory, "HEAD", options)
   }
 
-  if (!(await hasHead(currentProject().directory))) {
-    throw new PrerequisiteError({ reason: "unborn_head", message: "vcs branch diff requires a committed HEAD" })
-  }
+  await requireBranchHead(currentProject().directory)
   const target = await defaultBranchRef(currentProject().directory)
   const ref = await mergeBase(currentProject().directory, target)
   return diffAgainstRef(currentProject().directory, ref, options)
