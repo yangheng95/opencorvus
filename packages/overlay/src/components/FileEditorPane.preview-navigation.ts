@@ -336,7 +336,7 @@ export function createPreviewNavigation(props: FileEditorPaneProps, state: Retur
     isBusy, activeEditor, retireDownload, resourceReady, missingLinkedSection, switchTextView,
     revealRenderedDocument, toggleDocumentOutline, jumpToDocumentSymbol, textNavigationTarget, runTextNavigation,
     findInFile, replaceInFile, handleGoToLineShortcut, expanded, expandLabel, syncExpanded, withDownload,
-    downloadCurrentFile, ownsRenderedPreview, claimPreviewFocus, setLastPane, lastPane, inPreview,
+    downloadCurrentFile, previewFocusTarget, ownsRenderedPreview, claimPreviewFocus, setLastPane, lastPane, inPreview,
     resetObservation, advanceLoadGeneration, refs,
   }
 }

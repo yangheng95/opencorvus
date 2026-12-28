@@ -485,11 +485,18 @@ export function createFileDraftActions(
         return opener.isConnected ? opener : null
       }
       if (!ownsTargetAfterRevert()) return null
-      const editorTarget =
-        pane?.querySelector<HTMLElement>('.cm-content[contenteditable="true"]') ??
-        pane?.querySelector<HTMLElement>(".file-editor-header button:enabled") ??
-        null
-      return editorTarget?.isConnected ? editorTarget : null
+      const isVisibleFocusable = (el: HTMLElement | null | undefined): el is HTMLElement =>
+        Boolean(el?.isConnected && el.clientWidth > 0 && el.clientHeight > 0 && !el.closest("[inert], [hidden]"))
+      if (inPreview()) {
+        const visiblePreview = preview.previewFocusTarget()
+        if (visiblePreview && preview.ownsRenderedPreview(visiblePreview)) return visiblePreview
+      }
+      const sourceContent = pane?.querySelector<HTMLElement>('.cm-content[contenteditable="true"]')
+      if (isVisibleFocusable(sourceContent)) return sourceContent
+      const fallbackPreview = preview.previewFocusTarget()
+      if (fallbackPreview && preview.ownsRenderedPreview(fallbackPreview)) return fallbackPreview
+      const headerButton = pane?.querySelector<HTMLElement>(".file-editor-header button:enabled")
+      return isVisibleFocusable(headerButton) ? headerButton : null
     }
     await showAppDialog({
       title: t("file_editor.revert_title"),
