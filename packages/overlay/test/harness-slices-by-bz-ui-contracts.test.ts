@@ -55,10 +55,11 @@ describe("Harness Slices BY-BZ overlay pure contracts", () => {
     expect(displayGuangzhou.length).toBeLessThanOrEqual(36)
 
     const longRequest =
-      "Check harbor vessel queue, berth turnover window, customs handover manifest, and confirm reconciliation id 台账编号 GZ-26 before dispatch."
+      "Reconcile shipments against the latest port manifest and hand off the signed Guangzhou checklist before weekend berth turnover. 台账编号 GZ-26"
     const excerpt = missionCardMatchExcerpt(longRequest, "GZ-26")
     expect(excerpt).toContain("GZ-26")
-    expect(excerpt.length).toBeLessThanOrEqual(80)
+    expect(excerpt.length).toBeLessThanOrEqual(42)
+    expect(excerpt.indexOf("GZ-26")).toBeLessThanOrEqual(24)
 
     const lines = missionCardSummaryLines(
       { title: guangzhou, requestText: longRequest, outcome: undefined, pendingPrompt: undefined },

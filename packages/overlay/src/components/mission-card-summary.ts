@@ -11,10 +11,11 @@ function normalizeInlineWhitespace(value: string): string {
 }
 
 /**
- * Center a concise snippet around the earliest search hit so a two-line board
- * card never hides the matching token behind its trailing clamp.
+ * Center a concise snippet around the earliest search hit so a two-line narrow
+ * board card (roughly 36-42 chars across 2 lines at 1280x720 110%) always
+ * keeps the matching token visible before its trailing clamp.
  */
-export function missionCardMatchExcerpt(text: string, searchQuery?: string, maxChars = 76): string {
+export function missionCardMatchExcerpt(text: string, searchQuery?: string, maxChars = 38): string {
   const normalized = normalizeInlineWhitespace(text)
   const terms = splitSearchTerms(searchQuery ?? "")
   if (!normalized || terms.length === 0 || normalized.length <= maxChars) return normalized
@@ -28,13 +29,18 @@ export function missionCardMatchExcerpt(text: string, searchQuery?: string, maxC
       bestLen = term.length
     }
   }
-  if (bestIndex < 0 || bestIndex + bestLen <= maxChars - 8) return normalized
-  const contextBefore = Math.max(12, Math.floor((maxChars - bestLen) / 2))
-  const start = Math.max(0, bestIndex - contextBefore)
-  const end = Math.min(normalized.length, start + maxChars)
-  const adjustedStart = Math.max(0, end - maxChars)
-  const slice = normalized.slice(adjustedStart, end).trim()
-  const prefix = adjustedStart > 0 ? "…" : ""
+  if (bestIndex < 0 || bestIndex + bestLen <= maxChars - 4) return normalized
+  const contextBefore = Math.min(16, Math.max(8, Math.floor((maxChars - bestLen) / 2)))
+  let start = Math.max(0, bestIndex - contextBefore)
+  if (start > 0) {
+    const nextBoundary = normalized.slice(start, bestIndex).search(/[\s—–\-:/|]/)
+    if (nextBoundary > 0 && nextBoundary <= 6 && bestIndex - (start + nextBoundary + 1) >= 6) {
+      start += nextBoundary + 1
+    }
+  }
+  const end = Math.min(normalized.length, Math.max(bestIndex + bestLen, start + maxChars))
+  const slice = normalized.slice(start, end).trim()
+  const prefix = start > 0 ? "…" : ""
   const suffix = end < normalized.length ? "…" : ""
   return `${prefix}${slice}${suffix}`
 }
