@@ -46,9 +46,17 @@ export function recordProviderActivityEvent(assistantMessageID: string, event: L
       return
     }
 
-    const request = db.select().from(ProviderActivityRequestTable)
-      .where(eq(ProviderActivityRequestTable.id, event.id)).get()
-    if (!request || request.assistant_message_id !== assistantMessageID) {
+    const requestWithOutcome = db
+      .select({
+        assistantMessageID: ProviderActivityRequestTable.assistant_message_id,
+        existingID: ProviderActivityOutcomeTable.id,
+        existingData: ProviderActivityOutcomeTable.data,
+      })
+      .from(ProviderActivityRequestTable)
+      .leftJoin(ProviderActivityOutcomeTable, eq(ProviderActivityOutcomeTable.request_id, ProviderActivityRequestTable.id))
+      .where(eq(ProviderActivityRequestTable.id, event.id))
+      .get()
+    if (!requestWithOutcome || requestWithOutcome.assistantMessageID !== assistantMessageID) {
       throw new Error(`Provider activity ${event.id} terminal receipt has no matching request.`)
     }
     const id = Identifier.deterministic("part", `provider-activity-outcome\0${event.id}`)
@@ -58,10 +66,11 @@ export function recordProviderActivityEvent(assistantMessageID: string, event: L
       ...(event.cls ? { error_class: event.cls } : {}),
       ...(event.error ? { error: event.error } : {}),
     }
-    const existing = db.select().from(ProviderActivityOutcomeTable)
-      .where(eq(ProviderActivityOutcomeTable.request_id, event.id)).get()
-    if (existing) {
-      if (existing.id !== id || JSON.stringify(existing.data) !== JSON.stringify(data)) {
+    if (requestWithOutcome.existingID !== null && requestWithOutcome.existingData !== null) {
+      if (
+        requestWithOutcome.existingID !== id ||
+        JSON.stringify(requestWithOutcome.existingData) !== JSON.stringify(data)
+      ) {
         // Two owning processes claiming different results is the Host bug this
         // refuses. Recovery's own verdict is not that: it is written precisely
         // because no owner was left to write one, and an activation lease can
@@ -69,11 +78,11 @@ export function recordProviderActivityEvent(assistantMessageID: string, event: L
         // late receipt would fault a Turn that recovery has already
         // terminalized, so the earlier verdict simply stands and the real
         // result is reported rather than lost silently.
-        if (existing.data.error?.name === PROVIDER_ACTIVITY_INTERRUPTION_ERROR_NAME) {
+        if (requestWithOutcome.existingData.error?.name === PROVIDER_ACTIVITY_INTERRUPTION_ERROR_NAME) {
           log.warn("provider activity returned after recovery declared its owner gone", {
             assistantMessageID,
             requestID: event.id,
-            recoveredOutcome: existing.data.outcome,
+            recoveredOutcome: requestWithOutcome.existingData.outcome,
             lateOutcome: event.outcome,
             lateErrorClass: event.cls,
           })
@@ -86,29 +95,20 @@ export function recordProviderActivityEvent(assistantMessageID: string, event: L
     db.insert(ProviderActivityOutcomeTable).values({ id, request_id: event.id, data, time_created: event.ts }).run()
     if (event.outcome === "aborted" || event.outcome === "failed") {
       const totalAttempts = Math.max(1, event.attempts ?? 1)
-      const measuredRow = db
-        .select({ count: sql<number>`count(*)` })
-        .from(ProviderUsageEventTable)
-        .where(
-          and(
-            eq(ProviderUsageEventTable.provider_activity_id, event.id),
-            sql`(${ProviderUsageEventTable.billing_status} != 'unknown' OR ${ProviderUsageEventTable.total_tokens} > 0)`,
-          ),
-        )
-        .get()
-      const measuredAttempts = Number(measuredRow?.count ?? 0)
-      const unmeasuredAttempts = Math.max(0, totalAttempts - measuredAttempts)
-      if (unmeasuredAttempts === 0) return
       const owner = db
         .select({
           sessionID: MessageTable.session_id,
           projectID: SessionTable.project_id,
           messageData: MessageTable.data,
+          measuredCount: sql<number>`(SELECT count(*) FROM ${ProviderUsageEventTable} WHERE ${ProviderUsageEventTable.provider_activity_id} = ${event.id} AND (${ProviderUsageEventTable.billing_status} != 'unknown' OR ${ProviderUsageEventTable.total_tokens} > 0))`,
         })
         .from(MessageTable)
         .leftJoin(SessionTable, eq(SessionTable.id, MessageTable.session_id))
         .where(eq(MessageTable.id, assistantMessageID))
         .get()
+      const measuredAttempts = Number(owner?.measuredCount ?? 0)
+      const unmeasuredAttempts = Math.max(0, totalAttempts - measuredAttempts)
+      if (unmeasuredAttempts === 0) return
       const messageRecord =
         owner?.messageData && typeof owner.messageData === "object"
           ? (owner.messageData as { role?: unknown; providerID?: unknown; modelID?: unknown; agent?: unknown })
