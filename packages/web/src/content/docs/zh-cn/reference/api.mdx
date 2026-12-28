@@ -395,7 +395,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
 | GET | `/panel/capabilities` | 列出面板能力 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `panel.capabilities` |
-| GET | `/panel/knowledge/memory` | 列出当前项目的记忆文件 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `panel.knowledge.memory.list` |
+| GET | `/panel/knowledge/memory` | 列出当前项目的记忆文件 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `panel.knowledge.memory.list` |
 | POST | `/panel/knowledge/memory/search` | 搜索记忆 请求体: `limit`, `query`, `resultUnit`; 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `panel.knowledge.memory.search` |
 | DELETE | `/panel/knowledge/memory/{id}` | 删除记忆文件 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `panel.knowledge.memory.delete` |
 | GET | `/panel/knowledge/memory/{id}` | 读取记忆文件的全部片段 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `panel.knowledge.memory.get` |
@@ -587,7 +587,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
-| GET | `/pty` | 列出伪终端会话 错误: `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.list` |
+| GET | `/pty` | 列出伪终端会话 错误: `BadRequestError`, `DirectoryRequiredError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.list` |
 | POST | `/pty` | 创建伪终端会话 请求体: `cwd`, `profileID`, `size`, `title`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `TerminalProfileConfigError`, `UnauthorizedError`. | `pty.create` |
 | DELETE | `/pty/{ptyID}` | 移除伪终端会话 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.remove` |
 | GET | `/pty/{ptyID}` | 读取伪终端会话 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `ProjectDirectoryIntegrityError`, `ProjectGitDiscoveryError`, `UnauthorizedError`. | `pty.get` |

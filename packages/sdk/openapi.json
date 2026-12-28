@@ -9093,6 +9093,10 @@
                 "pattern": "^msg.*",
                 "type": "string"
               },
+              "assistantSessionID": {
+                "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                "type": "string"
+              },
               "dispositionID": {
                 "format": "starts_with",
                 "pattern": "^art.*",
@@ -17075,7 +17079,7 @@
             "items": {
               "description": "Exact MCP server name without leading or trailing whitespace. Requires a non-whitespace character.",
               "minLength": 1,
-              "pattern": "\\S",
+              "pattern": "^\\S(?:.*\\S)?$",
               "type": "string"
             },
             "minItems": 1,
@@ -18042,11 +18046,18 @@
         "additionalProperties": false,
         "properties": {
           "command": {
-            "description": "Command and arguments to run the MCP server",
+            "description": "Command executable and arguments to run the MCP server",
             "items": {
               "type": "string"
             },
             "minItems": 1,
+            "prefixItems": [
+              {
+                "description": "Executable name or path to run the MCP server",
+                "pattern": "\\S",
+                "type": "string"
+              }
+            ],
             "type": "array"
           },
           "enabled": {
@@ -92521,7 +92532,7 @@
                   "name": {
                     "description": "Exact MCP server name without leading or trailing whitespace. Requires a non-whitespace character.",
                     "minLength": 1,
-                    "pattern": "\\S",
+                    "pattern": "^\\S(?:.*\\S)?$",
                     "type": "string"
                   }
                 },
@@ -92648,7 +92659,7 @@
                   "name": {
                     "description": "Exact MCP server name without leading or trailing whitespace. Requires a non-whitespace character.",
                     "minLength": 1,
-                    "pattern": "\\S",
+                    "pattern": "^\\S(?:.*\\S)?$",
                     "type": "string"
                   }
                 },
@@ -92792,7 +92803,7 @@
                   "name": {
                     "description": "Exact MCP server name without leading or trailing whitespace. Requires a non-whitespace character.",
                     "minLength": 1,
-                    "pattern": "\\S",
+                    "pattern": "^\\S(?:.*\\S)?$",
                     "type": "string"
                   }
                 },
@@ -92965,7 +92976,7 @@
                   "name": {
                     "description": "Exact MCP server name without leading or trailing whitespace. Requires a non-whitespace character.",
                     "minLength": 1,
-                    "pattern": "\\S",
+                    "pattern": "^\\S(?:.*\\S)?$",
                     "type": "string"
                   }
                 },
@@ -93133,7 +93144,7 @@
                   "name": {
                     "description": "Exact MCP server name without leading or trailing whitespace. Requires a non-whitespace character.",
                     "minLength": 1,
-                    "pattern": "\\S",
+                    "pattern": "^\\S(?:.*\\S)?$",
                     "type": "string"
                   },
                   "state": {
@@ -93313,7 +93324,7 @@
                   "name": {
                     "description": "Exact MCP server name without leading or trailing whitespace. Requires a non-whitespace character.",
                     "minLength": 1,
-                    "pattern": "\\S",
+                    "pattern": "^\\S(?:.*\\S)?$",
                     "type": "string"
                   }
                 },
@@ -93483,7 +93494,7 @@
                   "name": {
                     "description": "Exact MCP server name without leading or trailing whitespace. Requires a non-whitespace character.",
                     "minLength": 1,
-                    "pattern": "\\S",
+                    "pattern": "^\\S(?:.*\\S)?$",
                     "type": "string"
                   }
                 },
@@ -99697,6 +99708,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -99709,7 +99723,7 @@
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -100262,6 +100276,9 @@
                     "type": "string"
                   },
                   "request_id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "sessionID": {
@@ -100728,6 +100745,9 @@
                     "type": "string"
                   },
                   "request_id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "sessionID": {
@@ -106588,6 +106608,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -106600,7 +106623,7 @@
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -106679,6 +106702,7 @@
                   },
                   "title": {
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   }
                 },
@@ -107069,6 +107093,7 @@
                   },
                   "title": {
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   }
                 },
