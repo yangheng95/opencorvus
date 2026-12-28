@@ -49,6 +49,7 @@ export type ConversationExportLabels = {
   messageID: string
   created: string
   updated: string
+  lastSettledAt: string
   sessionData: string
   messageData: string
   structuredResponse: string
@@ -175,7 +176,7 @@ function exportedMessageText(text: string, destination: ConversationAttachmentDe
 /** Both downloads are projections of the same complete server snapshot. */
 export function conversationExport(exported: ConversationExportInput, options: ConversationExportOptions): { filename: string; mime: string; text: string } {
   if (options.format !== "json" && options.format !== "markdown") throw new ConversationExportError("INVALID_CONVERSATION_EXPORT", "format")
-  const { session, sessionID, title, created, updated, messages } = readConversationSnapshot(exported, options.sessionID)
+  const { session, sessionID, title, created, updated, lastSettledAt, messages } = readConversationSnapshot(exported, options.sessionID)
   const filenameTitle = title || sessionID
   const identitySuffix = ` - ${sessionID}`
   const suffixBytes = UTF8_ENCODER.encode(`${identitySuffix}.json`).byteLength
@@ -195,6 +196,7 @@ export function conversationExport(exported: ConversationExportInput, options: C
   const sections = [
     `# ${heading(title || sessionID)}`,
     `**${heading(labels.sessionID)}:** ${code(sessionID)}\n\n**${heading(labels.created)}:** ${date.format(created)}\n\n**${heading(labels.updated)}:** ${date.format(updated)}`,
+    ...(lastSettledAt === undefined ? [] : [`**${heading(labels.lastSettledAt)}:** ${date.format(lastSettledAt)}`]),
     originalData(labels.sessionData, session),
   ]
   if (messages.length === 0) sections.push(labels.empty)

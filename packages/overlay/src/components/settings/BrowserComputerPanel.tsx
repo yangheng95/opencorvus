@@ -1,4 +1,4 @@
-import { Show } from "solid-js"
+import { For, Show } from "solid-js"
 import { appStore } from "../../store/app"
 import { t } from "../../utils/i18n"
 import { formatErrorSummary } from "../../utils/error-details"
@@ -308,28 +308,36 @@ export default function BrowserComputerPanel() {
             </div>
           }
         />
-        <Show when={!health.loading && !health.error && healthSummary()?.status === "degraded"}>
-          <Feedback
-            tone="warning"
-            data-ui="settings-computer-health-issues"
-            details={
-              healthSummary()!.issues.length > 0
-                ? healthSummary()!
-                    .issues.map((check) => `[${check.status}] ${check.name}: ${check.message}`)
-                    .join("\n")
-                : undefined
-            }
-          >
-            {healthSummary()!.issues.length > 0
-              ? `${t("automation.computer.driver_health_issues_heading")} ${healthSummary()!
-                  .issues.map((check) => `${check.name} — ${check.message.trim().replace(/[.\u3002]+$/, "")}`)
-                  .join("; ")}`
-              : t("automation.computer.driver_health_degraded", {
-                  version: healthSummary()!.version,
-                  platform: healthSummary()!.platform,
-                  overall: healthSummary()!.overall,
-                })}
-          </Feedback>
+        <Show when={healthSummary()}>
+          {(summary) => (
+            <For each={["discovery", "capture", "control"] as const}>
+              {(capability) => (
+                <SettingsRow
+                  title={t(`automation.computer.readiness.${capability}`)}
+                  align="center"
+                  actions={
+                    <Badge tone={summary().readiness[capability] ? "ok" : "warn"}>
+                      {t(summary().readiness[capability]
+                        ? "automation.computer.driver_health_ok"
+                        : "automation.computer.driver_health_unavailable")}
+                    </Badge>
+                  }
+                />
+              )}
+            </For>
+          )}
+        </Show>
+        <Show when={healthSummary()} keyed>
+          {(summary) => summary.status === "degraded" && (
+            <Feedback
+              tone="warning"
+              data-ui="settings-computer-health-issues"
+              title={t("automation.computer.driver_health_issues_heading")}
+              details={summary.issues.map((check) => `[${check.status}] ${check.name}: ${check.message}`).join("\n")}
+            >
+              {t(summary.remediationKey)}
+            </Feedback>
+          )}
         </Show>
       </SettingsGroup>
 

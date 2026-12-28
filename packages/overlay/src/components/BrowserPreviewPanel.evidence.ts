@@ -1,7 +1,7 @@
-import { feedbackText } from "../utils/i18n"
 import { createEffect, createMemo, createResource, createSignal, onCleanup } from "solid-js"
 import {
-  loadTaskBrowserPreviewEvidence, loadTaskBrowserPreviewEvidenceCaptureObjectUrl, probeWebEmbedTarget,
+  browserPreviewEvidenceChoices, matchesBrowserPreviewEvidence, type ComparisonImageRole,
+  loadTaskBrowserPreviewEvidence, loadTaskBrowserPreviewEvidenceImageObjectUrl, probeWebEmbedTarget,
   type BrowserPreviewViewportID, type WebEmbedProbeResult,
 } from "../services/browser-preview"
 import { browserPreviewNativeSurfaceAvailable } from "../services/browser-preview-native"
@@ -11,9 +11,7 @@ import {
 } from "../utils/browser-history"
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import {
-  type BrowserPreviewLatestEvidenceScope, type BrowserPreviewLatestEvidenceResult, isAbortError,
-  type BrowserPreviewRenderedEvidence, type BrowserPreviewNativeScope,
-  type BrowserPreviewEvidenceImageLoadResult,
+  type BrowserPreviewLatestEvidenceScope, type BrowserPreviewLatestEvidenceResult, type BrowserPreviewNativeScope,
   type BrowserPreviewPanelProps,
 } from "./BrowserPreviewPanel.contract"
 import { browserPreviewErrorMessage } from "./BrowserPreviewPanel.format"
@@ -67,37 +65,56 @@ export function createBrowserEvidence(
     }
   }
   onCleanup(() => { retryFocus = undefined })
-  const latestEvidenceScope = createMemo<BrowserPreviewLatestEvidenceScope | undefined>(() => {
-    if (!panelActive() || isLive()) return undefined
-    const taskID = props.taskID()
-    const targetID = currentTarget()?.id
-    const evidenceID = currentTarget()?.latestEvidenceIDs?.[viewportID()]
-    const directory = props.directory()
-    if (!taskID || !directory || !targetID || !evidenceID) return undefined
-    return { taskID, directory, evidenceID, targetID, viewportID: viewportID(), authority: captureApiAuthority() }
+  const choices = createMemo(() => {
+    const target = currentTarget()
+    if (!panelActive() || !target?.id || !isApiAuthorityCurrent(target.authority) ||
+        target.taskID !== props.taskID() || target.directory !== props.directory().trim()) return []
+    return browserPreviewEvidenceChoices(target)
   })
-  let latestEvidenceAbort: AbortController | undefined
-  onCleanup(() => latestEvidenceAbort?.abort())
-  const [latestEvidence] = createResource(
-    latestEvidenceScope,
-    async (scope): Promise<BrowserPreviewLatestEvidenceResult> => {
-      latestEvidenceAbort?.abort()
-      const controller = new AbortController()
-      latestEvidenceAbort = controller
-      try {
-        return {
-          ...scope,
-          status: "loaded",
-          evidence: await loadTaskBrowserPreviewEvidence({ ...scope, signal: controller.signal }),
-        }
-      } catch (error) {
-        if (isAbortError(error)) throw error
-        return { ...scope, status: "failed", message: browserPreviewErrorMessage(error) }
-      } finally {
-        if (latestEvidenceAbort === controller) latestEvidenceAbort = undefined
+  const [chosenKey, setChosenKey] = createSignal<string>()
+  const selected = createMemo(() => choices().find((item) => item.selectionKey === chosenKey()))
+  const [imageRole, setImageRole] = createSignal<ComparisonImageRole>("source")
+  function selectEvidence(key?: string) {
+    setChosenKey(key)
+    setImageRole("source")
+  }
+  createEffect(() => {
+    if (chosenKey() && !selected()) selectEvidence()
+  })
+
+  const latestEvidenceScope = createMemo<BrowserPreviewLatestEvidenceScope | undefined>(() => {
+    const target = currentTarget()
+    if (!target?.id || !target.taskID || !target.directory) return
+    const choice = selected() ?? (!isLive() && target.status === "ready" && choices().find((item) =>
+      item.operationKind === "preview-capture" && item.viewportID === viewportID()))
+    if (!choice) return
+    return { taskID: target.taskID, directory: target.directory, choice, targetID: target.id, authority: target.authority }
+  })
+  const [result, setResult] = createSignal<BrowserPreviewLatestEvidenceResult>()
+  createEffect(() => {
+    const scope = latestEvidenceScope()
+    if (!scope) return
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+    const owns = () => !controller.signal.aborted && scope === latestEvidenceScope() && isApiAuthorityCurrent(scope.authority)
+    void loadTaskBrowserPreviewEvidence({
+      ...scope, evidenceID: scope.choice.evidenceID, signal: controller.signal,
+    }).then((evidence) => {
+      if (!owns()) return
+      if (evidence.taskID !== scope.taskID || evidence.targetID !== scope.targetID ||
+          !matchesBrowserPreviewEvidence(scope.choice, evidence)) {
+        setResult({ scope, status: "failed", message: { key: "browser_preview.evidence.mismatch" } })
+        return
       }
-    },
-  )
+      setResult({ scope, status: "loaded", evidence: { ...evidence, viewportID: scope.choice.viewportID } })
+    }, (error) => {
+      if (owns()) setResult({ scope, status: "failed", message: browserPreviewErrorMessage(error) })
+    })
+  })
+  const latestEvidence = createMemo(() => {
+    const latest = result()
+    return latest && latest.scope === latestEvidenceScope() ? latest : undefined
+  })
 
   const targetUrl = createMemo(() => currentTarget()?.url)
 
@@ -176,151 +193,77 @@ export function createBrowserEvidence(
     return mountBrowserHistory(taskID, directory, resolved.id, resolved.url)
   })
 
-  const renderedEvidence = createMemo<BrowserPreviewRenderedEvidence | undefined>(() => {
-    const resolved = currentTarget()
-    if (resolved?.status !== "ready" || !resolved.id) return undefined
-    const scope = latestEvidenceScope()
+  const renderedEvidence = createMemo(() => {
     const latest = latestEvidence()
-    const taskID = props.taskID()
-    const targetID = resolved.id
-    if (
-      !scope ||
-      !latest ||
-      !isApiAuthorityCurrent(latest.authority) ||
-      latest.status !== "loaded" ||
-      !taskID ||
-      !targetID
-    )
-      return undefined
-    if (
-      latest.taskID !== scope.taskID ||
-      latest.directory !== scope.directory ||
-      latest.targetID !== scope.targetID ||
-      latest.evidenceID !== scope.evidenceID ||
-      latest.viewportID !== scope.viewportID
-    ) {
-      return undefined
-    }
-    const evidence = latest.evidence
-    const selectedViewportID = viewportID()
-    if (evidence.taskID !== taskID || evidence.targetID !== targetID || evidence.viewportID !== selectedViewportID) {
-      return undefined
-    }
-    if (evidence.id !== scope.evidenceID) {
-      return undefined
-    }
-    return {
-      ...evidence,
-      viewportID: selectedViewportID,
-    }
+    return latest?.status === "loaded" ? latest.evidence : undefined
   })
   const currentLatestEvidenceError = createMemo(() => {
-    const scope = latestEvidenceScope()
-    if (!scope || latestEvidence.loading || renderedEvidence()) return undefined
     const latest = latestEvidence()
-    if (!latest || !isApiAuthorityCurrent(latest.authority) || latest.status !== "failed") return undefined
-    if (
-      latest.taskID !== scope.taskID ||
-      latest.directory !== scope.directory ||
-      latest.targetID !== scope.targetID ||
-      latest.evidenceID !== scope.evidenceID ||
-      latest.viewportID !== scope.viewportID
-    ) {
-      return undefined
-    }
-    return latest
+    return latest?.status === "failed" ? latest : undefined
   })
-  const currentLatestEvidenceLoading = createMemo(() =>
-    Boolean(latestEvidenceScope() && latestEvidence.loading && !renderedEvidence()),
-  )
+  const currentLatestEvidenceLoading = createMemo(() => Boolean(latestEvidenceScope() && !latestEvidence()))
   const previewActionPending = createMemo(() => targetLoading() || currentLatestEvidenceLoading())
 
-  function createEvidenceCapture(
+  function createEvidenceImages(
     nativePreviewScope: () => BrowserPreviewNativeScope | undefined,
     nodeSelectionEnabled: () => boolean,
   ) {
-    const evidenceForDisplay = createMemo(() => {
-      if (nodeSelectionEnabled()) return undefined
-      return renderedEvidence()
+    const evidenceForDisplay = createMemo(() =>
+      !selected() && (nodeSelectionEnabled() || isLive() || nativePreviewScope()) ? undefined : renderedEvidence(),
+    )
+    const imageRequest = createMemo(() => {
+      const evidence = evidenceForDisplay()
+      const scope = latestEvidenceScope()
+      if (!evidence || !scope) return
+      if (scope.choice.operationKind === "preview-capture" && !evidence.captureAvailable) return
+      const role = scope.choice.operationKind === "reference-comparison" ? imageRole() : "capture" as const
+      return { taskID: scope.taskID, directory: scope.directory, authority: scope.authority, evidenceID: evidence.id, role }
     })
-
-    const [captureImage, setCaptureImage] = createSignal<BrowserPreviewEvidenceImageLoadResult>()
+    type ImageResult = { request: ReturnType<typeof imageRequest> } & (
+      | { status: "loaded"; url: string; resourceUrl: string }
+      | { status: "failed"; message: string }
+    )
+    const [image, setImage] = createSignal<ImageResult>()
     createEffect(() => {
-      setCaptureImage(undefined)
-      if (!panelActive()) {
-        latestEvidenceAbort?.abort()
-        return
-      }
-      if (isLive() || nativePreviewScope()) return
-      const evidence = renderedEvidence()
-      const directory = props.directory()
-      if (!evidence?.captureAvailable || !evidence.id || !directory) return
-      const scope = {
-        taskID: evidence.taskID,
-        directory,
-        evidenceID: evidence.id,
-        viewportID: evidence.viewportID,
-        authority: captureApiAuthority(),
-      }
+      const request = imageRequest()
+      if (!request) return
       const controller = new AbortController()
       let acceptedUrl: string | undefined
       onCleanup(() => {
         controller.abort()
         if (acceptedUrl) URL.revokeObjectURL(acceptedUrl)
       })
-      const current = () => !controller.signal.aborted && isApiAuthorityCurrent(scope.authority) &&
-        panelActive() && !isLive() && !nativePreviewScope() && renderedEvidence() === evidence &&
-        props.directory() === directory
-      void loadTaskBrowserPreviewEvidenceCaptureObjectUrl({ ...scope, signal: controller.signal }).then(
-        (capture) => {
-          if (!current()) {
-            URL.revokeObjectURL(capture.url)
+      const owns = () => !controller.signal.aborted && request === imageRequest() && isApiAuthorityCurrent(request.authority)
+      void loadTaskBrowserPreviewEvidenceImageObjectUrl({ ...request, signal: controller.signal }).then(
+        (resource) => {
+          if (!owns()) {
+            URL.revokeObjectURL(resource.url)
             return
           }
-          acceptedUrl = capture.url
-          setCaptureImage({ ...scope, status: "loaded", url: capture.url, resourceUrl: capture.resourceUrl })
+          acceptedUrl = resource.url
+          setImage({ request, status: "loaded", ...resource })
         },
         (error) => {
-          if (current() && !isAbortError(error))
-            setCaptureImage({ ...scope, status: "failed", message: browserPreviewErrorMessage(error) })
+          if (owns()) setImage({ request, status: "failed", message: browserPreviewErrorMessage(error) })
         },
       )
     })
-    const currentCaptureImage = createMemo(() => {
-      const evidence = renderedEvidence()
-      const image = captureImage()
-      const directory = props.directory()
-      if (!evidence?.id || !image) return undefined
-      if (image.status !== "loaded" || !isApiAuthorityCurrent(image.authority)) return undefined
-      if (
-        image.taskID !== evidence.taskID ||
-        image.evidenceID !== evidence.id ||
-        image.viewportID !== evidence.viewportID ||
-        image.directory !== directory
-      ) {
-        return undefined
-      }
-      return image
+    const currentImage = createMemo(() => {
+      const latest = image()
+      return latest && latest.request === imageRequest() ? latest : undefined
     })
-    const currentCaptureImageError = createMemo(() => {
-      const evidence = renderedEvidence()
-      if (!evidence?.captureAvailable || !evidence.id) {
-        return undefined
-      }
-      const result = captureImage()
-      if (!result || result.status !== "failed" || !isApiAuthorityCurrent(result.authority)) return undefined
-      if (
-        result.taskID !== evidence.taskID ||
-        result.evidenceID !== evidence.id ||
-        result.viewportID !== evidence.viewportID ||
-        result.directory !== props.directory()
-      ) {
-        return undefined
-      }
-      return feedbackText({ key: "browser_preview.evidence.image_failed", diagnostic: result.message })
-    })
-
-    return { evidenceForDisplay, currentCaptureImage, currentCaptureImageError }
+    return {
+      evidenceForDisplay,
+      imageLoading: () => Boolean(imageRequest() && !currentImage()),
+      loadedImage: () => {
+        const current = currentImage()
+        return current?.status === "loaded" ? current : undefined
+      },
+      imageError: () => {
+        const current = currentImage()
+        return current?.status === "failed" ? current : undefined
+      },
+    }
   }
 
   const refs = {
@@ -333,6 +276,7 @@ export function createBrowserEvidence(
     currentTarget, isLive, panelActive, taskMount, targetUrl, previewActionPending, configuredBrowserMode,
     setBrowserEngine, setChosenEngine, acceptedWebProbe, activeWebPreviewUrl, webEmbedHostMode,
     canRetryTarget, targetLoading, currentLatestEvidenceLoading, currentLatestEvidenceError, webPreviewUrl,
-    browserEngine, retryTarget, refetchWebProbe, refs, createEvidenceCapture,
+    browserEngine, retryTarget, refetchWebProbe, refs, createEvidenceImages,
+    evidencePicker: { choices, selected, selectEvidence, imageRole, setImageRole },
   }
 }

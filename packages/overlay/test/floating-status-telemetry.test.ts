@@ -130,6 +130,8 @@ test("deriveFloatingTelemetrySnapshot accounts for active context tokens and cat
       totalTokens: 50_000,
       rawEstimatedTokens: 48_200,
       calibrated: true,
+      completeness: "complete",
+      provenance: { source: "request_calibrated" },
       hasActivePrefix: true,
       contextLimitTokens: 200_000,
       usableLimitTokens: 184_000,
@@ -145,6 +147,7 @@ test("deriveFloatingTelemetrySnapshot accounts for active context tokens and cat
       userDetail: { activeMessages: 2, textTokens: 1_400, mediaTokens: 1_600, mediaParts: 1 },
       assistantDetail: { activeSteps: 4, textTokens: 4_200, reasoningTokens: 1_800 },
       skillDetail: {
+        prerequisiteWarnings: [],
         mountedSkills: 8,
         loadedSkillsCount: 2,
         catalogTokens: 1_100,
@@ -218,6 +221,7 @@ test("deriveFloatingTelemetrySnapshot accounts for active context tokens and cat
   })
 
   expect(snapshot.context.hasComposition).toBe(true)
+  expect(snapshot.context).toMatchObject({ completeness: "complete", provenance: { source: "request_calibrated" } })
   expect(snapshot.context.usedTokens).toBe(50_000)
   expect(snapshot.context.limitTokens).toBe(200_000)
   expect(snapshot.context.limitSource).toBe("model")
@@ -424,6 +428,8 @@ test("deriveFloatingTelemetrySnapshot falls back to usableLimitTokens as runtime
     totalTokens: 25_600,
     rawEstimatedTokens: 25_600,
     calibrated: true,
+    completeness: "complete" as const,
+    provenance: { source: "request_calibrated" as const },
     hasActivePrefix: true,
     contextLimitTokens: null,
     usableLimitTokens: 256_000,
@@ -435,7 +441,7 @@ test("deriveFloatingTelemetrySnapshot falls back to usableLimitTokens as runtime
     systemDetail: { userPreferenceTokens: 0, coreTokens: 10_240, memoryTokens: 0, runtimeTokens: 0 },
     userDetail: { activeMessages: 1, textTokens: 5_120, mediaTokens: 0, mediaParts: 0 },
     assistantDetail: { activeSteps: 1, textTokens: 10_240, reasoningTokens: 0 },
-    skillDetail: { mountedSkills: 0, loadedSkillsCount: 0, catalogTokens: 0, schemaTokens: 0, loadedTokens: 0, skills: [] },
+    skillDetail: { prerequisiteWarnings: [], mountedSkills: 0, loadedSkillsCount: 0, catalogTokens: 0, schemaTokens: 0, loadedTokens: 0, skills: [] },
     toolDetail: { exposedTools: 0, activeToolCalls: 0, failedToolCalls: 0, schemaTokens: 0, callTokens: 0, tools: [] },
     subagentDetail: {
       totalSubagents: 0,
@@ -446,6 +452,22 @@ test("deriveFloatingTelemetrySnapshot falls back to usableLimitTokens as runtime
       ownTotalTokens: 0,
       subagents: [],
     },
+  }
+
+  const provenance = { source: "message_estimate" as const, checkpointMessageID: "msg_compaction" }
+  for (const totalTokens of [0, 2_560]) {
+    const metrics = computeContextWindowMetrics({
+      composition: {
+        ...baseComposition, completeness: "partial", provenance, calibrated: false, hasActivePrefix: false,
+        totalTokens, rawEstimatedTokens: totalTokens, categories: [],
+      },
+      prompt: { orderKey: "1", model: "custom-gw/my-model", inputTokens: 180_000, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      limitTokens: null,
+    })
+    expect(metrics).toMatchObject({
+      completeness: "partial", provenance, usedTokens: totalTokens, occupancyPct: totalTokens ? 1 : null,
+      freeTokens: null, freeWindowPct: null, usableRemainingTokens: null,
+    })
   }
 
   const defaultBudgetSnapshot = deriveFloatingTelemetrySnapshot({

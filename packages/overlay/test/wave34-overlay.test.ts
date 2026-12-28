@@ -152,7 +152,7 @@ test("accepted, deferred and refreshing suggestions belong to a single selection
   )
   const saved = {
     locale: "en-US" as const, items: [], stale: true, hasPersonalizationSignal: true,
-    scope: "project" as const, source: "personalized" as const, updatedAt: 1,
+    scope: "project" as const, source: "personalized" as const, updatedAt: 1, refreshState: "idle" as const,
   }
   const refreshed = { ...saved, stale: false, updatedAt: 2 }
   install((request) => (request.method === "GET" ? saved : refreshed))
@@ -173,6 +173,40 @@ test("accepted, deferred and refreshing suggestions belong to a single selection
   expect(controller.suggestions()).toEqual({ owner, accepted: successor, loading: false })
 })
 
+test.each(["leased", "refreshing", "backoff"] as const)("Welcome recovers a stale starter after %s", async (state) => {
+  const owner = {
+    authority: captureApiAuthority(), selectionEpoch: 1, directory: "/a", locale: "zh-CN",
+    launchMode: "code" as const, active: true,
+  }
+  const controller = createWelcomeSuggestionsController(() => owner, () => true)
+  const starter = {
+    scope: "project", locale: owner.locale, items: [], source: "starter", stale: true,
+    hasPersonalizationSignal: true, updatedAt: null, refreshState: "idle",
+  }
+  const ready = { ...starter, stale: false, source: "personalized", updatedAt: 123 }
+  const deadline = Date.now() + 20
+  const waiting = { ...starter, refreshState: state, [state === "backoff" ? "nextRetryAt" : "leaseExpiresAt"]: deadline }
+  const requests: string[] = []
+  const recovered = Promise.withResolvers<number>()
+  install((request) => {
+    requests.push(request.method)
+    if (request.method === "GET") return state === "backoff" ? starter : waiting
+    if (state === "backoff" && requests.length === 2) return waiting
+    recovered.resolve(Date.now())
+    return ready
+  })
+  try {
+    await controller.load()
+    expect(controller.suggestions()).toMatchObject({ accepted: waiting, loading: false })
+    expect(await recovered.promise).toBeGreaterThanOrEqual(deadline)
+    await Bun.sleep(0)
+    expect(controller.suggestions()).toMatchObject({ accepted: ready, loading: false })
+    expect(requests).toEqual(state === "backoff" ? ["GET", "POST", "POST"] : ["GET", "POST"])
+  } finally {
+    controller.retire()
+  }
+})
+
 test("refreshWelcomeSuggestions uses server-settled settlement instead of the 15s default transport timeout", async () => {
   const captured: TransportRequest[] = []
   const payload = {
@@ -182,6 +216,7 @@ test("refreshWelcomeSuggestions uses server-settled settlement instead of the 15
     stale: false,
     hasPersonalizationSignal: true,
     updatedAt: 123,
+    refreshState: "idle" as const,
     items: [],
   }
   install((request) => {

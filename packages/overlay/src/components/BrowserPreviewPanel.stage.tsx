@@ -1,7 +1,7 @@
 import { Disclosure } from "./ui/Disclosure"
-import { createEffect, For, Match, on, onCleanup, Show, Switch } from "solid-js"
-import { t } from "../utils/i18n"
-import { webCardReasonMessageKey } from "../services/browser-preview"
+import { createEffect, createMemo, For, Match, on, onCleanup, Show, Switch } from "solid-js"
+import { feedbackText, t } from "../utils/i18n"
+import { webCardReasonMessageKey, type ComparisonImageRole } from "../services/browser-preview"
 import { formatErrorDetails } from "../utils/error-details"
 import { BrowserLiveCanvas } from "./BrowserDockLive"
 import { BrowserExtensionCard } from "./BrowserExtensionCard"
@@ -9,6 +9,7 @@ import { Icon } from "./ui/Icon"
 import { PreviewableImage } from "./ImagePreview"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
+import { SegmentedControl } from "./ui/SegmentedControl"
 import { type BrowserPreviewPanelController } from "./BrowserPreviewPanel.controller"
 import { evidenceStatusLabel, viewportLabel } from "./BrowserPreviewPanel.format"
 import { type BrowserPreviewPanelProps } from "./BrowserPreviewPanel.contract"
@@ -24,7 +25,7 @@ export function renderBrowserStage(model: BrowserPreviewPanelController, props: 
     },
     preview: {
       webEmbedHostMode, refetchWebProbe, acceptedWebProbe, webCardUrlCopy, currentLatestEvidenceError,
-      nativePreviewScope, evidenceForDisplay, stageKind, currentCaptureImage, currentCaptureImageError,
+      nativePreviewScope, evidenceForDisplay, stageKind, evidencePicker, loadedImage, imageError, imageLoading,
     },
     navigation: {
       bindNativePreviewElement, addressExternalOpenSupported, addressActionBusy, addressNavigationAvailable,
@@ -32,6 +33,16 @@ export function renderBrowserStage(model: BrowserPreviewPanelController, props: 
     },
     refs,
   } = model
+  const comparison = () => {
+    const item = evidencePicker.selected()
+    return item?.operationKind === "reference-comparison" ? item : undefined
+  }
+  const imageLabels = createMemo<Record<ComparisonImageRole, string>>(() => ({
+    source: t("browser_preview.evidence.baseline"),
+    implementation: t("browser_preview.evidence.candidate"),
+    "side-by-side": t("browser_preview.evidence.side_by_side"),
+    diff: t("browser_preview.evidence.diff"),
+  }))
   let stageNode: HTMLDivElement | undefined
   let retryFocusOwned = false
   let retryFocusEpoch = 0
@@ -330,8 +341,8 @@ export function renderBrowserStage(model: BrowserPreviewPanelController, props: 
           <div class="browser-preview-empty" data-status="failed" data-ui="browser-preview-evidence-load-failed">
             <Icon name="status-failed" size="medium" />
             <p>{t("browser_preview.empty.evidence_failed")}</p>
-            <code>{currentLatestEvidenceError()?.evidenceID}</code>
-            <code>{currentLatestEvidenceError()?.message}</code>
+            <code>{currentLatestEvidenceError()?.scope.choice.evidenceID}</code>
+            <code>{feedbackText(currentLatestEvidenceError()?.message)}</code>
           </div>
         </Match>
         <Match when={stageKind() === "native-error"}>
@@ -492,49 +503,60 @@ export function renderBrowserStage(model: BrowserPreviewPanelController, props: 
             {(evidence) => (
               <section
                 class="browser-preview-evidence"
-                data-status={currentCaptureImageError() ? "failed" : evidence().status}
+                data-status={evidence().status}
                 data-ui="browser-preview-evidence"
               >
                 <div class="browser-preview-evidence-header">
                   <Icon
-                    name={
-                      !currentCaptureImageError() && evidence().status === "passed"
-                        ? "status-completed"
-                        : "status-failed"
-                    }
+                    name={evidence().status === "passed" ? "status-completed" : "status-failed"}
                     size="medium"
                   />
-                  <span>
-                    {currentCaptureImageError()
-                      ? t("browser_preview.evidence.image_failed")
-                      : evidenceStatusLabel(evidence().status)}
-                  </span>
-                  <Show when={evidence().id}>{(id) => <code>{id()}</code>}</Show>
+                  <span>{evidenceStatusLabel(evidence().status)}</span>
+                  <code>{evidence().id}</code>
                 </div>
-                <p>{evidence().summary}</p>
-                <Show when={currentCaptureImage()}>
+                <Show when={comparison()}>
+                  {(item) => <>
+                    <p>{t("browser_preview.evidence.scope", {
+                      revision: item().targetRevision, state: item().stateID, region: item().regionID,
+                    })}</p>
+                    <SegmentedControl<ComparisonImageRole>
+                      size="sm"
+                      ariaLabel={t("browser_preview.evidence.image_role")}
+                      value={evidencePicker.imageRole()}
+                      options={(["source", "implementation", "side-by-side", "diff"] as const).map((value) =>
+                        ({ value, label: imageLabels()[value] }))}
+                      onChange={evidencePicker.setImageRole}
+                    />
+                  </>}
+                </Show>
+                <Show when={imageLoading()}><p role="status">{t("common.loading")}</p></Show>
+                <Show when={loadedImage()}>
                   {(image) => (
                     <PreviewableImage
                       src={image().url}
                       resourceUrl={image().resourceUrl}
-                      alt={evidence().summary}
+                      alt={comparison() ? `${imageLabels()[evidencePicker.imageRole()]} · ${evidence().summary}` : evidence().summary}
                       triggerClass="browser-preview-evidence-shot"
                       imageClass="browser-preview-evidence-image"
                       imageDataUI="browser-preview-screenshot"
                       imageAttributes={{
-                        "data-evidence-id": image().evidenceID,
+                        "data-evidence-id": image().request.evidenceID,
+                        "data-image-role": image().request.role,
                         decoding: "async",
                       }}
                     />
                   )}
                 </Show>
-                <Show when={currentCaptureImageError()}>
+                <Show when={imageError()}>
                   {(error) => (
-                    <code data-ui="browser-preview-capture-image-error" data-status="failed">
-                      {error()}
-                    </code>
+                    <Feedback tone="error" details={error().message}>
+                      {comparison()
+                        ? t("browser_preview.evidence.image_unavailable", { role: imageLabels()[evidencePicker.imageRole()] })
+                        : t("browser_preview.evidence.image_failed")}
+                    </Feedback>
                   )}
                 </Show>
+                <p>{evidence().summary}</p>
                 <dl class="browser-preview-evidence-facts">
                   <div>
                     <dt>{t("browser_preview.viewport.label")}</dt>

@@ -3,7 +3,8 @@ import { fixtureRequest } from "./fixtures/host"
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { ApiAuthorityChangedError, captureApiAuthority, configure, type ApiAuthority } from "../src/services/api"
 import {
-  loadTaskBrowserPreviewEvidenceCaptureObjectUrl,
+  browserPreviewEvidenceChoices,
+  loadTaskBrowserPreviewEvidenceImageObjectUrl,
   loadTaskBrowserPreviewEvidence,
   loadTaskBrowserPreviewTarget,
   type BrowserPreviewEvidence,
@@ -40,7 +41,8 @@ test.each([
   {
     name: "capture",
     read: (authority: ApiAuthority) =>
-      loadTaskBrowserPreviewEvidenceCaptureObjectUrl({
+      loadTaskBrowserPreviewEvidenceImageObjectUrl({
+        role: "capture",
         taskID: TASK_ID,
         directory: SAVED_DIRECTORY,
         evidenceID: "art_owned",
@@ -77,6 +79,11 @@ function fakePreviewTransport(capture: (req: TransportRequest) => void): HostTra
           status: "ready",
           projectRoot: SAVED_DIRECTORY,
           url: "http://127.0.0.1:5173/",
+          latestEvidenceIDs: { desktop: "art_capture" },
+          latestComparisonEvidence: [
+            { targetRevision: 3, viewportID: "desktop", stateID: "open", regionID: "header", evidenceID: "art_open", status: "failed" },
+            { targetRevision: 3, viewportID: "desktop", stateID: "closed", regionID: "header", evidenceID: "art_closed", status: "passed" },
+          ],
           viewports: [
             { id: "desktop", labelKey: "browser_preview.viewport.desktop", width: 1280, height: 800 },
             { id: "tablet", labelKey: "browser_preview.viewport.tablet", width: 834, height: 1112 },
@@ -125,6 +132,17 @@ test("browser preview service loads the task-scoped target through HostTransport
   const target = await loadTaskBrowserPreviewTarget({ taskID: TASK_ID, directory: SAVED_DIRECTORY })
 
   expect(target.status).toBe("ready")
+  const choices = browserPreviewEvidenceChoices(target)
+  expect(choices).toMatchObject([
+    { operationKind: "preview-capture", viewportID: "desktop", evidenceID: "art_capture" },
+    { operationKind: "reference-comparison", targetRevision: 3, viewportID: "desktop", stateID: "open", regionID: "header", evidenceID: "art_open", status: "failed" },
+    { operationKind: "reference-comparison", targetRevision: 3, viewportID: "desktop", stateID: "closed", regionID: "header", evidenceID: "art_closed", status: "passed" },
+  ])
+  expect(new Set(choices.map((item) => item.selectionKey)).size).toBe(3)
+  const newer = browserPreviewEvidenceChoices({
+    ...target, latestComparisonEvidence: [{ ...target.latestComparisonEvidence![0]!, evidenceID: "art_rechecked" }],
+  })
+  expect(newer.find((item) => item.selectionKey === choices[1]!.selectionKey)?.evidenceID).toBe("art_rechecked")
   expect(captured?.path).toBe(`task/${TASK_ID}/browser-preview`)
   expect(captured?.query?.directory).toBe(SAVED_DIRECTORY)
 })
@@ -173,7 +191,7 @@ test("browser preview service loads persisted evidence through the task-scoped a
   expect(captured?.query?.directory).toBe(SAVED_DIRECTORY)
 })
 
-test("browser preview service loads persisted evidence screenshot bytes through HostTransport", async () => {
+test.each(["capture", "source", "implementation", "diff", "side-by-side"] as const)("browser preview loads %s bytes through HostTransport", async (role) => {
   let captured: TransportRequest | undefined
   __setHostTransportForTest({
     ...fakePreviewTransport((req) => {
@@ -191,7 +209,8 @@ test("browser preview service loads persisted evidence screenshot bytes through 
   })
 
   const authority = captureApiAuthority()
-  const capture = await loadTaskBrowserPreviewEvidenceCaptureObjectUrl({
+  const capture = await loadTaskBrowserPreviewEvidenceImageObjectUrl({
+    role,
     taskID: TASK_ID,
     directory: SAVED_DIRECTORY,
     evidenceID: "art_previewevidence00000001",
@@ -199,13 +218,14 @@ test("browser preview service loads persisted evidence screenshot bytes through 
   })
 
   expect(capture.url).toStartWith("blob:")
+  const resource = role === "capture" ? "capture.png" : `artifact/${role}`
   expect(capture.resourceUrl).toBe(
-    `/task/${TASK_ID}/browser-preview/evidence/art_previewevidence00000001/capture.png?directory=D%3A%2Fworkspace%2Fapp`,
+    `/task/${TASK_ID}/browser-preview/evidence/art_previewevidence00000001/${resource}?directory=D%3A%2Fworkspace%2Fapp`,
   )
   expect(capture.authority).toBe(authority)
   expect(new Uint8Array(await (await fetch(capture.url)).arrayBuffer())).toEqual(EVIDENCE_CAPTURE_BYTES)
   URL.revokeObjectURL(capture.url)
-  expect(captured?.path).toBe(`task/${TASK_ID}/browser-preview/evidence/art_previewevidence00000001/capture.png`)
+  expect(captured?.path).toBe(`task/${TASK_ID}/browser-preview/evidence/art_previewevidence00000001/${resource}`)
   expect(captured?.method).toBe("GET")
   expect(captured?.responseKind).toBe("binary")
   expect(captured?.query?.directory).toBe(SAVED_DIRECTORY)
@@ -227,7 +247,8 @@ test("browser preview service decodes JSON error bodies from evidence capture bi
   })
 
   await expect(
-    loadTaskBrowserPreviewEvidenceCaptureObjectUrl({
+    loadTaskBrowserPreviewEvidenceImageObjectUrl({
+      role: "capture",
       taskID: TASK_ID,
       directory: SAVED_DIRECTORY,
       evidenceID: "art_previewevidence_missing",

@@ -107,7 +107,7 @@ export function createNativeSurfaceState(
 
   const nativePreviewScope = createMemo<BrowserPreviewNativeScope | undefined>(
     () => {
-      if (isLive() || !panelActive() || !browserPreviewNativeSurfaceAvailable()) return undefined
+      if (isLive() || !panelActive() || evidence.evidencePicker.selected() || !browserPreviewNativeSurfaceAvailable()) return undefined
       if (browserTabRequested()) {
         const request = manualNavigationRequest()
         const mountUrl = request?.url || nativeCurrentPage()?.url

@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js"
-import type { LucideIconName } from "../components/ui/Icon.lucide"
+import type { GlobalWelcomeSuggestionsGetResponse } from "@opencorvus-ai/sdk"
 import {
   apiJson,
   isApiAuthorityCurrent,
@@ -9,26 +9,18 @@ import {
   type ApiAuthority,
 } from "./api"
 
-export type WelcomeSuggestionLaunchMode = "work" | "code" | "mission"
-type WelcomeSuggestionCategory = "continue" | "personalized" | "starter"
+export type WelcomeSuggestionsPayload = GlobalWelcomeSuggestionsGetResponse
+export type WelcomeSuggestionItem = WelcomeSuggestionsPayload["items"][number]
+export type WelcomeSuggestionLaunchMode = WelcomeSuggestionItem["launchMode"]
 
-export interface WelcomeSuggestionItem {
-  id: string
-  category: WelcomeSuggestionCategory
-  icon: LucideIconName
-  label: string
-  prompt: string
-  launchMode: WelcomeSuggestionLaunchMode
-}
-
-export interface WelcomeSuggestionsPayload {
-  scope: "project" | "global"
-  locale: "zh-CN" | "en-US"
-  source: "personalized" | "starter"
-  stale: boolean
-  hasPersonalizationSignal: boolean
-  updatedAt: number | null
-  items: WelcomeSuggestionItem[]
+function recoveryDeadline(payload: WelcomeSuggestionsPayload) {
+  if (!payload.stale || !payload.hasPersonalizationSignal) return
+  switch (payload.refreshState) {
+    case "backoff": return payload.nextRetryAt
+    case "refreshing":
+    case "leased": return payload.leaseExpiresAt
+    case "idle": return
+  }
 }
 
 async function fetchWelcomeSuggestions(options: {
@@ -114,21 +106,32 @@ export function createWelcomeSuggestionsController(
     setSuggestionState({ ...state, accepted: state.deferred, deferred: undefined })
   }
 
-  async function loadSuggestions(owner: SuggestionOwner, manual: boolean) {
+  async function loadSuggestions(owner: SuggestionOwner, reason: "initial" | "manual" | "recovery") {
     suggestionRequest?.abort()
     const request = new AbortController()
     suggestionRequest = request
-    const owns = () => !request.signal.aborted && owner === suggestionOwner() && isApiAuthorityCurrent(owner.authority)
+    const owns = () => !request.signal.aborted && owner.active && owner === suggestionOwner() && isApiAuthorityCurrent(owner.authority)
     const options = { ...owner, signal: request.signal }
-    let accepted = manual ? suggestions()?.accepted : undefined
+    const manual = reason === "manual"
+    const scheduleRecovery = (payload: WelcomeSuggestionsPayload) => {
+      // An initial read or refresh may spend one retry. A retry cannot rearm itself.
+      if (reason === "recovery") return
+      const deadline = recoveryDeadline(payload)
+      if (deadline === undefined) return
+      const timer = setTimeout(() => {
+        if (owns()) void loadSuggestions(owner, "recovery")
+      }, Math.max(0, deadline - Date.now()))
+      request.signal.addEventListener("abort", () => clearTimeout(timer), { once: true })
+    }
+    let accepted = reason === "initial" ? undefined : suggestions()?.accepted
     setSuggestionState({ owner, accepted, loading: true })
     try {
-      if (!manual) {
+      if (reason === "initial") {
         accepted = await fetchWelcomeSuggestions(options)
         if (!owns()) return
-        const refresh = accepted.stale && accepted.hasPersonalizationSignal
+        const refresh = accepted.stale && accepted.hasPersonalizationSignal && accepted.refreshState === "idle"
         setSuggestionState({ owner, accepted, loading: refresh })
-        if (!refresh) return
+        if (!refresh) return scheduleRecovery(accepted)
       }
       const next = await refreshWelcomeSuggestions({ ...options, force: manual })
       if (!owns()) return
@@ -137,6 +140,7 @@ export function createWelcomeSuggestionsController(
           ? { owner, accepted: next, loading: false }
           : { owner, accepted, deferred: next, loading: false },
       )
+      scheduleRecovery(next)
     } catch (error) {
       if (owns()) setSuggestionState({ owner, accepted, loading: false, failure: { error } })
     }
@@ -154,7 +158,7 @@ export function createWelcomeSuggestionsController(
     retire,
     load(manual = false) {
       const owner = suggestionOwner()
-      if (owner.active && !suggestions()?.loading) return loadSuggestions(owner, manual)
+      if (owner.active && !suggestions()?.loading) return loadSuggestions(owner, manual ? "manual" : "initial")
     },
   }
 }

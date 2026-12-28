@@ -59,6 +59,8 @@
   min-width: 0;
   min-height: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   align-content: start;
   gap: var(--ui-gap-md);
   padding: var(--ui-gap-lg);
@@ -72,6 +74,14 @@
 
 .browser-preview-evidence[data-status="failed"] {
   background: var(--bad-dim);
+}
+
+.browser-preview-evidence .oc-segmented {
+  flex-wrap: wrap;
+}
+
+.browser-preview-evidence .oc-segmented__item {
+  flex: 1 1 auto;
 }
 
 .browser-preview-evidence-header {

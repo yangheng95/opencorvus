@@ -76,8 +76,11 @@ export function readConversationSnapshot(exported: unknown, expectedSessionID: s
   const time = record(session.time, "session.time")
   const created = timestamp(time.created, "session.time.created")
   const updated = timestamp(time.updated, "session.time.updated")
+  const lastSettledAt = session.lastSettledAt === undefined
+    ? undefined
+    : timestamp(session.lastSettledAt, "session.lastSettledAt")
   const messages = readSnapshotMessages(snapshot.messages, sessionID)
-  return { session, sessionID, title: session.title as string, created, updated, messages }
+  return { session, sessionID, title: session.title as string, created, updated, lastSettledAt, messages }
 }
 
 export function readTaskConversationSnapshot(transcript: unknown) {

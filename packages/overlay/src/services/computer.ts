@@ -1,3 +1,4 @@
+import type { ComputerHealthReport } from "@opencorvus-ai/sdk"
 import { ApiError, apiJson, type ApiAuthority } from "./api"
 import { directoryScopedPath } from "./task-path"
 
@@ -27,62 +28,33 @@ export type ComputerOwnership = {
   freshObservationRequired?: true
 }
 
-type ComputerHealthCheck = {
-  name: string
-  status: string
-  message: string
-  data?: unknown
-}
+export type { ComputerHealthReport }
 
-export type ComputerHealthReport = {
-  schema_version?: string
-  driver_version?: string
-  platform?: string
-  overall?: string
-  checks?: ComputerHealthCheck[]
-  [key: string]: unknown
-}
+type HealthFacts = Pick<ComputerHealthReport, "driver_version" | "platform" | "overall" | "checks" | "readiness">
 
-export type ComputerHealthSummary = {
-  status: "ok" | "degraded"
-  overall: string
-  version: string
-  platform: string
-  issues: ComputerHealthCheck[]
-}
-
-export function summarizeComputerHealth(report: ComputerHealthReport): ComputerHealthSummary {
-  const checks = Array.isArray(report.checks)
-    ? report.checks.filter(
-        (check): check is ComputerHealthCheck =>
-          Boolean(check) &&
-          typeof check === "object" &&
-          typeof check.name === "string" &&
-          typeof check.status === "string" &&
-          typeof check.message === "string",
-      )
-    : []
-  const issues = checks.filter((check) => {
-    const normalized = check.status.trim().toLowerCase()
-    return normalized !== "pass" && normalized !== "skip" && normalized !== "ok"
-  })
-  const overall =
-    typeof report.overall === "string" && report.overall.trim()
-      ? report.overall.trim()
-      : issues.length > 0
-        ? "degraded"
-        : "ok"
-  const status = overall.toLowerCase() === "ok" && issues.length === 0 ? "ok" : "degraded"
-  return {
-    status,
-    overall,
-    version:
-      typeof report.driver_version === "string" && report.driver_version.trim()
-        ? report.driver_version.trim()
-        : "unknown",
-    platform: typeof report.platform === "string" && report.platform.trim() ? report.platform.trim() : "native",
-    issues,
+function remediationKey(platform: string, issues: HealthFacts["checks"]) {
+  const failed = new Set(issues.map((issue) => issue.name))
+  if (failed.has("bundle_identity")) return "automation.computer.readiness.identity"
+  if (failed.has("windowserver_connection")) return "automation.computer.readiness.desktop_session"
+  if (platform === "darwin") {
+    const control = failed.has("tcc_accessibility") || failed.has("ax_capability")
+    const capture = failed.has("tcc_screen_recording") || failed.has("screen_capture_capability")
+    if (control && capture) return "automation.computer.readiness.macos"
+    if (control) return "automation.computer.readiness.accessibility"
+    if (capture) return "automation.computer.readiness.screen_recording"
   }
+  return "automation.computer.readiness.permissions"
+}
+
+export function summarizeComputerHealth(report: HealthFacts) {
+  const { overall, platform, readiness } = report
+  const issues = report.checks.filter((check) => check.status !== "pass" && check.status !== "skip")
+  const ready = readiness.discovery && readiness.capture && readiness.control
+  const status = overall === "ok" && ready && issues.length === 0 ? "ok" : "degraded"
+  const facts = { overall, version: report.driver_version, platform, readiness, issues }
+  return status === "ok"
+    ? { ...facts, status } as const
+    : { ...facts, status, remediationKey: remediationKey(platform, issues) } as const
 }
 
 type OwnershipResult =

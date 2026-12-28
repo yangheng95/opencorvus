@@ -32,7 +32,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
     showActivityPill, hasUsageTokens, partialUsage, showUsagePill, speedPillText, throughputLatestDetail,
     throughputBasisTitle, throughputAverageRateText, throughputAverageDetail, throughputFirstTokenText,
     showContextMeter, shouldRenderDock, usageScopeLabel, usageTotalCompact, usageTotalExact,
-    cacheHitPillText, cacheHitHealthy, contextReading, contextFiguresTitle, ringStrokeDasharray, topTools,
+    cacheHitPillText, cacheHitHealthy, contextReading, contextFiguresTitle, contextProvenance, ringStrokeDasharray, topTools,
     isCategoryOpen, toggleCategory, setPillOpen, handleScopeSwitch, handleOpenFullUsage,
     renderCategoryBreakdown,
   } = createHudModel(props)
@@ -422,7 +422,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                 </span>
                 <Show when={snapshot().context.occupancyPct !== null}>
                   <span class="oc-ctx-dialog__percent" data-tone={snapshot().context.tone}>
-                    {formatPercent(Number(snapshot().context.occupancyPct), 6)}
+                    {contextReading()}
                   </span>
                 </Show>
                 <span class="oc-ctx-dialog__figures" title={contextFiguresTitle()}>
@@ -437,6 +437,9 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                 </span>
               </div>
 
+              <Show when={contextProvenance()}>
+                {(description) => <div class="oc-ctx-dialog__unavailable">{description()}</div>}
+              </Show>
               <div class="oc-ctx-dialog__bar" aria-hidden="true">
                 <For each={snapshot().context.barSegments}>
                   {(segment) => (

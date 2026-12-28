@@ -54,11 +54,13 @@ export interface KvCacheMetrics {
 }
 
 export interface ContextWindowMetrics {
+  completeness: SessionContextComposition["completeness"] | null
+  provenance: SessionContextComposition["provenance"] | null
   usedTokens: number
   limitTokens: number | null
   limitSource: ContextLimitSource
   usableLimitTokens: number | null
-  /** Remaining unused tokens (`Math.max(0, limitTokens - usedTokens)`) when `limitTokens` is known, or `null`. */
+  /** A partial composition cannot establish remaining capacity. */
   freeTokens: number | null
   /** Remaining unused percentage of the full window (`0–100`) when `limitTokens` is known, or `null`. */
   freeWindowPct: number | null

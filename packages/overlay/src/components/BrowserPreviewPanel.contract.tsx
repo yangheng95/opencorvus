@@ -1,40 +1,20 @@
-import { type BrowserPreviewEvidence, type BrowserPreviewViewportID } from "../services/browser-preview"
+import type { BrowserPreviewEvidence, BrowserPreviewViewportID, EvidenceChoice } from "../services/browser-preview"
 import type { TaskBrowserPreviewRead } from "../services/browser-preview-target-read"
 import type { BrowserPreviewNativePage } from "../services/host-transport"
-import { t } from "../utils/i18n"
+import { t, type LocalizedFeedback } from "../utils/i18n"
 import { type ApiAuthority } from "../services/api"
 
-type BrowserPreviewEvidenceImage = {
-  directory: string
-  taskID: string
-  evidenceID: string
-  viewportID: BrowserPreviewViewportID
-  url: string
-  resourceUrl: string
-  authority: ApiAuthority
-}
-
-type BrowserPreviewEvidenceImageRequest = Omit<BrowserPreviewEvidenceImage, "url" | "resourceUrl">
-
-export type BrowserPreviewEvidenceImageLoadResult =
-  | (BrowserPreviewEvidenceImage & { status: "loaded" })
-  | (BrowserPreviewEvidenceImageRequest & { status: "failed"; message: string })
-
-export type BrowserPreviewRenderedEvidence = Omit<BrowserPreviewEvidence, "id" | "viewportID"> & {
-  id?: string
-  viewportID: BrowserPreviewViewportID
-}
+export type BrowserPreviewRenderedEvidence = BrowserPreviewEvidence & { viewportID: BrowserPreviewViewportID }
 export type BrowserPreviewLatestEvidenceScope = {
   authority: ApiAuthority
   directory: string
   taskID: string
   targetID: string
-  evidenceID: string
-  viewportID: BrowserPreviewViewportID
+  choice: EvidenceChoice
 }
 export type BrowserPreviewLatestEvidenceResult =
-  | (BrowserPreviewLatestEvidenceScope & { status: "loaded"; evidence: BrowserPreviewEvidence })
-  | (BrowserPreviewLatestEvidenceScope & { status: "failed"; message: string })
+  | { scope: BrowserPreviewLatestEvidenceScope; status: "loaded"; evidence: BrowserPreviewRenderedEvidence }
+  | { scope: BrowserPreviewLatestEvidenceScope; status: "failed"; message: string | LocalizedFeedback }
 export type BrowserPreviewNativeScope = {
   tabID: string
   mountKey: string
@@ -45,10 +25,6 @@ export type BrowserPreviewNativeScope = {
 export type BrowserPreviewAddressFeedback = {
   key: "use_external" | "not_connected" | "invalid" | "navigation_failed" | "external_open_failed"
   diagnostic?: string
-}
-
-export function isAbortError(error: unknown): boolean {
-  return error instanceof DOMException && error.name === "AbortError"
 }
 
 export type BrowserPreviewNativeRequestKind = "sync" | "navigation" | "zoom" | "current-page" | "selection" | "release"

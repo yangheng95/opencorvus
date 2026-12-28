@@ -5,6 +5,7 @@ import { attachmentDownloadUrl } from "@opencorvus-ai/transport-protocol"
 
 const labels: ConversationExportLabels = {
   sessionID: "Session ID", messageID: "Message ID", created: "Created", updated: "Updated",
+  lastSettledAt: "Last completed reply",
   sessionData: "Original session data", messageData: "Original message data", empty: "This conversation has no messages.",
   stopped: "Stopped", failed: "Response incomplete", toolFailure: "Tool failed", toolSkipped: "Repeated call skipped", structuredResponse: "Structured response",
 }
@@ -82,6 +83,17 @@ test("Markdown preserves actual authors, original text and round-trippable sessi
   expect(file.text.includes("## goal\\-controller")).toBe(true)
   expect(file.text.includes(original.messages[0].parts[0].text!)).toBe(true)
   expect(file.text.includes("> **Stopped**\n> session aborted")).toBe(true)
+})
+
+test("session updates and completed replies have independent timestamps in both formats", () => {
+  const exported = { ...original, session: { ...original.session, lastSettledAt: now + 2 } }
+  const markdown = conversationExport(exported, { ...options, format: "markdown" })
+  expect(markdown.text.split("\n\n").slice(3, 5)).toEqual([
+    "**Updated:** Oct 28, 2026, 4:01 AM",
+    "**Last completed reply:** Oct 28, 2026, 4:00 AM",
+  ])
+  const json = conversationExport(exported, { ...options, format: "json" })
+  expect(JSON.parse(json.text)).toEqual(exported)
 })
 
 test("JSON returns the complete original snapshot and current canonical title filename", () => {
@@ -218,6 +230,13 @@ test("an empty conversation exports its original session metadata and localized 
   expect(file.filename).toBe("空对话 - ses_export.md")
   expect(file.text.split("\n\n").at(-1)).toBe("此对话还没有消息。\n")
   expect(lexer(file.text).filter((token): token is Tokens.Code => token.type === "code" && token.lang === "json").map(token => JSON.parse(token.text))).toEqual([snapshot.session])
+})
+
+test("an invalid settlement reports its own timestamp field", () => {
+  const exported = { ...original, session: { ...original.session, lastSettledAt: 0 } }
+  let result: unknown
+  try { conversationExport(exported, { ...options, format: "markdown" }) } catch (error) { result = error }
+  expect(result).toMatchObject({ code: "INVALID_CONVERSATION_EXPORT", field: "session.lastSettledAt" })
 })
 
 test("a source snapshot belonging to another session returns the explicit identity error", () => {

@@ -34,7 +34,7 @@ import {
 import type { DisambiguatedTitleParts } from "../utils/task-display-title"
 
 type ChatExportState =
-  | { kind: "reading"; controller: AbortController }
+  | { kind: "confirming" | "reading"; controller: AbortController }
   | { kind: "downloaded" }
   | { kind: "failed"; details: string }
 
@@ -70,7 +70,7 @@ export function ChatViewTitle(props: {
     formatUsageStrip(titleUsage().usage, localeTag(), t("usage.table_tokens")),
   )
   const [exportState, setExportState] = createSignal<ChatExportState>()
-  const exporting = () => exportState()?.kind === "reading"
+  const exporting = () => exportState()?.kind === "reading" || exportState()?.kind === "confirming"
   const exportFailure = () => {
     const state = exportState()
     return state?.kind === "failed" ? state : undefined
@@ -132,7 +132,7 @@ export function ChatViewTitle(props: {
 
   function retireExport(): void {
     const current = exportState()
-    if (current?.kind === "reading") current.controller.abort()
+    if (current && "controller" in current) current.controller.abort()
     clearExportFeedbackTimer()
     setExportState(undefined)
   }
@@ -243,28 +243,47 @@ export function ChatViewTitle(props: {
     }
   }
 
+  function exportLabel(format: ConversationExportFormat | "bundle") {
+    return t(format === "json" ? "chat.export_action" : format === "bundle" ? "chat.export_bundle_action" : "chat.export_markdown_action")
+  }
+
   async function exportConversation(format: ConversationExportFormat | "bundle"): Promise<void> {
     const row = props.item()
     if (row?.kind !== "chat" || exporting()) return
     const authority = captureApiAuthority()
     const serverUrl = getServerUrl()
     const epoch = boardStore.selectEpoch
-    const request = { kind: "reading", controller: new AbortController() } as const
+    const controller = new AbortController()
+    let request: ChatExportState = { kind: "confirming", controller }
     const ownsExport = () => {
       const current = props.item()
-      return !disposed && exportState() === request && !request.controller.signal.aborted && isApiAuthorityCurrent(authority) &&
+      return !disposed && exportState() === request && !controller.signal.aborted && isApiAuthorityCurrent(authority) &&
         boardStore.selectEpoch === epoch && current?.kind === "chat" &&
         current.sessionID === row.sessionID && current.directory === row.directory
     }
     clearExportFeedbackTimer()
     setExportState(request)
     try {
-      const exported = await loadConversationSessionExport(row.sessionID, row.directory, { authority, signal: request.controller.signal })
+      const decision = await showAppDialog({
+        title: exportLabel(format),
+        message: t("chat.export.disclosure"),
+        okLabel: t("chat.export.confirm"),
+        cancel: true,
+        cancelLabel: t("common.cancel"),
+        signal: controller.signal,
+        openingGuard: ownsExport,
+        returnFocusTarget: () => (ownsExport() && searchMenuTrigger?.isConnected ? searchMenuTrigger : null),
+      })
+      if (!decision.confirmed || !ownsExport()) return
+      request = { kind: "reading", controller }
+      setExportState(request)
+      const exported = await loadConversationSessionExport(row.sessionID, row.directory, { authority, signal: controller.signal })
       if (!ownsExport()) return
       const options = {
         sessionID: row.sessionID, locale: getLocale(), labels: {
           sessionID: t("chat.export.session_id"), messageID: t("chat.export.message_id"),
           created: t("chat.export.created"), updated: t("chat.export.updated"),
+          lastSettledAt: t("chat.export.last_settled_at"),
           sessionData: t("chat.export.session_data"), messageData: t("chat.export.message_data"),
           structuredResponse: t("chat.structured_response"),
           empty: t("chat.export.empty"), stopped: t("card.cancelled_reason_title"), failed: t("card.response_failed_title"), toolFailure: t("tool.failure_summary"),
@@ -273,7 +292,7 @@ export function ChatViewTitle(props: {
       }
       const file = format === "bundle"
         ? await (await import("../services/conversation-export-bundle")).exportConversationBundle(exported, options, {
-          authority, signal: request.controller.signal,
+          authority, signal: controller.signal,
         })
         : conversationExport(exported, { ...options, attachmentDestination: { kind: "server", url: serverUrl }, format })
       if (!ownsExport()) return
@@ -426,7 +445,7 @@ export function ChatViewTitle(props: {
                         onSelect={() => void exportConversation(format)}
                       >
                         <Icon name="download" size="medium" />
-                        <span>{t(exporting() ? "chat.exporting" : format === "json" ? "chat.export_action" : format === "bundle" ? "chat.export_bundle_action" : "chat.export_markdown_action")}</span>
+                        <span>{exporting() ? t("chat.exporting") : exportLabel(format)}</span>
                       </DropdownMenu.Item>
                     )}
                   </For>

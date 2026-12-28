@@ -3,7 +3,7 @@ import { ApiError, configure } from "../src/services/api"
 import { createTauriTransport } from "../src/services/tauri-transport"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import { downloadZipArchive } from "../src/services/project-archive"
-import { loadTaskBrowserPreviewEvidenceCaptureObjectUrl } from "../src/services/browser-preview"
+import { loadTaskBrowserPreviewEvidenceImageObjectUrl } from "../src/services/browser-preview"
 import { loadConversationArtifactContent } from "../src/services/conversation-artifact"
 import { resolveDiff, type ChangeGroup } from "../src/services/diff"
 import { setBoardStore } from "../src/store/board"
@@ -59,7 +59,7 @@ test.each([
     method: "GET",
     path: "task/tsk_binarycontract/browser-preview/evidence/art_capture/capture.png?directory=D%3A%2Fbinary-error-contract",
     route: "/task/tsk_binarycontract/browser-preview/evidence/art_capture/capture.png",
-    read: () => loadTaskBrowserPreviewEvidenceCaptureObjectUrl({ taskID, directory, evidenceID: "art_capture" }),
+    read: () => loadTaskBrowserPreviewEvidenceImageObjectUrl({ taskID, directory, evidenceID: "art_capture", role: "capture" }),
   },
   {
     name: "conversation resource",

@@ -1,7 +1,7 @@
 import { matchesHotkey, primaryShortcut } from "../../solid/hotkey"
 import { rightDockPanelMeta, type RightDockPanel } from "../right-dock/model"
 
-export type FileShortcutID = "new-window" | "new-chat" | "quick-chat" | "open-folder" | "close" | "settings" | "quit"
+export type FileShortcutID = "new-window" | "new-chat" | "open-folder" | "close" | "settings" | "quit"
 
 export type FileShortcutDefinition = ReturnType<typeof primaryShortcut>
 
@@ -9,7 +9,6 @@ function fileShortcuts(command?: boolean): Record<FileShortcutID, FileShortcutDe
   return {
     "new-window": primaryShortcut("n", { command, shift: true }),
     "new-chat": primaryShortcut("n", { command }),
-    "quick-chat": primaryShortcut("n", { command, alt: true }),
     "open-folder": primaryShortcut("o", { command }),
     close: primaryShortcut("w", { command }),
     settings: primaryShortcut(",", { command }),
@@ -18,6 +17,7 @@ function fileShortcuts(command?: boolean): Record<FileShortcutID, FileShortcutDe
 }
 
 export const FILE_SHORTCUTS = fileShortcuts()
+const NEW_CHAT_ALTERNATE = primaryShortcut("n", { alt: true })
 // AppKit owns these accelerators. The overlay only displays their labels.
 export const MACOS_FILE_SHORTCUTS = fileShortcuts(true)
 
@@ -28,8 +28,7 @@ export interface FileShortcutHostOptions {
 
 export const WEB_FILE_SHORTCUTS: Record<FileShortcutID, FileShortcutDefinition | null> = {
   "new-window": null,
-  "new-chat": FILE_SHORTCUTS["quick-chat"],
-  "quick-chat": FILE_SHORTCUTS["quick-chat"],
+  "new-chat": NEW_CHAT_ALTERNATE,
   "open-folder": null,
   close: null,
   settings: FILE_SHORTCUTS.settings,
@@ -66,8 +65,12 @@ export function dockPanelShortcut(id: RightDockPanel) {
 
 export function fileShortcutIDForEvent(
   event: Pick<KeyboardEvent, "key" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey">,
-  options?: { webHost?: boolean },
+  options?: Partial<FileShortcutHostOptions>,
 ): FileShortcutID | null {
+  // The browser reserves the primary chord. AppKit handles every menu accelerator
+  // on macOS, leaving just the alternate New Chat chord to the renderer.
+  if (!options?.webHost && matchesHotkey(NEW_CHAT_ALTERNATE, event)) return "new-chat"
+  if (options?.nativeMacosMenu) return null
   const table = options?.webHost ? WEB_FILE_SHORTCUTS : FILE_SHORTCUTS
   const entry = (Object.entries(table) as Array<[FileShortcutID, FileShortcutDefinition | null]>).find(
     ([, shortcut]) => shortcut !== null && matchesHotkey(shortcut, event),

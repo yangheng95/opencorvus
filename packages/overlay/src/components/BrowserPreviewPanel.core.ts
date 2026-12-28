@@ -209,7 +209,7 @@ export function createBrowserCore(
     | { kind: "web-card"; probe: WebEmbedProbeResult }
     | { kind: "empty" }
   const stageView = createMemo<BrowserPreviewStageView>(() => {
-    if (isLive()) {
+    if (isLive() && !evidence.evidencePicker.selected()) {
       return {
         kind: resolveLiveDockStage({
           hasState: Boolean(live.state()),
@@ -219,11 +219,13 @@ export function createBrowserCore(
         }),
       }
     }
-    if (canRetryTarget()) return { kind: "target-failed" }
+    if (!evidence.evidencePicker.selected() && canRetryTarget()) return { kind: "target-failed" }
     if (targetLoading()) return { kind: "target-loading" }
     if (currentLatestEvidenceLoading()) return { kind: "evidence-loading" }
     const evidenceError = currentLatestEvidenceError()
     if (evidenceError) return { kind: "evidence-load-failed", error: evidenceError }
+    const displayedEvidence = evidenceForDisplay()
+    if (evidence.evidencePicker.selected() && displayedEvidence) return { kind: "evidence", evidence: displayedEvidence }
     const nativeError = nativePreviewError()
     if (nativeError) return { kind: "native-error", error: nativeError }
     const scope = nativePreviewScope()
@@ -235,8 +237,7 @@ export function createBrowserCore(
       }
       return { kind: "web-loading" }
     }
-    const evidence = evidenceForDisplay()
-    if (evidence) return { kind: "evidence", evidence }
+    if (displayedEvidence) return { kind: "evidence", evidence: displayedEvidence }
     return { kind: "empty" }
   })
   // Only the discriminant is needed to pick the branch. Driving each <Match>
@@ -451,6 +452,7 @@ export function createBrowserCore(
   function requestAddressNavigation(input: string): void {
     const url = readAddressInput(input)
     if (!url) return
+    evidence.evidencePicker.selectEvidence()
     setAddressFeedback(undefined)
     // Protect the submitted address before switching away from an empty
     // page. The live receipt will replace it with the final redirected URL.

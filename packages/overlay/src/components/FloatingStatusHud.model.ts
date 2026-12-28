@@ -116,7 +116,8 @@ export function createHudModel(props: FloatingStatusHudProps) {
   const showContextMeter = createMemo(
     () =>
       snapshot().canInspectSession &&
-      (snapshot().context.usedTokens > 0 || snapshot().context.subagents.length > 0),
+      (snapshot().context.usedTokens > 0 || snapshot().context.subagents.length > 0 ||
+        snapshot().context.completeness === "partial" && Boolean(snapshot().context.provenance?.checkpointMessageID)),
   )
 
   const hasAnyPill = createMemo(() => showActivityPill() || showUsagePill() || showContextMeter())
@@ -140,14 +141,24 @@ export function createHudModel(props: FloatingStatusHudProps) {
 
   const contextReading = createMemo(() => {
     const ctx = snapshot().context
-    if (ctx.occupancyPct !== null) return formatPercent(Number(ctx.occupancyPct), 6)
-    if (ctx.usedTokens <= 0 && ctx.limitTokens) return "0%"
-    return formatApproxTokens(ctx.usedTokens)
+    const value = ctx.occupancyPct !== null ? formatPercent(ctx.occupancyPct) : formatApproxTokens(ctx.usedTokens)
+    if (ctx.completeness === "partial") return t("floating_hud.context_partial", { value })
+    return ctx.provenance?.source === "prefix_estimate" && ctx.occupancyPct !== null ? `≈${value}` : value
+  })
+
+  const contextProvenance = createMemo(() => {
+    const { completeness, provenance } = snapshot().context
+    if (completeness === "partial") {
+      return t(provenance?.checkpointMessageID ? "floating_hud.context_after_compaction" : "floating_hud.context_messages")
+    }
+    if (provenance?.source === "prefix_estimate") return t("floating_hud.context_prefix")
+    if (provenance?.source === "request_calibrated") return t("floating_hud.context_calibrated")
   })
 
   const contextFiguresTitle = createMemo(() => {
     const ctx = snapshot().context
     const loc = locale()
+    if (ctx.completeness === "partial") return contextProvenance()
     if (ctx.limitTokens && ctx.limitSource === "runtime_budget") {
       return t("floating_hud.context_runtime_budget_hint", {
         used: formatExactTokens(ctx.usedTokens, loc),
@@ -233,7 +244,7 @@ export function createHudModel(props: FloatingStatusHudProps) {
     showActivityPill, hasUsageTokens, partialUsage, showUsagePill, speedPillText, throughputLatestDetail,
     throughputBasisTitle, throughputAverageRateText, throughputAverageDetail, throughputFirstTokenText,
     showContextMeter, shouldRenderDock, usageScopeLabel, usageTotalCompact, usageTotalExact,
-    cacheHitPillText, cacheHitHealthy, contextReading, contextFiguresTitle, ringStrokeDasharray, topTools,
+    cacheHitPillText, cacheHitHealthy, contextReading, contextFiguresTitle, contextProvenance, ringStrokeDasharray, topTools,
     isCategoryOpen, toggleCategory, setPillOpen, handleScopeSwitch, handleOpenFullUsage,
     renderCategoryBreakdown,
   }

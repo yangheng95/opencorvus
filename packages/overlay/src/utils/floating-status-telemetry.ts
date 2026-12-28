@@ -260,15 +260,10 @@ export function computeContextWindowMetrics(input: {
   limitTokens: number | null
 }): ContextWindowMetrics {
   const comp = input.composition ?? null
-  const hasComposition = Boolean(
-    comp &&
-      (comp.totalTokens > 0 ||
-        comp.hasActivePrefix ||
-        comp.subagentDetail.totalSubagents > 0 ||
-        comp.categories.some((c) => c.tokens > 0 || c.itemCount > 0)),
-  )
-
-  const rawUsedTokens = hasComposition && comp
+  // Even an empty post-checkpoint composition supersedes the prior window's prompt.
+  const hasComposition = comp !== null
+  const partial = comp?.completeness === "partial"
+  const rawUsedTokens = comp
     ? finiteNonNegative(comp.totalTokens)
     : input.prompt
       ? promptTokenCount(input.prompt)
@@ -294,7 +289,7 @@ export function computeContextWindowMetrics(input: {
     0,
   )
   const usedTokens = Math.max(rawUsedTokens, knownCategorySum)
-  const residualTokens = hasComposition ? Math.max(0, usedTokens - knownCategorySum) : 0
+  const residualTokens = hasComposition && !partial ? Math.max(0, usedTokens - knownCategorySum) : 0
   if (residualTokens > 0) {
     const existing = byCategory.get("unattributed_prefix")
     const combinedTokens = finiteNonNegative(existing?.tokens) + residualTokens
@@ -325,11 +320,11 @@ export function computeContextWindowMetrics(input: {
     limitTokens !== null
       ? Math.max(limitTokens, usedTokens)
       : usedTokens
-  const freeTokens = limitTokens !== null ? Math.max(0, limitTokens - usedTokens) : null
+  const freeTokens = !partial && limitTokens !== null ? Math.max(0, limitTokens - usedTokens) : null
   const freeWindowPct =
     freeTokens !== null && windowDenominator > 0 ? (freeTokens / windowDenominator) * 100 : null
   const usableRemainingTokens =
-    usableLimitTokens !== null ? Math.max(0, usableLimitTokens - usedTokens) : null
+    !partial && usableLimitTokens !== null ? Math.max(0, usableLimitTokens - usedTokens) : null
 
   const categories: ContextCategoryRowMetrics[] = []
   if (hasComposition) {
@@ -389,6 +384,8 @@ export function computeContextWindowMetrics(input: {
   const subagents = comp ? disambiguateSubagentCompositionRows(comp.subagentDetail.subagents) : []
 
   return {
+    completeness: comp?.completeness ?? null,
+    provenance: comp?.provenance ?? null,
     usedTokens,
     limitTokens,
     limitSource,

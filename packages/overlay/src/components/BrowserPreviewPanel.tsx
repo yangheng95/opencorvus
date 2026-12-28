@@ -1,5 +1,5 @@
 import { createNativeTransitions } from "./BrowserPreviewPanel.commands"
-import { For, Match, Show, Switch } from "solid-js"
+import { createMemo, For, Match, Show, Switch } from "solid-js"
 import { t } from "../utils/i18n"
 import { zoomIntent } from "../services/theme"
 import { guardNativeFormEnter, isFormSubmitShortcut, isPlainEscapeKey } from "../utils/keyboard"
@@ -12,11 +12,13 @@ import {
 import { Icon } from "./ui/Icon"
 import { Button } from "./ui/Button"
 import { SegmentedControl } from "./ui/SegmentedControl"
+import { SelectField } from "./ui/SelectField"
 import { TextField } from "./ui/TextField"
 import { Feedback } from "./ui/Feedback"
 import { createBrowserPreviewPanelController, type BrowserPreviewPanelController } from "./BrowserPreviewPanel.controller"
 import { type BrowserPreviewPanelProps } from "./BrowserPreviewPanel.contract"
 import { renderBrowserStage } from "./BrowserPreviewPanel.stage"
+import { evidenceStatusLabel, viewportLabel } from "./BrowserPreviewPanel.format"
 
 export type { BrowserPreviewPanelProps } from "./BrowserPreviewPanel.contract"
 
@@ -43,7 +45,7 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
       adjustWebZoom, resetWebZoom,
     },
     preview: {
-      webZoomPercentLabel, webEmbedHostMode, activeWebPreviewUrl, stageKind,
+      webZoomPercentLabel, webEmbedHostMode, activeWebPreviewUrl, stageKind, evidencePicker,
     },
     navigation: {
       unsent, setUnsent, applyGuestNodeComment, nativePreviewNavigationReady, clearNodeSelection, canNavigateBack,
@@ -53,6 +55,19 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
     },
     refs,
   } = model
+
+  const evidenceOptions = createMemo(() => evidencePicker.choices().map((item) => {
+    const viewport = viewportLabel(item.viewportID)
+    const value = item.selectionKey
+    if (item.operationKind === "preview-capture") return { value, label: t("browser_preview.evidence.capture", { viewport }) }
+    return {
+      value,
+      label: t("browser_preview.evidence.comparison", { viewport, state: item.stateID, region: item.regionID }),
+      description: t("browser_preview.evidence.revision", {
+        revision: item.targetRevision, status: evidenceStatusLabel(item.status),
+      }),
+    }
+  }))
 
   const modePillLabel = () => {
     const mode = dockMode()
@@ -178,6 +193,31 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
             </Feedback>
           )}
         </Show>
+        <Show when={evidenceOptions().length}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            tone="neutral"
+            aria-expanded={Boolean(evidencePicker.selected())}
+            onClick={() => evidencePicker.selectEvidence(evidencePicker.selected() ? undefined : evidenceOptions()[0].value)}
+          >
+            <Icon name={evidencePicker.selected() ? "nav-back" : "file-image"} size="compact" />
+            {evidencePicker.selected() ? t("browser_preview.evidence.back")
+              : t("browser_preview.evidence.view", { count: evidenceOptions().length })}
+          </Button>
+        </Show>
+        <Show when={evidencePicker.selected()}>
+          {(item) => (
+            <SelectField
+              options={evidenceOptions()}
+              value={item().selectionKey}
+              ariaLabel={t("browser_preview.evidence.choose")}
+              onChange={evidencePicker.selectEvidence}
+            />
+          )}
+        </Show>
+        <Show when={!evidencePicker.selected()}>
         <div class="browser-preview-chrome" data-ui="browser-preview-chrome">
           <div class="browser-preview-browser-controls" data-ui="browser-preview-navigation-controls">
             <Button
@@ -425,12 +465,13 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
             )}
           </Match>
         </Switch>
+        </Show>
         <Show when={targetLoading()}>
           <div class="browser-preview-progress" data-ui="browser-preview-progress" />
         </Show>
       </div>
 
-      <Show when={viewportBarOpen() && (stageKind() === "web-iframe" || (isLive() && live.state()))}>
+      <Show when={!evidencePicker.selected() && viewportBarOpen() && (stageKind() === "web-iframe" || (isLive() && live.state()))}>
         <div class="browser-preview-viewport-bar" data-ui="browser-preview-viewport-bar">
           <SegmentedControl<WebEmbedViewportPresetID | "custom">
             size="sm"

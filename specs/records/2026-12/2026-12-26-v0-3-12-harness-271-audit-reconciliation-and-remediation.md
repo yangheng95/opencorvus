@@ -862,3 +862,45 @@
   - 修复 `packages/sdk/js/script/build.ts` 按 HTTP 方法限定二进制下载 `parseAs: "blob"` 补丁，确保 `GET /attachment/{projectID}/{name}` 保持二进制流而 `DELETE /attachment/{projectID}/{name}` 保持 JSON 响应。
   - 隔离 `HEAD` 快照重生成并通过 `api:routes-check`（73 文件 14 流）、`docs:check`（485 操作 29 分组）与 `packages/sdk/js` `typecheck`。
 - **当前收口进度**：已交付推送 Wave 12（9 项）+ Wave 13（10 项）= **Audit 10 可修 31 项中已清零 19 项**；剩余 **12 项**进入 **Wave 14**（`F-66` 标题、`F-82`、`F-51`、`F-64`、`F-74`、`F-04`、`F-10`、`F-44`、`F-47`、`F-230`、`F-116`、`F-159`）。
+
+### 6.15 Wave 14（最后 12 项可修根因方案与 Recall — 14A/14B 后端与契约同步 + 14C Overlay UI 与双语可见浏览器验收）
+- **Recall（基线 `2af1f3f82`）**：
+  - **用户要求**：继续用 Astra（`gpt-6.3-astra`, `xhigh`）完成全部剩余可落地根因修复。
+  - **共享文件核查**：`vcs.ts` 外部未暂存差异仅占 84–97 行（已备份至 `scratch/wave14_backup/vcs.ts.orig`），`F-74` 分支删除接口位于 210+ 行，零行交集；`en-US.json`/`zh-CN.json` 留至 14C 末尾追加并外科分块提交；其余全部 Wave 14A/14B 目标文件 100% 干净。
+  - **Wave 14A（后端持久层/契约：`F-66` 标题、`F-82`、`F-51`、`F-64`，4 项）**：
+    - `F-66` 标题：为 Chat/Work 创建增加可选 `Session.TitleSchema` 并纳入不可变创建重放身份（区分历史缺省与显式标题、不因后续改名破坏重放校验）。
+    - `F-82`：清理已物理退役项目代际的过期 `peer_change` 元数据同时经数据库版本权威保持单调高水位游标（必要时新增数据保留前向迁移 `v40`，严禁改写 `v1..v39`），并在删除语义中显式披露留存分配/发布证据。
+    - `F-51`：将“已提交但伴随清理残留”的 Task 删除由 HTTP 500 改为可区分成功回执（与预提交失败类型化错误分离），同步更新 `packages/overlay/src/services/task.ts` 与全部调用方，并明晰 `kind=chat` 覆盖 Chat/Work 置顶语义。
+    - `F-64`：基于 `DispatchAdapterContractRegistry` 与权威叶子绑定派生角色/阶段诊断与预估技能资格，区分未选授权、缺依赖、权限拒绝与运行时不可用。
+  - **Wave 14B（后端诊断/分支删除/导出/上下文/预览对比：`F-74`、`F-04` 后端、`F-10` 后端、`F-44` 后端、`F-47` 后端、`F-230` 后端、`F-116` 后端，7 项）**：
+    - `F-74`：修正独立会话 trace 范围说明与类型化不可用语义；在 `ProjectGitLock` 下新增安全本地已合并分支删除（要求精确分支名、期望提交 SHA、禁止删除已检出工作树或未合并分支，保留 `vcs.ts` 84–97 行原样）。
+    - `F-04` 后端：在 `computer-use/{backend,service}.ts` 与 `routes/computer.ts` 将原生驱动健康检查归一为能力级就绪度（发现/截屏/控制）与 OpenCorvus 自有修复指引（移除过时 `CuaDriver` 矛盾指引）。
+    - `F-10` 后端：拆分浏览器发现原因（选定模式/缺配置证据/陈旧端点/扩展离线）、MCP 等价工具清单与失效本地命令资源诊断（不合并服务器权威）、外部指令来源与未声明外部 Skill 前置诊断。
+    - `F-44` 后端：派生可读权限历史投影（保留原事件行）并在 Welcome 推荐缓存暴露刷新状态与既有重试/租约截止时间。
+    - `F-47` 后端：在 `routes/export.ts` 独立投影真实 `lastSettledAt`（保留规范 `time.updated` 与原始消息字节）。
+    - `F-230` 后端：在 `session/context-{analysis,composition,diagnostics}.ts` 增设组合完整性（`complete`/`partial`）与测量来源，如实标注压缩后首轮前缺失前缀的局部估算。
+    - `F-116` 后端：在 `browser-preview/{persist.read,target}.ts` 增设独立按目标版本/视口/状态/区域索引的对比证据投影（保持 `latestEvidenceIDs` 仅含截屏捕获）。
+  - **Wave 14C（Overlay UI、桌面菜单整合与中英文可见 Chromium 视觉验收：`F-116` UI、`F-159`、`F-04`/`F-44`/`F-47`/`F-230` 前端展示）**：在 14A/14B 提交并经隔离 `HEAD` 快照重生成 OpenAPI/SDK/文档后，消费最新生成 SDK 类型统一完成前端接入、双语文案末尾追加外科提交与中英文可见浏览器实机截图核验。
+- **Wave 14 交付提交与独立验证记录**：
+  - **前置 SDK 适配修复（`30dd29b45`）**：修复 `packages/opencorvus/src/cli/cmd/task.ts` 调用生成 SDK `task.create` 与 `task.message` 时缺少嵌套 `body` 对象导致的 `TS2353`。
+  - **Wave 14A（`213ec3ab3`，27 个精确文件，`F-66` 标题、`F-82`、`F-51`、`F-64`）**：
+    - `F-66`：Chat/Work 创建支持可选 `title` 并纳入不可变创建重放身份。
+    - `F-82`：新增保留数据的前向数据库迁移 **`v40`**（`peer-change-retirement-v40.ts`），在退役删除项目陈旧 `peer_change` 元数据时保留单调高水位游标，并在删除回执显式披露保留证据。
+    - `F-51`：已提交但伴随清理残留的 Task 删除改以可区分 HTTP 200 回执返回（与预提交失败错误分离），同步更新 `packages/overlay/src/services/task.ts` 与 Work 置顶文档契约。
+    - `F-64`：基于 `DispatchAdapterContractRegistry` 派生角色/阶段诊断与预估技能资格。
+  - **Wave 14B（`ce08cc6a3`，30 个精确文件，保留 `vcs.ts` 外部未暂存差异原样；`F-74`、`F-04` 后端、`F-10` 后端、`F-44` 后端、`F-47` 后端、`F-230` 后端、`F-116` 后端）**：
+    - `F-74`：新增安全本地已合并分支删除 `POST /vcs/branch/delete`（`vcs.branch.delete`）并明确独立会话 trace 边界。
+    - `F-04`/`F-10`/`F-44`/`F-47`/`F-230`/`F-116` 后端：统一交付能力级计算机就绪度与 OpenCorvus 指引、浏览器/MCP/指令/技能诊断细分、权限历史事实投影与 Welcome 刷新截止时间、导出独立 `lastSettledAt`、压缩后上下文 `completeness`/`provenance` 与独立对比证据索引。
+    - 独立验证：`check:database-migrations`（OCV2 `v40`，40 步迁移、292 索引、11 份历史备份升级全通）、10 组聚焦契约测试 **79 pass / 0 fail（617 assertions）**、`packages/opencorvus` 与 `packages/overlay` `typecheck` 均 0 错误、`module-topology` 0 环。
+  - **OpenAPI / JS SDK / 双语 API 文档同步（`096643f34`）**：经隔离 `HEAD` 快照重生成，通过 `api:routes-check --treeish HEAD`（73 文件 14 流）与 `docs:check --treeish HEAD`（487 操作 29 分组）。
+  - **Wave 14C（33 个精确前端/桌面文件 + 本账本，`en-US.json`/`zh-CN.json` 经三方外科分块合并保留全部并行外部变更）**：
+    - `F-159`：移除冗余 `Quick Chat`（`menus.rs`、`native-menu.ts`、`TitlebarMenubar.controller.ts`、`file-shortcuts.ts`、`en-US.json`/`zh-CN.json`），统一为单一 `New Chat` / `新建对话`；Rust 单测 `cargo test menus::tests`（1 passed, 0 failed）。
+    - `F-116` / `F-04` / `F-44` / `F-47` / `F-230` UI：完成浏览器预览捕获与对比证据分离浏览、桌面控制三项能力就绪卡片与本地化 OpenCorvus 权限指引、Welcome 推荐受控单次重试定时器、导出前敏感信息确认弹窗与 `lastSettledAt` 展示、以及压缩后部分估算上下文遥测与来源提示。
+    - 独立验证：`check:i18n`（每语种 6,107 键 0 缺失）、`packages/overlay typecheck`、Vite 生产构建、`check:renderer-surface` 0 诊断、7 组非 UI 服务契约测试 **105 pass / 0 fail（371 assertions）**；可见 Chromium（`headless: false`）在隔离服务 `http://127.0.0.1:17900/ui/` 完成 EN/ZH 双语实机交互并人工逐张核验全部 8 张截图（`F-159` 文件菜单、`F-47` 导出确认弹窗、`F-230` 压缩后部分估算浮层、`F-04` 桌面能力就绪与权限提示），**0 控制台错误 / 0 页面报错**。
+
+### 6.16 全量 271 项审计最终收口总览
+- **覆盖完整性**：经 Audit 10 全量对账（271/271 项逐条核销，0 遗漏）：
+  - **初始 `HEAD` 与后续多轮核销已关闭（44 项）**：含 Audit 10 确认已在 `HEAD` 关闭的 `F-115`、`F-165`。
+  - **可落地根因修复全部交付（219 项，Batch 1–3 + Wave 4–14）**：含 Audit 10 剩余全部 31 项可修项（Wave 12 共 9 项 + Wave 13 共 10 项 + Wave 14 共 12 项，全部完成代码交付、正向契约测试与前端可见浏览器双语核验）。
+  - **仅剩 8 项需架构/产品方向裁决的边界项（非遗漏）**：`F-43`（Inbox `requestID` / Composer 预测显式消息对 / HTML 卡片渲染边界）、`F-53`（MCP App 渲染与 `run_script` 可见工具权限分离）、`F-57`（物理删除会话后项目记忆未消化证据的留存边界）、`F-109`（Task 删除时浏览器预览磁盘产物的物理清除策略）、`F-123`（过时内置专家团自动替换治理策略）、`F-136`（`/panel/message` 聚合响应与内联助手正文契约）、`F-194`（未验收 Delivery Slice 与 Requirements 终态生命周期）、`F-268`（公开会话分享 `Config.share` / `share_url` / `session_share` 三契约去留）。
+  - **物理非 Windows 宿主机验收边界（代码与契约测试已交付，实机物理环境待对应宿主复核）**：macOS Apple Developer 签名公证与 TCC 授权（`F-04`/`F-89`）、macOS Seatbelt 实机回放沙箱（`F-12`）、物理混合大小写卷（`F-152`）及 macOS/Linux 原生终端外部拉起回执（`F-127`）。

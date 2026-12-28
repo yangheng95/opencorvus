@@ -8,7 +8,6 @@ const NATIVE_MENU_ACTION_IDS = [
   "native-menu:quit",
   "native-menu:new-window",
   "native-menu:new-chat",
-  "native-menu:quick-chat",
   "native-menu:open-folder",
   "native-menu:close-project",
   "native-menu:search",

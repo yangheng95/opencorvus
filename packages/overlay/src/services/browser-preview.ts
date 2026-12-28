@@ -1,6 +1,7 @@
 import { ApiError, apiJson, apiRequest, captureApiAuthority, type ApiAuthority } from "./api"
 import { bytesToArrayBuffer } from "../utils/binary"
 import type {
+  BrowserPreviewReadTaskEvidenceArtifactData,
   BrowserPreviewReadTaskEvidenceResponses,
   BrowserPreviewTaskTargetResponses,
   GlobalWebEmbedProbeResponses,
@@ -11,6 +12,42 @@ export type BrowserPreviewTarget = BrowserPreviewTaskTargetResponses[200]
 export type BrowserPreviewEvidence = BrowserPreviewReadTaskEvidenceResponses[200]
 type BrowserPreviewViewport = BrowserPreviewTarget["viewports"][number]
 export type BrowserPreviewViewportID = BrowserPreviewViewport["id"]
+export type ComparisonImageRole = BrowserPreviewReadTaskEvidenceArtifactData["path"]["artifactName"]
+type ComparisonProjection = NonNullable<BrowserPreviewTarget["latestComparisonEvidence"]>[number]
+export type EvidenceChoice = { selectionKey: string } & (
+  | { operationKind: "preview-capture"; evidenceID: string; viewportID: BrowserPreviewViewportID }
+  | ({ operationKind: "reference-comparison" } & ComparisonProjection)
+)
+
+export function browserPreviewEvidenceChoices(target: BrowserPreviewTarget): EvidenceChoice[] {
+  const choices: EvidenceChoice[] = []
+  for (const { id: viewportID } of target.viewports) {
+    const evidenceID = target.latestEvidenceIDs?.[viewportID]
+    if (evidenceID) choices.push({
+      operationKind: "preview-capture", viewportID, evidenceID,
+      selectionKey: JSON.stringify([target.id, viewportID]),
+    })
+  }
+  for (const comparison of target.latestComparisonEvidence ?? []) {
+    // Keep a selected region through a newer result for that same revision.
+    const { targetRevision, viewportID, stateID, regionID } = comparison
+    choices.push({
+      ...comparison, operationKind: "reference-comparison",
+      selectionKey: JSON.stringify([target.id, targetRevision, viewportID, stateID, regionID]),
+    })
+  }
+  return choices
+}
+
+export function matchesBrowserPreviewEvidence(choice: EvidenceChoice, evidence: BrowserPreviewEvidence) {
+  if (evidence.id !== choice.evidenceID || evidence.viewportID !== choice.viewportID ||
+      evidence.operationKind !== choice.operationKind) return false
+  if (choice.operationKind === "preview-capture") return evidence.verificationLevel === "verification"
+  // The server projects the unqualified state as the canonical "default" state.
+  return evidence.regionID === choice.regionID && (evidence.stateID ?? "default") === choice.stateID &&
+    evidence.status === choice.status
+}
+
 export type WebEmbedProbeResult = Omit<GlobalWebEmbedProbeResponses[200], "blockReason"> & {
   blockReason?: GlobalWebEmbedProbeResponses[200]["blockReason"] | "self-origin"
 }
@@ -129,18 +166,20 @@ export async function loadTaskBrowserPreviewEvidence(input: {
   )
 }
 
-export async function loadTaskBrowserPreviewEvidenceCaptureObjectUrl(input: {
+export async function loadTaskBrowserPreviewEvidenceImageObjectUrl(input: {
   taskID: string
   directory: string
   evidenceID: string
+  role: "capture" | ComparisonImageRole
   signal?: AbortSignal
   authority?: ApiAuthority
 }): Promise<{ url: string; resourceUrl: string; authority: ApiAuthority }> {
   const authority = input.authority ?? captureApiAuthority()
+  const resource = input.role === "capture" ? "capture.png" : `artifact/${input.role}`
   const path = taskBrowserPreviewPath(
     input.taskID,
     input.directory,
-    `/evidence/${encodeURIComponent(input.evidenceID)}/capture.png`,
+    `/evidence/${encodeURIComponent(input.evidenceID)}/${resource}`,
   )
   const method = "GET" as const
   const response = await apiRequest<Uint8Array>(path, {

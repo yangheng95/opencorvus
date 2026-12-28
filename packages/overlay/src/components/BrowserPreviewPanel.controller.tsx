@@ -12,8 +12,8 @@ export function createBrowserPreviewPanelController(
   const intent = createBrowserNavigationState(props)
   const evidence = createBrowserEvidence(props, intent)
   const native = createBrowserNativeLease(props, transitions, evidence, intent)
-  const capture = evidence.createEvidenceCapture(native.nativePreviewScope, native.nodeSelectionEnabled)
-  const navigation = createBrowserNavigation(props, intent, evidence, native, capture.evidenceForDisplay)
+  const images = evidence.createEvidenceImages(native.nativePreviewScope, native.nodeSelectionEnabled)
+  const navigation = createBrowserNavigation(props, intent, evidence, native, images.evidenceForDisplay)
   native.observeNativeSurface()
 
   const { browserMenuOpen, modeMenuOpen, browserMenuError, setBrowserMenuError } = intent
@@ -26,7 +26,6 @@ export function createBrowserPreviewPanelController(
     nativePreviewScope, unsent, setUnsent, applyGuestNodeComment, nativePreviewNavigationReady,
     bindNativePreviewElement, clearNodeSelection,
   } = native
-  const { evidenceForDisplay, currentCaptureImage, currentCaptureImageError } = capture
   const {
     addressDraft, setAddressDraft, addressDirty, setAddressDirty, addressSubmitting, addressExternalOpening,
     setAddressFeedback, addressFeedback, targetMode, dockMode, nativeBrowserName, extension, extensionReady,
@@ -59,8 +58,7 @@ export function createBrowserPreviewPanelController(
     },
     preview: {
       webZoomPercentLabel, webEmbedHostMode, activeWebPreviewUrl, refetchWebProbe, acceptedWebProbe, webCardUrlCopy,
-      currentLatestEvidenceError, nativePreviewScope, evidenceForDisplay, stageKind, currentCaptureImage,
-      currentCaptureImageError,
+      currentLatestEvidenceError, nativePreviewScope, stageKind, evidencePicker: evidence.evidencePicker, ...images,
     },
     navigation: {
       unsent, setUnsent, applyGuestNodeComment, nativePreviewNavigationReady, bindNativePreviewElement,

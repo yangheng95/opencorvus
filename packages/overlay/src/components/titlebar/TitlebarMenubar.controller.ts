@@ -268,7 +268,6 @@ export function createTitlebarMenubar(props: { onNewChat: () => Promise<void> })
   const fileShortcutActions: Record<FileShortcutID, () => void | Promise<void>> = {
     "new-window": openNewWindow,
     "new-chat": startNewChat,
-    "quick-chat": startNewChat,
     "open-folder": openFolder,
     close: closeCurrentProject,
     settings: () => openConfig("general"),
@@ -280,7 +279,6 @@ export function createTitlebarMenubar(props: { onNewChat: () => Promise<void> })
     "native-menu:quit": requestQuit,
     "native-menu:new-window": openNewWindow,
     "native-menu:new-chat": startNewChat,
-    "native-menu:quick-chat": startNewChat,
     "native-menu:open-folder": openFolder,
     "native-menu:close-project": closeCurrentProject,
     "native-menu:search": openSearch,
@@ -322,15 +320,13 @@ export function createTitlebarMenubar(props: { onNewChat: () => Promise<void> })
         unlisten?.()
       })
     }
-    // AppKit owns the macOS accelerators.
-    if (nativeMacosMenu) return
-
     const onKeyDown = (event: KeyboardEvent) => {
       // A child editor can consume an Alt chord. Its keydown still means this
       // is no longer a bare Alt press when the modifier is released.
       if (event.key !== "Alt") altPressedOnly = false
       if (event.defaultPrevented || isImeKeyboardEvent(event)) return
-      const shortcutID = fileShortcutIDForEvent(event, { webHost })
+      const shortcutID = fileShortcutIDForEvent(event, { webHost, nativeMacosMenu })
+      if (nativeMacosMenu && !shortcutID) return
       const searchRequested =
         event.key.toLowerCase() === SEARCH_SHORTCUT.key && event.ctrlKey &&
         !event.metaKey && !event.altKey && !event.shiftKey
@@ -397,7 +393,7 @@ export function createTitlebarMenubar(props: { onNewChat: () => Promise<void> })
       }
     }
     document.addEventListener("keydown", onKeyDown)
-    document.addEventListener("keyup", onKeyUp)
+    if (!nativeMacosMenu) document.addEventListener("keyup", onKeyUp)
     onCleanup(() => {
       document.removeEventListener("keydown", onKeyDown)
       document.removeEventListener("keyup", onKeyUp)

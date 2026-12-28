@@ -29,7 +29,7 @@ pub(crate) fn emit_native_action<R: Runtime>(app: &AppHandle<R>, id: &str) {
 #[cfg(any(target_os = "macos", test))]
 fn native_actions(
     locale: NativeLocale,
-) -> [(&'static str, &'static str, Option<&'static str>); 21] {
+) -> [(&'static str, &'static str, Option<&'static str>); 20] {
     [
         (
             "native-menu:settings",
@@ -50,11 +50,6 @@ fn native_actions(
             "native-menu:new-chat",
             locale.text("New Chat", "新建对话"),
             Some("CmdOrCtrl+N"),
-        ),
-        (
-            "native-menu:quick-chat",
-            locale.text("Quick Chat", "快速对话"),
-            Some("CmdOrCtrl+Alt+N"),
         ),
         (
             "native-menu:open-folder",
@@ -145,7 +140,7 @@ pub(crate) fn build_macos_application_menu<R: Runtime>(
     app: &AppHandle<R>,
     locale: NativeLocale,
 ) -> tauri::Result<Menu<R>> {
-    let [settings, quit, new_window, new_chat, quick_chat, open_folder, close_project, search, providers, theme_system, theme_light, theme_dark, toggle_locale, zoom_in, zoom_out, zoom_reset, reset_layout, docs, sdk, logs, devtools] =
+    let [settings, quit, new_window, new_chat, open_folder, close_project, search, providers, theme_system, theme_light, theme_dark, toggle_locale, zoom_in, zoom_out, zoom_reset, reset_layout, docs, sdk, logs, devtools] =
         native_actions(locale);
     let item = |(id, label, shortcut): (&str, &str, Option<&str>)| {
         MenuItem::with_id(app, id, label, native_action_enabled(id), shortcut)
@@ -176,7 +171,6 @@ pub(crate) fn build_macos_application_menu<R: Runtime>(
     let file = SubmenuBuilder::new(app, locale.text("File", "文件"))
         .item(&item(new_window)?)
         .item(&item(new_chat)?)
-        .item(&item(quick_chat)?)
         .separator()
         .item(&item(open_folder)?)
         .item(&item(close_project)?)
@@ -331,9 +325,9 @@ mod tests {
             en[0],
             ("native-menu:settings", "Settings...", Some("CmdOrCtrl+,"))
         );
-        assert_eq!(native_action_enabled(en[20].0), DEVTOOLS_ENABLED);
+        assert_eq!(native_action_enabled(en[19].0), DEVTOOLS_ENABLED);
         assert!(native_action_enabled(en[0].0));
-        assert_eq!(zh[20], ("native-menu:devtools", "开发者工具", None));
+        assert_eq!(zh[19], ("native-menu:devtools", "开发者工具", None));
         assert_eq!(
             en.map(|(id, _, key)| (id, key)),
             zh.map(|(id, _, key)| (id, key))
