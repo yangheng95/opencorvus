@@ -3,7 +3,7 @@ import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../service
 import { showAppDialog } from "../services/app-dialog"
 import {
   activeFileTabID, bumpFileWorkbenchRevision, uploadDroppedFiles, closeFileTab, fileEditorRevealRevision,
-  fileEditorAdmissionPhase, fileEditorReserved, observeFileEditorDiskChange, registerFileEditorBeforeNavigate,
+  fileEditorAdmissionPhase, fileEditorReserved, registerFileEditorBeforeNavigate,
   requestFileExplorerFolder, requestOpenFileDiskCheck, returnToFileDocument,
 } from "../services/file-workbench"
 import { createDocumentSelection, observeMarkdownSelection } from "./DocumentSelectionActions"
@@ -477,10 +477,14 @@ export function createFileDraftActions(
     const authority = captureApiAuthority()
     const pane = opener.closest<HTMLElement>(".file-editor-pane")
     const owns = () => generation === preview.refs.loadGeneration && ownsFileTarget(file) && isApiAuthorityCurrent(authority)
+    const ownsTargetAfterRevert = () => ownsFileTarget(file) && isApiAuthorityCurrent(authority)
     let reverted = false
     const resolveEditorFocus = (): HTMLElement | null => {
-      if (!owns()) return null
-      if (!reverted) return opener.isConnected ? opener : null
+      if (!reverted) {
+        if (!owns()) return null
+        return opener.isConnected ? opener : null
+      }
+      if (!ownsTargetAfterRevert()) return null
       const editorTarget =
         pane?.querySelector<HTMLElement>('.cm-content[contenteditable="true"]') ??
         pane?.querySelector<HTMLElement>(".file-editor-header button:enabled") ??
@@ -500,12 +504,20 @@ export function createFileDraftActions(
         if (!currentBase) return
         reverted = true
         updateDraft(currentBase.content)
+        let shouldCheckDisk = false
         setError((current) => {
           if (current?.messageKey === "file_editor.save_conflict" || current?.messageKey === "file_editor.reload_edited") {
-            observeFileEditorDiskChange(file.directory)
+            shouldCheckDisk = true
           }
           return null
         })
+        if (shouldCheckDisk) {
+          requestOpenFileDiskCheck({
+            directory: file.directory,
+            path: file.path,
+            resourceID: currentBase.resourceID,
+          })
+        }
       },
     })
   }

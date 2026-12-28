@@ -164,16 +164,7 @@
   overscroll-behavior: contain;
 }
 
-@container file-editor-pane (max-height: 420px) {
-  .file-editor-header:has(~ .file-editor-body .file-editor-table-preview) {
-    gap: 0;
-    padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  }
-
-  .file-editor-text-toolbar:has(~ .file-editor-body .file-editor-table-preview) {
-    padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  }
-
+@container file-editor-body (max-height: 420px) {
   .file-editor-table-preview .msg-artifact-table__toolbar {
     gap: var(--ui-gap-2xs);
     padding: var(--ui-gap-2xs) var(--ui-gap-sm);
@@ -188,14 +179,15 @@
   }
 }
 
-@container file-editor-pane (max-height: 340px) {
+@container file-editor-body (max-height: 340px) {
   .file-editor-table-preview {
     overflow-y: auto;
     overflow-x: hidden;
   }
 
   .file-editor-table-preview .msg-artifact-table__scroll {
-    min-height: calc(120px * var(--ui-scale));
+    flex: 0 0 auto;
+    min-height: calc(136px * var(--ui-scale));
   }
 }
 

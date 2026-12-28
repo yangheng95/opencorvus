@@ -30,10 +30,27 @@
 }
 
 .archive-row-title__text {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35em;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.archive-row-title__base {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.archive-row-title__suffix {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  color: var(--text-muted);
 }
 
 .archive-row-request {

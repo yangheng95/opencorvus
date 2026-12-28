@@ -22,6 +22,7 @@ import type { DiscoveredProject } from "../../../services/workspace"
 import type { ConnectedModelOption } from "../../../services/llm"
 import type { ProviderLoadIssue } from "../../../store/app"
 import { localeTag, t } from "../../../utils/i18n"
+import type { DisambiguatedTitleParts } from "../../../utils/task-display-title"
 import { projectLedgerDisplayName } from "../../../utils/project-directory"
 import type { BadgeTone } from "../../ui/Badge"
 
@@ -230,6 +231,7 @@ export interface ScheduledAutomationsController {
   setScopeFilter: Setter<AutomationScopeFilter>
   clearFilters: () => void
   displayName: (automation: AutomationView) => string
+  displayNameParts: (automation: AutomationView) => DisambiguatedTitleParts
   targetLabel: (automation: AutomationView) => string
   runProjectLabel: (run: AutomationRunView) => string | undefined
   deletionLabel: (automation: AutomationView) => string

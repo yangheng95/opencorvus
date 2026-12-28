@@ -346,10 +346,10 @@ export function ChatViewTitle(props: {
           id="chatViewTitle"
           onDblClick={() => void copyDebugInfo()}
         >
-          <Show when={props.titleParts?.()?.suffix} fallback={props.title()}>
+          <span class="chat-title__base">{props.titleParts?.()?.base ?? props.title()}</span>
+          <Show when={props.titleParts?.()?.suffix}>
             {(suffix) => (
               <>
-                <span class="chat-title__base">{props.titleParts?.()?.base ?? props.title()}</span>
                 {" "}
                 <span class="chat-title__suffix">{suffix()}</span>
               </>

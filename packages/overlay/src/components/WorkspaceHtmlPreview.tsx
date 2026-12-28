@@ -122,6 +122,7 @@ export function WorkspaceHtmlPreview(props: WorkspaceHtmlPreviewProps) {
 function WorkspaceHtmlPreviewEntry(props: WorkspaceHtmlPreviewProps) {
   const [document, setDocument] = createSignal<string>()
   const [ready, setReady] = createSignal(false)
+  const [loadingDependencies, setLoadingDependencies] = createSignal(false)
   const [pendingPage, setPendingPage] = createSignal<ProjectMarkup | "checking">()
   const [failure, setFailure] = createSignal<{ names: string[]; cause: unknown }>()
   const [retry, setRetry] = createSignal(0)
@@ -242,7 +243,10 @@ function WorkspaceHtmlPreviewEntry(props: WorkspaceHtmlPreviewProps) {
             !source || source.path !== target.path || source.directory !== target.directory) return
         let resolved: ReturnType<typeof projectWebResource>
         try {
-          resolved = projectWebResource(data.formAction, { directory: target.directory, path: target.path })
+          resolved = projectWebResource(data.formAction, {
+            directory: target.directory,
+            path: displayed?.basePath ?? target.path,
+          })
         } catch (cause) {
           if (current()) setFailure({ names: [data.formAction], cause })
           return
@@ -362,6 +366,7 @@ function WorkspaceHtmlPreviewEntry(props: WorkspaceHtmlPreviewProps) {
       setPendingPage(page => page ? "checking" : undefined)
       requestImage = undefined
       reportMissing = undefined
+      setLoadingDependencies(false)
       controller.abort()
     })
     if (target.directory !== owner?.directory || target.path !== owner.path || (resourceID !== undefined && input.resourceID !== undefined && resourceID !== input.resourceID)) {
@@ -423,12 +428,14 @@ function WorkspaceHtmlPreviewEntry(props: WorkspaceHtmlPreviewProps) {
     }
     triggerReadyFocus = focusFrameOnReady
     if (target.sourceAbsolutePath || target.attachment) {
+      setLoadingDependencies(false)
       if (displayed) replaceDocument()
       setDocument(draft)
       setReady(true)
       queueMicrotask(() => focusFrameOnReady(false))
       return
     }
+    setLoadingDependencies(true)
     const pass = dependencies.begin(signal, async (path, requestSignal) => {
       const file = await props.read({ directory: target.directory, path }, authority, requestSignal)
       if (!file) throw new Error(path)
@@ -451,6 +458,7 @@ function WorkspaceHtmlPreviewEntry(props: WorkspaceHtmlPreviewProps) {
     for (const index of requested.keys()) requestImage(index)
     void projectHtml({ html: draft, directory: target.directory, path: target.path, read: pass.read }).then(result => {
       if (!current()) return
+      setLoadingDependencies(false)
       present(result.markup)
       setReady(true)
       focusFrameOnReady(true)
@@ -470,6 +478,7 @@ function WorkspaceHtmlPreviewEntry(props: WorkspaceHtmlPreviewProps) {
       pass.prune()
     }, cause => {
       if (!current()) return
+      setLoadingDependencies(false)
       pass.prune()
       setPendingPage(undefined)
       if (textEdited && channel) setReady(true)
@@ -519,13 +528,13 @@ function WorkspaceHtmlPreviewEntry(props: WorkspaceHtmlPreviewProps) {
                 variant="outline"
                 tone="neutral"
                 size="sm"
-                aria-disabled={!ready() || undefined}
-                aria-busy={!ready() || undefined}
+                aria-disabled={loadingDependencies() || undefined}
+                aria-busy={loadingDependencies() || undefined}
                 onClick={() => {
-                  if (ready()) setRetry(n => n + 1)
+                  if (!loadingDependencies()) setRetry(n => n + 1)
                 }}
               >
-                {t(!ready() ? "common.retrying" : "common.retry")}
+                {t(loadingDependencies() ? "common.retrying" : "common.retry")}
               </Button>
             }
           >

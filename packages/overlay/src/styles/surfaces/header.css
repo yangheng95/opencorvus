@@ -368,12 +368,29 @@
 }
 
 .session-fork-children-menu__title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35em;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--ui-font-body);
+  line-height: var(--ui-line-height-tight);
+}
+
+.session-fork-children-menu__title-base {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--ui-font-body);
-  line-height: var(--ui-line-height-tight);
+}
+
+.session-fork-children-menu__title-suffix {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  color: var(--text-muted);
 }
 
 .session-fork-children-menu__time {

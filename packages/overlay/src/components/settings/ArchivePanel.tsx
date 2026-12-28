@@ -10,6 +10,7 @@ import { archiveRowKey } from "../../services/archive-row-key"
 import { showAppDialog } from "../../services/app-dialog"
 import { isUncertainMutationReceipt } from "../../services/mutation-receipt"
 import { restoreArchivedWork } from "../../services/restore-archived-work"
+import { refreshWorkLedgerViews } from "../../app/composer-runtime"
 import { deleteMission } from "../../services/mission"
 import { deleteTask } from "../../services/task"
 import { deleteConversationSession } from "../../services/conversation-session"
@@ -354,6 +355,15 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
         if (pending) retirePending()
         setCommittedAction({ action, title: displayTitle, receipt })
         setRows((current) => current.filter((item) => archiveRowKey(item) !== rowKey))
+        if (row.kind === "chat") {
+          refreshWorkLedgerViews({
+            sessionID: row.sessionID,
+            conversationExperience: row.experience,
+            forkSourceSessionID: row.fork?.sourceSessionID,
+          })
+        } else {
+          refreshWorkLedgerViews()
+        }
       },
     )
 

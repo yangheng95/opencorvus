@@ -706,11 +706,29 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item)
 }
 
 .artifact-space-row__title-line strong {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35em;
+  min-width: 0;
   font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-strong);
   white-space: nowrap;
   overflow: hidden;
+}
+
+.artifact-space-row__title-base {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.artifact-space-row__title-suffix {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-weight: var(--ui-font-weight-medium);
 }
 
 .artifact-space-row__meta {

@@ -35,6 +35,7 @@ import { runMainAsync } from "./diagnostics"
 import { forkCompletion, forkWorkLedgerChat, openRewoundForkConversation } from "./work-ledger-actions"
 import { t, setLocale } from "../utils/i18n"
 import { restoreArchivedWork } from "../services/restore-archived-work"
+import { workLedgerSessionExecution } from "../services/work-ledger"
 import {
   composerExpertSquadCatalogForRequest,
   emptyComposerExpertSquadCatalog,
@@ -102,6 +103,27 @@ export function createOverlayState() {
         void refreshSelection().catch(() => {
           /* The resource presents the read error with Retry. */
         })
+      },
+      { defer: true },
+    ),
+  )
+  createEffect(
+    on(
+      () => {
+        const source = boardStore.selectedSource
+        if (!source || source.kind !== "session") return undefined
+        const live = workLedgerSessionExecution(source.id)
+        if (!live || live.kind !== "chat") return undefined
+        return [live.sessionID, live.forkCount ?? 0] as const
+      },
+      (next, prev) => {
+        if (!next || !prev || next[0] !== prev[0] || next[1] === prev[1]) return
+        const current = readableSelectedItem()
+        if (current?.kind === "chat" && current.sessionID === next[0] && (current.forkCount ?? 0) !== next[1]) {
+          void refreshSelection().catch(() => {
+            /* The resource presents the read error with Retry. */
+          })
+        }
       },
       { defer: true },
     ),
@@ -286,7 +308,18 @@ export function createOverlayState() {
     rsiDockWidth()
     const dock = document.getElementById("rsiDock")
     const resizer = document.getElementById("rsiDockResizer")
+    const leftActivityShell = document.getElementById("leftActivityShell")
     const focused = document.activeElement
+    const openedFromDisplacedRail =
+      open &&
+      Boolean(
+        focused &&
+          (leftActivityShell?.contains(focused) ||
+            focused.closest?.('[data-ui="titlebar-sidebar-toggle"]') ||
+            focused === document.body ||
+            focused === document.documentElement),
+      ) &&
+      sidebarCollapsedForLayout()
     const shouldReturnFocus = !open && (consumeRsiDockCloseFocusReturn() || dock?.contains(focused) || focused === resizer)
     if (shouldReturnFocus && !untrack(() => dialogStore.config.open)) {
       const focusToggle = () => {
@@ -322,6 +355,28 @@ export function createOverlayState() {
       resizer.dataset.open = open ? "true" : "false"
       resizer.setAttribute("aria-hidden", String(!open))
       resizer.tabIndex = open ? 0 : -1
+    }
+    if (openedFromDisplacedRail && dock && !untrack(() => dialogStore.config.open)) {
+      const focusDock = () => {
+        if (!rsiDockOpen() || untrack(() => dialogStore.config.open) || dock.inert) return
+        const active = document.activeElement
+        if (
+          active &&
+          active !== document.body &&
+          active !== document.documentElement &&
+          !leftActivityShell?.contains(active) &&
+          !active.closest?.('[data-ui="titlebar-sidebar-toggle"]')
+        ) {
+          return
+        }
+        const target = dock.querySelector<HTMLElement>(
+          '[role="radio"][aria-checked="true"]:not([disabled]), button[aria-pressed="true"]:not(:disabled), button:not(:disabled), [tabindex="0"]',
+        )
+        if (target?.isConnected && target.getClientRects().length > 0) {
+          target.focus({ preventScroll: true })
+        }
+      }
+      window.requestAnimationFrame(focusDock)
     }
     renderRsiDockWidth()
   })
@@ -510,7 +565,12 @@ export function createOverlayState() {
     }
     if (leftActivityShell) {
       if (sidebarCollapsed && leftActivityShell.contains(document.activeElement)) {
-        document.querySelector<HTMLButtonElement>('[data-ui="titlebar-sidebar-toggle"]')?.focus({ preventScroll: true })
+        const activeInRail = document.activeElement
+        const openedRsiFromRail =
+          rsiDockOpen() && Boolean(activeInRail?.closest?.('[data-ui="work-ledger-rsi"]'))
+        if (!openedRsiFromRail) {
+          document.querySelector<HTMLButtonElement>('[data-ui="titlebar-sidebar-toggle"]')?.focus({ preventScroll: true })
+        }
       }
       leftActivityShell.dataset.collapsed = String(sidebarCollapsed)
       leftActivityShell.inert = sidebarCollapsed

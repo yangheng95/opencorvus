@@ -11,6 +11,18 @@ export interface EditorRevealRequest {
   revealFocusOrigin?: Element | null
 }
 
+const MAX_CONSUMED_REVEALS = 64
+const consumedExplicitReveals = new Set<string>()
+
+function rememberConsumedExplicitReveal(identity: string): void {
+  if (consumedExplicitReveals.has(identity)) return
+  consumedExplicitReveals.add(identity)
+  if (consumedExplicitReveals.size > MAX_CONSUMED_REVEALS) {
+    const oldest = consumedExplicitReveals.values().next().value
+    if (oldest !== undefined) consumedExplicitReveals.delete(oldest)
+  }
+}
+
 export function createEditorReveal(
   local: EditorRevealRequest,
   currentView: () => EditorView | undefined,
@@ -59,7 +71,10 @@ export function createEditorReveal(
     ) return
     if (!range || !target) {
       editor.dispatch({ effects: revealLinesEffect(null) })
-      if (local.revealRevision !== undefined) focusForReveal(editor)
+      if (local.revealRevision !== undefined && !consumedExplicitReveals.has(identity)) {
+        focusForReveal(editor)
+        rememberConsumedExplicitReveal(identity)
+      }
       revealedIdentity = range ? "" : identity
       return
     }
@@ -79,7 +94,10 @@ export function createEditorReveal(
     // A view mounted in this same frame has not been measured yet, so the
     // scroll effect would otherwise resolve against a zero-height scroller.
     editor.requestMeasure()
-    focusForReveal(editor)
+    if (local.revealRevision === undefined || !consumedExplicitReveals.has(identity)) {
+      focusForReveal(editor)
+      if (local.revealRevision !== undefined) rememberConsumedExplicitReveal(identity)
+    }
     revealedIdentity = identity
   }
 

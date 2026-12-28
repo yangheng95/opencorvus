@@ -176,7 +176,19 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                                 <Icon name={automation().status === "active" ? "run" : "scheduled"} />
                                 <span class="automation-list-item__copy">
                                   <span class="automation-list-item__top">
-                                    <strong title={displayName(automation())}>{displayName(automation())}</strong>
+                                    <strong title={displayName(automation())}>
+                                      <span class="automation-list-item__title-base">
+                                        {props.controller.displayNameParts(automation()).base}
+                                      </span>
+                                      <Show when={props.controller.displayNameParts(automation()).suffix}>
+                                        {(suffix) => (
+                                          <>
+                                            {" "}
+                                            <span class="automation-list-item__title-suffix">{suffix()}</span>
+                                          </>
+                                        )}
+                                      </Show>
+                                    </strong>
                                     <span title={targetLabel(automation())}>{targetLabel(automation())}</span>
                                   </span>
                                   <span class="automation-list-item__timing">

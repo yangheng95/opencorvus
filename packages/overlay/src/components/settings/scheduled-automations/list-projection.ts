@@ -2,7 +2,7 @@ import { createMemo, createSignal } from "solid-js"
 import { parseAutomationRecurrence } from "../../../services/automation-recurrence"
 import { type AutomationRunView, type AutomationView } from "../../../services/automations"
 import { localeTag, t } from "../../../utils/i18n"
-import { buildDisambiguatedTaskTitles } from "../../../utils/task-display-title"
+import { buildDisambiguatedTitleParts, type DisambiguatedTitleParts } from "../../../utils/task-display-title"
 import { formatLocalizedSessionTitle } from "../../../utils/session-title"
 import { projectDirectoryHints } from "../../../utils/project-directory"
 import { matchesSearchTerms } from "../../../services/text-search"
@@ -39,13 +39,24 @@ export function createAutomationListProjection(
     }
     return owners
   })
+  const displayNamePartsByID = createMemo(() =>
+    buildDisambiguatedTitleParts(automations().map((item) => ({ id: item.id, title: item.name }))),
+  )
+  function displayNameParts(automation: AutomationView): DisambiguatedTitleParts {
+    return displayNamePartsByID().get(automation.id) ?? { base: automation.name, full: automation.name }
+  }
+  function displayName(automation: AutomationView): string {
+    return displayNameParts(automation).full
+  }
   const filteredAutomations = createMemo(() => {
     const query = searchQuery()
     if (!query) return scopedAutomations()
-    return scopedAutomations().filter(({ name, prompt, recurrence, target, targetSession }) => {
+    return scopedAutomations().filter((automation) => {
+      const { name, prompt, recurrence, target, targetSession } = automation
       const parsed = parseAutomationRecurrence(recurrence)
       const wallTime = parsed.preset === "custom" ? undefined : parsed.time
-      const fields = [name, prompt, recurrenceSummary(parsed), recurrence, wallTime]
+      const resolvedDisplayName = displayName(automation)
+      const fields = [name, resolvedDisplayName, prompt, recurrenceSummary(parsed), recurrence, wallTime]
       if (target.scope === "session") {
         const localizedTitle = targetSession?.title ? formatLocalizedSessionTitle(targetSession.title) : undefined
         fields.push(target.sessionId, targetSession?.title, localizedTitle, targetSession?.directory)
@@ -85,12 +96,6 @@ export function createAutomationListProjection(
       ? projectTargetLabel(run.targetProjectId)
       : undefined
   }
-  const displayNames = createMemo(() =>
-    buildDisambiguatedTaskTitles(automations().map((item) => ({ id: item.id, title: item.name }))),
-  )
-  function displayName(automation: AutomationView): string {
-    return displayNames().get(automation.id) ?? automation.name
-  }
   function deletionLabel(automation: AutomationView): string {
     const name = displayName(automation)
     return automation.target.scope === "global"
@@ -101,6 +106,6 @@ export function createAutomationListProjection(
 
   return {
     filteredAutomations, filtersActive, search, setSearch, filter, setFilter, scopeFilter, setScopeFilter,
-    displayName, targetLabel, runProjectLabel, deletionLabel, projectSearchIncomplete,
+    displayName, displayNameParts, targetLabel, runProjectLabel, deletionLabel, projectSearchIncomplete,
   }
 }

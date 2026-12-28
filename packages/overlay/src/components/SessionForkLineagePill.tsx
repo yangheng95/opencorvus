@@ -6,7 +6,7 @@ import {
   type ForkedSessionResponse,
 } from "../services/session-fork"
 import type { WorkLedgerChatRow, WorkLedgerItemRow } from "../services/work-ledger"
-import { formatLocalizedSessionTitle } from "../utils/session-title"
+import { formatLocalizedSessionTitle, formatLocalizedSessionTitleParts } from "../utils/session-title"
 import { localeTag, t, tc } from "../utils/i18n"
 import { formatErrorSummary } from "../utils/error-details"
 import { relativeTime } from "../utils/time"
@@ -117,7 +117,7 @@ export function SessionForkLineagePill(props: {
     }
   }
 
-  createEffect(on(rawForkCount, () => {
+  createEffect(on(() => [rawForkCount(), chatRow()?.updated] as const, () => {
     if (menuOpen()) void loadForks()
     else setSnapshot(undefined)
   }, { defer: true }))
@@ -286,30 +286,45 @@ export function SessionForkLineagePill(props: {
                       </div>
                     }
                   >
-                    {(child) => (
-                      <DropdownMenu.Item
-                        as="button"
-                        type="button"
-                        class="session-fork-children-menu__item"
-                        data-ui="session-fork-child-item"
-                        data-fork-session-id={child.id}
-                        onSelect={() => {
-                          const row = chatRow()
-                          if (!row) return
-                          void props.onSelectChat(
-                            child.id,
-                            child.directory,
-                            extractForkExperience(child, row.experience),
-                          )
-                        }}
-                      >
-                        <Icon name={isWorktreeFork(child) ? "git-branch" : "git-fork"} size="compact" />
-                        <span class="session-fork-children-menu__title">
-                          {child.title ? formatLocalizedSessionTitle(child.title) : child.id}
-                        </span>
-                        <span class="session-fork-children-menu__time">{relativeTime(child.time.updated)}</span>
-                      </DropdownMenu.Item>
-                    )}
+                    {(child) => {
+                      const childTitle = () =>
+                        child.title
+                          ? formatLocalizedSessionTitleParts(child.title)
+                          : { base: child.id, full: child.id }
+                      return (
+                        <DropdownMenu.Item
+                          as="button"
+                          type="button"
+                          class="session-fork-children-menu__item"
+                          data-ui="session-fork-child-item"
+                          data-fork-session-id={child.id}
+                          title={childTitle().full}
+                          onSelect={() => {
+                            const row = chatRow()
+                            if (!row) return
+                            void props.onSelectChat(
+                              child.id,
+                              child.directory,
+                              extractForkExperience(child, row.experience),
+                            )
+                          }}
+                        >
+                          <Icon name={isWorktreeFork(child) ? "git-branch" : "git-fork"} size="compact" />
+                          <span class="session-fork-children-menu__title">
+                            <span class="session-fork-children-menu__title-base">{childTitle().base}</span>
+                            <Show when={childTitle().suffix}>
+                              {(suffix) => (
+                                <>
+                                  {" "}
+                                  <span class="session-fork-children-menu__title-suffix">{suffix()}</span>
+                                </>
+                              )}
+                            </Show>
+                          </span>
+                          <span class="session-fork-children-menu__time">{relativeTime(child.time.updated)}</span>
+                        </DropdownMenu.Item>
+                      )
+                    }}
                   </For>
                 </Show>
               </DropdownMenu.Content>

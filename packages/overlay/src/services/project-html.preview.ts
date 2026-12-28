@@ -19,6 +19,7 @@ export type ProjectMarkup = {
   resources: { field: ResourceField; value: string }[]
   images?: ScriptImages
   links?: (ProjectLink & { download: boolean; original?: string })[]
+  basePath?: string
   scriptStart?: { literal: number; offset: number }
 }
 

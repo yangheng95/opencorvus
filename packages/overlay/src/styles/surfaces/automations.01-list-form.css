@@ -176,14 +176,31 @@
 }
 
 .automation-list-item__top strong {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35em;
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   color: var(--text-strong);
   font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-strong);
+  white-space: nowrap;
+}
+
+.automation-list-item__title-base {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.automation-list-item__title-suffix {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-weight: var(--ui-font-weight-medium);
 }
 
 .automation-list-item__top > span,

@@ -275,7 +275,19 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
           <SpaceCardCover item={props.item} compact />
           <div class="artifact-space-row__copy">
             <div class="artifact-space-row__title-line">
-              <strong title={props.item.title}>{props.item.title}</strong>
+              <strong
+                title={props.pinDisambiguator ? `${props.item.title} ${props.pinDisambiguator}` : props.item.title}
+              >
+                <span class="artifact-space-row__title-base">{props.item.title}</span>
+                <Show when={props.pinDisambiguator}>
+                  {(suffix) => (
+                    <>
+                      {" "}
+                      <span class="artifact-space-row__title-suffix">{suffix()}</span>
+                    </>
+                  )}
+                </Show>
+              </strong>
               <span class="artifact-space-badge">{t(artifactSpaceCategoryLabelKey(props.item.category))}</span>
               <Show when={props.item.sourceKind === "work_office"}>
                 <span class="artifact-space-badge artifact-space-badge--office">{artifactSpaceFormatBadge(props.item)}</span>

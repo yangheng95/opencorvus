@@ -310,6 +310,48 @@
   }
 }
 
+@container file-editor-source (height < 220px) {
+  .file-editor-language {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+    column-gap: var(--ui-gap-xs);
+  }
+
+  .file-editor-language .file-editor-search-feedback {
+    flex: 0 0 auto;
+    max-block-size: none;
+    white-space: nowrap;
+  }
+
+  .cm-editor {
+    flex: 1 1 0;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .cm-scroller {
+    min-height: clamp(calc(24px * var(--ui-scale)), 26%, calc(42px * var(--ui-scale)));
+  }
+
+  .cm-content {
+    padding: var(--ui-gap-xs) var(--ui-gap-sm);
+  }
+
+  .cm-panel.cm-search {
+    padding: var(--ui-gap-xs) calc(var(--oc-density-icon-button) + var(--ui-gap-xs)) var(--ui-gap-xs) var(--ui-gap-sm);
+  }
+
+  .cm-panels:has(.cm-search) {
+    flex: 0 1 auto;
+    min-height: min(calc(54px * var(--ui-scale)), 68%);
+    max-height: min(74%, max(calc(54px * var(--ui-scale)), calc(100% - calc(26px * var(--ui-scale)))));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
 .file-editor-code .cm-content {
   padding: var(--ui-gap-lg) var(--ui-gap-lg);
   min-height: 100%;

@@ -353,6 +353,7 @@ export async function projectHtml(input: {
     }
     markup.links = links
   }
+  markup.basePath = owner
   markup.images = await projectScriptImages(sources, { directory, path: owner }, dataAttributes, links)
   return { markup, missing }
 }

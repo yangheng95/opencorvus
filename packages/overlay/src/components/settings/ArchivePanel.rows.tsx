@@ -11,7 +11,8 @@ import { conversationExperienceIcon, conversationExperienceLabel } from "../../s
 import { formatErrorDetails, reportError } from "../../services/diagnostics"
 import { formatErrorSummary } from "../../utils/error-details"
 import { t } from "../../utils/i18n"
-import { formatLocalizedSessionTitle, isPendingDefaultConversationTitle } from "../../utils/session-title"
+import { formatLocalizedSessionTitleParts, isPendingDefaultConversationTitle } from "../../utils/session-title"
+import type { DisambiguatedTitleParts } from "../../utils/task-display-title"
 import { projectLedgerDisplayName } from "../../utils/project-directory"
 import { type IconName } from "../ui/Icon"
 
@@ -81,27 +82,46 @@ export function archiveProjectContext(row: WorkLedgerItemRow): string {
     : name
 }
 
-export function archiveBaseDisplayTitle(row: WorkLedgerItemRow): string {
+export function archiveBaseDisplayTitleParts(row: WorkLedgerItemRow): DisambiguatedTitleParts {
+  const raw = row.title || row.id
   if (row.kind === "chat") {
-    return formatLocalizedSessionTitle(row.title || row.id, {
-      experience: row.experience,
-      pendingDefaultTitle: isPendingDefaultConversationTitle(row),
-    })
+    return (
+      formatLocalizedSessionTitleParts(raw, {
+        experience: row.experience,
+        pendingDefaultTitle: isPendingDefaultConversationTitle(row),
+      }) ?? { base: raw, full: raw }
+    )
   }
-  return formatLocalizedSessionTitle(row.title || row.id)
+  return formatLocalizedSessionTitleParts(raw) ?? { base: raw, full: raw }
+}
+
+export function archiveBaseDisplayTitle(row: WorkLedgerItemRow): string {
+  return archiveBaseDisplayTitleParts(row).full
+}
+
+export function archiveDisplayTitleParts(
+  row: WorkLedgerItemRow,
+  allRows?: readonly WorkLedgerItemRow[],
+): DisambiguatedTitleParts {
+  const parts = archiveBaseDisplayTitleParts(row)
+  if (!allRows || allRows.length <= 1) return parts
+  const normalized = parts.full.trim()
+  const siblings = allRows.filter((candidate) => archiveBaseDisplayTitle(candidate).trim() === normalized)
+  if (siblings.length <= 1) return parts
+  const short4 = row.id.slice(-4)
+  const idSuffix = siblings.filter((candidate) => candidate.id.slice(-4) === short4).length > 1
+    ? row.id.slice(-8)
+    : short4
+  const suffix = parts.suffix ? `${parts.suffix} (#${idSuffix})` : `(#${idSuffix})`
+  return {
+    base: parts.base,
+    suffix,
+    full: `${parts.full} (#${idSuffix})`,
+  }
 }
 
 export function archiveDisplayTitle(row: WorkLedgerItemRow, allRows?: readonly WorkLedgerItemRow[]): string {
-  const base = archiveBaseDisplayTitle(row)
-  if (!allRows || allRows.length <= 1) return base
-  const normalized = base.trim()
-  const siblings = allRows.filter((candidate) => archiveBaseDisplayTitle(candidate).trim() === normalized)
-  if (siblings.length <= 1) return base
-  const short4 = row.id.slice(-4)
-  const suffix = siblings.filter((candidate) => candidate.id.slice(-4) === short4).length > 1
-    ? row.id.slice(-8)
-    : short4
-  return `${base} (#${suffix})`
+  return archiveDisplayTitleParts(row, allRows).full
 }
 
 export function archiveActionText(

@@ -8,7 +8,7 @@ import { Button } from "../ui/Button"
 import { Icon } from "../ui/Icon"
 import { SettingsDetailSection, SettingsEmpty, SettingsRow } from "./layout"
 import {
-  ArchiveFailureFeedback, kindIcon, kindLabel, archiveProjectName, archiveDisplayTitle,
+  ArchiveFailureFeedback, kindIcon, kindLabel, archiveProjectName, archiveDisplayTitleParts,
   archiveActionText, archivedAt, type ArchiveFailure,
 } from "./ArchivePanel.rows"
 
@@ -68,7 +68,8 @@ export function ArchiveResults(props: {
       }>
         <For each={rows()}>
           {(row) => {
-            const title = () => archiveDisplayTitle(row, rows())
+            const titleParts = () => archiveDisplayTitleParts(row, rows())
+            const title = () => titleParts().full
             return (
             <SettingsRow
               class="archive-row"
@@ -84,7 +85,17 @@ export function ArchiveResults(props: {
                   <span class="archive-row-title__icon" aria-hidden="true">
                     <Icon name={kindIcon(row)} size="medium" />
                   </span>
-                  <span class="archive-row-title__text">{title()}</span>
+                  <span class="archive-row-title__text">
+                    <span class="archive-row-title__base">{titleParts().base}</span>
+                    <Show when={titleParts().suffix}>
+                      {(suffix) => (
+                        <>
+                          {" "}
+                          <span class="archive-row-title__suffix">{suffix()}</span>
+                        </>
+                      )}
+                    </Show>
+                  </span>
                 </span>
               }
               desc={row.kind === "mission" && row.pendingPromptText ? (

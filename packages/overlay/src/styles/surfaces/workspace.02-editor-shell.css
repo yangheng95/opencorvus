@@ -332,6 +332,10 @@
   min-height: 0;
 }
 
+.file-editor-body[data-md-split="true"] > .file-editor-code {
+  container: file-editor-source / size;
+}
+
 @container file-editor-pane (max-width: 399.98px) {
   .file-editor-body[data-md-split="true"]:has(.cm-search),
   .right-dock-body[data-split="true"] .file-editor-body[data-md-split="true"]:has(.cm-search) {
