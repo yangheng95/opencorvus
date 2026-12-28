@@ -348,8 +348,10 @@ test("combined rewind preserves a Task worker's committed file when copying its 
         sessionID, messageID: latest!.info.id, tool: "edit",
         files: [{ filePath, existedBefore: true, beforeBytes: Buffer.from("prior"), afterBytes: Buffer.from("committed") }],
       })
+      const { previewToken } = await SessionRewind.preview(sessionID, initial!.info.id)
       await expect(SessionRewind.rewindAndFork({
         sessionID, targetMessageID: initial!.info.id, applyFiles: true, forkConversation: true,
+        expectedPreviewToken: previewToken,
       })).rejects.toMatchObject({ name: "TaskBoundSessionForkError", data: { sessionID, taskID } })
       expect(await readFile(filePath, "utf8")).toBe("committed")
     } finally {

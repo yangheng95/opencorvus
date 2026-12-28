@@ -174,9 +174,11 @@ describe("Harness Round 3: full closure verification", () => {
           if (m2.role !== "assistant") throw new Error("Expected an assistant snapshot message")
           await Session.updateMessage({ ...m2, time: { created: 200, completed: 210 } })
 
+          const { previewToken } = await SessionRewind.preview(session.id, m1.id)
           const result = await SessionRewind.rewindAndFork({
             sessionID: session.id,
             targetMessageID: m1.id,
+            expectedPreviewToken: previewToken,
             applyFiles: true,
             forkConversation: true,
           })

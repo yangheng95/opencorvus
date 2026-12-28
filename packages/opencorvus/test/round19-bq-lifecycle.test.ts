@@ -289,7 +289,10 @@ projectTest("BQ-12 consecutive rewinds follow Git, checkpoint and mixed paths, p
   await writeFile(file("git.txt"), "three")
   for (const part of await snapshotStep(sessionID, second.id, next)) await Session.updatePart(part)
   await checkpoint((await user(sessionID)).id, ["mixed.txt", "checkpoint.txt", "manual.txt"], "two", "three")
-  const rewind = (targetMessageID: string) => SessionRewind.rewindAndFork({ sessionID, targetMessageID, applyFiles: true })
+  const rewind = async (targetMessageID: string) => {
+    const { previewToken } = await SessionRewind.preview(sessionID, targetMessageID)
+    return SessionRewind.rewindAndFork({ sessionID, targetMessageID, applyFiles: true, expectedPreviewToken: previewToken })
+  }
   expect(await rewind(two.id)).toMatchObject({ filesReverted: true, completeness: "complete" })
   expect(await contents()).toEqual(["two", "two", "two", "two"])
   await writeFile(file("manual.txt"), "external")

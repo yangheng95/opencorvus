@@ -238,8 +238,11 @@ describe("Harness Round 10: Atomic Checkpoints, Bounded Shell Registries, Stream
           { filePath: interrupted!, existedBefore: true, beforeBytes: Buffer.from("other"), afterBytes: Buffer.from("latest") },
         ] })
         for (const file of paths) await fs.writeFile(file, file === interrupted ? "latest" : "edited")
-        const request = { sessionID, targetMessageID: target.id, applyFiles: true }
-        const result = await SessionRewind.rewindAndFork(request)
+        const rewind = async () => {
+          const { previewToken } = await SessionRewind.preview(sessionID, target.id)
+          return SessionRewind.rewindAndFork({ sessionID, targetMessageID: target.id, applyFiles: true, expectedPreviewToken: previewToken })
+        }
+        const result = await rewind()
         expect(result).toMatchObject({
           filesReverted: false,
           checkpointCount: 2,
@@ -247,7 +250,7 @@ describe("Harness Round 10: Atomic Checkpoints, Bounded Shell Registries, Stream
         })
         expect(await Promise.all(paths.map(file => fs.readFile(file, "utf8")))).toEqual(["edited", "edited", "edited", "latest"])
         await fs.unlink(deleted!)
-        expect(await SessionRewind.rewindAndFork(request)).toMatchObject({
+        expect(await rewind()).toMatchObject({
           filesReverted: true,
           skippedFiles: ["created", "edited", "interrupted"],
         })

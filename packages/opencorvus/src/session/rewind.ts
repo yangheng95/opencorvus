@@ -326,16 +326,16 @@ function publishRewind(receipt: RewindReceipt) {
   }))
 }
 
-function verifyPreview(plan: SessionRewindPlan, expected?: string) {
-  if (expected === undefined || plan.previewToken === expected) return
+function verifyPreview(plan: SessionRewindPlan, expected: string | undefined) {
+  if (typeof expected === "string" && expected.length > 0 && expected === plan.previewToken) return expected
   throw new RewindPreviewStaleError({
     sessionID: plan.sessionID,
     targetMessageID: plan.targetMessageID,
-    message: "The rewind boundary changed. Review a new preview before continuing.",
+    message: "The rewind preview token is missing or stale. Obtain a current preview first and pass its previewToken as expectedPreviewToken.",
   })
 }
 
-async function applyRewindPlan(plan: SessionRewindPlan, fork?: () => Promise<Session.Info>, expected?: string) {
+async function applyRewindPlan(plan: SessionRewindPlan, expected: string, fork?: () => Promise<Session.Info>) {
   const { worktree } = ProjectInstanceContext.use()
   const files: RewindFile[] = []
   const boundaries = new Map(plan.priorBoundaries)
@@ -406,7 +406,7 @@ async function applyRewindPlan(plan: SessionRewindPlan, fork?: () => Promise<Ses
         get forkedSessionID() { return forkedSession?.id },
         async verify() {
           // Staging and file-lock acquisition can span further conversation or disk writes.
-          if (expected !== undefined) verifyPreview(await planRewind(plan.sessionID, plan.targetMessageID, false), expected)
+          verifyPreview(await planRewind(plan.sessionID, plan.targetMessageID, false), expected)
         },
       },
       async apply() {
@@ -437,7 +437,7 @@ async function rewindFiles(
   targetMessageID: string,
 ): Promise<SessionRewindPlan & { applied: boolean; skippedFiles: string[] }> {
   const plan = await preview(sessionID, targetMessageID)
-  const outcome = await applyRewindPlan(plan)
+  const outcome = await applyRewindPlan(plan, plan.previewToken)
   return { ...plan, completeness: outcome.skippedFiles.length ? "partial" : plan.completeness, applied: outcome.applied, skippedFiles: outcome.skippedFiles }
 }
 
@@ -448,14 +448,16 @@ async function rewindAndFork(input: {
   forkConversation?: boolean
   expectedPreviewToken?: string
 }) {
-  const plan = await planRewind(input.sessionID, input.targetMessageID, !input.applyFiles)
-  if (input.applyFiles || input.forkConversation) verifyPreview(plan, input.expectedPreviewToken)
-  const fork = input.forkConversation
-    ? () => Session.fork({ sessionID: input.sessionID, throughMessageID: input.targetMessageID })
-    : undefined
-  const { applied, skippedFiles, forkedSession } = input.applyFiles
-    ? await applyRewindPlan(plan, fork, input.expectedPreviewToken)
-    : { applied: false, skippedFiles: [], forkedSession: await fork?.() }
+  const { sessionID, targetMessageID, applyFiles, forkConversation, expectedPreviewToken } = input
+  const plan = await planRewind(sessionID, targetMessageID, !applyFiles)
+  let outcome: { applied: boolean; skippedFiles: string[]; forkedSession?: Session.Info } = { applied: false, skippedFiles: [] }
+  if (applyFiles || forkConversation) {
+    const expected = verifyPreview(plan, expectedPreviewToken)
+    const fork = () => Session.fork({ sessionID, throughMessageID: targetMessageID })
+    if (applyFiles) outcome = await applyRewindPlan(plan, expected, forkConversation ? fork : undefined)
+    else outcome.forkedSession = await fork()
+  }
+  const { applied, skippedFiles, forkedSession } = outcome
   return {
     previewToken: plan.previewToken,
     completeness: skippedFiles.length ? "partial" : plan.completeness,

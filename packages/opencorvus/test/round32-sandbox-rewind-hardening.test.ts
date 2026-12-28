@@ -17,6 +17,11 @@ import { snapshotStep } from "./fixture/snapshot-step"
 import { FileCheckpoints } from "../src/snapshot/checkpoint"
 import { memoryProject } from "./fixture/memory"
 
+async function reviewedRequest(sessionID: string, targetMessageID: string) {
+  const { previewToken } = await SessionRewind.preview(sessionID, targetMessageID)
+  return { sessionID, targetMessageID, applyFiles: true, expectedPreviewToken: previewToken }
+}
+
 describe("Round 32 sandbox and session rewind hardening", () => {
   test("Sandbox.isProtectedDotenvPath handles Windows and POSIX separators consistently", () => {
     expect(Sandbox.isProtectedDotenvPath("C:\\repo\\.env")).toBe(true)
@@ -156,10 +161,10 @@ describe("Round 32 sandbox and session rewind hardening", () => {
       await write("new", "later")
       await write("deleted", "recreated")
 
-      const request = { sessionID, targetMessageID: target.id, applyFiles: true }
+      const rewind = async () => SessionRewind.rewindAndFork(await reviewedRequest(sessionID, target.id))
       const skippedFiles = ["deleted", "gap", "interrupted", "new"]
-      expect(await SessionRewind.rewindAndFork(request)).toMatchObject({ filesReverted: true, skippedFiles })
-      expect(await SessionRewind.rewindAndFork(request)).toMatchObject({ filesReverted: false, skippedFiles })
+      expect(await rewind()).toMatchObject({ filesReverted: true, skippedFiles })
+      expect(await rewind()).toMatchObject({ filesReverted: false, skippedFiles })
       expect(await Promise.all(["safe", ...skippedFiles].map(name => readFile(file(name), "utf8"))))
         .toEqual(["initial", "recreated", "two", "mine", "later"])
     } })
@@ -214,13 +219,14 @@ describe("Round 32 sandbox and session rewind hardening", () => {
       await start()
       await checkpoint(messageID, { later: "last", both: "last", drift: "last", removed: null })
       await writeFile(file("drift"), "independent")
-      return { sessionID, targetMessageID: target.id, applyFiles: true }
+      return { sessionID, targetMessageID: target.id }
     } })
     await Instance.disposeAll()
     try {
       await Instance.provide({ directory: project.path, fn: async () => {
         for (const filesReverted of [true, false]) {
-          expect(await SessionRewind.rewindAndFork(request)).toMatchObject({
+          const reviewed = await reviewedRequest(request.sessionID, request.targetMessageID)
+          expect(await SessionRewind.rewindAndFork(reviewed)).toMatchObject({
             filesReverted, patchCount: 1, checkpointCount: 3, affectedFiles: names.toSorted(), skippedFiles: ["drift", "gap"],
           })
           expect(await Promise.all(names.map(read))).toEqual([
@@ -289,7 +295,7 @@ describe("Round 32 sandbox and session rewind hardening", () => {
         sessionID, messageID: later.id, tool: "edit",
         files: [{ filePath, existedBefore: true, beforeBytes: Buffer.from("first"), afterBytes: Buffer.from("later") }],
       })
-      return { sessionID, targetMessageID: target.id, applyFiles: true }
+      return reviewedRequest(sessionID, target.id)
     } })
     try {
       await Instance.provide({ directory: other.path, fn: async () => {
@@ -343,7 +349,7 @@ describe("Round 32 sandbox and session rewind hardening", () => {
           sessionID, messageID, tool: "edit",
           files: [{ filePath: local, existedBefore: true, beforeBytes: Buffer.from("first"), afterBytes: Buffer.from("last") }],
         })
-        return { sessionID, targetMessageID: target.id, applyFiles: true }
+        return reviewedRequest(sessionID, target.id)
       } })
       await Instance.disposeAll()
       await writeFile(shared(project.path), "matching")
@@ -480,8 +486,8 @@ describe("Round 32 sandbox and session rewind hardening", () => {
           expect(await readFile(notesFile, "utf8")).toBe("v3-edit-mutation\n")
           expect(await readFile(ignoredFile, "utf8")).toBe("ignored-v2\n")
           await writeFile(blob, "ignored-v1\n")
-          const request = { sessionID: session.id, targetMessageID: msg1.id, applyFiles: true }
           await writeFile(notesFile, "independent\n")
+          const request = await reviewedRequest(session.id, msg1.id)
           expect(await SessionRewind.rewindAndFork(request)).toMatchObject({
             affectedFiles: ["ignored.log", "notes.txt"],
             skippedFiles: ["notes.txt"],

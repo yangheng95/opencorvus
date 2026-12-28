@@ -259,7 +259,6 @@ describe("SOTA Session Fork contracts", () => {
       const history = await Session.messages({ sessionID })
       expect(history[1]!.info.copySources).toEqual([])
       expect(history[1]!.parts.map(part => part.type)).toEqual(["step-finish", "patch"])
-      const input = { sessionID, targetMessageID: history[0]!.info.id, applyFiles: true }
       const local = makeUserMessage(sessionID, "continue", 300)
       const answer = makeAssistantMessage(sessionID, local.info.id, "changed", { created: 400 })
       await Session.persistMessage(local)
@@ -273,7 +272,11 @@ describe("SOTA Session Fork contracts", () => {
           sessionID, messageID: answer.info.id, tool: "edit",
           files: [{ filePath: shared, existedBefore: true, beforeBytes: Buffer.from("source"), afterBytes: Buffer.from("child") }],
         })
-        expect(await SessionRewind.rewindAndFork(input)).toMatchObject({
+        const targetMessageID = history[0]!.info.id
+        const { previewToken } = await SessionRewind.preview(sessionID, targetMessageID)
+        expect(await SessionRewind.rewindAndFork({
+          sessionID, targetMessageID, applyFiles: true, expectedPreviewToken: previewToken,
+        })).toMatchObject({
           messagesAfterTarget: 3, patchCount: 1, checkpointCount: 1, filesReverted: true,
           affectedFiles: ["own.txt", "shared.txt"],
         })
@@ -406,7 +409,8 @@ describe("SOTA Session Fork contracts", () => {
           files: [{ filePath: deleted, existedBefore: true, beforeBytes: Buffer.from("deleted content") }],
         })
         const entries = (await readdir(project.path)).sort()
-        const input = { sessionID, targetMessageID: pending.info.id, applyFiles: true }
+        const { previewToken } = await SessionRewind.preview(sessionID, pending.info.id)
+        const input = { sessionID, targetMessageID: pending.info.id, applyFiles: true, expectedPreviewToken: previewToken }
         await expect(SessionRewind.rewindAndFork({ ...input, forkConversation: true })).rejects.toMatchObject({
           name: "IncompleteSessionForkError", data: { sessionID, messageID: pending.info.id },
         })
@@ -434,14 +438,17 @@ describe("SOTA Session Fork contracts", () => {
       later.parts.push(...(await snapshotStep(sessionID, later.info.id, before)))
       await Session.persistMessage(start)
       await Session.persistMessage(later)
-      const input = { sessionID, targetMessageID: start.info.id, applyFiles: true }
+      const input = async () => {
+        const { previewToken } = await SessionRewind.preview(sessionID, start.info.id)
+        return { sessionID, targetMessageID: start.info.id, applyFiles: true, expectedPreviewToken: previewToken }
+      }
       // Checkout uses a private temporary index. Its attributes file is read
       // after fork admission, so a directory in its place fails the real apply.
       const attributes = path.join(ProjectRuntimePaths.snapshotCacheRoot(Instance.project.worktree, Instance.project.id), "info", "attributes")
       await rename(attributes, attributes + ".saved")
       await mkdir(attributes)
       try {
-        const result = await SessionRewind.rewindAndFork({ ...input, forkConversation: true }).catch((error: unknown) => error)
+        const result = await SessionRewind.rewindAndFork({ ...await input(), forkConversation: true }).catch((error: unknown) => error)
         const [fork] = await Session.forks(sessionID)
         expect(result).toMatchObject({
           name: "SessionRewindApplyError", data: { sessionID, forkedSessionID: fork!.id },
@@ -451,7 +458,7 @@ describe("SOTA Session Fork contracts", () => {
         await rmdir(attributes)
         await rename(attributes + ".saved", attributes)
       }
-      expect(await SessionRewind.rewindAndFork(input)).toMatchObject({ filesReverted: true })
+      expect(await SessionRewind.rewindAndFork(await input())).toMatchObject({ filesReverted: true })
       expect(await readFile(file, "utf8")).toBe("original")
       expect(await Session.forks(sessionID)).toHaveLength(1)
     } })
@@ -473,7 +480,10 @@ describe("SOTA Session Fork contracts", () => {
           files: [{ filePath, existedBefore: true, beforeBytes: Buffer.from("old"), afterBytes: Buffer.from("new") }],
         })
         const blob = path.join(Global.Path.data, "checkpoints", sessionID, "blobs", record!.files[0]!.beforeHash!)
-        const input = { sessionID, targetMessageID: start.info.id, applyFiles: true, forkConversation: true }
+        const { previewToken } = await SessionRewind.preview(sessionID, start.info.id)
+        const input = {
+          sessionID, targetMessageID: start.info.id, applyFiles: true, forkConversation: true, expectedPreviewToken: previewToken,
+        }
         await writeFile(blob, "bad")
         await expect(SessionRewind.rewindAndFork(input)).rejects.toMatchObject({ name: "FileCheckpointIntegrityError" })
         expect(await readFile(filePath, "utf8")).toBe("new")
@@ -805,9 +815,11 @@ describe("SOTA Session Fork contracts", () => {
           })
 
           // 4) SessionRewind.rewindAndFork at targetMessageID = a1.info.id reverts Turn 2's file patch AND inclusively keeps Turn 1 in forkedSession!
+          const { previewToken } = await SessionRewind.preview(source.id, a1.info.id)
           const rewound = await SessionRewind.rewindAndFork({
             sessionID: source.id,
             targetMessageID: a1.info.id,
+            expectedPreviewToken: previewToken,
             applyFiles: true,
             forkConversation: true,
           })

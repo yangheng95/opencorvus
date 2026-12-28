@@ -892,9 +892,11 @@ process.stdin.on("data", (chunk) => {
         await writeFile(existingFile, "version-3\n", "utf8")
         await writeFile(createdFile, "new-file\n", "utf8")
 
+        const { previewToken } = await SessionRewind.preview(session.id, m1.id)
         const result = await SessionRewind.rewindAndFork({
           sessionID: session.id,
           targetMessageID: m1.id,
+          expectedPreviewToken: previewToken,
           applyFiles: true,
           forkConversation: true,
         })
