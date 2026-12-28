@@ -61,21 +61,50 @@ export function requiresExplicitSandboxEscalationApproval(
   return sessionMode !== "full_access" || sandbox.modeSource === "explicit" || currentConfig.security_preset === "auto"
 }
 
-/** Reject network targets already forbidden by Sandbox before offering impossible approval prompts. */
+/** Reject network or read-only write targets already forbidden by Sandbox before offering impossible approval prompts. */
 export function assertSandboxAllowsPermissionDescriptor(
-  descriptor: Pick<InvocationPermissionDescriptor, "providerKind" | "toolName">,
+  descriptor: Pick<InvocationPermissionDescriptor, "providerKind" | "toolName"> & {
+    scope?: InvocationPermissionDescriptor["scope"]
+  },
   args: unknown,
   currentConfig: Config.Info,
 ): void {
-  if (descriptor.providerKind !== "builtin" || descriptor.toolName !== "webfetch") return
-  if (!args || typeof args !== "object" || Array.isArray(args)) return
-  const targetUrl = (args as { url?: unknown }).url
-  if (typeof targetUrl !== "string" || !/^https?:\/\//i.test(targetUrl)) return
-  const sandboxPolicy = Sandbox.resolvePolicy(Instance.directory, {
-    config: currentConfig.sandbox,
-    securityPreset: currentConfig.security_preset,
-  })
-  Sandbox.assertNetworkUrlAllowed(sandboxPolicy, targetUrl)
+  if (descriptor.providerKind !== "builtin") return
+  if (descriptor.toolName === "webfetch") {
+    if (!args || typeof args !== "object" || Array.isArray(args)) return
+    const targetUrl = (args as { url?: unknown }).url
+    if (typeof targetUrl !== "string" || !/^https?:\/\//i.test(targetUrl)) return
+    const sandboxPolicy = Sandbox.resolvePolicy(Instance.directory, {
+      config: currentConfig.sandbox,
+      securityPreset: currentConfig.security_preset,
+    })
+    Sandbox.assertNetworkUrlAllowed(sandboxPolicy, targetUrl)
+    return
+  }
+  if (descriptor.toolName === "write" || descriptor.toolName === "edit" || descriptor.toolName === "apply_patch") {
+    const sandboxPolicy = Sandbox.resolvePolicy(Instance.directory, {
+      config: currentConfig.sandbox,
+      securityPreset: currentConfig.security_preset,
+    })
+    if (sandboxPolicy.mode !== "read-only") return
+    const resource = descriptor.scope?.resource
+    const scopePaths =
+      resource && typeof resource === "object" && !Array.isArray(resource) && Array.isArray((resource as { paths?: unknown }).paths)
+        ? ((resource as { paths: unknown[] }).paths.filter((item): item is string => typeof item === "string" && item.length > 0))
+        : []
+    const argPath =
+      args && typeof args === "object" && !Array.isArray(args)
+        ? (args as { filePath?: unknown; path?: unknown }).filePath ?? (args as { path?: unknown }).path
+        : undefined
+    const targets = scopePaths.length > 0
+      ? scopePaths
+      : typeof argPath === "string" && argPath.trim().length > 0
+        ? [argPath]
+        : [Instance.directory]
+    for (const target of targets) {
+      Sandbox.assertFileWriteAllowed(sandboxPolicy, target)
+    }
+  }
 }
 
 /**

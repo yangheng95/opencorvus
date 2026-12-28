@@ -1,4 +1,4 @@
-import { readBoundedRegularFile } from "@/task-artifact/verified-window"
+import { NonRegularFileError, readBoundedRegularFile } from "@/task-artifact/verified-window"
 import * as nativeFiles from "node:fs/promises"
 import { readTextFilePage } from "./text-file"
 import type { ToolFiles } from "@opencorvus-ai/plugin"
@@ -73,7 +73,7 @@ export function createPluginToolFilesHost(track: FileOperationTracker, scope: { 
       if (binding.protocol !== TASK_EXECUTION_CAPSULE_BINDING_PROTOCOL)
         return readBoundedRegularFile(file, maxBytes, label, signal)
       const info = (await capsuleOperation("stat", [file])) as Awaited<ReturnType<typeof nativeFiles.stat>>
-      if (!info.isFile()) throw new Error(`${label} is not a regular file`)
+      if (!info.isFile()) throw new NonRegularFileError(`${label} is not a regular file`)
       const size = Number(info.size)
       if (!Number.isSafeInteger(size) || size < 0 || size > maxBytes)
         throw new RangeError(`${label} exceeds ${maxBytes} bytes`)

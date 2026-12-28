@@ -184,7 +184,7 @@ const PanelCapabilityRegistry = list(
   item({
     action: "create_task",
     description:
-      "Create one outcome-complete Task, optionally binding it to a channel thread. Mission creates another Task only for a genuinely different fixed Expert Squad, accepted external Task evidence or operator-authority boundary, or an explicit operator request for a separate lifecycle.",
+      "Create one outcome-complete Task, optionally binding it to a channel thread. Mission creates separate Tasks for independent deliverables, a genuinely different fixed Expert Squad, accepted external Task evidence or operator-authority boundary, or an explicit operator request for a separate lifecycle.",
     kind: "mutation",
     surfaces: allProjectSurfaces,
     params: {

@@ -20,8 +20,8 @@ export async function withConfigAdmission<T>(run: () => Promise<T>): Promise<T> 
 export async function removeStoredAuth(mcpName: string): Promise<void> {
   const authKey = mcpAuthKey(mcpName)
   try {
-    await McpAuth.remove(authKey, async () => {
-      await assertProjectOccurrenceCurrent(`removing ${mcpName} credentials`)
+    await McpAuth.removeOAuth(authKey, async () => {
+      await assertProjectOccurrenceCurrent(`removing ${mcpName} oauth credentials`)
     })
     log.info("removed oauth credentials", { mcpName })
   } finally {

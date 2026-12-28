@@ -275,15 +275,23 @@ test("reviewer routes pass, advisory, global exhaustion and malformed or unavail
     })
     expect(await evaluateHabitDeliveryGuard({ ...input, stopLimitReached: true, reviewStream: flagged }))
       .toMatchObject({ action: "attach", review: { verdict: "exhausted" } })
-    for (const reviewStream of [
-      passed, async () => "not JSON", async () => JSON.stringify({ ...flag, extra: 1 }),
-      async () => JSON.stringify({ ...flag, habitSources: ["project_memory"] }),
-      async () => { throw new Error("Provider unavailable") },
-      async () => { throw new DOMException("Review timeout", "TimeoutError") },
-    ]) {
-      expect(await evaluateHabitDeliveryGuard({ ...input, reviewStream })).toEqual({ action: "pass" })
+    expect(await evaluateHabitDeliveryGuard({ ...input, reviewStream: passed })).toEqual({ action: "pass" })
+    for (const [reviewStream, reason] of [
+      [async () => "not JSON", "SyntaxError"],
+      [async () => JSON.stringify({ ...flag, extra: 1 }), "ZodError"],
+      [async () => JSON.stringify({ ...flag, habitSources: ["project_memory"] }), "Error"],
+      [async () => { throw new Error("Provider unavailable") }, "Error"],
+      [async () => { throw new DOMException("Review timeout", "TimeoutError") }, "TimeoutError"],
+    ] as const) {
+      expect(await evaluateHabitDeliveryGuard({ ...input, reviewStream })).toEqual({
+        action: "pass",
+        unavailable: { reviewer: `${model.providerID}/${model.id}`, reason },
+      })
     }
-    expect(await evaluateHabitDeliveryGuard({ ...input, model: undefined, reviewStream: flagged })).toEqual({ action: "pass" })
+    expect(await evaluateHabitDeliveryGuard({ ...input, model: undefined, reviewStream: flagged })).toEqual({
+      action: "pass",
+      unavailable: { reviewer: "active-model", reason: "Error" },
+    })
     const owner = new AbortController()
     const cancelled = await evaluateHabitDeliveryGuard({
       ...input, abort: owner.signal, reviewStream: async () => {

@@ -147,6 +147,66 @@ export namespace McpAuth {
     await removeMany([authKey], assertAdmission)
   }
 
+  /**
+   * Remove only OAuth credentials and active OAuth flows for an MCP server,
+   * preserving any stored static credential (`staticCredential` / `stagedStaticCredential`)
+   * bound to the same scoped auth key.
+   */
+  export async function removeOAuth(authKey: string, assertAdmission?: () => Promise<void>): Promise<void> {
+    const targetRevision = crypto.randomUUID()
+    for (let attempt = 0; attempt < EXACT_MUTATION_ATTEMPTS; attempt += 1) {
+      await waitForExactMutationRetry(attempt)
+      let target: { kind: "absent" } | { kind: "entry"; entry: Entry } | undefined
+      let planned = false
+      try {
+        await mutate(async () => {
+          await assertAdmission?.()
+          const data = await all()
+          const current = data[authKey]
+          if (!current) {
+            target = { kind: "absent" }
+            planned = true
+            return
+          }
+          const entry = structuredClone(current)
+          const now = Date.now()
+          terminalizeActiveFlow(entry, now, "revoked")
+          const terminals = retainCallbackTerminals(entry, now)
+          const hasStatic = Boolean(entry.staticCredential || entry.stagedStaticCredential)
+          if (!hasStatic && Object.keys(terminals).length === 0) {
+            delete data[authKey]
+            target = { kind: "absent" }
+          } else {
+            const next = Entry.parse({
+              ...(entry.staticCredential ? { staticCredential: entry.staticCredential } : {}),
+              ...(entry.stagedStaticCredential ? { stagedStaticCredential: entry.stagedStaticCredential } : {}),
+              ...(hasStatic && entry.serverUrl ? { serverUrl: entry.serverUrl } : {}),
+              ...(hasStatic && entry.credentialIdentity ? { credentialIdentity: entry.credentialIdentity } : {}),
+              ...(hasStatic && entry.runtimeDefinition ? { runtimeDefinition: entry.runtimeDefinition } : {}),
+              ...(Object.keys(terminals).length > 0 ? { oauthCallbackTerminals: terminals } : {}),
+              revision: targetRevision,
+            })
+            data[authKey] = next
+            target = { kind: "entry", entry: next }
+          }
+          planned = true
+          await Filesystem.writeAtomic(filepath(), JSON.stringify(data, null, 2), 0o600)
+        })
+        return
+      } catch (error) {
+        if (planned && target) {
+          const current = await all()
+          const matched =
+            target.kind === "absent"
+              ? current[authKey] === undefined
+              : JSON.stringify(current[authKey]) === JSON.stringify(target.entry)
+          if (matched) return
+        }
+        if (attempt === EXACT_MUTATION_ATTEMPTS - 1) throw error
+      }
+    }
+  }
+
   export async function removeProject(projectID: string): Promise<void> {
     for (let attempt = 0; attempt < EXACT_MUTATION_ATTEMPTS; attempt += 1) {
       await waitForExactMutationRetry(attempt)

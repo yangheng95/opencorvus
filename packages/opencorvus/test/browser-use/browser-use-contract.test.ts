@@ -729,11 +729,20 @@ describe("Next-Gen Native Browser Use contract", () => {
     })
     expect(result.output).toContain("Requested passage")
     expect(host.getOwnership("bs_a")).toMatchObject({ ...selected, freshObservationRequired: true })
+    await expect(
+      service.eval(
+        "owner",
+        { session_id: "bs_a", tab_id: "second", expression: "document.title" },
+        { config: Config.Info.parse({}) },
+      ),
+    ).rejects.toMatchObject({ code: "STALE_SNAPSHOT" })
+    // After active observation clears the handoff gate, background-tab eval still preserves the selected page.
+    host.updateSessionMetadata("bs_a", { freshObservationRequired: false })
     const evaluation = await service.eval("owner", {
       session_id: "bs_a", tab_id: "second", expression: "document.title",
     }, { config: Config.Info.parse({}) })
     expect(evaluation.metadata.browser).toMatchObject({ tabId: "second", url: background.url })
-    expect(host.getOwnership("bs_a")).toMatchObject({ ...selected, freshObservationRequired: true })
+    expect(host.getOwnership("bs_a")).toMatchObject({ ...selected, freshObservationRequired: false })
     await host.dispose()
   })
 

@@ -31,7 +31,16 @@ import { promptFiles } from "./parts-files"
 
 const log = Log.create({ service: "session.prompt" })
 
-const fileOperations = { Message, AttachmentStore, MCP, ReadTool, Tool, log, worktree: () => Instance.worktree }
+const fileOperations = {
+  Message,
+  AttachmentStore,
+  MCP,
+  ReadTool,
+  Tool,
+  log,
+  directory: () => Instance.directory,
+  worktree: () => Instance.worktree,
+}
 declare module "./parts-files" {
   interface PromptFileTypes {
     input: PromptInput

@@ -70,6 +70,10 @@ async function readVerifiedWindow(handle: fs.FileHandle, window: VerifiedWindow,
 
 export class FileExtentExceededError extends RangeError {}
 
+export class NonRegularFileError extends Error {
+  readonly code = "EISDIR"
+}
+
 /** Fixed-size reads keep file growth from expanding a preflight allocation. */
 async function readFileExtent(
   handle: fs.FileHandle,
@@ -95,7 +99,7 @@ async function readFileExtent(
 export async function readBoundedRegularFile(file: string, maxBytes: number, label: string, signal?: AbortSignal) {
   signal?.throwIfAborted()
   const info = await fs.stat(file, { bigint: true })
-  if (!info.isFile()) throw new Error(`${label} is not a regular file`)
+  if (!info.isFile()) throw new NonRegularFileError(`${label} is not a regular file`)
   const handle = await fs.open(file, "r")
   try {
     const before = await handle.stat({ bigint: true })

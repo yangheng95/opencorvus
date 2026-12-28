@@ -305,6 +305,7 @@ export function normalizeCandidateSpec(
     const headers: Record<string, string> = {}
     let staticCredential: Config.McpStaticCredential | undefined
     let extractedStaticSecret: string | undefined
+    const extraSensitiveHeaders: string[] = []
 
     if (raw.bearerTokenEnvVar) {
       envVarSet.add(raw.bearerTokenEnvVar)
@@ -351,20 +352,40 @@ export function normalizeCandidateSpec(
           }
           continue
         }
-        // Literal header value: extract static Authorization Bearer or X-API-Key into credential store descriptor
+        // Literal header value: extract static Authorization Bearer or X-API-Key into credential store descriptor.
+        // Never allow secondary sensitive headers to fall through into plaintext headers.
+        const isAuthorizationHeader = headerName.toLowerCase() === "authorization"
+        const isSensitiveHeader = isAuthorizationHeader || /api[-_]?key|token|secret|auth/i.test(headerName)
         const bearerMatch = /^Bearer\s+(\S+)$/i.exec(rawVal.trim())
-        if (headerName.toLowerCase() === "authorization" && bearerMatch && !staticCredential) {
-          staticCredential = { type: "bearer" }
-          extractedStaticSecret = bearerMatch[1]!
+        if (isAuthorizationHeader && bearerMatch) {
+          if (!staticCredential) {
+            staticCredential = { type: "bearer" }
+            extractedStaticSecret = bearerMatch[1]!
+          } else {
+            extraSensitiveHeaders.push(headerName)
+          }
           continue
         }
-        if (/api[-_]?key|token|secret|auth/i.test(headerName) && !staticCredential) {
-          staticCredential = { type: "header", name: headerName }
-          extractedStaticSecret = rawVal.trim()
+        if (isSensitiveHeader) {
+          if (!staticCredential) {
+            staticCredential = { type: "header", name: headerName }
+            extractedStaticSecret = rawVal.trim()
+          } else {
+            extraSensitiveHeaders.push(headerName)
+          }
           continue
         }
         headers[headerName] = rawVal
       }
+    }
+
+    if (extraSensitiveHeaders.length > 0) {
+      return buildResult({
+        transport,
+        summary,
+        status: "unsupported",
+        reason: `Multiple static authentication headers (${extraSensitiveHeaders.join(", ")}) cannot be stored in a single credential slot; configure them via {env:VAR} placeholders instead.`,
+      })
     }
 
     if (nativeEq) {

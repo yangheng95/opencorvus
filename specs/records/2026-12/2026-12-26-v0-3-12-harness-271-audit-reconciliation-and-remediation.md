@@ -448,3 +448,118 @@
   - `bun run docs:check`：ok（478 ops, 29 groups）。
   - `bun run api:routes-check`：ok（7 rules and route inventory clean across 70 files, 14 streams）。
   - `bun run check:dead-code`（Knip）：ok（0 生产死代码/未列依赖）。
+
+---
+
+## 五、2026-12-28 增量全量复核（HEAD `b43387436`，+482 笔提交后）与 Batch 2 / Batch 3 / Batch 4 根因整改方案
+
+> 复核基线：`HEAD` `b43387436`（较 Batch 1 推送点 `cc86db68e` 前进 482 笔提交，版本升至 `0.3.14` / OCV2 v35）。  
+> 共享工作区围栏复核：`git status --short` 存在约 50 个并行任务脏文件（含 `packages/sdk/openapi.json`、`packages/overlay/src/i18n/{en-US,zh-CN}.json`、`packages/opencorvus/src/session/{index,harness-driver,fork-session}.ts`、`packages/opencorvus/src/server/routes/session/{lifecycle,query}.ts`、`packages/opencorvus/src/artifact-space/session-projection.ts`、`packages/opencorvus/src/task-api/retention-boundaries.ts`、`packages/overlay/src/components/settings/expert-squad/configuration-draft.ts` 等）。本轮继续严格避让全部脏文件与 `packages/sdk/openapi.json`，采用单条原子精确路径提交（`git commit -m "..." -- <exact-paths>`），绝不在默认暂存区遗留中间暂存状态。
+
+### 5.1 已在 `cc86db68e..b43387436` 经源码逐项核实关闭的条目（30 项/子项）
+
+经直接读取 `HEAD` 源码确认，以下此前延后的 P1/P2/P3 缺陷已在 482 笔迭代提交中完成根因修复，不再重复改造：
+
+- **P1 已闭环（15 项/核心子项）**：
+  - `F-09` #1：`panel/capability.ts:84` 已为 `panel_query_task` 增加 `cursor` 字段。
+  - `F-11` #2：`skill/external.ts:570-642` 已按 `definition` + `supporting` SHA-256 合并同源重复外部 Skill，不再误杀字节一致的 `dokie-ai-ppt`。
+  - `F-45`（沙箱部分）：`packages/overlay/src/components/interactive-artifact/HtmlPreviewFrame.tsx:78` 已收紧为 `sandbox="allow-scripts"` 与 `referrerPolicy="no-referrer"`。
+  - `F-58`：`task-api/retention-operations.ts:119-127, 179-181` 删除 Task 时已同步为全部子会话树写入 `session.deleted` 边界。
+  - `F-79` #3：`server/routes/config.ts:77` 与 `server/routes/global.ts:313` 已统一应用 `redactConfigForDiagnostics`。
+  - `F-81`（向导与模板）：`cli/cmd/mcp.ts:391` 与 `cli/cmd/mcp-auth-commands.ts:186` 已补全 `issuer` 输入与示例。
+  - `F-83` #1：`engine/task-root-fact-store.ts:247-254` 与 `test/task-root-cancellation-fence.test.ts:140-236` 已区分活跃取消（`ExecutionCancellationError` -> `MessageAbortedError`）与已收敛波次（`TaskRootActivationSupersededError`）。
+  - `F-93`：`server/routes/work-ledger.ts:346-378` 已在参数校验层对 `mission` 非 `ses_` 标识符返回 HTTP 400。
+  - `F-94`：`task-api/contracts.ts:71, 83` 与 `session/deletion-cleanup.ts:119` 已回收子代理 Worktree 并显式回报 `retainedWorktrees`。
+  - `F-104`：`session/message-part-operations.ts:62, 128` 已改为 `Bus.publishProjectOwnedInTransaction`，消除 `No context found for instance` 500。
+  - `F-118`：`server/project-route-context.ts:154-215` 已收紧 `projectRouteAllowsRegistration`，阻断只读 `GET /event` 静默注册项目。
+  - `F-134`：`control/message.ts` 与 `server/routes/panel.ts` 已实施前置 `admit`、`taskID` 校验、`request_id` 幂等/409 及 SSE 406 契约。
+  - `F-162`：`session/rewind.ts:36-46, 200-210` 已公开 `completeness`、`evictedCount` 与 `affectedFileOperations`。
+  - `F-195`：`packages/overlay/src/utils/review-viewed.ts:53-68` 已将 `revision`、`entryIdentity`、对象 OID 与补丁摘要纳入已审阅指纹。
+  - `F-248`：`lsp/manager.ts:456-560` 已在 `queryCodeIntelligence` 接入内置 `typescript-service.ts`（覆盖 `diagnostics`/`hover`/`definition`）。
+- **P2/P3 已闭环（15 项）**：`F-96`（`ChannelAttachmentConfigError` -> 400）、`F-111`（`GatewayActionForbiddenError` -> 403）、`F-112`（`BrowserPreviewViewport` 预检上限）、`F-114`（`ProtectedProjectMemoryError` -> 403）、`F-154`（`rewind/clear` 不再虚增 `rewindCount`）、`F-175`（`formatDurationCompact` 避免 `1m60s`）、`F-197`（`browser_observe` 仅按 `top_level_url` 更新会话 URL）、`F-198`（`ZERO_BASED_RANGE_KEYS` 已含 `originSelectionRange`）、`F-234`（`command-exec.ts` 已接入 `preflightUserMessageModel` 校验 `variant`）、`F-251`（`MCP_TOOL_RESULT_METADATA_FIELD.is_error` 已驱动 `toolExecutionStatus` 判为 `"error"`）、`F-253`（`catalog-bindings.ts:62` 已排除 `isToolVisibilityAppOnly`）、`F-257`（外部 LSP 无版本诊断已标为 `unversioned` 而非按版本 0 丢弃）、`F-261`（`compiled-html.ts:363` 已按限定名比对避免误剥冒号）、`F-263`（`diff-patch.ts:22` 已保留 `\ No newline at end of file`）、`F-270`（`compiled-html.ts:441-462` 已按 `<script type>` 区分 `json`/`xml`/`txt`）。
+
+### 5.2 Batch 2（剩余 100% 干净文件 P1 根因整改包 `B2-01 ~ B2-09`）
+
+#### B2-01｜`F-160`（P1）｜`FilePartInput`（`file://` 协议）绕过工作区围栏读取宿主机任意文件
+- **现象与触发点**：`POST /session/{id}/message` 传入 `FilePartInput { url: "file:///etc/hosts", mime: "text/plain" }` 时，`session/prompt/parts-files.ts:219-302` 未校验路径是否在当前项目工作区内，直接将宿主机文件内容注入模型上下文。
+- **根因与方案**：在 `session/prompt/parts-files.ts` 的 `case "file:"` 分支解析物理路径前，调用 `resolveThroughExistingAncestor(filepath)` 并校验其位于 `Instance.directory`、`Instance.worktree` 或当前会话拥有的工具输出目录内（`isSessionOwnedToolOutputTarget`）；越界时抛出 `File.fileInvalidPath(filepath)`（已映射 HTTP 400 `FileInvalidPathError`），并覆盖文本、目录与二进制附件三条子分支，彻底阻断仓外路径与符号链接逃逸。
+
+#### B2-02｜`F-161`（P1）｜`webfetch` 与隔离浏览器未阻断 OpenCorvus 自身本地控制面端口（回环 SSRF）
+- **现象与触发点**：`sandbox/network-egress.ts` 在默认策略或 `allowNetwork: true` 时直接放行 `http://127.0.0.1:<selfPort>/global/health`；隔离浏览器 `browser-use/service.ts` 同样未排除当前侧车自身监听端口。
+- **根因与方案**：
+  1. 在叶模块 `packages/opencorvus/src/server/runtime-url.ts` 导出只读查询 `tryServerUrl(): URL | undefined`（零循环依赖）。
+  2. 在 `packages/opencorvus/src/sandbox/network-egress.ts` 的 `assertNetworkUrlAllowed` 与 `resolveNetworkDestination` 中，无论 `allowNetwork` 或默认模式如何，只要目标 URL 的规范化主机（或 DNS 解析出的地址）属于回环地址且端口匹配当前运行中 `tryServerUrl()` 端口，立即抛出 `SandboxNetworkDeniedError`（同步覆盖直连与每一跳手动重定向）；其他端口的本地开发服务不受影响。
+  3. 在 `packages/opencorvus/src/browser-use/service.ts` 的 `policy()` 中，若存在运行中 `tryServerUrl()` 端口，将对应回环来源（`http(s)://127.0.0.1:<port>`、`localhost:<port>`、`[::1]:<port>`）加入 `blocked_origins` 并从 `trusted_loopback_origins` 中剔除，同时保护 `browser_session`、`browser_act`、`/browser/{id}/tabs` 及重定向。
+
+#### B2-03｜`F-67` #1（P1）｜`security_preset: "read-only"` 先弹窗诱导人工授权再被 OS 沙箱击毙
+- **现象与触发点**：`permission/authority-policy.ts:65-79` 的 `assertSandboxAllowsPermissionDescriptor` 仅前置校验 `webfetch`，导致只读预设下 `write`/`edit`/`apply_patch` 先创建含 `allow_project` 的人工审批请求，用户批准后又被 `SandboxWriteDeniedError` 拒绝。
+- **根因与方案**：扩展 `assertSandboxAllowsPermissionDescriptor`，对内置文件写工具（`write`、`edit`、`apply_patch`）解析目标路径（单个 `filePath`/`path` 或 `apply_patch` 全部涉及路径）并调用 `Sandbox.assertFileWriteAllowed(sandboxPolicy, targetPath)`，在进入审批流之前即以 `SandboxWriteDeniedError` 明确拒绝，杜绝“诱骗批准再击毙”及误签永久项目写授权。
+
+#### B2-04｜`F-191` #2（P1）｜`vision_inspect` 先无界整文件读盘再校验图像预算
+- **现象与触发点**：`vision-toolkit/service.ts:224` 对通过 `stat.isFile()` 的目标直接调用无界 `files.readFile(filepath)`，超大容量文件在 Sharp 校验前即整块加载进内存。
+- **根因与方案**：在 `vision-toolkit/service.ts` 的 `locateRaster` 先校验 `stat.size <= AttachmentStore.MAX_LOCAL_FILE_ATTACHMENT_BYTES`（超限时抛 `VisionToolkitError("VISION_IMAGE_TOO_LARGE", ...)`），并在 `readRaster` 改用 `files.readBounded(filepath, AttachmentStore.MAX_LOCAL_FILE_ATTACHMENT_BYTES, ...)` 防止 TOCTOU 并发膨胀读爆内存。
+
+#### B2-05｜`F-193`（P1）｜人工交还浏览器控制后 `browser_eval` 绕过 `freshObservationRequired` 重观察门禁
+- **现象与触发点**：`browser-use/service.ts` 在 `act()`（549 行）检查 `freshObservationRequired` 并抛 `STALE_SNAPSHOT`，而在同样具备页面写入能力的 `eval()`（710 行）遗漏该守卫。
+- **根因与方案**：在 `BrowserUseService.eval()` 绑定会话后立即执行与 `act()` 相同的 `freshObservationRequired` 校验，交还控制后未重新 `browser_observe` 前一律抛 `BrowserUseError("STALE_SNAPSHOT", ...)`。
+
+#### B2-06｜`F-32` #3（P1）｜浏览器扩展暂停（`paused=true`）后仍持续读取并外发所有标签页 URL 与标题
+- **现象与触发点**：`packages/opencorvus/src/browser-use/extension/background.js:73-79` 的 `changed()` 在 `paused === true` 时仍调用 `tabs()` 并通过 WebSocket 推送全部标签页元数据。
+- **根因与方案**：在 `background.js` 中追踪上次上报的暂停状态；当 `paused === true` 时不调用 `chrome.tabs.query`，仅在从未暂停切换至暂停时向 Relay 发送 `{ type: "tabs_changed", paused: true, tabs: [] }`（保证服务端 `extension-relay.ts:307` 及时撤销控制票据），暂停期间的所有后续标签事件一律静默跳过，恢复后再重新同步标签列表。
+
+#### B2-07｜`F-34`（P1）｜Task 事件回放时间戳相对序号倒挂，`since` + `after` 联合过滤静默漏掉终态却报 `complete: true`
+- **现象与触发点**：`protocol/store.ts` 直接使用调用方传入或非单调时钟的 `emitted_at`，导致后发序号 `seq 9` 的时间戳早于 `seq 8`；同时 `server/routes/task-history.ts:127` 以 `complete: cursor >= effectiveUntil || rows.length === 0` 判定回放完整，过滤出空数组时即使 `cursor < effectiveUntil` 也谎报 `complete: true`。
+- **根因与方案**：
+  1. 在 `packages/opencorvus/src/protocol/store.ts` 的事件追加路径（分配 `seq` 同一事务内）读取该聚合最新一条事件的 `emitted_at`，将新事件 `emitted_at` 钳制为 `Math.max(requestedNow, previousEmittedAt)`，保证同一聚合内 `seq` 与 `emitted_at` 严格单调不减。
+  2. 在 `packages/opencorvus/src/server/routes/task-history.ts` 的 `conversationEventPage` 中，若返回 `rows.length === 0` 但 `input.sinceTimestamp != null && effectiveUntil > input.after`，检查 `effectiveUntil` 处是否存在因时间戳早于 `sinceTimestamp` 被跳过的历史事件；在已确认区间末端确实被时间过滤覆盖时按有效扫描边界推进或仅当 `cursor >= effectiveUntil`（或区间内无 `emitted_at >= sinceTimestamp` 的剩余未读事件且无时间倒挂遗漏）才置 `complete: true`，杜绝漏收终态。
+
+#### B2-08｜`F-80` + `F-79` #1（P1）｜`DELETE /mcp/auth` / `mcp logout` 误删同键静态凭据，且多敏感 Header 远程 MCP 泄露次级明文头
+- **现象与触发点**：
+  1. `mcp/oauth.ts:387` `removeAuth` 调用 `removeStoredAuth` 经 `McpAuth.removeMany` 整条删除 `data[authKey]`，无条件销毁同键保存的 `staticCredential`；`cli/cmd/mcp-auth-commands.ts:320` 对非 OAuth 服务亦放行删除。
+  2. `mcp/discovery-candidate.ts:355-366` 仅抽取首个敏感 Header，第二条敏感 Header 直接落入明文 `headers`。
+- **根因与方案**：
+  1. 在 `packages/opencorvus/src/mcp/auth.ts` 新增 `removeOAuth(authKey)`：保留 `staticCredential` 字段，仅撤销/清除 `tokens`、`clientInfo`、`codeVerifier`、`oauthState` 并按现有终态策略保留 `oauthCallbackTerminals`；仅当剥离后无 `staticCredential` 且无终态回调记录时才删除整条键。
+  2. 在 `packages/opencorvus/src/mcp/oauth.ts` 中让 `removeAuth` 仅调用 `McpAuth.removeOAuth(mcpAuthKey(mcpName))`（并先确认目标配置支持 OAuth 或存在 OAuth 状态），`cli/cmd/mcp-auth-commands.ts` 的 `McpLogoutCommand` 仅列出并允许登出含 OAuth 状态（`tokens` / `clientInfo` / `oauthState`）的服务器，彻底保护静态凭据。
+  3. 在 `packages/opencorvus/src/mcp/discovery-candidate.ts` 中，遇到第 2 个字面量敏感 Header（`Authorization` 或匹配 `/api[-_]?key|token|secret|auth/i`）时不再落入 `headers`，直接将该候选项标为 `status: "unsupported"` 并返回明确提示（改用 `{env:VAR}` 占位符）。
+
+#### B2-09｜`F-09` #2/#3 + `F-35` #1 + `F-07` #1/#3（P1）｜Dynamic Builder 缺失 `work-artifacts` 技能授权、任务拆分描述冲突、Habit Guard 降级与模型身份自洽
+- **根因与方案**：
+  1. `expert-squads/builtin/dynamic/expert-squad.jsonc`：在 `dynamic-builder.capability_refs` 补充 `"capability:skill:platform:skill-manager:default%2Fskill%2Fwork-artifacts"`（与 `office-delivery/expert-squad.jsonc:54` 保持单一契约），彻底闭合 `F-09` #3 与 `F-35` #1。
+  2. `packages/opencorvus/src/panel/capability.ts:187`：将 `create_task` 描述与 `mission-core.txt` 对齐，明确允许同一固定 Squad 针对相互独立的交付物创建独立 Task。
+  3. `packages/opencorvus/src/session/habit-guard.ts`：在 `HABIT_GUARD_SYSTEM_PROMPT` 明确说明“回答中如实陈述当前系统前缀注入的运行时模型身份不得判定为无证据声明”；在 `catch` 异常降级路径中无论是否显式配置 `habit_guard.model`，均回传 `unavailable: { reviewer: reviewer ?? input.model?.id ?? "active-model", reason }` 使降级可观测。
+
+### 5.3 Batch 3 & 4（剩余 100% 干净文件后端 P2 / P3 根因整改包 `B3-01 ~ B3-08`）
+
+- **`B3-01`（`F-258`, P2）** `packages/opencorvus/src/tool/bash-pty.ts`：`disposePty` 的 `ptyCleanupPromise` 在 `cleanupPty` 失败时通过 `.catch` 清空缓存后再重抛，允许后续重试停止。
+- **`B3-02`（`F-256`, P2）** `packages/opencorvus/src/plugin/github-copilot/copilot.ts` 与 `packages/opencorvus/src/auth/oauth-loopback.ts`：Copilot 设备流将 `slow_down` 更新后的轮询间隔持久化至循环外层 `pollIntervalMs`（符合 RFC 8628 Section 3.5）；`OauthLoopback.runExchange` 在收到回调码后启动独立 15 秒交换与 JWKS 验证超时（`OAUTH_EXCHANGE_TIMEOUT_MS = 15_000`），避免 `clearTimeout(timer)` 后令牌/JWKS 拉取无限挂起。
+- **`B3-03`（`F-238`, P2）** `packages/opencorvus/src/tool/panel/sessions.ts`（同步更新过期测试 `test/tool/consolidated-tools.test.ts`）：`select_workspace` 先在当前项目校验目标 Task（`EngineService.getTask(id)`）或 Session（`Session.getInProject`）真实存在，不存在时直接抛 `NotFoundError`，不再盲目回报成功。
+- **`B3-04`（`F-218`, P2）** `packages/opencorvus/src/engine/task-project-archive.ts`：`zipPath` 仅在 `process.platform === "win32"` 时把 `\` 规范化为 `/`，保留 POSIX 合法文件名中的字面反斜杠。
+- **`B3-05`（`F-262`, P2）** `packages/opencorvus/src/browser/webpage/extract-dom.ts` 与 `packages/opencorvus/src/browser/webpage/compiled-layout.ts`：`extractElement` 遍历子节点时仅在子节点可见并入列后消耗 `maxChildren` 配额（不因前置隐藏节点耗尽配额且正确累加 `totalElements`）；`flattenCloneElements` 跳过 `data-oc-visually-hidden="true"`、`hidden`、`aria-hidden="true"` 隐藏节点，且 `bestMatch` 增加最低匹配置信度门槛（拒绝纯顺序微弱分错配）。
+- **`B3-06`（`F-259`, P2）** `packages/opencorvus/src/integrity/team-schema.ts`：`IntegrityFindingSchema` 增加 `.superRefine` 校验，强制每条 Finding 至少提供 `requirementIDs`、`specIDs`、`userRequestQuotes` 之一，消除提示词与 Schema 契约脱节。
+- **`B3-07`（`F-223`, P3）** `packages/opencorvus/src/tool/read-agent-message.ts`：非 `"full"` 模式传入非空 `inventory_before` 时立即抛出 `TaskEvidenceSourceError`，不再校验后静默跳过。
+- **`B3-08`（`F-269`, P3）** `packages/opencorvus/src/tool/bash-host-guard.ts`：`isHostKillingInvocations` 放行仅含纯查询帮助/版本/列表参数（`-h`/`--help`/`-V`/`--version`/`-l`/`--list`）的 `killall`/`pkill` 调用。
+
+### 5.4 Batch 2B（100% 干净文件零 i18n 冲突 Overlay UI 整改包，含真机可见浏览器视觉复核）
+
+- **`B2-UI-01`（`F-211`, P1）** `packages/overlay/src/app/work-ledger-actions.ts:124`：`startWorkLedgerMulticaImport` 不再向 `wakeMission` 传入违反 `min(1)` 的 `expertSquadIDs: []`（改为省略，由后端解析默认推荐 Squad 目录）。
+- **`B2-UI-02`（`F-271`, P3）** `packages/overlay/src/styles/`：为 `.xterm .composition-view` 绑定主题语义变量（浅色/深色主题自适应背景与前景色），修复浅色主题输入法浮层硬编码黑底白字。
+
+### 5.5 明确阻塞与外部边界记录（如实登记，绝不包装完成）
+
+1. **共享工作区脏文件阻塞（待并行轨道提交收口后方可实施）**：
+   - `packages/sdk/openapi.json`（脏）：阻塞涉及 OpenAPI 新增字段/参数契约的条目（`F-02` `ephemeral`、`F-60` `consolidatedSources`、`F-129`/`F-158` 等）。
+   - `packages/overlay/src/i18n/{en-US,zh-CN}.json`（脏）：阻塞需要新增双语键的 UI 条目（`F-72` Question 截止倒计时文案、`F-46` 删除三态残留提示文案、`F-67` #2 安全预设面板）。
+   - `packages/overlay/src/components/settings/expert-squad/configuration-draft.ts`（脏）：阻塞 `F-177`。
+   - `packages/opencorvus/src/session/{index,harness-driver,fork-session}.ts`、`server/routes/session/{lifecycle,query}.ts`、`server/routes/vcs.ts`、`artifact-space/session-projection.ts`、`task-api/retention-boundaries.ts`（均脏）：阻塞 `F-31`/`F-59` 短会话/长会话压缩、`F-49` #1 `-preview.pdf` 空间投影过滤、`F-57`/`F-82` 删除残留扩展、`F-69` #2 `origin: "global"`、`F-201` `/vcs/push`。
+2. **macOS 原生宿主与签名/TCC 环境阻塞（当前宿主为 Windows，无法完成 macOS 实机签名与 TCC 验证）**：`F-04`（裸侧车无 `CFBundleIdentifier` / TCC 5/6 失败）、`F-32` #1/#2（macOS System Policy 拦截读取 `DevToolsActivePort` / Chrome 扩展实机加载）、`F-89`（macOS Mach-O Hardened Runtime 与最低系统版本）、`F-91`（macOS 侧车安装包重复文件）。
+3. **架构既定决策项**：`F-194`（`specs/current/architecture/02-data.md:584` 与 `07-panel.md:8927` 已在 `0020-stateless-squad-task` 明确退役 `task_completion_decision` 并禁止从评审/会话状态合成验收结论，需产品层面决定是否下线看板遗留 `accepted` 展示块而非私自合成）。
+
+### 5.6 Batch 2 实际执行与验证记录（交付账本）
+- **实施范围**：完成全部 9 组干净文件 P1 根因整改包（`B2-01 ~ B2-09`，共 22 个精确文件：覆盖 `F-160`、`F-161`、`F-67` #1、`F-191` #2、`F-193`、`F-32` #3、`F-34`、`F-80`、`F-79` #1、`F-09` #2/#3、`F-35` #1、`F-07` #1/#3），并同步修复同链暴露的 `server.ts` 停止时未清理 `runtime-url` 与 `verified-window.ts`/`plugin-tool-files-host.ts` 非普通文件错误类型契约。
+- **类型检查与聚焦正向契约测试（178/178 全通过）**：
+  - `bun run --cwd packages/opencorvus typecheck`：0 错误。
+  - `test/harness-v0312-audit-batch2.test.ts`：**9 pass / 0 fail**。
+  - 既有触及回归套件（`browser-use-contract` 50/50、`browser-extension-relay` 10/10、`mcp-discovery` 3/3、`auth-durable-revision` 10/10、`habit-guard` 9/9、`wave42-instance-habitguard-runtime` 12/12、`prompt-skill-load-contract` 2/2、`vision-toolkit` 53/53、`pinned-network` 3/3、`os-sandbox` 9/9、`round32-sandbox-rewind-hardening` 11/11）：**169 pass / 0 fail**。
+- **静态与架构门禁**：
+  - `check:architecture-index`、`check:module-topology`、`check:package-topology`、`check:dead-code`（Knip）：全部退出码 0 通过。
+  - `api:routes-check` 与 `docs:check`：仅报告共享工作区并行脏文件 `server/routes/experimental.ts` 与 `server/routes/vcs.ts` 引入的未同步 OpenAPI/MDX 差异，本批次零路由/Schema 漂移。

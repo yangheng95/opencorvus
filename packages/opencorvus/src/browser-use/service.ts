@@ -10,6 +10,21 @@ import { BrowserExtensionRelay } from "./extension-relay"
 import { assertBrowserUrlAllowed, normalizeOrigin, wrapUntrustedWebContent } from "./security"
 import { BrowserRuntimeHost, type BrowserOwnershipState } from "./runtime-host"
 import { BrowserScreenshotMaterialized } from "./screenshot"
+import { tryServerUrl } from "@/server/runtime-url"
+
+function selfControlPlaneOrigins(): string[] {
+  const self = tryServerUrl()
+  if (!self) return []
+  const port = self.port || (self.protocol === "https:" ? "443" : "80")
+  const hosts = new Set(["127.0.0.1", "localhost", "[::1]", "0.0.0.0"])
+  const selfHost = self.hostname.includes(":") && !self.hostname.startsWith("[") ? `[${self.hostname}]` : self.hostname
+  if (selfHost) hosts.add(selfHost.toLowerCase())
+  const origins: string[] = []
+  for (const host of hosts) {
+    origins.push(`http://${host}:${port}`, `https://${host}:${port}`)
+  }
+  return origins
+}
 
 interface BrowserToolExecutionResult {
   title: string
@@ -35,13 +50,19 @@ export class BrowserUseService {
   private generation = 0
 
   private policy(config: BrowserUseConfig, trusted?: ReadonlySet<string>) {
+    const selfBlocked = selfControlPlaneOrigins()
+    const selfBlockedSet = new Set(selfBlocked)
+    const blockedOrigins = selfBlocked.length
+      ? [...new Set([...config.blocked_origins, ...selfBlocked])]
+      : config.blocked_origins
+    const trustedLoopback = [...(trusted ?? [])].filter((origin) => !selfBlockedSet.has(origin.toLowerCase()))
     return {
       _networkGeneration: ++this.generation,
       _networkPolicy: {
         allow_private_network: config.allow_private_network,
         allowed_origins: config.allowed_origins,
-        blocked_origins: config.blocked_origins,
-        trusted_loopback_origins: [...(trusted ?? [])],
+        blocked_origins: blockedOrigins,
+        trusted_loopback_origins: trustedLoopback,
       },
     }
   }
@@ -553,15 +574,17 @@ export class BrowserUseService {
     const config = await resolveBrowserConfig(rawConfig)
     this.assertEnabled(config)
 
-    const downloadDir = options?.downloadDir ?? path.join(Instance.directory, ".opencorvus", "downloads")
+    let resolvedDownloadDir = options?.downloadDir
+    const resolveDownloadDir = () => (resolvedDownloadDir ??= path.join(Instance.directory, ".opencorvus", "downloads"))
     const validatedActions: BrowserActParams["actions"] = []
     for (const action of params.actions) {
       if (action.kind === "upload") {
         for (const file of action.files) await assertBrowserUploadFileAllowed(file)
       }
       if (action.kind === "download") {
-        const managedDefaultDir = !action.destination_dir && !options?.downloadDir ? downloadDir : undefined
-        const allowedDir = assertBrowserDownloadDirAllowed(action.destination_dir ?? downloadDir, rawConfig, {
+        const defaultDownloadDir = resolveDownloadDir()
+        const managedDefaultDir = !action.destination_dir && !options?.downloadDir ? defaultDownloadDir : undefined
+        const allowedDir = assertBrowserDownloadDirAllowed(action.destination_dir ?? defaultDownloadDir, rawConfig, {
           managedDefaultDir,
         })
         validatedActions.push({ ...action, destination_dir: allowedDir })
@@ -578,7 +601,7 @@ export class BrowserUseService {
     const raw = await this.host.request(ownerKey, "act", {
       ...params,
       actions: validatedActions,
-      _downloadDir: downloadDir,
+      _downloadDir: resolveDownloadDir(),
       ...policy,
     }, signal)
 
@@ -715,6 +738,9 @@ export class BrowserUseService {
   ): Promise<BrowserToolExecutionResult> {
     const params = BrowserEvalParamsSchema.parse(input)
     const signal = this.host.bindSession(params.session_id, ownerSessionID, true, options?.signal)
+    if (this.host.getOwnership(params.session_id)?.freshObservationRequired) {
+      throw new BrowserUseError("STALE_SNAPSHOT", "Observe the browser again after control has been returned.")
+    }
     const config = await resolveBrowserConfig(options?.config)
     this.assertEnabled(config)
 

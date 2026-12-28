@@ -11,7 +11,8 @@ import {
 import { Filesystem } from "../../util/filesystem"
 import { decodeMcpResourceBlob } from "../../mcp/resource-content"
 import { FileTime } from "../../file/time"
-import { EntryNotFoundError } from "../../file/contracts"
+import { EntryNotFoundError, InvalidPathError } from "../../file/contracts"
+import { resolveThroughExistingAncestor } from "@/engine/task-path-boundary"
 import { joinAll } from "@/util/queue"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { decodeDataUrlBase64Bytes } from "../text-mime"
@@ -224,6 +225,20 @@ export function promptFiles(ops: PromptFileTypes["operations"]) {
                 case "file:": {
                   log.info("file", { mime: part.mime })
                   const filepath = fileURLToPath(part.url)
+                  const [canonicalTarget, canonicalDirectory, canonicalWorktree] = await Promise.all([
+                    resolveThroughExistingAncestor(filepath),
+                    resolveThroughExistingAncestor(ops.directory()),
+                    resolveThroughExistingAncestor(ops.worktree()),
+                  ])
+                  if (
+                    !Filesystem.contains(canonicalDirectory, canonicalTarget) &&
+                    !Filesystem.contains(canonicalWorktree, canonicalTarget)
+                  ) {
+                    throw new InvalidPathError({
+                      path: filepath,
+                      message: `Access denied: file:// URL path escapes project workspace (${filepath})`,
+                    })
+                  }
                   const contextOwner = { messageID: info.id, sessionID: input.sessionID }
                   // Keep the submitted part intact for receipt validation and replay.
                   const file = { ...part, ...contextOwner }

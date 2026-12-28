@@ -5,8 +5,25 @@ import net from "node:net"
 import z from "zod"
 import { disposeHttpResponseBody, fetchHttpResponseOwner, type HttpResponseOwner } from "@/util/http-response-body"
 import { isHttpWebpageUrl } from "@/util/web-url"
-import { fetchPinned, isDomainAllowed, isPrivateOrLoopbackHost, normalizeHostname } from "./network-proxy"
+import { fetchPinned, isDomainAllowed, isLoopbackHost, isPrivateOrLoopbackHost, normalizeHostname } from "./network-proxy"
 import { SandboxPolicySchema } from "./policy-schema"
+import { tryServerUrl } from "@/server/runtime-url"
+
+function effectivePort(url: URL): string {
+  if (url.port) return url.port
+  return url.protocol === "https:" ? "443" : "80"
+}
+
+function isSelfControlPlaneUrl(parsed: URL, resolvedAddress?: string): boolean {
+  const self = tryServerUrl()
+  if (!self) return false
+  if (effectivePort(parsed) !== effectivePort(self)) return false
+  if (resolvedAddress) {
+    return isLoopbackHost(resolvedAddress) || normalizeHostname(resolvedAddress) === normalizeHostname(self.hostname)
+  }
+  const host = normalizeHostname(parsed.hostname)
+  return isLoopbackHost(host) || host === "0.0.0.0" || host === "::" || host === normalizeHostname(self.hostname)
+}
 export class SandboxNetworkDeniedError extends Error {
   readonly code = "SANDBOX_NETWORK_DENIED" as const
   constructor(
@@ -33,6 +50,21 @@ export function assertNetworkUrlAllowed(
   options?: { enforceDefaultMode?: boolean },
 ): void {
   const policy = SandboxPolicySchema.parse(rawPolicy)
+  let parsedSelfCheck: URL | undefined
+  try {
+    parsedSelfCheck = new URL(targetUrl)
+  } catch {
+    parsedSelfCheck = undefined
+  }
+  if (parsedSelfCheck && isSelfControlPlaneUrl(parsedSelfCheck)) {
+    const hostname = normalizeHostname(parsedSelfCheck.hostname)
+    throw new SandboxNetworkDeniedError(
+      policy.mode,
+      targetUrl,
+      hostname,
+      `Sandbox network policy denies outbound requests to the local OpenCorvus control server (${parsedSelfCheck.origin}).`,
+    )
+  }
   if (policy.allowNetwork) return
   if (
     !options?.enforceDefaultMode &&
@@ -103,10 +135,12 @@ async function resolveNetworkDestination(
   options?.signal?.throwIfAborted()
   assertNetworkUrlAllowed(rawPolicy, targetUrl, options)
   const policy = SandboxPolicySchema.parse(rawPolicy)
-  if (policy.allowNetwork || policy.allowedDomains.length === 0) return
-
+  const self = tryServerUrl()
   const parsed = new URL(targetUrl)
   const hostname = normalizeHostname(parsed.hostname)
+  const needsSelfControlPortDnsCheck = Boolean(self && effectivePort(parsed) === effectivePort(self) && hostname && net.isIP(hostname) === 0)
+  if ((policy.allowNetwork || policy.allowedDomains.length === 0) && !needsSelfControlPortDnsCheck) return
+
   if (!hostname || net.isIP(hostname) !== 0) return
 
   const explicitPrivateMatch = policy.allowedDomains.some((entry) => {
@@ -127,6 +161,7 @@ async function resolveNetworkDestination(
     )
   } catch (cause) {
     options?.signal?.throwIfAborted()
+    if (policy.allowNetwork || policy.allowedDomains.length === 0) return
     throw new SandboxNetworkDeniedError(
       policy.mode,
       targetUrl,
@@ -138,6 +173,7 @@ async function resolveNetworkDestination(
     !addresses.length ||
     addresses.some(({ address, family }) => !net.isIP(address) || net.isIP(address) !== family)
   ) {
+    if (policy.allowNetwork || policy.allowedDomains.length === 0) return
     throw new SandboxNetworkDeniedError(
       policy.mode,
       targetUrl,
@@ -146,7 +182,15 @@ async function resolveNetworkDestination(
     )
   }
   for (const entry of addresses) {
-    if (!explicitPrivateMatch && isPrivateOrLoopbackHost(entry.address)) {
+    if (isSelfControlPlaneUrl(parsed, entry.address)) {
+      throw new SandboxNetworkDeniedError(
+        policy.mode,
+        targetUrl,
+        hostname,
+        `Sandbox network policy denies outbound request to '${hostname}' resolving to the local OpenCorvus control server ('${entry.address}').`,
+      )
+    }
+    if (!policy.allowNetwork && policy.allowedDomains.length > 0 && !explicitPrivateMatch && isPrivateOrLoopbackHost(entry.address)) {
       throw new SandboxNetworkDeniedError(
         policy.mode,
         targetUrl,
@@ -155,6 +199,7 @@ async function resolveNetworkDestination(
       )
     }
   }
+  if (policy.allowNetwork || policy.allowedDomains.length === 0) return
   return addresses[0]!.address
 }
 

@@ -1,6 +1,7 @@
 let socket, reconnectTimer, heartbeat, config
 let connected = false
 let paused = false
+let reportedPaused = false
 let attempts = 0
 let generation = 0
 let revision = 0
@@ -74,8 +75,16 @@ async function changed() {
   badge()
   if (!connected) return
   const ws = socket
+  if (paused) {
+    if (!reportedPaused) {
+      reportedPaused = true
+      send(ws, { type: "tabs_changed", paused: true, tabs: [] })
+    }
+    return
+  }
+  reportedPaused = false
   const list = await tabs()
-  if (current === revision && connected) send(ws, { type: "tabs_changed", paused, tabs: list })
+  if (current === revision && connected && !paused) send(ws, { type: "tabs_changed", paused: false, tabs: list })
 }
 
 // Serialize only attach/detach for each physical tab. Debugger commands may
@@ -253,8 +262,9 @@ async function connect() {
           browserName,
           userAgent: navigator.userAgent,
           paused,
-          tabs: await tabs(),
+          tabs: paused ? [] : await tabs(),
         })
+        reportedPaused = paused
       } catch {
         ws.close()
       }
@@ -282,6 +292,7 @@ async function connect() {
       clearInterval(heartbeat)
       socket = undefined
       connected = false
+      reportedPaused = false
       badge()
       void detachAll()
       // A newly paired browser took over. Don't let two profiles evict

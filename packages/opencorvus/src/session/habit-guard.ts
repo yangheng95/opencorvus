@@ -361,6 +361,7 @@ a fresh user dismissal/skip, deadline expiration, or new answer) strictly supers
 current-turn dismissal/skip with an earlier turn's answer.
 Default to {"decision":"pass"}. Flag only a high-confidence, material violation of a supplied habit
 or a concrete unverified, incomplete or out-of-scope delivery grounded in those habits. Cite the actual reply or tool ledger.
+Accurately reporting the runtime-supplied model ID, provider ID, or host metadata stated in the active system prefix is truthful and must not be flagged as an unverified claim.
 The ledger is bounded. Check applicable project conventions before treating a decision as an assumption.
 Missing or truncated evidence alone is insufficient. Do not flag wording preferences, subjective
 improvements, or honestly reported blockers or unfinished work. Recheck the previous defect against the latest work.
@@ -568,12 +569,15 @@ export async function evaluateHabitDeliveryGuard(input: GuardInput): Promise<Res
       timeout.clearTimeout()
     }
   } catch (error) {
-    const reviewer = input.config.habit_guard?.model
+    if (input.abort.aborted) return { action: "pass" }
+    const reviewer =
+      input.config.habit_guard?.model ??
+      (input.model ? `${input.model.providerID}/${input.model.id}` : "active-model")
     const reason = error instanceof Error ? error.name : "unknown"
     log.warn("habit delivery review unavailable, allowing delivery", {
       sessionID: input.message.sessionID, messageID: input.message.id,
       reviewer, reason,
     })
-    return reviewer ? { action: "pass", unavailable: { reviewer, reason } } : { action: "pass" }
+    return { action: "pass", unavailable: { reviewer, reason } }
   }
 }

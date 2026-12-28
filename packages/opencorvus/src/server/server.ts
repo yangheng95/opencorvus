@@ -4,7 +4,7 @@ import { Log } from "../util/log"
 import { initializeContinuousGoals } from "@/continuous-goal/controller"
 import { Hono } from "hono"
 import { STREAM_SOCKET_PATH } from "@opencorvus-ai/transport-protocol"
-import { requireServerUrl, setServerUrl } from "./runtime-url"
+import { clearServerUrl, requireServerUrl, setServerUrl } from "./runtime-url"
 import { retainNativeControlPeer } from "./native-control-peer"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { Instance } from "../project/instance"
@@ -292,6 +292,7 @@ export namespace Server {
             for (const socket of connections) cleanup(() => socket.close(1001, "Listener stopping"))
             await originalStop(closeActiveConnections)
             listenerStopped = true
+            clearServerUrl(server.url)
           } catch (error) {
             draining = false
             failures.push(error)
@@ -365,6 +366,7 @@ export namespace Server {
           extensionRelay?.dispose()
           await boundServer.stop(true)
           listenerCleanupComplete = true
+          clearServerUrl(boundServer.url)
           releaseNativeControl?.()
         }
         terminated ??= await settleCurrentProcessExecution("Server.listen initialization failure", {

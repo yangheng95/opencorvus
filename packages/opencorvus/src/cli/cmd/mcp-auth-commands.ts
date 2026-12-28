@@ -275,10 +275,15 @@ export const McpLogoutCommand = cmd({
         const config = await Config.get()
         const mcpServers = config.mcp ?? {}
         const credentials = await MCP.projectAuthEntries()
+        const hasOAuthState = (entry: Awaited<ReturnType<typeof MCP.projectAuthEntries>> extends Map<string, infer V> ? V : never) =>
+          Boolean(entry.tokens || entry.clientInfo || entry.tokenClientInfo || entry.oauthState || entry.oauthFinishing)
         const serverNames = Object.entries(mcpServers)
           .filter((entry): entry is [string, McpRemote] => isMcpRemote(entry[1]) && entry[1].oauth !== false)
           .map(([name]) => name)
-          .filter((name) => credentials.has(name))
+          .filter((name) => {
+            const entry = credentials.get(name)
+            return Boolean(entry && hasOAuthState(entry))
+          })
 
         if (serverNames.length === 0) {
           process.exitCode = ExitCode.FAILURE
@@ -310,7 +315,8 @@ export const McpLogoutCommand = cmd({
           serverName = selected
         }
 
-        if (!credentials.has(serverName)) {
+        const selectedEntry = credentials.get(serverName)
+        if (!serverNames.includes(serverName) || !selectedEntry || !hasOAuthState(selectedEntry)) {
           process.exitCode = ExitCode.FAILURE
           prompts.log.error(t("mcpNoEntry", { name: serverName }))
           prompts.outro(t("mcpFailed"))

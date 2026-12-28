@@ -1,4 +1,3 @@
-import * as nativeFs from "node:fs/promises"
 import path from "node:path"
 import { baseMediaType } from "@opencorvus-ai/util/mime"
 import { encodeVisualDiff, reserveVisualComparison } from "./comparison"
@@ -7,7 +6,7 @@ import type { Message } from "@/session/message"
 import { Instance } from "@/project/instance"
 import { requireRuntimePackage } from "@/runtime/package-require"
 import { AttachmentStore } from "@/storage/attachment-store"
-import { executionFileBatch, executionFiles } from "@/tool/execution-files"
+import { executionFileBatch, executionFiles, nativeToolFiles } from "@/tool/execution-files"
 import { assertExternalDirectory, isSessionOwnedToolOutputTarget } from "@/tool/external-directory"
 import { fileSource } from "@/tool/source"
 import { Tool } from "@/tool/tool"
@@ -175,7 +174,7 @@ async function rasterTarget(ctx: Tool.Context, rawPath: string, adapter = execut
   const filepath = location?.path ?? (path.isAbsolute(rawPath) ? rawPath : path.resolve(Instance.directory, rawPath))
   const owned = await isSessionOwnedToolOutputTarget(ctx, filepath)
   await assertExternalDirectory(ctx, filepath)
-  const files = owned ? (nativeFs as unknown as ReturnType<typeof executionFiles>) : adapter
+  const files = owned ? nativeToolFiles : adapter
   return { files, rawPath, filepath, location }
 }
 
@@ -186,6 +185,12 @@ async function locateRaster(ctx: Tool.Context, target: Awaited<ReturnType<typeof
   // stat error from an earlier input. Only the caller can supersede that.
   const stat = await files.stat(filepath).catch(error => rasterFileFailure(filepath, ctx.abort, error))
   if (!stat.isFile()) throw unsupportedRasterEntry(filepath)
+  if (stat.size > AttachmentStore.MAX_LOCAL_FILE_ATTACHMENT_BYTES) {
+    throw new VisionToolkitError(
+      "VISION_IMAGE_TOO_LARGE",
+      `Image ${path.basename(filepath)} (${stat.size} bytes) exceeds vision_inspect file size limit (${AttachmentStore.MAX_LOCAL_FILE_ATTACHMENT_BYTES} bytes).`,
+    )
+  }
   const original = location
     ? await AttachmentStore.readReference(location.projectID, location.name, lockSignal)
     : undefined
@@ -224,8 +229,15 @@ async function locateInputs(ctx: Tool.Context, params: VisionInspectParams) {
 
 async function readRaster(location: RasterLocation, signal: AbortSignal): Promise<RasterInput> {
   signal.throwIfAborted()
-  const { files, filepath, original } = location
-  const bytes = await files.readFile(filepath).catch(error => rasterFileFailure(filepath, signal, error))
+  const { files, filepath, original, displayName } = location
+  const bytes = await files
+    .readBounded(filepath, AttachmentStore.MAX_LOCAL_FILE_ATTACHMENT_BYTES, `Image ${displayName}`, signal)
+    .catch((error) => {
+      if (error instanceof RangeError) {
+        throw new VisionToolkitError("VISION_IMAGE_TOO_LARGE", error.message, { cause: error })
+      }
+      return rasterFileFailure(filepath, signal, error)
+    })
   signal.throwIfAborted()
   return { content: await AttachmentStore.prepareContent(bytes, original, signal), location, signal }
 }
