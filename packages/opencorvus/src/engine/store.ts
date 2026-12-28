@@ -713,6 +713,65 @@ export function listGlobalTasks(filter: GlobalTaskListFilter = {}) {
   return listTaskRows(readTaskPage(filter, filter.limit ?? 100))
 }
 
+function summarizeTasksInScope(
+  input: Pick<GlobalTaskListFilter, "query" | "status" | "taskID" | "directory">,
+  projectID?: string,
+): { total_tasks: number; running_tasks: number; inactive_tasks: number } {
+  return Database.readSnapshot((db) => {
+    const trimmedQuery = input.query?.trim()
+    const query = trimmedQuery ? unicodeSimpleCaseFold(trimmedQuery) : undefined
+    const directory = sessionDirectoryFilterCondition(db, input.directory, projectID)
+    let total = 0
+    let running = 0
+    let cursor: number | undefined
+    let cursorID = ""
+    for (;;) {
+      const rows = db
+        .select({ task: EngineTaskTable, updated: taskUpdatedTimeSql })
+        .from(EngineTaskTable)
+        .leftJoin(SessionTable, eq(EngineTaskTable.session_id, SessionTable.id))
+        .where(
+          and(
+            projectID === undefined
+              ? belongsToRegisteredProject(EngineTaskTable.project_id)
+              : eq(EngineTaskTable.project_id, projectID),
+            input.taskID ? and(eq(EngineTaskTable.id, input.taskID), taskNotDeleted) : currentTaskVisible,
+            directory,
+            cursor === undefined ? undefined : sql`(${taskUpdatedTimeSql}, ${EngineTaskTable.id}) < (${cursor}, ${cursorID})`,
+          ),
+        )
+        .orderBy(desc(taskUpdatedTimeSql), desc(EngineTaskTable.id))
+        .limit(taskBatchSize)
+        .all()
+      for (const { task, updated } of rows) {
+        if (
+          query &&
+          !unicodeSimpleCaseFold(task.title).includes(query) &&
+          !unicodeSimpleCaseFold(task.request).includes(query)
+        ) {
+          continue
+        }
+        const row = taskWithActivity(db, task, updated)
+        if (input.status && row.activity_status !== input.status) continue
+        total += 1
+        if (row.activity_status === "running") running += 1
+      }
+      if (rows.length < taskBatchSize) break
+      cursor = rows.at(-1)!.updated
+      cursorID = rows.at(-1)!.task.id
+    }
+    return { total_tasks: total, running_tasks: running, inactive_tasks: total - running }
+  })
+}
+
+export function summarizeProjectTasks(projectID: string, filter: TaskListFilter = {}) {
+  return summarizeTasksInScope(filter, projectID)
+}
+
+export function summarizeGlobalTasks(filter: GlobalTaskListFilter = {}) {
+  return summarizeTasksInScope(filter)
+}
+
 export function projectTaskActivityCounts(projectID: string) {
   return Database.readSnapshot(db => {
     const eligible = and(eq(EngineTaskTable.project_id, projectID), currentTaskVisible)

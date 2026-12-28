@@ -99,7 +99,7 @@ import { ProtocolDeliveryReceiptTable, ProtocolEventTable, ProtocolInboxTable } 
 import { QuickNoteTable } from "../quicknote/quicknote.sql"
 import { DecisionLogTable } from "../decision-log/schema"
 import { EngineMetricSpecTable, EngineMetricResultTable } from "../metrics/metrics.sql"
-import { ProviderUsageEventTable } from "../usage/usage.sql"
+import { ProviderUnmeasuredAttemptTable, ProviderUsageEventTable } from "../usage/usage.sql"
 import { RuntimeExecutionCapacityLeaseTable } from "../runtime/execution-capacity.sql"
 import { ExpertSquadMutationReceiptTable } from "../expert-squad/mutation-receipt.sql"
 import {
@@ -229,6 +229,7 @@ export const ApplicationSchema = {
   EngineMetricSpecTable,
   EngineMetricResultTable,
   ProviderUsageEventTable,
+  ProviderUnmeasuredAttemptTable,
   RuntimeExecutionCapacityLeaseTable,
   RsiOperationTable,
   RsiConversationMessageTable,

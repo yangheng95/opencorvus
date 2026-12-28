@@ -13,6 +13,13 @@ import { redactCommandArgs } from "@/util/inline-credential"
 import { NamedError } from "@opencorvus-ai/util/error"
 
 export namespace Pty {
+  export const Size = z
+    .object({
+      rows: z.number().int().min(1).max(200),
+      cols: z.number().int().min(1).max(500),
+    })
+    .strict()
+
   export const Info = z
     .object({
       id: Identifier.schema("pty"),
@@ -22,17 +29,11 @@ export namespace Pty {
       cwd: z.string(),
       status: z.enum(["running", "exited"]),
       pid: z.number(),
+      size: Size.optional(),
     })
     .meta({ ref: "Pty" })
 
   export type Info = z.infer<typeof Info>
-
-  export const Size = z
-    .object({
-      rows: z.number().int().min(1).max(200),
-      cols: z.number().int().min(1).max(500),
-    })
-    .strict()
 
   export const Title = z.string().trim().min(1)
 
@@ -111,6 +112,7 @@ export namespace Pty {
       cwd: info.directory ?? Instance.directory,
       status: info.status === "running" ? "running" : "exited",
       pid: info.pid ?? 0,
+      ...(info.rows !== null && info.cols !== null ? { size: { rows: info.rows, cols: info.cols } } : {}),
     }
   }
 

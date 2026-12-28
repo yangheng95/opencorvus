@@ -82,6 +82,8 @@ export async function handleStreamPartChunk(
       }
       if (value.providerMetadata) part.metadata = value.providerMetadata
       if (part.type === "reasoning") {
+        dirtyDrafts.add(part)
+        draftPublisher.schedule(run.signal)
         if (value.text && !pendingReasoning.has(part)) pendingReasoning.set(part, start)
         if (reasoningDeltaHasSemanticContent(value.text)) reasoningPublisher.schedule(run.signal)
       } else {
@@ -110,6 +112,8 @@ export async function handleStreamPartChunk(
         break
       }
       if (part.type === "reasoning") {
+        dirtyDrafts.delete(part)
+        await draftPublisher.join()
         await settleReasoningFlush(part, run.signal)
       } else {
         // A sibling text stream or Tool input can still own a pending snapshot.

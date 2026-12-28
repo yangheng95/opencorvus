@@ -1,4 +1,5 @@
-import { index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core"
+import { sql } from "drizzle-orm"
+import { check, index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core"
 
 import { Identifier } from "@/id/id"
 
@@ -50,5 +51,27 @@ export const ProviderUsageEventTable = sqliteTable(
     index("provider_usage_event_session_time_idx").on(table.session_id, table.occurred_at, table.id),
     index("provider_usage_event_provider_time_idx").on(table.provider_id, table.occurred_at, table.id),
     index("provider_usage_event_model_time_idx").on(table.provider_id, table.model_id, table.occurred_at, table.id),
+  ],
+)
+
+export type UnmeasuredProviderAttemptOutcome = "aborted" | "failed"
+
+/** Content-free ledger of interrupted or failed provider attempts that produced
+ *  no token usage receipt. Detached from session foreign keys so physical session
+ *  deletion preserves global and project accounting parity with `provider_usage_event`. */
+export const ProviderUnmeasuredAttemptTable = sqliteTable(
+  "provider_unmeasured_attempt",
+  {
+    request_id: text().primaryKey(),
+    occurred_at: integer().notNull(),
+    project_id: text(),
+    session_id: text(),
+    outcome: text().notNull().$type<UnmeasuredProviderAttemptOutcome>(),
+  },
+  (table) => [
+    check("provider_unmeasured_attempt_outcome_check", sql`${table.outcome} IN ('aborted', 'failed')`),
+    index("provider_unmeasured_attempt_time_idx").on(table.occurred_at, table.request_id),
+    index("provider_unmeasured_attempt_session_time_idx").on(table.session_id, table.occurred_at, table.request_id),
+    index("provider_unmeasured_attempt_project_time_idx").on(table.project_id, table.occurred_at, table.request_id),
   ],
 )

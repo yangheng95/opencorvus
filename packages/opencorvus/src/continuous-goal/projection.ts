@@ -176,7 +176,15 @@ export function replayedDecision(
   if (!isDeepStrictEqual(replay.payload?.input, persisted)) {
     return goalError("conflict", update ? "Goal update request ID has a different input." : "Goal request ID has a different input.")
   }
-  return project(db, owner, update ? input.goalID : replay.id)!.goal
+  const targetGoalID = update ? input.goalID : replay.id
+  const current = project(db, owner)?.goal
+  if (current && current.id !== targetGoalID) {
+    return goalError(
+      "revision_conflict",
+      "This request belongs to a superseded continuous goal; read the current goal before retrying.",
+    )
+  }
+  return project(db, owner, targetGoalID)!.goal
 }
 
 export function append(owner: GoalOwner, type: string, payload: Record<string, unknown>, id?: string) {

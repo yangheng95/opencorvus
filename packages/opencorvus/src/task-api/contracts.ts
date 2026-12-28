@@ -43,6 +43,9 @@ export const TaskArtifactDeletionCommittedError = NamedError.create(
 )
 
 const SessionDeletionResidue = z.object({ path: z.string().min(1), message: z.string().min(1) }).strict()
+const SessionDeletionRetainedWorktree = z
+  .object({ directory: z.string().min(1), owner: z.literal("project_sandbox") })
+  .strict()
 
 export const SessionDeleteResult = z
   .discriminatedUnion("status", [
@@ -65,6 +68,7 @@ export const SessionDeleteResult = z
         authorizationAuditRetained: z.literal(true),
         cleanupOperationID: z.string().min(1),
         residue: z.array(SessionDeletionResidue).max(0),
+        retainedWorktrees: z.array(SessionDeletionRetainedWorktree).min(1).optional(),
       })
       .strict(),
     z
@@ -76,6 +80,7 @@ export const SessionDeleteResult = z
         authorizationAuditRetained: z.literal(true),
         cleanupOperationID: z.string().min(1),
         residue: z.array(SessionDeletionResidue).min(1),
+        retainedWorktrees: z.array(SessionDeletionRetainedWorktree).min(1).optional(),
       })
       .strict(),
   ])

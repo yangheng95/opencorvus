@@ -15,6 +15,8 @@ import {
   listGlobalTasks,
   listProjectTasks,
   listTaskRows,
+  summarizeGlobalTasks,
+  summarizeProjectTasks,
   listCurrentGoals,
   listInteractions,
   listSnapshots,
@@ -53,15 +55,6 @@ async function requireSessionTraceTaskInCurrentProject(sessionID: string): Promi
   if (!taskID) throw new NotFoundError({ message: `Session ${sessionID} is not bound to a task trace` })
   requireTaskInCurrentProject(taskID)
   return taskID
-}
-
-function taskSummary(rows: TaskRow[]) {
-  const running = rows.filter((row) => row.activity_status === "running").length
-  return {
-    total_tasks: rows.length,
-    running_tasks: running,
-    inactive_tasks: rows.length - running,
-  }
 }
 
 function taskItems(rows: TaskListRow[]) {
@@ -208,7 +201,7 @@ export async function getProjectBoard(opts?: { limit?: number; query?: string; s
         name: project.name,
         worktree: project.worktree,
       },
-      summary: taskSummary(rows),
+      summary: summarizeProjectTasks(Instance.project.id, opts),
       tasks,
     }
   })
@@ -226,7 +219,7 @@ export async function getGlobalTaskBoard(opts?: {
   return Database.readSnapshot(() => {
     const rows = listGlobalTasks(opts)
     return {
-      summary: taskSummary(rows.map((item) => item.task)),
+      summary: summarizeGlobalTasks(opts),
       tasks: taskItems(rows),
     }
   })

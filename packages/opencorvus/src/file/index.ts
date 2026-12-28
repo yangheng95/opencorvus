@@ -132,7 +132,7 @@ export namespace File {
       }
       await Filesystem.writeAtomic(currentPhysical, bytes, existing.mode & 0o777)
       const formatting = await Format.file(currentPhysical, { kind: "host", cwd: Instance.directory })
-      const committed = await readResolvedContent(file, currentPhysical, identity)
+      const committed = await readResolvedContent(file, currentPhysical, identity, full)
       if (committed.revision && committed.revision !== expectedRevision) {
         // Observation follows the irreversible editor save. Telemetry failures must not trigger a second write.
         try {

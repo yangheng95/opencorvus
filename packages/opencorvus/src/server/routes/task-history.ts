@@ -23,12 +23,15 @@ export function requireTaskEventCursor(taskID: string, after = 0) {
   }
 }
 
-export const ConversationEventPageQuery = z.object({
-  after: HttpEventCursor.default(0),
-  until: HttpEventCursor.optional(),
-  limit: httpQueryLimit(2000).default(CONVERSATION_EVENT_PAGE_LIMIT),
-  since: HttpCursorTime.optional(),
-})
+export const ConversationEventPageQuery = z
+  .object({
+    after: HttpEventCursor.default(0),
+    until: HttpEventCursor.optional(),
+    limit: httpQueryLimit(2000).default(CONVERSATION_EVENT_PAGE_LIMIT),
+    since: HttpCursorTime.optional(),
+    directory: z.string().optional(),
+  })
+  .strict()
 
 export function isPersistedMessageTaskEvent(type: string): boolean {
   return (

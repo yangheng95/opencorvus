@@ -1,3 +1,4 @@
+import { PROVIDER_UNMEASURED_ATTEMPT_V34_DDL } from "./migrations/provider-unmeasured-attempt-v34"
 import { PROVIDER_USAGE_PROJECT_ATTRIBUTION_V33_DDL } from "./migrations/provider-usage-project-attribution-v33"
 import { RSI_RECEIPTS_V27_DDL } from "./migrations/rsi-receipts-v27"
 import { ARTIFACT_SPACE_COHERENCE_V29_DDL } from "./migrations/artifact-space-coherence-v29"
@@ -246,6 +247,7 @@ const incrementalTables = new Set<AnySQLiteTable>([
   ApplicationSchema.ArtifactSpaceEntryTable,
   ApplicationSchema.ArtifactSpacePinTable,
   ApplicationSchema.ArtifactSpaceChangeTable,
+  ApplicationSchema.ProviderUnmeasuredAttemptTable,
 ])
 
 // Only fresh databases read the live registry. Keep the original trigger text
@@ -355,4 +357,5 @@ export const SCHEMA_DDL = [
   ARTIFACT_SPACE_V28_DDL,
   ARTIFACT_SPACE_COHERENCE_V29_DDL,
   PROVIDER_USAGE_PROJECT_ATTRIBUTION_V33_DDL,
+  PROVIDER_UNMEASURED_ATTEMPT_V34_DDL,
 ].join("\n\n")

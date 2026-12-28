@@ -48,6 +48,7 @@ const ArtifactSpaceListQuerySchema = ArtifactSpaceScopeQuerySchema.extend({
       .refine((id) => id.trim().length > 0, "Expected an Artifact Space cursor ID")
       .optional(),
   })
+  .strict()
   .transform((value, ctx) => {
     const hasCursor =
       value.cursorPinned !== undefined ||

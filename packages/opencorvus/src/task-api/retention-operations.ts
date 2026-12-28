@@ -27,6 +27,7 @@ import { SessionTable } from "@/session/session.sql"
 import {
   assertSessionDeletionPromptOwnersSettledInTransaction,
   cleanupSessionWorktrees,
+  sessionDeletionRetainedWorktrees,
   sessionDeletionWorktrees,
   resumeSessionDeletionCleanup,
   SessionDeletionRuntimeNotSettledError,
@@ -371,6 +372,8 @@ export function createRetentionOperations(cancelTask: (taskID: string, options: 
   ): Promise<SessionDeleteResult | undefined> {
     const current = Instance.current()
     let physicalOwners: RuntimeOwner[] = []
+    let physicalProjectID: string | undefined
+    let physicalRemovedWorktrees: string[] = []
     const resumedCleanup = await resumeSessionDeletionCleanup(sessionID, (manifest) => {
       if (
         (input.projectID && input.projectID !== manifest.projectID) ||
@@ -379,7 +382,9 @@ export function createRetentionOperations(cancelTask: (taskID: string, options: 
         throw new NotFoundError({ message: `Session not found: ${sessionID}` })
       }
       assertSessionDeletionReplayAuthority(sessionID, manifest.rootIdentity, input.authority)
+      physicalProjectID = manifest.projectID
       physicalOwners = manifest.targets.map(({ sessionID: id, directory }) => ({ id, directory }))
+      physicalRemovedWorktrees = manifest.targets.flatMap((target) => (target.worktree ? [target.worktree.directory] : []))
     })
     if (resumedCleanup?.status === "in_progress") {
       throw new SessionDeletionInProgressError({
@@ -391,6 +396,16 @@ export function createRetentionOperations(cancelTask: (taskID: string, options: 
     }
     if (resumedCleanup?.status === "committed") {
       const residue = [...await disposeSessionRuntimes(physicalOwners, input.signal), ...resumedCleanup.residue]
+      const retainedWorktrees = physicalProjectID
+        ? Database.use((db) =>
+            sessionDeletionRetainedWorktrees(
+              db,
+              physicalProjectID!,
+              physicalOwners.map((owner) => owner.directory),
+              physicalRemovedWorktrees,
+            ),
+          )
+        : []
       return SessionDeleteResult.parse({
         ok: true,
         status: residue.length > 0 ? "physically_deleted_with_residue" : "physically_deleted",
@@ -399,6 +414,7 @@ export function createRetentionOperations(cancelTask: (taskID: string, options: 
         authorizationAuditRetained: true,
         cleanupOperationID: resumedCleanup.operationID,
         residue,
+        ...(retainedWorktrees.length > 0 ? { retainedWorktrees } : {}),
       })
     }
     const retainedRetry = Database.use((db) => {

@@ -131,12 +131,10 @@ const GatewayStats = z.object({
   }),
 })
 
-function countByStatus(tasks: Array<{ task?: { status?: string } }>) {
+function statusCountsFromSummary(summary: { running_tasks: number; inactive_tasks: number }) {
   const result: Record<string, number> = {}
-  for (const item of tasks) {
-    const status = item.task?.status ?? "unknown"
-    result[status] = (result[status] ?? 0) + 1
-  }
+  if (summary.running_tasks > 0) result.running = summary.running_tasks
+  if (summary.inactive_tasks > 0) result.inactive = summary.inactive_tasks
   return result
 }
 
@@ -158,8 +156,8 @@ async function gatewayStats(input: z.infer<typeof GatewayStatsQuery>) {
       directory: Instance.directory,
     },
     tasks: {
-      total: board.tasks.length,
-      status: countByStatus(board.tasks),
+      total: board.summary.total_tasks,
+      status: statusCountsFromSummary(board.summary),
       summary: board.summary,
       recent: board.tasks.slice(0, 12).map((item) => ({
         id: item.task.id,

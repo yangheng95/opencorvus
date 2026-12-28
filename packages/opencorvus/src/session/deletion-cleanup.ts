@@ -4,6 +4,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
 import { observeRuntimeProcessOccurrence, type RuntimeProcessOccurrenceObserver } from "@/runtime/process-occurrence"
+import { ProjectTable } from "@/project/project.sql"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { SessionTable } from "@/session/session.sql"
@@ -115,6 +116,39 @@ export function sessionDeletionWorktrees(db: Database.TxOrDb, projectID: string,
     if (target) owned.set(row.id, target)
   }
   return owned
+}
+
+export function sessionDeletionRetainedWorktrees(
+  db: Database.TxOrDb,
+  projectID: string,
+  sessionDirectories: readonly string[],
+  removedSubagentDirectories?: Iterable<string>,
+): Array<{ directory: string; owner: "project_sandbox" }> {
+  const project = db
+    .select({ worktree: ProjectTable.worktree, sandboxes: ProjectTable.sandboxes })
+    .from(ProjectTable)
+    .where(eq(ProjectTable.id, projectID))
+    .get()
+  if (!project || !project.sandboxes?.length) return []
+  const worktreeKey = Filesystem.normalizeForCompare(project.worktree)
+  const removedKeys = removedSubagentDirectories
+    ? new Set(Array.from(removedSubagentDirectories, (dir) => Filesystem.normalizeForCompare(dir)))
+    : undefined
+  const sandboxesByKey = new Map<string, string>()
+  for (const sandbox of project.sandboxes) {
+    const key = Filesystem.normalizeForCompare(sandbox)
+    if (key !== worktreeKey && !sandboxesByKey.has(key)) sandboxesByKey.set(key, sandbox)
+  }
+  const retained = new Map<string, { directory: string; owner: "project_sandbox" }>()
+  for (const directory of sessionDirectories) {
+    const key = Filesystem.normalizeForCompare(directory)
+    if (removedKeys?.has(key)) continue
+    const canonical = sandboxesByKey.get(key)
+    if (canonical && !retained.has(key)) {
+      retained.set(key, { directory: canonical, owner: "project_sandbox" })
+    }
+  }
+  return [...retained.values()].sort((left, right) => left.directory.localeCompare(right.directory))
 }
 
 export async function cleanupSessionWorktrees(targets: Iterable<WorktreeTarget>) {

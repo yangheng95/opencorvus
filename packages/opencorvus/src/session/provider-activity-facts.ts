@@ -2,7 +2,8 @@ import { Identifier } from "@/id/id"
 import type { LLMActivityEvent } from "@/llm/activity"
 import { Log } from "@/util/log"
 import { Database, and, eq, isNull } from "@/storage/db"
-import { MessageTable, ProviderActivityOutcomeTable, ProviderActivityRequestTable } from "./session.sql"
+import { MessageTable, ProviderActivityOutcomeTable, ProviderActivityRequestTable, SessionTable } from "./session.sql"
+import { ProviderUnmeasuredAttemptTable } from "@/usage/usage.sql"
 import { assertTaskRootAssistantActivationFenceInTransaction } from "@/engine/task-root-fact-store"
 
 const log = Log.create({ service: "session.provider-activity" })
@@ -83,6 +84,24 @@ export function recordProviderActivityEvent(assistantMessageID: string, event: L
       return
     }
     db.insert(ProviderActivityOutcomeTable).values({ id, request_id: event.id, data, time_created: event.ts }).run()
+    if (event.outcome === "aborted" || event.outcome === "failed") {
+      const owner = db
+        .select({ sessionID: MessageTable.session_id, projectID: SessionTable.project_id })
+        .from(MessageTable)
+        .leftJoin(SessionTable, eq(SessionTable.id, MessageTable.session_id))
+        .where(eq(MessageTable.id, assistantMessageID))
+        .get()
+      db.insert(ProviderUnmeasuredAttemptTable)
+        .values({
+          request_id: event.id,
+          occurred_at: event.ts,
+          project_id: owner?.projectID ?? null,
+          session_id: owner?.sessionID ?? null,
+          outcome: event.outcome,
+        })
+        .onConflictDoNothing()
+        .run()
+    }
   })
 }
 

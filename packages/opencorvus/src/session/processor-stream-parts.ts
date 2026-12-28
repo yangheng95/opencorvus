@@ -11,13 +11,13 @@ export function createProcessorStreamParts(input: { assistantMessage: Message.As
   const textParts = new Map<string, StreamedPart>()
   const reasoningParts = new Map<string, StreamedPart>()
   const pendingReasoning = new Map<Message.ReasoningPart, number>()
-  const dirtyDrafts = new Set<Message.TextPart | Message.ToolPart>()
+  const dirtyDrafts = new Set<Message.TextPart | Message.ReasoningPart | Message.ToolPart>()
   const flushStreamedParts = async (signal: AbortSignal) => {
     signal.throwIfAborted()
     const drafts = [...dirtyDrafts]
     dirtyDrafts.clear()
     for (const part of drafts) {
-      if (part.type === "text") {
+      if (part.type === "text" || part.type === "reasoning") {
         await processorSession.updatePartWithSignal(signal, part)
         continue
       }

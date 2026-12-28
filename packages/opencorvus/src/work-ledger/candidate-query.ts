@@ -4,7 +4,7 @@ import { EngineTaskTable } from "@/engine/engine.sql"
 import { taskUpdatedTimeSql } from "@/engine/store"
 import { ProjectTable, registeredProject, belongsToRegisteredProject } from "@/project/project.sql"
 import { matchingStoredDirectories } from "@/session/directory-filter"
-import { SessionTable } from "@/session/session.sql"
+import { MessageTable, PartTable, SessionTable } from "@/session/session.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { Database, sql } from "@/storage/db"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
@@ -68,6 +68,18 @@ export function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limi
     FROM ${ProjectTable}
     WHERE ${ProjectTable.id} = ${SessionTable.project_id}
       AND ${ProjectTable.name} GLOB ${search ?? null}
+  )`
+  const sessionMessageTextMatches = (sessionIdColumn: ReturnType<typeof sql> | typeof SessionTable.id | typeof EngineTaskTable.session_id) => sql`EXISTS (
+    SELECT 1
+    FROM ${MessageTable} AS search_msg
+    INNER JOIN ${PartTable} AS search_part ON search_part.message_id = search_msg.id
+    WHERE search_msg.session_id = ${sessionIdColumn}
+      AND COALESCE(json_extract(search_msg.data, '$.summary'), 0) != 1
+      AND json_extract(search_msg.data, '$.copySources') IS NULL
+      AND json_extract(search_part.data, '$.type') = 'text'
+      AND COALESCE(json_extract(search_part.data, '$.source'), 'user') != 'system'
+      AND COALESCE(json_extract(search_part.data, '$.kind'), 'user_content') NOT IN ('context', 'control')
+      AND json_extract(search_part.data, '$.text') GLOB ${search ?? null}
   )`
   const sessionArchiveCondition = sql`${belongsToRegisteredProject(SessionTable.project_id)} AND ${sessionNotDeletedSql(SessionTable.id)} AND
     ${archivedOnly ? sql`${SessionTable.time_archived} IS NOT NULL` : sql`${SessionTable.time_archived} IS NULL`}`
@@ -153,6 +165,7 @@ export function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limi
               AND json_extract(${SessionTable.metadata}, ${missionRequestPath}) GLOB ${search ?? null}
             )
             OR ${sessionProjectNameMatches}
+            OR ${sessionMessageTextMatches(SessionTable.id)}
             OR EXISTS (
               SELECT 1
               FROM ${EngineTaskTable} AS mission_task
@@ -209,6 +222,7 @@ export function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limi
             OR ${SessionTable.id} GLOB ${search ?? null}
             OR ${SessionTable.directory} GLOB ${search ?? null}
             OR ${sessionProjectNameMatches}
+            OR ${sessionMessageTextMatches(SessionTable.id)}
           )
         UNION ALL
         SELECT
@@ -232,6 +246,7 @@ export function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limi
             OR ${EngineTaskTable.id} GLOB ${search ?? null}
             OR COALESCE(task_session.directory, ${ProjectTable.worktree}, '') GLOB ${search ?? null}
             OR ${ProjectTable.name} GLOB ${search ?? null}
+            OR (${EngineTaskTable.session_id} IS NOT NULL AND ${sessionMessageTextMatches(EngineTaskTable.session_id)})
           )
       )
       SELECT

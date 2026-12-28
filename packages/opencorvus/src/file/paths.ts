@@ -596,13 +596,57 @@ export async function stat(file: string): Promise<Node> {
   return nodeForPath(fullPath)
 }
 
+export async function resolveNativeRealpath(target: string): Promise<string> {
+  if (typeof fs.realpath.native === "function") {
+    return new Promise<string>((resolve, reject) => {
+      fs.realpath.native(target, (error, resolved) => {
+        if (error) reject(error)
+        else resolve(resolved)
+      })
+    })
+  }
+  return fs.promises.realpath(target)
+}
+
+export async function canonicalEntryPath(fullPath: string, entry: fs.BigIntStats): Promise<string> {
+  if (entry.isSymbolicLink()) {
+    const parent = path.dirname(fullPath)
+    const base = path.basename(fullPath)
+    const [canonicalParent, entries] = await Promise.all([
+      fs.promises
+        .lstat(parent, { bigint: true })
+        .then((parentStat) => canonicalEntryPath(parent, parentStat))
+        .catch(() => parent),
+      fs.promises.readdir(parent).catch(() => [] as string[]),
+    ])
+    const baseKey = entryNameKey(base)
+    const matched = entries.find((candidate) => entryNameKey(candidate) === baseKey) ?? base
+    return path.join(canonicalParent, matched)
+  }
+  try {
+    const [canonicalRoot, canonicalTarget] = await Promise.all([
+      resolveNativeRealpath(Instance.directory),
+      resolveNativeRealpath(fullPath),
+    ])
+    const rel = path.relative(canonicalRoot, canonicalTarget)
+    if (rel === "") return Instance.directory
+    if (!rel.startsWith("..") && !path.isAbsolute(rel)) {
+      return path.join(Instance.directory, rel)
+    }
+  } catch {
+    // Fall through to caller-supplied path when native realpath is unavailable.
+  }
+  return fullPath
+}
+
 export async function nodeForPath(fullPath: string): Promise<Node> {
   const entry = await fs.promises.lstat(fullPath, { bigint: true }).catch((error) => {
     if (isMissingPathError(error)) throw fileNotFound({ path: relativePathFor(fullPath) })
     throw error
   })
-  const ignored = await createIgnoreMatcher(path.dirname(fullPath))
-  return nodeForEntry(fullPath, entry, ignored)
+  const canonical = await canonicalEntryPath(fullPath, entry)
+  const ignored = await createIgnoreMatcher(path.dirname(canonical))
+  return nodeForEntry(canonical, entry, ignored)
 }
 
 export async function assertRelocatedSymlinkTargetsAllowed(input: {

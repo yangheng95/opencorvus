@@ -5,7 +5,9 @@ import * as RolloutFacts from "./rollout-summary-facts"
 import { isOriginalUserMessage, isUserTextPart } from "@opencorvus-ai/util/conversation-history"
 import z from "zod"
 import type { ModelMessage } from "ai"
+import { configuredDefaultModelRef } from "@/agent/model"
 import { Config } from "@/config/config"
+import { MissingModelConfigError } from "@/config/model-resolution-error"
 import { Instance } from "@/project/instance"
 import type { Provider } from "@/provider/provider"
 import type { Message } from "@/session/message"
@@ -31,6 +33,7 @@ import {
 
 const log = Log.create({ service: "memory.rollout" })
 const EXTRACTION_RETRY_DELAY_MS = 5 * 60_000
+const MISSING_MODEL_CONFIG_PREFIX = "MissingModelConfigError:"
 const RUNTIME_RESERVE_TOKENS = 2_500
 const MAX_ROLLOUT_INPUT_TOKENS = 64_000
 const MAX_SCANNED_MESSAGES = 320
@@ -408,16 +411,17 @@ export namespace SessionRolloutMemory {
     const released = { lease_id: null, lease_expires_at: null }
     const release = () => Database.immediateTransaction(db => db.update(table).set(released).where(owned).run())
 
-    function finishWithoutSummary(error?: string) {
+    function finishWithoutSummary(error?: string, options?: { suppressRetryUntilActivity?: boolean }) {
       const outcome = error === undefined ? "noop" : "failed"
+      const suppressRetry = error !== undefined && options?.suppressRetryUntilActivity === true
       const committed = Database.immediateTransaction(db => {
         const now = Date.now()
         return db.update(table)
           .set({
             ...released,
             last_error: error === undefined ? null : sliceUtf16(sanitizeMemoryText(error), 0, 800),
-            retry_after: error === undefined ? null : now + EXTRACTION_RETRY_DELAY_MS,
-            source_updated_at: error === undefined ? candidate.latestActivityAt : undefined,
+            retry_after: error === undefined || suppressRetry ? null : now + EXTRACTION_RETRY_DELAY_MS,
+            source_updated_at: error === undefined || suppressRetry ? candidate.latestActivityAt : undefined,
             extraction_status: sql`CASE WHEN ${table.extraction_status} IN ('ready','noop') THEN ${table.extraction_status} ELSE ${outcome} END`,
           })
           .where(active(now))
@@ -628,13 +632,25 @@ export namespace SessionRolloutMemory {
       if (abort?.aborted) {
         throw error
       }
-      const message = error instanceof Error ? error.message : String(error)
-      const result = finishWithoutSummary(message)
-      if (result.outcome === "failed") log.warn("session rollout extraction failed", {
-        projectID: candidate.projectID,
-        sessionID: candidate.sessionID,
-        error: message,
-      })
+      const missingModel = MissingModelConfigError.isInstance(error)
+      const rawMessage = error instanceof Error ? error.message : String(error)
+      const message = missingModel ? `${MISSING_MODEL_CONFIG_PREFIX} ${rawMessage}` : rawMessage
+      const result = finishWithoutSummary(message, { suppressRetryUntilActivity: missingModel })
+      if (result.outcome === "failed") {
+        if (missingModel) {
+          log.info("session rollout extraction deferred until a default model is configured", {
+            projectID: candidate.projectID,
+            sessionID: candidate.sessionID,
+            error: rawMessage,
+          })
+        } else {
+          log.warn("session rollout extraction failed", {
+            projectID: candidate.projectID,
+            sessionID: candidate.sessionID,
+            error: rawMessage,
+          })
+        }
+      }
       return result
     } finally {
       // A lost source version must release the exact claim immediately.
@@ -664,6 +680,27 @@ export namespace SessionRolloutMemory {
     const memCfg = config.experimental?.memory
     if (!memoryPolicy(memCfg).extraction) {
       return { claimed: 0, ready: 0, noop: 0, failed: 0, pruned: 0, hasGlobalSignals: false }
+    }
+    let hasDefaultModel = false
+    try {
+      configuredDefaultModelRef(config)
+      hasDefaultModel = true
+    } catch (error) {
+      if (!MissingModelConfigError.isInstance(error)) throw error
+    }
+    if (hasDefaultModel) {
+      Database.immediateTransaction((db) => {
+        db.update(MemoryRolloutSummaryTable)
+          .set({ source_updated_at: 0, retry_after: null, last_error: null })
+          .where(
+            and(
+              eq(MemoryRolloutSummaryTable.project_id, projectID),
+              eq(MemoryRolloutSummaryTable.extraction_status, "failed"),
+              sql`${MemoryRolloutSummaryTable.last_error} LIKE ${`${MISSING_MODEL_CONFIG_PREFIX}%`}`,
+            ),
+          )
+          .run()
+      })
     }
     const now = Date.now()
     const maxRolloutAgeDays = memCfg?.max_rollout_age_days ?? DEFAULT_MAX_ROLLOUT_AGE_DAYS

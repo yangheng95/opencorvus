@@ -60,6 +60,8 @@ export const Content = z
     revision: ContentRevision.optional(),
     resourceID: z.string().regex(/^[a-f0-9]{64}$/).optional()
       .describe("Opaque identity of the canonical resource for editable project text, independent of its bytes."),
+    entryIdentity: z.string().min(1).optional()
+      .describe("Physical entry identity of the project file for optimistic concurrency checks."),
     diff: z.string().optional(),
     patch: z
       .object({

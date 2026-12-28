@@ -9,12 +9,9 @@ import { GlobalBus } from "@/bus/global"
 import { Database, and, asc, eq, gte, inArray, lt, sql } from "@/storage/db"
 import { Message } from "@/session/message"
 import {
-  MessageTable,
-  ProviderActivityOutcomeTable,
-  ProviderActivityRequestTable,
   SessionTable,
 } from "@/session/session.sql"
-import { ProviderUsageEventTable, type UsagePurpose } from "./usage.sql"
+import { ProviderUnmeasuredAttemptTable, ProviderUsageEventTable, type UsagePurpose } from "./usage.sql"
 import { Identifier } from "@/id/id"
 import { OfficialUsage } from "./official"
 
@@ -515,15 +512,8 @@ export namespace UsageStats {
   function countInterruptedAttemptsForSession(db: Database.TxOrDb, sessionID: string): number {
     const row = db
       .select({ count: sql<number>`count(*)` })
-      .from(ProviderActivityOutcomeTable)
-      .innerJoin(ProviderActivityRequestTable, eq(ProviderActivityRequestTable.id, ProviderActivityOutcomeTable.request_id))
-      .innerJoin(MessageTable, eq(MessageTable.id, ProviderActivityRequestTable.assistant_message_id))
-      .where(
-        and(
-          eq(MessageTable.session_id, sessionID),
-          sql`json_extract(${ProviderActivityOutcomeTable.data}, '$.outcome') IN ('aborted', 'failed')`,
-        ),
-      )
+      .from(ProviderUnmeasuredAttemptTable)
+      .where(eq(ProviderUnmeasuredAttemptTable.session_id, sessionID))
       .get()
     return Number(row?.count ?? 0)
   }
@@ -532,12 +522,11 @@ export namespace UsageStats {
     return Database.use((db) => {
       const row = db
         .select({ count: sql<number>`count(*)` })
-        .from(ProviderActivityOutcomeTable)
+        .from(ProviderUnmeasuredAttemptTable)
         .where(
           and(
-            gte(ProviderActivityOutcomeTable.time_created, start),
-            lt(ProviderActivityOutcomeTable.time_created, end),
-            sql`json_extract(${ProviderActivityOutcomeTable.data}, '$.outcome') IN ('aborted', 'failed')`,
+            gte(ProviderUnmeasuredAttemptTable.occurred_at, start),
+            lt(ProviderUnmeasuredAttemptTable.occurred_at, end),
           ),
         )
         .get()

@@ -1,4 +1,8 @@
 import {
+  PROVIDER_UNMEASURED_ATTEMPT_V34_DDL,
+  migrateProviderUnmeasuredAttemptV34,
+} from "./provider-unmeasured-attempt-v34"
+import {
   PROVIDER_USAGE_PROJECT_ATTRIBUTION_V33_DDL,
   migrateProviderUsageProjectAttributionV33,
 } from "./provider-usage-project-attribution-v33"
@@ -198,5 +202,11 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
     name: "Persist project attribution on provider usage events and close legacy open timed assistant parts",
     sql: PROVIDER_USAGE_PROJECT_ATTRIBUTION_V33_DDL,
     migrate: migrateProviderUsageProjectAttributionV33,
+  },
+  {
+    version: 34,
+    name: "Persist content-free unmeasured interrupted provider attempts across session deletion",
+    sql: PROVIDER_UNMEASURED_ATTEMPT_V34_DDL,
+    migrate: migrateProviderUnmeasuredAttemptV34,
   },
 ]

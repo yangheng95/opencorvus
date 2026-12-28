@@ -250,38 +250,46 @@ export function projectMissionTurnArtifacts(
   input: MissionPage,
 ) {
   const owners = missionOwners(input)
-  if (!owners.length) return []
-  const rows = Database.use((db) =>
-    db.all<{
-      id: string
-      payload: string
-      causation: string
-      settlement: string | null
-      type: string
-      taskID: string
-      title: string | null
-      reason: string | null
-      catalogAvailable: number
-    }>(sql`
-    SELECT d.id, d.payload, d.causation_id AS causation, s.id AS settlement, s.type,
-      s.aggregate_id AS taskID, t.title, json_extract(s.payload, '$.reason') AS reason,
-      CASE
-        WHEN t.id IS NOT NULL AND NOT EXISTS (
-          SELECT 1 FROM protocol_event del
-          WHERE del.aggregate_type = 'task'
-            AND del.aggregate_id = s.aggregate_id
-            AND del.type = 'task.deleted'
-        ) THEN 1
-        ELSE 0
-      END AS catalogAvailable
-    FROM protocol_event d
-    LEFT JOIN protocol_event s ON s.id = d.causation_id AND s.aggregate_type = 'task'
-    LEFT JOIN ${EngineTaskTable} t ON t.id = s.aggregate_id AND t.project_id = ${Instance.project.id}
-    WHERE d.id IN (SELECT value FROM json_each(${JSON.stringify(owners.map((o) => o.eventID))}))
-  `),
-  )
+  const allWakeOwners = input.messageIDs ? missionOwners({ sessionIDs: input.sessionIDs }) : owners
+  const allWakeEventIDs = [...new Set(allWakeOwners.map((owner) => owner.eventID))]
+  const rows = allWakeEventIDs.length
+    ? Database.use((db) =>
+        db.all<{
+          id: string
+          payload: string
+          causation: string
+          settlement: string | null
+          type: string
+          taskID: string
+          title: string | null
+          reason: string | null
+          catalogAvailable: number
+        }>(sql`
+        SELECT d.id, d.payload, d.causation_id AS causation, s.id AS settlement, s.type,
+          s.aggregate_id AS taskID, t.title, json_extract(s.payload, '$.reason') AS reason,
+          CASE
+            WHEN t.id IS NOT NULL AND NOT EXISTS (
+              SELECT 1 FROM protocol_event del
+              WHERE del.aggregate_type = 'task'
+                AND del.aggregate_id = s.aggregate_id
+                AND del.type = 'task.deleted'
+            ) THEN 1
+            ELSE 0
+          END AS catalogAvailable
+        FROM protocol_event d
+        LEFT JOIN protocol_event s ON s.id = d.causation_id AND s.aggregate_type = 'task'
+        LEFT JOIN ${EngineTaskTable} t ON t.id = s.aggregate_id AND t.project_id = ${Instance.project.id}
+        WHERE d.id IN (SELECT value FROM json_each(${JSON.stringify(allWakeEventIDs)}))
+      `),
+      )
+    : []
   const deliveries = new Map(rows.map((row) => [row.id, row]))
-  return owners.flatMap(({ eventID, messageID, userMessageID }) => {
+  const wakeHandledSettlements = new Set<string>()
+  for (const owner of allWakeOwners) {
+    const row = deliveries.get(owner.eventID)
+    if (row?.settlement) wakeHandledSettlements.add(row.settlement)
+  }
+  const wakeProjected = owners.flatMap(({ eventID, messageID, userMessageID }) => {
     const row = deliveries.get(eventID)
     if (!row) throw new Error(`Protocol event not found: ${eventID}`)
     const payload = SchedulerMessagePayload.parse(JSON.parse(row.payload))
@@ -305,6 +313,95 @@ export function projectMissionTurnArtifacts(
       }),
     ]
   })
+
+  // Also surface durable child-Task settlements (e.g. stopped during Mission closure)
+  // that did not produce a subsequent wake turn, without waking or reopening the Mission.
+  const ids = JSON.stringify(input.sessionIDs)
+  const unwokenSettlements = Database.use((db) =>
+    db.all<{
+      settlement: string
+      type: string
+      taskID: string
+      emittedAt: number
+      title: string | null
+      reason: string | null
+      catalogAvailable: number
+    }>(sql`
+      SELECT s.id AS settlement, s.type, s.aggregate_id AS taskID, s.emitted_at AS emittedAt,
+        t.title, json_extract(s.payload, '$.reason') AS reason,
+        CASE
+          WHEN NOT EXISTS (
+            SELECT 1 FROM protocol_event del
+            WHERE del.aggregate_type = 'task'
+              AND del.aggregate_id = s.aggregate_id
+              AND del.type = 'task.deleted'
+          ) THEN 1
+          ELSE 0
+        END AS catalogAvailable
+      FROM ${EngineTaskTable} t
+      INNER JOIN protocol_event s
+        ON s.aggregate_type = 'task'
+        AND s.aggregate_id = t.id
+        AND s.type IN ('task.settled', 'task.stop.settled')
+      WHERE t.project_id = ${Instance.project.id}
+        AND t.source = 'mission'
+        AND json_extract(t.metadata, '$.actor') = 'mission'
+        AND json_extract(t.metadata, '$.mission.session_id') IN (SELECT value FROM json_each(${ids}))
+      ORDER BY s.seq ASC, s.id ASC
+    `),
+  ).filter((row) => !wakeHandledSettlements.has(row.settlement))
+
+  if (!unwokenSettlements.length) return wakeProjected
+
+  const missionReplies = Database.use((db) =>
+    db.all<ReplyFacts & { timeCreated: number }>(sql`
+      SELECT id AS messageID, json_extract(data, '$.parentID') AS userMessageID,
+        time_created AS timeCreated,
+        ${assistantColumns}
+      FROM message
+      WHERE session_id IN (SELECT value FROM json_each(${ids}))
+        AND json_extract(data, '$.role') = 'assistant'
+        AND json_extract(data, '$.parentID') IS NOT NULL
+      ORDER BY time_created ASC, id ASC
+    `),
+  )
+  const visibleMissionReplies = visibleReplies(missionReplies) as Array<ReplyFacts & { timeCreated: number }>
+  if (!visibleMissionReplies.length) return wakeProjected
+
+  const pageMessageIDs = input.messageIDs ? new Set(input.messageIDs) : undefined
+  const unwokenProjected = unwokenSettlements.flatMap((row) => {
+    let anchor: (ReplyFacts & { timeCreated: number }) | undefined
+    for (const candidate of visibleMissionReplies) {
+      if (candidate.timeCreated <= row.emittedAt) anchor = candidate
+      else break
+    }
+    anchor ??= visibleMissionReplies.at(-1)
+    if (!anchor) return []
+    if (
+      pageMessageIDs &&
+      !pageMessageIDs.has(anchor.messageID) &&
+      !pageMessageIDs.has(anchor.userMessageID)
+    ) {
+      return []
+    }
+    const stopped = row.type === "task.stop.settled"
+    return [
+      ConversationTurnArtifactSummary.parse({
+        messageID: anchor.messageID,
+        userMessageID: anchor.userMessageID,
+        scope: "mission",
+        settlementEventID: row.settlement,
+        task: {
+          id: row.taskID,
+          title: row.title ?? `Task ${row.taskID}`,
+          status: stopped ? "stopped" : "settled",
+          ...(stopped && typeof row.reason === "string" && row.reason ? { reason: row.reason } : {}),
+          catalogAvailable: Boolean(row.catalogAvailable),
+        },
+      }),
+    ]
+  })
+  return [...wakeProjected, ...unwokenProjected]
 }
 
 function taskSettlements(taskID: string) {

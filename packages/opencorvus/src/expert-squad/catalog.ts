@@ -218,16 +218,19 @@ export const ExpertSquadSettingsDetailSchema = z
   .strict()
   .meta({ ref: "ExpertSquadSettingsDetail" })
 
-export const ExpertSquadCatalogSearchQuerySchema = z.object({
-  view: z.enum(["effective", "installations"]).default("effective"),
-  query: z.string().max(500).default(""),
-  productPillar: z.enum(["code", "work"]).optional(),
-  cursor: z.string().min(1).optional(),
-  limit: z.preprocess(
-    (value) => (typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value),
-    z.number().int().min(1).max(20).default(20),
-  ),
-})
+export const ExpertSquadCatalogSearchQuerySchema = z
+  .object({
+    view: z.enum(["effective", "installations"]).default("effective"),
+    query: z.string().max(500).default(""),
+    productPillar: z.enum(["code", "work"]).optional(),
+    cursor: z.string().min(1).optional(),
+    limit: z.preprocess(
+      (value) => (typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value),
+      z.number().int().min(1).max(20).default(20),
+    ),
+    directory: z.string().optional(),
+  })
+  .strict()
 
 const EXPERT_SQUAD_INSTALLATION_SCOPE_DESCRIPTION =
   'Installation scope selector. Use "project" or "global" together with `namespace` to address a physical installation, "built_in" without `namespace` for a built-in squad, or omit both (on inspect) for the active effective resolution.'

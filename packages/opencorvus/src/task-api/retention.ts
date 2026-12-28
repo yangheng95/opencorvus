@@ -37,6 +37,7 @@ import {
   closeSessionDeletionAuthority,
   cleanupCommittedSessionDeletion,
   cleanupSessionWorktrees,
+  sessionDeletionRetainedWorktrees,
   sessionDeletionWorktrees,
   createSessionDeletionCleanupPlan,
   releaseSessionDeletionAuthorityInTransaction,
@@ -434,6 +435,14 @@ function isGlobalChatOwnedSession(metadata: Record<string, unknown> | undefined)
       })
       committed = true
       const residue = [...runtimeResidue.values(), ...await cleanupCommittedSessionDeletion(cleanupPlan, claim.authority)]
+      const retainedWorktrees = Database.use((db) =>
+        sessionDeletionRetainedWorktrees(
+          db,
+          root.projectID,
+          deletionSessions.map((session) => session.directory),
+          cleanupPlan.manifest.targets.flatMap((target) => (target.worktree ? [target.worktree.directory] : [])),
+        ),
+      )
       return SessionDeleteResult.parse({
         ok: true,
         status: residue.length > 0 ? "physically_deleted_with_residue" : "physically_deleted",
@@ -442,6 +451,7 @@ function isGlobalChatOwnedSession(metadata: Record<string, unknown> | undefined)
         authorizationAuditRetained: true,
         cleanupOperationID: cleanupPlan.manifest.operationID,
         residue,
+        ...(retainedWorktrees.length > 0 ? { retainedWorktrees } : {}),
       })
     } catch (error) {
       if (committed) throw error
@@ -459,6 +469,14 @@ function isGlobalChatOwnedSession(metadata: Record<string, unknown> | undefined)
       }
       if (winner?.status === "committed") {
         await disposeSessionRuntimes(deletionSessions, signal, runtimeResidue)
+        const retainedWorktrees = Database.use((db) =>
+          sessionDeletionRetainedWorktrees(
+            db,
+            root.projectID,
+            deletionSessions.map((session) => session.directory),
+            cleanupPlan.manifest.targets.flatMap((target) => (target.worktree ? [target.worktree.directory] : [])),
+          ),
+        )
         return SessionDeleteResult.parse({
           ok: true,
           status: runtimeResidue.size + winner.residue.length > 0 ? "physically_deleted_with_residue" : "physically_deleted",
@@ -467,6 +485,7 @@ function isGlobalChatOwnedSession(metadata: Record<string, unknown> | undefined)
           authorizationAuditRetained: true,
           cleanupOperationID: winner.operationID,
           residue: [...runtimeResidue.values(), ...winner.residue],
+          ...(retainedWorktrees.length > 0 ? { retainedWorktrees } : {}),
         })
       }
       if (winner?.status === "rolled_back") throw error

@@ -14,7 +14,7 @@ import { Database, sql } from "../storage/db"
 import { hostGit } from "../util/git"
 import { AttachmentStore } from "../storage/attachment-store"
 import { contentResourceID, contentRevision } from "./content-revision"
-import { isMissingPathError, fileNotFound, assertAllowedFilePath, realpathIfExists, statReadableFile, isImage, isImageByExtension, getImageMimeType, isTextByExtension, isTextByName, isBinaryByExtension, shouldEncode, assertReadableFile, fileInvalidPath, isPathAllowed, normalizeCanonicalPath, canonicalPath } from "./paths"
+import { isMissingPathError, fileNotFound, assertAllowedFilePath, realpathIfExists, statReadableFile, isImage, isImageByExtension, getImageMimeType, isTextByExtension, isTextByName, isBinaryByExtension, shouldEncode, assertReadableFile, fileInvalidPath, isPathAllowed, normalizeCanonicalPath, canonicalPath, canonicalEntryPath, resolveNativeRealpath, entryStamp } from "./paths"
 import { Content, MAX_INLINE_READ_BYTES, log } from "./contracts"
 
 
@@ -51,8 +51,10 @@ function attachmentFilename(reference: AttachmentStore.Reference) {
 /** An explicit original-file read, independent of preview encoding and models. */
 export async function openDownload(file: string, signal?: AbortSignal, scope: "project" | "source" = "project") {
   let physical: string
+  let canonicalNamePath: string | undefined
   if (scope === "source") {
     physical = await resolveSourceFilePath(file)
+    canonicalNamePath = await resolveNativeRealpath(physical).catch(() => physical)
   } else {
     const full = path.resolve(Instance.directory, file)
     await assertAllowedFilePath({ file, fullPath: full })
@@ -60,6 +62,8 @@ export async function openDownload(file: string, signal?: AbortSignal, scope: "p
     if (!resolved) throw fileNotFound({ path: file })
     await assertAllowedFilePath({ file, fullPath: resolved })
     physical = resolved
+    const entry = await fs.promises.lstat(full, { bigint: true }).catch(() => undefined)
+    canonicalNamePath = entry ? await canonicalEntryPath(full, entry) : undefined
   }
   await statReadableFile(file, physical)
   const attachment = fileAttachment(file, physical)
@@ -77,7 +81,7 @@ export async function openDownload(file: string, signal?: AbortSignal, scope: "p
     })
     return { filename: attachmentFilename(reference), stream }
   }
-  const filename = path.basename(file)
+  const filename = path.basename(canonicalNamePath ?? file)
   const handle = await fs.promises.open(physical, "r").catch((error) => {
     if (isMissingPathError(error)) throw fileNotFound({ path: file })
     throw error
@@ -137,9 +141,16 @@ function previewFormat(file: string, full: string, reference?: AttachmentStore.R
   return { kind: "text", mimeType }
 }
 
-export async function readResolvedContent(file: string, full: string, identity?: string): Promise<Content> {
+export async function readResolvedContent(file: string, full: string, identity?: string, entryPath?: string): Promise<Content> {
   const stat = await statReadableFile(file, full)
   await assertReadableFile(file, full)
+  const entryIdentity = entryPath
+    ? await fs.promises
+        .lstat(entryPath, { bigint: true })
+        .then((entry) => entryStamp(entry).entryIdentity)
+        .catch(() => undefined)
+    : undefined
+  const entryIdentityField = entryIdentity ? { entryIdentity } : {}
   const attachment = fileAttachment(file, full)
   const oversized = stat.size > MAX_INLINE_READ_BYTES
   const snapshot = attachment && !oversized ? await attachment.read({ maxBytes: MAX_INLINE_READ_BYTES }) : undefined
@@ -148,25 +159,26 @@ export async function readResolvedContent(file: string, full: string, identity?:
   const label = reference && identity !== undefined ? { displayName: attachmentFilename(reference) } : {}
   const { kind, mimeType } = previewFormat(file, full, reference)
   if (oversized || kind === "binary") {
-    return { type: "binary", content: "", sizeBytes: stat.size, ...(mimeType && { mimeType }), ...label }
+    return { type: "binary", content: "", sizeBytes: stat.size, ...(mimeType && { mimeType }), ...label, ...entryIdentityField }
   }
 
   const bytes = snapshot?.bytes ?? await readFileBytes(file, full)
   if (kind === "base64") {
-    return { type: "text", content: bytes.toString("base64"), mimeType, encoding: "base64", ...label }
+    return { type: "text", content: bytes.toString("base64"), mimeType, encoding: "base64", ...label, ...entryIdentityField }
   }
   let content: string
   try {
     content = decodeText(bytes, reference?.mime, { ignoreBOM: true })
   } catch (error) {
     if (!(error instanceof TextDecodingError)) throw error
-    return { type: "binary", content: "", sizeBytes: bytes.byteLength, decodeFailureEncoding: error.encoding.toUpperCase(), ...label }
+    return { type: "binary", content: "", sizeBytes: bytes.byteLength, decodeFailureEncoding: error.encoding.toUpperCase(), ...label, ...entryIdentityField }
   }
-  if (content.includes("\0")) return { type: "binary", content: "", sizeBytes: bytes.byteLength, ...label }
+  if (content.includes("\0")) return { type: "binary", content: "", sizeBytes: bytes.byteLength, ...label, ...entryIdentityField }
   const text = {
     type: "text" as const,
     content,
     ...label,
+    ...entryIdentityField,
     ...((delimitedTextFormat(mimeType) || mimeType === "image/svg+xml") && { mimeType }),
   }
   if (reference || identity === undefined || !isUtf8Text(bytes)) return text
@@ -362,7 +374,7 @@ export async function read(file: string, options: { includeDiff?: boolean } = {}
   if (!(await isPathAllowed(physical))) {
     throw fileInvalidPath({ path: file, message: `Access denied: path escapes project directory` })
   }
-  const result = await readResolvedContent(file, physical, normalizeCanonicalPath(physical))
+  const result = await readResolvedContent(file, physical, normalizeCanonicalPath(physical), full)
   if (options.includeDiff === false || result.type !== "text" || result.encoding || result.revision === undefined) return result
   const content = result.content
 

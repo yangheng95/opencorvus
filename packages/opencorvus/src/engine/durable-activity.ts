@@ -270,6 +270,41 @@ export function readMissionDurableActivity(input: {
     // persisted occurrence once, retaining the independent per-Task cursor.
     const unique = new Map<string, ActivityRow>()
     for (const row of sessionActivity(missionTree)) unique.set(`${row.source}:${row.id}`, row)
+    const missionClosure = db
+      .select({
+        seq: ProtocolEventTable.seq,
+        type: ProtocolEventTable.type,
+        emitted_at: ProtocolEventTable.emitted_at,
+      })
+      .from(ProtocolEventTable)
+      .where(
+        and(
+          eq(ProtocolEventTable.aggregate_type, "session"),
+          eq(ProtocolEventTable.aggregate_id, input.sessionID),
+          inArray(ProtocolEventTable.type, ["mission.execution.closing", "mission.execution.closed"]),
+        ),
+      )
+      .orderBy(desc(ProtocolEventTable.seq))
+      .limit(1)
+      .get()
+    if (missionClosure) {
+      const rootKey = `session:${input.sessionID}`
+      const rootRow = unique.get(rootKey)
+      if (rootRow) {
+        unique.set(rootKey, {
+          ...rootRow,
+          time_updated: Math.max(rootRow.time_updated, missionClosure.emitted_at),
+          revision: revisionDigest({
+            session: rootRow.revision,
+            missionClosure: {
+              seq: missionClosure.seq,
+              type: missionClosure.type,
+              emitted_at: missionClosure.emitted_at,
+            },
+          }),
+        })
+      }
+    }
     for (const { scope } of taskScopes) {
       for (const row of scope.activity) unique.set(`${row.source}:${row.id}`, row)
     }
