@@ -133,6 +133,7 @@ function describeEnforcement(
 
 function replayPolicy(root: string) {
   return SandboxPolicySchema.parse({
+    replay: true,
     mode: "workspace-write",
     requireKernelIsolation: true,
     allowNetwork: false,
@@ -140,6 +141,20 @@ function replayPolicy(root: string) {
     extraWritablePaths: [],
   })
 }
+
+function describeReplayIsolation(root: string, backend = detectBackend()) {
+  const policy = replayPolicy(root)
+  const report = describeEnforcement(policy, backend)
+  // Compile the actual launch plan. Kernel flags alone cannot establish that
+  // this backend can represent the workspace and its protected paths.
+  try {
+    const launch = wrapShellCommand({ policy, backend, shell: "/bin/sh", command: ":" })
+    return { available: launch.sandboxed, report }
+  } catch {
+    return { available: false, report }
+  }
+}
+
 function resolvePolicy(
   workspaceRoot: string,
   options?: {
@@ -267,7 +282,8 @@ function wrapShellCommand(input: {
   existsSync?: (p: string) => boolean
   isDirectory?: (p: string) => boolean
 }): WrappedShellCommand {
-  const policy = SandboxPolicySchema.parse(input.policy)
+  const replayRoot = ProjectReplayContext.current()?.directory ?? (input.policy.replay && input.policy.workspaceRoot)
+  const policy = replayRoot ? replayPolicy(replayRoot) : SandboxPolicySchema.parse(input.policy)
   if (policy.mode === "full-access") {
     return {
       executable: input.shell,
@@ -277,7 +293,7 @@ function wrapShellCommand(input: {
     }
   }
 
-  if (input.executionCapsuleActive) {
+  if (!policy.replay && input.executionCapsuleActive) {
     return {
       executable: input.shell,
       args: ["-c", input.command],
@@ -287,7 +303,14 @@ function wrapShellCommand(input: {
   }
 
   const backend = input.backend ?? detectBackend({ existsSync: input.existsSync })
-  if (backend.backend === "seatbelt" && backend.executable) {
+  if (policy.replay) {
+    const report = describeEnforcement(policy, backend)
+    if (
+      report.shellFilesystemEnforcement !== "kernel-workspace-write" ||
+      report.networkEnforcement !== "kernel-isolated"
+    ) throw new SandboxUnavailableError(policy.mode, backend)
+  }
+  if (backend.backend === "seatbelt" && backend.platform === "darwin" && backend.executable) {
     const profile = buildSeatbeltProfile(policy, {
       homeDir: input.homeDir,
       tmpDir: input.tmpDir,
@@ -295,12 +318,16 @@ function wrapShellCommand(input: {
     })
     return {
       executable: backend.executable,
-      args: ["-p", profile, input.shell, "-c", input.command],
+      args: [
+        "-p", profile,
+        ...(policy.replay ? ["/usr/bin/env", "-i", "PATH=/usr/bin:/bin"] : []),
+        input.shell, "-c", input.command,
+      ],
       sandboxed: true,
       backend: "seatbelt",
     }
   }
-  if (backend.backend === "bubblewrap" && backend.executable) {
+  if (backend.backend === "bubblewrap" && backend.platform === "linux" && backend.executable) {
     const bwrapArgs = buildBubblewrapArgs(policy, [input.shell, "-c", input.command], {
       homeDir: input.homeDir,
       existsSync: input.existsSync,
@@ -385,6 +412,7 @@ function policyFingerprint(
     mode: policy.mode,
     modeSource: policy.modeSource,
     requireKernelIsolation: policy.requireKernelIsolation,
+    replay: policy.replay,
     workspaceRoot,
     allowNetwork: policy.allowNetwork,
     allowedDomains,
@@ -399,15 +427,11 @@ function policyFingerprint(
 
 export const Sandbox = {
   replayPolicy,
+  describeReplayIsolation,
   replayRoot: () => ProjectReplayContext.current()?.directory,
   withReplayIsolation<T>(root: string, runID: string, fn: () => T): T {
-    const report = describeEnforcement(replayPolicy(root))
-    if (
-      report.backend !== "bubblewrap" ||
-      report.shellFilesystemEnforcement !== "kernel-workspace-write" ||
-      report.networkEnforcement !== "kernel-isolated"
-    )
-      throw new SandboxUnavailableError("workspace-write", detectBackend())
+    const backend = detectBackend()
+    if (!describeReplayIsolation(root, backend).available) throw new SandboxUnavailableError("workspace-write", backend)
     return ProjectReplayContext.provide(resolveCanonicalPathSync(root), runID, fn)
   },
   DEFAULT_PROTECTED_WORKSPACE_SUBPATHS,

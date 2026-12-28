@@ -205,13 +205,15 @@ export namespace BackgroundWakeup {
         // The exit is durable evidence even when the handle changed during publication.
         const preview = boundedPreview(event.outputTail)
         const lines = [
-          `<background_process_settled process_id="${processID}" exit_code="${exitCode ?? "null"}">`,
+          `<background_process_settled process_id="${processID}" exit_code="${exitCode ?? "null"}" origin_message_id="${origin.originMessageID}"${shell ? ` command_id="${event.commandID}"` : ""}>`,
+          "Process notification for an earlier command. Compare this exit and output with the tool results and updates already delivered for that command.",
+          "Act on new results, failures or unfinished work. If the outcome was already reported and nothing changed, avoid repeating the update.",
           termination === "timeout"
             ? `The background lease expired for ${processID} (exit code ${exitCode ?? "unavailable"}).`
             : shell
               ? `Background command in persistent shell ${processID} finished with exit code ${exitCode ?? "null"} (cwd=${event.cwd}).`
               : `Background process ${processID} (${event.snapshot.description || event.snapshot.command}) exited with code ${exitCode ?? "null"}.`,
-          ...(preview ? [`Recent output tail:\n${preview}`] : []),
+          ...(preview ? [`Output tail (may overlap earlier reads):\n${preview}`] : []),
           !event.isCurrent()
             ? "This handle no longer identifies the completed command."
             : shell

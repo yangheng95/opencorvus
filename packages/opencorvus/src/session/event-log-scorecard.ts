@@ -81,10 +81,34 @@ export function parseRepeatCallGuardTelemetry(value: unknown): RepeatCallGuardTe
   }
 }
 
+/** Bare user_input events follow the inbox's default user authorship. */
+function inputAuthor({ author, sourceKind }: { author?: unknown; sourceKind?: unknown }) {
+  if (sourceKind === "tool_context") return "process"
+  return typeof author === "string" ? author : "user"
+}
+
+export class InputTurnCounts {
+  userTurns = 0
+  systemParticipantTurns = 0
+  processTurns = 0
+
+  record(input: { author?: unknown; sourceKind?: unknown }, count = 1) {
+    const author = inputAuthor(input)
+    if (author === "user") {
+      this.userTurns += count
+    } else {
+      this.systemParticipantTurns += count
+      if (author === "process") this.processTurns += count
+    }
+  }
+}
+
 export interface HarnessBenchmarkScorecard {
   readonly sessionID: string
   readonly totalEvents: number
   readonly userTurns: number
+  readonly systemParticipantTurns: number
+  readonly processTurns: number
   readonly assistantTurns: number
   readonly avgAssistantTurnsPerUserTurn: number
   readonly firstTurnPromptTokens: number
@@ -292,7 +316,7 @@ function projectMetrics(
     const label = (() => {
       switch (event.kind) {
         case "user_input":
-          return `user_input (${typeof p.agent === "string" ? p.agent : "user"})`
+          return `user_input (${inputAuthor(p)})`
         case "assistant_turn": {
           const status = finish ? `finish=${finish}` : step?.completed ? "completed" : "started"
           return `assistant_turn${model ? ` [${model}]` : ""} ${status}${error ? ` error=${error}` : ""}`
@@ -348,7 +372,7 @@ function projectMetrics(
 function scorecardEvents(db: Database.TxOrDb, sessionID: string): Iterable<SessionEventRecord> {
   const table = SessionEventTable
   const fields = ["finish", "outcome", "duration_ms", "error_name", "error_kind", "cost", "tokens", "tool",
-    "parent_id", "agent", "provider_id", "model_id", "repeat_guard", "capability_reveal_tools",
+    "parent_id", "agent", "author", "sourceKind", "provider_id", "model_id", "repeat_guard", "capability_reveal_tools",
     "message_id", "control_kind", "receipts"]
   const pairs = fields.map(key => sql`${key}, json_extract(${table.payload}, ${"$." + key})`)
   const payload = sql`json_patch(json_object(${sql.join(pairs, sql`,`)}),
@@ -393,10 +417,13 @@ function scorecard(sessionID: string, events: Iterable<SessionEventRecord>): Har
   let repeatCallHardBreaks = 0
   let capabilityToolRevealEvents = 0
   let microCompactionEvents = 0
+  const inputs = new InputTurnCounts()
   const masks = new Map<string, ToolContextPruning.Receipt>()
 
   for (const event of events) {
-    if (event.kind === "tool_result") {
+    if (event.kind === "user_input") {
+      inputs.record(event.payload)
+    } else if (event.kind === "tool_result") {
       const p = event.payload
       const guard = parseRepeatCallGuardTelemetry(p.repeat_guard)
       if (guard?.action === "advisory") {
@@ -438,10 +465,10 @@ function scorecard(sessionID: string, events: Iterable<SessionEventRecord>): Har
   }
 
   const completedSamples = completedAssistantByRef.values()
-  const userTurns = timeline.summary.counts.user_input
+  const { userTurns } = inputs
   const assistantTurns = completedAssistantByRef.size
   const avgAssistantTurnsPerUserTurn =
-    userTurns > 0 ? Number((assistantTurns / userTurns).toFixed(2)) : assistantTurns
+    userTurns > 0 ? Number((assistantTurns / userTurns).toFixed(2)) : 0
 
   let previous = completedSamples.next().value
   const firstTurnPromptTokens = previous?.promptTokens ?? 0
@@ -567,7 +594,7 @@ function scorecard(sessionID: string, events: Iterable<SessionEventRecord>): Har
   return {
     sessionID,
     totalEvents: timeline.summary.totalEvents,
-    userTurns,
+    ...inputs,
     assistantTurns,
     avgAssistantTurnsPerUserTurn,
     firstTurnPromptTokens,
@@ -618,7 +645,7 @@ export function formatHarnessScorecard(scorecard: HarnessBenchmarkScorecard, lin
   const lines = [
     `Harness Benchmark Scorecard: ${scorecard.sessionID}`,
     `Verdict: ${scorecard.verdict.toUpperCase()}`,
-    `Turns: ${scorecard.userTurns} user / ${scorecard.assistantTurns} assistant (avg ${scorecard.avgAssistantTurnsPerUserTurn} assistant/user)`,
+    `Turns: ${scorecard.userTurns} human / ${scorecard.systemParticipantTurns} system participants (${scorecard.processTurns} process) / ${scorecard.assistantTurns} assistant (avg ${scorecard.avgAssistantTurnsPerUserTurn} assistant/human)`,
     `Prompt tokens: first_turn=${scorecard.firstTurnPromptTokens} | total_prompt=${scorecard.totalPromptTokens} (uncached=${scorecard.uncachedInputTokens}, cache_read=${scorecard.cacheReadTokens}, cache_write=${scorecard.cacheWriteTokens})`,
     `KV Cache hit rate: overall=${scorecard.cacheHitRatePct}% | follow_up=${formatRate(scorecard.followUpCacheHitRatePct)}`,
     [

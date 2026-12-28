@@ -94,11 +94,7 @@ export namespace ReplayHarness {
   }
 
   export function describeIsolation(root: string): IsolationCapability {
-    const report = Sandbox.describeEnforcement(Sandbox.replayPolicy(root))
-    const available =
-      report.backend === "bubblewrap" &&
-      report.shellFilesystemEnforcement === "kernel-workspace-write" &&
-      report.networkEnforcement === "kernel-isolated"
+    const { available, report } = Sandbox.describeReplayIsolation(root)
     return {
       available,
       backend: report.backend,

@@ -2,6 +2,14 @@ import { permissionRequestIdentity as requestIdentity } from "./ledger-facts"
 import { COMPUTER_TOOL, computerSafetyChecks } from "@/provider/computer-tool"
 import type { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
+import { getInProject } from "@/session/ownership-reader"
+import { ProjectRuntimePaths } from "@/project/runtime-paths"
+import { taskPrimaryProjectRoot } from "@/project/task-runtime-root"
+import { resolveThroughExistingAncestor } from "@/engine/task-path-boundary"
+import { Filesystem } from "@/util/filesystem"
+import { Patch } from "@/patch"
+import { lstat } from "node:fs/promises"
+import path from "node:path"
 import { createHash } from "node:crypto"
 import { Identifier } from "@/id/id"
 import { workspaceRootForPaths, type InvocationPermissionDescriptor } from "./invocation"
@@ -61,14 +69,82 @@ export function requiresExplicitSandboxEscalationApproval(
   return sessionMode !== "full_access" || sandbox.modeSource === "explicit" || currentConfig.security_preset === "auto"
 }
 
-/** Reject network or read-only write targets already forbidden by Sandbox before offering impossible approval prompts. */
+type WriteOwner = { sessionID: string; taskID?: string }
+
+/** Resolve afresh at admission and at execution. Only the owning design Task
+ * can write its skeleton, and a build is confined to its assigned directory. */
+export async function sessionWriteScope(owner: WriteOwner, policy: ReturnType<typeof Sandbox.resolvePolicy>) {
+  const session = await getInProject({ sessionID: owner.sessionID, projectID: Instance.project.id })
+  const buildRoot = session.kind === "build" ? await resolveThroughExistingAncestor(session.directory) : undefined
+  const writePolicy = buildRoot && session.directory !== policy.workspaceRoot
+    ? { ...policy, extraWritablePaths: [...policy.extraWritablePaths, session.directory] }
+    : policy
+
+  async function checkBuildRoot(target: string) {
+    if (!buildRoot) return
+    const resolved = await resolveThroughExistingAncestor(path.resolve(session.directory, target))
+    if (!Filesystem.contains(buildRoot, resolved)) {
+      throw new Sandbox.SandboxWriteDeniedError(
+        policy.mode, resolved,
+        `build session ${session.id} cannot write outside its assigned directory ${session.directory}: ${target}`,
+      )
+    }
+  }
+
+  async function checkWrite(target: string) {
+    await checkBuildRoot(target)
+    if (session.kind === "frontend-design" && owner.taskID) {
+      const primary = taskPrimaryProjectRoot(owner.taskID, { activeProjectID: session.projectID })
+      const skeleton = ProjectRuntimePaths.frontendDesignSkeletonDir(
+        ProjectRuntimePaths.frontendDesignPaths(primary, owner.taskID),
+      )
+      if (Filesystem.contains(skeleton, target)) {
+        // Check the original path too, including dangling links under the Task-owned root.
+        let current = primary
+        for (const segment of path.relative(primary, target).split(path.sep)) {
+          current = path.join(current, segment)
+          const entry = await lstat(current).catch((error: NodeJS.ErrnoException) => {
+            if (error.code !== "ENOENT" && error.code !== "ENOTDIR") throw error
+          })
+          if (!entry) break
+          if (entry.isSymbolicLink()) {
+            throw new Sandbox.SandboxWriteDeniedError(policy.mode, target, `Linked design artifact path: ${current}`)
+          }
+        }
+        return Sandbox.assertFileWriteAllowed({ ...policy, workspaceRoot: skeleton }, target)
+      }
+    }
+    Sandbox.assertFileWriteAllowed(writePolicy, target)
+  }
+
+  return { session, writePolicy, checkBuildRoot, checkWrite }
+}
+
+/** Retain lexical targets for the design link check. Parse actual patch
+ * hunks, including moves, with the same grammar as the executing tool. */
+function writeTargets(toolName: string, args: unknown, resource: unknown): string[] {
+  const input = args && typeof args === "object" ? args as Record<string, unknown> : {}
+  if (toolName === "apply_patch" && typeof input.patchText === "string") {
+    return Patch.parsePatch(input.patchText).hunks.flatMap(hunk =>
+      hunk.type === "update" && hunk.move_path ? [hunk.path, hunk.move_path] : [hunk.path])
+  }
+  const file = input.filePath ?? input.path
+  if (typeof file === "string" && file.trim()) return [file]
+  if (resource && typeof resource === "object" && "paths" in resource && Array.isArray(resource.paths)) {
+    return resource.paths.filter((item): item is string => typeof item === "string" && item.length > 0)
+  }
+  return []
+}
+
+/** Reject deterministic sandbox denials before recording a permission decision. */
 export function assertSandboxAllowsPermissionDescriptor(
   descriptor: Pick<InvocationPermissionDescriptor, "providerKind" | "toolName"> & {
     scope?: InvocationPermissionDescriptor["scope"]
   },
   args: unknown,
   currentConfig: Config.Info,
-): void {
+  owner?: WriteOwner,
+): void | Promise<void> {
   if (descriptor.providerKind !== "builtin") return
   if (descriptor.toolName === "webfetch") {
     if (!args || typeof args !== "object" || Array.isArray(args)) return
@@ -86,24 +162,20 @@ export function assertSandboxAllowsPermissionDescriptor(
       config: currentConfig.sandbox,
       securityPreset: currentConfig.security_preset,
     })
-    if (sandboxPolicy.mode !== "read-only") return
-    const resource = descriptor.scope?.resource
-    const scopePaths =
-      resource && typeof resource === "object" && !Array.isArray(resource) && Array.isArray((resource as { paths?: unknown }).paths)
-        ? ((resource as { paths: unknown[] }).paths.filter((item): item is string => typeof item === "string" && item.length > 0))
-        : []
-    const argPath =
-      args && typeof args === "object" && !Array.isArray(args)
-        ? (args as { filePath?: unknown; path?: unknown }).filePath ?? (args as { path?: unknown }).path
-        : undefined
-    const targets = scopePaths.length > 0
-      ? scopePaths
-      : typeof argPath === "string" && argPath.trim().length > 0
-        ? [argPath]
-        : [Instance.directory]
-    for (const target of targets) {
-      Sandbox.assertFileWriteAllowed(sandboxPolicy, target)
+    if (sandboxPolicy.mode === "full-access") return
+    const targets = writeTargets(descriptor.toolName, args, descriptor.scope?.resource)
+      .map(target => path.resolve(Instance.directory, Filesystem.windowsPath(target)))
+    if (sandboxPolicy.mode === "read-only") {
+      return Sandbox.assertFileWriteAllowed(sandboxPolicy, targets[0] ?? Instance.directory)
     }
+    if (!targets.length) return
+    if (!owner) {
+      for (const target of targets) Sandbox.assertFileWriteAllowed(sandboxPolicy, target)
+      return
+    }
+    return sessionWriteScope(owner, sandboxPolicy).then(async scope => {
+      for (const target of targets) await scope.checkWrite(target)
+    })
   }
 }
 

@@ -4,17 +4,33 @@ import {
   PublishableInteractiveArtifactToolPayload,
 } from "@/interactive-artifact/schema"
 import { PUBLISH_INTERACTIVE_ARTIFACT_DESCRIPTION } from "@/prompt/fragments/interactive-artifact-guidance"
-import { tool as aiTool } from "ai"
+import { jsonSchema, tool as aiTool } from "ai"
+import type { JSONSchema7 } from "@ai-sdk/provider"
 import z from "zod"
 import { Tool } from "./tool"
 
-export const PublishInteractiveArtifactParameters = z
+const parameters = z
   .object({
     artifact: PublishableInteractiveArtifactToolPayload.describe(
       "Versioned inline content. MCP Apps come from real MCP tool UI resources; use those tools to produce them.",
     ),
   })
   .strict()
+
+// The registry parses with Zod and the provider adapter consumes the Schema
+// protocol on that same declaration. Both surfaces share one reference root.
+export const PublishInteractiveArtifactParameters = Object.assign(
+  parameters,
+  jsonSchema<z.infer<typeof parameters>>(
+    z.toJSONSchema(parameters, { io: "input", reused: "ref", cycles: "ref" }) as JSONSchema7,
+    {
+      validate(value) {
+        const parsed = parameters.safeParse(value)
+        return parsed.success ? { success: true, value: parsed.data } : { success: false, error: parsed.error }
+      },
+    },
+  ),
+)
 
 export const PublishInteractiveArtifactTool = Tool.define("publish_interactive_artifact", {
   description: PUBLISH_INTERACTIVE_ARTIFACT_DESCRIPTION,

@@ -1,5 +1,6 @@
 import path from "node:path"
 import { acceptedTurnMembership, verificationOutcome } from "@/session/accepted-turn"
+import { InputTurnCounts } from "@/session/event-log-scorecard"
 import { HabitGuardReviewSchema, type Message } from "@/session/message"
 import type { ToolOutcomePartData } from "@/session/session.sql"
 import { completedToolOutcomeOutputs } from "@/session/tool-outcome-facts"
@@ -303,6 +304,17 @@ export function settleOccurrence(db: Database.TxOrDb, x: RuntimeOccurrence) {
     return
   const from = Math.max(last + 1, start)
   const observed = through >= from
+  // Preserve the runtime receipt even when a process alone woke the model.
+  // Concurrent pending inputs are outside this Session's accepted batch.
+  const inputTurns = new InputTurnCounts()
+  if (observed) {
+    const groups = db.all<{ author: string | null; sourceKind: string | null; n: number }>(sql`
+      SELECT json_extract(payload,'$.author') author, json_extract(payload,'$.sourceKind') sourceKind, count(*) n
+      FROM session_event WHERE session_id=${x.sessionID} AND kind='user_input' AND seq BETWEEN ${from} AND ${through}
+        AND ${turn ? sql`ref_id IN ${turn.members}` : sql`1`}
+      GROUP BY author, sourceKind`)
+    for (const group of groups) inputTurns.record(group, group.n)
+  }
   const runtime = db.get<{
     pin: string | null
     error: string | null
@@ -371,6 +383,7 @@ export function settleOccurrence(db: Database.TxOrDb, x: RuntimeOccurrence) {
         through_seq: observed ? through : null,
         terminal,
         evidenceAvailable: observed,
+        inputTurns: { ...inputTurns },
         artifactRevision: review?.artifactRevision,
         failed: rows.filter((r) => !r.ok).map((r) => r.part),
         verified: rows.filter((r) => r.verification === "accepted").map((r) => r.part),

@@ -7,7 +7,6 @@ import {
   isProtectedDotenvPath,
 } from "./paths"
 import { type SandboxMode } from "./mode"
-import { ProjectReplayContext } from "@/project/instance-context"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -170,7 +169,7 @@ export function assertFileWriteAllowed(
       `OS sandbox policy '${policy.mode}' denies write to protected dotenv file ${resolvedTarget}`,
     )
   }
-  const allowedRoots = [
+  const allowedRoots = policy.replay ? [workspace] : [
     workspace,
     resolveCanonicalPathSync(options?.tmpDir ?? os.tmpdir()),
     ...policy.extraWritablePaths
@@ -222,13 +221,13 @@ export function detectBackend(options?: {
   readFileSync?: (p: string, encoding: BufferEncoding) => string
 }): SandboxBackendInfo {
   const platform = options?.platform ?? process.platform
-  const exists = options?.existsSync ?? fs.existsSync
   const resolveBin = options?.whichFn ?? which
   const readText = options?.readFileSync ?? ((p: string, encoding: BufferEncoding) => fs.readFileSync(p, encoding))
 
   if (platform === "darwin") {
     const seatbeltPath = "/usr/bin/sandbox-exec"
-    if (exists(seatbeltPath)) {
+    const executable = options?.existsSync ?? canExecute
+    if (executable(seatbeltPath)) {
       return {
         platform,
         backend: "seatbelt",
@@ -244,7 +243,7 @@ export function detectBackend(options?: {
       backend: "none",
       kernelFilesystemIsolation: false,
       networkIsolation: false,
-      detail: "macOS sandbox-exec not found at /usr/bin/sandbox-exec",
+      detail: "macOS sandbox-exec missing or not executable at /usr/bin/sandbox-exec",
       hint: "Verify macOS base system utilities are intact.",
     }
   }
@@ -301,20 +300,34 @@ export function detectBackend(options?: {
   }
 }
 
+function canExecute(executable: string) {
+  try {
+    fs.accessSync(executable, fs.constants.X_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
 export function buildSeatbeltProfile(
   rawPolicy: z.input<typeof SandboxPolicySchema>,
   options?: { homeDir?: string; tmpDir?: string; proxyPort?: number },
 ): string {
   const policy = SandboxPolicySchema.parse(rawPolicy)
   const workspace = resolveCanonicalConfiguredPath(policy.workspaceRoot, policy.workspaceRoot, options?.homeDir)
-  const tmpDir = resolveCanonicalConfiguredPath(options?.tmpDir ?? os.tmpdir(), workspace, options?.homeDir)
   const sensitive = policy.deniedSensitiveSubpaths ?? defaultSensitivePaths(options?.homeDir)
 
   const lines: string[] = [
     "(version 1)",
     "(allow default)",
+    ...(policy.replay ? [
+      "(deny file-read*)",
+      `(allow file-read* (subpath "${escapeSeatbeltString(workspace)}") (subpath "/System") (subpath "/usr") (subpath "/bin") (subpath "/sbin") (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom"))`,
+    ] : []),
     "(deny file-write*)",
-    '(allow file-write* (literal "/dev/null") (literal "/dev/tty") (literal "/dev/zero"))',
+    policy.replay
+      ? '(allow file-write* (literal "/dev/null"))'
+      : '(allow file-write* (literal "/dev/null") (literal "/dev/tty") (literal "/dev/zero"))',
   ]
 
   if (policy.mode === "workspace-write") {
@@ -332,8 +345,10 @@ export function buildSeatbeltProfile(
     } else {
       lines.push(`(allow file-write* (subpath "${escapeSeatbeltString(workspace)}"))`)
     }
-    const extraWritable = [
-      tmpDir,
+    // Host temporary directories may contain both this workspace and its
+    // siblings. A later subpath grant would reopen the protected files too.
+    const extraWritable = policy.replay ? [] : [
+      resolveCanonicalConfiguredPath(options?.tmpDir ?? os.tmpdir(), workspace, options?.homeDir),
       "/private/tmp",
       ...policy.extraWritablePaths
         .map((p) => resolveCanonicalConfiguredPath(p, workspace, options?.homeDir))
@@ -350,11 +365,11 @@ export function buildSeatbeltProfile(
     lines.push(`(deny file-write* (subpath "${escapeSeatbeltString(blocked)}"))`)
   }
 
-  if (!policy.allowNetwork) {
+  if (policy.replay || !policy.allowNetwork) {
     lines.push("(deny network*)")
-    if (typeof options?.proxyPort === "number" && Number.isInteger(options.proxyPort) && options.proxyPort > 0) {
+    if (!policy.replay && typeof options?.proxyPort === "number" && Number.isInteger(options.proxyPort) && options.proxyPort > 0) {
       lines.push(`(allow network-outbound (remote ip "localhost:${options.proxyPort}"))`)
-    } else if (policy.allowedDomains.length > 0) {
+    } else if (!policy.replay && policy.allowedDomains.length > 0) {
       lines.push('(allow network-outbound (remote ip "localhost:*"))')
     }
   }
@@ -389,7 +404,7 @@ export function buildBubblewrapArgs(
 
   const args: string[] = [
     "--die-with-parent",
-    ...(ProjectReplayContext.current()?.directory
+    ...(policy.replay
       ? [
           "--unshare-all",
           "--clearenv",
@@ -439,7 +454,7 @@ export function buildBubblewrapArgs(
   }
 
   let effectiveCommand: readonly string[] = command
-  if (!policy.allowNetwork && options?.proxyBridge) {
+  if (!policy.replay && !policy.allowNetwork && options?.proxyBridge) {
     const containerSocketPath = options.proxyBridge.containerSocketPath ?? DEFAULT_BWRAP_CONTAINER_SOCKET_PATH
     const runtimeExecutable = options.proxyBridge.runtimeExecutable ?? process.execPath
     args.push("--bind", options.proxyBridge.hostSocketPath, containerSocketPath)

@@ -158,7 +158,11 @@ export async function authorizeAndExecute<T>(
     }
     return run()
   }
-  assertSandboxAllowsPermissionDescriptor(descriptor, input.args, currentConfig)
+  const taskID = taskIDForSession(input.sessionID)
+  await assertSandboxAllowsPermissionDescriptor(descriptor, input.args, currentConfig, {
+    sessionID: input.sessionID, taskID,
+  })
+  signal?.throwIfAborted()
   const policy = await policyForSession(input, Mode.parse(currentConfig.permission_mode))
   const ruleOutcome = currentConfig.permission_rules
     ? await PermissionPolicyRules.evaluatePermissionRules(currentConfig.permission_rules, {
@@ -175,7 +179,6 @@ export async function authorizeAndExecute<T>(
     effectiveMode === policy.mode
       ? policy.revision
       : policyRevision(input.projectID, input.sessionID, effectiveMode)
-  const taskID = taskIDForSession(input.sessionID)
   let request = Request.parse({
     id: requestID(input, descriptor),
     projectID: input.projectID,
