@@ -18,7 +18,7 @@ import {
   missionVisibleExpertSquadIDs,
   missionProductPillar,
 } from "@/mission/session"
-import { MissionID, MissionRequestedExpertSquadIDs, MissionVisibleExpertSquadIDs, ProductPillarSchema } from "@/mission/schema"
+import { MissionID, MissionRequestedExpertSquadIDs, MissionVisibleExpertSquadIDs, ProductPillarSchema, nonBlankTrimmedString } from "@/mission/schema"
 import { resolveMissionLaunchExpertSquadIDs } from "@/mission/expert-squad-authority"
 import { MissionRecord, missionRecord } from "@/mission/projection"
 import { Config } from "@/config/config"
@@ -104,7 +104,7 @@ const MissionDispatchInput = z
 
 const MissionTitleInput = z
   .object({
-    title: z.string().trim().min(1).max(200),
+    title: nonBlankTrimmedString(200, "Mission title must not be blank"),
   })
   .strict()
 

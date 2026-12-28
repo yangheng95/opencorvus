@@ -1,4 +1,4 @@
-import { hasAuthoredInput } from "@/control/message-schema"
+import { authoredInputOpenApiBranches, hasAuthoredInput } from "@/control/message-schema"
 import { UserUploadList, TaskAttachment } from "./upload-schema"
 import z from "zod"
 import { InteractionUserInput } from "@/memory/interaction-user-input"
@@ -83,10 +83,14 @@ export const CreateTaskInputShape = z
 export function withNonEmptyTaskRequest<T extends z.ZodType<{ request: string; attachments?: readonly unknown[] }>>(
   schema: T,
 ) {
-  return schema.refine((input) => hasAuthoredInput(input.request, input.attachments), {
-    path: ["request"],
-    message: "Task request must be non-empty unless attachments are provided",
-  })
+  return schema
+    .refine((input) => hasAuthoredInput(input.request, input.attachments), {
+      path: ["request"],
+      message: "Task request must be non-empty unless attachments are provided",
+    })
+    .meta({
+      anyOf: authoredInputOpenApiBranches("request"),
+    })
 }
 
 export const CreateTaskInput = withNonEmptyTaskRequest(CreateTaskInputShape)
@@ -274,6 +278,9 @@ export const TaskMessageInput = z
   .refine(input => hasAuthoredInput(input.text, input.attachments), {
     path: ["text"],
     message: "Task message requires text or an attachment",
+  })
+  .meta({
+    anyOf: authoredInputOpenApiBranches("text"),
   })
 
 const TaskMessageUserInfo = z.lazy(() =>

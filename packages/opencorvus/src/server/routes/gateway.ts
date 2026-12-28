@@ -6,8 +6,8 @@ import z from "zod"
 import { ChannelId } from "@/channel/catalog"
 import { ChannelIngress, ChannelIngressConflict, ChannelIngressInput, ChannelIngressResult } from "@/channel/ingress"
 import { ChannelSupervisor } from "@/channel/supervisor"
-import { ControlMessage } from "@/control/message"
-import { ControlMessageInput, ControlMessageResult } from "@/control/message-schema"
+import { ControlMessage, ControlProviderError } from "@/control/message"
+import { authoredInputOpenApiBranches, ControlMessageInput, ControlMessageResult } from "@/control/message-schema"
 import { EngineService } from "@/task-api"
 import { Instance } from "@/project/instance"
 import { Project } from "@/project/project"
@@ -22,12 +22,16 @@ import {
 import { createPanelUIRequestToolContext, PanelTool } from "@/tool/panel"
 import { requestID as resolveRequestID, resolveIdempotentRequestID } from "@/server/error-handler"
 import { badRequestOrNamedErrorResponse, errors, namedErrorResponse } from "../error"
-import { httpQueryLimit } from "../query-schema"
+import { HttpEmptyQuery, httpQueryLimit } from "../query-schema"
 import { createRsiRoutes } from "./rsi"
 
-const GatewayControlMessageInput = ControlMessageInput.omit({ surface: true }).extend({
-  surface: z.literal("gateway").optional(),
-})
+const GatewayControlMessageInput = ControlMessageInput.omit({ surface: true })
+  .extend({
+    surface: z.literal("gateway").optional(),
+  })
+  .meta({
+    anyOf: authoredInputOpenApiBranches("text"),
+  })
 
 const KNOWN_PANEL_ACTIONS = new Set<string>(PANEL_ACTIONS.map((item) => item.action))
 
@@ -54,6 +58,7 @@ const GatewayActionBadRequest = badRequestOrNamedErrorResponse(
   "TaskArtifactImportAuthorityError",
   "OperatorSteerTargetError",
   "SessionInboxEditUnsupportedError",
+  "ExpertSquadCatalogCursorInvalidError",
 )
 
 const GatewayActionConflict = namedErrorResponse(
@@ -238,8 +243,13 @@ export function GatewayRoutes() {
             "Control message request_id conflict with different payload",
             "ControlMessageRequestConflictError",
           ),
+          502: namedErrorResponse(
+            "Upstream provider failed while handling gateway control message",
+            ControlProviderError.Schema,
+          ),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", GatewayControlMessageInput),
       async (c) => {
         const input = c.req.valid("json")
@@ -267,10 +277,11 @@ export function GatewayRoutes() {
           },
           400: GatewayActionBadRequest,
           403: namedErrorResponse("Gateway action is not allowed on the gateway surface", "GatewayActionForbiddenError"),
-          404: namedErrorResponse("Task, Session, Artifact, or Goal not found in the current project", "NotFoundError"),
+          404: namedErrorResponse("Task, Session, Artifact, Goal, or Expert Squad not found in the current project", "NotFoundError"),
           409: GatewayActionConflict,
         },
       }),
+      validator("query", HttpEmptyQuery),
       async (c, next) => {
         const body = await c.req.raw.clone().json().catch(() => undefined)
         const actionName =

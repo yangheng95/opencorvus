@@ -434,6 +434,7 @@ export function createProcessorToolState(input: Parameters<typeof SessionProcess
 
   async function publishSnapshotPatch() {
     const step = pendingSnapshot
+    const hadUncheckpointed = stepExecutedUncheckpointedMutation
     pendingSnapshot = undefined
     stepExecutedUncheckpointedMutation = false
     if (!step) return false
@@ -444,14 +445,21 @@ export function createProcessorToolState(input: Parameters<typeof SessionProcess
         ownedFileKeys.add(Filesystem.normalizeForCompare(path.resolve(file.filePath)))
       }
     }
-    if (ownedFileKeys.size === 0) return false
+    if (ownedFileKeys.size === 0 && !hadUncheckpointed) return false
     const patch = await Snapshot.patch(step.before, step.after)
     Snapshot.assertPatchEvidenceIntegrity(patch)
-    const files = patch.files.filter((file) => {
-      const resolved = path.resolve(ProjectInstanceContext.use().worktree, file)
-      return ownedFileKeys.has(Filesystem.normalizeForCompare(resolved))
-    })
-    if (!files.length) return false
+    const worktree = ProjectInstanceContext.use().worktree
+    const files: string[] = []
+    const uncheckpointedFiles: string[] = []
+    for (const file of patch.files) {
+      const resolved = path.resolve(worktree, file)
+      if (ownedFileKeys.has(Filesystem.normalizeForCompare(resolved))) {
+        files.push(file)
+      } else if (hadUncheckpointed) {
+        uncheckpointedFiles.push(file)
+      }
+    }
+    if (!files.length && !uncheckpointedFiles.length) return false
     await processorSession.updatePart({
       id: Identifier.ascending("part"),
       messageID: input.assistantMessage.id,
@@ -459,6 +467,7 @@ export function createProcessorToolState(input: Parameters<typeof SessionProcess
       type: "patch",
       hash: patch.hash,
       files,
+      ...(uncheckpointedFiles.length ? { uncheckpointedFiles } : {}),
     })
     return true
   }

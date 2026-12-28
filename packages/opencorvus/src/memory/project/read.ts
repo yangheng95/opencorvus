@@ -10,21 +10,25 @@ import { scope, filename } from "./events"
 import z from "zod"
 import { inboxRows, pendingEntries } from "./inbox"
 import { computeRolloutDiff } from "./rollout-diff"
+import { pruneUnreadableRolloutRefsInTransaction } from "./rollout-refs"
+import { Token } from "@/util/token"
 import { splitsSurrogatePair } from "@/util/utf8"
 
-function promptDocument(envelope: DocumentEnvelope) {
+function promptDocument(db: Database.TxOrDb, projectID: string, envelope: DocumentEnvelope) {
   const notice = envelope.notice?.status === "unavailable" ? undefined : envelope.notice
+  const content = pruneUnreadableRolloutRefsInTransaction(db, projectID, envelope.markdown)
+  const tokenCount = content === envelope.markdown ? envelope.tokenCount : content ? Token.estimate(content) : 0
   return {
-    content: envelope.markdown,
+    content,
     revision: envelope.revision,
-    tokenCount: envelope.tokenCount,
+    tokenCount,
     notice,
   }
 }
 
 /** A new prefix needs only the committed document and its current notice. */
 export function readForPrompt(projectID: string) {
-  return withDocument(projectID, (_, envelope) => promptDocument(envelope))
+  return withDocument(projectID, (db, envelope) => promptDocument(db, projectID, envelope))
 }
 
 /** One read snapshot for the two stores visible to memory.search. Organizer
@@ -64,9 +68,10 @@ export function changeSnapshot(projectID: string, includeGlobal: boolean) {
       .orderBy(asc(MemoryRolloutSummaryTable.session_id))
       .all()
     const globalMarkdown = includeGlobal ? GlobalUserMemory.readForPrompt().content.trim() : undefined
+    const visibleMarkdown = pruneUnreadableRolloutRefsInTransaction(db, projectID, envelope.markdown)
     return canonicalDigestSource("project-memory-change", {
       projectID,
-      markdown: envelope.markdown.trim(),
+      markdown: visibleMarkdown.trim(),
       notes,
       ...(rollouts.length > 0 ? { rollouts } : {}),
       ...(globalMarkdown ? { globalMarkdown } : {}),
@@ -77,7 +82,8 @@ export function changeSnapshot(projectID: string, includeGlobal: boolean) {
 export function readExcerptInTransaction(db: Database.TxOrDb, projectID: string, query: string) {
   const document = storedEnvelope(db, projectID)
   if (!document?.markdown) return
-  const match = projectDocumentExcerpt(document.markdown, query)
+  const visibleMarkdown = pruneUnreadableRolloutRefsInTransaction(db, projectID, document.markdown)
+  const match = projectDocumentExcerpt(visibleMarkdown, query)
   if (match) return { scope, filename, revision: document.revision, ...match }
 }
 
@@ -132,7 +138,7 @@ function documentView(
   return {
     filename,
     scope,
-    ...promptDocument(envelope),
+    ...promptDocument(db, projectID, envelope),
     status: envelope.status,
     pendingCount,
     rolloutCount,

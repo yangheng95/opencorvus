@@ -33,6 +33,7 @@ import {
 } from "../../browser-preview/region-comparison"
 import { browserPreviewTaskEvidenceRoot } from "../../browser-preview/task-evidence-root"
 import { Task } from "@/engine/model-task"
+import { HttpEmptyQuery } from "../query-schema"
 import { NotFoundError } from "../../storage/db"
 import { errors, namedErrorResponse } from "../error"
 
@@ -94,6 +95,7 @@ export const BrowserPreviewRoutes = lazy(() =>
           taskID: TaskIDParam,
         }),
       ),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const { taskID } = c.req.valid("param")
         const projectRoot = browserPreviewTaskEvidenceRoot(taskID)
@@ -128,6 +130,7 @@ export const BrowserPreviewRoutes = lazy(() =>
         },
       }),
       validator("param", z.object({ taskID: TaskIDParam, evidenceID: z.string().min(1) })),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const { taskID, evidenceID } = c.req.valid("param")
         const projectRoot = browserPreviewTaskEvidenceRoot(taskID)
@@ -164,6 +167,7 @@ export const BrowserPreviewRoutes = lazy(() =>
         },
       }),
       validator("param", z.object({ taskID: TaskIDParam, evidenceID: z.string().min(1) })),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const { taskID, evidenceID } = c.req.valid("param")
         const projectRoot = browserPreviewTaskEvidenceRoot(taskID)
@@ -210,6 +214,7 @@ export const BrowserPreviewRoutes = lazy(() =>
           artifactName: z.enum(["source", "implementation", "side-by-side", "diff"]),
         }),
       ),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const { taskID, evidenceID, artifactName } = c.req.valid("param")
         const projectRoot = browserPreviewTaskEvidenceRoot(taskID)

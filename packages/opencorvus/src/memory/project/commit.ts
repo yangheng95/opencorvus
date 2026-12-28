@@ -17,6 +17,7 @@ import { MemoryChunkTable, MemoryFileTable } from "../memory.sql"
 import type { RolloutSelection } from "./read"
 import * as SessionRolloutMemory from "../rollout-summary-facts"
 import { computeRolloutDiff } from "./rollout-diff"
+import { pruneUnreadableRolloutRefsInTransaction } from "./rollout-refs"
 import { Token } from "@/util/token"
 import { requestOrganizationInTransaction } from "./lease"
 
@@ -105,6 +106,7 @@ export function commitOrganizationInTransaction(
   const trimmedInput = input.markdown === null ? null : input.markdown.trim()
   const normalizedMarkdown =
     trimmedInput === null ? envelope.markdown : trimmedInput.length > 0 ? `${trimmedInput}\n` : ""
+  const markdown = pruneUnreadableRolloutRefsInTransaction(db, input.projectID, normalizedMarkdown)
   const replayedCoverage =
     input.coveredOccurrenceIDs.length > 0 &&
     input.coveredOccurrenceIDs.every(
@@ -113,7 +115,7 @@ export function commitOrganizationInTransaction(
           envelope.recentCoveredOccurrenceIDs.length - input.coveredOccurrenceIDs.length + index
         ] === id,
     )
-  if (envelope.revision === input.baseRevision + 1 && replayedCoverage && envelope.markdown === normalizedMarkdown) {
+  if (envelope.revision === input.baseRevision + 1 && replayedCoverage && envelope.markdown === markdown) {
     return {
       status: envelope.status,
       revision: envelope.revision,
@@ -175,7 +177,6 @@ export function commitOrganizationInTransaction(
     }
     addedDuringRun = drift.added.length > 0
   }
-  const markdown = normalizedMarkdown
   const tokenCount = markdown ? Token.estimate(markdown) : 0
   const limit = input.documentTokenLimit ?? DEFAULT_DOCUMENT_TOKEN_LIMIT
   const emptyForbidden = input.markdown !== null && !markdown.trim() && !input.allowEmptyMarkdown

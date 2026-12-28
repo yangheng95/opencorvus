@@ -406,7 +406,13 @@ const definition = z.object({
   reasoningEffort: nonBlank.optional(),
   prompt: nonBlank,
 }).strict()
-const requestID = z.string().trim().min(1).max(200).optional()
+export const AutomationRequestID = z
+  .string()
+  .min(1, "requestID must not be empty")
+  .max(200, "requestID must be at most 200 characters")
+  .regex(/\S/, "requestID must contain non-whitespace characters")
+  .trim()
+const requestID = AutomationRequestID.optional()
 function validateDefinition(input: Partial<UpdateAutomationInput>, ctx: z.RefinementCtx, complete: boolean) {
   const issue = executionModeIssue({ scope: input.target?.scope, executionMode: input.executionMode })
   if (issue) ctx.addIssue(issue)

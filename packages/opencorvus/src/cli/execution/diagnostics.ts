@@ -219,6 +219,68 @@ function failureText(error: unknown) {
   return sanitize(ProviderError.redactSensitiveProviderText(String(failure.data.message ?? failure.name)))
 }
 
+function failureStatusCode(error: unknown): number | undefined {
+  const failure = runErrorObject(error)
+  const code = failure.data.statusCode
+  return typeof code === "number" && Number.isInteger(code) ? code : undefined
+}
+
+type ServerReachability = "healthy" | "unhealthy" | "unauthorized" | "error" | "offline" | "in_process"
+type DatabaseHealthStatus = "healthy" | "unhealthy" | "unknown"
+
+function serverStatusDetail(server: {
+  attached: boolean
+  running: boolean
+  reachability: ServerReachability
+  statusCode?: number
+  version?: string
+}) {
+  if (server.running && server.version) return server.version
+  if (!server.attached) return local("In-process", "进程内")
+  switch (server.reachability) {
+    case "unauthorized":
+      return local(
+        `Unauthorized (HTTP ${server.statusCode ?? 401})`,
+        `未授权（HTTP ${server.statusCode ?? 401}）`,
+      )
+    case "error":
+      return local(
+        `Reachable error (HTTP ${server.statusCode ?? 500})`,
+        `服务可达但返回异常（HTTP ${server.statusCode ?? 500}）`,
+      )
+    case "unhealthy":
+      return local("Unhealthy", "服务异常")
+    case "offline":
+      return local("Offline", "离线")
+    default:
+      return server.version ?? local("Offline", "离线")
+  }
+}
+
+function serverStatusHint(server: {
+  attached: boolean
+  mismatch: boolean
+  reachability: ServerReachability
+}) {
+  if (server.mismatch) return versions()
+  if (!server.attached) return undefined
+  switch (server.reachability) {
+    case "unauthorized":
+      return local(
+        "Set OPENCORVUS_SERVER_PASSWORD or verify credentials for the attached server.",
+        "请设置 OPENCORVUS_SERVER_PASSWORD 或检查已连接服务端的认证凭据。",
+      )
+    case "error":
+    case "unhealthy":
+      return local(
+        "Inspect the attached server logs and GET /global/health response.",
+        "请检查已连接服务端日志与 GET /global/health 响应。",
+      )
+    default:
+      return "opencorvus serve"
+  }
+}
+
 export async function status(options: Options) {
   return options.target ? probeTarget(options.target) : withTarget(options, probeTarget, "identity")
 }
@@ -252,6 +314,7 @@ export async function probeTarget({ sdk, directory, remote }: Target) {
     (async () => (remote ? undefined : Sandbox.detectBackend()))(),
   ])
   const health = read("global.health", h)
+  const healthStatusCode = h.status === "rejected" ? failureStatusCode(h.reason) : undefined
   if (health && (health.healthy === false || health.databaseUnavailable)) {
     failures.push({
       id: "global.health",
@@ -271,6 +334,24 @@ export async function probeTarget({ sdk, directory, remote }: Target) {
   const questions = read("question.list", q)
   const sessions = read("session.list", s)
   const detected = remote ? health : d.status === "fulfilled" ? d.value : undefined
+  const serverReachability: ServerReachability = !remote
+    ? detected?.healthy === true && !detected.databaseUnavailable
+      ? "healthy"
+      : "in_process"
+    : health
+      ? health.healthy === true && !health.databaseUnavailable
+        ? "healthy"
+        : "unhealthy"
+      : healthStatusCode === 401 || healthStatusCode === 403
+        ? "unauthorized"
+        : healthStatusCode !== undefined
+          ? "error"
+          : "offline"
+  const databaseStatus: DatabaseHealthStatus = health
+    ? health.healthy === true && !health.databaseUnavailable
+      ? "healthy"
+      : "unhealthy"
+    : "unknown"
   const backend = read("sandbox.detect", b, "opencorvus sandbox check")
   const connected = providers?.all.filter((p) => providers.connected.includes(p.id)) ?? []
   const model = config?.model
@@ -290,7 +371,14 @@ export async function probeTarget({ sdk, directory, remote }: Target) {
     branch: vcs?.branch ?? null,
     workspaceReady: failures.length === 0,
     failures,
-    server: { attached: remote, running: detected?.healthy === true && !detected.databaseUnavailable, version: detected?.version, mismatch },
+    server: {
+      attached: remote,
+      running: detected?.healthy === true && !detected.databaseUnavailable,
+      reachability: serverReachability,
+      ...(healthStatusCode !== undefined ? { statusCode: healthStatusCode } : {}),
+      version: detected?.version,
+      mismatch,
+    },
     providers: connected.map((p) => ({
       id: p.id,
       models: Object.keys(p.models).length,
@@ -308,7 +396,7 @@ export async function probeTarget({ sdk, directory, remote }: Target) {
       enforcement: enforcement?.summary,
       warning: enforcement?.warning,
     },
-    database: { healthy: health?.healthy === true && !health.databaseUnavailable && Array.isArray(sessions) },
+    database: { healthy: databaseStatus === "healthy", status: databaseStatus },
     mcp: Object.fromEntries(Object.entries(mcp ?? {}).map(([id, v]) => [id, v.status])),
     pending: { permissions: permissions?.length ?? null, questions: questions?.length ?? null },
   }
@@ -327,11 +415,7 @@ export function summary(s: Awaited<ReturnType<typeof status>>) {
       ["OpenCorvus", s.version, s.directory, s.branch ?? local("no branch", "无分支")].join(" · "),
       [
         local("Server", "服务端"),
-        s.server.running
-          ? s.server.version
-          : s.server.attached
-            ? local("offline", "离线")
-            : local("in-process", "进程内"),
+        serverStatusDetail(s.server),
         s.server.mismatch && versions(),
       ]
         .filter(Boolean)
@@ -417,16 +501,26 @@ export async function diagnose(options: Options) {
     add(
       "database",
       local("Database", "数据库"),
-      s.database.healthy ? "ok" : "fail",
-      local("Health and session read", "健康状态与会话读取"),
-      "opencorvus db path",
+      s.database.status === "healthy" ? "ok" : s.database.status === "unknown" ? "warn" : "fail",
+      s.database.status === "healthy"
+        ? local("Health check passed", "健康检查通过")
+        : s.database.status === "unknown"
+          ? local("Unknown (server health unavailable)", "未知（无法读取服务端健康状态）")
+          : local("Database unavailable", "数据库不可用"),
+      s.database.status === "unknown"
+        ? serverStatusHint(s.server) ??
+          local(
+            "Restore server connectivity or authorization, then rerun opencorvus doctor.",
+            "请恢复服务端连接或认证后重新运行 opencorvus doctor。",
+          )
+        : "opencorvus db path",
     )
     add(
       "server",
       local("Server", "服务端"),
       s.server.mismatch ? "warn" : s.server.running || !s.server.attached ? "ok" : "fail",
-      s.server.version ?? (s.server.attached ? local("Offline", "离线") : local("In-process", "进程内")),
-      s.server.mismatch ? versions() : "opencorvus serve",
+      serverStatusDetail(s.server),
+      serverStatusHint(s.server),
     )
     if (!failed("provider.list")) {
       add(

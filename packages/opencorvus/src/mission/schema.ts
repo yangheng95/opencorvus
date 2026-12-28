@@ -19,6 +19,9 @@ export const MissionRequestedExpertSquadIDs = z
   .refine((ids) => new Set(ids).size === ids.length, {
     message: "Mission visible expert squad IDs must be unique",
   })
+  .meta({
+    uniqueItems: true,
+  })
 
 export type MissionRequestedExpertSquadIDs = z.infer<typeof MissionRequestedExpertSquadIDs>
 

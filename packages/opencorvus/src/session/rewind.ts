@@ -41,6 +41,7 @@ const SessionRewindResultSchema = z.object({
   affectedFiles: z.array(z.string()),
   affectedFileOperations: z.array(SessionRewindFileOperationSchema).optional(),
   skippedFiles: z.array(z.string()).optional(),
+  uncheckpointedFiles: z.array(z.string()).optional(),
   filesReverted: z.boolean(),
   forkedSession: Session.Info.optional(),
 })
@@ -65,6 +66,7 @@ interface SessionRewindPlan {
   checkpointCount: number
   affectedFiles: string[]
   affectedFileOperations: SessionRewindFileOperation[]
+  uncheckpointedFiles: string[]
   steps: (GitRewindStep | FileCheckpointRecord)[]
   resolvedGitSteps: Map<string, RewindFile[]>
   mixed: Map<string, string>
@@ -175,19 +177,23 @@ async function planRewind(sessionID: string, targetMessageID: string, inspectPen
   const byMessage = Map.groupBy(matched, record => record.messageID)
   const steps: SessionRewindPlan["steps"] = []
   const affectedFiles = new Set<string>()
+  const uncheckpointedObserved = new Set<string>()
   const gitPaths = new Map<string, string>()
   const offsets = new Map<string, number>()
   let patchCount = 0
   for (const msg of local) {
     const boundaries: MutationBoundary[] = []
     for (const part of msg.parts) {
+      if (part.type === "patch" && part.uncheckpointedFiles?.length) {
+        for (const file of part.uncheckpointedFiles) uncheckpointedObserved.add(file)
+      }
       if (part.type !== "step-start" && part.type !== "step-finish" && part.type !== "patch") continue
       const { timeCreated: time } = requireTimelineEntityOrderKey(part.orderKey, "part", part.id)
       boundaries.push({ ...part, time })
     }
     for (const { checkpoints, patch, to } of FileCheckpoints.mutationBatches(boundaries, byMessage.get(msg.info.id) ?? [])) {
       steps.push(...FileCheckpoints.uncovered(checkpoints, patch?.files ?? [], worktree))
-      if (!patch) continue
+      if (!patch || patch.files.length === 0) continue
       for (const file of patch.files) {
         affectedFiles.add(file)
         gitPaths.set(Filesystem.normalizeForCompare(path.resolve(worktree, file)), file)
@@ -224,13 +230,18 @@ async function planRewind(sessionID: string, targetMessageID: string, inspectPen
     worktree,
     resolvedGitSteps,
   )
-  const hasUncheckpointedWorkspaceMutation = local.some((msg) =>
-    msg.parts.some((part) => part.type === "tool" && isUncheckpointedWorkspaceMutatingToolPart(part)),
-  )
+  const uncheckpointedFiles = [...uncheckpointedObserved]
+    .filter((file) => !affectedFiles.has(file))
+    .sort()
+  const hasUncheckpointedWorkspaceMutation =
+    uncheckpointedFiles.length > 0 ||
+    local.some((msg) =>
+      msg.parts.some((part) => part.type === "tool" && isUncheckpointedWorkspaceMutatingToolPart(part)),
+    )
   const previewToken = sha256(Buffer.from(JSON.stringify([
     sessionID, targetMessageID, messages.map(m => [m.info.id, m.parts.map(p => p.id)]),
     matched.map(record => record.id), steps, eviction, [...priorBoundaries], [...priorRestores],
-    pendingAffectedFiles, pathObservations, hasUncheckpointedWorkspaceMutation,
+    pendingAffectedFiles, pathObservations, hasUncheckpointedWorkspaceMutation, uncheckpointedFiles,
   ])))
   return {
     previewToken,
@@ -246,6 +257,7 @@ async function planRewind(sessionID: string, targetMessageID: string, inspectPen
     checkpointCount: matched.length,
     affectedFiles: inspectPending ? pendingAffectedFiles : paths,
     affectedFileOperations,
+    uncheckpointedFiles,
     steps,
     resolvedGitSteps,
     mixed,
@@ -470,6 +482,7 @@ async function rewindAndFork(input: {
     affectedFiles: plan.affectedFiles,
     ...(plan.affectedFileOperations.length ? { affectedFileOperations: plan.affectedFileOperations } : {}),
     ...(skippedFiles.length ? { skippedFiles } : {}),
+    ...(plan.uncheckpointedFiles.length ? { uncheckpointedFiles: plan.uncheckpointedFiles } : {}),
     filesReverted: applied,
     ...(forkedSession ? { forkedSession } : {}),
   }

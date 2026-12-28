@@ -2,6 +2,7 @@ import z from "zod"
 import { createHash } from "node:crypto"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { Provider } from "@/provider/provider"
+import { ProviderError } from "@/provider/error"
 import { Message, Session, SessionStatus } from "@/session"
 import { SessionPromptState } from "@/session/prompt/state"
 import { SessionPrompt } from "@/session/prompt/execution"
@@ -37,6 +38,20 @@ import {
 } from "@/session/prompt/parts"
 
 const log = Log.create({ service: "control-message" })
+
+export const ControlProviderError = NamedError.create(
+  "ControlProviderError",
+  z
+    .object({
+      message: z.string(),
+      providerID: z.string(),
+      modelID: z.string(),
+      errorName: z.string(),
+      statusCode: z.number().int().optional(),
+      isRetryable: z.boolean().optional(),
+    })
+    .strict(),
+)
 
 type StreamCallback = (event: z.output<typeof PanelMessageStreamEvent>) => void
 type RunResult = { type: "completed"; result: z.infer<typeof ControlMessageResult> } | { type: "aborted" }
@@ -522,7 +537,21 @@ function rethrowAssistantError(message: Message.WithParts): void {
     throw new Provider.ModelNotFoundError(error.data)
   }
   const providerError = assistantErrorText(message)
-  if (providerError) throw new Error(providerError)
+  if (providerError) {
+    const errObj = message.info.error
+    const data = errObj.data as Record<string, unknown>
+    const statusCode =
+      typeof data.statusCode === "number" && Number.isInteger(data.statusCode) ? data.statusCode : undefined
+    const isRetryable = typeof data.isRetryable === "boolean" ? data.isRetryable : undefined
+    throw new ControlProviderError({
+      message: ProviderError.redactSensitiveProviderText(providerError),
+      providerID: message.info.providerID,
+      modelID: message.info.modelID,
+      errorName: errObj.name,
+      ...(statusCode !== undefined ? { statusCode } : {}),
+      ...(isRetryable !== undefined ? { isRetryable } : {}),
+    })
+  }
 }
 
 function assistantErrorText(message: Message.WithParts) {

@@ -1,3 +1,4 @@
+import { NotFoundError } from "@/storage/db"
 import { type PanelInput } from "./schemas"
 import { Tool } from "../tool"
 import { type PanelActor } from "@/panel/capability"
@@ -83,7 +84,7 @@ export async function handleQueries(
             agentCursor: params.agentCursor,
           })
         : undefined
-      if (!squad) throw new Error(`Installed Expert Squad ${JSON.stringify(params.id)} is unavailable.`)
+      if (!squad) throw new NotFoundError({ message: `Expert squad not found: ${params.id}` })
       return {
         title: "Expert Squad",
         output: JSON.stringify({ squad }),

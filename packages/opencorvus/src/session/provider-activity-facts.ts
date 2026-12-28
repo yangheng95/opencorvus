@@ -1,9 +1,9 @@
 import { Identifier } from "@/id/id"
 import type { LLMActivityEvent } from "@/llm/activity"
 import { Log } from "@/util/log"
-import { Database, and, eq, isNull } from "@/storage/db"
+import { Database, and, eq, isNull, sql } from "@/storage/db"
 import { MessageTable, ProviderActivityOutcomeTable, ProviderActivityRequestTable, SessionTable } from "./session.sql"
-import { ProviderUnmeasuredAttemptTable } from "@/usage/usage.sql"
+import { ProviderUnmeasuredAttemptTable, ProviderUsageEventTable } from "@/usage/usage.sql"
 import { assertTaskRootAssistantActivationFenceInTransaction } from "@/engine/task-root-fact-store"
 
 const log = Log.create({ service: "session.provider-activity" })
@@ -85,6 +85,20 @@ export function recordProviderActivityEvent(assistantMessageID: string, event: L
     }
     db.insert(ProviderActivityOutcomeTable).values({ id, request_id: event.id, data, time_created: event.ts }).run()
     if (event.outcome === "aborted" || event.outcome === "failed") {
+      const totalAttempts = Math.max(1, event.attempts ?? 1)
+      const measuredRow = db
+        .select({ count: sql<number>`count(*)` })
+        .from(ProviderUsageEventTable)
+        .where(
+          and(
+            eq(ProviderUsageEventTable.provider_activity_id, event.id),
+            sql`(${ProviderUsageEventTable.billing_status} != 'unknown' OR ${ProviderUsageEventTable.total_tokens} > 0)`,
+          ),
+        )
+        .get()
+      const measuredAttempts = Number(measuredRow?.count ?? 0)
+      const unmeasuredAttempts = Math.max(0, totalAttempts - measuredAttempts)
+      if (unmeasuredAttempts === 0) return
       const owner = db
         .select({
           sessionID: MessageTable.session_id,
@@ -111,19 +125,22 @@ export function recordProviderActivityEvent(assistantMessageID: string, event: L
         messageRecord?.role === "assistant" && typeof messageRecord.agent === "string"
           ? messageRecord.agent
           : null
-      db.insert(ProviderUnmeasuredAttemptTable)
-        .values({
-          request_id: event.id,
-          occurred_at: event.ts,
-          project_id: owner?.projectID ?? null,
-          session_id: owner?.sessionID ?? null,
-          outcome: event.outcome,
-          provider_id: assistantProviderID,
-          model_id: assistantModelID,
-          agent_id: assistantAgentID,
-        })
-        .onConflictDoNothing()
-        .run()
+      for (let attemptIndex = 0; attemptIndex < unmeasuredAttempts; attemptIndex += 1) {
+        const unmeasuredRequestID = attemptIndex === 0 ? event.id : `${event.id}#attempt-${attemptIndex + 1}`
+        db.insert(ProviderUnmeasuredAttemptTable)
+          .values({
+            request_id: unmeasuredRequestID,
+            occurred_at: event.ts,
+            project_id: owner?.projectID ?? null,
+            session_id: owner?.sessionID ?? null,
+            outcome: event.outcome,
+            provider_id: assistantProviderID,
+            model_id: assistantModelID,
+            agent_id: assistantAgentID,
+          })
+          .onConflictDoNothing()
+          .run()
+      }
     }
   })
 }

@@ -13,6 +13,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
 import { errors, namedErrorResponse } from "../error"
+import { HttpEmptyQuery } from "../query-schema"
 import { sseEncodingResponses, createSerializedSSEWriter, streamProjectSSE } from "../sse"
 import { McpAppHostEvent } from "@opencorvus-ai/transport-protocol"
 
@@ -47,6 +48,7 @@ export const InteractiveArtifactRoutes = lazy(() =>
           artifactID: z.string().min(1),
         }),
       ),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const { sessionID, artifactID } = c.req.valid("param")
         const artifact = findInteractiveArtifact({
@@ -95,6 +97,7 @@ export const InteractiveArtifactRoutes = lazy(() =>
           artifactID: z.string().min(1),
         }),
       ),
+      validator("query", HttpEmptyQuery),
       validator("json", McpAppHostRequest),
       async (c) => {
         const { sessionID, artifactID } = c.req.valid("param")
@@ -145,6 +148,7 @@ export const InteractiveArtifactRoutes = lazy(() =>
           artifactID: z.string().min(1),
         }),
       ),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const { sessionID, artifactID } = c.req.valid("param")
         const artifact = findInteractiveArtifact({

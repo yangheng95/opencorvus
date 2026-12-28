@@ -3,7 +3,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validateEmptyOptionalJsonBody, validator } from "@/server/validator"
 import { sseEncodingResponses, createSerializedSSEWriter, streamAbortSignal, streamProjectSSE } from "../sse"
 import z from "zod"
-import { ControlMessage } from "@/control/message"
+import { ControlMessage, ControlProviderError } from "@/control/message"
 import { ControlMessageInput, ControlMessageResult, PanelMessageStreamEvent } from "@/control/message-schema"
 import { PanelCapabilityQuery, PanelCapabilityResponse, panelCapabilities } from "@/panel/capability"
 import { Memory } from "@/memory"
@@ -33,6 +33,10 @@ const PanelMessagePreAdmissionErrors = {
     "Mission execution authority or control request_id conflict",
     "MissionSessionAuthorityError",
     "ControlMessageRequestConflictError",
+  ),
+  502: namedErrorResponse(
+    "Upstream provider failed while handling control message",
+    ControlProviderError.Schema,
   ),
 } as const
 

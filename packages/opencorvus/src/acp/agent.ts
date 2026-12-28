@@ -13,7 +13,8 @@ import { LoadAPIKeyError } from "ai"
 import type { OpenCorvusClient, SessionMessageResponse } from "@opencorvus-ai/sdk"
 import { log, sendUsageUpdate } from "./agent-usage"
 import { effectiveAcpSelection, resolveAcpPrimaryMode, resolvePersistedAcpPrimaryMode, decodeAcpSessionListCursor, parseAcpAbsoluteCwd, parseAcpSessionID, type AcpSessionListCursor, type AcpPrimarySurface, buildAvailableModels, modelVariants, selectableAcpModes, modelConfigOptions, buildVariantMeta } from "./agent-options"
-import { mapAcpInvalidParamsError, mapAcpSessionLookupError } from "./session"
+import { mapAcpInvalidParamsError, mapAcpSessionLookupError, assertAcpInteractiveSession } from "./session"
+import { isInteractivePublicSessionKind } from "@/mission/public-session-authority"
 
 import { AcpPromptAgent } from "./agent-prompt"
 export { ACP_SUPPORTED_PROMPT_BLOCK_TYPES } from "./agent-prompt"
@@ -156,32 +157,44 @@ export namespace ACP {
     async listSessions(params: ListSessionsRequest): Promise<ListSessionsResponse> {
       try {
         const directory = params.cwd === undefined || params.cwd === null ? undefined : parseAcpAbsoluteCwd(params.cwd)
-        const cursor =
+        let cursor =
           params.cursor === undefined || params.cursor === null ? undefined : decodeAcpSessionListCursor(params.cursor)
-        const { data: page, response } = await this.sdk.session.listGlobal(
-          {
-            directory,
-            roots: "true",
-            archived: "true",
-            limit: 100,
-            cursorUpdated: cursor?.updated,
-            cursorSessionID: cursor?.sessionID,
-          },
-          { throwOnError: true },
-        )
-        const sessions: SessionInfo[] = page.map((session) => ({
-          sessionId: session.id,
-          cwd: session.directory ?? "",
-          title: session.title,
-          updatedAt: new Date(session.time.updated).toISOString(),
-        }))
-        const updated = response.headers.get("x-next-cursor-updated")
-        const sessionID = response.headers.get("x-next-cursor-session-id")
-        if (updated !== null && sessionID !== null) {
-          const next: AcpSessionListCursor = { updated: Number(updated), sessionID }
-          return { sessions, nextCursor: JSON.stringify(next) }
+        const sessions: SessionInfo[] = []
+        let nextCursor: string | undefined
+        const pageLimit = 100
+        while (sessions.length < pageLimit) {
+          const { data: page, response } = await this.sdk.session.listGlobal(
+            {
+              directory,
+              roots: "true",
+              archived: "true",
+              limit: pageLimit,
+              cursorUpdated: cursor?.updated,
+              cursorSessionID: cursor?.sessionID,
+            },
+            { throwOnError: true },
+          )
+          for (const session of page) {
+            if (!isInteractivePublicSessionKind(session.kind)) continue
+            sessions.push({
+              sessionId: session.id,
+              cwd: session.directory ?? "",
+              title: session.title,
+              updatedAt: new Date(session.time.updated).toISOString(),
+            })
+          }
+          const updated = response.headers.get("x-next-cursor-updated")
+          const sessionID = response.headers.get("x-next-cursor-session-id")
+          if (updated !== null && sessionID !== null) {
+            cursor = { updated: Number(updated), sessionID }
+            nextCursor = JSON.stringify(cursor)
+            if (sessions.length > 0) break
+          } else {
+            nextCursor = undefined
+            break
+          }
         }
-        return { sessions }
+        return nextCursor !== undefined ? { sessions, nextCursor } : { sessions }
       } catch (e) {
         const mappedInvalid = mapAcpInvalidParamsError(e, { operation: "session.listGlobal" })
         if (mappedInvalid) throw mappedInvalid
@@ -300,6 +313,7 @@ export namespace ACP {
                   mapAcpSessionLookupError(sessionID, "session.get", error)
                 }
                 if (!data) throw new Error(`Session ${sessionID} identity response missing`)
+                assertAcpInteractiveSession(data, "session.prompt")
                 return data
               })
             : undefined

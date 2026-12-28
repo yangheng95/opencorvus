@@ -317,6 +317,7 @@ export function orchestratorControl() {
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         return c.json(await EngineService.getTaskTrace(c.req.valid("param").taskID))
       },

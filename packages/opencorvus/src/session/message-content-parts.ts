@@ -44,6 +44,7 @@ export const PatchPart = PartBase.extend({
   type: z.literal(VISIBLE_PART_TYPE.patch),
   hash: z.string(),
   files: z.string().array(),
+  uncheckpointedFiles: z.string().array().optional(),
 }).meta({
   ref: "PatchPart",
 })

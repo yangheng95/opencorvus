@@ -19,7 +19,7 @@ import {
   AutomationService,
 } from "@/scheduler/automation-service"
 
-import { CreateAutomationBody, UpdateAutomationBody, AutomationTargetSchema as AutomationTarget } from "@/scheduler/automation/commands"
+import { AutomationRequestID, CreateAutomationBody, UpdateAutomationBody, AutomationTargetSchema as AutomationTarget } from "@/scheduler/automation/commands"
 import { InvalidAutomationRecurrenceError } from "@/scheduler/recurrence"
 import { Provider } from "@/provider/provider"
 
@@ -138,7 +138,7 @@ const definitionBadRequest = {
   ])) } },
 }
 
-const RunAutomationBody = z.object({ requestID: z.string().trim().min(1).max(200).optional() }).strict().optional()
+const RunAutomationBody = z.object({ requestID: AutomationRequestID.optional() }).strict().optional()
 
 export function GlobalAutomationRoutes() {
   return new Hono()
@@ -387,7 +387,7 @@ export function GlobalAutomationRoutes() {
         z
           .object({
             expectedRevisionId: z.string().min(1),
-            requestID: z.string().trim().min(1).max(200).optional(),
+            requestID: AutomationRequestID.optional(),
           })
           .strict(),
       ),

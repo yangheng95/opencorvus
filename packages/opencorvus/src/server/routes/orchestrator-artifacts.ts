@@ -268,11 +268,12 @@ export function orchestratorArtifacts() {
               },
             },
           },
-          ...errors(404),
+          ...errors(400, 404),
           409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         return c.json(await EngineService.getBrief({ taskID: c.req.valid("param").taskID }))
       },
@@ -292,11 +293,12 @@ export function orchestratorArtifacts() {
             },
           },
           304: { description: "Current task board is unchanged; ETag identifies the complete JSON projection" },
-          ...errors(404),
+          ...errors(400, 404),
           409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
+      validator("query", HttpEmptyQuery),
       etag({ weak: true }),
       async (c) => {
         const taskID = c.req.valid("param").taskID
@@ -315,11 +317,12 @@ export function orchestratorArtifacts() {
             description: "Task-root ingress debug projection",
             content: { "application/json": { schema: resolver(TaskRootIngressDebugProjection) } },
           },
-          ...errors(404),
+          ...errors(400, 404),
           409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
+      validator("query", HttpEmptyQuery),
       async (c) => c.json(await EngineService.getTaskRootIngressDebug(c.req.valid("param").taskID)),
     )
     .route("/", TaskTranscriptRoutes())
@@ -346,6 +349,7 @@ export function orchestratorArtifacts() {
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         return c.json(await EngineService.getTaskOperatorModelContext(c.req.valid("param").taskID))
       },
@@ -364,11 +368,12 @@ export function orchestratorArtifacts() {
               },
             },
           },
-          ...errors(404),
+          ...errors(400, 404),
           409: TaskProjectConflict,
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         return c.json(await EngineService.listTaskInteractions(c.req.valid("param").taskID))
       },

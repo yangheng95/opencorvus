@@ -133,8 +133,21 @@ export function assertPublicSessionCreateAuthority(kind: Session.Info["kind"]): 
   }
 }
 
+export function isInteractivePublicSessionKind(kind: Session.Info["kind"]): boolean {
+  if (kind === "mission" || kind === "root") return false
+  if (RuntimeTemplateRegistry.isWorkerSessionKind(kind)) return false
+  if (
+    AgentRoleContract.isRoleID(kind) &&
+    AgentRoleContract.get(kind).sessionKind === kind &&
+    AgentRoleContract.get(kind).runtimeContractRequired
+  ) {
+    return false
+  }
+  return true
+}
+
 export function assertPublicSessionOperationAuthority(
-  session: Session.Info,
+  session: Pick<Session.Info, "id" | "kind" | "metadata">,
   operation: MissionPublicSessionOperation,
 ): void {
   const error = publicSessionOperationAuthorityError(session, operation)
@@ -146,10 +159,20 @@ export function assertPublicSessionOperationAuthority(
       sessionID: session.id,
     })
   }
+  if (
+    ROOT_SESSION_EXECUTION_OPERATIONS.has(operation) &&
+    !isInteractivePublicSessionKind(session.kind)
+  ) {
+    throw new PublicSessionKindAuthorityError({
+      message: `${operation} cannot execute directly on a managed session of kind "${session.kind}"; use an assistant session or the owning Task/Mission API.`,
+      operation,
+      kind: session.kind,
+    })
+  }
 }
 
-function publicSessionOperationAuthorityError(
-  session: Session.Info,
+export function publicSessionOperationAuthorityError(
+  session: Pick<Session.Info, "id" | "kind" | "metadata">,
   operation: MissionPublicSessionOperation,
 ): InstanceType<typeof MissionSessionAuthorityError> | undefined {
   if (session.kind !== "mission") return

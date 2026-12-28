@@ -1,6 +1,7 @@
 import { RequestError, type McpServer } from "@agentclientprotocol/sdk"
 import type { ACPSessionState } from "./types"
 import { Log } from "@/util/log"
+import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
 import type { OpenCorvusClient } from "@opencorvus-ai/sdk"
 
 const log = Log.create({ service: "acp-session-manager" })
@@ -30,6 +31,9 @@ export function mapAcpInvalidParamsError(
   const data = rec?.data && typeof rec.data === "object" ? (rec.data as Record<string, unknown>) : undefined
   const name = typeof rec?.name === "string" ? rec.name : undefined
   const reason = typeof data?.reason === "string" ? data.reason : undefined
+  const canonicalOperation = typeof data?.canonicalOperation === "string" ? data.canonicalOperation : undefined
+  const authorityOperation = typeof data?.operation === "string" ? data.operation : undefined
+  const missionID = typeof data?.missionID === "string" ? data.missionID : undefined
   const status =
     httpStatus ??
     (typeof rec?.status === "number"
@@ -55,6 +59,10 @@ export function mapAcpInvalidParamsError(
     name === "ZodError" ||
     name === "AttachmentInvalidImageError" ||
     name === "AttachmentMediaTypeConflictError" ||
+    name === "MissionSessionAuthorityError" ||
+    name === "RootSessionExecutionAuthorityError" ||
+    name === "TaskBoundSessionForkError" ||
+    name === "PublicSessionKindAuthorityError" ||
     status === 400 ||
     status === 422
   ) {
@@ -63,11 +71,30 @@ export function mapAcpInvalidParamsError(
         ...(context ?? {}),
         ...(name ? { name } : {}),
         ...(reason ? { reason } : {}),
+        ...(authorityOperation ? { authorityOperation } : {}),
+        ...(canonicalOperation ? { canonicalOperation } : {}),
+        ...(missionID ? { missionID } : {}),
       },
       message ?? (name === "ProjectDirectoryIntegrityError" ? "Invalid working directory" : "Invalid parameters"),
     )
   }
   return undefined
+}
+
+export function assertAcpInteractiveSession(
+  session: { id: string; kind: string; metadata?: Record<string, unknown> },
+  operation: "session.prompt" | "session.fork" = "session.prompt",
+): void {
+  try {
+    assertPublicSessionOperationAuthority(
+      session as Parameters<typeof assertPublicSessionOperationAuthority>[0],
+      operation,
+    )
+  } catch (error) {
+    const mapped = mapAcpInvalidParamsError(error, { sessionId: session.id, operation })
+    if (mapped) throw mapped
+    throw error
+  }
 }
 
 export function mapAcpSessionLookupError(sessionId: string, operation: string, error: unknown): never {
@@ -180,6 +207,7 @@ export class ACPSessionManager {
     if (response.error !== undefined) mapAcpSessionLookupError(sessionId, "session.get", response.error)
     const session = response.data
     if (!session) mapAcpSessionLookupError(sessionId, "session.get", new Error(`Session ${sessionId} identity response missing`))
+    assertAcpInteractiveSession(session, "session.prompt")
 
     const attached = this.tryGet(sessionId)
     const state: ACPSessionState = {

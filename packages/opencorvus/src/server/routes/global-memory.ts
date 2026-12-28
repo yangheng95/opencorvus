@@ -33,10 +33,15 @@ const GlobalUserMemoryNoteSchema = z
   })
   .strict()
 
+const GlobalUserMemoryNoteID = z
+  .string()
+  .min(1, "Note ID must not be empty")
+  .regex(/^\S+$/, "Note ID must not contain whitespace")
+
 const GlobalUserMemoryNotesCursorSchema = z
   .object({
     timeCreated: z.number(),
-    noteID: z.string(),
+    noteID: GlobalUserMemoryNoteID,
   })
   .strict()
 
@@ -49,13 +54,9 @@ const GlobalUserMemoryReadQuery = z
         "cursorNoteID",
       ]),
     }),
-    cursorNoteID: z
-      .string()
-      .min(1)
-      .optional()
-      .meta({
-        description: compoundCursorDescription("Compound cursor note ID", ["cursorTimeCreated", "cursorNoteID"]),
-      }),
+    cursorNoteID: GlobalUserMemoryNoteID.optional().meta({
+      description: compoundCursorDescription("Compound cursor note ID", ["cursorTimeCreated", "cursorNoteID"]),
+    }),
     search: z.string().max(200).optional().meta({ description: "Optional case-insensitive substring filter over note content." }),
   })
   .superRefine(compoundCursor("cursorTimeCreated", "cursorNoteID"))
@@ -245,7 +246,7 @@ export function GlobalMemoryRoutes() {
           ...errors(400),
         },
       }),
-      validator("param", z.object({ noteID: z.string().trim().min(1) })),
+      validator("param", z.object({ noteID: GlobalUserMemoryNoteID })),
       validator("query", z.object({}).strict()),
       validateEmptyOptionalJsonBody,
       async (c) => {
