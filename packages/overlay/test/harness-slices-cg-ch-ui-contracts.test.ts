@@ -59,12 +59,13 @@ describe("Slices CH overlay pure UI contract helpers", () => {
     expect(points[1]?.label).toBe("Route: AX104, Trips: 37")
     expect(points[1]?.clientX).toBe(100 + 40 + 5 + 200)
 
-    // Vega view.scenegraph().root is a SceneGroup item (no top-level marktype)
+    // Vega view.scenegraph().root is a SceneGroup item whose child plot container
+    // is a SceneMark with marktype: "group" and role: "frame" / "scope".
     const runtimeRootGroup = {
       x: 0,
       y: 0,
       mark: { marktype: "group", role: "scope" },
-      items: [sceneRoot],
+      items: [{ ...sceneRoot, role: "frame" }],
     }
     const runtimePoints = extractScenegraphMarkPoints(runtimeRootGroup, { left: 100, top: 50, paddingLeft: 5, paddingTop: 5 })
     expect(runtimePoints).toHaveLength(2)

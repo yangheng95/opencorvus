@@ -68,8 +68,6 @@ const SKIPPED_MARK_ROLES = new Set([
   "title",
   "title-subtitle",
   "title-text",
-  "frame",
-  "scope",
 ])
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -189,6 +187,7 @@ export function extractScenegraphMarkPoints(
       return
     }
 
+    if (role === "frame" || role === "scope") return
     if (mark.interactive === false) return
     if (role !== "mark" && !DATA_MARK_TYPES.has(marktype)) return
 

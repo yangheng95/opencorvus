@@ -142,7 +142,7 @@ export function createEditorCore(props: CodeEditorProps) {
 
   onMount(() => {
     if (!host) return
-    let scheduleCaretVisibilitySample: (() => void) | undefined
+    let scheduleCaretVisibilitySample: ((scrolledIntoView?: boolean) => void) | undefined
     const onGoToLineShortcut = local.onGoToLineShortcut
     const onAddToChatShortcut = local.onAddToChatShortcut
     const initialSearchQuery = local.initialSearchQuery
@@ -205,7 +205,8 @@ export function createEditorCore(props: CodeEditorProps) {
             syncSelectionAndLineEndings(update.state)
           }
           if (update.selectionSet || update.docChanged) {
-            scheduleCaretVisibilitySample?.()
+            const scrolledIntoView = update.transactions.some((tr) => tr.scrollIntoView)
+            scheduleCaretVisibilitySample?.(scrolledIntoView)
           }
           if (applyingExternalValue) return
           if (!update.docChanged && update.startState.field(codeEditorLineEndings) === update.state.field(codeEditorLineEndings)) return
@@ -234,7 +235,10 @@ export function createEditorCore(props: CodeEditorProps) {
     }
     let lastScrollSize = readViewportSize()
     let caretWasVisible = true
+    let caretSampleFrame: number | undefined
     let caretResizeFrame: number | undefined
+    let caretResizeSettleFrame: number | undefined
+    let pendingResize: { wasVisible: boolean; prevSize: { width: number; height: number } } | undefined
     const isCaretVisibleNow = () => {
       const scroller = activeScroller()
       if (!scroller.isConnected || scroller.clientHeight <= 0) return false
@@ -274,26 +278,26 @@ export function createEditorCore(props: CodeEditorProps) {
         }
       }
     }
-    const sampleCaretVisibility = () => {
+    const sampleCaretVisibility = (scrolledIntoView = false) => {
       if (view !== editor) return
-      editor.requestMeasure({
-        read: () => {
-          const size = readViewportSize()
-          return {
-            width: size.width,
-            height: size.height,
-            visible: isCaretVisibleNow(),
-          }
-        },
-        write: ({ width, height, visible }) => {
-          if (view !== editor || width <= 0 || height <= 0) return
-          lastScrollSize = { width, height }
-          caretWasVisible = visible
-        },
+      if (scrolledIntoView) {
+        caretWasVisible = true
+      }
+      if (caretSampleFrame !== undefined) cancelAnimationFrame(caretSampleFrame)
+      // Sample on the next animation frame so CodeMirror's scrollIntoView and
+      // panel open/close layout (e.g. Go to line) have already settled.
+      caretSampleFrame = requestAnimationFrame(() => {
+        caretSampleFrame = undefined
+        if (view !== editor || pendingResize) return
+        const size = readViewportSize()
+        if (size.width <= 0 || size.height <= 0) return
+        lastScrollSize = size
+        caretWasVisible = scrolledIntoView || isCaretVisibleNow()
       })
     }
     scheduleCaretVisibilitySample = sampleCaretVisibility
     const onEditorScroll = () => {
+      if (pendingResize) return
       const size = readViewportSize()
       if (
         lastScrollSize.width > 0 &&
@@ -315,34 +319,38 @@ export function createEditorCore(props: CodeEditorProps) {
         (Math.abs(next.width - prevSize.width) > 2 || Math.abs(next.height - prevSize.height) > 2)
       lastScrollSize = next
       if (!resized) return
-      const wasVisible = caretWasVisible
+      // Preserve the pre-transition caret visibility and dimensions across
+      // multi-tick ResizeObserver bursts (popover collapse + line re-wrapping).
+      if (!pendingResize) {
+        pendingResize = { wasVisible: caretWasVisible, prevSize }
+      }
       if (caretResizeFrame !== undefined) cancelAnimationFrame(caretResizeFrame)
+      if (caretResizeSettleFrame !== undefined) cancelAnimationFrame(caretResizeSettleFrame)
       caretResizeFrame = requestAnimationFrame(() => {
         caretResizeFrame = undefined
-        if (view !== editor || !editor.scrollDOM.isConnected) return
-        editor.requestMeasure({
-          read: () => ({
-            visibleNow: isCaretVisibleNow(),
-            ...readViewportSize(),
-          }),
-          write: ({ visibleNow, width, height }) => {
-            if (view !== editor) return
-            if (
-              shouldRevealCaretAfterResize({
-                wasCaretVisible: wasVisible,
-                isCaretVisibleNow: visibleNow,
-                previousWidth: prevSize.width,
-                previousHeight: prevSize.height,
-                nextWidth: width,
-                nextHeight: height,
-              })
-            ) {
-              centerCaretInScroller()
-              caretWasVisible = true
-            } else {
-              caretWasVisible = visibleNow
-            }
-          },
+        caretResizeSettleFrame = requestAnimationFrame(() => {
+          caretResizeSettleFrame = undefined
+          const transition = pendingResize
+          pendingResize = undefined
+          if (!transition || view !== editor || !editor.scrollDOM.isConnected) return
+          const settledSize = readViewportSize()
+          lastScrollSize = settledSize
+          const visibleNow = isCaretVisibleNow()
+          if (
+            shouldRevealCaretAfterResize({
+              wasCaretVisible: transition.wasVisible,
+              isCaretVisibleNow: visibleNow,
+              previousWidth: transition.prevSize.width,
+              previousHeight: transition.prevSize.height,
+              nextWidth: settledSize.width,
+              nextHeight: settledSize.height,
+            })
+          ) {
+            centerCaretInScroller()
+            caretWasVisible = true
+          } else {
+            caretWasVisible = visibleNow
+          }
         })
       })
     }
@@ -360,7 +368,9 @@ export function createEditorCore(props: CodeEditorProps) {
     editor.dom.addEventListener("focusin", revealPanelFocus)
     observeHover(editor, host)
     onCleanup(() => {
+      if (caretSampleFrame !== undefined) cancelAnimationFrame(caretSampleFrame)
       if (caretResizeFrame !== undefined) cancelAnimationFrame(caretResizeFrame)
+      if (caretResizeSettleFrame !== undefined) cancelAnimationFrame(caretResizeSettleFrame)
       caretResizeObserver.disconnect()
       editor.scrollDOM.removeEventListener("scroll", onEditorScroll)
       host?.removeEventListener("scroll", onEditorScroll)
