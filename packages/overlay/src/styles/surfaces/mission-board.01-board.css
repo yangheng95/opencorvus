@@ -6,6 +6,8 @@ body {
 }
 
 .mission-board {
+  container-type: inline-size;
+  container-name: mission-board-shell;
   display: flex;
   flex: 1 1 auto;
   min-width: 0;
@@ -24,14 +26,24 @@ body {
 
 .mission-board__header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--ui-gap-xl);
+  gap: var(--ui-gap-md) var(--ui-gap-xl);
   flex: 0 0 auto;
   height: auto;
   min-height: var(--ui-panel-header-height);
   max-height: none;
   padding: var(--ui-gap-lg) var(--ui-gap-xl);
+}
+
+@container mission-board-shell (width < 560px) {
+  .mission-board__header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--ui-gap-md);
+    padding: var(--ui-gap-md) var(--ui-gap-lg);
+  }
 }
 
 .mission-board__heading,
@@ -438,6 +450,12 @@ body {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
+}
+
+.mission-board-card:focus-within .mission-board-card__title {
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
 }
 
 .mission-board-card__project {

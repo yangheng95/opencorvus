@@ -22,6 +22,8 @@ export function ExpertSquadMarketPreview(props: { model: ReturnType<typeof creat
     currentPreviewDetail, closeMarketPreview, installMarketEntry, scopeAvailable, installing,
   } = props.model
 
+  let previewBodyRef: HTMLDivElement | undefined
+
   return (
     <Dialog
       id="expertSquadMarketPreviewDialog"
@@ -29,6 +31,12 @@ export function ExpertSquadMarketPreview(props: { model: ReturnType<typeof creat
       wide
       class="expert-squad-market-preview-dialog"
       returnFocusTarget={() => refs.previewReturnFocus?.() ?? null}
+      onOpenAutoFocus={(event) => {
+        if (previewBodyRef?.isConnected) {
+          event.preventDefault()
+          previewBodyRef.focus({ preventScroll: true })
+        }
+      }}
       onClose={closeMarketPreview}
       title={
         <Show when={previewEntry()} keyed>
@@ -108,7 +116,16 @@ export function ExpertSquadMarketPreview(props: { model: ReturnType<typeof creat
           const installed = () => entry.installation_scopes.length > 0
           const detailState = () => currentPreviewDetail()
           return (
-            <div class="expert-squad-market-preview__body" data-ui="expert-squad-market-preview-body">
+            <div
+              ref={(el) => {
+                previewBodyRef = el
+              }}
+              class="expert-squad-market-preview__body"
+              data-ui="expert-squad-market-preview-body"
+              role="region"
+              aria-label={entry.name || entry.label || entry.id}
+              tabIndex={0}
+            >
               <Show when={notice()}>
                 <Feedback tone="success" data-ui="expert-squad-market-preview-feedback">{notice()}</Feedback>
               </Show>

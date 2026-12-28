@@ -11,6 +11,13 @@ const CONFIG_SECTION_TARGETS: Record<string, { tab: ConfigDialogTab; elementID?:
 }
 
 let configSectionFocusFrame = 0
+let pendingConfigReturnFocus: HTMLElement | null | undefined
+
+export function consumePendingConfigReturnFocus(): HTMLElement | null | undefined {
+  const target = pendingConfigReturnFocus
+  pendingConfigReturnFocus = undefined
+  return target
+}
 
 function normalizeConfigTab(tabName: string): ConfigDialogTab {
   return CONFIG_DIALOG_TABS.has(tabName as ConfigDialogTab) ? (tabName as ConfigDialogTab) : "general"
@@ -49,7 +56,11 @@ function focusConfigSection(name: string): void {
   }
 }
 
-export function openConfigDialog(section?: string): Promise<void> {
+export function openConfigDialog(
+  section?: string,
+  options?: { returnFocus?: HTMLElement | null },
+): Promise<void> {
+  pendingConfigReturnFocus = options?.returnFocus
   return occludeNativeSurfaces("config-dialog").then(() => {
     setDialogStore("config", {
       search: "",
@@ -60,6 +71,7 @@ export function openConfigDialog(section?: string): Promise<void> {
 }
 
 export async function closeConfigDialog(): Promise<void> {
+  pendingConfigReturnFocus = undefined
   cancelConfigSectionFocusFrame()
   setDialogStore("config", "search", "")
   setDialogStore("config", "open", false)

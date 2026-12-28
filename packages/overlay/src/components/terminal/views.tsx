@@ -380,7 +380,7 @@ function TerminalPane(props: TerminalPaneProps) {
         </div>
       </Show>
 
-      <div class="terminal-panel__stage" onClick={() => bindings.restoreTerminalFocus()}>
+      <div class="terminal-panel__stage" onClick={() => bindings.restoreTerminalFocus(undefined, { explicit: true })}>
         <div
           class="terminal-panel__viewport"
           ref={(el) => {
@@ -399,7 +399,7 @@ function TerminalPane(props: TerminalPaneProps) {
               event.stopPropagation()
               bindings.terminal?.scrollToBottom()
               setScrolledUp(false)
-              bindings.restoreTerminalFocus()
+              bindings.restoreTerminalFocus(undefined, { explicit: true })
             }}
           >
             <Icon name="chevron-down" size="compact" />

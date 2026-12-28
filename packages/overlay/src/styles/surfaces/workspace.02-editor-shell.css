@@ -308,6 +308,10 @@
   flex-direction: column;
 }
 
+.right-dock-body[data-split="true"] .file-editor-body {
+  min-height: calc(72px * var(--ui-scale));
+}
+
 .file-editor-body[data-md-split="true"] {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

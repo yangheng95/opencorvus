@@ -4,7 +4,12 @@ import { SettingsEmpty } from "./settings/layout"
 import { Button } from "./ui/Button"
 import { createSearchResultNavigation, SearchField } from "./ui/SearchField"
 import { Tab, TabList, TabPanel, Tabs } from "./ui/Tabs"
-import { closeConfigDialog, setConfigSidebarWidth, switchConfigTab } from "../services/config-dialog-control"
+import {
+  closeConfigDialog,
+  consumePendingConfigReturnFocus,
+  setConfigSidebarWidth,
+  switchConfigTab,
+} from "../services/config-dialog-control"
 import { captureApiAuthority } from "../services/api"
 import { activeProjectDirectory } from "../services/project-directory"
 import { dialogStore, setDialogStore, configSectionSearchText } from "../store/dialog"
@@ -269,11 +274,23 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
       () => dialogStore.config.open,
       (open, previous) => {
         if (open) {
-          returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
-          queueMicrotask(() => {
+          const explicitReturnFocus = consumePendingConfigReturnFocus()
+          returnFocus = explicitReturnFocus?.isConnected
+            ? explicitReturnFocus
+            : document.activeElement instanceof HTMLElement
+              ? document.activeElement
+              : undefined
+          const focusSearch = () => {
             if (!disposed && dialogStore.config.open && settingsSearchInput?.isConnected) {
-              settingsSearchInput.focus()
+              const active = document.activeElement
+              if (!active || active === document.body || !page?.contains(active)) {
+                settingsSearchInput.focus({ preventScroll: true })
+              }
             }
+          }
+          queueMicrotask(() => {
+            focusSearch()
+            requestAnimationFrame(focusSearch)
           })
           return
         }

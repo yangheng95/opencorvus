@@ -32,9 +32,14 @@ export { panelInlineSize, setNarrowSidebarExpanded }
 
 export const workspacePaneConfig: PaneConfig = {
   ...PANEL_PANE_CONFIG,
-  remainingMinWidth: (tokens = createLayoutTokenResolver()) =>
-    tokens.tokenPx("--ui-chat-min-width") +
-    (rightDockOpen() ? tokens.tokenPx("--ui-workbench-panel-min-width") + tokens.tokenPx("--oc-border-width") : 0),
+  remainingMinWidth: (tokens = createLayoutTokenResolver()) => {
+    const dockMin = rightDockOpen()
+      ? tokens.tokenPx("--ui-workbench-panel-min-width") + tokens.tokenPx("--oc-border-width")
+      : rsiDockOpen()
+        ? Math.round(RSI_DOCK_MIN_WIDTH * currentUIScale()) + tokens.tokenPx("--ui-gap-md")
+        : 0
+    return tokens.tokenPx("--ui-chat-min-width") + dockMin
+  },
 }
 
 export function measurePanelInlineSize(): void {
@@ -121,7 +126,8 @@ function renderRsiDockHandleSemantics(): void {
   const dock = document.getElementById("rsiDock")
   const handle = document.getElementById("rsiDockResizer")
   if (!dock || !handle) return
-  const geometry = rsiDockGeometry(dock.getBoundingClientRect().width, currentUIScale(), rsiDockOpen() && !rsiDockExpanded())
+  const scale = currentUIScale()
+  const geometry = rsiDockGeometry(dock.getBoundingClientRect().width, scale, rsiDockOpen() && !rsiDockExpanded())
   document.documentElement.style.setProperty("--rsi-dock-active-offset", `${geometry.offset}px`)
   if (dock.dataset.open !== "true") {
     handle.removeAttribute("aria-valuemin")
@@ -363,6 +369,7 @@ function applyWindowResize(): void {
   syncScrollbarGutters()
   schedulePaneLayout(paneCallbacks.getState())
   renderRightDockWidth()
+  renderRsiDockWidth()
 }
 
 export const applyWindowResizeOnFrame = createAnimationFrameScheduler(applyWindowResize)

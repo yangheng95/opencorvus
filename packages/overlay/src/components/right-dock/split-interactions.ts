@@ -1,5 +1,46 @@
 import { createMemo, createSignal, onCleanup } from "solid-js"
+import { currentUIScale } from "../../utils/layout-tokens"
 import type { RightDockProps } from "./model"
+
+export function clampStackedSplitRatio(
+  rawRatio: number,
+  containerHeight: number,
+  primaryMinPx: number,
+  secondaryMinPx: number,
+): number {
+  if (!Number.isFinite(rawRatio)) return 0.5
+  if (!Number.isFinite(containerHeight) || containerHeight <= 0) {
+    return Math.min(0.75, Math.max(0.25, rawRatio))
+  }
+  const maxMinFraction = 0.45
+  const minPrimary = Math.min(maxMinFraction, Math.max(0.25, primaryMinPx / containerHeight))
+  const minSecondary = Math.min(maxMinFraction, Math.max(0.25, secondaryMinPx / containerHeight))
+  const lower = minPrimary
+  const upper = Math.max(lower, 1 - minSecondary)
+  return Math.min(upper, Math.max(lower, rawRatio))
+}
+
+function measureStackedPaneMinHeight(bodyEl: HTMLDivElement, role: "primary" | "secondary"): number {
+  const scale = currentUIScale()
+  const readableBodyMin = Math.round(72 * scale)
+  const pane = bodyEl.querySelector<HTMLElement>(`.center-workbench-view[data-split-role="${role}"]`)
+  if (!pane) return Math.round(120 * scale)
+  let chrome = 0
+  if (role === "secondary") {
+    const splitHeader = bodyEl.querySelector<HTMLElement>('[data-ui="right-dock-split-header"]')
+    if (splitHeader) chrome += splitHeader.getBoundingClientRect().height
+  }
+  for (const selector of [
+    ".file-editor-header",
+    ".file-editor-text-toolbar",
+    ".file-editor-footer",
+    ".terminal-panel__toolbar",
+  ]) {
+    const el = pane.querySelector<HTMLElement>(selector)
+    if (el) chrome += el.getBoundingClientRect().height
+  }
+  return Math.max(Math.round(120 * scale), Math.ceil(chrome + readableBodyMin))
+}
 
 export function createSplitInteractions(
   props: RightDockProps,
@@ -45,7 +86,15 @@ export function createSplitInteractions(
       const rect = bodyEl.getBoundingClientRect()
       if (rect.width <= 0 || rect.height <= 0) return
       const raw = sideBySide() ? (clientX - rect.left) / rect.width : (clientY - rect.top) / rect.height
-      props.onSplitRatioChange?.(raw)
+      const next = sideBySide()
+        ? raw
+        : clampStackedSplitRatio(
+            raw,
+            rect.height,
+            measureStackedPaneMinHeight(bodyEl, "primary"),
+            measureStackedPaneMinHeight(bodyEl, "secondary"),
+          )
+      props.onSplitRatioChange?.(next)
     }
     const controller = new AbortController()
     const options = { signal: controller.signal }

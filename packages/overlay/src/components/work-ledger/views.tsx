@@ -148,46 +148,64 @@ export function WorkLedgerView(props: WorkLedgerProps & {
           onClick={() => void openConfigDialog("expert-squad-install").catch(() => {})}
         />
         <SidebarEvolution />
-        <DropdownMenu.Root placement="bottom-start" fitViewport>
-          <DropdownMenu.Trigger
-            as={Button}
-            type="button"
-            variant="ghost"
-            size="sm"
-            tone="neutral"
-            class="sidebar-codex-action oc-navigation-row"
-            aria-label={t("common.more")}
-            title={t("common.more")}
-          >
-            <Icon name="more-horizontal" size="medium" />
-            <span class="sidebar-codex-action-label">{t("common.more")}</span>
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Portal>
-            <DropdownMenu.Content>
-              <DropdownMenu.Item as="button" type="button" onSelect={() => void openConfigDialog("archive").catch(() => {})}>
-                <Icon name="archive" />
-                {t("archive.title")}
-              </DropdownMenu.Item>
-              <DropdownMenu.Item
-                as="button"
+        {(() => {
+          let moreTriggerRef: HTMLButtonElement | undefined
+          let pendingConfigSection: string | undefined
+          return (
+            <DropdownMenu.Root placement="bottom-start" fitViewport>
+              <DropdownMenu.Trigger
+                as={Button}
+                ref={(el: HTMLButtonElement) => {
+                  moreTriggerRef = el
+                }}
                 type="button"
-                disabled={!activeProjectDirectory()}
-                onSelect={startMulticaImportInCurrentDirectory}
+                variant="ghost"
+                size="sm"
+                tone="neutral"
+                data-ui="work-ledger-more"
+                class="sidebar-codex-action oc-navigation-row"
+                aria-label={t("common.more")}
+                title={t("common.more")}
               >
-                <Icon name="download" />
-                {t("multica_import.sidebar_action")}
-              </DropdownMenu.Item>
-              <DropdownMenu.Item as="button" type="button" onSelect={() => void openConfigDialog("channel").catch(() => {})}>
-                <Icon name="config-channel" />
-                {t("channel.title")}
-              </DropdownMenu.Item>
-              <DropdownMenu.Item as="button" type="button" onSelect={() => void openConfigDialog("about").catch(() => {})}>
-                <Icon name="interaction-question" />
-                {t("about.title")}
-              </DropdownMenu.Item>
-            </DropdownMenu.Content>
-          </DropdownMenu.Portal>
-        </DropdownMenu.Root>
+                <Icon name="more-horizontal" size="medium" />
+                <span class="sidebar-codex-action-label">{t("common.more")}</span>
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.Content
+                  onCloseAutoFocus={(event) => {
+                    if (!pendingConfigSection) return
+                    event.preventDefault()
+                    const section = pendingConfigSection
+                    pendingConfigSection = undefined
+                    void openConfigDialog(section, { returnFocus: moreTriggerRef }).catch(() => {})
+                  }}
+                >
+                  <DropdownMenu.Item as="button" type="button" onSelect={() => { pendingConfigSection = "archive" }}>
+                    <Icon name="archive" />
+                    {t("archive.title")}
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item
+                    as="button"
+                    type="button"
+                    disabled={!activeProjectDirectory()}
+                    onSelect={startMulticaImportInCurrentDirectory}
+                  >
+                    <Icon name="download" />
+                    {t("multica_import.sidebar_action")}
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item as="button" type="button" onSelect={() => { pendingConfigSection = "channel" }}>
+                    <Icon name="config-channel" />
+                    {t("channel.title")}
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item as="button" type="button" onSelect={() => { pendingConfigSection = "about" }}>
+                    <Icon name="interaction-question" />
+                    {t("about.title")}
+                  </DropdownMenu.Item>
+                </DropdownMenu.Content>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Root>
+          )
+        })()}
       </nav>
       <nav class="sidebar-codex-static-nav sidebar-codex-settings-region" aria-label={t("config.title")}>
         <WorkLedgerNavigationAction

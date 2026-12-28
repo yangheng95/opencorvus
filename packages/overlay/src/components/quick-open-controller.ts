@@ -155,9 +155,12 @@ export function createQuickOpenController() {
   let openingTarget = false
   let focusGeneration = 0
   let editorFocusFrame: number | undefined
+  let stopFocusInterventionTracking: (() => void) | undefined
 
   function cancelEditorFocusHandoff() {
     focusGeneration++
+    stopFocusInterventionTracking?.()
+    stopFocusInterventionTracking = undefined
     if (editorFocusFrame !== undefined) {
       cancelAnimationFrame(editorFocusFrame)
       editorFocusFrame = undefined
@@ -243,9 +246,27 @@ export function createQuickOpenController() {
     cancelEditorFocusHandoff()
     const generation = focusGeneration
     const ownsFocus = () => !disposed && generation === focusGeneration && !disclosure.open()
+    let userIntervened = false
+    const markUserIntervened = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest("#quickOpenDialog")) return
+      userIntervened = true
+    }
+    const controller = new AbortController()
+    window.addEventListener("pointerdown", markUserIntervened, { capture: true, signal: controller.signal })
+    window.addEventListener("keydown", markUserIntervened, { capture: true, signal: controller.signal })
+    const stopTracking = () => {
+      controller.abort()
+      if (stopFocusInterventionTracking === stopTracking) stopFocusInterventionTracking = undefined
+    }
+    stopFocusInterventionTracking = stopTracking
+
     void openPromise.then((opened) => {
-      if (!ownsFocus()) return
+      if (!ownsFocus()) {
+        stopTracking()
+        return
+      }
       if (!opened) {
+        stopTracking()
         if (savedPrior?.isConnected && savedPrior.getClientRects().length > 0 && document.activeElement === document.body) {
           savedPrior.focus({ preventScroll: true })
         }
@@ -255,15 +276,30 @@ export function createQuickOpenController() {
       const deadline = performance.now() + 5000
       const attempt = () => {
         editorFocusFrame = undefined
-        if (!ownsFocus()) return
-        const current = document.activeElement
-        if (current && current !== document.body && current !== savedPrior && !current.closest("#quickOpenDialog")) {
+        if (!ownsFocus()) {
+          stopTracking()
           return
         }
-        if (focusTargetFileEditor(options.resolveTabID(), requireTextEditor)) return
+        const current = document.activeElement
+        if (
+          userIntervened &&
+          current &&
+          current !== document.body &&
+          current !== savedPrior &&
+          !current.closest("#quickOpenDialog")
+        ) {
+          stopTracking()
+          return
+        }
+        if (focusTargetFileEditor(options.resolveTabID(), requireTextEditor)) {
+          stopTracking()
+          return
+        }
         if (performance.now() < deadline) {
           editorFocusFrame = requestAnimationFrame(attempt)
+          return
         }
+        stopTracking()
       }
       editorFocusFrame = requestAnimationFrame(attempt)
     })

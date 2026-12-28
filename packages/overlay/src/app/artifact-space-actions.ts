@@ -7,6 +7,7 @@ import {
 import { activeDirectory, supersedePendingWorkspaceSelection } from "../services/workspace"
 import { isApplyingWorkspaceHistoryNavigation, pushWorkspaceLocation } from "../services/workspace-location"
 import { setRightDockVisible } from "../store/right-dock"
+import { rsiDockExpanded, setRsiDockExpanded } from "../store/rsi-dock"
 import { primaryWorkspaceSurface, setPrimaryWorkspaceSurface } from "./composer-runtime"
 import { closeConfigDialog } from "../services/config-dialog-control"
 import {
@@ -52,6 +53,7 @@ export function openArtifactSpace(intent?: ArtifactSpaceNavigationIntent): void 
   batch(() => {
     if (intent) setPendingArtifactSpaceIntent(intent)
     setRightDockVisible(false)
+    if (rsiDockExpanded()) setRsiDockExpanded(false)
     setPrimaryWorkspaceSurface("space")
   })
   queueMicrotask(() => document.getElementById("artifactSpaceTitle")?.focus())

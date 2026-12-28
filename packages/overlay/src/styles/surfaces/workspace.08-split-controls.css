@@ -187,10 +187,10 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows:
-    minmax(calc(120px * var(--ui-scale)), var(--right-dock-split-primary-fr))
+    minmax(min(42%, calc(220px * var(--ui-scale))), var(--right-dock-split-primary-fr))
     var(--oc-border-width)
     auto
-    minmax(calc(120px * var(--ui-scale)), var(--right-dock-split-secondary-fr));
+    minmax(min(42%, calc(220px * var(--ui-scale))), var(--right-dock-split-secondary-fr));
   grid-template-areas:
     "primary"
     "resizer"

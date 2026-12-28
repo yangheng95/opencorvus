@@ -31,6 +31,7 @@ import { captureArchiveSelection } from "../services/conversation-session"
 import { boardStore } from "../store/board"
 import { batch } from "solid-js"
 import { setRightDockVisible } from "../store/right-dock"
+import { rsiDockExpanded, setRsiDockExpanded } from "../store/rsi-dock"
 import type { MissionManualCreateRequest, MissionCreateRequest } from "../components/MissionCreateDialog"
 import { selectTask } from "../services/task"
 import {
@@ -59,6 +60,7 @@ export async function openWorkLedgerMission(
 }
 
 export function openConversationsSurface(): void {
+  if (rsiDockExpanded()) setRsiDockExpanded(false)
   setPrimaryWorkspaceSurface("conversation")
   const selected = boardStore.selectedSource
   const location =
@@ -74,6 +76,7 @@ export function openMissionBoard(): void {
   supersedePendingWorkspaceSelection()
   batch(() => {
     setRightDockVisible(false)
+    if (rsiDockExpanded()) setRsiDockExpanded(false)
     setPrimaryWorkspaceSurface("mission-board")
   })
   pushWorkspaceLocation({ kind: "mission-board" })

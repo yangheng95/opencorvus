@@ -61,7 +61,7 @@ import {
 } from "./layout"
 import { initPaneResizers } from "../services/pane"
 import { observeTooltipPointer } from "../components/ui/createTooltipInputPriority"
-import { rsiDockOpen, rsiDockExpanded, rsiDockWidth } from "../store/rsi-dock"
+import { rsiDockOpen, rsiDockExpanded, rsiDockWidth, setRsiDockExpanded } from "../store/rsi-dock"
 import { applyTheme, applyZoom } from "../services/theme"
 import { createSelectionState } from "./selection-state"
 
@@ -331,6 +331,17 @@ export function createOverlayState() {
     if ((surface === "mission-board" || surface === "space") && rightDockOpen()) setRightDockVisible(false)
   })
 
+  createEffect(
+    on(
+      () => [primaryWorkspaceSurface(), boardStore.selectEpoch, launcherHomeActive()] as const,
+      () => {
+        if (rsiDockExpanded()) setRsiDockExpanded(false)
+        if (sidebarNeedsReadingSpace()) setNarrowSidebarExpanded(false)
+      },
+      { defer: true },
+    ),
+  )
+
   // body.dataset.workspace / .connection writes were dead — no CSS or JS in
   // the codebase reads either attribute. Removed (rule 10). The static
   // initial `data-workspace="offline"` in index.html is also stripped.
@@ -511,6 +522,7 @@ export function createOverlayState() {
       sidebarWidth: settingsStore.sidebarWidth,
     })
     renderRightDockWidth()
+    renderRsiDockWidth()
   })
 
   return {

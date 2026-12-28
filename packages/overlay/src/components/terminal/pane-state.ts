@@ -115,16 +115,33 @@ export function createPaneState(
   function captureFocusOwner() {
     const generation = sessionGeneration
     const original = document.activeElement
+    // Only claim focus restoration when focus already belonged to this terminal
+    // (its viewport, search bar, or toolbar). A transient document.body focus
+    // while another overlay/picker is closing must never redirect input to the shell.
+    const originOwned = Boolean(
+      original && ((pane.root?.contains(original) ?? false) || props.toolbar.contains(original)),
+    )
     return () => {
+      if (!originOwned) return false
       const focus = document.activeElement
-      return !disposed && generation === sessionGeneration && props.active() && props.focused &&
-        !!pane.root?.isConnected && (focus === document.body || pane.root.contains(focus) || props.toolbar.contains(focus)) &&
+      return (
+        !disposed &&
+        generation === sessionGeneration &&
+        props.active() &&
+        props.focused &&
+        !!pane.root?.isConnected &&
+        (focus === document.body || pane.root.contains(focus) || props.toolbar.contains(focus)) &&
         (focus === original || focus === document.body || pane.viewportHost?.contains(focus) === true)
+      )
     }
   }
 
-  function restoreTerminalFocus(owns = captureFocusOwner()) {
-    if (!owns() || renaming()) return
+  function restoreTerminalFocus(owns = captureFocusOwner(), options?: { explicit?: boolean }) {
+    if (options?.explicit) {
+      if (disposed || !props.active() || !props.focused || !pane.root?.isConnected || renaming()) return
+    } else if (!owns() || renaming()) {
+      return
+    }
     if (search.searchOpen()) {
       const input = pane.searchInputRef
       if (input?.isConnected && !input.disabled) input.focus({ preventScroll: true })
