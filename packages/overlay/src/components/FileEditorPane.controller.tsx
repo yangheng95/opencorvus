@@ -106,7 +106,7 @@ export function createFileEditorPaneController(props: FileEditorPaneProps) {
       savedBaseline, outlineOpen, setOutlineOpen, outlineQuery, setOutlineQuery, editorNavigation,
       setEditorNavigation, setSelectionInfo, revealFocusOrigin, fileLocation, fullFileLocation, showFileLocation,
       folderTarget, revealRenderedDocument, toggleDocumentOutline, jumpToDocumentSymbol, textNavigationTarget,
-      runTextNavigation, findInFile, replaceInFile, handleGoToLineShortcut, filteredDocumentSymbols,
+      runTextNavigation, findInFile, replaceInFile, handleGoToLineShortcut, documentSymbols, filteredDocumentSymbols,
       activeBreadcrumbSymbol, returnToPreviousDocument, showContainingFolder, currentLineRefBadge,
       currentLineReference, lineCopy, breadcrumbSegments, addSelectionOrFileToChat,
     },

@@ -12,6 +12,7 @@ import { Icon } from "../ui/Icon"
 import { ListboxItem, ListboxItemDescription, ListboxRoot } from "../ui/Listbox"
 import { Tooltip } from "../ui/Tooltip"
 import { createTooltipInputPriority } from "../ui/createTooltipInputPriority"
+import { resolveUsageActivityTooltipPlacement } from "./usage-tooltip-placement"
 
 const PERCENT_FRACTION_DIGITS = 1
 const PERCENT_DISPLAY_STEP = 10 ** -PERCENT_FRACTION_DIGITS
@@ -301,7 +302,12 @@ export function UsageActivityGrid(props: { data: UsageStatistics; section: () =>
                   triggerOnFocusOnly={focusOnly()}
                   openDelay={180}
                   closeDelay={80}
-                  placement={isYear() && gridRow() <= 2 ? "bottom" : "top"}
+                  placement={resolveUsageActivityTooltipPlacement({
+                    isYear: isYear(),
+                    gridRow: gridRow(),
+                    columnIndex: item.index,
+                    columnCount: columnCount(),
+                  })}
                   gutter={8}
                   fitViewport
                 >

@@ -30,6 +30,7 @@ const BLOCKER_MESSAGE_KEYS: Record<AutomationDraftValidationBlocker, string> = {
   prompt: "automations.validation.prompt_required",
   session: "automations.validation.session_required",
   projects: "automations.validation.projects_required",
+  calendarFields: "automations.error.calendar_fields_required",
   advancedRule: "automations.validation.advanced_rule_required",
 }
 
@@ -51,6 +52,8 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
   const [touchedName, setTouchedName] = createSignal(false)
   const [touchedPrompt, setTouchedPrompt] = createSignal(false)
   const [touchedAdvancedRule, setTouchedAdvancedRule] = createSignal(false)
+  const [startDateComplete, setStartDateComplete] = createSignal(true)
+  const [timeComplete, setTimeComplete] = createSignal(true)
   createEffect(
     on(
       () => [creating(), selectedID()] as const,
@@ -58,10 +61,13 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
         setTouchedName(false)
         setTouchedPrompt(false)
         setTouchedAdvancedRule(false)
+        setStartDateComplete(true)
+        setTimeComplete(true)
       },
     ),
   )
   const busy = () => Boolean(busyAction())
+  const calendarComplete = () => preset() === "custom" || (startDateComplete() && timeComplete())
   const validationBlockers = createMemo(() =>
     automationDraftValidationBlockers({
       name: name(),
@@ -71,6 +77,7 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
       selectedProjectCount: selectedProjectTargets().length,
       preset: preset(),
       advancedRule: advancedRule().text,
+      calendarFieldsComplete: calendarComplete(),
     }),
   )
   const nameInvalid = () => !name().trim() && (touchedName() || name().length > 0)
@@ -78,7 +85,13 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
   const advancedRuleInvalid = () =>
     preset() === "custom" && !advancedRule().text.trim() && (touchedAdvancedRule() || advancedRule().authored)
   const hasInteracted = () =>
-    touchedName() || touchedPrompt() || touchedAdvancedRule() || name().length > 0 || prompt().length > 0 || editDirty()
+    touchedName() ||
+    touchedPrompt() ||
+    touchedAdvancedRule() ||
+    name().length > 0 ||
+    prompt().length > 0 ||
+    !calendarComplete() ||
+    editDirty()
   const activeBlockerMessage = createMemo(() => {
     const first = validationBlockers()[0]
     if (!first) return undefined
@@ -95,6 +108,7 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
       selectedProjectCount: selectedProjectTargets().length,
       preset: preset(),
       advancedRule: advancedRule().text,
+      calendarFieldsComplete: calendarComplete(),
       dirty: creating() || editDirty(),
     })
 
@@ -383,9 +397,12 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
             timeZone={timeZone()}
             readOnly={busy()}
             ariaBusy={saving()}
+            invalid={!startDateComplete()}
+            errorMessage={t("automations.error.calendar_fields_required")}
             onChange={(next) => {
               if (!busy()) edit.startDate(next)
             }}
+            onCompletenessChange={setStartDateComplete}
             registerValidation={(check) => { refs.isStartDateComplete = check }}
           />
           <Show when={preset() === "weekly"}>
@@ -418,9 +435,12 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
             timeZone={timeZone()}
             readOnly={busy()}
             ariaBusy={saving()}
+            invalid={!timeComplete()}
+            errorMessage={t("automations.error.calendar_fields_required")}
             onChange={(next) => {
               if (!busy()) edit.time(next)
             }}
+            onCompletenessChange={setTimeComplete}
             registerValidation={(check) => { refs.isTimeComplete = check }}
           />
           <TextField.Root class={preset() === "weekly" ? undefined : "automation-field-wide"}>

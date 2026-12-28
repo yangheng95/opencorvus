@@ -1,11 +1,14 @@
-import { For, Show, batch, createMemo, createUniqueId, onCleanup } from "solid-js"
+import { For, Show, createEffect, createMemo, createSignal, createUniqueId, on, onCleanup } from "solid-js"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import type { ArtifactExport } from "../../services/artifact-export"
 import {
   artifactTreeMetadataText,
   artifactTreeVisibleNodes,
-  createArtifactTreeSearch,
+  createArtifactTreeSearchDetails,
   normalizeArtifactTreeQuery,
+  resolveArtifactTreeBranchExpanded,
+  resolveArtifactTreePropertiesExpanded,
+  type ArtifactTreeSearchResult,
 } from "../../services/artifact-tree"
 import { captureApiAuthority, type ApiAuthority } from "../../services/api"
 import {
@@ -28,17 +31,40 @@ const branchStateKey = (artifactKey: string, nodeID: string) =>
 const propertiesStateKey = (artifactKey: string, nodeID: string) =>
   JSON.stringify(["artifact-tree-properties", artifactKey, nodeID])
 
-function TreeNodeProperties(props: { node: TreeNode; stateKey: string; authority: ApiAuthority; query: string }) {
+function TreeNodeProperties(props: {
+  node: TreeNode
+  stateKey: string
+  authority: ApiAuthority
+  query: string
+  searchResult: ArtifactTreeSearchResult
+  searchOverride: (key: string) => boolean | undefined
+  setSearchOverride: (key: string, open: boolean) => void
+}) {
   const entries = createMemo(() => Object.entries(props.node.metadata ?? {}))
   const key = () => propertiesStateKey(props.stateKey, props.node.id)
   const label = () =>
     t("artifact.tree.properties", { count: new Intl.NumberFormat(localeTag()).format(entries().length) })
+  const open = () =>
+    resolveArtifactTreePropertiesExpanded({
+      query: props.query,
+      nodeID: props.node.id,
+      persistedOrDefault: () => artifactTreeDisclosureExpanded(props.stateKey, key(), false, props.authority),
+      searchOverride: props.searchOverride(key()),
+      searchResult: props.searchResult,
+    })
+  const setOpen = (next: boolean) => {
+    if (props.query) {
+      props.setSearchOverride(key(), next)
+    } else {
+      setArtifactTreeDisclosureExpanded(props.stateKey, key(), next, props.authority)
+    }
+  }
   return (
     <Show when={entries().length}>
       <Disclosure.Root
         class="msg-artifact-tree__properties"
-        open={artifactTreeDisclosureExpanded(props.stateKey, key(), Boolean(props.query), props.authority)}
-        onOpenChange={(open) => setArtifactTreeDisclosureExpanded(props.stateKey, key(), open, props.authority)}
+        open={open()}
+        onOpenChange={setOpen}
       >
         <Disclosure.Trigger
           aria-label={t("artifact.tree.node_properties", {
@@ -76,6 +102,9 @@ function TreeBranch(props: {
   registerNode: (nodeID: string, focus: (() => void) | undefined) => void
   navigate: (event: KeyboardEvent, node: TreeNode, branch: { open: boolean; firstChild?: string; toggle: () => void }) => void
   query: string
+  searchResult: ArtifactTreeSearchResult
+  searchOverride: (key: string) => boolean | undefined
+  setSearchOverride: (key: string, open: boolean) => void
   stateKey: string
   authority: ApiAuthority
 }) {
@@ -84,8 +113,14 @@ function TreeBranch(props: {
   let leaf: HTMLDivElement | undefined
   const descriptionID = createUniqueId()
   const expanded = () => props.isExpanded(props.node.id, props.depth)
-  const setExpanded = (open: boolean) =>
-    setArtifactTreeDisclosureExpanded(props.stateKey, branchStateKey(props.stateKey, props.node.id), open, props.authority)
+  const setExpanded = (open: boolean) => {
+    const key = branchStateKey(props.stateKey, props.node.id)
+    if (props.query) {
+      props.setSearchOverride(key, open)
+    } else {
+      setArtifactTreeDisclosureExpanded(props.stateKey, key, open, props.authority)
+    }
+  }
   const children = () => (props.childrenByParent.get(props.node.id) ?? []).filter((node) => props.visible.has(node.id))
   onCleanup(() => props.registerNode(props.node.id, undefined))
   return (
@@ -125,7 +160,15 @@ function TreeBranch(props: {
           <div class="msg-artifact-tree__leaf" ref={leaf}>
             <span>{props.node.label}</span>
             <Show when={props.node.description}>{(description) => <small id={descriptionID}>{description()}</small>}</Show>
-            <TreeNodeProperties node={props.node} stateKey={props.stateKey} authority={props.authority} query={props.query} />
+            <TreeNodeProperties
+              node={props.node}
+              stateKey={props.stateKey}
+              authority={props.authority}
+              query={props.query}
+              searchResult={props.searchResult}
+              searchOverride={props.searchOverride}
+              setSearchOverride={props.setSearchOverride}
+            />
           </div>
         }
       >
@@ -135,7 +178,15 @@ function TreeBranch(props: {
             <Show when={props.node.description}>{(description) => <small id={descriptionID}>{description()}</small>}</Show>
           </Disclosure.Trigger>
           <Disclosure.Content>
-            <TreeNodeProperties node={props.node} stateKey={props.stateKey} authority={props.authority} query={props.query} />
+            <TreeNodeProperties
+              node={props.node}
+              stateKey={props.stateKey}
+              authority={props.authority}
+              query={props.query}
+              searchResult={props.searchResult}
+              searchOverride={props.searchOverride}
+              setSearchOverride={props.setSearchOverride}
+            />
             <ul role="group">
               <For each={children()}>
                 {(child) => (
@@ -150,6 +201,9 @@ function TreeBranch(props: {
                     registerNode={props.registerNode}
                     navigate={props.navigate}
                     query={props.query}
+                    searchResult={props.searchResult}
+                    searchOverride={props.searchOverride}
+                    setSearchOverride={props.setSearchOverride}
                     stateKey={props.stateKey}
                     authority={props.authority}
                   />
@@ -180,7 +234,18 @@ export function TreeArtifact(props: {
   const focusNode = (nodeID: string) => setArtifactTreeDisplayState(props.stateKey, { treeNodeID: nodeID }, authority)
   const filter = () => artifactTreeDisplayState(props.stateKey, authority)?.query ?? ""
   const query = createMemo(() => normalizeArtifactTreeQuery(filter()))
-  const search = createMemo(() => createArtifactTreeSearch(props.payload.nodes))
+  const [searchOverrides, setSearchOverrides] = createSignal<Record<string, boolean>>({})
+  createEffect(
+    on(
+      query,
+      () => setSearchOverrides({}),
+      { defer: true },
+    ),
+  )
+  const searchOverride = (key: string) => searchOverrides()[key]
+  const setSearchOverride = (key: string, open: boolean) =>
+    setSearchOverrides((current) => ({ ...current, [key]: open }))
+  const search = createMemo(() => createArtifactTreeSearchDetails(props.payload.nodes))
   const childrenByParent = createMemo(() => {
     const result = new Map<string | undefined, TreeNode[]>()
     for (const node of props.payload.nodes) {
@@ -190,14 +255,25 @@ export function TreeArtifact(props: {
     }
     return result
   })
-  const visible = createMemo(() => search()(query()))
+  const searchResult = createMemo(() => search()(query()))
+  const visible = createMemo(() => searchResult().visible)
   const roots = createMemo(() => (childrenByParent().get(undefined) ?? []).filter((node) => visible().has(node.id)))
-  const isExpanded = (nodeID: string, depth: number) => artifactTreeDisclosureExpanded(
-    props.stateKey,
-    branchStateKey(props.stateKey, nodeID),
-    Boolean(query()) || depth < (props.payload.defaultExpandedDepth ?? 1),
-    authority,
-  )
+  const isExpanded = (nodeID: string, depth: number) =>
+    resolveArtifactTreeBranchExpanded({
+      query: query(),
+      nodeID,
+      depth,
+      defaultExpandedDepth: props.payload.defaultExpandedDepth ?? 1,
+      persistedOrDefault: () =>
+        artifactTreeDisclosureExpanded(
+          props.stateKey,
+          branchStateKey(props.stateKey, nodeID),
+          depth < (props.payload.defaultExpandedDepth ?? 1),
+          authority,
+        ),
+      searchOverride: searchOverride(branchStateKey(props.stateKey, nodeID)),
+      searchResult: searchResult(),
+    })
   const navigable = createMemo(() => artifactTreeVisibleNodes(childrenByParent(), visible(), isExpanded))
   const activeID = () => {
     const current = artifactTreeDisplayState(props.stateKey, authority)?.treeNodeID
@@ -229,23 +305,7 @@ export function TreeArtifact(props: {
     if (next) nodeFocus.get(next)?.()
   }
   const setFilter = (value: string) => {
-    const next = normalizeArtifactTreeQuery(value)
-    const changed = next !== query()
-    batch(() => {
-      setArtifactTreeDisplayState(props.stateKey, { query: value }, authority)
-      // A new query reveals its paths once. Mounting the same query respects
-      // the reader's retained branch choices, including a deliberate collapse.
-      if (next && changed) {
-        const matching = search()(next)
-        for (const node of props.payload.nodes) {
-          if (!matching.has(node.id)) continue
-          if (childrenByParent().has(node.id))
-            setArtifactTreeDisclosureExpanded(props.stateKey, branchStateKey(props.stateKey, node.id), true, authority)
-          if (Object.keys(node.metadata ?? {}).length)
-            setArtifactTreeDisclosureExpanded(props.stateKey, propertiesStateKey(props.stateKey, node.id), true, authority)
-        }
-      }
-    })
+    setArtifactTreeDisplayState(props.stateKey, { query: value }, authority)
   }
 
   const body = (
@@ -287,6 +347,9 @@ export function TreeArtifact(props: {
                 registerNode={registerNode}
                 navigate={navigate}
                 query={query()}
+                searchResult={searchResult()}
+                searchOverride={searchOverride}
+                setSearchOverride={setSearchOverride}
                 stateKey={props.stateKey}
                 authority={authority}
               />

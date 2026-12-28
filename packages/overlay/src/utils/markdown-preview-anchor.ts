@@ -48,3 +48,17 @@ export function resolveMarkdownSectionHeading(
     headings[index]
   )
 }
+
+/**
+ * Resolve the source line to align the CodeMirror selection to when an explicit
+ * Contents/outline jump is triggered while Markdown Split view is active.
+ */
+export function resolveMarkdownSplitOutlineTargetLine(input: {
+  splitVisible: boolean
+  fragment: string | undefined
+  sections: readonly MarkdownPreviewSectionAnchor[] | undefined
+  symbols: readonly DocumentSymbol[]
+}): number | undefined {
+  if (!input.splitVisible) return undefined
+  return resolveMarkdownSectionHeading(input.fragment, input.sections, input.symbols)?.line
+}

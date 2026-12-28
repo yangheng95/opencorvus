@@ -109,7 +109,7 @@ export type ConversationArtifactDisplayState = {
   codeSearch?: CodeEditorSearchQuery
 }
 
-type ArtifactCodeReader = { source?: string; position?: CodeEditorReadingPosition }
+type ArtifactCodeReader = { source?: string; language?: string; position?: CodeEditorReadingPosition }
 
 type ConversationUiState = {
   storageKey: string
@@ -232,14 +232,28 @@ export function artifactCodeSource(id: string, original: string, authority: ApiA
   return store.artifactCodeReaders[JSON.stringify([authority.revision, id])]?.source ?? original
 }
 
-export function setArtifactCodeSource(id: string, original: string, value: string, authority: ApiAuthority): void {
+export function artifactCodeLocalDraft(
+  id: string,
+  authority: ApiAuthority,
+): { source: string; language?: string } | undefined {
+  const entry = store.artifactCodeReaders[JSON.stringify([authority.revision, id])]
+  return entry?.source !== undefined ? { source: entry.source, language: entry.language } : undefined
+}
+
+export function setArtifactCodeSource(
+  id: string,
+  original: string,
+  value: string,
+  authority: ApiAuthority,
+  language?: string,
+): void {
   const key = JSON.stringify([authority.revision, id])
   if (value === original) {
     setStore("artifactCodeReaders", key, undefined)
     return
   }
   // A new document supersedes a retired selection and scroll snapshot.
-  setStore("artifactCodeReaders", remember(key, { source: value }))
+  setStore("artifactCodeReaders", remember(key, { source: value, ...(language ? { language } : {}) }))
 }
 
 export function artifactCodeReadingPosition(id: string, authority: ApiAuthority): CodeEditorReadingPosition | undefined {

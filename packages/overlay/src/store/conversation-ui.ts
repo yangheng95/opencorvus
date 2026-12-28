@@ -39,6 +39,7 @@ export {
   artifactHtmlPreviewState,
   setArtifactHtmlPreviewState,
   artifactCodeSource,
+  artifactCodeLocalDraft,
   setArtifactCodeSource,
   artifactCodeReadingPosition,
   setArtifactCodeReadingPosition,

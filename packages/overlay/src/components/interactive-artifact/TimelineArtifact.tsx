@@ -6,6 +6,7 @@ import {
   artifactTimelineData,
   computeFittedTimelineWindow,
   computeReadableTimelineAxis,
+  computeRevealTimelineWindow,
   createArtifactTimelinePresentation,
 } from "../../services/artifact-timeline"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
@@ -143,13 +144,34 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
   const revealItem = (id: string, preserveVisibleWindow: boolean) => {
     if (!timeline) return
     const item = navigableItems().find((candidate) => candidate.id === id)
-    if (preserveVisibleWindow && item) {
+    if (item) {
+      collectItemWidths()
+      const centerWidth = host?.querySelector<HTMLElement>(".vis-panel.vis-center")?.getBoundingClientRect().width ?? 0
       const windowRange = timeline.getWindow()
       const startMs = Date.parse(item.start)
-      const endMs = timelineItemEnd(item) ? Date.parse(timelineItemEnd(item)!) : startMs
-      const winStart = windowRange.start.getTime()
-      const winEnd = windowRange.end.getTime()
-      if (Number.isFinite(startMs) && startMs >= winStart && endMs <= winEnd) return
+      const endMs = timelineItemEnd(item) ? Date.parse(timelineItemEnd(item)!) : undefined
+      if (centerWidth > 0 && Number.isFinite(startMs)) {
+        const nextWindow = computeRevealTimelineWindow({
+          currentStart: windowRange.start.getTime(),
+          currentEnd: windowRange.end.getTime(),
+          itemStart: startMs,
+          itemEnd: endMs,
+          kind: item.kind,
+          pixelWidth: measuredWidths.get(id) ?? 0,
+          canvasWidth: centerWidth,
+          preserveVisibleWindow,
+        })
+        if (!nextWindow) return
+        fitted = false
+        applyReadableAxis(nextWindow.start, nextWindow.end, centerWidth)
+        timeline.setWindow(nextWindow.start, nextWindow.end, { animation: allowsMotion() })
+        return
+      }
+      if (preserveVisibleWindow) {
+        const winStart = windowRange.start.getTime()
+        const winEnd = windowRange.end.getTime()
+        if (Number.isFinite(startMs) && startMs >= winStart && (endMs ?? startMs) <= winEnd) return
+      }
     }
     // Always pan without zooming so point milestones (0 duration) never collapse
     // a multi-month overview into vis-timeline's 60s zoomMin window.

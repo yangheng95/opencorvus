@@ -19,7 +19,10 @@ interface ScheduledCalendarFieldProps {
   disabled?: boolean
   readOnly?: boolean
   ariaBusy?: boolean
+  invalid?: boolean
+  errorMessage?: string
   onChange: (value: string) => void
+  onCompletenessChange?: (complete: boolean) => void
   registerValidation: (isComplete: () => boolean) => void
 }
 
@@ -95,6 +98,15 @@ export function ScheduledCalendarField(props: ScheduledCalendarFieldProps): JSX.
   const [segments, setSegments] = createSignal<TemporalSegmentControls>()
   const isComplete = () => segments()?.isComplete() ?? false
   props.registerValidation(isComplete)
+  createEffect(() => {
+    if (segments()) props.onCompletenessChange?.(isComplete())
+  })
+  const describedBy = () => {
+    const ids: string[] = []
+    if (isDate()) ids.push(`${id}-description`)
+    if (props.invalid && props.errorMessage) ids.push(`${id}-error`)
+    return ids.length > 0 ? ids.join(" ") : undefined
+  }
 
   function applyPickerValue(value: string) {
     if (props.readOnly || props.disabled) return
@@ -108,6 +120,7 @@ export function ScheduledCalendarField(props: ScheduledCalendarFieldProps): JSX.
       class="oc-text-field"
       data-disabled={props.disabled || undefined}
       data-readonly={props.readOnly || undefined}
+      data-invalid={props.invalid ? "true" : undefined}
       aria-busy={props.ariaBusy || undefined}
     >
       <span id={`${id}-label`} class="oc-text-field__label" onClick={() => segments()?.focus()}>
@@ -119,7 +132,7 @@ export function ScheduledCalendarField(props: ScheduledCalendarFieldProps): JSX.
             kind={props.kind}
             value={isDate() ? date() : clock()}
             labelId={`${id}-label`}
-            descriptionId={isDate() ? `${id}-description` : undefined}
+            descriptionId={describedBy()}
             disabled={Boolean(props.disabled)}
             readOnly={Boolean(props.readOnly)}
             onChange={(next) => {
@@ -148,6 +161,18 @@ export function ScheduledCalendarField(props: ScheduledCalendarFieldProps): JSX.
       </div>
       <Show when={isDate()}>
         <span id={`${id}-description`} class="oc-text-field__description">{t("automations.start_date_help")}</span>
+      </Show>
+      <Show when={props.invalid && props.errorMessage}>
+        {(message) => (
+          <span
+            id={`${id}-error`}
+            class="oc-text-field__error"
+            role="alert"
+            data-ui={isDate() ? "automation-start-date-error" : "automation-time-error"}
+          >
+            {message()}
+          </span>
+        )}
       </Show>
     </div>
   )

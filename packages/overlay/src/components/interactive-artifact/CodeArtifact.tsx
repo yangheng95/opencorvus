@@ -30,7 +30,9 @@ export function CodeArtifact(props: {
     ? artifactCodeSource(owner.id, props.payload.source, owner.authority)
     : props.payload.source
   const setSource = (value: string) => {
-    if (props.payload.editable) setArtifactCodeSource(owner.id, props.payload.source, value, owner.authority)
+    if (props.payload.editable) {
+      setArtifactCodeSource(owner.id, props.payload.source, value, owner.authority, props.payload.language)
+    }
   }
   const modified = createMemo(() => source() !== props.payload.source)
   const [navigation, setNavigation] = createSignal<CodeEditorNavigation>()

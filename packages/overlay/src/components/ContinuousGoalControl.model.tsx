@@ -1,26 +1,17 @@
 import { For, Show } from "solid-js"
 import { ApiError } from "../services/api"
 import type { ContinuousGoal } from "../services/continuous-goal"
-import type { ComposerDraftRevision } from "../services/composer-draft"
 import { localeTag, t } from "../utils/i18n"
 import { formatCompactTokens } from "../utils/floating-status-telemetry"
 import type { summarizeContinuousGoalHud } from "../utils/continuous-goal-presentation"
 import type { BadgeTone } from "./ui/Badge"
 import { Disclosure } from "./ui/Disclosure"
+export type { GoalCreationDraft } from "./goal-editor-draft"
 
 export const REFRESH_MS = 5_000
 export const OBJECTIVE_MAX_LENGTH = 16_000
 export const CREATE_ACTION_LABEL_KEY = "continuous_goal.start"
 const guideSteps = ["start", "define", "manage"] as const
-
-export type GoalCreationDraft = {
-  scope: string
-  objective: string
-  revision?: ComposerDraftRevision
-  tokens: string
-  turns: string
-  budgetOptionsOpen: boolean
-}
 
 function GoalGuideSteps() {
   return (

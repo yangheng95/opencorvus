@@ -14,6 +14,7 @@ import { boardStore } from "../store/board"
 import { localeTag, t } from "../utils/i18n"
 import { localizedSymbolKindLabel } from "../utils/symbol-kind"
 import { formatErrorDetails } from "../utils/error-details"
+import { resolveMarkdownSplitOutlineTargetLine } from "../utils/markdown-preview-anchor"
 import { isFormSubmitShortcut, isImeKeyboardEvent, isPlainEscapeKey, resolveClearableSearchEscape } from "../utils/keyboard"
 import { MarkdownOutline } from "./MarkdownOutline"
 import { createSearchResultNavigation, SearchField } from "./ui/SearchField"
@@ -62,6 +63,7 @@ export function FileEditorPane(props: FileEditorPaneProps) {
       findInFile,
       replaceInFile,
       handleGoToLineShortcut,
+      documentSymbols,
       filteredDocumentSymbols,
       lineCopy,
       addSelectionOrFileToChat,
@@ -510,6 +512,15 @@ export function FileEditorPane(props: FileEditorPaneProps) {
                 explicitMarkdownFragment = decoded
                 setActiveMarkdownFragment(decoded)
                 navigation().revealSection(fragment)
+                const splitLine = resolveMarkdownSplitOutlineTargetLine({
+                  splitVisible: markdownSplitVisible(),
+                  fragment: decoded,
+                  sections: navigation().sections,
+                  symbols: documentSymbols(),
+                })
+                if (splitLine !== undefined) {
+                  editorNavigation()?.revealLine(splitLine)
+                }
               }
             }} />}
         </Show>

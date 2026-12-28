@@ -150,6 +150,72 @@ export function computeFittedTimelineWindow(input: {
   return { start: windowStart, end: windowStart + span }
 }
 
+/**
+ * Compute a pan-only window (preserving current zoom span) that frames both
+ * the selected timeline item timestamp and its rendered label footprint inside
+ * the center canvas so right-extending point labels are never clipped.
+ */
+export function computeRevealTimelineWindow(input: {
+  currentStart: number
+  currentEnd: number
+  itemStart: number
+  itemEnd?: number
+  kind: TimelineFittedItem["kind"]
+  pixelWidth: number
+  canvasWidth: number
+  paddingPx?: number
+  preserveVisibleWindow?: boolean
+}): { start: number; end: number } | undefined {
+  const { currentStart, currentEnd, itemStart, itemEnd, kind, pixelWidth, canvasWidth } = input
+  if (
+    !Number.isFinite(currentStart) ||
+    !Number.isFinite(currentEnd) ||
+    currentEnd <= currentStart ||
+    !Number.isFinite(itemStart) ||
+    !Number.isFinite(canvasWidth) ||
+    canvasWidth <= 0
+  ) {
+    return undefined
+  }
+  const span = currentEnd - currentStart
+  const msPerPx = span / canvasWidth
+  const pad = Math.min(Math.max(input.paddingPx ?? 16, 0), Math.floor(canvasWidth * 0.1))
+  const usablePx = Math.max(canvasWidth - 2 * pad, 1)
+  const measuredPx = Number.isFinite(pixelWidth) && pixelWidth > 0 ? pixelWidth : 0
+
+  let visualStart = itemStart
+  let visualEnd = itemStart
+  if (kind === "point") {
+    const rightPx = Math.min(measuredPx, usablePx)
+    visualEnd = itemStart + rightPx * msPerPx
+  } else if (kind === "box") {
+    const halfPx = Math.min(measuredPx / 2, usablePx / 2)
+    visualStart = itemStart - halfPx * msPerPx
+    visualEnd = itemStart + halfPx * msPerPx
+  } else {
+    const rangeEnd = itemEnd !== undefined && Number.isFinite(itemEnd) && itemEnd > itemStart ? itemEnd : itemStart
+    const labelEnd = itemStart + Math.min(measuredPx, usablePx) * msPerPx
+    visualEnd = Math.max(rangeEnd, labelEnd)
+  }
+
+  const padMs = pad * msPerPx
+  if (
+    input.preserveVisibleWindow &&
+    visualStart >= currentStart + padMs &&
+    visualEnd <= currentEnd - padMs
+  ) {
+    return undefined
+  }
+
+  const visualSpan = visualEnd - visualStart
+  const maxContentSpan = span - 2 * padMs
+  const nextStart =
+    visualSpan <= maxContentSpan
+      ? (visualStart + visualEnd) / 2 - span / 2
+      : visualStart - padMs
+  return { start: nextStart, end: nextStart + span }
+}
+
 export type TimelineAxisScale = "minute" | "hour" | "day" | "week" | "month" | "year"
 
 const TIMELINE_AXIS_CANDIDATES: ReadonlyArray<{ scale: TimelineAxisScale; step: number; ms: number }> = [

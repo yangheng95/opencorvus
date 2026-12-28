@@ -1,5 +1,5 @@
 import { MergeView, uncollapseUnchanged } from "@codemirror/merge"
-import { openSearchPanel, SearchQuery, setSearchQuery } from "@codemirror/search"
+import { getSearchQuery, openSearchPanel, SearchQuery, setSearchQuery } from "@codemirror/search"
 import { Compartment, type ChangeDesc } from "@codemirror/state"
 import { EditorView, showPanel } from "@codemirror/view"
 import { basicSetup } from "codemirror"
@@ -20,6 +20,7 @@ import { CodeEditorWrappingButton, createCodeEditorWrapping } from "../ui/CodeEd
 import { Button } from "../ui/Button"
 import { ArtifactFrame } from "./ArtifactFrame"
 import { artifactCodeFilename } from "./CodeArtifact"
+import { computeStackedDiffRevealDelta } from "./diff-reveal"
 
 type DiffPayload = Extract<InteractiveArtifactPayload, { renderer: "diff@1" }>
 
@@ -73,6 +74,41 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
     const authored = side === "original" ? props.payload.originalLabel : props.payload.modifiedLabel
     return authored ? `${kind}: ${authored}` : kind
   }
+  const revealSearchMatch = (editor: EditorView) => {
+    const scrollContainer = viewport
+    if (!scrollContainer || !scrollContainer.isConnected || !editor.dom.isConnected) return
+    if (scrollContainer.scrollHeight <= scrollContainer.clientHeight) return
+    const searchPanel = editor.dom.querySelector<HTMLElement>(".cm-search")
+    if (!searchPanel) return
+    const coords = editor.coordsAtPos(editor.state.selection.main.head)
+    if (!coords) return
+    const vpRect = scrollContainer.getBoundingClientRect()
+    const headerRect = editor.dom.querySelector<HTMLElement>(".msg-artifact-diff__side")?.getBoundingClientRect()
+    const searchRect = searchPanel.getBoundingClientRect()
+    const viewportTop = headerRect ? Math.max(vpRect.top, headerRect.bottom) : vpRect.top
+    const delta = computeStackedDiffRevealDelta({
+      matchTop: coords.top,
+      matchBottom: coords.bottom,
+      viewportTop,
+      viewportBottom: vpRect.bottom,
+      obscuringBottomTop: searchRect.top,
+    })
+    if (delta !== 0) {
+      scrollContainer.scrollTop += delta
+    }
+  }
+  const scheduleRevealSearchMatch = (editor: EditorView) => {
+    requestAnimationFrame(() => {
+      if (merge && (merge.a === editor || merge.b === editor)) revealSearchMatch(editor)
+    })
+  }
+  const retainSearchReveal = () =>
+    EditorView.updateListener.of((update) => {
+      const queryChanged = !getSearchQuery(update.startState).eq(getSearchQuery(update.state))
+      if (!update.selectionSet && !queryChanged) return
+      if (!update.view.dom.querySelector(".cm-search")) return
+      scheduleRevealSearchMatch(update.view)
+    })
   const find = (side: "original" | "modified") => {
     takeOver()
     const current = merge
@@ -83,6 +119,7 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
     if (scrollContainer.scrollWidth > scrollContainer.clientWidth) {
       scrollContainer.scrollLeft = side === "modified" ? scrollContainer.scrollWidth - scrollContainer.clientWidth : 0
     }
+    scheduleRevealSearchMatch(editor)
   }
   const language = () => editorLanguage(artifactCodeFilename(props.payload.language))
   const [languageFailed, setLanguageFailed] = createSignal(false)
@@ -154,12 +191,12 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
       a: {
         doc: props.payload.original,
         selection: initialPosition?.original.selection,
-        extensions: [...extensions, createSideHeaderPanel("original"), originalSearch.extensions, retainSearch("original"), retainExpansion("original"), originalContent.of(codeEditorContent({ readOnly: true, ariaLabel: editorLabel("original") }))],
+        extensions: [...extensions, createSideHeaderPanel("original"), originalSearch.extensions, retainSearch("original"), retainSearchReveal(), retainExpansion("original"), originalContent.of(codeEditorContent({ readOnly: true, ariaLabel: editorLabel("original") }))],
       },
       b: {
         doc: props.payload.modified,
         selection: initialPosition?.modified.selection,
-        extensions: [...extensions, createSideHeaderPanel("modified"), modifiedSearch.extensions, retainSearch("modified"), retainExpansion("modified"), modifiedContent.of(codeEditorContent({ readOnly: true, ariaLabel: editorLabel("modified") }))],
+        extensions: [...extensions, createSideHeaderPanel("modified"), modifiedSearch.extensions, retainSearch("modified"), retainSearchReveal(), retainExpansion("modified"), modifiedContent.of(codeEditorContent({ readOnly: true, ariaLabel: editorLabel("modified") }))],
       },
       highlightChanges: true,
       gutter: true,

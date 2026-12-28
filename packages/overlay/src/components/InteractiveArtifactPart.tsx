@@ -3,6 +3,7 @@ import { parseConversationInteractiveArtifactMessagePart } from "@opencorvus-ai/
 import { captureApiAuthority } from "../services/api-state"
 import { activeProjectDirectory } from "../services/project-directory"
 import { loadSessionInteractiveArtifact, type InteractiveArtifactPayload } from "../services/interactive-artifact"
+import { interactiveArtifactReaderStateKey } from "../services/artifact-quote"
 import {
   focusRightDockArtifactTab,
   openInteractiveArtifactInRightDock,
@@ -127,7 +128,13 @@ export function InteractiveArtifactPart(props: { part: unknown; directory?: stri
   )
   const readingStateKey = () => {
     const current = artifact()!
-    return JSON.stringify(["artifact-reader", "interactive", source()?.authority.revision, source()?.directory, current.sessionID, current.id])
+    const currentSource = source()
+    return interactiveArtifactReaderStateKey({
+      authorityRevision: currentSource?.authority.revision ?? captureApiAuthority().revision,
+      directory: currentSource?.directory ?? "",
+      sessionID: current.sessionID,
+      artifactID: current.id,
+    })
   }
   const pinnedTabID = createMemo(() => {
     const current = source()

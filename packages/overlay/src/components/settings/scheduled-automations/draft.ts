@@ -136,6 +136,7 @@ export type AutomationDraftValidationBlocker =
   | "prompt"
   | "session"
   | "projects"
+  | "calendarFields"
   | "advancedRule"
 
 export function automationDraftValidationBlockers(input: Readonly<{
@@ -146,12 +147,14 @@ export function automationDraftValidationBlockers(input: Readonly<{
   selectedProjectCount: number
   preset: AutomationRecurrencePreset
   advancedRule: string
+  calendarFieldsComplete?: boolean
 }>): AutomationDraftValidationBlocker[] {
   const blockers: AutomationDraftValidationBlocker[] = []
   if (!input.name.trim()) blockers.push("name")
   if (!input.prompt.trim()) blockers.push("prompt")
   if (input.scope === "session" && !input.sessionTargetID.trim()) blockers.push("session")
   if (input.scope === "project" && input.selectedProjectCount === 0) blockers.push("projects")
+  if (input.preset !== "custom" && input.calendarFieldsComplete === false) blockers.push("calendarFields")
   if (input.preset === "custom" && !input.advancedRule.trim()) blockers.push("advancedRule")
   return blockers
 }
@@ -165,6 +168,7 @@ export function canSubmitAutomationDraft(input: Readonly<{
   selectedProjectCount: number
   preset: AutomationRecurrencePreset
   advancedRule: string
+  calendarFieldsComplete?: boolean
   dirty?: boolean
 }>): boolean {
   if (input.dirty === false || input.busy) return false

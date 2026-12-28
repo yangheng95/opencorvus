@@ -35,6 +35,11 @@ import {
   type GoalCreationDraft,
   needsBudgetIncrease,
 } from "./ContinuousGoalControl.model"
+import {
+  goalCreationDraftScope,
+  reconcileGoalCreationDraft,
+  updateGoalCreationDraft,
+} from "./goal-editor-draft"
 
 export interface ContinuousGoalControlProps {
   owner?: ContinuousGoalTarget
@@ -104,7 +109,7 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
   const turns = () => creating() ? createDraft()?.turns ?? "" : editedTurns()
   const budgetOptionsOpen = () => creating() ? createDraft()?.budgetOptionsOpen ?? false : editedBudgetOptionsOpen()
   const updateCreateDraft = (fields: Partial<Pick<GoalCreationDraft, "objective" | "tokens" | "turns" | "budgetOptionsOpen">>) =>
-    setCreateDraft((current) => current && { ...current, ...fields })
+    setCreateDraft((current) => updateGoalCreationDraft(current, fields))
   const setObjective = (value: string) => updateCreateDraft({ objective: value })
   const setTokens = (value: string) => creating() ? updateCreateDraft({ tokens: value }) : setEditedTokens(value)
   const setTurns = (value: string) => creating() ? updateCreateDraft({ turns: value }) : setEditedTurns(value)
@@ -291,14 +296,22 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
       if (next === "create") {
         const key = props.composerDraftKey
         const text = key ? composerDraftText(key) : ""
-        const scope = JSON.stringify([captureApiAuthority().revision, props.selectionEpoch, source()?.key, current?.id, key, text])
+        const scope = goalCreationDraftScope({
+          authorityRevision: captureApiAuthority().revision,
+          selectionEpoch: props.selectionEpoch,
+          sourceKey: source()?.key,
+          currentGoalID: current?.id,
+          composerDraftKey: key,
+        })
         setEditing(undefined)
-        if (createDraft()?.scope !== scope) {
-          setCreateDraft({
-            scope, objective: text, revision: captureComposerDraftRevision(key),
-            tokens: "", turns: "", budgetOptionsOpen: false,
-          })
-        }
+        setCreateDraft((draft) =>
+          reconcileGoalCreationDraft({
+            current: draft,
+            scope,
+            composerText: text,
+            composerRevision: captureComposerDraftRevision(key),
+          }),
+        )
       } else {
         setEditing(current)
         setEditedTokens(current?.tokenBudget === undefined ? "" : String(current.tokenBudget))
