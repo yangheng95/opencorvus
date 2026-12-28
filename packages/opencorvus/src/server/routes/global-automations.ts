@@ -153,6 +153,7 @@ export function GlobalAutomationRoutes() {
           ...errors(400),
         },
       }),
+      validator("query", z.object({}).strict()),
       (c) => c.json(AutomationService.list()),
     )
     .post(
@@ -364,10 +365,15 @@ export function GlobalAutomationRoutes() {
           },
         },
       }),
-      validator("query", z.object({
-        expectedRevisionId: z.string().min(1),
-        requestID: z.string().trim().min(1).max(200).optional(),
-      })),
+      validator(
+        "query",
+        z
+          .object({
+            expectedRevisionId: z.string().min(1),
+            requestID: z.string().trim().min(1).max(200).optional(),
+          })
+          .strict(),
+      ),
       (c) => {
         const { expectedRevisionId, requestID } = c.req.valid("query")
         return c.json(AutomationService.remove(c.req.param("id"), expectedRevisionId, requestID))

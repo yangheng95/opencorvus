@@ -133,7 +133,22 @@ const MissionListCommand = cmd({
       return
     }
 
-    console.log(missions.map((m) => [m.missionID, stateLabel(m.productPillar), m.title].join("  ")).join(EOL))
+    const showArchiveState = Boolean(args.archived) || missions.some((m) => m.archived !== undefined)
+    console.log(
+      missions
+        .map((m) =>
+          (showArchiveState
+            ? [
+                m.missionID,
+                stateLabel(m.productPillar),
+                m.archived !== undefined ? local("Archived", "已归档") : local("Active", "活跃"),
+                m.title,
+              ]
+            : [m.missionID, stateLabel(m.productPillar), m.title]
+          ).join("  "),
+        )
+        .join(EOL),
+    )
   },
 })
 

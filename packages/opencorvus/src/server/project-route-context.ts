@@ -86,6 +86,7 @@ const PROJECT_PERSISTED_ROUTE_PATTERNS = [
   /^DELETE \/goal\/[^/]+$/,
   /^DELETE \/task\/[^/]+$/,
   /^DELETE \/mission\/[^/]+$/,
+  /^(?:GET|POST|DELETE) \/panel\/knowledge\/memory(?:\/.*)?$/,
 ]
 
 const PROJECT_IDENTITY_PROVIDER_ROUTE_KEYS = [

@@ -48,6 +48,8 @@ export namespace SessionPromptState {
   export const cancellationReceipt = settlement.cancellationReceipt
   export const joinCancellationSettlement = settlement.joinCancellationSettlement
   export const clearCancellationReceipt = settlement.clearCancellationReceipt
+  export const hasPendingCancellationSettlement = settlement.hasPendingCancellationSettlement
+  export const subscribeCancellationSettled = settlement.subscribeCancellationSettled
   export const cancel = settlement.cancel
   export const cancelOwned = settlement.cancelOwned
   export const waitForOwnedFinish = settlement.waitForOwnedFinish

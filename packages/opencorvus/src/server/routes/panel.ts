@@ -9,6 +9,7 @@ import { PanelCapabilityQuery, PanelCapabilityResponse, panelCapabilities } from
 import { Memory } from "@/memory"
 import { MemoryFileSchema, MemorySearchResultSchema } from "@/memory/types"
 import { Instance } from "@/project/instance"
+import { PersistedProjectContext } from "@/server/persisted-project-context"
 import { Log } from "@/util/log"
 import { NotFoundError } from "@/storage/db"
 import { badRequestOrNamedErrorResponse, errors, namedErrorResponse } from "../error"
@@ -34,7 +35,7 @@ const PanelMessagePreAdmissionErrors = {
 } as const
 
 function projectId() {
-  return Instance.project.id
+  return PersistedProjectContext.currentProject().id
 }
 
 const PANEL_MEMORY_SEARCH_PREVIEW_CHARS = 1_200
@@ -138,7 +139,7 @@ export function PanelRoutes() {
             },
           },
         }),
-        validator("query", z.object({})),
+        validator("query", z.object({}).strict()),
         async (c) => {
           const files = Memory.listFiles({ projectId: projectId() })
           return c.json(files)

@@ -202,8 +202,28 @@ export function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limi
         FROM ${SessionTable}
         WHERE ${SessionTable.kind} = 'assistant'
           AND ${sessionArchiveCondition}
-          AND json_extract(${SessionTable.metadata}, '$.conversation.surface') = 'right-sidebar'
-          AND json_extract(${SessionTable.metadata}, '$.conversation.experience') IN ('chat', 'work')
+          AND (
+            (
+              json_extract(${SessionTable.metadata}, '$.conversation.surface') = 'right-sidebar'
+              AND json_extract(${SessionTable.metadata}, '$.conversation.experience') IN ('chat', 'work')
+            )
+            OR (
+              json_extract(${SessionTable.metadata}, '$.sideChat.sourceSessionID') IS NOT NULL
+              AND NOT EXISTS (
+                SELECT 1
+                FROM ${SessionTable} AS side_source
+                WHERE side_source.id = json_extract(${SessionTable.metadata}, '$.sideChat.sourceSessionID')
+                  AND side_source.project_id = ${SessionTable.project_id}
+                  AND NOT EXISTS (
+                    SELECT 1
+                    FROM ${ProtocolEventTable} AS deleted_side_source_event
+                    WHERE deleted_side_source_event.aggregate_type = 'session'
+                      AND deleted_side_source_event.aggregate_id = side_source.id
+                      AND deleted_side_source_event.type = 'session.deleted'
+                  )
+              )
+            )
+          )
           AND (
             ${matchesDirectory(SessionTable.directory)}
             OR EXISTS (
@@ -216,7 +236,7 @@ export function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limi
           AND (
             ${search ?? null} IS NULL
             OR 'chat' GLOB ${search ?? null}
-            OR json_extract(${SessionTable.metadata}, '$.conversation.experience') GLOB ${search ?? null}
+            OR COALESCE(json_extract(${SessionTable.metadata}, '$.conversation.experience'), 'chat') GLOB ${search ?? null}
             OR ${SessionTable.title} GLOB ${search ?? null}
             OR (${forkSearch ?? null} IS NOT NULL AND ${SessionTable.title} GLOB ${forkSearch ?? null})
             OR ${SessionTable.id} GLOB ${search ?? null}

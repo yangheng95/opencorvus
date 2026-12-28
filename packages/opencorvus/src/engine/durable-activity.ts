@@ -1,4 +1,4 @@
-import { and, asc, Database, desc, eq, inArray } from "@/storage/db"
+import { and, asc, Database, desc, eq, inArray, sql } from "@/storage/db"
 import { EngineArtifactTable, EngineTaskTable } from "./engine.sql"
 import { latestTaskIngressInTransaction } from "./task-stop-fence"
 import { interactionRowsInTransaction, listMissionTaskRoots, projectInteractionRowInTransaction, projectTaskRowInTransaction, type TaskRow } from "./store"
@@ -287,20 +287,87 @@ export function readMissionDurableActivity(input: {
       .orderBy(desc(ProtocolEventTable.seq))
       .limit(1)
       .get()
-    if (missionClosure) {
+    const missionGoalEvent = db
+      .select({
+        id: ProtocolEventTable.id,
+        seq: ProtocolEventTable.seq,
+        type: ProtocolEventTable.type,
+        emitted_at: ProtocolEventTable.emitted_at,
+      })
+      .from(ProtocolEventTable)
+      .where(
+        and(
+          eq(ProtocolEventTable.aggregate_type, "session"),
+          eq(ProtocolEventTable.aggregate_id, input.sessionID),
+          inArray(ProtocolEventTable.type, [
+            "continuous_goal.created",
+            "continuous_goal.updated",
+            "continuous_goal.continuation_requested",
+          ]),
+        ),
+      )
+      .orderBy(desc(ProtocolEventTable.seq))
+      .limit(1)
+      .get()
+    const missionGoalUsage = db.all<{ count: number; latest_emitted_at: number | null; total_tokens: number }>(sql`
+      SELECT
+        count(*) AS count,
+        max(e.emitted_at) AS latest_emitted_at,
+        coalesce(sum(u.total_tokens), 0) AS total_tokens
+      FROM protocol_event e
+      LEFT JOIN provider_usage_event u ON u.id = json_extract(e.payload, '$.usage_id')
+      WHERE e.aggregate_type = 'stream'
+        AND e.type = 'continuous_goal.usage'
+        AND e.aggregate_id IN (
+          SELECT id
+          FROM protocol_event
+          WHERE aggregate_type = 'session'
+            AND aggregate_id = ${input.sessionID}
+            AND type = 'continuous_goal.created'
+        )
+    `)[0]
+    if (missionClosure || missionGoalEvent || (missionGoalUsage && missionGoalUsage.count > 0)) {
       const rootKey = `session:${input.sessionID}`
       const rootRow = unique.get(rootKey)
       if (rootRow) {
         unique.set(rootKey, {
           ...rootRow,
-          time_updated: Math.max(rootRow.time_updated, missionClosure.emitted_at),
+          time_updated: Math.max(
+            rootRow.time_updated,
+            missionClosure?.emitted_at ?? 0,
+            missionGoalEvent?.emitted_at ?? 0,
+            missionGoalUsage?.latest_emitted_at ?? 0,
+          ),
           revision: revisionDigest({
             session: rootRow.revision,
-            missionClosure: {
-              seq: missionClosure.seq,
-              type: missionClosure.type,
-              emitted_at: missionClosure.emitted_at,
-            },
+            ...(missionClosure
+              ? {
+                  missionClosure: {
+                    seq: missionClosure.seq,
+                    type: missionClosure.type,
+                    emitted_at: missionClosure.emitted_at,
+                  },
+                }
+              : {}),
+            ...(missionGoalEvent
+              ? {
+                  missionGoalEvent: {
+                    id: missionGoalEvent.id,
+                    seq: missionGoalEvent.seq,
+                    type: missionGoalEvent.type,
+                    emitted_at: missionGoalEvent.emitted_at,
+                  },
+                }
+              : {}),
+            ...(missionGoalUsage && missionGoalUsage.count > 0
+              ? {
+                  missionGoalUsage: {
+                    count: missionGoalUsage.count,
+                    latest_emitted_at: missionGoalUsage.latest_emitted_at,
+                    total_tokens: missionGoalUsage.total_tokens,
+                  },
+                }
+              : {}),
           }),
         })
       }

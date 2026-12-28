@@ -52,6 +52,36 @@ export type CancellationReceipt = CleanupReceipt & {
 export const cancellationReceipts = new Map<string, CancellationReceipt>()
 // Successors can themselves be cancelled while an older generation is still retrying.
 export const retainedCleanup = new Map<string, Map<AbortSignal, CleanupReceipt>>()
+const cancellationSettledListeners = new Map<string, Set<() => void>>()
+
+function notifyCancellationSettled(sessionID: string): void {
+  const listeners = cancellationSettledListeners.get(sessionID)
+  if (!listeners || listeners.size === 0) return
+  for (const listener of [...listeners]) {
+    try {
+      listener()
+    } catch {}
+  }
+}
+
+export function hasPendingCancellationSettlement(sessionID: string): boolean {
+  return cancellationReceipts.has(sessionID)
+}
+
+export function subscribeCancellationSettled(sessionID: string, listener: () => void): () => void {
+  const listeners = cancellationSettledListeners.get(sessionID) ?? new Set<() => void>()
+  listeners.add(listener)
+  cancellationSettledListeners.set(sessionID, listeners)
+  let disposed = false
+  return () => {
+    if (disposed) return
+    disposed = true
+    const current = cancellationSettledListeners.get(sessionID)
+    if (!current) return
+    current.delete(listener)
+    if (current.size === 0) cancellationSettledListeners.delete(sessionID)
+  }
+}
 
 /** Close this owner's admission before publishing its terminal result. */
 export function beginTermination(sessionID: string, owner: AbortSignal, directory?: string): boolean {
@@ -88,6 +118,7 @@ export function adoptRetainedCleanup(sessionID: string, receipt: CleanupReceipt)
     generations.set(receipt.owner, receipt)
     retainedCleanup.set(sessionID, generations)
     cancellationReceipts.delete(sessionID)
+    notifyCancellationSettled(sessionID)
   }
   if (receipt.retryTimer) {
     clearTimeout(receipt.retryTimer)
@@ -120,7 +151,10 @@ function startCleanupRetry(sessionID: string, receipt: CleanupReceipt): void {
         receipt.settle()
         if (isCancellation(receipt) && !receipt.settlementRequired) {
           receipt.reuse()
-          if (cancellationReceipts.get(sessionID) === receipt) cancellationReceipts.delete(sessionID)
+          if (cancellationReceipts.get(sessionID) === receipt) {
+            cancellationReceipts.delete(sessionID)
+            notifyCancellationSettled(sessionID)
+          }
         }
       },
       (error) => {
@@ -192,6 +226,7 @@ export function clearCancellationReceipt(sessionID: string, owner: AbortSignal):
   if (receipt?.owner !== owner || receipt.outcome !== "succeeded") return
   receipt.reuse()
   cancellationReceipts.delete(sessionID)
+  notifyCancellationSettled(sessionID)
 }
 
 function cancelMatch(

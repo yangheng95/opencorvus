@@ -44,6 +44,10 @@ export const ProviderUsageEventTable = sqliteTable(
     session_id: text(),
     /** Projected Agent identity inside that Session. */
     agent_id: text(),
+    /** Authoritative Provider activity request ID linking a measured receipt to its attempt. */
+    provider_activity_id: text(),
+    /** Zero-based physical step ordinal inside the owning stream/activity. */
+    step_ordinal: integer(),
   },
   (table) => [
     index("provider_usage_event_time_idx").on(table.occurred_at, table.id),
@@ -51,6 +55,7 @@ export const ProviderUsageEventTable = sqliteTable(
     index("provider_usage_event_session_time_idx").on(table.session_id, table.occurred_at, table.id),
     index("provider_usage_event_provider_time_idx").on(table.provider_id, table.occurred_at, table.id),
     index("provider_usage_event_model_time_idx").on(table.provider_id, table.model_id, table.occurred_at, table.id),
+    index("provider_usage_event_activity_idx").on(table.provider_activity_id),
   ],
 )
 
@@ -67,11 +72,16 @@ export const ProviderUnmeasuredAttemptTable = sqliteTable(
     project_id: text(),
     session_id: text(),
     outcome: text().notNull().$type<UnmeasuredProviderAttemptOutcome>(),
+    /** Non-content model dimensions preserved across physical session deletion for per-model breakdowns. */
+    provider_id: text(),
+    model_id: text(),
+    agent_id: text(),
   },
   (table) => [
     check("provider_unmeasured_attempt_outcome_check", sql`${table.outcome} IN ('aborted', 'failed')`),
     index("provider_unmeasured_attempt_time_idx").on(table.occurred_at, table.request_id),
     index("provider_unmeasured_attempt_session_time_idx").on(table.session_id, table.occurred_at, table.request_id),
     index("provider_unmeasured_attempt_project_time_idx").on(table.project_id, table.occurred_at, table.request_id),
+    index("provider_unmeasured_attempt_model_time_idx").on(table.provider_id, table.model_id, table.occurred_at, table.request_id),
   ],
 )

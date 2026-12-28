@@ -22,6 +22,7 @@ import { MessageTable, SessionTable } from "@/session/session.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { Database, and, eq, inArray, isNull, sql } from "@/storage/db"
 import { rightSidebarConversationExperience } from "@/chat/identity"
+import { sideChatIdentity } from "@/chat/side-chat-identity"
 import { sessionForkLineage } from "@/session/fork-lineage"
 import { basenameOfPath } from "@/artifact-space/classify"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
@@ -214,6 +215,35 @@ function buildChatForkProjectionContext(
   }
 }
 
+function orphanedSideChatProjection(
+  db: Database.TxOrDb,
+  session: Session.Info,
+): { sourceSessionID: string; sourceAvailable: false; experience: "chat" | "work" } | undefined {
+  const sideChat = sideChatIdentity(session.metadata)
+  if (!sideChat) return undefined
+  const liveSource = db
+    .select({ id: SessionTable.id })
+    .from(SessionTable)
+    .where(
+      and(
+        eq(SessionTable.id, sideChat.sourceSessionID),
+        eq(SessionTable.project_id, session.projectID),
+        sessionNotDeletedSql(SessionTable.id),
+      ),
+    )
+    .get()
+  if (liveSource) return undefined
+  const sourceRow = db
+    .select({ metadata: SessionTable.metadata })
+    .from(SessionTable)
+    .where(and(eq(SessionTable.id, sideChat.sourceSessionID), eq(SessionTable.project_id, session.projectID)))
+    .get()
+  const rawExperience = (sourceRow?.metadata as { conversation?: { experience?: unknown } } | null | undefined)
+    ?.conversation?.experience
+  const experience = rawExperience === "work" ? "work" : "chat"
+  return { sourceSessionID: sideChat.sourceSessionID, sourceAvailable: false, experience }
+}
+
 /** The selected reader has its own identity; active sidebar membership is not ownership. */
 export async function readWorkLedgerSelection(input: { kind: "task" | "session"; id: string; directory: string }): Promise<WorkLedgerArchiveRowValue> {
   const unavailable = () => new NotFoundError({ message: "Selected Work Ledger item is unavailable in this Project and directory." })
@@ -238,11 +268,15 @@ export async function readWorkLedgerSelection(input: { kind: "task" | "session";
         latestTaskSettledAtMap(db, record.tasks.map((task) => task.id)),
       )
     }
-    if (rightSidebarConversationExperience(session)) {
+    const orphanedSideChat = rightSidebarConversationExperience(session)
+      ? undefined
+      : orphanedSideChatProjection(db, session)
+    if (rightSidebarConversationExperience(session) || orphanedSideChat) {
       return workLedgerChatFromSession(
         session,
         latestSessionSettledAtMap(db, [session.id]),
         buildChatForkProjectionContext(db, [session]),
+        orphanedSideChat,
       )
     }
     throw unavailable()
@@ -388,8 +422,9 @@ function workLedgerChatFromSession(
   session: Session.Info,
   sessionSettledAt: ReadonlyMap<string, number>,
   forkContext: ChatForkProjectionContext,
+  orphanedSideChat?: { sourceSessionID: string; sourceAvailable: false; experience: "chat" | "work" },
 ) {
-  const experience = rightSidebarConversationExperience(session)
+  const experience = rightSidebarConversationExperience(session) ?? orphanedSideChat?.experience
   if (!experience) throw new Error(`Work Ledger conversation candidate ${session.id} is missing its experience`)
   const lastSettledAt = sessionSettledAt.get(session.id)
   const owningWorktree = forkContext.projectWorktrees.get(session.projectID)
@@ -432,6 +467,14 @@ function workLedgerChatFromSession(
         }
       : {}),
     ...(forkCount !== undefined && forkCount > 0 ? { forkCount } : {}),
+    ...(orphanedSideChat
+      ? {
+          sideChat: {
+            sourceSessionID: orphanedSideChat.sourceSessionID,
+            sourceAvailable: orphanedSideChat.sourceAvailable,
+          },
+        }
+      : {}),
   })
 }
 
@@ -487,8 +530,13 @@ function listWorkLedgerProjection(input: WorkLedgerListInput) {
             taskSettledAt,
           )
         }
-        case "chat":
-          return workLedgerChatFromSession(resolvedSessions.get(candidate.id)!, sessionSettledAt, chatForkContext)
+        case "chat": {
+          const session = resolvedSessions.get(candidate.id)!
+          const orphanedSideChat = rightSidebarConversationExperience(session)
+            ? undefined
+            : orphanedSideChatProjection(db, session)
+          return workLedgerChatFromSession(session, sessionSettledAt, chatForkContext, orphanedSideChat)
+        }
         case "task":
           return workLedgerTaskFromTaskID(candidate.id, interactionCounts, taskSettledAt)
         default: {

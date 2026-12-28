@@ -86,11 +86,31 @@ export function recordProviderActivityEvent(assistantMessageID: string, event: L
     db.insert(ProviderActivityOutcomeTable).values({ id, request_id: event.id, data, time_created: event.ts }).run()
     if (event.outcome === "aborted" || event.outcome === "failed") {
       const owner = db
-        .select({ sessionID: MessageTable.session_id, projectID: SessionTable.project_id })
+        .select({
+          sessionID: MessageTable.session_id,
+          projectID: SessionTable.project_id,
+          messageData: MessageTable.data,
+        })
         .from(MessageTable)
         .leftJoin(SessionTable, eq(SessionTable.id, MessageTable.session_id))
         .where(eq(MessageTable.id, assistantMessageID))
         .get()
+      const messageRecord =
+        owner?.messageData && typeof owner.messageData === "object"
+          ? (owner.messageData as { role?: unknown; providerID?: unknown; modelID?: unknown; agent?: unknown })
+          : undefined
+      const assistantProviderID =
+        messageRecord?.role === "assistant" && typeof messageRecord.providerID === "string"
+          ? messageRecord.providerID
+          : null
+      const assistantModelID =
+        messageRecord?.role === "assistant" && typeof messageRecord.modelID === "string"
+          ? messageRecord.modelID
+          : null
+      const assistantAgentID =
+        messageRecord?.role === "assistant" && typeof messageRecord.agent === "string"
+          ? messageRecord.agent
+          : null
       db.insert(ProviderUnmeasuredAttemptTable)
         .values({
           request_id: event.id,
@@ -98,6 +118,9 @@ export function recordProviderActivityEvent(assistantMessageID: string, event: L
           project_id: owner?.projectID ?? null,
           session_id: owner?.sessionID ?? null,
           outcome: event.outcome,
+          provider_id: assistantProviderID,
+          model_id: assistantModelID,
+          agent_id: assistantAgentID,
         })
         .onConflictDoNothing()
         .run()

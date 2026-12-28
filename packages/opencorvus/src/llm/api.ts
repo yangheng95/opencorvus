@@ -40,9 +40,9 @@ export function streamText<
     maxRetries?: never
     streamRetries?: never
     usagePurpose?: UsagePurpose
-    /** Session/Agent that owns this Provider call, so the usage ledger can be grouped by
-     *  worker instead of re-derived from transcript timestamps. */
-    usageAttribution?: { sessionID?: string; agentID?: string }
+    /** Session/Agent/Activity that owns this Provider call, so the usage ledger can be grouped by
+     *  worker and linked directly to its physical attempt. */
+    usageAttribution?: { sessionID?: string; agentID?: string; providerActivityID?: string }
     onUsageRecorded?: Parameters<typeof import("@/usage").UsageLedger.record>[0]["onRecorded"]
     reservationForStep?: (step: number) => string | undefined
   },
@@ -83,6 +83,8 @@ export function streamText<
             billing: normalized.billing,
             sessionID: usageAttribution?.sessionID,
             agentID: usageAttribution?.agentID,
+            providerActivityID: usageAttribution?.providerActivityID,
+            stepOrdinal: event.stepNumber,
             onRecorded: onUsageRecorded,
             callID: reservationForStep?.(event.stepNumber),
           })

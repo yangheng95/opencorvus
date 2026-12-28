@@ -1,4 +1,5 @@
 import { PROVIDER_UNMEASURED_ATTEMPT_V34_DDL } from "./migrations/provider-unmeasured-attempt-v34"
+import { USAGE_ATTRIBUTION_DIMENSIONS_V35_DDL } from "./migrations/usage-attribution-dimensions-v35"
 import { PROVIDER_USAGE_PROJECT_ATTRIBUTION_V33_DDL } from "./migrations/provider-usage-project-attribution-v33"
 import { RSI_RECEIPTS_V27_DDL } from "./migrations/rsi-receipts-v27"
 import { ARTIFACT_SPACE_COHERENCE_V29_DDL } from "./migrations/artifact-space-coherence-v29"
@@ -217,6 +218,11 @@ const incrementalColumns = new Set<Column>([
   ApplicationSchema.RsiFrictionEventTable.occurrence_id,
   ApplicationSchema.RsiBudgetReservationTable.run_id,
   ApplicationSchema.ProviderUsageEventTable.project_id,
+  ApplicationSchema.ProviderUsageEventTable.provider_activity_id,
+  ApplicationSchema.ProviderUsageEventTable.step_ordinal,
+  ApplicationSchema.ProviderUnmeasuredAttemptTable.provider_id,
+  ApplicationSchema.ProviderUnmeasuredAttemptTable.model_id,
+  ApplicationSchema.ProviderUnmeasuredAttemptTable.agent_id,
 ])
 const incrementalTables = new Set<AnySQLiteTable>([
   ApplicationSchema.GlobalUserMemoryNoteTable,
@@ -358,4 +364,5 @@ export const SCHEMA_DDL = [
   ARTIFACT_SPACE_COHERENCE_V29_DDL,
   PROVIDER_USAGE_PROJECT_ATTRIBUTION_V33_DDL,
   PROVIDER_UNMEASURED_ATTEMPT_V34_DDL,
+  USAGE_ATTRIBUTION_DIMENSIONS_V35_DDL,
 ].join("\n\n")

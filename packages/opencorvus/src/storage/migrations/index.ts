@@ -3,6 +3,10 @@ import {
   migrateProviderUnmeasuredAttemptV34,
 } from "./provider-unmeasured-attempt-v34"
 import {
+  USAGE_ATTRIBUTION_DIMENSIONS_V35_DDL,
+  migrateUsageAttributionDimensionsV35,
+} from "./usage-attribution-dimensions-v35"
+import {
   PROVIDER_USAGE_PROJECT_ATTRIBUTION_V33_DDL,
   migrateProviderUsageProjectAttributionV33,
 } from "./provider-usage-project-attribution-v33"
@@ -208,5 +212,11 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
     name: "Persist content-free unmeasured interrupted provider attempts across session deletion",
     sql: PROVIDER_UNMEASURED_ATTEMPT_V34_DDL,
     migrate: migrateProviderUnmeasuredAttemptV34,
+  },
+  {
+    version: 35,
+    name: "Persist provider activity step identity on usage events and non-content model dimensions on unmeasured attempts",
+    sql: USAGE_ATTRIBUTION_DIMENSIONS_V35_DDL,
+    migrate: migrateUsageAttributionDimensionsV35,
   },
 ]

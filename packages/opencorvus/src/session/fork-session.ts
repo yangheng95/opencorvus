@@ -74,7 +74,7 @@ export function createSessionFork({
       isolation: ForkIsolationMode.optional(),
       settledOnly: z.boolean().optional(),
       permission: Info.shape.permission,
-      title: z.string().optional(),
+      title: z.string().trim().min(1).max(200).optional(),
       metadata: z.record(z.string(), z.unknown()).optional(),
     }),
     async (input) => {

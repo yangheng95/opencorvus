@@ -50,10 +50,13 @@ export namespace UsageLedger {
     projectID?: string
     sessionID?: string
     agentID?: string
+    providerActivityID?: string
+    stepOrdinal?: number
     callID?: string
     onRecorded?: (usageID: string, db: Database.TxOrDb) => void
   }): string {
     if (input.occurredAt !== undefined) assertNonNegativeSafeInteger(input.occurredAt, "occurredAt")
+    if (input.stepOrdinal !== undefined) assertNonNegativeSafeInteger(input.stepOrdinal, "stepOrdinal")
     assertNonNegativeSafeInteger(input.tokens.input, "tokens.input")
     assertNonNegativeSafeInteger(input.tokens.output, "tokens.output")
     assertNonNegativeSafeInteger(input.tokens.reasoning, "tokens.reasoning")
@@ -98,6 +101,8 @@ export namespace UsageLedger {
           project_id: effectiveProjectID,
           session_id: effectiveSessionID,
           agent_id: original ? original.agent_id : input.agentID ?? null,
+          provider_activity_id: original?.provider_activity_id ?? input.providerActivityID ?? null,
+          step_ordinal: original?.step_ordinal ?? input.stepOrdinal ?? null,
         })
         .run()
       if (input.callID && RsiBudgetLedger.bindUsageInTransaction(db, input.callID, id).usage_id !== id)
@@ -432,9 +437,16 @@ export namespace UsageStats {
     return ((current - previous) / previous) * 100
   }
 
+  type InterruptedRangeBreakdown = {
+    total: number
+    byProvider: ReadonlyMap<string, number>
+    byModel: ReadonlyMap<string, { providerID: string; modelID: string; count: number }>
+  }
+
   function summaryRows(
     records: readonly Record[],
     totalTokens: number,
+    interrupted?: Pick<InterruptedRangeBreakdown, "byProvider" | "byModel">,
   ): { providers: z.infer<typeof ProviderRow>[]; models: z.infer<typeof ModelRow>[] } {
     const providers = new Map<string, { summary: MutableSummary; models: Set<string> }>()
     const models = new Map<string, { providerID: string; modelID: string; summary: MutableSummary }>()
@@ -453,14 +465,33 @@ export namespace UsageStats {
       addRecord(model.summary, record)
       models.set(key, model)
     }
+    if (interrupted) {
+      for (const [providerID, count] of interrupted.byProvider) {
+        if (count <= 0 || providers.has(providerID)) continue
+        providers.set(providerID, { summary: emptySummary(), models: new Set<string>() })
+      }
+      for (const [key, item] of interrupted.byModel) {
+        if (item.count <= 0) continue
+        const provider = providers.get(item.providerID) ?? { summary: emptySummary(), models: new Set<string>() }
+        provider.models.add(item.modelID)
+        providers.set(item.providerID, provider)
+        if (!models.has(key)) {
+          models.set(key, { providerID: item.providerID, modelID: item.modelID, summary: emptySummary() })
+        }
+      }
+    }
     const ordering = (left: { summary: Summary }, right: { summary: Summary }) =>
-      right.summary.tokens.total - left.summary.tokens.total || right.summary.costUSD - left.summary.costUSD
+      right.summary.tokens.total - left.summary.tokens.total ||
+      right.summary.costUSD - left.summary.costUSD ||
+      (right.summary.unmeasuredInterruptedAttempts ?? 0) - (left.summary.unmeasuredInterruptedAttempts ?? 0)
     const clampShare = (part: number) =>
       totalTokens <= 0 ? 0 : Math.min(1, Math.max(0, part / totalTokens))
     return {
       providers: [...providers.entries()]
         .map(([providerID, value]) => {
-          const summary = finishSummary(value.summary, `providers.${providerID}`)
+          const base = finishSummary(value.summary, `providers.${providerID}`)
+          const unmeasured = interrupted?.byProvider.get(providerID) ?? 0
+          const summary = unmeasured > 0 ? { ...base, unmeasuredInterruptedAttempts: unmeasured } : base
           return {
             providerID,
             modelCount: value.models.size,
@@ -469,9 +500,11 @@ export namespace UsageStats {
           }
         })
         .sort((left, right) => ordering(left, right) || left.providerID.localeCompare(right.providerID)),
-      models: [...models.values()]
-        .map((value) => {
-          const summary = finishSummary(value.summary, `models.${value.providerID}/${value.modelID}`)
+      models: [...models.entries()]
+        .map(([key, value]) => {
+          const base = finishSummary(value.summary, `models.${value.providerID}/${value.modelID}`)
+          const unmeasured = interrupted?.byModel.get(key)?.count ?? 0
+          const summary = unmeasured > 0 ? { ...base, unmeasuredInterruptedAttempts: unmeasured } : base
           return {
             providerID: value.providerID,
             modelID: value.modelID,
@@ -518,10 +551,13 @@ export namespace UsageStats {
     return Number(row?.count ?? 0)
   }
 
-  function countInterruptedAttemptsInRange(start: number, end: number): number {
+  function interruptedBreakdownInRange(start: number, end: number): InterruptedRangeBreakdown {
     return Database.use((db) => {
-      const row = db
-        .select({ count: sql<number>`count(*)` })
+      const rows = db
+        .select({
+          providerID: ProviderUnmeasuredAttemptTable.provider_id,
+          modelID: ProviderUnmeasuredAttemptTable.model_id,
+        })
         .from(ProviderUnmeasuredAttemptTable)
         .where(
           and(
@@ -529,8 +565,21 @@ export namespace UsageStats {
             lt(ProviderUnmeasuredAttemptTable.occurred_at, end),
           ),
         )
-        .get()
-      return Number(row?.count ?? 0)
+        .all()
+      const byProvider = new Map<string, number>()
+      const byModel = new Map<string, { providerID: string; modelID: string; count: number }>()
+      for (const row of rows) {
+        if (row.providerID) {
+          byProvider.set(row.providerID, (byProvider.get(row.providerID) ?? 0) + 1)
+          if (row.modelID) {
+            const key = JSON.stringify([row.providerID, row.modelID])
+            const existing = byModel.get(key)
+            if (existing) existing.count += 1
+            else byModel.set(key, { providerID: row.providerID, modelID: row.modelID, count: 1 })
+          }
+        }
+      }
+      return { total: rows.length, byProvider, byModel }
     })
   }
 
@@ -544,16 +593,24 @@ export namespace UsageStats {
     return interrupted > 0 ? { ...summary, unmeasuredInterruptedAttempts: interrupted } : summary
   }
 
-  export function summarize(records: readonly Record[]) {
+  export function summarize(
+    records: readonly Record[],
+    interrupted?: Pick<InterruptedRangeBreakdown, "byProvider" | "byModel">,
+  ) {
     const summary = totalsFor(records)
-    return { summary, ...summaryRows(records, summary.tokens.total) }
+    return { summary, ...summaryRows(records, summary.tokens.total, interrupted) }
   }
 
   export function aggregate(
     records: readonly Record[],
     window: Window,
     official: OfficialUsage.Result = OfficialUsage.empty(),
-    interrupted?: { current: number; previous: number },
+    interrupted?: {
+      current: number
+      previous: number
+      byProvider?: ReadonlyMap<string, number>
+      byModel?: ReadonlyMap<string, { providerID: string; modelID: string; count: number }>
+    },
   ): Response {
     const currentRecords = records.filter(
       (record) => record.occurredAt >= window.current.start && record.occurredAt < window.current.end,
@@ -561,7 +618,12 @@ export namespace UsageStats {
     const previousRecords = records.filter(
       (record) => record.occurredAt >= window.previous.start && record.occurredAt < window.previous.end,
     )
-    const { summary: baseCurrentSummary, ...rows } = summarize(currentRecords)
+    const { summary: baseCurrentSummary, ...rows } = summarize(
+      currentRecords,
+      interrupted?.byProvider && interrupted?.byModel
+        ? { byProvider: interrupted.byProvider, byModel: interrupted.byModel }
+        : undefined,
+    )
     const basePreviousSummary = totalsFor(previousRecords)
     const currentSummary =
       interrupted && interrupted.current > 0
@@ -653,9 +715,13 @@ export namespace UsageStats {
     const query = Query.parse(input)
     const window = resolveWindow(query)
     const recorded = records(window)
+    const currentInterrupted = interruptedBreakdownInRange(window.current.start, window.current.end)
+    const previousInterrupted = interruptedBreakdownInRange(window.previous.start, window.previous.end)
     const interrupted = {
-      current: countInterruptedAttemptsInRange(window.current.start, window.current.end),
-      previous: countInterruptedAttemptsInRange(window.previous.start, window.previous.end),
+      current: currentInterrupted.total,
+      previous: previousInterrupted.total,
+      byProvider: currentInterrupted.byProvider,
+      byModel: currentInterrupted.byModel,
     }
     const local = aggregate(recorded, window, OfficialUsage.empty(), interrupted)
     const official = await OfficialUsage.read({

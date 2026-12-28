@@ -65,8 +65,14 @@ export function boundedSessionSnapshot(data: string) {
   return { data: JSON.stringify(overflow), overflow: true }
 }
 
-function selectedSessionEvent(event: ProtocolEventView) {
-  if (event.type !== SessionMetadataEvent.shape.type.value) return protocolSessionEvent(event)
+function selectedSessionEvent(event: ProtocolEventView, options?: { historicalReconnect?: boolean }) {
+  if (event.type !== SessionMetadataEvent.shape.type.value) {
+    const projected = protocolSessionEvent(event)
+    if (options?.historicalReconnect && event.type === "session.error" && projected.notify && projected.notify.tier < 3) {
+      return { ...projected, notify: { tier: 3 as const } }
+    }
+    return projected
+  }
   return SessionMetadataEvent.parse({
     event_id: event.id,
     session_id: event.sessionID,
@@ -78,6 +84,36 @@ function selectedSessionEvent(event: ProtocolEventView) {
     summary: event.summary,
     payload: event.payload,
   })
+}
+
+function isHistoricalSessionErrorSuperseded(
+  treeSessionID: string,
+  error: ProtocolEventView,
+  transcript: readonly { info: { sessionID: string; role: string; time: { created: number; completed?: number }; error?: unknown } }[],
+): boolean {
+  const errorAt = error.time.emitted
+  // Any subsequent settled non-error assistant reply in the same session supersedes an older error.
+  for (const entry of transcript) {
+    if (entry.info.sessionID !== treeSessionID || entry.info.role !== "assistant") continue
+    const completedAt = entry.info.time.completed
+    if (completedAt !== undefined && completedAt > errorAt && !entry.info.error) return true
+  }
+  // Any subsequent successful session control (e.g. a later compaction that succeeded after an earlier not_smaller error)
+  // or settled non-error assistant_turn in SessionEventLog supersedes the older error.
+  const recentEvents = SessionEventLog.list(treeSessionID, { limit: 64 })
+  for (const row of recentEvents) {
+    if (row.time_created <= errorAt) continue
+    if (row.kind === "assistant_turn") {
+      const completedAt = row.payload?.completed_at
+      const hasError = Boolean(row.payload?.error)
+      if (typeof completedAt === "number" && completedAt > errorAt && !hasError) return true
+    }
+    if (row.kind === "session_control") {
+      const status = row.payload?.status
+      if (status === "succeeded" || status === "completed") return true
+    }
+  }
+  return false
 }
 
 function includeSessionTreeEvent(
@@ -384,12 +420,18 @@ export function SessionEventRoutes() {
                 cleanup()
                 return
               }
+              const historicalReconnectIDs = new Set<string>()
               if (initial) {
                 const reconnectEvents = [
                   ...connectionConversation.executionEvents,
                   ...[...sessionTreeIDs].flatMap((treeSessionID) => {
                     const error = ProtocolStore.latestSessionEvent(treeSessionID, "session.error")
-                    return error ? [error] : []
+                    if (!error) return []
+                    if (isHistoricalSessionErrorSuperseded(treeSessionID, error, connectionConversation.transcript)) {
+                      return []
+                    }
+                    historicalReconnectIDs.add(error.id)
+                    return [error]
                   }),
                 ].sort((left, right) => left.time.emitted - right.time.emitted || left.id.localeCompare(right.id))
                 deliverExecution()
@@ -404,7 +446,15 @@ export function SessionEventRoutes() {
               bufferingProtocolEvents = false
               const releaseWrites = bufferedProtocolEvents
                 .splice(0)
-                .map((event) => writeData(JSON.stringify(selectedSessionEvent(event))))
+                .map((event) =>
+                  writeData(
+                    JSON.stringify(
+                      selectedSessionEvent(event, {
+                        historicalReconnect: historicalReconnectIDs.has(event.id),
+                      }),
+                    ),
+                  ),
+                )
               bufferedBytes = 0
               seenProtocolEventIDs.clear()
               supersededIDs.clear()

@@ -33,8 +33,12 @@ export function httpQueryLimitWithDefault(max: number, fallback: number) {
 export const HttpQueryLimit = httpQueryLimit(200)
 
 const ArchiveTimestamp = z.number().int().positive()
-export const ArchiveDeleteQuery = z.object({ expectedArchivedAt: decimalCursor(ArchiveTimestamp).optional() })
-export const SessionArchiveDeleteQuery = z.object({ expectedArchivedAt: decimalCursor(SessionArchiveTimestamp).optional() })
+export const ArchiveDeleteQuery = z
+  .object({ expectedArchivedAt: decimalCursor(ArchiveTimestamp).optional() })
+  .strict()
+export const SessionArchiveDeleteQuery = z
+  .object({ expectedArchivedAt: decimalCursor(SessionArchiveTimestamp).optional() })
+  .strict()
 export const ArchiveDeleteBody = TaskCancellationRequestBody.extend({ expectedArchivedAt: ArchiveTimestamp.optional() })
 
 export const HttpEventCursor = decimalCursor(z.number().int().nonnegative())

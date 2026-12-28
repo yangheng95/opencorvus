@@ -517,9 +517,49 @@ export namespace Ripgrep {
     return args
   }
 
+  function normalizeCandidateKey(rawPath: string): string {
+    const normalized = path
+      .normalize(rawPath)
+      .replace(/\\/g, "/")
+      .replace(/^\.\//, "")
+      .replace(/^\/+|\/+$/g, "")
+    return process.platform === "win32" ? normalized.toLowerCase() : normalized
+  }
+
+  /**
+   * Ripgrep skips `--glob` filters on explicit file operands. When both an
+   * explicit file `path` and `glob` are given, walk its immediate parent
+   * directory with `--max-depth 1` through the same ripgrep glob engine and
+   * intersect with the exact target file.
+   */
+  async function matchExplicitFileAgainstGlobs(
+    input: HostQuery,
+  ): Promise<{ isExplicitFile: false } | { isExplicitFile: true; matchedFile: string | undefined }> {
+    if (!input.path || !input.glob || input.glob.length === 0) return { isExplicitFile: false }
+    const resolved = path.resolve(input.cwd, input.path)
+    const stat = await fs.stat(resolved).catch(() => undefined)
+    if (!stat?.isFile()) return { isExplicitFile: false }
+    const relFromCwd = path.relative(input.cwd, resolved)
+    const targetKey = normalizeCandidateKey(relFromCwd)
+    const parentRaw = path.dirname(relFromCwd)
+    const parentArg = !parentRaw || parentRaw === "." ? "." : parentRaw
+    const args = ["--files", "--null", "--max-depth", "1", ...hostArgs(input), "--", parentArg]
+    for await (const candidate of frames({ ...input, owner: "host" }, args, "files")) {
+      if (normalizeCandidateKey(candidate) === targetKey) {
+        return { isExplicitFile: true, matchedFile: candidate }
+      }
+    }
+    return { isExplicitFile: true, matchedFile: undefined }
+  }
+
   // Use the same walk (including ignores and glob precedence), then match the
   // immutable text we actually read. Explicit path arguments bypass rg ignores.
   export async function* hostCandidates(input: HostQuery) {
+    const explicit = await matchExplicitFileAgainstGlobs(input)
+    if (explicit.isExplicitFile) {
+      if (explicit.matchedFile) yield explicit.matchedFile
+      return
+    }
     const args = ["--files", "--null", ...hostArgs(input)]
     if (input.path) args.push("--", input.path)
     yield* frames({ ...input, owner: "host" }, args, "files")
@@ -580,6 +620,8 @@ export namespace Ripgrep {
     if (input.limit !== undefined && (!Number.isInteger(input.limit) || input.limit <= 0)) {
       throw new RangeError(`Ripgrep limit must be a positive integer, got ${input.limit}`)
     }
+    const explicit = await matchExplicitFileAgainstGlobs(input)
+    if (explicit.isExplicitFile && !explicit.matchedFile) return []
     const args = hostArgs(input)
     if (input.limit !== undefined) args.push("--sort=path")
     args.push("--", input.pattern)

@@ -96,15 +96,16 @@ export async function settleInboxOnLoopExit(input: {
 }): Promise<void> {
   if (!isInboxEligibleSession(input.session)) return
   const sessionID = input.session.id
-  if (!SessionInbox.hasPending(sessionID, { includeClaim: true })) return
   // The turn's serving lease ends before this detached finalizer runs.
-  // Publish under the original project and observe any successor on re-entry.
+  // Publish under the original project and observe any successor on re-entry,
+  // including empty-queue standby transitions so live feeds stop advertising
+  // `steer: true` after the executing turn settles.
   await InstanceLifecycleContext.use().reenter({
     directory: input.directory,
     admission: "identity",
     fn: () => {
       SessionInbox.recoverDeadOwnerClaim(sessionID)
-      if (SessionInbox.hasPending(sessionID)) SessionInbox.publishCurrentView(sessionID)
+      SessionInbox.publishCurrentView(sessionID, { ifChanged: true })
     },
   })
 }

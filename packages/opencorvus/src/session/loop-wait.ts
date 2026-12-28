@@ -129,6 +129,7 @@ export async function beginStandby(input: StandbyInput) {
     await SessionPromptState.enterStandby(input.sessionID, input.abort, {
       idle: input.waitingControlID === undefined,
     })
+    SessionInbox.publishCurrentView(input.sessionID, { ifChanged: true })
     if (contract) SessionRuntimeContractStore.settleConsumedWake(input.sessionID, contract)
     if (pending && input.ordinaryChat && !contract && !input.waitingControlID) {
       SessionPromptState.retainIdleChat(input.sessionID, input.abort, pending)

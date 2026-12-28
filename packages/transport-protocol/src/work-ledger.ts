@@ -135,6 +135,13 @@ export const WorkLedgerChatRow = z
     inputMessageID: z.string().min(1).optional(),
     fork: WorkLedgerForkInfo.optional(),
     forkCount: z.number().int().nonnegative().optional(),
+    sideChat: z
+      .object({
+        sourceSessionID: sessionBackingID,
+        sourceAvailable: z.boolean(),
+      })
+      .strict()
+      .optional(),
   })
   .strict()
 

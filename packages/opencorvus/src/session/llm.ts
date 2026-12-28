@@ -513,7 +513,13 @@ export namespace LLM {
           maxOutputTokens: sdkOutput.maxOutputTokens,
           abortSignal: input.abort,
           usagePurpose: input.usagePurpose ?? "session",
-          usageAttribution: owner ? { sessionID: owner, agentID: input.agentID } : undefined,
+          usageAttribution:
+            owner || input.activity?.id
+              ? {
+                  ...(owner ? { sessionID: owner, agentID: input.agentID } : {}),
+                  ...(input.activity?.id ? { providerActivityID: input.activity.id } : {}),
+                }
+              : undefined,
           // Admission and retries can outlive the goal seen during preparation.
           onUsageRecorded:
             !owner || input.agentID === "prediction" ? undefined : captureSessionUsageHook(owner),

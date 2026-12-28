@@ -119,28 +119,48 @@ function settleRecoveredAssistant(
       sessionID: info.sessionID, messageID: info.id, requestIDs: abandoned,
     })
   }
-  const providerFailure = db.select({ data: ProviderActivityOutcomeTable.data }).from(ProviderActivityRequestTable)
+  const providerOutcomes = db
+    .select({ data: ProviderActivityOutcomeTable.data })
+    .from(ProviderActivityRequestTable)
     .innerJoin(ProviderActivityOutcomeTable, eq(ProviderActivityOutcomeTable.request_id, ProviderActivityRequestTable.id))
-    .where(eq(ProviderActivityRequestTable.assistant_message_id, info.id)).all()
-    .find(({ data }) => data.outcome !== "done")
+    .where(eq(ProviderActivityRequestTable.assistant_message_id, info.id))
+    .all()
+  const providerFailure = providerOutcomes.find(({ data }) => data.outcome !== "done")
   if (providerFailure && !info.error) {
     const error = new Error(providerFailure.data.error?.message ?? `Provider activity ${providerFailure.data.outcome}`)
     error.name = providerFailure.data.error?.name ?? "ProcessExecutionInterruptedError"
     info.error = Message.fromError(error, { providerID: info.providerID })
-  }
-  const coordinationSettled = tools.some(({ request, outcome }) =>
-    request.tool === "respond_agent_coordination" &&
-    (outcome?.outcome === "completed" ||
-      (outcome?.outcome === "failed" && outcome.failure.kind === "agent-coordination-action-superseded")),
-  )
-  if (!info.error && turn && !coordinationSettled && disposition === "continue") {
-    info.error = Message.fromError(turn.interruption, { providerID: info.providerID })
   }
   const openTimedParts = db
     .select({ id: PartTable.id, data: PartTable.data })
     .from(PartTable)
     .where(eq(PartTable.message_id, info.id))
     .all()
+  const hasPersistedStepFinish = openTimedParts.some((partRow) => partRow.data.type === "step-finish")
+  const allProviderActivitiesDone =
+    abandoned.length === 0 && providerOutcomes.length > 0 && providerFailure === undefined
+  const coordinationSettled = tools.some(({ request, outcome }) =>
+    request.tool === "respond_agent_coordination" &&
+    (outcome?.outcome === "completed" ||
+      (outcome?.outcome === "failed" && outcome.failure.kind === "agent-coordination-action-superseded")),
+  )
+  if (!info.error && turn && !coordinationSettled && disposition === "continue") {
+    const phase =
+      allProviderActivitiesDone && (info.finish === "stop" || hasPersistedStepFinish)
+        ? ("post_provider_finalization" as const)
+        : ("provider_stream" as const)
+    const interruption = new Message.ProcessExecutionInterruptedError(
+      {
+        message:
+          phase === "post_provider_finalization"
+            ? `${turn.interruption.message} (provider step already completed; finalization interrupted)`
+            : turn.interruption.message,
+        phase,
+      },
+      { cause: turn.interruption },
+    )
+    info.error = interruption.toObject()
+  }
   for (const partRow of openTimedParts) {
     if (partRow.data.type !== "text" && partRow.data.type !== "reasoning") continue
     const existingTime = partRow.data.time

@@ -54,8 +54,15 @@ export function fromError(error: unknown, ctx: { providerID: string }) {
           cause: e,
         },
       ).toObject()
-    case e instanceof Error && e.name === "ProcessExecutionInterruptedError":
-      return new ProcessExecutionInterruptedError({ message: e.message }, { cause: e }).toObject()
+    case e instanceof Error && e.name === "ProcessExecutionInterruptedError": {
+      const rawPhase = (e as { phase?: unknown }).phase
+      const phase =
+        rawPhase === "provider_stream" || rawPhase === "post_provider_finalization" ? rawPhase : undefined
+      return new ProcessExecutionInterruptedError(
+        { message: e.message, ...(phase ? { phase } : {}) },
+        { cause: e },
+      ).toObject()
+    }
     case LoadAPIKeyError.isInstance(e):
       return new AuthError(
         {
