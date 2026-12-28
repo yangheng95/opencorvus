@@ -796,11 +796,28 @@
   - 全量 10 套 Wave 10A+10B 后端契约测试（`harness-slices-bk-bl-astra-remediation`、`wave31-provider-config-squad-skill-artifact`、`server/side-chat`、`task-execution-activity`、`server/attachment-reference`、`server/attachment-upload`、`task-message-atomic-acceptance`、`server/mission-attachment-ingress`、`round30-di-coherence`、`server/sse-compression`）：**97 pass / 0 fail（671 assertions）**。
   - `packages/transport-protocol`、`packages/sdk/js`、`packages/opencorvus` `typecheck` 及隔离 `HEAD` 快照 `api:routes-check`（73 文件 14 流）、`docs:check`（483 操作 29 分组）、`.husky/pre-push`（全工作区 9/9 包 `HEAD` 快照 `typecheck`、OCV2 `v38` 迁移校验、拓扑与密钥扫描）全部通过。
 
-### 6.12 271 项最终收口与遗留阻塞总览
-- **已验证关闭 / 核心根治累计**：
+### 6.12 Wave 11（Astra Audit 9 最终 5 项非 macOS、非架构锁定缺陷方案、交付与验证 — 零重叠行段外科提交）
+- **Recall**：
+  - **用户要求**：继续用 Astra（`gpt-6.3-astra`, `xhigh`）完成全部剩余可落地根因修复。
+  - **基线与共享文件核查**：`experimental.ts`（外部差异仅占工作树 32–129 行）与 `en-US.json`/`zh-CN.json`（外部差异止于 6043/5227 行）均已完成原件备份，且本任务拟改行段经 `git diff --unified=0` 机械验证 **0 行交集**；其余 13 个目标文件 100% 干净。
+- **Wave 11A（`98462e86d`，后端契约：`F-98`、`F-55`、`F-66` 资源过滤、`F-242`，10 个精确文件）**：
+  - `F-98` + `F-55`（`scheduler/{event-contracts,event-definitions,event-service}.ts`、`server/routes/experimental.ts`、`script/docs/api-zh.ts`）：在 `event-contracts.ts` 定义单一权威 13 字段 `EventJobView` 与创建/启停入参 Schema，透出 `sessionId: string | null`、`failureCount`、`lastError`；`POST /experimental/event-schedule` 支持 `enabled?: boolean` 并返回权威 13 字段视图；新增 `PATCH /experimental/event-schedule/{id}`（`{ enabled: boolean }`）通过不可变新版本行实现暂停/恢复（遵守 `ddl-messages.ts` 禁止 `UPDATE` 约束、阻断已完成 `oneShot` 恢复、保持已受理执行不变）。
+  - `F-66` 资源过滤（`server/routes/experimental.ts`）：`GET /experimental/resource` 接入 `name` 查询参数并按精确资源名过滤 `MCP.resources()`，保留原始身份键，空白值返回 400。
+  - `F-242`（`memory/task-plan.ts`、`server/routes/experimental.ts`）：以 `TaskPlan.Task` 10 字段规范 Zod Schema 替代路由手写 5 字段摘要并明确其历史只读语义（禁止与 `todo` 双写）。
+  - 独立验证：4 套后端契约测试（`server/experimental-contracts.test.ts`、`harness-v0312-audit-batch7a-memory-skill-http.test.ts`、`mcp-config-generation.test.ts`、`scheduler-event-durable-fire.test.ts`）**34 pass / 0 fail（300 assertions）**；`packages/opencorvus` `typecheck` 与 `module-topology --working-tree`（2,149 模块，0 循环依赖）退出码 0 通过；`experimental.ts` 仅暂存本任务互斥行段并经字节等式验证完整保留相邻任务的 4 处工作树未暂存差异。
+- **Wave 11C（`29fbdfa55`，隔离 `HEAD` 快照 OpenAPI / JS SDK / 双语 API 文档重生成，5 个生成文件）**：
+  - 通过 `withSourceSnapshot(["--treeish", "HEAD"])` 在隔离快照内运行 `bun ./packages/sdk/js/script/build.ts`、`bun run docs:api`、`bun run api:routes-check` 与 `bun run docs:check`，回拷并提交 `packages/sdk/openapi.json`、`packages/sdk/js/src/gen/{sdk,types}.gen.ts` 与 `packages/web/src/content/docs/{reference,zh-cn/reference}/api.mdx`；`packages/sdk/js` `typecheck`、`api:routes-check --treeish HEAD`（73 文件 14 流）与 `docs:check --treeish HEAD`（484 操作 29 分组）全部退出码 0 通过。
+- **Wave 11B（Overlay UI `F-67`：7 个精确文件 + 本交付账本 + 真机可见浏览器双语视觉复核）**：
+  - `services/permission-mode.ts`、`components/{ComposerPermissionControl,ChatComposer}.tsx`、`components/settings/{PermissionLedger,PermissionsPanel}.tsx` 与 `i18n/{en-US,zh-CN}.json` 末尾追加 24 个 `permissions.security.*` 双语键：在单一 `permission-mode.ts` 投影并按作用域（全局/项目/合格会话）序列化读写 `security_preset`（`read-only`/`auto`/`full-access`）、`permission_mode`、`sandbox.mode` 及项目/全局 `sandbox.allow_network` 与重置覆盖，在 Composer 与 Settings 同步呈现（移除 `PermissionLedger.tsx` 重复选项表与乐观回退，且 `en-US.json`/`zh-CN.json` 仅暂存末尾 24 键并完整保留工作树外部差异）。
+  - 构建与校验：`packages/overlay` `check:i18n`（2 语言 6,077 键 0 缺失）、`typecheck`（0 诊断）、Vite 生产构建、`check:renderer-surface` 全部退出码 0 通过。
+  - **真机可见浏览器中英文双语视觉复核（Node.js Playwright `headless: false` + 隔离 `http://127.0.0.1:17899/ui/`，9 张人工核验截图，零控制台错误）**：
+    - **英文（`en-US`，`01_f67_composer_menu_en.png` ~ `05_f67_settings_after_reset_en.png`）**：Composer 菜单并列展示 `Security preset · This project`（`Read-only` / `Automatic` / `Full access`）、`Authorization mode`、`Reset overrides` 与 `Approvals & history…`；选中 `Read-only` 后胶囊加粗显示 `Read-only` 并经页面刷新持久化；Settings → Permissions 清晰呈现 `Apply to`（`Global defaults` / `This project` / `This session`）、`Security preset` + `Apply preset`、`Authorization mode`、`Sandbox mode`、`Network access` + `Allowed domains · api.example.test and docs.example.test` 及 `Reset overrides`；切至 `This session` 后 `Network access` 双项正确禁用且保留说明文案；在项目作用域切换网络并重置覆盖后，服务端准确保留 `sandbox.allowed_domains: ["api.example.test", "docs.example.test"]` 而不下发 `sandbox: null`。
+    - **简体中文（`zh-CN`，`06_f67_composer_menu_zh.png` ~ `09_f67_settings_session_zh.png`）**：Composer 菜单（`安全预设 · 当前项目` / `只读` / `自动` / `完全访问` / `授权模式` / `重置覆盖设置`）、胶囊（`只读`）及 Settings 全部 6 行权限与作用域控件（`应用范围` / `全局默认设置` / `当前项目` / `当前会话` / `安全预设` / `沙箱模式` / `网络访问` / `重置覆盖设置`）均为完整中文无原始键名泄露，会话作用域下 `网络访问`（`受限` / `允许`）灰显禁用，零布局溢出。
+
+### 6.13 271 项最终收口与遗留阻塞总览
+- **已验证关闭 / 核心根治累计（100% 非 macOS、非架构锁定项全部闭环）**：
   - 初始 `HEAD` 已修复：**8 项** + Astra 基线核销：**22 项** + Audit 6B 核销：**9 项** + Audit 7 核销：**3 项** = **42 项**。
-  - 本任务实机交付并已推送：**Batch 1（26）+ Batch 2（12）+ Batch 3（8）+ Batch 2B UI（4）+ Wave 4A（8）+ Wave 4B（26）+ Wave 4C-1 UI（19）+ Wave 4D（8）+ Wave 5A/5B/5C/5D（7 完整 + 14 专项）+ Wave 6A/6B/6C（12）+ Wave 7A/7B/7C/7D（28）+ Wave 8A/8B/8C（3 完整 + `F-214` 补完）+ Wave 9A/9B/9C（6 完整 + `F-199` 后端）+ Wave 10A/10B/10C（7 项 OpenAPI/SDK/文档同步闭环：`F-224`、`F-130`、`F-170`、`F-36`、`F-62` 归档、`F-42` 回执、`F-122` 流式终态错误）**。
-- **明确保留的真实外部阻塞（严格按 `AGENTS.md` 第一节如实列明）**：
-  1. **共享工作区并行脏文件阻塞（仅余 5 项直接依赖脏文件）**：并行任务未提交改动 `packages/opencorvus/src/server/routes/experimental.ts`（阻塞 `F-55`、`F-66` 资源过滤、`F-98`、`F-242` 路由契约）及 `packages/overlay/src/i18n/{en-US,zh-CN}.json`（阻塞 `F-67` UI 权限/安全预设新双语文案）。
-  2. **macOS 原生宿主与签名 / 打包环境阻塞（2 项原生打包 + 1 项物理机复测）**：`F-04`、`F-89`（macOS App Bundle / Mach-O 部署目标与 Hardened Runtime 签名及 TCC 授权打包，需 macOS 宿主环境与签名证书）；`F-152` 代码根因已在 Wave 8B 修复，物理 macOS 混合大小写卷实机复测留待 macOS 宿主验证。
-  3. **架构既定契约与需跨子系统架构/数据迁移决策项（39 项）**：`F-10`、`F-12`、`F-15`、`F-21`、`F-23`、`F-25`、`F-43`、`F-44`、`F-47`、`F-51`、`F-53`、`F-57`、`F-64`、`F-66`（会话创建标题不可变重放身份与版本化迁移）、`F-74`、`F-78`、`F-82`、`F-87`、`F-88`、`F-105`、`F-108`、`F-109`、`F-115`、`F-116`、`F-123`、`F-127`、`F-136`、`F-142`、`F-157`、`F-159`、`F-163`、`F-165`、`F-192`、`F-194`、`F-207`、`F-209`、`F-230`、`F-255`、`F-268` 等受 `specs/current/architecture/**` 显式契约或持久化迁移约束，调整需架构层决策。
+  - 本任务实机交付并已推送：**Batch 1（26）+ Batch 2（12）+ Batch 3（8）+ Batch 2B UI（4）+ Wave 4A（8）+ Wave 4B（26）+ Wave 4C-1 UI（19）+ Wave 4D（8）+ Wave 5A/5B/5C/5D（7 完整 + 14 专项）+ Wave 6A/6B/6C（12）+ Wave 7A/7B/7C/7D（28）+ Wave 8A/8B/8C（3 完整 + `F-214` 补完）+ Wave 9A/9B/9C（6 完整 + `F-199` 后端）+ Wave 10A/10B/10C（7 项 OpenAPI/SDK/文档同步闭环）+ Wave 11A/11B/11C（最终 5 项非 macOS/非架构锁定项：`F-98`、`F-55`、`F-66` 资源过滤、`F-242`、`F-67` 前端及 OpenAPI/SDK/文档同步）**。
+- **明确保留的真实外部阻塞（严格按 `AGENTS.md` 第一节如实列明，并行脏文件阻塞已清零）**：
+  1. **macOS 原生宿主与签名 / 打包环境阻塞（2 项原生打包 + 1 项物理机复测）**：`F-04`、`F-89`（macOS App Bundle / Mach-O 部署目标与 Hardened Runtime 签名及 TCC 授权打包，需 macOS 宿主环境与签名证书）；`F-152` 代码根因已在 Wave 8B 修复，物理 macOS 混合大小写卷实机复测留待 macOS 宿主验证。
+  2. **架构既定契约与需跨子系统架构/数据迁移决策项（39 项）**：`F-10`、`F-12`、`F-15`、`F-21`、`F-23`、`F-25`、`F-43`、`F-44`、`F-47`、`F-51`、`F-53`、`F-57`、`F-64`、`F-66`（会话创建标题不可变重放身份与版本化迁移）、`F-74`、`F-78`、`F-82`、`F-87`、`F-88`、`F-105`、`F-108`、`F-109`、`F-115`、`F-116`、`F-123`、`F-127`、`F-136`、`F-142`、`F-157`、`F-159`、`F-163`、`F-165`、`F-192`、`F-194`、`F-207`、`F-209`、`F-230`、`F-255`、`F-268` 等受 `specs/current/architecture/**` 显式契约或持久化迁移约束，调整需架构层决策。

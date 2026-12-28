@@ -12,25 +12,52 @@ import { openConfigDialog } from "../services/config-dialog-control"
 import { formatErrorDetails, reportError } from "../services/diagnostics"
 import { formatErrorSummary } from "../utils/error-details"
 import {
-  currentPermissionMode,
-  displayedPermissionMode,
-  pendingPermissionMode,
-  permissionModeWriteIssue,
-  setPermissionMode,
-  type PermissionMode,
+  confirmedSecurity, modeOptions, pendingSecurity, permissionModeWriteIssue, presetOptions,
+  scopeLabel, securityScope, securitySummary, setPermissionMode, setSecurityPreset, type PermissionMode,
 } from "../services/permission-mode"
-
-interface PermissionModeOption {
-  value: PermissionMode
-  label: string
-  hint: string
-  icon: IconName
-}
 
 const MODE_ICON: Record<PermissionMode, IconName> = {
   ask: "interaction-permission",
   workspace_auto: "permission-workspace-auto",
   full_access: "permission-full-access",
+}
+
+function SecurityChoices<T extends string>(props: {
+  label: string
+  prefix: string
+  options: { value: T; label: string; title: string; icon: IconName }[]
+  value?: T
+  disabled: boolean
+  select: (value: T) => void
+}) {
+  return (
+    <>
+      <div class="oc-section-heading">{props.label}</div>
+      <DropdownMenu.RadioGroup value={props.value ?? ""} aria-label={props.label}>
+        <For each={props.options}>
+          {option => (
+            <DropdownMenu.RadioItem
+              as="button"
+              type="button"
+              class="composer-attachment-menu-item composer-permission-menu-item"
+              data-ui={`${props.prefix}-${option.value}`}
+              value={option.value}
+              disabled={props.disabled}
+              textValue={option.label}
+              title={option.title}
+              onSelect={() => { if (!props.disabled) props.select(option.value) }}
+            >
+              <Icon class="composer-runtime-menu-icon" name={option.icon} size="medium" />
+              <span>{option.label}</span>
+              <Show when={props.value === option.value}>
+                <Icon class="composer-permission-check" name="check" size="compact" aria-hidden="true" />
+              </Show>
+            </DropdownMenu.RadioItem>
+          )}
+        </For>
+      </DropdownMenu.RadioGroup>
+    </>
+  )
 }
 
 export interface ComposerPermissionControlProps {
@@ -40,48 +67,31 @@ export interface ComposerPermissionControlProps {
 
 export function ComposerPermissionControl(props: ComposerPermissionControlProps): JSX.Element {
   let trigger: HTMLButtonElement | undefined
-  const confirmedMode = createMemo(currentPermissionMode)
-  const pendingMode = createMemo(pendingPermissionMode)
-  const mode = createMemo(displayedPermissionMode)
-  const writeFailure = createMemo(permissionModeWriteIssue)
-  const options = createMemo<PermissionModeOption[]>(() => [
-    {
-      value: "ask",
-      label: t("permissions.mode_ask"),
-      hint: t("chat.permission_ask_hint"),
-      icon: MODE_ICON.ask,
-    },
-    {
-      value: "workspace_auto",
-      label: t("permissions.mode_workspace_auto"),
-      hint: t("chat.permission_workspace_auto_hint"),
-      icon: MODE_ICON.workspace_auto,
-    },
-    {
-      value: "full_access",
-      label: t("permissions.mode_full_access"),
-      hint: t("chat.permission_full_access_hint"),
-      icon: MODE_ICON.full_access,
-    },
-  ])
+  const security = createMemo(confirmedSecurity)
+  const mode = () => security()?.permissionMode
+  const preset = () => security()?.securityPreset
+  const readOnly = () => preset() === "read-only" || security()?.sandboxMode === "read-only"
+  const disabled = () => props.disabled || !mode()
+  const modes = createMemo(() => modeOptions().map(option => ({ ...option, icon: MODE_ICON[option.value] })))
+  const presets = createMemo(() => presetOptions().map(option => ({
+    ...option, icon: MODE_ICON[option.permissionMode], title: t("permissions.security.preset_hint"),
+  })))
   const activeLabel = createMemo(
-    () => options().find((option) => option.value === mode())?.label ?? t("permissions.mode_unavailable"),
+    () => modes().find(option => option.value === mode())?.label ?? t("permissions.mode_unavailable"),
   )
+  const description = createMemo(() => {
+    const confirmed = security()
+    return confirmed ? securitySummary(confirmed) : t("permissions.mode_unavailable_desc")
+  })
   const activeIcon = createMemo<IconName>(() => {
-    const confirmedMode = mode()
-    return confirmedMode ? MODE_ICON[confirmedMode] : "interaction-question"
+    const confirmed = mode()
+    if (readOnly()) return "interaction-permission"
+    return confirmed ? MODE_ICON[confirmed] : "interaction-question"
   })
 
   createEffect(() => {
     if (props.disabled && props.disclosure.open()) props.disclosure.close()
   })
-
-  function pickMode(value: string): void {
-    if (props.disabled || !confirmedMode()) return
-    if (value !== "ask" && value !== "workspace_auto" && value !== "full_access") return
-    if (value === mode()) return
-    setPermissionMode(value)
-  }
 
   function openPermissionSettings(): void {
     void openConfigDialog("permission-history", { returnFocus: trigger }).catch((error) => {
@@ -116,42 +126,54 @@ export function ComposerPermissionControl(props: ComposerPermissionControlProps)
         class="composer-permission-trigger"
         data-ui="composer-permission-control"
         data-mode={mode()}
-        data-confirmed-mode={confirmedMode()}
-        data-pending-mode={pendingMode()}
-        data-error={writeFailure() ? "true" : undefined}
-        aria-busy={Boolean(pendingMode()) || undefined}
+        data-confirmed-mode={mode()}
+        data-preset={preset()}
+        data-pending-mode={pendingSecurity("authorization")?.patch.permission_mode}
+        data-error={permissionModeWriteIssue() ? "true" : undefined}
+        aria-busy={Boolean(pendingSecurity()) || undefined}
         disabled={props.disabled}
-        title={t("chat.permission_mode_title", { mode: activeLabel() })}
-        aria-label={t("chat.permission_mode_aria", { mode: activeLabel() })}
+        title={description()}
+        aria-label={readOnly() ? t("permissions.security.read_only") : t("chat.permission_mode_aria", { mode: activeLabel() })}
+        aria-description={description()}
       >
         <Icon name={activeIcon()} size="compact" />
-        <span class="composer-permission-label">{activeLabel()}</span>
+        <span class="composer-permission-label">
+          <Show when={readOnly()} fallback={activeLabel()}>
+            <strong>{t("permissions.security.read_only")}</strong>
+          </Show>
+        </span>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content class="composer-attachment-menu">
-          <DropdownMenu.RadioGroup value={mode()} onChange={pickMode} aria-label={t("permissions.mode")}>
-            <For each={options()}>
-              {(option) => (
-                <DropdownMenu.RadioItem
-                  as="button"
-                  type="button"
-                  class="composer-attachment-menu-item composer-runtime-menu-item composer-permission-menu-item"
-                  data-ui={`composer-permission-mode-${option.value}`}
-                  value={option.value}
-                  disabled={!mode()}
-                  textValue={option.label}
-                  title={option.hint}
-                >
-                  <Icon class="composer-runtime-menu-icon" name={option.icon} size="medium" />
-                  <span>{option.label}</span>
-                  <Show when={mode() === option.value}>
-                    <Icon class="composer-permission-check" name="check" size="compact" aria-hidden="true" />
-                  </Show>
-                </DropdownMenu.RadioItem>
-              )}
-            </For>
-          </DropdownMenu.RadioGroup>
+          <SecurityChoices
+            label={`${t("permissions.security.preset")} · ${scopeLabel(securityScope())}`}
+            prefix="composer-security-preset"
+            options={presets()}
+            value={preset()}
+            disabled={disabled()}
+            select={setSecurityPreset}
+          />
           <DropdownMenu.Separator />
+          <SecurityChoices
+            label={t("permissions.mode")}
+            prefix="composer-permission-mode"
+            options={modes()}
+            value={mode()}
+            disabled={disabled()}
+            select={setPermissionMode}
+          />
+          <DropdownMenu.Separator />
+          <DropdownMenu.Item
+            as="button"
+            type="button"
+            class="composer-attachment-menu-item"
+            data-ui="composer-security-reset"
+            disabled={disabled()}
+            onSelect={() => { if (!disabled()) setSecurityPreset(null) }}
+          >
+            <Icon name="rewind" size="medium" />
+            <span>{t("permissions.security.reset")}</span>
+          </DropdownMenu.Item>
           <DropdownMenu.Item
             as="button"
             type="button"

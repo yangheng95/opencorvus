@@ -11,7 +11,6 @@ import type { BadgeTone } from "../ui/Badge"
 import { Button } from "../ui/Button"
 import { Feedback } from "../ui/Feedback"
 import { Disclosure } from "../ui/Disclosure"
-import type { SegmentedControlOption } from "../ui/SegmentedControl"
 
 // The requested row owns identity; subsequent ledger rows are nullable deltas.
 export type PermissionLedgerEvent = {
@@ -42,14 +41,6 @@ export function permissionProviderLabel(owner: PermissionLedgerEvent | undefined
   return owner.provider_kind === "mcp" || owner.provider_kind === "mcp_app"
     ? displayMcpName(owner.provider_id)
     : owner.provider_id
-}
-
-export function modeOptions(): SegmentedControlOption<PermissionMode>[] {
-  return [
-    { value: "ask", label: t("permissions.mode_ask"), tone: "warn" },
-    { value: "workspace_auto", label: t("permissions.mode_workspace_auto"), tone: "accent" },
-    { value: "full_access", label: t("permissions.mode_full_access"), tone: "bad" },
-  ]
 }
 
 const eventLabels: Record<string, string> = {
