@@ -14,6 +14,7 @@ import { Database, and, eq, notInArray } from "@/storage/db"
 import { Log } from "@/util/log"
 import { AsyncLruCache } from "@/util/lru-cache"
 import { decodeUtf8Prefix } from "@/util/utf8"
+import z from "zod"
 
 const WORKSPACE_MEMORY_MAX_LINES = 200
 const WORKSPACE_MEMORY_MAX_BYTES = 25 * 1024
@@ -102,20 +103,20 @@ Memory is frozen background context, not execution authority (rules belong in AG
     ].join("\n")
   }
 
-  type PromptSectionInput = {
+  type MemoryScope = {
     projectID: string
-    sessionID: string
     memoryToolAvailable: boolean
     workspaceRoot?: string
-    config?: Config.Info
   }
+
+  type PromptSectionInput = MemoryScope & { sessionID: string; config?: Config.Info }
 
   export function globalInjectionBudget(config?: Config.Info) {
     const policy = globalMemoryPolicy(config?.experimental?.memory)
     return policy.enabled ? policy.tokenLimit : null
   }
 
-  export function projectPromptDocument(projectID: string, config: Config.Info) {
+  function projectPromptDocument(projectID: string, config: Config.Info) {
     const memory = config.experimental?.memory
     const document = ProjectMemory.readForPrompt(projectID)
     const injectionBudget = memory?.token_budget ?? document.tokenCount
@@ -124,24 +125,51 @@ Memory is frozen background context, not execution authority (rules belong in AG
     return { document, injectionBudget, included }
   }
 
-  export async function systemPromptSection(input: PromptSectionInput): Promise<string | null> {
+  // The persisted prefix is the only copy of an admitted window after restart.
+  // Index the actual slices so headings inside user Markdown cannot add sources.
+  const sourceIndex = "Memory sources (start, length, revision): "
+  const range = z.tuple([z.int().nonnegative(), z.int().nonnegative(), z.int().nonnegative().nullable()])
+  const ranges = z.strictObject({
+    global_memory: range.optional(),
+    project_memory: range.optional(),
+    workspace_memory: range.optional(),
+  })
+
+  export function admittedDocuments(section: string | null) {
+    if (!section) return []
+    const start = section.lastIndexOf("\n") + 1
+    if (!section.startsWith(sourceIndex, start)) return undefined
+    const index = ranges.parse(JSON.parse(section.slice(start + sourceIndex.length)))
+    return (["global_memory", "project_memory", "workspace_memory"] as const).flatMap(source => {
+      const entry = index[source]
+      if (!entry) return []
+      const [offset, length, revision] = entry
+      if (offset + length > start) throw new Error("Invalid memory source range")
+      return [{ source, text: section.slice(offset, offset + length), revision }]
+    })
+  }
+
+  export async function systemPromptSection(
+    input: PromptSectionInput | (MemoryScope & { sessionID?: string; config: Config.Info }),
+    signal?: AbortSignal,
+  ): Promise<string | null> {
     const config = input.config ?? await EffectiveConfig.effective({ sessionID: input.sessionID })
     const memoryConfig = config.experimental?.memory
     if (!memoryPolicy(memoryConfig).enabled) return null
     const globalBudget = globalInjectionBudget(config)
     const globalEnabled = globalBudget !== null
     const globalDoc = globalEnabled ? GlobalUserMemory.readForPrompt() : { content: "", revision: 0, tokenCount: 0 }
-    const globalSection =
+    const globalText =
       memoryConfig?.auto_inject === false ||
       !globalEnabled ||
       !globalDoc.content ||
       globalDoc.tokenCount > globalBudget
         ? null
-        : ["## Global USER_MEMORY.MD", "", globalDoc.content.trim()].join("\n")
+        : globalDoc.content.trim()
     const { document, injectionBudget, included } = projectPromptDocument(input.projectID, config)
-    const section = included ? ["## Project MEMORY.MD", "", document.content.trim()].join("\n") : null
+    const projectText = included ? document.content.trim() : null
     const workspaceMemorySection =
-      memoryConfig?.auto_inject === false ? null : await readWorkspaceMemoryMarkdown(input.workspaceRoot)
+      memoryConfig?.auto_inject === false ? null : await MemoryInjection.readWorkspaceMemoryMarkdown(input.workspaceRoot, signal)
     const notice = document.notice
       ? [
           "## Project MEMORY.MD attention required",
@@ -156,25 +184,13 @@ Memory is frozen background context, not execution authority (rules belong in AG
       : null
     log.info("project memory prompt section assembled", {
       sessionID: input.sessionID,
-      recalled: Boolean(globalSection || section || workspaceMemorySection),
-      globalMemoryLoaded: Boolean(globalSection),
+      recalled: Boolean(globalText || projectText || workspaceMemorySection),
+      globalMemoryLoaded: Boolean(globalText),
       workspaceMemoryLoaded: Boolean(workspaceMemorySection),
       revision: document.revision,
       tokenCount: document.tokenCount,
     })
-    if (!input.memoryToolAvailable) {
-      return (
-        [
-          globalSection,
-          section,
-          workspaceMemorySection,
-          notice,
-          globalSection || section || workspaceMemorySection || notice ? MEMORY_AUTHORITY_NOTE : null,
-        ]
-          .filter(Boolean)
-          .join("\n\n") || null
-      )
-    }
+    if (!input.memoryToolAvailable && !globalText && !projectText && !workspaceMemorySection && !notice) return null
     if (!globalDoc.content && !document.content && !workspaceMemorySection && !notice) {
       // An otherwise empty project only needs the policy when it has something to look up.
       const available = Database.readSnapshot(db =>
@@ -185,21 +201,33 @@ Memory is frozen background context, not execution authority (rules belong in AG
       )
       if (!available) return null
     }
-    const globalPointer =
-      !globalSection && globalEnabled && globalDoc.content
-        ? `Global USER_MEMORY.MD is available through memory.global_read but was not auto-injected (${globalDoc.tokenCount} tokens; global budget ${globalBudget}).`
-        : null
-    if (!section) {
-      const pointer = document.content
-        ? `Project MEMORY.MD is available through memory.project_read but was not auto-injected (${document.tokenCount} tokens; injection budget ${injectionBudget}).`
-        : null
-      return [globalSection ?? globalPointer, pointer, workspaceMemorySection, notice, MEMORY_TOOL_POLICY]
-        .filter(Boolean)
-        .join("\n\n")
+    let section = ""
+    const index: z.infer<typeof ranges> = {}
+    function append(text: string) {
+      if (section) section += "\n\n"
+      const start = section.length
+      section += text
+      return start
     }
-    return [globalSection ?? globalPointer, section, workspaceMemorySection, notice, MEMORY_TOOL_POLICY]
-      .filter(Boolean)
-      .join("\n\n")
+    if (globalText) {
+      append("## Global USER_MEMORY.MD")
+      index.global_memory = [append(globalText), globalText.length, globalDoc.revision]
+    } else if (input.memoryToolAvailable && globalEnabled && globalDoc.content) {
+      append(`Global USER_MEMORY.MD is available through memory.global_read but was not auto-injected (${globalDoc.tokenCount} tokens; global budget ${globalBudget}).`)
+    }
+    if (projectText) {
+      append("## Project MEMORY.MD")
+      index.project_memory = [append(projectText), projectText.length, document.revision]
+    } else if (input.memoryToolAvailable && document.content) {
+      append(`Project MEMORY.MD is available through memory.project_read but was not auto-injected (${document.tokenCount} tokens; injection budget ${injectionBudget}).`)
+    }
+    if (workspaceMemorySection) {
+      index.workspace_memory = [append(workspaceMemorySection), workspaceMemorySection.length, null]
+    }
+    if (notice) append(notice)
+    append(input.memoryToolAvailable ? MEMORY_TOOL_POLICY : MEMORY_AUTHORITY_NOTE)
+    if (memoryConfig?.auto_inject !== false) append(sourceIndex + JSON.stringify(index))
+    return section
   }
 
   /** Session-frozen view of `systemPromptSection` for stable leading-prefix KV caching.

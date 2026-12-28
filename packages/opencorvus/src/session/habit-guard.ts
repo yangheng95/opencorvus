@@ -6,7 +6,6 @@ import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
 import type { Config } from "@/config/config"
 import { HabitGuardConfigSchema, type HabitGuardMode, isRecord } from "@/config/schema"
 import { collectLLMText, NonReplayableLLMActivityPolicy } from "@/llm/activity"
-import { GlobalUserMemory } from "@/memory/global-user-memory"
 import { MemoryInjection } from "@/memory/injection"
 import { GlobalUserMemoryNoteTable } from "@/memory/memory.sql"
 import { sanitizeMemoryText } from "@/memory/sanitize-text"
@@ -14,6 +13,7 @@ import { belongsToRegisteredProject, ProjectTable } from "@/project/project.sql"
 import { Provider } from "@/provider/provider"
 import { Database, desc, eq, sql } from "@/storage/db"
 import { abortAfterAny, awaitWithAbort } from "@/util/abort"
+import { sha256Text } from "@/util/canonical-digest"
 import { Log } from "@/util/log"
 import { continuationInputs, executionOrigin } from "./completed-reply"
 import { LLM } from "./llm"
@@ -30,7 +30,12 @@ const MAX_TOOLS = 32
 const MAX_PRIOR_QUESTIONS = 12
 
 type GuardSession = { projectID: string; directory: string; kind: string; parentID?: string | null; metadata?: Record<string, unknown> }
-type HabitSource = { source: HabitGuardReview["habitSources"][number]; text: string; truncated?: true }
+type HabitSource = Readonly<{ source: HabitGuardReview["habitSources"][number]; text: string; truncated?: true }>
+export type HabitMemory = Readonly<{
+  habits: readonly HabitSource[]
+  sourceRevisions: Readonly<Partial<Record<HabitSource["source"], number | string>>>
+  unavailable?: string
+}>
 
 export function resolveHabitGuardPolicy(config: Pick<Config.Source, "habit_guard">) {
   const { mode, max_interceptions, model } = HabitGuardConfigSchema.parse(config.habit_guard ?? {})
@@ -54,35 +59,60 @@ type MemoryInput = {
 }
 
 export async function collectUserHabitSources(input: MemoryInput): Promise<HabitSource[]> {
-  return isReplaySessionOrProject(input) ? [] : readHabitSources(input)
+  if (isReplaySessionOrProject(input)) return []
+  return [...(await prepareHabitMemory(input)).habits]
 }
 
-async function readHabitSources(input: MemoryInput): Promise<HabitSource[]> {
+async function prepareHabitMemory(input: MemoryInput) {
   input.signal?.throwIfAborted()
-  const memory = input.config.experimental?.memory
-  if (memory?.enabled === false || memory?.auto_inject === false) return []
+  const section = await MemoryInjection.systemPromptSection({ ...input, memoryToolAvailable: false }, input.signal)
+  return captureHabitMemory(section, input.config)
+}
+
+function unavailableReason(error: unknown) {
+  if (error instanceof z.ZodError) return "ZodError"
+  if (error instanceof SyntaxError) return "SyntaxError"
+  if (error instanceof DOMException && error.name === "TimeoutError") return "TimeoutError"
+  if (Provider.ModelNotFoundError.isInstance(error)) return Provider.ModelNotFoundError.name
+  return error instanceof Error ? "Error" : "unknown"
+}
+
+/** Capture once during prompt preparation. Explicit notes are guard evidence,
+ * not part of the assistant's static system prefix. */
+export function captureHabitMemory(section: string | null, config: Config.Info): HabitMemory {
+  const memory = config.experimental?.memory
+  if (config.habit_guard?.mode === "off" || memory?.enabled === false || memory?.auto_inject === false) {
+    return { habits: [], sourceRevisions: {} }
+  }
   const sources: HabitSource[] = []
-  function add(source: HabitSource["source"], content: string | null, complete = false) {
-    const text = content && redact(content.trim())
+  const revisions: Partial<Record<HabitSource["source"], number | string>> = {}
+  function add(source: HabitSource["source"], content: string, revision: number | null) {
+    const text = redact(content.trim())
     if (!text) return
-    if (complete || text.length <= 4000) sources.push({ source, text })
-    else sources.push({ source, text: text.slice(0, 4000), truncated: true })
+    revisions[source] = revision ?? sha256Text(source, text)
+    sources.push(Object.freeze(source === "project_memory" || text.length <= 4000
+      ? { source, text }
+      : { source, text: text.slice(0, 4000), truncated: true as const }))
   }
-  if (memory?.global_enabled !== false) {
-    add("global_memory", GlobalUserMemory.readForPrompt().content)
-    // Read only live explicit notes. The organizer's full read also scans rollout signals.
-    const note = GlobalUserMemoryNoteTable
-    const notes = Database.use(db => db.select({ content: note.content }).from(note)
-      .where(sql`${note.source_project_id} IS NULL OR ${belongsToRegisteredProject(note.source_project_id)}`)
-      .orderBy(desc(note.time_created), desc(note.id)).limit(100).all())
-    add("global_note", notes.map(row => row.content).join("\n"))
+  try {
+    const documents = MemoryInjection.admittedDocuments(section)
+    if (!documents) return { habits: [], sourceRevisions: {}, unavailable: "MemorySourceIndexUnavailable" }
+    if (memory?.global_enabled !== false) {
+      const global = documents.find(doc => doc.source === "global_memory")
+      if (global) add(global.source, global.text, global.revision)
+      const note = GlobalUserMemoryNoteTable
+      const notes = Database.use(db => db.select({ content: note.content }).from(note)
+        .where(sql`${note.source_project_id} IS NULL OR ${belongsToRegisteredProject(note.source_project_id)}`)
+        .orderBy(desc(note.time_created), desc(note.id)).limit(100).all())
+      add("global_note", notes.map(row => row.content).join("\n"), null)
+    }
+    for (const doc of documents) {
+      if (doc.source !== "global_memory") add(doc.source, doc.text, doc.revision)
+    }
+    return Object.freeze({ habits: Object.freeze(sources), sourceRevisions: Object.freeze(revisions) })
+  } catch (error) {
+    return { habits: [], sourceRevisions: {}, unavailable: unavailableReason(error) }
   }
-  input.signal?.throwIfAborted()
-  // The rule justifying a delivery can occur anywhere in the injected document.
-  const { document, included } = MemoryInjection.projectPromptDocument(input.projectID, input.config)
-  add("project_memory", document.content, included)
-  add("workspace_memory", await MemoryInjection.readWorkspaceMemoryMarkdown(input.workspaceRoot, input.signal))
-  return sources
 }
 
 type Delivery = {
@@ -444,6 +474,7 @@ a fresh user dismissal/skip, deadline expiration, or new answer) strictly supers
 current-turn dismissal/skip with an earlier turn's answer.
 Default to {"decision":"pass"}. Flag only a high-confidence, material violation of a supplied habit
 or a concrete unverified, incomplete or out-of-scope delivery grounded in those habits. Cite the actual reply or tool ledger.
+assistantIdentity is the runtime provider and model of the proposed delivery, independent of the reviewer.
 Accurately reporting the runtime-supplied model ID, provider ID, or host metadata stated in the active system prefix is truthful and must not be flagged as an unverified claim.
 The ledger is bounded. Check applicable project conventions before treating a decision as an assumption.
 Missing or truncated evidence alone is insufficient. Do not flag wording preferences, subjective
@@ -525,7 +556,7 @@ async function reviewModel(input: GuardInput, override?: string) {
 async function reviewDeliveryAgainstHabits(
   input: GuardInput,
   policy: ReturnType<typeof resolveHabitGuardPolicy>,
-  habits: HabitSource[],
+  memory: HabitMemory,
   evidence: ReturnType<typeof collectHabitGuardEvidence>,
   turnIdentity: ReturnType<typeof persistedTurnIdentity>,
   abort: AbortSignal,
@@ -534,7 +565,9 @@ async function reviewDeliveryAgainstHabits(
   abort.throwIfAborted()
   const { sessionID, id } = input.message
   const { missionID, inputMessageIDs, toolMessageIDs } = turnIdentity
-  const user = JSON.stringify({ turnIdentity, habits, ...evidence })
+  const { habits, sourceRevisions } = memory
+  const assistantIdentity = { providerID: input.message.providerID, modelID: input.message.modelID }
+  const user = JSON.stringify({ turnIdentity, assistantIdentity, habits, sourceRevisions, ...evidence })
   const raw = await (input.reviewStream
     ? input.reviewStream({ system: HABIT_GUARD_SYSTEM_PROMPT, user, model, abort })
     : collectLLMText({
@@ -608,7 +641,20 @@ async function reviewDeliveryAgainstHabits(
   return { action: "intercept", review, promptText }
 }
 
-export async function evaluateHabitDeliveryGuard(input: GuardInput): Promise<Result> {
+/** Standalone review prepares its own prompt before collecting turn facts. */
+export function evaluateHabitDeliveryGuard(input: GuardInput): Promise<Result> {
+  return evaluateDelivery(input, signal => prepareHabitMemory({
+    projectID: input.session.projectID, workspaceRoot: input.session.directory, config: input.config, signal,
+  }))
+}
+
+export function reviewAdmittedDelivery(input: GuardInput, memory: HabitMemory): Promise<Result> {
+  return evaluateDelivery(input, () => memory)
+}
+
+async function evaluateDelivery(input: GuardInput, prepare: (signal: AbortSignal) => HabitMemory | Promise<HabitMemory>): Promise<Result> {
+  const reviewer = redact(input.config.habit_guard?.model ??
+    (input.model ? `${input.model.providerID}/${input.model.id}` : "active-model")).slice(0, 256)
   try {
     const policy = resolveHabitGuardPolicy(input.config)
     const delivery = { ...input, mode: policy.mode, aborted: input.abort.aborted }
@@ -617,6 +663,9 @@ export async function evaluateHabitDeliveryGuard(input: GuardInput): Promise<Res
     const { signal } = timeout
     try {
       if (isReplaySessionOrProject(input.session)) return { action: "pass" }
+      const memory = await awaitWithAbort(Promise.resolve(prepare(signal)), signal)
+      if (memory.unavailable) return { action: "pass", unavailable: { reviewer, reason: memory.unavailable } }
+      if (!memory.habits.length) return { action: "pass" }
       const snapshot = Database.readSnapshot(() => {
         const turn = deliveryTurn(input, signal)
         const missionAccepted =
@@ -639,13 +688,9 @@ export async function evaluateHabitDeliveryGuard(input: GuardInput): Promise<Res
         }
       })
       if (!snapshot) return { action: "pass" }
-      const habits = await awaitWithAbort(readHabitSources({
-        projectID: input.session.projectID, workspaceRoot: input.session.directory, config: input.config, signal,
-      }), signal)
-      if (!habits.length) return { action: "pass" }
       signal.throwIfAborted()
       return await awaitWithAbort(
-        reviewDeliveryAgainstHabits(input, policy, habits, snapshot.evidence, snapshot.turnIdentity, signal),
+        reviewDeliveryAgainstHabits(input, policy, memory, snapshot.evidence, snapshot.turnIdentity, signal),
         signal,
       )
     } finally {
@@ -653,14 +698,6 @@ export async function evaluateHabitDeliveryGuard(input: GuardInput): Promise<Res
     }
   } catch (error) {
     if (input.abort.aborted) return { action: "pass" }
-    const reviewer =
-      input.config.habit_guard?.model ??
-      (input.model ? `${input.model.providerID}/${input.model.id}` : "active-model")
-    const reason = error instanceof Error ? error.name : "unknown"
-    log.warn("habit delivery review unavailable, allowing delivery", {
-      sessionID: input.message.sessionID, messageID: input.message.id,
-      reviewer, reason,
-    })
-    return { action: "pass", unavailable: { reviewer, reason } }
+    return { action: "pass", unavailable: { reviewer, reason: unavailableReason(error) } }
   }
 }

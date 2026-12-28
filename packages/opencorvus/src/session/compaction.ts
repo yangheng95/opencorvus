@@ -261,7 +261,10 @@ export namespace SessionCompaction {
       covered_parts: coveredParts,
     } satisfies Omit<Message.CompactionPart, "id">
 
-    const checkpoint = { ...marker, controlAttempt: input.controlAttempt }
+    const checkpoint = {
+      ...marker,
+      controlAttempt: input.controlAttempt && { ...input.controlAttempt, signal: abort },
+    }
     const processor = SessionProcessor.create({
       assistantMessage: msg,
       compactionCheckpoint: checkpoint,
@@ -521,6 +524,7 @@ export namespace SessionCompaction {
       status: "completed",
       disposition: input.auto ? "continue" : "stop",
       summaryMessageID: processor.message.id,
+      publishedByAttempt: input.controlAttempt ? true : undefined,
     } satisfies ProcessSuccess
   }
 

@@ -65,6 +65,7 @@ import { prepareTaskRootTurnStep, type TaskRootActivationAssistant } from "@/orc
 import { resolveTurnToolSwitches } from "@/agent/worker-turn-adapter"
 import { resolveOccurrenceHarnessGrants as resolveOccurrenceHarnessGrantsImpl } from "./conversation-turn-adapter"
 import type { prepareTurnCompletion } from "./turn-completion"
+import { captureHabitMemory, type HabitMemory } from "./habit-guard"
 import type { SessionLoop } from "./loop"
 
 export const finalizeResolvedToolSkillSurface = finalizeResolvedToolSkillSurfaceImpl
@@ -123,13 +124,17 @@ export async function projectMemoryContext(input: {
     projectMemory,
     "</project-memory>",
   ] : []
-  if (input.memoryToolAvailable && ProjectReplayContext.current()) {
+  const replay = ProjectReplayContext.current()
+  if (input.memoryToolAvailable && replay) {
     sections.push("This workspace is isolated. The conversation and any supplied project memory are the available prior context. Local memory searches and history reads cannot retrieve more records from the original project.")
   }
   const text = sections.join("\n")
   // Context-only text still needs policy validation before compaction replays it.
   const key = input.memoryToolAvailable ? window?.key : projectMemory ? memoryWindow()?.contextOnlyKey : undefined
-  return { text, source: key === undefined ? undefined : { key, text: projectMemory } }
+  return {
+    text, source: key === undefined ? undefined : { key, text: projectMemory },
+    habitMemory: replay ? { habits: [], sourceRevisions: {} } : captureHabitMemory(projectMemory, config),
+  }
 }
 
 type TurnDependencies = {
@@ -231,6 +236,7 @@ export async function processTurn(
     async beforeTurn({ stepInput, turnConfig, isLastStep }) {
       let localStructured: unknown | undefined
       let citationText: string | undefined
+      let habitMemory: HabitMemory
       const openTaskRootAssistant = taskRootPrepared.openTaskRootAssistant
       const assistantMessage: Message.Assistant = openTaskRootAssistant
         ? Message.Assistant.parse({
@@ -288,7 +294,8 @@ export async function processTurn(
             if (message.finish === "tool-calls" && !message.error) message.finish = "stop"
           }
           const plan = await prepareTurnCompletion(
-            message, stepInput.lastUser, stepInput.abort, isLastStep, committedToolControl, input,
+            message, stepInput.lastUser, stepInput.abort, isLastStep, committedToolControl,
+            { session: input.session, model: input.model, config, habitMemory },
           )
           if (!plan || !("reply" in plan)) return plan
           if (!input.session.parentID) {
@@ -567,6 +574,7 @@ export async function processTurn(
               config,
             })
             projectMemorySource = projectMemory.source
+            habitMemory = projectMemory.habitMemory
             const labeledSystem = [
               ...environmentSystem.map((text, index) => ({ label: `environment[${index}]`, text })),
               { label: "environment:calendar", text: calendar.text },

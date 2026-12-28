@@ -1,7 +1,7 @@
 import { Identifier } from "../id/id"
 import type { Message } from "./message"
 import { MessageStore } from "./message-store"
-import { evaluateHabitDeliveryGuard } from "./habit-guard"
+import { reviewAdmittedDelivery, type HabitMemory } from "./habit-guard"
 import type { Session } from "."
 import type { Provider } from "../provider/provider"
 import { Instance } from "../project/instance"
@@ -23,7 +23,9 @@ export async function prepareTurnCompletion(
   abort: AbortSignal,
   isLastStep: boolean,
   committedToolControl: boolean,
-  { session, config, model }: { session: Session.Info; config: Config.Info; model: Provider.Model },
+  { session, config, model, habitMemory }: {
+    session: Session.Info; config: Config.Info; model: Provider.Model; habitMemory: HabitMemory
+  },
 ): Promise<Session.PersistMessageInput | { reply: Message.TextPart[] } | undefined> {
   if (message.error || message.finish === "error" || message.summary || abort.aborted) return
   const missing = source.format?.type === "json_schema" && message.structured === undefined ? source.format : undefined
@@ -102,10 +104,15 @@ export async function prepareTurnCompletion(
   if (abort.aborted) return
   const stopLimitReached = stopHookBlockCount >= MAX_CONSECUTIVE_STOP_HOOK_BLOCKS
   if (!stopControl.blocked) {
-    const result = await evaluateHabitDeliveryGuard({
+    const result = await reviewAdmittedDelivery({
       session, config, model, message, source, abort, isLastStep, committedToolControl, stopLimitReached, replyText: text,
-    })
+    }, habitMemory)
     if (abort.aborted) return
+    if (result.action === "pass" && result.unavailable) {
+      log.warn("habit delivery review unavailable, allowing delivery", {
+        sessionID, messageID: message.id, ...result.unavailable,
+      })
+    }
     if (result.action === "intercept") {
       return continuation("hook", result.promptText, {
         stop_hook: {

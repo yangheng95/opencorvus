@@ -124,35 +124,48 @@ export async function clearRewindCursor(taskID: string): Promise<void> {
     const task = findTask(taskID)
     if (!task) throw new NotFoundError({ message: `Task not found: ${taskID}` })
     requireExecutableTask(db, taskID)
-    if (taskRewindCursor(taskID) == null) return false
-
-    const now = Date.now()
-    appendTaskRewindClearedInTransaction(taskID, now, "engine.clearRewindCursor")
-    return true
+    return appendTaskRewindClearedInTransaction(taskID, Date.now(), "engine.clearRewindCursor")
   })
   if (cleared) log.info("task rewind cursor cleared", { taskID })
 }
 
-export function appendTaskRewindClearedInTransaction(taskID: string, now: number, source: string): void {
-  if (taskRewindCursor(taskID) == null) return
+export function appendTaskRewindClearedInTransaction(taskID: string, now: number, source: string, expectedEventID?: string) {
+  const current = activeRewind(taskID)
+  if (!current || (expectedEventID !== undefined && current.eventID !== expectedEventID)) return false
   EngineProtocol.emitInTransaction(
     Event.TaskRewound,
     { taskID, cursorTime: 0, reason: "cursor cleared", anchorKind: "cursorTime" },
     { source, emittedAt: now },
   )
+  return true
 }
 
-export async function clearRewindCursorForSession(sessionID: string): Promise<void> {
+/** A repeated rewind to the very same millisecond is a different occurrence. */
+export function captureSessionRewindInTransaction(db: Database.TxOrDb, sessionID: string) {
   const taskID = taskIDForSession(sessionID)
   if (!taskID) return
-  await clearRewindCursor(taskID)
+  requireExecutableTask(db, taskID)
+  return activeRewind(taskID)?.eventID
 }
 
-export function taskRewindCursor(taskID: string): number | null {
+export function clearAdmittedRewindInTransaction(db: Database.TxOrDb, sessionID: string, eventID: string) {
+  const taskID = taskIDForSession(sessionID)
+  if (!taskID) return
+  requireExecutableTask(db, taskID)
+  appendTaskRewindClearedInTransaction(taskID, Date.now(), "session.compaction", eventID)
+}
+
+function activeRewind(taskID: string) {
   const event = ProtocolStore.listTaskScopedEventRowsByType(taskID, Event.TaskRewound.type, {
     order: "seq_desc",
     limit: 1,
   })[0]
   const cursor = event?.payload?.cursorTime
-  return Number.isSafeInteger(cursor) && Number(cursor) > 0 ? Number(cursor) : null
+  if (event && Number.isSafeInteger(cursor) && Number(cursor) > 0) {
+    return { eventID: event.id, cursorTime: Number(cursor) }
+  }
+}
+
+export function taskRewindCursor(taskID: string): number | null {
+  return activeRewind(taskID)?.cursorTime ?? null
 }

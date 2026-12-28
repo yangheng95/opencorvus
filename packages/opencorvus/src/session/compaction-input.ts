@@ -3,6 +3,8 @@ import z from "zod"
 import { LLMActivityAbortedError } from "@/llm/activity"
 import { fn } from "@opencorvus-ai/util/fn"
 import { RequestBudget } from "./request-budget"
+import { Database } from "@/storage/db"
+import { captureSessionRewindInTransaction } from "@/engine/rewind"
 
 export interface CompactionInputTypes {}
 type WithParts = CompactionInputTypes["message"]
@@ -16,6 +18,7 @@ export type ProcessSuccess = {
   status: "completed"
   disposition: "continue" | "stop"
   summaryMessageID: string
+  publishedByAttempt?: true
 }
 
 export type ProcessResult = ProcessSuccess | ProcessFailure
@@ -299,6 +302,7 @@ export function compactionInput(ops: CompactionInputTypes["operations"]) {
       })
       .optional(),
     auto: z.boolean(),
+    explicit: z.literal(true).optional(),
     overflow: z.boolean().optional(),
     focus: z.string().optional(),
     controlLineage: z
@@ -317,22 +321,30 @@ export function compactionInput(ops: CompactionInputTypes["operations"]) {
       )
     }
     await Session.getInProject({ sessionID: input.sessionID, projectID: Instance.project.id })
-    return SessionControl.create({
-      ...(input.id ? { id: input.id } : {}),
-      sessionID: input.sessionID,
-      kind: input.auto ? "compaction_request" : "manual_summarize",
-      payload: {
-        source_user_message_id: input.source.id,
-        ...(input.model !== undefined ? { model: input.model } : {}),
-        overflow: input.overflow === true,
-        ...(input.focus !== undefined ? { focus: input.focus } : {}),
-        ...(input.controlLineage !== undefined
-          ? {
-              logical_checkpoint_id: input.controlLineage.logicalID,
-              checkpoint_attempt: input.controlLineage.attempt,
-            }
-          : {}),
-      },
+    return Database.immediateTransaction(db => {
+      // Explicit requests can be automatic too. Redelivery owns the original
+      // observation, even when there was no rewind at first admission.
+      const prior = input.explicit && input.id ? SessionControl.get(input.id) : undefined
+      const rewind = prior ? prior.payload.rewind_event_id
+        : input.explicit ? captureSessionRewindInTransaction(db, input.sessionID) : undefined
+      return SessionControl.createInTransaction(db, {
+        ...(input.id ? { id: input.id } : {}),
+        sessionID: input.sessionID,
+        kind: input.auto ? "compaction_request" : "manual_summarize",
+        payload: {
+          source_user_message_id: input.source.id,
+          ...(rewind !== undefined ? { rewind_event_id: rewind } : {}),
+          ...(input.model !== undefined ? { model: input.model } : {}),
+          overflow: input.overflow === true,
+          ...(input.focus !== undefined ? { focus: input.focus } : {}),
+          ...(input.controlLineage !== undefined
+            ? {
+                logical_checkpoint_id: input.controlLineage.logicalID,
+                checkpoint_attempt: input.controlLineage.attempt,
+              }
+            : {}),
+        },
+      })
     })
   }
 

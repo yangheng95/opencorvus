@@ -12,6 +12,8 @@ import { SessionEventLog } from "./event-log"
 import { type ControlLeaseAcquisition, releaseControlLeaseOnErrorPath, renewControlLease } from "@/engine/control-lease"
 import { Database } from "@/storage/db"
 import { SessionPromptOwner } from "./prompt/owner"
+import { SessionPromptState } from "./prompt/state"
+import { clearAdmittedRewindInTransaction } from "@/engine/rewind"
 import { Provider } from "@/provider/provider"
 import { ConfigCandidateValidationError } from "@/config/candidate-error"
 import { MissingModelConfigError } from "@/config/model-resolution-error"
@@ -237,6 +239,7 @@ export async function executeCompactionControl(
 ): Promise<"continue" | "stop" | { status: "leased"; expiresAt: number }> {
   // A control attempt has its own lease ID. Its physical owner is this Prompt generation.
   const ownerOccurrenceID = input.ownerGeneration
+  const ownerSignal = SessionPromptState.promptOwner(input.sessionID)
   const leaseMilliseconds = 120_000
   const acquired = acquireLease(input.control.id, ownerOccurrenceID, leaseMilliseconds)
   if (!acquired.acquired) return { status: "leased", expiresAt: acquired.lease.expires_at }
@@ -271,6 +274,7 @@ export async function executeCompactionControl(
       await terminalizeRecoveredIncompleteAssistant(input.sessionID, leaseAbort.signal, abandoned)
     }
     result = await input.run(leaseAbort.signal, attempt)
+    if (result.status === "completed" && !result.publishedByAttempt) ownerSignal?.throwIfAborted()
   } catch (error) {
     result = { status: "failed", error }
   } finally {
@@ -293,9 +297,7 @@ export async function executeCompactionControl(
             controlID: input.control.id,
           }),
         })
-      : SessionControl.consume({
-          ...target, payload: { ...input.control.payload, result_summary_message_id: result.summaryMessageID },
-        })
+      : consumeCheckpoint(target, input.control, result)
   } catch (error) {
     // The terminal write and its handback rolled back together. Retire only this attempt.
     const handback = releaseControlLeaseOnErrorPath({ ...attempt, now: Date.now() })
@@ -321,6 +323,29 @@ export async function executeCompactionControl(
     throw result.error
   }
   return result.disposition
+}
+
+function consumeCheckpoint(
+  target: { id: string; sessionID: string; lease: { leaseID: string; ownerOccurrenceID: string } },
+  control: SessionControl.Record,
+  result: SessionCompaction.ProcessSuccess,
+) {
+  const consume = () => SessionControl.consume({
+    ...target, payload: { ...control.payload, result_summary_message_id: result.summaryMessageID },
+  })
+  // A newly published checkpoint already committed its rewind change. Reuse
+  // has no publication write, so the leased receipt is its success boundary.
+  const rewind = control.payload.rewind_event_id
+  if (result.publishedByAttempt || typeof rewind !== "string") return consume()
+  return Database.immediateTransaction(db => {
+    const receipt = consume()
+    if (!receipt) return
+    SessionPromptOwner.requireGenerationInTransaction(db, target.sessionID, target.lease.ownerOccurrenceID)
+    const summary = MessageStore.getInTransaction(db, { sessionID: target.sessionID, messageID: result.summaryMessageID })
+    assertControlCheckpoint(control, summary)
+    clearAdmittedRewindInTransaction(db, target.sessionID, rewind)
+    return receipt
+  })
 }
 
 export const completedCompactionForSource = completedCompactionForSourceImpl
@@ -414,16 +439,21 @@ export async function settledSummaryForControl(input: SummaryTarget, control = s
     throw new Error(`Session ${input.sessionID} summary control ${input.controlID} has no durable result binding`)
   }
   const summary = await MessageStore.get({ sessionID: input.sessionID, messageID: summaryMessageID })
+  assertControlCheckpoint(control, summary)
+  return summary
+}
+
+function assertControlCheckpoint(control: SessionControl.Record, summary: Message.WithParts) {
   if (
     summary.info.role !== "assistant" ||
-    summary.info.parentID !== input.sourceMessageID ||
+    summary.info.sessionID !== control.sessionID ||
+    summary.info.parentID !== control.payload.source_user_message_id ||
     !CompactionHandoff.isCheckpoint(summary)
   ) {
     throw new Error(
-      `Session ${input.sessionID} summary control ${input.controlID} result ${summaryMessageID} is not its valid summary`,
+      `Session ${control.sessionID} summary control ${control.id} result ${summary.info.id} is not its valid summary`,
     )
   }
-  return summary
 }
 
 export function completedCompactionControlDisposition(input: {

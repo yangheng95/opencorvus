@@ -15,7 +15,7 @@ import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { SessionEventLog } from "@/session/event-log"
 import { Instance } from "../../project/instance"
 import {
-  dispatchRuntimeDeclarativeHook,
+  deliverDeclarativeHook,
   registerExtensionHostHookDispatcher,
   activeHookDirectory,
 } from "@/hooks/dispatch"
@@ -195,9 +195,8 @@ export async function loadState(config: Config.Info) {
       kind: "declarative-hooks",
       register(ctx) {
         const directory = Instance.directory
-        const dispatch: ExtensionHookHandler = async (name, input, output) => {
-          await dispatchRuntimeDeclarativeHook({ name, projectDir: directory, input, output })
-        }
+        const dispatch: ExtensionHookHandler = (name, input, output) =>
+          deliverDeclarativeHook({ name, projectDir: directory, input, output })
         for (const name of DeclarativeHooks.PLUGIN_EVENT_NAMES) ctx.registerHook(name, dispatch)
       },
     })

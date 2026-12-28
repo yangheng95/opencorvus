@@ -9,6 +9,7 @@ import { MessageStore } from "./message-store"
 import { SystemPrompt } from "./system"
 import { fn } from "@opencorvus-ai/util/fn"
 import { assertControlLeaseInTransaction, ControlLeaseFenceLostError } from "@/engine/control-lease"
+import { clearAdmittedRewindInTransaction } from "@/engine/rewind"
 import { SessionControl } from "./control"
 import { CompactionHandoff } from "./compaction-handoff"
 import { CompactionCoverage } from "./compaction-coverage"
@@ -228,6 +229,7 @@ const CompactionControlAttempt = z.object({
   targetID: z.string(),
   ownerOccurrenceID: z.string(),
   leaseID: z.string(),
+  signal: z.instanceof(AbortSignal).optional(),
 })
 export type CompactionControlAttempt = z.infer<typeof CompactionControlAttempt>
 
@@ -240,6 +242,7 @@ function assertCompactionAttempt(db: Database.TxOrDb, info: Message.Assistant, a
     throw new ControlLeaseFenceLostError(`Compaction control ${attempt.targetID} no longer owns input ${info.parentID}`)
   }
   SessionPromptOwner.requireGenerationInTransaction(db, info.sessionID, attempt.ownerOccurrenceID)
+  return control
 }
 
 export function writeCompactionPreparation(raw: Message.Assistant, attempt?: CompactionControlAttempt) {
@@ -271,7 +274,8 @@ export function writeCheckpoint(
   if (input.part.sessionID !== input.info.sessionID || input.part.messageID !== input.info.id) {
     throw new Error(`Compaction checkpoint ${input.info.id} marker does not belong to its summary assistant`)
   }
-  assertCompactionAttempt(db, input.info, input.controlAttempt)
+  input.controlAttempt?.signal?.throwIfAborted()
+  const control = assertCompactionAttempt(db, input.info, input.controlAttempt)
   const parent = db
     .select({ data: MessageTable.data })
     .from(MessageTable)
@@ -326,6 +330,8 @@ export function writeCheckpoint(
     },
     db,
   ).outputPart as Message.CompactionPart
+  const rewind = control?.payload.rewind_event_id
+  if (typeof rewind === "string") clearAdmittedRewindInTransaction(db, input.info.sessionID, rewind)
   return { info, part }
 }
 

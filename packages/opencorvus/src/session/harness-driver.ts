@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto"
 import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
 import { Bus } from "@/bus"
-import { clearRewindCursorForSession } from "@/engine/rewind"
 import { PermissionAuthority } from "@/permission/authority"
 import { Question } from "@/question"
 import { Instance } from "@/project/instance"
@@ -353,7 +352,6 @@ export namespace SessionHarnessDriver {
 
           case "compact": {
             assertSessionExecutionNotArchived(session, submissionID)
-            await clearRewindCursorForSession(sessionID)
             const msgs = await Session.messages({ sessionID })
             const lastUser = msgs.findLast(
               (item): item is Message.WithParts & { info: Message.User } => item.info.role === "user",
@@ -368,10 +366,12 @@ export namespace SessionHarnessDriver {
               const config = await EffectiveConfig.effective({ sessionID })
               await Provider.getModel(op.model.providerID, op.model.modelID, { config })
             }
+            options?.signal?.throwIfAborted()
             const control = await SessionCompaction.create({
               ...(op.controlID ? { id: op.controlID } : {}),
               sessionID,
               source: lastUser.info,
+              explicit: true,
               auto: op.auto ?? false,
               overflow: false,
               ...(op.focus ? { focus: op.focus } : {}),

@@ -80,6 +80,18 @@ export async function dispatchRuntimeDeclarativeHook(input: RuntimeDeclarativeHo
   return DeclarativeHooks.dispatchPluginLifecycle({ ...input, ...await hookSources(input.projectDir) })
 }
 
+/** The host and detached cleanup both have a void lifecycle contract. */
+export async function deliverDeclarativeHook(input: RuntimeDeclarativeHookInput): Promise<void> {
+  const { skippedUntrustedSources } = await dispatchRuntimeDeclarativeHook(input)
+  if (skippedUntrustedSources?.length) {
+    Log.Default.warn("declarative hook sources skipped by project trust policy", {
+      event: input.name,
+      projectDir: input.projectDir,
+      skippedUntrustedSources: [...new Set(skippedUntrustedSources)],
+    })
+  }
+}
+
 export async function hasRuntimeDeclarativeHooksForEvent(input: {
   event: DeclarativeHookEventName
   toolName?: string
@@ -105,5 +117,5 @@ export async function dispatchRegisteredLifecycleHook(input: RuntimeDeclarativeH
     if (dispatch) return dispatch({ ...input, projectDir })
   }
   // Detached cleanup (e.g. session.end) must not recreate a disposed project.
-  await dispatchRuntimeDeclarativeHook({ ...input, projectDir })
+  return deliverDeclarativeHook({ ...input, projectDir })
 }
