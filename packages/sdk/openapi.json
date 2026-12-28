@@ -20737,7 +20737,8 @@
               "reason": {
                 "enum": [
                   "missing",
-                  "not-directory"
+                  "not-directory",
+                  "reserved-internal"
                 ],
                 "type": "string"
               }
@@ -28535,6 +28536,7 @@
               "question.expired",
               "question.abandoned",
               "session.diff",
+              "session.deleted",
               "session.error",
               "session.heartbeat",
               "session.inbox.updated"
@@ -29099,6 +29101,9 @@
         "properties": {
           "data": {
             "properties": {
+              "activeExpertSquadID": {
+                "type": "string"
+              },
               "agentID": {
                 "type": "string"
               },
@@ -29118,7 +29123,8 @@
                   "not_skill_mountable",
                   "missing_default_skill",
                   "builtin_collision",
-                  "manifest_mismatch"
+                  "manifest_mismatch",
+                  "session_squad_mismatch"
                 ],
                 "type": "string"
               }
@@ -108494,7 +108500,47 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "SessionDeletionFenceError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "SessionDeletionInProgressError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "SessionDeletionRuntimeNotSettledError",
                           "type": "string"
                         }
                       },

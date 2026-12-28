@@ -5730,7 +5730,7 @@ export type ProjectDirectoryIntegrityError = {
   data: {
     directory: string
     message: string
-    reason: "missing" | "not-directory"
+    reason: "missing" | "not-directory" | "reserved-internal"
   }
   name: "ProjectDirectoryIntegrityError"
 }
@@ -7811,6 +7811,7 @@ export type SessionProtocolEvent = {
     | "question.expired"
     | "question.abandoned"
     | "session.diff"
+    | "session.deleted"
     | "session.error"
     | "session.heartbeat"
     | "session.inbox.updated"
@@ -7980,6 +7981,7 @@ export type SkillMarketUpstreamError = {
 
 export type SkillMountReferenceError = {
   data: {
+    activeExpertSquadID?: string
     agentID?: string
     defaultSkillRef?: string
     expertSquadID: string
@@ -7991,6 +7993,7 @@ export type SkillMountReferenceError = {
       | "missing_default_skill"
       | "builtin_collision"
       | "manifest_mismatch"
+      | "session_squad_mismatch"
   }
   name: "SkillMountReferenceError"
 }
@@ -35577,7 +35580,19 @@ export type SessionDeleteErrors = {
         data: {
           [key: string]: unknown
         }
+        name: "SessionDeletionFenceError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
         name: "SessionDeletionInProgressError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SessionDeletionRuntimeNotSettledError"
       }
     | {
         data: {
