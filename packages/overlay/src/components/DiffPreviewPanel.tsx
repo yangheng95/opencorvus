@@ -514,7 +514,30 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
                 </div>
               }
             >
-              {(current) => (
+              {(current) => {
+                const completeVersionSource = current.vcsDiffMode
+                  ? {
+                      requestKey: diffVersionRequestKey({
+                        directory: props.directory,
+                        mode: current.vcsDiffMode,
+                        file: current.file,
+                        patch: current.gitPatch ?? `${current.before ?? ""}\0${current.after ?? ""}`,
+                      }),
+                      load: async (signal: AbortSignal) => {
+                        if (fullHistory) return fullHistory
+                        const sides = await loadHistoricalFileSides({
+                          mode: current.vcsDiffMode!,
+                          file: current.file,
+                          directory: props.directory,
+                          signal,
+                          authority: captureApiAuthority(),
+                        })
+                        if (!signal.aborted && sides) fullHistory = sides
+                        return sides
+                      },
+                    }
+                  : undefined
+                return (
                 <div
                   class="diff-preview-body"
                   classList={{
@@ -593,30 +616,7 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
                           item={current}
                           git={props.git}
                           gitScope={props.gitScope}
-                          completeVersionSource={
-                            current.vcsDiffMode
-                              ? {
-                                  requestKey: diffVersionRequestKey({
-                                    directory: props.directory,
-                                    mode: current.vcsDiffMode,
-                                    file: current.file,
-                                    patch: current.gitPatch ?? `${current.before ?? ""}\0${current.after ?? ""}`,
-                                  }),
-                                  load: async (signal) => {
-                                    if (fullHistory) return fullHistory
-                                    const sides = await loadHistoricalFileSides({
-                                      mode: current.vcsDiffMode!,
-                                      file: current.file,
-                                      directory: props.directory,
-                                      signal,
-                                      authority: captureApiAuthority(),
-                                    })
-                                    if (!signal.aborted && sides) fullHistory = sides
-                                    return sides
-                                  },
-                                }
-                              : undefined
-                          }
+                          completeVersionSource={completeVersionSource}
                           onOpenLine={openDiffLine}
                           onCommentLine={(payload) => {
                             const text = formatDiffLineCommentForChat({
@@ -635,7 +635,8 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
                     <RecordedToolComparisons item={current} />
                   </Show>
                 </div>
-              )}
+                )
+              }}
             </Show>
           </Show>
         </Show>

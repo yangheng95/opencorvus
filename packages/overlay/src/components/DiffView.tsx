@@ -7,7 +7,7 @@ import { allowsMotion } from "../utils/motion"
 import { parseUnifiedHunks, buildSingleHunkPatch, type UnifiedHunk } from "../utils/git-hunk-patch"
 import type { GitReviewActions, GitScope } from "../services/diff"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
-import { createEffect, createMemo, createSignal, For, lazy, on, onCleanup, Show, Suspense } from "solid-js"
+import { createEffect, createMemo, createSignal, For, lazy, on, onCleanup, Show, Suspense, untrack } from "solid-js"
 import { resolveDiffEmptyMessageKey } from "../utils/diff-empty-message"
 import { localeTag, t, tc } from "../utils/i18n"
 import { formatErrorDetails, formatErrorSummary } from "../utils/error-details"
@@ -179,19 +179,20 @@ export function TextDiffView(props: {
     const open = readerOpen()
     const source = props.completeVersionSource
     if (!open || !source) return
-    const current = versionLoadState()
-    if (current.status === "ready" && current.requestKey === source.requestKey) return
+    const key = source.requestKey
+    const current = untrack(versionLoadState)
+    if (current.status === "ready" && current.requestKey === key) return
     const controller = new AbortController()
     const { signal } = controller
-    setVersionLoadState({ status: "loading", requestKey: source.requestKey })
+    setVersionLoadState({ status: "loading", requestKey: key })
     void source.load(signal).then(
       (sides) => {
         if (signal.aborted) return
-        if (sides) setVersionLoadState({ status: "ready", requestKey: source.requestKey, sides })
-        else setVersionLoadState({ status: "unavailable", requestKey: source.requestKey })
+        if (sides) setVersionLoadState({ status: "ready", requestKey: key, sides })
+        else setVersionLoadState({ status: "unavailable", requestKey: key })
       },
       (cause) => {
-        if (!signal.aborted) setVersionLoadState({ status: "unavailable", requestKey: source.requestKey, cause })
+        if (!signal.aborted) setVersionLoadState({ status: "unavailable", requestKey: key, cause })
       },
     )
     onCleanup(() => controller.abort())
