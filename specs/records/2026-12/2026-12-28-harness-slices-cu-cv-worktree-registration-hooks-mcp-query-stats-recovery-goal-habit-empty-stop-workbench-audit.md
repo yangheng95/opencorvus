@@ -152,6 +152,46 @@
 
 ---
 
-## 五、实施与实机复验结果（待执行后回填）
+## 五、实施与实机复验结果
 
-> 待完成源码提交、OpenAPI/SDK 同步与端口 `18737` 可见 Chromium 实机复验后回填精确提交哈希、测试结果、截图清单与隔离清理记录。
+### 5.1 交付提交清单（`main`）
+
+- `7d702ca87`：`docs(specs): add Round 21 Slices CU-CV and CU-2 audit and remediation plan`（落盘本方案并更新 `specs/README.md` 与 `specs/records/2026-12/README.md`）。
+- `aea981f96`：`fix(opencorvus): resolve Slices CU and CU-2 ...`（29 文件，完整修复 CU-01..CU-08 与 CU2-01..CU2-04，并横向补齐 `POST /mcp`、`POST /mcp/discovery/import`、`POST /experimental/workspace/:id` 项目注册与 `auth discover --json` 错误流）。
+- `719235d65`：`fix(overlay): resolve Slice CV short-split Side Chat layout, scheduled provider catalog readiness, Evolution gateway focus return, Space Settings round-trip persistence, and 12-color theme-aware chart palette`（13 文件，完整修复 CV-01..CV-05 与纯 `.ts` 逻辑契约单测）。
+- `0ef2d8def`：`fix(sdk): emit variadic rest tuples for OpenAPI 3.1 prefixItems schemas and sync generated SDK types`（3 文件，修复 `@hey-api/openapi-ts` 将 OpenAPI 3.1 `prefixItems` + `items` 误生成为定长 `[string, string]` 导致的 `McpLocalConfig.command` 类型回退，统一生成 `[string, ...Array<string>]`，配合 `0b86446b2` 完成 OpenAPI 与中英文 API 参考同步）。
+- `a8c933d11`：`fix(overlay): keep Evolution gateway return-focus resolver idempotent across Escape close handoff and autofocus`（2 文件，实机可见 Chromium 复验 CV-03 时捕获 `<Dialog>` 在 `Escape` 关闭路径先后经 `closeFromKobalte` 与 `handleCloseAutoFocus` 两次调用 `returnFocusTarget()` 导致单次消费归位目标退化到中性标题的真缺陷，改为纯幂等解析器并补齐双调用契约单测）。
+
+### 5.2 静态检查与聚焦正向契约测试
+
+- `packages/opencorvus`:
+  - `bun run --cwd packages/opencorvus typecheck`：0 错误。
+  - `bun run check:module-topology`：2,148 模块 / 13,179 静态边，0 环。
+  - `test/harness-slices-cu-cu2-remediation.test.ts`：**12/12 通过**（119 断言）；`test/continuous-goal-runtime.test.ts` **1/1 通过**；`test/declarative-hooks.test.ts` **31/31 通过**；`test/project-route-context.test.ts` **14/14 通过**；`test/server/artifact-space.test.ts` **4/4 通过**；`test/server/mcp-add-exact-name.test.ts` **3/3 通过**；`test/session/habit-guard.test.ts` **9/9 通过**。
+- `packages/sdk/js` & OpenAPI / Docs：
+  - 洁净 `HEAD` 快照下 `bun run --cwd packages/sdk/js build`、`docs:api`、`api:routes-check`（7 规则、73 路由文件、14 流全绿）、`docs:check`（483 ops、29 groups）、`packages/sdk/js typecheck` 与 `test/mcp-local-command-tuple.test.ts`（1/1 通过）全绿。
+- `packages/overlay`：
+  - `bun test --cwd packages/overlay test/harness-slice-cv-contracts.test.ts`：**6/6 通过**（24 断言，纯 `.ts` 逻辑契约，零 UI 自动化测试）。
+  - `bun run --cwd packages/overlay typecheck`：0 错误；`bun run --cwd packages/overlay check:i18n`：通过（2 locales, 6052 keys）；洁净 `HEAD` 快照 `packages/overlay build` 与 `check:renderer-surface` 通过。
+- `bun run check:architecture-index`：通过。
+
+### 5.3 端口 `18737` 实机 HTTP / CLI 与可见 GUI Chromium（`headless: false`）复验
+
+基于洁净 `HEAD` 快照（`treeish:f9a03fe7033d`）现编产物 `main-BAV-J4QH.css` + `main-BEIo9K6W.js` 在 `http://127.0.0.1:18737` 执行全链路实机复验（`pageerror = 0`、`AUTH_FILES = 0`）：
+
+- **Slice CU 实机 HTTP / CLI**：
+  - **CU-01**：全新未注册 Git 仓库首次 `POST /experimental/worktree` 返回 HTTP `200` 并在磁盘创建 worktree；随后携带返回 `occurrenceID` 执行 `DELETE /experimental/worktree` 返回 HTTP `200`。
+  - **CU-03**：`mcp discover --json --not-a-real-flag` 与 `auth discover --json --not-a-real-flag` 均返回非零退出码、标准输出结构化 JSON 错误（`"type":"error"`）且 `stderr` 为空。
+  - **CU-04**：实机 `GET /doc` 确认 `McpLocalConfig.command.prefixItems[0].pattern === "\\S"` 且 `POST /mcp` `name.pattern === "^\\S(?:.*\\S)?$"`；实机提交首尾空白名称与纯空白 `command[0]` 均返回 HTTP `400`。
+  - **CU-05 / CU-06 / CU-07**：实机 `GET /doc` 声明 `/panel/knowledge/memory` 400 响应；`/panel/knowledge/memory`、`/expert-squad/market`、`/expert-squad/diagnostics`、`/expert-squad/inventory-status`、`/permission`、`/question`、`/mcp`、`/space/artifacts` 携带未知查询 `?bogus=1` 全部返回 HTTP `400`。
+  - **CU-08**：`stats --models=0x10`、`--models=1.0` 拒绝（exit `1`）；`--models=false` 与 `--models=2` 通过（exit `0`）。
+- **Slice CV 实机可见 GUI Chromium（`headless: false`、`deviceScaleFactor: 1`）与逐张高分辨率人工视觉复核（12 张全视口 PNG）**：
+  - **CV-01**（`cv01-en-split.png`、`cv01-en-tab.png`、`cv01-zh-split.png`、`cv01-zh-tab.png`，1280×720、308px 窄停靠、299px 短分栏）：英文暗色与中文浅色下 9 行草稿均在 textarea 内平滑滚动，发送按钮 `↑` 完整位于面板与视口内（en `bottom=681<=712`；zh `bottom=344<=375`），两次 Tab 后 `panelScrollTop === 0` 且 `workbenchScrollTop === 0`。
+  - **CV-02**（`cv02-en-schedule.png`、`cv02-zh-schedule.png`）：零可用模型目录读取失败下双语均展示红色错误态横幅（`"Model provider information could not be loaded."` / `"无法加载模型服务商信息。"`），保留 `Open Providers` / `打开服务商设置` 与 `Retry` / `重试` 按钮，已有定时任务与建议列表正常可读。
+  - **CV-03**（`cv03-en-esc.png`、`cv03-en-close.png`、`cv03-zh-esc.png`）：英文全局设置视图下 Escape 与关闭按钮、中文当前项目卡片视图（含 `立即检查` 按钮）下 Escape 关闭弹窗后，键盘焦点环全部精确归位到 `[data-ui="rsi-open-gateway-chat"]`（`(1158, 92)`），绝不误落至 `刷新` 或 `立即检查`。
+  - **CV-04**（`cv04-before.png`、`cv04-after.png`，1440×900）：Space 搜索 `Telemetry` 并选中 `Telemetry flow` 后按 `Ctrl+,` 进入设置再返回，右侧检查器、`msg-artifact` 图表帧与 URL 中的 `entryID=ia:ses_-zUKsxaegzz7nLbtezCN:art_g0Vf72Phj0064wHTQGmL` 完整无损保留。
+  - **CV-05**（`cv05-dark-chart.png`、`cv05-light-chart.png`，1280×720）：8 站点 `Rainfall by station` 柱状图在暗色与浅色模式下分别呈现 8/8 互不重复的主题自适应柱体与图例色块，彻底消除 5 色循环撞色与纯白/近黑撞底问题。
+
+### 5.4 隔离与清理
+
+- 实机复验结束后已通过 `POST /shutdown` 正常关闭 `18737` 服务，核实 `PORT_18737_LISTENERS = 0`、`AUTH_FILES = 0`，并清理临时 `verify-home-18737`、`verify-tmp-18737`、`verify-git-unregistered-18737` 与 `dist-vite-cache-*` 目录；并发兄弟任务工作区改动全程零触碰。
