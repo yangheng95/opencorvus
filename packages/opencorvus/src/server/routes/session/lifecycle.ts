@@ -295,7 +295,8 @@ export function SessionLifecycleRoutes() {
         summary: "Delete session",
         description:
           "Retire a Task-, Mission-, Panel- or Global-Chat-owned session as an immutable audit tombstone. " +
-          "A standalone session without durable domain ownership is physically deleted with its conversation runtime data.",
+          "A standalone session without durable domain ownership is physically deleted with its conversation runtime data. " +
+          "SessionDeleteResult reports retainedProjectMemoryEntries, the count of unresolved project-memory inputs retained for recovery across the session tree.",
         operationId: "session.delete",
         responses: {
           200: {

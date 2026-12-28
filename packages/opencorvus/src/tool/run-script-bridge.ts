@@ -21,7 +21,7 @@ import { getBuiltinToolManifest } from "./tool-manifest"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import { safeStringify } from "@/util/log-safety"
 import { sliceUtf16 } from "@/util/utf8"
-import { type PtcToolDescriptor } from "./run-script-protocol"
+import type { PtcToolDescriptor, PtcUnavailableToolDescriptor } from "./run-script-protocol"
 
 export const DEFAULT_TIMEOUT_MS = 30_000
 export const MAX_TIMEOUT_MS = 120_000
@@ -188,15 +188,13 @@ export function isRegistryBinding(binding: ScriptBinding): binding is ScriptRegi
 
 export function describeUnboundScriptTool(
   toolName: string,
-  ctx: Pick<Tool.Context, "executionSurface">,
-  allowMutations: boolean,
+  unavailableTools: readonly PtcUnavailableToolDescriptor[],
 ): string {
-  const onSurface = ctx.executionSurface.toolIDs.includes(toolName)
-  if (!onSurface || CapabilityRules.evaluate(toolName, "*", ctx.executionSurface.permission).action === "deny") {
+  const withheld = unavailableTools.find(tool => tool.name === toolName)
+  if (!withheld) {
     return `Tool '${toolName}' is denied by the current execution surface`
   }
-  const manifestEntry = getBuiltinToolManifest(toolName)
-  if (!allowMutations && (manifestEntry?.ptcAccess === "mutation_only" || !manifestEntry)) {
+  if (withheld.reason === "requires_allow_mutations") {
     return `Tool '${toolName}' requires allow_mutations: true inside run_script.`
   }
   return `Tool '${toolName}' is not bridged inside run_script; invoke '${toolName}' directly as a top-level tool call.`
@@ -208,12 +206,13 @@ export async function scriptBindings(tools: ScriptRegistry, ctx: Tool.Context, a
   const dynamic = surfaceToolsOf(ctx.executionSurface)
   const bindings = new Map<string, ScriptBinding>()
   const descriptors = await Promise.all(
-    ctx.executionSurface.toolIDs.map(async (name): Promise<PtcToolDescriptor | undefined> => {
+    ctx.executionSurface.toolIDs.map(async (name): Promise<PtcToolDescriptor | PtcUnavailableToolDescriptor | undefined> => {
       if (CapabilityRules.evaluate(name, "*", ctx.executionSurface.permission).action === "deny") return
       const bridged = dynamic?.get(name)
       if (bridged) {
+        if ("directOnly" in bridged) return { name, source: bridged.source, reason: "direct_tool_only" }
         const writable = bridged.readonly === false
-        if (writable && !allowMutations) return
+        if (writable && !allowMutations) return { name, source: bridged.source, reason: "requires_allow_mutations" }
         bindings.set(name, bridged)
         return {
           name,
@@ -225,10 +224,12 @@ export async function scriptBindings(tools: ScriptRegistry, ctx: Tool.Context, a
       }
 
       const info = registry.get(name)
-      if (!info) return
       const access = getBuiltinToolManifest(name)?.ptcAccess
-      if (access === "none" || (!allowMutations && (!access || access === "mutation_only"))) return
       const source = access ? "builtin" : "extension"
+      if (!info || access === "none") return { name, source, reason: "direct_tool_only" }
+      if (!allowMutations && (!access || access === "mutation_only")) {
+        return { name, source, reason: "requires_allow_mutations" }
+      }
       const writable = allowMutations && access !== "readonly"
       const tool = await tools.initialize(info, { agentID: ctx.agent, resultConsumer: "script" })
       bindings.set(name, { source, writable, tool })
@@ -241,7 +242,14 @@ export async function scriptBindings(tools: ScriptRegistry, ctx: Tool.Context, a
       }
     }),
   )
-  return { bindings, availableTools: descriptors.filter((item) => item !== undefined) }
+  const availableTools: PtcToolDescriptor[] = []
+  const unavailableTools: PtcUnavailableToolDescriptor[] = []
+  for (const descriptor of descriptors) {
+    if (!descriptor) continue
+    if ("reason" in descriptor) unavailableTools.push(descriptor)
+    else availableTools.push(descriptor)
+  }
+  return { bindings, availableTools, unavailableTools }
 }
 
 export function isScriptObservation(name: string, args: unknown) {

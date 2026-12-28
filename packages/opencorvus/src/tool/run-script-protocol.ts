@@ -2,6 +2,14 @@ export const MAX_RPC_CALLS = 100
 
 type PtcToolSource = "builtin" | "mcp" | "extension"
 
+export type PtcToolUnavailableReason = "requires_allow_mutations" | "direct_tool_only"
+
+export interface PtcUnavailableToolDescriptor {
+  readonly name: string
+  readonly source: PtcToolSource
+  readonly reason: PtcToolUnavailableReason
+}
+
 export interface PtcToolDescriptor {
   readonly name: string
   readonly source: PtcToolSource
@@ -22,6 +30,7 @@ export type ScriptInput = {
   code: string
   deadlineAt: number
   availableTools: readonly PtcToolDescriptor[]
+  unavailableTools: readonly PtcUnavailableToolDescriptor[]
 }
 export type WorkerMessage =
   | { kind: "stdout"; text: string }

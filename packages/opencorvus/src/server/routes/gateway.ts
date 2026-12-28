@@ -230,7 +230,9 @@ export function GatewayRoutes() {
       "/control/message",
       describeRoute({
         summary: "Handle gateway control message",
-        description: "Route a remote/mobile natural-language control message through the shared control plane.",
+        description:
+          "Route a remote/mobile natural-language control message through the shared control plane. " +
+          "The response returns control_session_id, message_id and tool_result_refs. Read assistant text from canonical Session messages. The response omits inline assistant prose.",
         operationId: "gateway.control.message",
         responses: {
           200: {

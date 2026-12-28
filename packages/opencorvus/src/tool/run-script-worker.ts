@@ -325,7 +325,9 @@ async function executeSandbox(input: ScriptInput): Promise<SandboxOutcome> {
         pendingHostRpcs.add(id)
       })
 
-      const bootstrapEval = vm.evalCode(buildSandboxBootstrapJs(input.availableTools), "sandbox-bootstrap.js")
+      const bootstrapEval = vm.evalCode(
+        buildSandboxBootstrapJs(input.availableTools, input.unavailableTools), "sandbox-bootstrap.js",
+      )
       if (bootstrapEval.error) {
         hostBridge.dispose()
         handleVmError(bootstrapEval.error)

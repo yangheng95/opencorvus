@@ -8,7 +8,7 @@ import { archiveDeletionChanged, ArchiveCursorError, loadArchivedWorkLedger, Arc
 import { formatErrorDetails } from "../src/utils/error-details"
 
 const directory = "D:/projects/one/archive-receipt"
-const taskID = "task_original"
+const taskID = "tsk_original"
 const restoredTask = {
   kind: "task",
   id: taskID,
@@ -56,7 +56,7 @@ test.each([true, false])("an interrupted Task archive=%s confirms the original T
       verify: () => verifyWorkLedgerArchiveState({ kind: "task", taskID, directory, authority, archived }),
     })
     expect(verified).toBeUndefined()
-    expect(requests).toEqual([{ path: "/work-ledger/selection/task/task_original", directory }])
+    expect(requests).toEqual([{ path: `/work-ledger/selection/task/${taskID}`, directory }])
   } finally {
     await server.stop(true)
     configure({ serverUrl: "http://127.0.0.1:7878" })
@@ -133,7 +133,10 @@ test("a definitive restore conflict preserves the server error contract", async 
 test.each([200, 404, 500] as const)("Task deletion sends the confirmed directory and preserves the HTTP %i outcome", async (status) => {
   const requests: Array<{ method: string; path: string; directory: string | null; body: unknown }> = []
   const requestID = "archive-task-delete-receipt"
-  const body = status === 200 ? { committed: true, taskID, outcome: "deleted" }
+  const body = status === 200 ? {
+    committed: true, taskID, outcome: "deleted",
+    disposition: "tombstoned", auditGraphRetained: true, browserPreviewEvidenceRetained: true,
+  }
     : status === 500 ? { name: "UnknownError", data: { message: "Deletion failed before commit" } }
     : { name: "NotFoundError", data: { message: "Task not found in project" } }
   const server = Bun.serve({
@@ -218,8 +221,8 @@ test("archive deletes bind the same occurrence across retries and surface server
     }
     const body = { ...provenance, expectedArchivedAt: 81 }
     expect(received).toEqual([
-      ["/task/task_original", "81", target.requestID, body],
-      ["/task/task_original", "81", target.requestID, body],
+      [`/task/${taskID}`, "81", target.requestID, body],
+      [`/task/${taskID}`, "81", target.requestID, body],
       ["/mission/mis_one", "81", target.requestID, body],
       ["/coding/chat/session/ses_one", "81", target.requestID, null],
     ])
@@ -230,7 +233,7 @@ test("archive deletes bind the same occurrence across retries and surface server
 })
 
 test("retained archive pagination reports a repeated cursor as a protocol error", async () => {
-  const cursor = { pinned: false, updated: 12, rowKey: "task:task_original" }
+  const cursor = { pinned: false, updated: 12, rowKey: `task:${taskID}` }
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () =>
     Response.json({ rows: [{ ...restoredTask, archived: 8 }], nextCursor: cursor }) })
   configure({ serverUrl: server.url.origin })

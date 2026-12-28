@@ -1026,7 +1026,7 @@ Project、kind 与规范 key 更新原文件身份及全文内容；真正无 ke
 | `memory_file` · `memory_chunk`                                | `memory/memory.sql.ts`       | 项目级长期记忆文件与分块正文                    |
 | `task_plan`                                                   | `memory/task-plan.sql.ts`    | 任务计划记忆                                    |
 | `quick_note`                                                  | `quicknote/quicknote.sql.ts` | quicknote                                       |
-| `session_share`                                               | `share/share.sql.ts`         | 分享                                            |
+| `session_share`                                               | `share/share.sql.ts`         | 历史会话分享存储，仅为存储兼容保留，当前运行时无分享路由 |
 | `protocol_event` · `protocol_inbox` · `protocol_delivery_receipt` | `protocol/protocol.sql.ts` | 协议事件、收件箱和投递回执 |
 | `automation` · `automation_definition_tombstone` · `automation_fire` · `automation_fire_frontier` · `automation_fire_attempt` · `automation_fire_attempt_receipt` · `automation_run` · `automation_run_receipt` · `automation_delay_settlement` · `event_job` · `event_job_definition_tombstone` · `event_occurrence` · `event_job_fire` · `event_job_fire_receipt` | `scheduler/*.sql.ts` | 定时、逻辑 Fire、唯一物理交付 frontier、物理尝试、目标执行、Session admission 与事件触发 |
 

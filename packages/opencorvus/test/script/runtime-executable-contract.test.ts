@@ -83,6 +83,7 @@ test.each(["cli", "overlay-server"] as const)("standalone %s runs lookup, compar
                 const thread = new Worker(workerURL("script"), {
                   workerData: {
                     wasmModule, deadlineAt: Date.now() + 30_000, availableTools: [{ name, source: "builtin" }],
+                    unavailableTools: [],
                     code: "globalThis.round = (globalThis.round ?? 0) + 1; return [round, tools.available()[0].name]",
                   },
                 })

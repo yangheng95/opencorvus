@@ -13,6 +13,7 @@ import {
 } from "@/engine/model"
 import { EngineService } from "@/task-api"
 import { TaskArtifactDeletionCommittedError, TaskDeleteResult } from "@/task-api/contracts"
+import { hasRetainedBrowserPreviewEvidence } from "@/browser-preview/retention"
 import {
   badRequestBody,
   errors,
@@ -201,11 +202,12 @@ export function orchestratorMutations() {
       "/task/:taskID",
       describeRoute({
         summary: "Delete task",
-        description: "A committed deletion returns its Task identity and cleanup outcome. Repeat the same deletion to retry cleanup of any reported residue.",
+        description:
+          "Irreversibly tombstone the Task and retain its replayable audit graph. The receipt reports whether Browser Preview targets or evidence remain stored. Repeat the same deletion to retry cleanup of reported residue.",
         operationId: "task.delete",
         responses: {
           200: {
-            description: "Task deletion committed, with cleanup paths if residue remains",
+            description: "Task tombstone committed, with retention disclosures and any remaining cleanup paths",
             content: { "application/json": { schema: resolver(TaskDeleteResult) } },
           },
           ...errors(400, 404),
@@ -232,10 +234,12 @@ export function orchestratorMutations() {
           return c.json(badRequestBody("Conflicting archive timestamps"), 400)
         }
         const { taskID } = c.req.valid("param")
+        const projectID = PersistedProjectContext.currentProject().id
+        let residue: { message: string; residuePaths: string[] } | undefined
         try {
           await EngineService.deleteTask(taskID, {
             expectedArchivedAt: expectedArchivedAt ?? body.expectedArchivedAt,
-            projectID: PersistedProjectContext.currentProject().id,
+            projectID,
             origin: {
               actor: "user",
               source: "task.delete",
@@ -250,9 +254,16 @@ export function orchestratorMutations() {
           if (!TaskArtifactDeletionCommittedError.isInstance(error) ||
               error.data.taskIDs.length !== 1 || error.data.taskIDs[0] !== taskID) throw error
           const { message, residuePaths } = error.data
-          return c.json({ taskID, committed: true, outcome: "deleted_with_residue", message, residuePaths } satisfies TaskDeleteResult)
+          residue = { message, residuePaths }
         }
-        return c.json({ taskID, committed: true, outcome: "deleted" } satisfies TaskDeleteResult)
+        return c.json({
+          taskID,
+          committed: true,
+          disposition: "tombstoned",
+          auditGraphRetained: true,
+          browserPreviewEvidenceRetained: hasRetainedBrowserPreviewEvidence(projectID, taskID),
+          ...(residue ? { outcome: "deleted_with_residue", ...residue } : { outcome: "deleted" }),
+        } satisfies TaskDeleteResult)
       },
     )
     .patch(

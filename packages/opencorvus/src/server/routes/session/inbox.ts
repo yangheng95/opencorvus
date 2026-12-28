@@ -58,7 +58,8 @@ export function SessionInboxRoutes() {
       describeRoute({
         summary: "Enqueue session inbox message",
         description:
-          "Persist an interactive follow-up (next_turn) or mid-turn steering (next_step) message into the session's durable inbox and wake the driver without blocking on turn completion.",
+          "Persist an interactive follow-up (next_turn) or mid-turn steering (next_step) message into the session's durable inbox and wake the driver without blocking on turn completion. " +
+          "Use requestID for idempotent inbox acceptance. The direct /message and /shell endpoints use messageID to identify a message.",
         operationId: "session.inbox.enqueue",
         responses: {
           200: {
@@ -94,7 +95,9 @@ export function SessionInboxRoutes() {
         "json",
         z
           .object({
-            requestID: z.string().trim().min(1).max(200).optional(),
+            requestID: z.string().trim().min(1).max(200).optional().describe(
+              "Idempotency key for inbox acceptance. Reuse it when retrying the same submission. It is distinct from messageID on direct /message and /shell requests.",
+            ),
             lane: SessionInbox.Lane.optional().default("next_turn"),
             wakeup: z.boolean().optional().default(true),
             agent: z.string().optional(),

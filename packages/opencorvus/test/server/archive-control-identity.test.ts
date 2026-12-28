@@ -173,7 +173,11 @@ test("archived Task deletion and replay commit to the original project while ano
       },
     ))
     expect({ status: response.status, body: await response.json() }).toEqual({
-      status: 200, body: { taskID: target.id, committed: true, outcome: "deleted" },
+      status: 200,
+      body: {
+        taskID: target.id, committed: true, outcome: "deleted",
+        disposition: "tombstoned", auditGraphRetained: true, browserPreviewEvidenceRetained: false,
+      },
     })
     expect(ProtocolStore.latestTaskEvent(target.id, "task.deleted")).toMatchObject({ taskID: target.id, type: "task.deleted" })
   }
@@ -300,7 +304,10 @@ for (const kind of ["task", "mission", "chat", "work"] as const) {
       const result = await remove(stamp, requiresBody && stamp === current)
       expect({ status: result.status, body: await result.json() }).toMatchObject({
         status: 200,
-        body: kind === "task" ? { taskID: id, committed: true, outcome: "deleted" } : kind === "mission" ? true : { sessionID: id },
+        body: kind === "task" ? {
+          taskID: id, committed: true, outcome: "deleted",
+          disposition: "tombstoned", auditGraphRetained: true, browserPreviewEvidenceRetained: false,
+        } : kind === "mission" ? true : { sessionID: id },
       })
     }
   }, 60_000)

@@ -1,7 +1,10 @@
-import type { PtcToolDescriptor } from "./run-script-protocol"
+import type { PtcToolDescriptor, PtcUnavailableToolDescriptor } from "./run-script-protocol"
 import { PURE_MEMORY_WEB_GLOBALS_JS } from "./run-script-web-globals"
 
-export function buildSandboxBootstrapJs(availableTools: readonly PtcToolDescriptor[]): string {
+export function buildSandboxBootstrapJs(
+  availableTools: readonly PtcToolDescriptor[],
+  unavailableTools: readonly PtcUnavailableToolDescriptor[],
+): string {
   const descriptors = availableTools.map((entry) => ({
     name: String(entry.name),
     source: entry.source,
@@ -116,6 +119,7 @@ ${PURE_MEMORY_WEB_GLOBALS_JS}
   }
 
   const __fullDescriptors = __deepFreeze(${JSON.stringify(descriptors)});
+  const __unavailableDescriptors = __deepFreeze(${JSON.stringify(unavailableTools)});
   const __availableDescriptors = Object.freeze(
     __fullDescriptors.map(({ name, source }) => Object.freeze({ name, source }))
   );
@@ -127,6 +131,7 @@ ${PURE_MEMORY_WEB_GLOBALS_JS}
     then: { value: undefined },
     toJSON: { value: available },
     available: { value: available },
+    unavailable: { value: () => __unavailableDescriptors },
     call: { value: (name, ...args) => __callTool(String(name), ...args) },
     describe: { value: (name) => name === undefined ? __fullDescriptors : __descriptorByName.get(String(name)) ?? null },
     schema: { value: (name) => __descriptorByName.get(String(name))?.inputSchema ?? null },

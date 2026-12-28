@@ -43,6 +43,7 @@ import { WorktreeGC } from "@/worktree/gc"
 import { Ownership } from "@/engine/ownership"
 import { Filesystem } from "@/util/filesystem"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { createTask as createArtifactTask } from "./fixture/conversation-artifact"
 import { insertEngineTask } from "@/engine/task"
 import { acceptTaskRootIngressInTransaction } from "@/engine/task-root-fact-store"
 import { insertTaskProcessBinding, prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
@@ -267,7 +268,10 @@ describe("Project directory integrity", () => {
   test("creates a missing Task project only through the explicit init-git request", async () => {
     await using parent = await memoryProject()
     const directory = path.join(parent.path, "explicit-task-project")
-    const createTask = spyOn(EngineService, "createTask").mockResolvedValue("tsk_directory_integrity_positive")
+    // The route resolves its receipt from the persisted Task and root Session.
+    const createTask = spyOn(EngineService, "createTask").mockImplementation(async input =>
+      (await createArtifactTask(Instance.directory, input.request)).taskID,
+    )
     try {
       const response = await Server.App().request("/task?init-git=true", {
         method: "POST",
@@ -287,8 +291,8 @@ describe("Project directory integrity", () => {
       expect({ status: response.status, body }).toEqual({
         status: 202,
         body: {
-          task_id: "tsk_directory_integrity_positive",
-          project_id: expect.any(String),
+          task_id: await createTask.mock.results[0]!.value,
+          project_id: Project.findByRegisteredDirectory(directory)!.project.id,
           directory,
         },
       })
@@ -2047,6 +2051,7 @@ describe("Project directory integrity", () => {
         sessionID: session.id,
         sessionHistoryRetained: false,
         authorizationAuditRetained: true,
+        retainedProjectMemoryEntries: 0,
         cleanupOperationID: expect.any(String),
         residue: [],
       },
@@ -2097,7 +2102,10 @@ describe("Project directory integrity", () => {
     )
     expect({ status: response.status, body: await response.json(), directoryState }).toEqual({
       status: 200,
-      body: { taskID, committed: true, outcome: "deleted" },
+      body: {
+        taskID, committed: true, outcome: "deleted",
+        disposition: "tombstoned", auditGraphRetained: true, browserPreviewEvidenceRetained: false,
+      },
       directoryState: "missing",
     })
   }, 90_000)
@@ -2149,6 +2157,7 @@ describe("Project directory integrity", () => {
         sessionID: session.id,
         sessionHistoryRetained: true,
         authorizationAuditRetained: true,
+        retainedProjectMemoryEntries: 0,
         residue: [],
       },
       directoryState: "missing",
@@ -3553,7 +3562,7 @@ describe("Worktree GC uncertainty preservation", () => {
           project: Project.get(Instance.project.id),
           directory: await fs.realpath(worktree.directory),
         }).toEqual({
-          result: { directory: worktree.directory, removed: false, proof: "owned" },
+          result: { directory: worktree.directory, removed: false, proof: "owned", reason: "active_owner" },
           project: expect.objectContaining({ sandboxes: expect.arrayContaining([worktree.directory]) }),
           directory: worktree.directory,
         })

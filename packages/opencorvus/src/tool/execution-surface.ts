@@ -75,14 +75,20 @@ export interface SurfaceBridgedTool {
   }>
 }
 
-const surfaceToolMap = new WeakMap<ToolExecutionSurface, ReadonlyMap<string, SurfaceBridgedTool>>()
+export type SurfaceDynamicTool = SurfaceBridgedTool | {
+  readonly name: string
+  readonly source: SurfaceBridgedTool["source"]
+  readonly directOnly: true
+}
+
+const surfaceToolMap = new WeakMap<ToolExecutionSurface, ReadonlyMap<string, SurfaceDynamicTool>>()
 
 export function bindSurfaceTools(
   surface: ToolExecutionSurface,
-  bridged: Iterable<SurfaceBridgedTool>,
+  tools: Iterable<SurfaceDynamicTool>,
 ): ToolExecutionSurface {
-  const entries = new Map<string, SurfaceBridgedTool>()
-  for (const item of bridged) {
+  const entries = new Map<string, SurfaceDynamicTool>()
+  for (const item of tools) {
     entries.set(item.name, item)
   }
   if (entries.size > 0) {

@@ -17,6 +17,8 @@ import { createHarnessGrantSet, bindHarnessProjection } from "@/capability/harne
 import { bindSurfaceTools, createToolExecutionSurface, visibleExecutionToolIDs } from "@/tool/execution-surface"
 import { platformToolRef } from "./fixture/capability-occurrence"
 import { ReadTool } from "@/tool/read"
+import { ToolRegistry } from "@/tool/registry"
+import { scriptBindings } from "@/tool/run-script-bridge"
 import { describeUnboundScriptTool, MAX_PTC_LOG_CHARS, MAX_PTC_RPC_RESPONSE_CHARS, RunScriptTool, serializePtcRpcResponse } from "@/tool/run-script"
 import { compiledScriptModule } from "@/tool/run-script-module"
 import { TodoTool } from "@/tool/todo"
@@ -57,7 +59,7 @@ test("logging and returning the script tool table share the available list and o
 
 test("scripts can pass the tool table through a promise and explicitly call names used by the runtime", async () => {
   await inProject(async (tool, ctx) => {
-    const names = ["then", "toJSON", "describe"]
+    const names = ["then", "toJSON", "describe", "unavailable"]
     const executionSurface = Tool.executionSurface(["run_script", ...names], [])
     bindSurfaceTools(executionSurface, names.map(name => ({
       name, source: "extension" as const, readonly: true,
@@ -69,7 +71,7 @@ test("scripts can pass the tool table through a promise and explicitly call name
         return [table, calls.map(call => call.output)]`,
       timeout_ms: 5000,
     }, { ...ctx, executionSurface })
-    expect(result.metadata).toMatchObject({ rpcCalls: 3 })
+    expect(result.metadata).toMatchObject({ rpcCalls: names.length })
     expect(JSON.parse(result.output.slice("Result:\n".length))).toEqual([
       names.map(name => ({ name, source: "extension" })), names.map(name => "called " + name),
     ])
@@ -894,26 +896,23 @@ test("a script exceeding its declared call budget returns the exact execution er
   })
 })
 
-test("unbound PTC tool diagnostics distinguish non-bridged top-level tools and mutation-gated tools from denied surface tools", () => {
-  const surface = Tool.executionSurface(
-    ["read", "edit", "read_agent_message", "artifact_search", "artifact_read", "run_script"],
-    [],
-  )
-  expect(describeUnboundScriptTool("read_agent_message", { executionSurface: surface }, false)).toBe(
-    "Tool 'read_agent_message' is not bridged inside run_script; invoke 'read_agent_message' directly as a top-level tool call.",
-  )
-  expect(describeUnboundScriptTool("artifact_search", { executionSurface: surface }, false)).toBe(
-    "Tool 'artifact_search' is not bridged inside run_script; invoke 'artifact_search' directly as a top-level tool call.",
-  )
-  expect(describeUnboundScriptTool("artifact_read", { executionSurface: surface }, false)).toBe(
-    "Tool 'artifact_read' is not bridged inside run_script; invoke 'artifact_read' directly as a top-level tool call.",
-  )
-  expect(describeUnboundScriptTool("edit", { executionSurface: surface }, false)).toBe(
-    "Tool 'edit' requires allow_mutations: true inside run_script.",
-  )
-  expect(describeUnboundScriptTool("glob", { executionSurface: surface }, false)).toBe(
-    "Tool 'glob' is denied by the current execution surface",
-  )
+test("unbound PTC tool diagnostics distinguish non-bridged top-level tools and mutation-gated tools from denied surface tools", async () => {
+  await inProject(async (_, ctx) => {
+    const direct = ["read_agent_message", "artifact_search", "artifact_read", "run_script"]
+    const executionSurface = Tool.executionSurface(["read", "edit", ...direct], [])
+    const { unavailableTools } = await scriptBindings(ToolRegistry, { ...ctx, executionSurface }, false)
+    for (const name of direct) {
+      expect(describeUnboundScriptTool(name, unavailableTools)).toBe(
+        `Tool '${name}' is not bridged inside run_script; invoke '${name}' directly as a top-level tool call.`,
+      )
+    }
+    expect(describeUnboundScriptTool("edit", unavailableTools)).toBe(
+      "Tool 'edit' requires allow_mutations: true inside run_script.",
+    )
+    expect(describeUnboundScriptTool("glob", unavailableTools)).toBe(
+      "Tool 'glob' is denied by the current execution surface",
+    )
+  })
 })
 
 test("run_script code parameter schema explicitly documents console.log", async () => {

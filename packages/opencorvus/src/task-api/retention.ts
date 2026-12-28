@@ -37,7 +37,7 @@ import {
   closeSessionDeletionAuthority,
   cleanupCommittedSessionDeletion,
   cleanupSessionWorktrees,
-  sessionDeletionRetainedWorktrees,
+  type SessionDeletionCleanupManifest,
   sessionDeletionWorktrees,
   createSessionDeletionCleanupPlan,
   releaseSessionDeletionAuthorityInTransaction,
@@ -57,13 +57,13 @@ import { assertSessionPromptSubtreeFinished, requestSessionPromptSubtreeCancella
 import { type TaskCancellationOrigin as TaskCancellationOriginValue } from "@/engine/cancellation-origin"
 import { type TaskRow, projectTaskRowsInTransaction } from "@/engine/store"
 import {
-  SessionDeleteResult,
+  type SessionDeleteResult,
   SessionDeletionInProgressError,
   TaskBoundSessionDeletionError,
   type CancelTaskOptions,
 } from "./contracts"
 import { awaitTaskRootIngressSettled, CANCEL_INGRESS_SETTLE_INACTIVITY_MS } from "./cancellation"
-import { createRetentionOperations } from "./retention-operations"
+import { createRetentionOperations, physicalSessionDeletionResult, tombstonedSessionResult } from "./retention-operations"
 
 export function createTaskRetentionService(cancelTask: (taskID: string, options: CancelTaskOptions) => Promise<boolean>) {
   const {
@@ -380,14 +380,9 @@ function isGlobalChatOwnedSession(metadata: Record<string, unknown> | undefined)
         }
       }
       await removeTombstonedTaskProjections(cleanupTargets)
-      return SessionDeleteResult.parse({
-        ok: true,
-        status: "tombstoned",
-        sessionID,
-        sessionHistoryRetained: true,
-        authorizationAuditRetained: true,
-        residue: [...runtimeResidue.values(), ...await cleanupSessionWorktrees(worktrees.values())],
-      })
+      return tombstonedSessionResult(sessionID, root.projectID, ids, [
+        ...runtimeResidue.values(), ...await cleanupSessionWorktrees(worktrees.values()),
+      ])
     }
     signal?.throwIfAborted()
     let cleanupPlan = await createSessionDeletionCleanupPlan({
@@ -491,27 +486,11 @@ function isGlobalChatOwnedSession(metadata: Record<string, unknown> | undefined)
       })
       committed = true
       const residue = [...runtimeResidue.values(), ...await cleanupCommittedSessionDeletion(cleanupPlan, claim.authority)]
-      const retainedWorktrees = Database.use((db) =>
-        sessionDeletionRetainedWorktrees(
-          db,
-          root.projectID,
-          deletionSessions.map((session) => session.directory),
-          cleanupPlan.manifest.targets.flatMap((target) => (target.worktree ? [target.worktree.directory] : [])),
-        ),
-      )
-      return SessionDeleteResult.parse({
-        ok: true,
-        status: residue.length > 0 ? "physically_deleted_with_residue" : "physically_deleted",
-        sessionID,
-        sessionHistoryRetained: false,
-        authorizationAuditRetained: true,
-        cleanupOperationID: cleanupPlan.manifest.operationID,
-        residue,
-        ...(retainedWorktrees.length > 0 ? { retainedWorktrees } : {}),
-      })
+      return physicalSessionDeletionResult(cleanupPlan.manifest, residue)
     } catch (error) {
       if (committed) throw error
       let winner: Awaited<ReturnType<typeof resumeSessionDeletionCleanup>>
+      let winnerManifest: SessionDeletionCleanupManifest | undefined
       let reconciliationError: unknown
       try {
         winner = await resumeSessionDeletionCleanup(sessionID, (manifest) => {
@@ -519,30 +498,15 @@ function isGlobalChatOwnedSession(metadata: Record<string, unknown> | undefined)
             throw new NotFoundError({ message: `Session not found: ${sessionID}` })
           }
           assertSessionDeletionReplayAuthority(sessionID, manifest.rootIdentity, { surface: "internal" })
+          winnerManifest = manifest
         })
       } catch (failure) {
         reconciliationError = failure
       }
       if (winner?.status === "committed") {
+        if (!winnerManifest) throw new Error(`Missing authorized deletion manifest for ${sessionID}`)
         await disposeSessionRuntimes(deletionSessions, signal, runtimeResidue)
-        const retainedWorktrees = Database.use((db) =>
-          sessionDeletionRetainedWorktrees(
-            db,
-            root.projectID,
-            deletionSessions.map((session) => session.directory),
-            cleanupPlan.manifest.targets.flatMap((target) => (target.worktree ? [target.worktree.directory] : [])),
-          ),
-        )
-        return SessionDeleteResult.parse({
-          ok: true,
-          status: runtimeResidue.size + winner.residue.length > 0 ? "physically_deleted_with_residue" : "physically_deleted",
-          sessionID,
-          sessionHistoryRetained: false,
-          authorizationAuditRetained: true,
-          cleanupOperationID: winner.operationID,
-          residue: [...runtimeResidue.values(), ...winner.residue],
-          ...(retainedWorktrees.length > 0 ? { retainedWorktrees } : {}),
-        })
+        return physicalSessionDeletionResult(winnerManifest, [...runtimeResidue.values(), ...winner.residue])
       }
       if (winner?.status === "rolled_back") throw error
       try {

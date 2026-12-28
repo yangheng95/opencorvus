@@ -322,7 +322,10 @@ test("deleting a non-active task clears its matching persisted workspaceTaskID",
   })
   reply = async (request) => {
     if (request.method === "DELETE" && request.path.startsWith(`task/${STALE_TASK_ID}`)) {
-      return ok({ taskID: STALE_TASK_ID, committed: true, outcome: "deleted" })
+      return ok({
+        taskID: STALE_TASK_ID, committed: true, outcome: "deleted",
+        disposition: "tombstoned", auditGraphRetained: true, browserPreviewEvidenceRetained: false,
+      })
     }
     return ok({})
   }

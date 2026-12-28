@@ -12,7 +12,7 @@ import { withTaskToolInvocation } from "@/tool/task-tool-invocation"
 import { PermissionAuthority } from "@/permission/authority"
 import { CapabilityRefCodec, type CapabilityRef } from "@opencorvus-ai/util/capability-ref"
 import { Truncate } from "@/tool/truncation"
-import { createToolExecutionSurface, type SurfaceBridgedTool } from "@/tool/execution-surface"
+import { createToolExecutionSurface, type SurfaceDynamicTool } from "@/tool/execution-surface"
 import { toolResultFileParts } from "@/tool/result-attachment-materialization"
 import { createMcpAppToolLifecycle, mcpAppAuthorityForRuntimeTool } from "@/interactive-artifact/mcp-app-lifecycle"
 import type { LiveCapabilityCatalog } from "@/capability/catalog-binding"
@@ -26,7 +26,7 @@ export function createMcpSurface(
   input: ResolveToolSurfaceInput, includeMcpTools: boolean,
   executionAuthority: Awaited<ReturnType<typeof resolveSessionExecutionAuthority>>,
   tools: Record<string, AITool>, providerToolNameOwners: Map<string, ProviderToolNameOwner>,
-  dynamicSurfaceTools: Map<string, SurfaceBridgedTool>,
+  dynamicSurfaceTools: Map<string, SurfaceDynamicTool>,
   buildExecutionSurface: () => ReturnType<typeof createToolExecutionSurface>,
   prepareInvocation: ReturnType<typeof createRegistryPreparation>["prepareInvocation"],
 ) {
@@ -162,7 +162,10 @@ export function createMcpSurface(
       admitProviderToolName(providerToolNameOwners, key, owner)
       if (mcpAppLifecycle) mcpAppLifecycle = input.processor.registerMcpAppToolLifecycle(key, mcpAppLifecycle)
       tools[key] = prepared
-      if (mcpAppLifecycle) return
+      if (mcpAppLifecycle) {
+        dynamicSurfaceTools.set(key, { name: key, source: "mcp", directOnly: true })
+        return
+      }
       const mcpInputSchema = scriptInputJsonSchema((item as { inputSchema?: unknown }).inputSchema)
       dynamicSurfaceTools.set(key, {
         name: key,

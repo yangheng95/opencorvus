@@ -904,3 +904,17 @@
   - **可落地根因修复全部交付（219 项，Batch 1–3 + Wave 4–14）**：含 Audit 10 剩余全部 31 项可修项（Wave 12 共 9 项 + Wave 13 共 10 项 + Wave 14 共 12 项，全部完成代码交付、正向契约测试与前端可见浏览器双语核验）。
   - **仅剩 8 项需架构/产品方向裁决的边界项（非遗漏）**：`F-43`（Inbox `requestID` / Composer 预测显式消息对 / HTML 卡片渲染边界）、`F-53`（MCP App 渲染与 `run_script` 可见工具权限分离）、`F-57`（物理删除会话后项目记忆未消化证据的留存边界）、`F-109`（Task 删除时浏览器预览磁盘产物的物理清除策略）、`F-123`（过时内置专家团自动替换治理策略）、`F-136`（`/panel/message` 聚合响应与内联助手正文契约）、`F-194`（未验收 Delivery Slice 与 Requirements 终态生命周期）、`F-268`（公开会话分享 `Config.share` / `share_url` / `session_share` 三契约去留）。
   - **物理非 Windows 宿主机验收边界（代码与契约测试已交付，实机物理环境待对应宿主复核）**：macOS Apple Developer 签名公证与 TCC 授权（`F-04`/`F-89`）、macOS Seatbelt 实机回放沙箱（`F-12`）、物理混合大小写卷（`F-152`）及 macOS/Linux 原生终端外部拉起回执（`F-127`）。
+
+### 6.17 Wave 15（剩余 8 项边界内全部不违背现行架构契约的透明化与诊断修复 — `F-57`、`F-109`、`F-53`、`F-268`、`F-43`、`F-136`）
+- **Recall（基线 `8dc08e9cd`）**：
+  - **用户要求**：继续使用 Astra（`gpt-6.3-astra`, `xhigh`）完成所有可落地修复。
+  - **并行工作区核查**：工作区存在并行任务的未暂存修改（`matrix.ts`、`experimental.ts`、`vcs.ts`、`ArchivePanel*.tsx`、`App.chat-title.tsx`、`en-US.json`/`zh-CN.json` 等）；Wave 15 目标文件（`task-api/{contracts,retention,retention-operations}.ts`、`server/routes/{orchestrator-mutations,session/inbox,panel,gateway}.ts`、`tool/run-script-{protocol,bridge,bootstrap,worker,execution}.ts`、`session/session-model.ts`、`packages/overlay/src/services/task.ts`、`specs/current/architecture/02-data.md`）均 100% 干净且与并行任务零重叠。
+  - **不突破既有架构契约下的 4 组根因补全**：
+    1. **`F-57`（Session 删除回执如实披露保留的项目记忆未解决证据）**：在 `SessionDeleteResult` 的 3 个分支新增可选字段 `retainedProjectMemoryEntries`（保持向后兼容 `mission/retention.ts` 历史持久化 payload），复用 `memory/project/inbox.ts` 的唯一权威 `inboxRows` 统计当前项目待消化队列中归属被删会话树的保留条数，并覆盖删除与幂等重放路径；严守 `project-memory.md` 不破坏受保护的未解决恢复证据。
+    2. **`F-109`（Task 删除回执如实披露 Tombstone 与浏览器预览保留边界）**：在 `TaskDeleteResult` 新增 `disposition: "tombstoned"`、`auditGraphRetained: true` 与 `browserPreviewEvidenceRetained: boolean`（依据持久化预览目标/证据表及 `.opencorvus/.r/tasks/<tid>/browser-preview` 真实状态计算），更新 `DELETE /task/:taskID` OpenAPI 说明及 `packages/overlay/src/services/task.ts` 与全部调用/契约测试，落实 `task-control-plane.md` 不把逻辑墓碑误报为物理清除的约束。
+    3. **`F-53`（`run_script` 沙箱透明暴露被模式扣留的已挂载工具诊断）**：在不放宽默认只读隔离与 MCP App 边界（`04-extensions.md`、`07-panel.md`）的前提下，在 `run-script-{protocol,bridge,bootstrap,worker,execution}.ts` 新增 `tools.unavailable()` 与 `unavailableTools`（精确区分 `requires_allow_mutations` 与 `direct_tool_only`，仅包含当前执行面已授权挂载但因模式未桥接的工具，严禁泄露被拒绝或未挂载工具），并在 `run_script` 工具描述中显式指引，消除模型误判“未挂载 MCP 工具”。
+    4. **`F-268` / `F-43` / `F-136`（公开契约与架构文档诚实化）**：在 `session-model.ts` 为 `Session.Info.share` 补齐历史保留字段说明（与 `config/schema.ts` 一致），在 `specs/current/architecture/02-data.md` 标明 `session_share` 为历史保留表（无活跃运行时路由）；在 `session/inbox.ts` 与 `panel.ts`/`gateway.ts` OpenAPI 描述中明确 `requestID` 队列幂等身份与控制面引用式响应契约。
+  - **严格留待用户产品/架构拍板的 5 组越界决策**：`F-194`（清理已退役 `task_completion_decision` 永久“未验收”展示 vs 新建验收写入权威）、`F-57`（物理删会话是否覆盖 `project-memory.md` 级联擦除项目记忆）、`F-109`（删任务是否物理清除预览文件）、`F-123`（旧版内置专家团是否改为弹窗确认后替换）、`F-136`/`F-268`（控制面内联正文与分享表迁移清理）。
+- **Wave 15 交付与验证记录（38 个代码/测试/架构文件 + 本账本，零并行冲突）**：
+  - 实现严格对齐仓库真实数据模型（会话所属项目记忆使用 `ownerKind: "conversation"`，浏览器预览目标与证据经新建 `packages/opencorvus/src/browser-preview/retention.ts` 读取 `EngineArtifactTable` 与 `.opencorvus/.r/tasks/<tid>/browser-preview`）。
+  - 全量验证：18 组后端与前端服务契约测试 **347 pass / 0 fail**（1 项 POSIX 权限 Windows 跳过），协调者独立抽测 6 组关键文件 **80 pass / 0 fail（304 assertions）**，`packages/opencorvus` 与 `packages/overlay` `typecheck` 0 错误，`check:module-topology` 0 环，`check:architecture-index` 通过；随后经隔离 `HEAD` 快照同步 OpenAPI / JS SDK / 双语 API 文档并经完整 `.husky/pre-push` 推送至 `origin/main`。

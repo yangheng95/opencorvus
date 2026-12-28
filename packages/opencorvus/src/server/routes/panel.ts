@@ -58,6 +58,8 @@ function projectId() {
 
 const PANEL_MEMORY_SEARCH_PREVIEW_CHARS = 1_200
 const panelStreamLifecycle = "Each stream sends start, zero or more tool events, and one terminal done or error event."
+const panelResultReferences =
+  "The result returns control_session_id, message_id and tool_result_refs. Read assistant text from canonical Session messages. The result omits inline assistant prose."
 
 export function PanelRoutes() {
   return (
@@ -88,7 +90,7 @@ export function PanelRoutes() {
         "/message",
         describeRoute({
           summary: "Handle desktop panel message",
-          description: "Route a desktop panel chat or button intent through the control message service.",
+          description: `Route a desktop panel chat or button intent through the control message service. ${panelResultReferences}`,
           operationId: "panel.message",
           responses: {
             ...PanelMessagePreAdmissionErrors,
@@ -116,7 +118,7 @@ export function PanelRoutes() {
         describeRoute({
           summary: "Handle desktop panel message with streaming",
           description:
-            `Stream desktop panel lifecycle events (start, tool, done or error) via Server-Sent Events. ${panelStreamLifecycle} Subscribe to GET /event for incremental assistant text.`,
+            `Stream desktop panel lifecycle events (start, tool, done or error) via Server-Sent Events. ${panelStreamLifecycle} The done event carries the result. ${panelResultReferences} Subscribe to GET /event for incremental assistant text.`,
           operationId: "panel.message.stream",
           responses: {
             ...sseEncodingResponses,

@@ -454,6 +454,9 @@ async function reconcileRemovedTask(
 function taskDeletionReceipt(value: unknown, taskID: string) {
   if (value && typeof value === "object" &&
       "committed" in value && value.committed === true &&
+      "disposition" in value && value.disposition === "tombstoned" &&
+      "auditGraphRetained" in value && value.auditGraphRetained === true &&
+      "browserPreviewEvidenceRetained" in value && typeof value.browserPreviewEvidenceRetained === "boolean" &&
       "taskID" in value && value.taskID === taskID && "outcome" in value) {
     if (value.outcome === "deleted") return { outcome: value.outcome } as const
     if (value.outcome === "deleted_with_residue" &&
@@ -480,7 +483,7 @@ export async function deleteTask(target: TaskRecordTarget & ArchiveDeletionOptio
   const selection = captureArchiveSelection({ kind: "task", taskID, directory, authority })
   const receipt = taskDeletionReceipt(await requestDeletion(taskScopedPath(taskID, directory), authority, target, body), taskID)
   if (receipt.outcome === "deleted_with_residue" && isApiAuthorityCurrent(authority)) {
-    AppLog.warn("task", "task row deleted with artifact cleanup residue", {
+    AppLog.warn("task", "task tombstoned with artifact cleanup residue", {
       taskID,
       residuePaths: receipt.residuePaths,
       diagnosticID: `task:delete-artifact-cleanup-residue:${taskID}`,

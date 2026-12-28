@@ -30,6 +30,7 @@ export const createRunScriptTool = (registry: ScriptRegistry) =>
     description: [
       "Run parallel/chained host tools in an isolated QuickJS WASM sandbox (no ambient fs/shell/env/network; call `tools.available()`, `tools.schema(name)`, or `tools.describe(name)` for mounted `tools.<name>` bindings; `URL`, `URLSearchParams`, `TextEncoder`, `TextDecoder`, `atob`, `btoa` are built in).",
       "Read-only by default. Set allow_mutations: true for mounted file editors, todo/memory writes, browser/computer actions, work artifacts, and non-readonly MCP/extension tools under the same permissions.",
+      "tools.unavailable() lists mounted tools withheld from tools.available() with {name, source, reason}. Writable MCP and extension tools require allow_mutations: true (requires_allow_mutations). Invoke direct_tool_only tools such as MCP Apps at the top level.",
       `Awaited calls return {title, output, metadata}; host attaches media and citations in invocation order. Supports at most ${MAX_RPC_CALLS} total host-tool calls across all concurrent branches.`,
       "When read is mounted, use (await tools.read({filePath})).textPages[0] for plain page text. Batch textPages[i] follows input order, null for non-text. metadata.nextPages[i] is null if done, otherwise spread it into the same file's next read. A column continues the same line. Join other text pages with a newline.",
     ].join("\n"),
@@ -51,7 +52,7 @@ export const createRunScriptTool = (registry: ScriptRegistry) =>
       }
       checkDeadline()
       const allowMutations = params.allow_mutations === true
-      const [{ bindings, availableTools }, wasmModule] = await joinAll([
+      const [{ bindings, availableTools, unavailableTools }, wasmModule] = await joinAll([
         scriptBindings(registry, ctx, allowMutations),
         compiledScriptModule(),
       ])
@@ -122,6 +123,7 @@ export const createRunScriptTool = (registry: ScriptRegistry) =>
           code: params.code,
           deadlineAt: deadline.deadlineAt,
           availableTools,
+          unavailableTools,
         } satisfies ScriptInput,
       })
       // The first terminal event owns the outcome. Propagate cancellation to any
@@ -182,7 +184,7 @@ export const createRunScriptTool = (registry: ScriptRegistry) =>
             try {
               if (rpcIndex > MAX_RPC_CALLS) throw new Error(`PTC exceeded max tool RPC calls (${MAX_RPC_CALLS})`)
               const binding = bindings.get(message.tool)
-              if (!binding) throw new Error(describeUnboundScriptTool(message.tool, ctx, allowMutations))
+              if (!binding) throw new Error(describeUnboundScriptTool(message.tool, unavailableTools))
               const args: unknown = JSON.parse(message.argsJson)
               const serializeMutation = isRegistryBinding(binding)
                 ? binding.writable && (binding.source !== "builtin" || !isScriptObservation(message.tool, args))

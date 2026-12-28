@@ -70,7 +70,11 @@ describe("Task creation identity intersection", () => {
           body: JSON.stringify({ surface: "api", reason: "Delete the accepted route Task" }),
         })
         expect({ status: deleted.status, body: await deleted.json() }).toEqual({
-          status: 200, body: { taskID: task.id, committed: true, outcome: "deleted" },
+          status: 200,
+          body: {
+            taskID: task.id, committed: true, outcome: "deleted",
+            disposition: "tombstoned", auditGraphRetained: true, browserPreviewEvidenceRetained: false,
+          },
         })
         const replay = await send()
         expect({ status: replay.status, body: await replay.json() }).toMatchObject({

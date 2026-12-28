@@ -4,11 +4,13 @@ import path from "node:path"
 import { createRightSidebarConversationSession } from "@/chat/session"
 import { ConfigPaths } from "@/config/paths"
 import { EngineTaskTable } from "@/engine/engine.sql"
+import { Event } from "@/engine/model"
+import { EngineProtocol } from "@/engine/protocol"
 import { settledTaskStopProjection } from "@/engine/cancellation-projection"
 import { recoverStartedTaskExecutions } from "@/engine/host-recovery"
 import { requireTask } from "@/engine/store"
 import { acceptTaskRootIngressInTransaction } from "@/engine/task-root-fact-store"
-import { isTaskStopping, latestSettledTaskStopWaveInTransaction } from "@/engine/task-stop-fence"
+import { isTaskStopping, latestSettledTaskStopWaveInTransaction, latestTaskIngressFrontierInTransaction } from "@/engine/task-stop-fence"
 import { Identifier } from "@/id/id"
 import { closeMissionExecutionOperation, currentMissionExecutionClosure } from "@/mission/execution-closure"
 import { ensureMissionSession } from "@/mission/session"
@@ -101,7 +103,10 @@ for (const target of ["task", "session"] as const) {
     const response = await retentionRequest(project.path, route, "DELETE", target === "task" ? provenance : undefined)
     const body = await response.json()
     expect(response.status).toBe(200)
-    if (target === "task") expect(body).toEqual({ taskID: task.id, committed: true, outcome: "deleted" })
+    if (target === "task") expect(body).toEqual({
+      taskID: task.id, committed: true, outcome: "deleted",
+      disposition: "tombstoned", auditGraphRetained: true, browserPreviewEvidenceRetained: false,
+    })
     else expect(body).toMatchObject({ status: "tombstoned", sessionID: task.root.id })
     const accepted = ProtocolStore.latestTaskEvent(task.id, "task.stop.requested")
     expect(accepted).toMatchObject({
@@ -306,11 +311,13 @@ test("accepted Task cancellation retains its cleanup owner after the HTTP reques
   await unavailableModel(project.path)
   await Instance.disposeAll()
   const release = Promise.withResolvers<void>()
+  const abortObserved = Promise.withResolvers<void>()
   let finished: Promise<boolean> | undefined
   const owner = await Instance.provideProjectIdentity({ directory: project.path, fn: () => {
     const owner = SessionPromptState.start(task.root.id, task.root.directory)
     if (!owner) throw new Error("Expected original Task Prompt owner")
     owner.addEventListener("abort", () => {
+      abortObserved.resolve()
       finished = release.promise.then(() => runWithIndependentProjectIdentity({
         directory: project.path, fn: () => SessionPromptState.finish(task.root.id, owner, task.root.directory, owner.reason),
       }))
@@ -321,6 +328,8 @@ test("accepted Task cancellation retains its cleanup owner after the HTTP reques
   try {
     const response = await stop(project.path, `/task/${task.id}/cancel`, provenance)
     const accepted = await response.json()
+    // Acceptance precedes physical settlement. Hold the owner until its exact cancellation arrives.
+    await withTimeout(abortObserved.promise, 5_000, `Prompt cancellation for ${task.id}`)
     expect({ status: response.status, accepted, originalOwner: owner.aborted }).toMatchObject({
       status: 202, accepted: { status: "cancelling", reason: provenance.reason }, originalOwner: true,
     })
@@ -398,24 +407,23 @@ test("scoped cold Stop recovery preserves each Project's original cancellation o
   for (const project of [first, second]) {
     const task = await Instance.provideProjectIdentity({ directory: project.path, fn: async () => {
       const task = await openedTask()
-      const owner = SessionPromptState.start(task.root.id, task.root.directory)
-      if (!owner) throw new Error("Expected original scoped Prompt owner")
-      try {
-        const outcome = await EngineService.cancelTask(task.id, { origin: origin(task.id), promptSettleInactivityMs: 25 })
-          .then(value => ({ value }), error => ({ error }))
-        expect(outcome).toMatchObject({ error: { name: "TaskCancellationIncompleteError" } })
-      } finally {
-        await SessionPromptState.finish(task.root.id, owner, task.root.directory, owner.reason)
-      }
-      return { ...task, request: ProtocolStore.latestTaskEvent(task.id, "task.stop.requested")! }
+      // Seed the committed request at the restart boundary. A live cancelTask also
+      // starts online recovery, which can settle both Projects before the scoped scan.
+      const request = Database.immediateTransaction(db => {
+        const { epoch, sequence } = latestTaskIngressFrontierInTransaction(db, task.id)
+        const { actor, surface, reason, source, requestID } = origin(task.id)
+        return EngineProtocol.emitInTransaction(Event.TaskStopRequested, {
+          taskID: task.id, stopped_through_epoch: epoch, stopped_through_sequence: sequence,
+          actor, surface, reason, summary: `Stop requested: ${reason}`,
+        }, { source, correlationID: requestID })
+      })
+      return { ...task, request }
     } })
     await unavailableModel(project.path)
     fixtures.push({ directory: project.path, task, requestEventID: task.request.id })
-    // A cold-start fixture must settle its original process-owned driver before
-    // creating another Project; online cleanup now legitimately resumes it.
-    await Instance.disposeAll()
   }
   await Instance.disposeAll()
+  expect(fixtures.map(fixture => isTaskStopping(fixture.task.id))).toEqual([true, true])
   await runOutsideInstanceContext(() => recoverStartedTaskExecutions({ scopeProjectWorktree: first.path }))
   const states = await Promise.all(fixtures.map(fixture => runWithIndependentProjectIdentity({
     directory: fixture.directory, fn: () => isTaskStopping(fixture.task.id),

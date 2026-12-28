@@ -20,6 +20,7 @@ import {
   deadLetterSchedulerSessionDeliveriesInTransaction,
 } from "@/protocol/delivery"
 import { Instance } from "@/project/instance"
+import { inboxRows } from "@/memory/project/inbox"
 import { Worktree } from "@/worktree"
 import { Session } from "@/session"
 import { assertArchiveTarget } from "@/session/archive-target"
@@ -30,6 +31,8 @@ import {
   sessionDeletionRetainedWorktrees,
   sessionDeletionWorktrees,
   resumeSessionDeletionCleanup,
+  type SessionDeletionCleanupManifest,
+  type SessionDeletionCleanupResidue,
   SessionDeletionRuntimeNotSettledError,
 } from "@/session/deletion-cleanup"
 import { rightSidebarConversationExperience } from "@/chat/identity"
@@ -52,6 +55,57 @@ import {
   type CancelTaskOptions,
 } from "./contracts"
 import { awaitTaskRootIngressSettled, settleTaskSessionWork, CANCEL_INGRESS_SETTLE_INACTIVITY_MS } from "./cancellation"
+
+function countRetainedProjectMemoryEntries(db: Database.TxOrDb, projectID: string, sessionIDs: readonly string[]) {
+  const ids = new Set(sessionIDs)
+  return inboxRows(db, projectID).filter(({ entry, unresolved }) => unresolved && (
+    (entry.ownerKind === "conversation" && ids.has(entry.ownerID)) ||
+    (entry.sessionID !== undefined && ids.has(entry.sessionID))
+  )).length
+}
+
+export function tombstonedSessionResult(
+  sessionID: string,
+  projectID: string,
+  sessionIDs: readonly string[],
+  residue: SessionDeletionCleanupResidue[],
+) {
+  return SessionDeleteResult.parse({
+    ok: true,
+    status: "tombstoned",
+    sessionID,
+    sessionHistoryRetained: true,
+    authorizationAuditRetained: true,
+    retainedProjectMemoryEntries: Database.readSnapshot(db => countRetainedProjectMemoryEntries(db, projectID, sessionIDs)),
+    residue,
+  })
+}
+
+export function physicalSessionDeletionResult(
+  manifest: SessionDeletionCleanupManifest,
+  residue: SessionDeletionCleanupResidue[],
+) {
+  const { projectID, sessionIDs, targets } = manifest
+  return Database.readSnapshot(db => {
+    const retainedWorktrees = sessionDeletionRetainedWorktrees(
+      db,
+      projectID,
+      targets.map(target => target.directory),
+      targets.flatMap(target => target.worktree ? [target.worktree.directory] : []),
+    )
+    return SessionDeleteResult.parse({
+      ok: true,
+      status: residue.length > 0 ? "physically_deleted_with_residue" : "physically_deleted",
+      sessionID: manifest.rootSessionID,
+      sessionHistoryRetained: false,
+      authorizationAuditRetained: true,
+      retainedProjectMemoryEntries: countRetainedProjectMemoryEntries(db, projectID, sessionIDs),
+      cleanupOperationID: manifest.operationID,
+      residue,
+      ...(retainedWorktrees.length > 0 ? { retainedWorktrees } : {}),
+    })
+  })
+}
 
 export function createRetentionOperations(cancelTask: (taskID: string, options: CancelTaskOptions) => Promise<boolean>) {
   function deletionSessionIDsForTreesInTransaction(
@@ -407,9 +461,7 @@ export function createRetentionOperations(cancelTask: (taskID: string, options: 
     },
   ): Promise<SessionDeleteResult | undefined> {
     const current = Instance.current()
-    let physicalOwners: RuntimeOwner[] = []
-    let physicalProjectID: string | undefined
-    let physicalRemovedWorktrees: string[] = []
+    let physicalManifest: SessionDeletionCleanupManifest | undefined
     const resumedCleanup = await resumeSessionDeletionCleanup(sessionID, (manifest) => {
       if (
         (input.projectID && input.projectID !== manifest.projectID) ||
@@ -418,9 +470,7 @@ export function createRetentionOperations(cancelTask: (taskID: string, options: 
         throw new NotFoundError({ message: `Session not found: ${sessionID}` })
       }
       assertSessionDeletionReplayAuthority(sessionID, manifest.rootIdentity, input.authority)
-      physicalProjectID = manifest.projectID
-      physicalOwners = manifest.targets.map(({ sessionID: id, directory }) => ({ id, directory }))
-      physicalRemovedWorktrees = manifest.targets.flatMap((target) => (target.worktree ? [target.worktree.directory] : []))
+      physicalManifest = manifest
     })
     if (resumedCleanup?.status === "in_progress") {
       throw new SessionDeletionInProgressError({
@@ -431,27 +481,10 @@ export function createRetentionOperations(cancelTask: (taskID: string, options: 
       })
     }
     if (resumedCleanup?.status === "committed") {
+      if (!physicalManifest) throw new Error(`Missing authorized deletion manifest for ${sessionID}`)
+      const physicalOwners = physicalManifest.targets.map(({ sessionID: id, directory }) => ({ id, directory }))
       const residue = [...await disposeSessionRuntimes(physicalOwners, input.signal), ...resumedCleanup.residue]
-      const retainedWorktrees = physicalProjectID
-        ? Database.use((db) =>
-            sessionDeletionRetainedWorktrees(
-              db,
-              physicalProjectID!,
-              physicalOwners.map((owner) => owner.directory),
-              physicalRemovedWorktrees,
-            ),
-          )
-        : []
-      return SessionDeleteResult.parse({
-        ok: true,
-        status: residue.length > 0 ? "physically_deleted_with_residue" : "physically_deleted",
-        sessionID,
-        sessionHistoryRetained: false,
-        authorizationAuditRetained: true,
-        cleanupOperationID: resumedCleanup.operationID,
-        residue,
-        ...(retainedWorktrees.length > 0 ? { retainedWorktrees } : {}),
-      })
+      return physicalSessionDeletionResult(physicalManifest, residue)
     }
     const retainedRetry = Database.use((db) => {
       const retainedRoot = db.select().from(SessionTable).where(eq(SessionTable.id, sessionID)).get()
@@ -490,6 +523,7 @@ export function createRetentionOperations(cancelTask: (taskID: string, options: 
       }
       return {
         projectID: retainedRoot.project_id,
+        sessionIDs,
         missingTombstoneIDs,
         owners,
         tasks: tasks.map(taskCleanupTarget),
@@ -534,14 +568,9 @@ export function createRetentionOperations(cancelTask: (taskID: string, options: 
     }
     const runtimeResidue = await disposeSessionRuntimes(retainedRetry.owners, input.signal)
     await removeTombstonedTaskProjections(retainedRetry.tasks)
-    return SessionDeleteResult.parse({
-      ok: true,
-      status: "tombstoned",
-      sessionID,
-      sessionHistoryRetained: true,
-      authorizationAuditRetained: true,
-      residue: [...runtimeResidue, ...await cleanupSessionWorktrees(retainedRetry.worktrees.values())],
-    })
+    return tombstonedSessionResult(sessionID, retainedRetry.projectID, retainedRetry.sessionIDs, [
+      ...runtimeResidue, ...await cleanupSessionWorktrees(retainedRetry.worktrees.values()),
+    ])
   }
 
   return {

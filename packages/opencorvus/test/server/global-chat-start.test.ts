@@ -10,6 +10,7 @@ import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
 import { Provider, type Provider as ProviderType } from "@/provider/provider"
 import { Server } from "@/server/server"
+import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import { Session } from "@/session"
 import * as PromptParts from "@/session/prompt/parts"
 import { SessionEventLog } from "@/session/event-log"
@@ -147,22 +148,23 @@ describe("global Chat start API", () => {
     const create = SessionProcessor.create
     const processor = spyOn(SessionProcessor, "create").mockImplementation(input => {
       const assistant = input.assistantMessage
+      const withWrites = Session.processorWrites(input.sessionID, input.promptGenerationOwner ?? input.abort)
       return {
         ...create(input),
         process: withPreparedProcessorStep(async () => {
           physicalTurns += 1
           firstAssistantStarted.resolve()
           await assistantGate
-          await Session.updatePart({
+          await withWrites(() => Session.updatePart({
             id: Identifier.ascending("part"),
             sessionID: assistant.sessionID,
             messageID: assistant.id,
             type: "text",
             text: "global Chat streamed reply",
-          })
+          }))
           assistant.finish = "stop"
           assistant.time.completed = Date.now()
-          await Session.updateMessage(assistant)
+          await withWrites(() => Session.updateMessage(assistant))
           return "stop"
         }),
       }
@@ -236,7 +238,9 @@ describe("global Chat start API", () => {
         attachments: [{ ...body.attachments[0], data: "TQ" }],
       })
       const retry = (await retryResponse.json()) as typeof first
-      await SessionPrompt.waitForFinish(first.session.id, first.session.directory)
+      // A replay can return before the detached wake acquires a Prompt owner.
+      using settlement = RuntimeExecutionSettlement.acquireSettlementGate()
+      await settlement.waitForIdle(["session_wake_loop"], 10_000)
       const promotionParent = path.join(process.env.OPENCORVUS_TEST_PROCESS_ROOT!, "promoted-global-chat")
       await mkdir(promotionParent, { recursive: true })
       const promotionResponse = await Server.App().request(
@@ -248,6 +252,7 @@ describe("global Chat start API", () => {
         },
       )
       const promotion = (await promotionResponse.json()) as { directory: string }
+      expect(promotionResponse.status, JSON.stringify(promotion)).toBe(200)
       const promotedRetryResponse = await send(body)
       const promotedRetry = (await promotedRetryResponse.json()) as typeof first
       const currentDefaults = spyOn(Config, "getGlobal").mockRejectedValue(
@@ -294,7 +299,6 @@ describe("global Chat start API", () => {
         retryRequestID: retry.requestID,
         retrySessionID: retry.session.id,
         retryMessageID: retry.messageID,
-        promotionStatus: promotionResponse.status,
         promotedRetryStatus: promotedRetryResponse.status,
         promotedDirectory: promotedRetry.session.directory,
         promotedRetrySessionID: promotedRetry.session.id,
@@ -333,7 +337,6 @@ describe("global Chat start API", () => {
         retryRequestID: first.requestID,
         retrySessionID: first.session.id,
         retryMessageID: first.messageID,
-        promotionStatus: 200,
         promotedRetryStatus: 202,
         promotedDirectory: promotion.directory,
         promotedRetrySessionID: first.session.id,
@@ -362,12 +365,14 @@ describe("global Chat start API", () => {
             patch: { model: `${model.providerID}/${laterModelID}` },
           }),
       })
+      await settlement.waitForIdle(["session_wake_loop"], 10_000)
       expect(await EngineService.deleteSession(first.session.id, { projectID: first.session.projectID })).toEqual({
         ok: true,
         status: "tombstoned",
         sessionID: first.session.id,
         sessionHistoryRetained: true,
         authorizationAuditRetained: true,
+        retainedProjectMemoryEntries: 1,
         residue: [],
       })
       const deletedReplay = await send(body)
@@ -440,7 +445,10 @@ describe("global Chat start API", () => {
       status: 400,
       body: {
         success: false,
-        error: [{ code: "too_small", path: ["attachments", 0, "mime"] }],
+        error: [
+          { code: "too_small", path: ["attachments", 0, "mime"] },
+          { code: "custom", path: ["attachments", 0, "mime"], message: "Invalid attachment media type: " },
+        ],
       },
     })
   })

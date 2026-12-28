@@ -149,6 +149,7 @@ describe("committed Task intent projection", () => {
               sessionID: rootSession.id,
               sessionHistoryRetained: true,
               authorizationAuditRetained: true,
+              retainedProjectMemoryEntries: 1,
               residue: [],
             },
             retained: "retained",
@@ -172,12 +173,15 @@ describe("committed Task intent projection", () => {
             expect(response.status).toBe(200)
             return TaskDeleteResult.parse(await response.json())
           }
+          const commitment = {
+            taskID, committed: true, disposition: "tombstoned", auditGraphRetained: true, browserPreviewEvidenceRetained: false,
+          }
           expect(await replayTask()).toMatchObject({
-            taskID, outcome: "deleted_with_residue", committed: true, residuePaths: [decisions],
+            ...commitment, outcome: "deleted_with_residue", residuePaths: [decisions],
           })
           expect(await fs.readFile(retained, "utf8")).toBe("keep")
           await fs.rename(decisions, path.join(path.dirname(decisions), "preserved"))
-          expect(await replayTask()).toEqual({ taskID, outcome: "deleted", committed: true })
+          expect(await replayTask()).toEqual({ ...commitment, outcome: "deleted" })
 
           // Repeating the same tombstoned deletion reclaims just the two projections.
           await fs.mkdir(path.dirname(recovered), { recursive: true })
@@ -189,6 +193,7 @@ describe("committed Task intent projection", () => {
             sessionID: rootSession.id,
             sessionHistoryRetained: true,
             authorizationAuditRetained: true,
+            retainedProjectMemoryEntries: 1,
             residue: [],
           })
           await fs.mkdir(path.dirname(recovered), { recursive: true })

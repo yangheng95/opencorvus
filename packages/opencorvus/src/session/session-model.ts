@@ -86,7 +86,8 @@ export const Info = z
       .object({
         url: z.string(),
       })
-      .optional(),
+      .optional()
+      .describe("Historical session-share link metadata retained for storage compatibility. Session sharing is not implemented in this runtime and no route creates or publishes shares."),
     title: z.string(),
     version: z.string(),
     /** Session's role/purpose, fixed at creation. Authoritative source of

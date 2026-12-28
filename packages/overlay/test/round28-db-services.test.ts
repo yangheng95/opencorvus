@@ -35,8 +35,11 @@ const other = "D:/round28/second"
 const sessionID = "ses_db"
 const session = { kind: "session", id: sessionID, sessionKind: "conversation", experience: "chat", directory } as const
 const target = { sessionID, experience: session.experience, directory }
-const task = { taskID: "task_db", directory }
-const deletionReceipt = { taskID: task.taskID, committed: true, outcome: "deleted" }
+const task = { taskID: "tsk_db", directory }
+const deletionReceipt = {
+  taskID: task.taskID, committed: true, outcome: "deleted",
+  disposition: "tombstoned", auditGraphRetained: true, browserPreviewEvidenceRetained: false,
+}
 const provenance = { surface: "overlay.work_ledger", reason: "Remove task" } as const
 const key = workspaceComposerDraftKey("", "", directory)
 const selection = { model: "local/a", variant: "high" }
@@ -153,7 +156,10 @@ for (const action of ["archive", "delete", "residue"] as const) {
     const result = action === "archive" ? setTaskArchived(task, true, provenance) : deleteTask(task, provenance)
     setBoardStore("selectEpoch", 17)
     pending.resolve(action === "residue"
-      ? response({ ...deletionReceipt, outcome: "deleted_with_residue", message: "Cleanup failed", residuePaths: ["decision.log"] })
+      ? response({
+          ...deletionReceipt, outcome: "deleted_with_residue", browserPreviewEvidenceRetained: true,
+          message: "Cleanup failed", residuePaths: ["decision.log"],
+        })
       : response(action === "archive" ? true : deletionReceipt))
     await result
     expect([boardStore.selectEpoch, boardStore.selectedSource?.id, settingsStore.workspaceTaskID, settingsStore.workspaceDirectory])
@@ -161,12 +167,23 @@ for (const action of ["archive", "delete", "residue"] as const) {
   })
 }
 
-test("owned permanent deletion retires the current Task and its stored identity", async () => {
+test("a committed tombstone retires the current Task and its stored selection", async () => {
   selectTaskSource()
   respond = () => response(deletionReceipt)
   expect(await deleteTask(task, provenance)).toBe(true)
   expect([boardStore.selectedSource, boardStore.selectEpoch, settingsStore.workspaceTaskID, settingsStore.workspaceDirectory])
     .toEqual([null, 16, "", ""])
+})
+
+test.each([
+  { disposition: "erased" },
+  { auditGraphRetained: false },
+  { browserPreviewEvidenceRetained: "false" },
+])("invalid retention disclosure %j returns the Task receipt validation error", async disclosure => {
+  selectTaskSource()
+  respond = () => response({ ...deletionReceipt, ...disclosure })
+  await expect(deleteTask(task, provenance)).rejects.toThrow("The Task deletion receipt is invalid.")
+  expect([boardStore.selectedSource?.id, settingsStore.workspaceTaskID]).toEqual([task.taskID, task.taskID])
 })
 
 test("Task retirement preserves a saved workspace replaced during deletion", async () => {
@@ -221,7 +238,11 @@ for (const action of ["archive", "delete", "activation"] as const) {
     setAppStore({ composerModel: "local/b", composerVariant: "low", composerModelLoading: true,
       composerInheritedVariant: "low", composerModelIssue: { error: new Error(), retrying: false } })
     if (action === "activation") {
-      respond = () => failure
+      // Exercise recovery after the workspace switches. A failed claim preserves the original selection.
+      respond = req => req.path.split("?")[0] === `session/${sessionID}` ? response({
+        id: sessionID, kind: "assistant", directory, time: { updated: 10 },
+        metadata: { conversation: { experience: session.experience, surface: "right-sidebar" } },
+      }) : failure
       await expect(selectConversationSession({ ...target, selectionEpoch: 15 })).rejects.toBeInstanceOf(ApiError)
     } else if (action === "delete") {
       const deletedReceipt = {

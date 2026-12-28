@@ -180,6 +180,7 @@ describe("persisted Panel creation occurrence recovery", () => {
             sessionID: targetID,
             sessionHistoryRetained: true,
             authorizationAuditRetained: true,
+            retainedProjectMemoryEntries: 0,
             residue: [],
           })
           const unavailable = await recover()

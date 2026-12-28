@@ -1067,6 +1067,8 @@ describe("two-mode permission authority", () => {
         const pending = await nextRequest(() =>
           PermissionAuthority.authorizeAndExecute(invocation(session.id, "concurrent-settlement"), async () => "ran"),
         )
+        // The winning decision can settle the invocation before the peer finishes delivering its receipt.
+        const outcome = pending.execution.then(value => ({ value }), (error: unknown) => ({ error }))
         const [reply, stale] = await Promise.all([
           PermissionAuthority.reply({
             requestID: pending.request.id,
@@ -1082,9 +1084,8 @@ describe("two-mode permission authority", () => {
           (row) => row.decision_slot === pending.request.id,
         )
         expect(decisions).toHaveLength(1)
-        if (reply.decision === "deny")
-          await expect(pending.execution).rejects.toBeInstanceOf(PermissionAuthority.RejectedError)
-        else await expect(pending.execution).resolves.toBe("ran")
+        if (reply.decision === "deny") expect(await outcome).toEqual({ error: expect.any(PermissionAuthority.RejectedError) })
+        else expect(await outcome).toEqual({ value: "ran" })
       },
     })
   })
@@ -1177,6 +1178,7 @@ describe("two-mode permission authority", () => {
             sessionID: session.id,
             sessionHistoryRetained: false,
             authorizationAuditRetained: true,
+            retainedProjectMemoryEntries: 0,
             cleanupOperationID: expect.any(String),
             residue: [],
           },

@@ -294,7 +294,8 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
         summary: `Delete right sidebar ${label} session`,
         description:
           `Retire a project-bound right sidebar ${label} session. ` +
-          "Domain-owned sessions retain immutable audit history; standalone sessions report their physical cleanup disposition.",
+          "Domain-owned sessions retain immutable audit history. Standalone sessions report their physical cleanup disposition. " +
+          "SessionDeleteResult reports retainedProjectMemoryEntries, the count of unresolved project-memory inputs retained for recovery across the session tree.",
         operationId: `${operation}.session.delete`,
         responses: {
           200: {

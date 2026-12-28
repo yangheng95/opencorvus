@@ -211,11 +211,14 @@ test("Task deletion distinguishes a transaction failure from committed residue a
   }
   const path = ProjectRuntimePaths.decisionLogPaths(project.path, taskID).absolute
   await fs.mkdir(path, { recursive: true })
-  const residue = { status: 200, body: { taskID, outcome: "deleted_with_residue", committed: true, residuePaths: [path] } }
+  const commitment = {
+    taskID, committed: true, disposition: "tombstoned", auditGraphRetained: true, browserPreviewEvidenceRetained: false,
+  }
+  const residue = { status: 200, body: { ...commitment, outcome: "deleted_with_residue", residuePaths: [path] } }
   expect(await remove()).toMatchObject(residue)
   expect(await remove()).toMatchObject(residue)
   await fs.rmdir(path)
-  expect(await remove()).toEqual({ status: 200, body: { taskID, outcome: "deleted", committed: true } })
+  expect(await remove()).toEqual({ status: 200, body: { ...commitment, outcome: "deleted" } })
 }, 60_000)
 
 test("task metadata and archive return true and deletion returns the documented commitment", async () => {
@@ -229,7 +232,10 @@ test("task metadata and archive return true and deletion returns the documented 
     ["task.delete", "DELETE", "", origin],
   ] as const) {
     const actual = await request(project.path, method, `/task/${id}${suffix}`, body)
-    const expected = api === "task.delete" ? { taskID: id, committed: true, outcome: "deleted" } : true
+    const expected = api === "task.delete" ? {
+      taskID: id, committed: true, outcome: "deleted",
+      disposition: "tombstoned", auditGraphRetained: true, browserPreviewEvidenceRetained: false,
+    } : true
     expect({ api, ...actual }).toEqual({ api, status: 200, body: expected })
     conforms(document, api, actual)
     if (expected === true) expect(operation(document, api).value.responses?.[200]).toMatchObject({

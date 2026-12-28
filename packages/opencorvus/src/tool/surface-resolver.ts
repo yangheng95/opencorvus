@@ -1,4 +1,5 @@
 import { createMcpSurface } from "./surface-mcp"
+import { getMcpToolAuthorityBinding } from "@/mcp/app-binding"
 import {
   type ResolvedToolSurfaceState,
   resolvedToolSurfaces,
@@ -31,7 +32,7 @@ import {
   bindSurfaceTools,
   createToolExecutionSurface,
   visibleExecutionToolIDs,
-  type SurfaceBridgedTool,
+  type SurfaceDynamicTool,
 } from "@/tool/execution-surface"
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
 import type { Config } from "@/config/config"
@@ -211,7 +212,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
   let capabilityRevealOwner: CapabilityRevealOwner | undefined
   let turnCapabilityProjection: TurnCapabilityProjectionV3 | undefined
 
-  const dynamicSurfaceTools = new Map<string, SurfaceBridgedTool>()
+  const dynamicSurfaceTools = new Map<string, SurfaceDynamicTool>()
 
   const buildExecutionSurface = () => {
     const surface = createToolExecutionSurface({
@@ -239,6 +240,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
 
   const mountRegistryTool = (name: string, prepared: AITool, options?: { declaredRuntimeFinalization?: boolean }) => {
     admitProviderToolName(providerToolNameOwners, name, { source: "registry", ref: name }, options)
+    dynamicSurfaceTools.delete(name)
     tools[name] = prepared
   }
 
@@ -335,6 +337,11 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     const mount = () => {
       admitProviderToolName(providerToolNameOwners, name, extraProviderOwner(name), { declaredRuntimeShadow: true })
       if (ctx.mcpAppLifecycle) ctx.mcpAppLifecycle = input.processor.registerMcpAppToolLifecycle(name, ctx.mcpAppLifecycle)
+      dynamicSurfaceTools.set(name, {
+        name,
+        source: ctx.mcpAppLifecycle || getMcpToolAuthorityBinding(extraTool) ? "mcp" : "extension",
+        directOnly: true,
+      })
       tools[name] = prepared
       extras[name] = extraTool
     }

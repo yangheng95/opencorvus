@@ -65,6 +65,7 @@ describe("Mission Session atomic identity", () => {
             sessionID: session.id,
             sessionHistoryRetained: true,
             authorizationAuditRetained: true,
+            retainedProjectMemoryEntries: 0,
             residue: [],
           },
           replayFenced: true,

@@ -45,7 +45,13 @@ export const TaskArtifactDeletionCommittedError = NamedError.create(
   }),
 )
 
-const TaskDeletionCommit = z.strictObject({ taskID: Identifier.schema("task"), committed: z.literal(true) })
+const TaskDeletionCommit = z.strictObject({
+  taskID: Identifier.schema("task"),
+  committed: z.literal(true),
+  disposition: z.literal("tombstoned"),
+  auditGraphRetained: z.literal(true),
+  browserPreviewEvidenceRetained: z.boolean(),
+})
 export const TaskDeleteResult = z.discriminatedUnion("outcome", [
   TaskDeletionCommit.extend({ outcome: z.literal("deleted") }),
   TaskDeletionCommit.extend({ outcome: z.literal("deleted_with_residue"), ...TaskCleanupResidue.shape }),
@@ -53,6 +59,9 @@ export const TaskDeleteResult = z.discriminatedUnion("outcome", [
 export type TaskDeleteResult = z.infer<typeof TaskDeleteResult>
 
 const SessionDeletionResidue = z.object({ path: z.string().min(1), message: z.string().min(1) }).strict()
+const retainedProjectMemoryEntries = z.number().int().nonnegative().optional().describe(
+  "Count of unresolved pending project-memory user_message entries referencing this Session tree that remain retained per project-memory recovery rules.",
+)
 const SessionDeletionRetainedWorktree = z
   .object({ directory: z.string().min(1), owner: z.literal("project_sandbox") })
   .strict()
@@ -66,6 +75,7 @@ export const SessionDeleteResult = z
         sessionID: z.string().min(1),
         sessionHistoryRetained: z.literal(true),
         authorizationAuditRetained: z.literal(true),
+        retainedProjectMemoryEntries,
         residue: z.array(SessionDeletionResidue),
       })
       .strict(),
@@ -76,6 +86,7 @@ export const SessionDeleteResult = z
         sessionID: z.string().min(1),
         sessionHistoryRetained: z.literal(false),
         authorizationAuditRetained: z.literal(true),
+        retainedProjectMemoryEntries,
         cleanupOperationID: z.string().min(1),
         residue: z.array(SessionDeletionResidue).max(0),
         retainedWorktrees: z.array(SessionDeletionRetainedWorktree).min(1).optional(),
@@ -88,6 +99,7 @@ export const SessionDeleteResult = z
         sessionID: z.string().min(1),
         sessionHistoryRetained: z.literal(false),
         authorizationAuditRetained: z.literal(true),
+        retainedProjectMemoryEntries,
         cleanupOperationID: z.string().min(1),
         residue: z.array(SessionDeletionResidue).min(1),
         retainedWorktrees: z.array(SessionDeletionRetainedWorktree).min(1).optional(),
