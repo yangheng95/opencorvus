@@ -26,7 +26,6 @@ import { boardStore } from "../store/board"
 import { isConversationForkPendingForSession, pendingConversationFork } from "../store/conversation-fork"
 import { localeOptions, t } from "../utils/i18n"
 import { type IconName } from "./ui/Icon"
-import { buildDisambiguatedTaskTitles } from "../utils/task-display-title"
 import { projectLedgerDisplayName } from "../utils/project-directory"
 import { presentCommandPaletteEntries } from "./command-palette-grouping"
 
@@ -341,9 +340,6 @@ export function createPaletteCommands(
 
     const ledger = ledgerRows()
     const conversationOrdinals = workLedgerConversationOrdinals(ledger)
-    const taskDisplayTitles = buildDisambiguatedTaskTitles(
-      ledger.filter((item): item is Extract<typeof item, { kind: "task" }> => item.kind === "task"),
-    )
     for (const row of ledger) {
       cmds.push({
         id: `ledger:${row.kind}:${row.id}`,
@@ -355,9 +351,7 @@ export function createPaletteCommands(
           implicitProjectName: t("work_ledger.implicit_project_row"),
         }) : row.kind === "chat"
           ? workLedgerConversationTitle(row, conversationOrdinals.get(row.id))
-          : row.kind === "task"
-            ? taskDisplayTitles.get(row.id) ?? (row.title || row.id)
-            : row.title || row.id,
+          : row.title || row.id,
         hint: rowCommandHint(row),
         pendingMissionRequest: row.kind === "mission" ? row.pendingPromptText : undefined,
         group: t("cmdk.group.work"),
