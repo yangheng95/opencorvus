@@ -480,10 +480,10 @@ export function createSquadActions(scope: SquadCatalog) {
     if (retained) syncRetainedConfigurationDraft(values, clears)
   }
 
-  async function openConfiguration(options?: { confirmDiscard?: boolean }): Promise<void> {
+  async function openConfiguration(options?: { confirmDiscard?: boolean }): Promise<boolean> {
     const squad = currentSquad()
     const captured = captureCatalogActionScope()
-    if (!squad?.configuration || !captured || squad.source.kind !== "installed_package" || configurationBusy()) return
+    if (!squad?.configuration || !captured || squad.source.kind !== "installed_package" || configurationBusy()) return false
     const selection = selectedDetailKey()
     if (options?.confirmDiscard && hasUnsavedConfigurationDraft()) {
       const decision = await showAppDialog({
@@ -496,7 +496,7 @@ export function createSquadActions(scope: SquadCatalog) {
         okTone: "danger",
         openingGuard: () => captured.current() && selectedDetailKey() === selection && hasUnsavedConfigurationDraft(),
       })
-      if (!decision.confirmed || !captured.current() || selectedDetailKey() !== selection) return
+      if (!decision.confirmed || !captured.current() || selectedDetailKey() !== selection) return false
     }
     const sequence = ++configurationRequests.load
     const owns = () =>
@@ -507,6 +507,7 @@ export function createSquadActions(scope: SquadCatalog) {
     setConfigurationLoading(true)
     setConfigurationFeedback(undefined)
     setActionError("")
+    let completed = false
     try {
       const next = await loadExpertSquadConfiguration(
         captured.scope.directory,
@@ -517,12 +518,17 @@ export function createSquadActions(scope: SquadCatalog) {
       if (owns()) {
         if (options?.confirmDiscard) clearRetainedSquadConfigDraft(captured.identity, selection)
         acceptConfiguration(next, captured.identity, selection)
+        completed = true
       }
     } catch (error) {
-      if (owns()) setConfigurationFeedback({ kind: "failed", operation: "load", error })
+      if (owns()) {
+        setConfigurationFeedback({ kind: "failed", operation: "load", error })
+        completed = true
+      }
     } finally {
       if (owns()) setConfigurationLoading(false)
     }
+    return completed
   }
 
   function selectInstalledSquadSection(value: string): void {

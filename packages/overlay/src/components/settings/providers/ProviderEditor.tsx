@@ -1,4 +1,4 @@
-import { modelLimitMessageKey } from "./fields"
+import { modelLimitMessageKey, selectNextProviderModelRemoveFocus } from "./fields"
 import { modelLimitFields } from "../../../services/provider-form"
 import { Feedback } from "../../ui/Feedback"
 import { For, Show } from "solid-js"
@@ -328,9 +328,39 @@ export function ProviderEditor(props: { controller: ProvidersController; view: R
                       size="sm"
                       tone="neutral"
                       disabled={saving()}
+                      data-ui="provider-model-remove"
+                      data-model-id={id}
                       aria-label={t("provider.form.model_remove", { id })}
                       title={t("provider.form.model_remove", { id })}
-                      onClick={() => edit.models(modelIDs().filter((item) => item !== id).join("\n"))}
+                      onClick={(event) => {
+                        const currentIDs = modelIDs()
+                        const form = event.currentTarget.closest("form")
+                        const row = event.currentTarget.closest(".provider-model-row")
+                        const hadFocus = Boolean(
+                          event.currentTarget === document.activeElement ||
+                            (row && row.contains(document.activeElement)),
+                        )
+                        const nextFocus = selectNextProviderModelRemoveFocus(currentIDs, id)
+                        edit.models(currentIDs.filter((item) => item !== id).join("\n"))
+                        if (!hadFocus) return
+                        queueMicrotask(() => {
+                          const root = form ?? document
+                          const escaped =
+                            typeof CSS !== "undefined" && typeof CSS.escape === "function"
+                              ? CSS.escape
+                              : (value: string) => value.replace(/["\\]/g, "\\$&")
+                          const target =
+                            nextFocus.kind === "remove"
+                              ? root.querySelector<HTMLElement>(
+                                  `[data-ui="provider-model-remove"][data-model-id="${escaped(nextFocus.id)}"]`,
+                                )
+                              : root.querySelector<HTMLElement>('[data-ui="provider-form-models"]')
+                          if (target?.isConnected && !target.matches(":disabled")) {
+                            target.focus({ preventScroll: true })
+                            target.scrollIntoView({ block: "nearest" })
+                          }
+                        })
+                      }}
                     >
                       <Icon name="close" size="compact" />
                     </Button>

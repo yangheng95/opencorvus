@@ -8,7 +8,7 @@ import { Badge } from "../../ui/Badge"
 import { SettingsEmpty } from "../layout"
 import { TextField } from "../../ui/TextField"
 import { SegmentedControl } from "../../ui/SegmentedControl"
-import { canSaveSquadConfiguration } from "./configuration-draft"
+import { canSaveSquadConfiguration, shouldRestoreSquadConfigurationFocus } from "./configuration-draft"
 import { type ExpertSquadModel } from "./actions"
 
 export function ConfigurationEditor(input: { model: ExpertSquadModel }) {
@@ -30,24 +30,36 @@ export function ConfigurationEditor(input: { model: ExpertSquadModel }) {
   const squad = () => currentSquad()
   let reloadButton: HTMLButtonElement | undefined
   let saveButton: HTMLButtonElement | undefined
+  const restoreActionFocus = (hadTriggerFocus: boolean, target: () => HTMLButtonElement | undefined) => {
+    const attempt = () => {
+      const active = document.activeElement
+      const shouldRestore = shouldRestoreSquadConfigurationFocus({
+        hadTriggerFocus,
+        activeTag: active?.tagName ?? null,
+        activeConnected: Boolean(active?.isConnected),
+        activeDisabled: Boolean(active?.matches(":disabled")),
+      })
+      const button = target()
+      if (shouldRestore && button?.isConnected && !button.disabled && button.getAttribute("aria-disabled") !== "true") {
+        button.focus({ preventScroll: true })
+      }
+    }
+    queueMicrotask(() => {
+      attempt()
+      requestAnimationFrame(attempt)
+    })
+  }
   const handleSave = async () => {
     if (!canSaveConfiguration()) return
     const hadSaveFocus = document.activeElement === saveButton
     const saved = await saveConfiguration()
-    if (saved && hadSaveFocus) {
-      queueMicrotask(() => {
-        const active = document.activeElement
-        const lostFocus =
-          !active ||
-          active === document.body ||
-          active === document.documentElement ||
-          !active.isConnected ||
-          active.matches(":disabled")
-        if (lostFocus && reloadButton?.isConnected && !reloadButton.disabled) {
-          reloadButton.focus({ preventScroll: true })
-        }
-      })
-    }
+    if (saved) restoreActionFocus(hadSaveFocus, () => reloadButton)
+  }
+  const handleReload = async () => {
+    if (configurationBusy()) return
+    const hadReloadFocus = document.activeElement === reloadButton
+    const reloaded = await openConfiguration({ confirmDiscard: true })
+    if (reloaded) restoreActionFocus(hadReloadFocus, () => reloadButton)
   }
   return (
     <div class="expert-squad-configuration-page" data-ui="expert-squad-configuration-page">
@@ -183,9 +195,7 @@ export function ConfigurationEditor(input: { model: ExpertSquadModel }) {
               size="md"
               tone="neutral"
               data-ui="expert-squad-configuration-reload"
-              onClick={() => {
-                if (!configurationBusy()) void openConfiguration({ confirmDiscard: true })
-              }}
+              onClick={() => void handleReload()}
               aria-disabled={configurationBusy() || undefined}
               aria-busy={configurationLoading() || undefined}
             >

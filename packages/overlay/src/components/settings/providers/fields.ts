@@ -22,6 +22,57 @@ export function modelLimitMessageKey(error: ProviderModelLimitError) {
     : `provider.form.model_limits_invalid.${error.field}`
 }
 
+export type ProviderModelRemoveFocusTarget =
+  | { kind: "remove"; id: string }
+  | { kind: "textarea" }
+
+/**
+ * Deterministic focus handoff after removing a custom model row in ProviderEditor:
+ * keep keyboard users in the model list by focusing the next surviving row's
+ * remove button, falling back to the previous surviving row, or the models
+ * textarea when the last model row is removed.
+ */
+export function selectNextProviderModelRemoveFocus(
+  modelIDs: readonly string[],
+  removedID: string,
+): ProviderModelRemoveFocusTarget {
+  const index = modelIDs.indexOf(removedID)
+  const remaining = modelIDs.filter((item) => item !== removedID)
+  if (remaining.length === 0) return { kind: "textarea" }
+  const nextIndex = index >= 0 ? Math.min(index, remaining.length - 1) : 0
+  return { kind: "remove", id: remaining[nextIndex]! }
+}
+
+export type ProviderDiscoveryPostActionFocusTarget =
+  | { kind: "discovery"; providerID: string }
+  | { kind: "custom"; providerID: string }
+  | { kind: "search" }
+
+/**
+ * Deterministic focus restoration after a Local Environment Discovery row
+ * action (`activate`, `provider_auth`, `use_model`) refreshes the discovery
+ * list and re-enables/re-creates row buttons.
+ */
+export function selectProviderDiscoveryPostActionFocus(input: {
+  actedProviderID: string
+  previousDiscoveryProviderIDs: readonly string[]
+  survivingDiscoveryProviderIDs: readonly string[]
+  customProviderIDs: readonly string[]
+}): ProviderDiscoveryPostActionFocusTarget {
+  if (input.survivingDiscoveryProviderIDs.includes(input.actedProviderID)) {
+    return { kind: "discovery", providerID: input.actedProviderID }
+  }
+  if (input.survivingDiscoveryProviderIDs.length > 0) {
+    const prevIndex = input.previousDiscoveryProviderIDs.indexOf(input.actedProviderID)
+    const fallbackIndex = prevIndex >= 0 ? Math.min(prevIndex, input.survivingDiscoveryProviderIDs.length - 1) : 0
+    return { kind: "discovery", providerID: input.survivingDiscoveryProviderIDs[fallbackIndex]! }
+  }
+  if (input.customProviderIDs.includes(input.actedProviderID)) {
+    return { kind: "custom", providerID: input.actedProviderID }
+  }
+  return { kind: "search" }
+}
+
 export function createProviderFields(invalidateDiscovery: () => void) {
   const [formId, setFormId] = createSignal("")
   const [formName, setFormName] = createSignal("")

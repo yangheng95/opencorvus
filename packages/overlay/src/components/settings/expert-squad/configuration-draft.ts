@@ -55,6 +55,17 @@ export function canSaveSquadConfiguration(
   return Object.keys(collectSquadConfigurationUpdates(configuration.fields, values, clears)).length > 0
 }
 
+export function shouldRestoreSquadConfigurationFocus(state: {
+  hadTriggerFocus: boolean
+  activeTag: string | null
+  activeConnected: boolean
+  activeDisabled: boolean
+}): boolean {
+  if (!state.hadTriggerFocus) return false
+  const tag = state.activeTag?.toUpperCase() ?? null
+  return !tag || tag === "BODY" || tag === "HTML" || !state.activeConnected || state.activeDisabled
+}
+
 export interface RetainedSquadConfigDraft {
   revision: number
   edits: Record<string, { type: ConfigurationField["type"]; value: string | boolean | undefined; clear: boolean }>

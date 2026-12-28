@@ -20,6 +20,7 @@ import {
   customProviderDisplayStatus, providerStatusTone, type ProvidersController, discoveryBadgeTone,
   discoveryStatusText, discoveryModelCountText,
 } from "./model"
+import { selectProviderDiscoveryPostActionFocus } from "./fields"
 import {
   createProviderViewModel, ProviderMessages, ProviderMark, ConnectionFeedback,
 } from "./provider-view-model"
@@ -55,6 +56,59 @@ export function ProvidersView(props: { controller: ProvidersController }) {
     search.focus()
     return true
   }
+  const restoreDiscoveryActionFocus = (actedProviderID: string, previousDiscoveryProviderIDs: readonly string[]) => {
+    const attempt = () => {
+      const active = document.activeElement
+      const lostFocus =
+        !active ||
+        active === document.body ||
+        active === document.documentElement ||
+        !active.isConnected ||
+        active.matches(":disabled")
+      if (!lostFocus) return
+      const target = selectProviderDiscoveryPostActionFocus({
+        actedProviderID,
+        previousDiscoveryProviderIDs,
+        survivingDiscoveryProviderIDs: filteredDiscoveryItems().map((entry) => entry.providerID),
+        customProviderIDs: [...providerEntries().keys()],
+      })
+      const escaped = typeof CSS !== "undefined" && typeof CSS.escape === "function"
+        ? (value: string) => CSS.escape(value)
+        : (value: string) => value.replace(/["\\]/g, "\\$&")
+      const candidate =
+        target.kind === "discovery"
+          ? document.querySelector<HTMLElement>(
+              `[data-ui="provider-discovery-settings-row"][data-provider-id="${escaped(target.providerID)}"] button:not(:disabled)`,
+            )
+          : target.kind === "custom"
+            ? document.querySelector<HTMLElement>(
+                `[data-testid="provider-custom-row-${escaped(target.providerID)}"] button:not(:disabled)`,
+              )
+            : (controller.refs.providerSearchInput ?? document.querySelector<HTMLElement>('[data-ui="provider-search-input"]'))
+      if (candidate?.isConnected) {
+        candidate.focus({ preventScroll: true })
+        candidate.scrollIntoView({ block: "nearest" })
+      }
+    }
+    queueMicrotask(() => {
+      attempt()
+      requestAnimationFrame(attempt)
+    })
+  }
+  const runDiscoveryRowAction = async (
+    event: MouseEvent & { currentTarget: HTMLElement },
+    providerID: string,
+    action: () => Promise<unknown>,
+  ) => {
+    const row = event.currentTarget.closest('[data-ui="provider-discovery-settings-row"]')
+    const hadRowFocus = Boolean(
+      event.currentTarget === document.activeElement || (row && row.contains(document.activeElement)),
+    )
+    const previousOrder = filteredDiscoveryItems().map((entry) => entry.providerID)
+    await action()
+    if (hadRowFocus) restoreDiscoveryActionFocus(providerID, previousOrder)
+  }
+
   return (
     <SettingsPanel class="general-panel provider-panel" ref={(element) => { elements.panel = element }}>
       <SettingsGroup class="provider-settings-flat">
@@ -231,7 +285,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                             disabled={busy()}
                             aria-busy={busy() || undefined}
                             data-ui="provider-discovery-settings-activate"
-                            onClick={() => void activateDiscoveredProvider(item)}
+                            onClick={(event) => void runDiscoveryRowAction(event, item.providerID, () => activateDiscoveredProvider(item))}
                           >
                             {busy()
                               ? t("discovery.action.activating")
@@ -248,7 +302,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                             disabled={busy()}
                             aria-busy={busy() || undefined}
                             data-ui="provider-discovery-settings-auth"
-                            onClick={() => void authenticateDiscoveredProvider(item)}
+                            onClick={(event) => void runDiscoveryRowAction(event, item.providerID, () => authenticateDiscoveredProvider(item))}
                           >
                             {busy() ? t("discovery.action.authenticating")
                               : item.providerID === GOOGLE_AI_PLAN ? authLabel(item.providerID) : t("discovery.action.authenticate")}
@@ -262,13 +316,16 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                             disabled={busy()}
                             aria-busy={busy() || undefined}
                             data-ui="provider-discovery-settings-use-model"
-                            onClick={() => {
+                            onClick={(event) => {
                               if (item.action.kind !== "use_model") return
-                              void useDiscoveredModel({
-                                providerID: item.providerID,
-                                modelID: item.action.defaultModelID,
-                                fingerprint: item.fingerprint,
-                              })
+                              const modelID = item.action.defaultModelID
+                              void runDiscoveryRowAction(event, item.providerID, () =>
+                                useDiscoveredModel({
+                                  providerID: item.providerID,
+                                  modelID,
+                                  fingerprint: item.fingerprint,
+                                }),
+                              )
                             }}
                           >
                             {t("discovery.action.use_model", { model: item.action.defaultModelName })}
