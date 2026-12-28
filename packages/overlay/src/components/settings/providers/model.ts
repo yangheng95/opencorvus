@@ -110,6 +110,7 @@ export interface ProvidersController extends ProviderFields {
     providerSearchInput?: HTMLInputElement
     providerForm?: HTMLDivElement
     providerFormApiInput?: HTMLInputElement
+    providerDiscoveryFeedback?: HTMLDivElement
   }
   saving: Accessor<boolean>
   editing: Accessor<string | null>
@@ -133,6 +134,7 @@ export interface ProvidersController extends ProviderFields {
   setExpandedCatalogProviderID: Setter<string>
   discoveringModels: Accessor<boolean>
   discoveredModelCount: Accessor<number | null>
+  discoveryError: Accessor<ProviderFeedback[] | null>
   loadingProviderInfo: Accessor<boolean>
   providerInfoRetry: Accessor<{ trigger: HTMLButtonElement } | undefined>
   providerInfoBusy: Accessor<boolean>

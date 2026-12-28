@@ -102,10 +102,10 @@ function TransportFields(props: { controller: ProvidersController }) {
 
 export function ProviderEditor(props: { controller: ProvidersController; view: ReturnType<typeof createProviderViewModel> }) {
   const controller = props.controller
-  const { modelsLabelID, ProtocolSelect } = props.view
+  const { modelsLabelID, discoveryFeedbackID, ProtocolSelect } = props.view
   const {
     refs, saving, editing, showAdd, testing, testResults, formError, discoveringModels,
-    discoveredModelCount, handleTest, formId, formName, formApi, formEnvKey, formApiKey, formModels,
+    discoveredModelCount, discoveryError, handleTest, formId, formName, formApi, formEnvKey, formApiKey, formModels,
     modelIDs, modelLimits, modelLimitError, edit, formApiValidation, apiErrorKey, apiInvalid, formDirty,
     transportError, formProviderId, handleDiscoverModels, handleSave, apiKeyPlaceholder, closeProviderForm,
   } = controller
@@ -258,6 +258,7 @@ export function ProviderEditor(props: { controller: ProvidersController; view: R
               disabled={saving() || !validateProviderFormApi(formApi()).ok}
               aria-disabled={discoveringModels() || undefined}
               aria-busy={discoveringModels() || undefined}
+              aria-describedby={discoveredModelCount() !== null || discoveryError() ? discoveryFeedbackID : undefined}
               data-testid="provider-discover-models"
             >
               <Icon name="refresh" />
@@ -279,8 +280,19 @@ export function ProviderEditor(props: { controller: ProvidersController; view: R
           />
         </TextField.Root>
 
-        <Show when={discoveredModelCount() !== null}>
-          <Feedback tone="success">{tc("provider.form.discover.success", discoveredModelCount()!)}</Feedback>
+        <Show when={discoveredModelCount() !== null || discoveryError()}>
+          <div
+            id={discoveryFeedbackID}
+            ref={(element) => { refs.providerDiscoveryFeedback = element }}
+            data-ui="provider-discovery-feedback"
+          >
+            <Show when={discoveredModelCount() !== null}>
+              <Feedback tone="success">{tc("provider.form.discover.success", discoveredModelCount()!)}</Feedback>
+            </Show>
+            <Show when={discoveryError()}>
+              {(messages) => <ProviderMessages messages={messages()} testID="provider-discovery-error" />}
+            </Show>
+          </div>
         </Show>
 
         <Show when={modelIDs().length}>

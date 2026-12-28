@@ -99,6 +99,11 @@
   background: var(--oc-ctx-subagent);
 }
 
+.oc-ctx-dialog__segment[data-category="unattributed_prefix"],
+.oc-ctx-dialog__swatch[data-category="unattributed_prefix"] {
+  background: var(--text-muted);
+}
+
 .oc-ctx-dialog__segment[data-category="free"] {
   flex: 1 1 auto;
   min-width: var(--ui-gap-3xs);

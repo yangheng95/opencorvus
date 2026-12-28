@@ -5,7 +5,11 @@
  */
 import { createMemo, createSignal, Show } from "solid-js"
 import { cardExpanded, setCardExpanded } from "../store/conversation-ui"
-import { formatRequirementContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
+import {
+  formatRequirementContextForChat,
+  requirementDisplayCode,
+  sendContextToChat,
+} from "../services/right-dock-chat-bridge"
 import { countAcceptanceStates, filterByAcceptance, type TaskAcceptanceFilter } from "../utils/task-scope-filter"
 import { formatNumber, t } from "../utils/i18n"
 import { Button } from "./ui/Button"
@@ -48,9 +52,10 @@ function requirementTypeLabel(type: Requirement["type"]): string {
   return t(`task_scope.requirement_type.${type}`)
 }
 
-function RequirementItem(props: { requirement: Requirement; index: number }) {
+function RequirementItem(props: { requirement: Requirement; originalIndex: number }) {
   const cardKey = () => `req:${props.requirement.id}`
   const expanded = () => cardExpanded(cardKey(), false)
+  const code = () => requirementDisplayCode(props.requirement.id, props.originalIndex)
 
   return (
     <Disclosure.Root
@@ -67,7 +72,7 @@ function RequirementItem(props: { requirement: Requirement; index: number }) {
         indicatorPosition="end"
       >
         <span class="req-index" title={props.requirement.id}>
-          REQ {String(props.index + 1).padStart(2, "0")}
+          {code()}
         </span>
         <span class="req-summary">{props.requirement.description}</span>
       </Disclosure.Trigger>
@@ -101,7 +106,7 @@ function RequirementItem(props: { requirement: Requirement; index: number }) {
               title={t("explorer.reference_in_chat")}
               onClick={() => {
                 const formatted = formatRequirementContextForChat({
-                  index: props.index + 1,
+                  index: props.originalIndex,
                   id: props.requirement.id,
                   description: props.requirement.description,
                   accepted: props.requirement.acceptance.accepted,
@@ -124,7 +129,15 @@ export function RequirementsPanel(props: RequirementsPanelProps) {
   const allItems = createMemo(() => props.requirements ?? [])
   const hasData = () => allItems().length > 0
   const counts = createMemo(() => countAcceptanceStates(allItems()))
-  const visibleItems = createMemo(() => filterByAcceptance(allItems(), statusFilter()))
+  const visibleItems = createMemo(() => {
+    const items = allItems()
+    const indexByRequirement = new Map<Requirement, number>()
+    items.forEach((item, index) => indexByRequirement.set(item, index + 1))
+    return filterByAcceptance(items, statusFilter()).map((requirement) => ({
+      requirement,
+      originalIndex: indexByRequirement.get(requirement) ?? 1,
+    }))
+  })
 
   return (
     <div class="req-panel">
@@ -152,7 +165,7 @@ export function RequirementsPanel(props: RequirementsPanelProps) {
             class="task-scope-disclosure-list req-list"
             dataUi="requirements-progressive-list"
           >
-            {(requirement, index) => <RequirementItem requirement={requirement} index={index()} />}
+            {(entry) => <RequirementItem requirement={entry.requirement} originalIndex={entry.originalIndex} />}
           </ProgressiveList>
         </Show>
       </Show>

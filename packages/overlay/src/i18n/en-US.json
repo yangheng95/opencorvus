@@ -4913,6 +4913,7 @@
   "floating_hud.ctx.cat.skill": "Skill",
   "floating_hud.ctx.cat.tool": "Tool",
   "floating_hud.ctx.cat.subagent": "Subagents",
+  "floating_hud.ctx.cat.unattributed_prefix": "Unattributed prefix",
   "floating_hud.ctx.cat.free": "Unused",
   "floating_hud.ctx.cat.used": "Used",
   "floating_hud.ctx.meta.free_to_compact": "~{{tokens}} to compact",

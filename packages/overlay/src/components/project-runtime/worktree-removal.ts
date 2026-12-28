@@ -11,6 +11,35 @@ import { formatErrorDetails } from "../../services/diagnostics"
 import { loadMeta } from "../../services/meta"
 import { errorMessage } from "./model"
 
+/** Pick the nearest surviving removable worktree row after deleting one or more rows. */
+export function selectFallbackWorktreeOccurrenceID(
+  items: readonly Pick<ProjectWorktreeInfo, "occurrenceID" | "removable">[],
+  removedOccurrenceIDs: ReadonlySet<string>,
+): string | undefined {
+  let firstRemovedIndex = -1
+  for (let i = 0; i < items.length; i++) {
+    if (removedOccurrenceIDs.has(items[i]!.occurrenceID)) {
+      firstRemovedIndex = i
+      break
+    }
+  }
+  if (firstRemovedIndex < 0) return items.find((item) => item.removable)?.occurrenceID
+  for (let i = firstRemovedIndex + 1; i < items.length; i++) {
+    const candidate = items[i]!
+    if (candidate.removable && !removedOccurrenceIDs.has(candidate.occurrenceID)) return candidate.occurrenceID
+  }
+  for (let i = firstRemovedIndex - 1; i >= 0; i--) {
+    const candidate = items[i]!
+    if (candidate.removable && !removedOccurrenceIDs.has(candidate.occurrenceID)) return candidate.occurrenceID
+  }
+  return undefined
+}
+
+function shouldRestoreLostWorktreeFocus(): boolean {
+  const active = document.activeElement
+  return !active || active === document.body || active === document.documentElement || !active.isConnected
+}
+
 export function createWorktreeRemoval(input: {
   dir: () => string
   ownsProject: (authority: ApiAuthority, directory: string, selectionEpoch: number) => boolean
@@ -36,6 +65,7 @@ export function createWorktreeRemoval(input: {
     projectDirectory: string
     occurrenceID?: string
     bulk?: boolean
+    postDelete?: boolean
     authority: ApiAuthority
     selectionEpoch: number
   }) => void
@@ -97,6 +127,10 @@ export function createWorktreeRemoval(input: {
     )
       return
     if (!projectDirectory) return
+    const fallbackOccurrenceID = selectFallbackWorktreeOccurrenceID(
+      inventory().visible,
+      new Set([item.occurrenceID]),
+    )
     const confirmed = await showAppDialog({
       title: t("worktree.delete"),
       message: t("worktree.delete_confirm", { path: item.directory }),
@@ -136,6 +170,15 @@ export function createWorktreeRemoval(input: {
         if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
         await loadBoard({ requireFresh: true, authority })
         if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
+        if (shouldRestoreLostWorktreeFocus()) {
+          restoreWorktreeFocus?.({
+            projectDirectory,
+            occurrenceID: fallbackOccurrenceID,
+            postDelete: true,
+            authority,
+            selectionEpoch,
+          })
+        }
       } catch (err) {
         if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
         setOperationError({
@@ -226,6 +269,16 @@ export function createWorktreeRemoval(input: {
         await syncWorktrees({ requireFresh: true, authority, selectionEpoch })
         if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
         await loadBoard({ requireFresh: true, authority })
+        if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
+        if (shouldRestoreLostWorktreeFocus()) {
+          restoreWorktreeFocus?.({
+            projectDirectory,
+            bulk: true,
+            postDelete: true,
+            authority,
+            selectionEpoch,
+          })
+        }
       } catch (err) {
         if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
         setOperationError({

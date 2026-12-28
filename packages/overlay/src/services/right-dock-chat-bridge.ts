@@ -462,10 +462,16 @@ export function formatScreenshotContextForChat(input: ScreenshotChatContextInput
   return meta.length > 0 ? `${t("quote.screenshot")} \`${title}\` (${meta.join(" · ")})` : `${t("quote.screenshot")} \`${title}\``
 }
 
+export function requirementDisplayCode(id: string | undefined, originalIndex: number): string {
+  const match = /^\s*req(?:uirement)?[\s_-]*0*(\d+)\s*$/i.exec(id ?? "")
+  const num = match ? Math.max(1, Number(match[1])) : Math.max(1, originalIndex)
+  return `REQ ${String(num).padStart(2, "0")}`
+}
+
 export function formatRequirementContextForChat(input: RequirementChatContextInput): string {
   const desc = input.description.trim()
   if (!desc) return ""
-  const code = `REQ ${String(Math.max(1, input.index)).padStart(2, "0")}`
+  const code = requirementDisplayCode(input.id, input.index)
   const state = t(input.accepted ? "quote.accepted" : "quote.pending")
   return `${t("quote.requirement")} [${code}] (${state}): ${desc}`
 }

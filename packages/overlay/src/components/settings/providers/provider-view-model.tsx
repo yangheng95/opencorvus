@@ -80,6 +80,7 @@ export function createProviderViewModel(controller: ProvidersController) {
     handleSaveApiKey, visibleProviderCount,
   } = controller
   const modelsLabelID = createUniqueId()
+  const discoveryFeedbackID = createUniqueId()
   const elements: {
     panel?: HTMLDivElement
   } = {}
@@ -184,7 +185,7 @@ export function createProviderViewModel(controller: ProvidersController) {
   })
 
   return {
-    elements, modelsLabelID, ProtocolSelect, ApiKeyEditor, canBrowseProviders, searchKeyboardHintID,
+    elements, modelsLabelID, discoveryFeedbackID, ProtocolSelect, ApiKeyEditor, canBrowseProviders, searchKeyboardHintID,
     providerNavigation,
   }
 }

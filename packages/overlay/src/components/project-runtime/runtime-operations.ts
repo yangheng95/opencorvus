@@ -496,6 +496,7 @@ export function createRuntimeOperations(props: ProjectRuntimeStatusPanelProps) {
     projectDirectory: string
     occurrenceID?: string
     bulk?: boolean
+    postDelete?: boolean
     authority: ApiAuthority
     selectionEpoch: number
   }) => {
@@ -509,11 +510,15 @@ export function createRuntimeOperations(props: ProjectRuntimeStatusPanelProps) {
       })
       return
     }
-    openRuntimePanel()
+    if (!target.postDelete) openRuntimePanel()
     const focusRow = (remainingFrames: number) => {
       window.requestAnimationFrame(() => {
         if (disposed || !isApiAuthorityCurrent(target.authority)) return
         if (!ownsWorktreeOperation(target.projectDirectory, target.authority, target.selectionEpoch)) {
+          focusTrigger()
+          return
+        }
+        if (target.postDelete && !runtimePanelOpen()) {
           focusTrigger()
           return
         }
@@ -531,6 +536,19 @@ export function createRuntimeOperations(props: ProjectRuntimeStatusPanelProps) {
         if (control?.isConnected && !control.disabled) {
           control.focus()
           return
+        }
+        if (target.postDelete) {
+          const survivingRow = container?.querySelector<HTMLButtonElement>(
+            '[data-ui="project-worktree-remove"]:not(:disabled)',
+          )
+          if (survivingRow?.isConnected) {
+            survivingRow.focus()
+            return
+          }
+          if (worktreeRefreshButton?.isConnected && !worktreeRefreshButton.disabled) {
+            worktreeRefreshButton.focus()
+            return
+          }
         }
         focusTrigger()
       })

@@ -54,6 +54,8 @@ export function contextBarSegmentLabelKey(key: ContextBarSegmentKey): string {
       return "floating_hud.ctx.cat.tool"
     case "subagent":
       return "floating_hud.ctx.cat.subagent"
+    case "unattributed_prefix":
+      return "floating_hud.ctx.cat.unattributed_prefix"
     case "free":
       return "floating_hud.ctx.cat.free"
     case "used":
@@ -142,6 +144,8 @@ export function isCategoryExpandable(
       return comp.toolDetail.tools.length > 0 || comp.toolDetail.schemaTokens > 0
     case "subagent":
       return comp.subagentDetail.subagents.length > 0 || comp.subagentDetail.schemaTokens > 0
+    case "unattributed_prefix":
+      return false
   }
 }
 
@@ -238,5 +242,7 @@ export function formatCategoryMeta(
       }
       return base
     }
+    case "unattributed_prefix":
+      return ""
   }
 }

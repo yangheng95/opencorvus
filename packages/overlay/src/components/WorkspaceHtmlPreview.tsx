@@ -450,6 +450,10 @@ function WorkspaceHtmlPreviewEntry(props: WorkspaceHtmlPreviewProps) {
   })
 
   createEffect(() => {
+    if (!props.active && frame) {
+      const pane = frame.closest<HTMLElement>(".file-editor-pane")
+      if (pane && pane.scrollTop > 0) pane.scrollTop = 0
+    }
     const rev = props.revealRevision
     if (rev === undefined || !props.active || !ready()) return
     triggerReadyFocus?.(true)

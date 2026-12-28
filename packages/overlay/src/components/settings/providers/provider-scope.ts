@@ -109,6 +109,7 @@ export function createProviderScope() {
   const [expandedCatalogProviderID, setExpandedCatalogProviderID] = createSignal("")
   const [discoveringModels, setDiscoveringModels] = createSignal(false)
   const [discoveredModelCount, setDiscoveredModelCount] = createSignal<number | null>(null)
+  const [discoveryError, setDiscoveryError] = createSignal<ProviderFeedback[] | null>(null)
   const [loadingProviderInfo, setLoadingProviderInfo] = createSignal(false)
   const [providerInfoRetry, setProviderInfoRetry] = createSignal<{ trigger: HTMLButtonElement }>()
   const providerInfoBusy = () => loadingProviderInfo() || Boolean(providerInfoRetry())
@@ -344,6 +345,7 @@ export function createProviderScope() {
         setSavingKey(new Set<string>())
         setDeletingProviders(new Set<string>())
         setFormError(null)
+        setDiscoveryError(null)
         providerEdits.clear()
         setApiKeyInputs(new Map<string, string>())
         setLastProvidersRefreshedAt(null)
@@ -374,7 +376,7 @@ export function createProviderScope() {
     setFormError, refreshingProviders, refreshingModels, lastProvidersRefreshedAt, lastModelsRefreshedAt,
     providerRefreshError, modelRefreshError, providerSearch, setProviderSearch, expandedCatalogProviderID,
     setExpandedCatalogProviderID, discoveringModels, setDiscoveringModels, discoveredModelCount,
-    setDiscoveredModelCount, loadingProviderInfo, providerInfoRetry, providerInfoBusy, providerInfoIssues,
+    setDiscoveredModelCount, discoveryError, setDiscoveryError, loadingProviderInfo, providerInfoRetry, providerInfoBusy, providerInfoIssues,
     providerInfoFeedbackVisible, providerScope, providerLoadOptions, updateActiveProviderConfig, providerTests,
     retireProviderTest, handleRefreshCatalog, refreshProviderDetails, retryProviderInfo, handleRefreshModels,
     isDisposed: () => disposed,

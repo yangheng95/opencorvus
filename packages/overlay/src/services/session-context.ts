@@ -17,6 +17,7 @@ export type ContextCategoryKey =
   | "skill"
   | "tool"
   | "subagent"
+  | "unattributed_prefix"
 
 export interface ContextCategoryBreakdown {
   key: ContextCategoryKey

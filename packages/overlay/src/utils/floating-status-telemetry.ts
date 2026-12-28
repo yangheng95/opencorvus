@@ -47,6 +47,7 @@ const CANONICAL_CATEGORY_ORDER: readonly ContextCategoryKey[] = [
   "skill",
   "tool",
   "subagent",
+  "unattributed_prefix",
 ]
 
 function finiteNonNegative(value: unknown): number {
@@ -267,7 +268,7 @@ export function computeContextWindowMetrics(input: {
         comp.categories.some((c) => c.tokens > 0 || c.itemCount > 0)),
   )
 
-  const usedTokens = hasComposition && comp
+  const rawUsedTokens = hasComposition && comp
     ? finiteNonNegative(comp.totalTokens)
     : input.prompt
       ? promptTokenCount(input.prompt)
@@ -283,6 +284,29 @@ export function computeContextWindowMetrics(input: {
   const limitSource: ContextLimitSource =
     modelLimitTokens !== null ? "model" : usableLimitTokens !== null ? "runtime_budget" : null
 
+  const byCategory = new Map<ContextCategoryKey, ContextCategoryBreakdown>()
+  for (const cat of comp?.categories ?? []) {
+    byCategory.set(cat.key, cat)
+  }
+
+  const knownCategorySum = CANONICAL_CATEGORY_ORDER.reduce(
+    (sum, key) => sum + finiteNonNegative(byCategory.get(key)?.tokens),
+    0,
+  )
+  const usedTokens = Math.max(rawUsedTokens, knownCategorySum)
+  const residualTokens = hasComposition ? Math.max(0, usedTokens - knownCategorySum) : 0
+  if (residualTokens > 0) {
+    const existing = byCategory.get("unattributed_prefix")
+    const combinedTokens = finiteNonNegative(existing?.tokens) + residualTokens
+    byCategory.set("unattributed_prefix", {
+      key: "unattributed_prefix",
+      tokens: combinedTokens,
+      chars: finiteNonNegative(existing?.chars),
+      sharePct: usedTokens > 0 ? Math.round((combinedTokens / usedTokens) * 1000) / 10 : 0,
+      itemCount: finiteNonNegative(existing?.itemCount),
+    })
+  }
+
   const occupancyPct =
     usedTokens > 0 && limitTokens ? Math.min(100, Math.round((usedTokens / limitTokens) * 100)) : null
 
@@ -293,25 +317,19 @@ export function computeContextWindowMetrics(input: {
         ? "warn"
         : "normal"
 
-  const byCategory = new Map<ContextCategoryKey, ContextCategoryBreakdown>()
-  for (const cat of comp?.categories ?? []) {
-    byCategory.set(cat.key, cat)
-  }
-
   const positiveSum = CANONICAL_CATEGORY_ORDER.reduce(
     (sum, key) => sum + finiteNonNegative(byCategory.get(key)?.tokens),
     0,
   )
-  const effectiveUsedTokens = positiveSum > 0 ? positiveSum : usedTokens
   const windowDenominator =
     limitTokens !== null
-      ? Math.max(limitTokens, effectiveUsedTokens)
-      : effectiveUsedTokens
-  const freeTokens = limitTokens !== null ? Math.max(0, limitTokens - effectiveUsedTokens) : null
+      ? Math.max(limitTokens, usedTokens)
+      : usedTokens
+  const freeTokens = limitTokens !== null ? Math.max(0, limitTokens - usedTokens) : null
   const freeWindowPct =
     freeTokens !== null && windowDenominator > 0 ? (freeTokens / windowDenominator) * 100 : null
   const usableRemainingTokens =
-    usableLimitTokens !== null ? Math.max(0, usableLimitTokens - effectiveUsedTokens) : null
+    usableLimitTokens !== null ? Math.max(0, usableLimitTokens - usedTokens) : null
 
   const categories: ContextCategoryRowMetrics[] = []
   if (hasComposition) {
@@ -319,12 +337,13 @@ export function computeContextWindowMetrics(input: {
       const existing = byCategory.get(key)
       if (existing) {
         const tokens = finiteNonNegative(existing.tokens)
+        if (key === "unattributed_prefix" && tokens <= 0) continue
         const windowPct =
           windowDenominator > 0
             ? (tokens / windowDenominator) * 100
             : existing.sharePct
-        categories.push({ ...existing, windowPct })
-      } else if (key !== "compaction") {
+        categories.push({ ...existing, tokens, windowPct })
+      } else if (key !== "compaction" && key !== "unattributed_prefix") {
         categories.push({ key, tokens: 0, chars: 0, sharePct: 0, windowPct: 0, itemCount: 0 })
       }
     }

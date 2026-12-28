@@ -232,6 +232,8 @@ export function createCategoryRenderer(options: {
             <For each={snapshot().context.subagents}>{(sa) => renderSubagentRow(sa)}</For>
           </div>
         )
+      case "unattributed_prefix":
+        return null
     }
   }
 

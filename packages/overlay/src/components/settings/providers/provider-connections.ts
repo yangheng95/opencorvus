@@ -17,7 +17,14 @@ import { activeDirectory } from "../../../services/workspace"
 import { discoverProviderModels, GOOGLE_AI_PLAN, providerApiKeyConfigured } from "../../../services/llm"
 import { showAppDialog } from "../../../services/app-dialog"
 import { formatErrorDetails } from "../../../utils/error-details"
-import { feedback, describeProviderIssue, type AuthMutationResult, configProviders, providerDefaultProtocol } from "./model"
+import {
+  feedback,
+  describeProviderIssue,
+  type AuthMutationResult,
+  type ProviderFeedback,
+  configProviders,
+  providerDefaultProtocol,
+} from "./model"
 import { removeProjectApiKeyOverride, removeDisabledProvider } from "./config-edits"
 import { createProviderFields, modelLimitMessageKey } from "./fields"
 import { createProviderScope } from "./provider-scope"
@@ -89,7 +96,8 @@ export function createProviderConnections() {
     apiKeyInputs, setApiKeyInputs, formError, setFormError, refreshingProviders, refreshingModels,
     lastProvidersRefreshedAt, lastModelsRefreshedAt, providerRefreshError, modelRefreshError, providerSearch,
     setProviderSearch, expandedCatalogProviderID, setExpandedCatalogProviderID, discoveringModels,
-    setDiscoveringModels, discoveredModelCount, setDiscoveredModelCount, loadingProviderInfo,
+    setDiscoveringModels, discoveredModelCount, setDiscoveredModelCount, discoveryError, setDiscoveryError,
+    loadingProviderInfo,
     providerInfoRetry, providerInfoBusy, providerInfoIssues, providerInfoFeedbackVisible, providerScope,
     providerLoadOptions, updateActiveProviderConfig, retireProviderTest, handleRefreshCatalog,
     refreshProviderDetails, retryProviderInfo, handleRefreshModels, isDisposed,
@@ -187,6 +195,7 @@ export function createProviderConnections() {
     discoveryRevision += 1
     setDiscoveringModels(false)
     setDiscoveredModelCount(null)
+    setDiscoveryError(null)
   }
 
   onCleanup(() => {
@@ -209,6 +218,7 @@ export function createProviderConnections() {
     resetFields()
     setFormError(null)
     setDiscoveredModelCount(null)
+    setDiscoveryError(null)
   }
 
   function openProviderForm(trigger: HTMLButtonElement) {
@@ -256,20 +266,27 @@ export function createProviderConnections() {
     return formProviderId() === GOOGLE_AI_PLAN ? "" : formApiKey().trim()
   }
 
+  function reportDiscoveryFailure(messages: ProviderFeedback[]) {
+    setDiscoveryError(messages)
+    queueMicrotask(() => {
+      refs.providerDiscoveryFeedback?.scrollIntoView({ block: "nearest" })
+    })
+  }
+
   async function handleDiscoverModels() {
     if (saving()) return
     if (discoveringModels()) return
-    setFormError(null)
     setDiscoveredModelCount(null)
+    setDiscoveryError(null)
     const directory = formDirectory()
     if (directory === null) {
-      setFormError(feedback("provider.form.error.scope_missing"))
+      reportDiscoveryFailure(feedback("provider.form.error.scope_missing"))
       return
     }
     const api = formApi().trim()
     const validation = validateProviderFormApi(api)
     if (validation.ok === false) {
-      setFormError(
+      reportDiscoveryFailure(
         feedback(
           validation.code === "PROVIDER_API_REQUIRED"
             ? "provider.form.error.api_required"
@@ -298,7 +315,7 @@ export function createProviderConnections() {
       )
       if (!ownsResponse()) return
       if (!result.ok) {
-        setFormError(feedback("provider.form.discover.failed", result.error))
+        reportDiscoveryFailure(feedback("provider.form.discover.failed", result.error))
         return
       }
       draftGuard.retire()
@@ -306,7 +323,7 @@ export function createProviderConnections() {
       setModelLimits((existing) => mergeDiscoveredProviderModelLimits(existing, result.modelMetadata))
       setDiscoveredModelCount(result.count)
     } catch (e) {
-      if (ownsResponse()) setFormError(feedback("provider.form.discover.failed", formatErrorDetails(e)))
+      if (ownsResponse()) reportDiscoveryFailure(feedback("provider.form.discover.failed", formatErrorDetails(e)))
     } finally {
       if (discoveryRequest === controller) discoveryRequest = undefined
       if (ownsResponse()) setDiscoveringModels(false)
@@ -317,6 +334,7 @@ export function createProviderConnections() {
     if (saving() || transportError() || modelLimitError() || (editing() && !formDirty())) return
     setFormError(null)
     setDiscoveredModelCount(null)
+    setDiscoveryError(null)
     const directory = formDirectory()
     const initial = formInitialValues()
     if (directory === null) {
@@ -504,7 +522,7 @@ export function createProviderConnections() {
       refs, saving, editing, showAdd, testing, testResults, authing, disconnecting, savingKey, deletingProviders,
       formError, refreshingProviders, refreshingModels, lastProvidersRefreshedAt, lastModelsRefreshedAt,
       providerRefreshError, modelRefreshError, providerSearch, setProviderSearch, expandedCatalogProviderID,
-      setExpandedCatalogProviderID, discoveringModels, discoveredModelCount, loadingProviderInfo, providerInfoRetry,
+      setExpandedCatalogProviderID, discoveringModels, discoveredModelCount, discoveryError, loadingProviderInfo, providerInfoRetry,
       providerInfoBusy, providerInfoIssues, providerInfoFeedbackVisible, providerScope, handleRefreshCatalog,
       retryProviderInfo, handleRefreshModels, handleTest, handleAuth, handleDisconnect, startAdd, startEdit,
       formProviderId, handleDiscoverModels, handleSave, apiKeyPlaceholder, apiKeyInput, setApiKeyInput,
