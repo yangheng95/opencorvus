@@ -9,6 +9,7 @@ import {
   type RuntimeProcessOccurrenceObserver,
 } from "@/runtime/process-occurrence"
 import { RuntimeExecutionSettlement, type RuntimeExecutionReservation } from "@/runtime/execution-settlement"
+import { SessionRuntimeContractStore } from "@/session/runtime-contract"
 import { Message } from "@/session/message"
 import { MessageTable, ProviderActivityRequestTable, ToolPartRequestTable } from "@/session/session.sql"
 import { Database, and, eq, sql } from "@/storage/db"
@@ -105,10 +106,31 @@ export function createIngressScanner(deps: {
   liveness: () => ReturnType<typeof joinProcessLiveness>
   reconcileAbandonedDispatches: ReturnType<typeof createDispatchRecovery>
   forgetCursor: (taskID: string) => void
+  requestRescan: (taskID: string, operation: string) => void
 }) {
   const { runner, cancellationReconciler, reconcileAbandonedDispatches } = deps
+  const orchestratorRuntimeWaiters = new Set<string>()
   let leaseMilliseconds = 120_000
   let leaseRenewalMilliseconds = 40_000
+
+  function deferWhileOrchestratorSessionOccupied(taskID: string): number | undefined {
+    const rootSessionID = Database.use((db) =>
+      db
+        .select({ sessionID: EngineTaskTable.session_id })
+        .from(EngineTaskTable)
+        .where(eq(EngineTaskTable.id, taskID))
+        .get()?.sessionID,
+    )
+    if (!rootSessionID || !SessionRuntimeContractStore.isOccupied(rootSessionID)) return undefined
+    if (!orchestratorRuntimeWaiters.has(taskID)) {
+      orchestratorRuntimeWaiters.add(taskID)
+      void SessionRuntimeContractStore.whenReleased(rootSessionID).finally(() => {
+        orchestratorRuntimeWaiters.delete(taskID)
+        deps.requestRescan(taskID, "orchestrator-runtime-released")
+      })
+    }
+    return Date.now() + 250
+  }
 
   let afterSourceReconciliationForTest: ((input: { taskID: string; pass: number }) => void | Promise<void>) | undefined
   let beforeTaskRootOwnerSettlementForTest:
@@ -628,6 +650,14 @@ export function createIngressScanner(deps: {
             projection.state === "terminal_inapplicable" ||
             projection.state === "input_rejected"
           ) {
+            if (projection.state === "resolved") {
+              const occupiedWakeAt = deferWhileOrchestratorSessionOccupied(taskID)
+              if (occupiedWakeAt !== undefined) {
+                wakeAt = occupiedWakeAt
+                stopTask = true
+                break
+              }
+            }
             recordAbsorbingTaskRootIngressDisposition({
               taskID,
               ingressID: ingress.id,
@@ -651,6 +681,12 @@ export function createIngressScanner(deps: {
             break
           }
           if (projection.state === "ready") {
+            const occupiedWakeAt = deferWhileOrchestratorSessionOccupied(taskID)
+            if (occupiedWakeAt !== undefined) {
+              wakeAt = occupiedWakeAt
+              stopTask = true
+              break
+            }
             const attempt = await activate({ taskID, ingressID: ingress.id })
             if (attempt.activated) {
               activated += 1

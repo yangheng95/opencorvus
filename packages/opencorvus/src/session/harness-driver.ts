@@ -41,6 +41,7 @@ import { SessionContext } from "./context"
 import { SessionEventLog } from "./event-log"
 import { SessionInbox } from "./inbox"
 import { SessionInboxRunner } from "./inbox-runner"
+import { pauseChatContinuousGoalOnAbort } from "@/continuous-goal/store"
 import { CompactionCancelledError, findCompactionCancelledError } from "./loop-compaction-control"
 import { Message } from "./message"
 import { EffectiveConfig } from "@/config/effective"
@@ -325,6 +326,7 @@ export namespace SessionHarnessDriver {
             })
             let cancelledPermissions = 0
             if (aborted.aborted && !op.expectedInputMessageID && !op.expectedControlID) {
+              pauseChatContinuousGoalOnAbort(session.id)
               await Question.cancelPendingForSessions({
                 projectID: session.projectID,
                 sessionIDs: [session.id],

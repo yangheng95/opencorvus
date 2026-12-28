@@ -14,7 +14,7 @@ import { badRequestBody, BAD_REQUEST_SCHEMA, errors, namedErrorResponse, Session
 import { assertActiveProjectSession, getActiveProjectSession } from "@/server/active-project-session"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
 import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
-import { HttpQueryLimit } from "@/server/query-schema"
+import { HttpEmptyQuery, HttpQueryLimit } from "@/server/query-schema"
 import { Identifier } from "@/id/id"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { SessionContext } from "@/session/context"
@@ -175,6 +175,7 @@ export function SessionMessageRoutes() {
           },
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "param",
         z.object({
@@ -650,6 +651,7 @@ export function SessionMessageRoutes() {
           },
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "param",
         z.object({

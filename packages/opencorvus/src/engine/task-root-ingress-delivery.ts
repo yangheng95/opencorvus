@@ -197,73 +197,111 @@ const { scanTaskControlPlane, ownerHooks, scanHooks, timingHooks } = createIngre
   runner,
   cancellationReconciler,
   reconcileAbandonedDispatches,
-  liveness: () => driverState().liveness,
+  liveness: () => driverState().shared.liveness,
   forgetCursor: (taskID) => {
     runtimeState().dispatchRecoveryCursors.delete(taskID)
   },
+  requestRescan: (taskID, operation) => {
+    requestTaskControlScanInBackground(taskID, operation)
+  },
 })
+
+type SharedProjectTaskControlDriver = {
+  projectID: string
+  worktree: string
+  directories: Set<string>
+  driver: TaskControlDriver
+  liveness: ReturnType<typeof joinProcessLiveness>
+}
+
+const projectDrivers = new Map<string, SharedProjectTaskControlDriver>()
+
 const driverState = createInstanceState(
   () => {
     const directory = Filesystem.resolve(Instance.directory)
-    // Every Project driver joins one process-wide owner. Recovery in another
-    // backend reads this row before it may settle our dispatches, so joining
-    // and asserting the exact occurrence precedes every scan.
-    const liveness = joinProcessLiveness(ownerOccurrenceID())
-    let heartbeatTraversal: { cursor?: TaskControlProjectFrontierCursor } | undefined
-    let heartbeatCheckpoint: TaskControlProjectFrontierCursor | undefined
-    return {
-      driver: new TaskControlDriver({
-        inputRevision: (taskID) =>
-          Database.use((db) => {
-            const ingress = latestTaskIngressInTransaction(db, taskID)
-            const event = db
-              .select({ sequence: ProtocolEventTable.seq })
-              .from(ProtocolEventTable)
-              .where(and(eq(ProtocolEventTable.aggregate_type, "task"), eq(ProtocolEventTable.aggregate_id, taskID)))
-              .orderBy(desc(ProtocolEventTable.seq))
-              .limit(1)
-              .get()
-            return `${ingress?.epoch ?? 0}:${ingress?.sequence ?? 0}:${event?.sequence ?? 0}`
-          }),
-        scan: async (taskID, context) => {
-          liveness.assertOwned(ownerOccurrenceID())
-          return scanTaskControlPlane(taskID, context)
-        },
-        liveTasks: () => {
-          try {
-            const traversal = heartbeatTraversal ?? { cursor: heartbeatCheckpoint }
-            const slice = currentProjectFrontierSlice(traversal.cursor)
-            return {
-              taskIDs: slice.taskIDs,
-              hasMore: slice.next !== undefined,
-              commit() {
-                if (slice.next) {
-                  heartbeatTraversal = { cursor: slice.next }
-                } else {
-                  heartbeatCheckpoint = restartTaskControlProjectFrontier(slice.checkpoint)
-                  heartbeatTraversal = undefined
-                }
-              },
+    const projectID = Instance.project.id
+    const worktree = Filesystem.resolve(Instance.project.worktree)
+    let shared = projectDrivers.get(projectID)
+    if (!shared) {
+      // Every Project driver joins one process-wide owner. Sharing one driver
+      // per projectID across primary and managed worktree directories keeps
+      // per-Task scanning strictly serialized while preventing duplicate
+      // heartbeat sweeps on the same Project frontier.
+      const liveness = joinProcessLiveness(ownerOccurrenceID())
+      let heartbeatTraversal: { cursor?: TaskControlProjectFrontierCursor } | undefined
+      let heartbeatCheckpoint: TaskControlProjectFrontierCursor | undefined
+      const directories = new Set<string>([directory])
+      const reenterDirectory = () =>
+        directories.has(worktree) ? worktree : directories.values().next().value
+      shared = {
+        projectID,
+        worktree,
+        directories,
+        liveness,
+        driver: new TaskControlDriver({
+          inputRevision: (taskID) =>
+            Database.use((db) => {
+              const ingress = latestTaskIngressInTransaction(db, taskID)
+              const event = db
+                .select({ sequence: ProtocolEventTable.seq })
+                .from(ProtocolEventTable)
+                .where(and(eq(ProtocolEventTable.aggregate_type, "task"), eq(ProtocolEventTable.aggregate_id, taskID)))
+                .orderBy(desc(ProtocolEventTable.seq))
+                .limit(1)
+                .get()
+              return `${ingress?.epoch ?? 0}:${ingress?.sequence ?? 0}:${event?.sequence ?? 0}`
+            }),
+          scan: async (taskID, context) => {
+            liveness.assertOwned(ownerOccurrenceID())
+            return scanTaskControlPlane(taskID, context)
+          },
+          liveTasks: () => {
+            try {
+              const traversal = heartbeatTraversal ?? { cursor: heartbeatCheckpoint }
+              const slice = currentProjectFrontierSlice(traversal.cursor)
+              return {
+                taskIDs: slice.taskIDs,
+                hasMore: slice.next !== undefined,
+                commit() {
+                  if (slice.next) {
+                    heartbeatTraversal = { cursor: slice.next }
+                  } else {
+                    heartbeatCheckpoint = restartTaskControlProjectFrontier(slice.checkpoint)
+                    heartbeatTraversal = undefined
+                  }
+                },
+              }
+            } catch (error) {
+              log.error("Task-control heartbeat could not read its bounded candidate page", { error })
+              heartbeatTraversal = undefined
+              return { taskIDs: [], hasMore: false, commit() {} }
             }
-          } catch (error) {
-            log.error("Task-control heartbeat could not read its bounded candidate page", { error })
-            heartbeatTraversal = undefined
-            return { taskIDs: [], hasMore: false, commit() {} }
-          }
-        },
-        maximumConcurrentScans: PROJECT_MAXIMUM_CONCURRENT_SCANS,
-        maximumPendingScans: PROJECT_MAXIMUM_PENDING_SCANS,
-        retireSettledEntries: true,
-        reenter: projectControlReentry(directory),
-      }),
-      liveness,
+          },
+          maximumConcurrentScans: PROJECT_MAXIMUM_CONCURRENT_SCANS,
+          maximumPendingScans: PROJECT_MAXIMUM_PENDING_SCANS,
+          retireSettledEntries: true,
+          reenter: async (fn) => {
+            const target = reenterDirectory()
+            if (!target) return
+            await projectControlReentry(target)(fn)
+          },
+        }),
+      }
+      projectDrivers.set(projectID, shared)
+    } else {
+      shared.directories.add(directory)
     }
+    return { directory, projectID, shared }
   },
   async (state) => {
-    state.driver.dispose()
-    // Project disposal releases local admission only. The physical identity
-    // remains observable until the OS proves process exit.
-    state.liveness.release()
+    state.shared.directories.delete(state.directory)
+    if (state.shared.directories.size === 0 && projectDrivers.get(state.projectID) === state.shared) {
+      projectDrivers.delete(state.projectID)
+      state.shared.driver.dispose()
+      // Project disposal releases local admission only. The physical identity
+      // remains observable until the OS proves process exit.
+      state.shared.liveness.release()
+    }
   },
   "task-control-driver",
 )
@@ -275,9 +313,9 @@ const driverState = createInstanceState(
  * request isolates each Task so one faulted Task cannot starve the rest.
  */
 export async function reconcileTaskControlPlane(taskID?: string): Promise<number> {
-  const state = driverState()
-  state.liveness.assertOwned(ownerOccurrenceID())
-  const driver = state.driver
+  const { shared } = driverState()
+  shared.liveness.assertOwned(ownerOccurrenceID())
+  const driver = shared.driver
   if (taskID) return driver.request(taskID, { propagateFailure: true })
   // Install the first discovery tick; physical Turns acquire their own Project
   // scope after initialization and cannot delay Project open.
@@ -286,7 +324,7 @@ export async function reconcileTaskControlPlane(taskID?: string): Promise<number
 
 /** Pending Task-control re-arms and faults, for diagnostics only. */
 export function taskControlDriverSnapshot() {
-  return driverState().driver.snapshot()
+  return driverState().shared.driver.snapshot()
 }
 
 export type DispatchTaskLoopResult = "accepted" | "ignored" | "suppressed_budget_exhausted"

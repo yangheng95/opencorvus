@@ -11,21 +11,23 @@ import { type Accepted, CHANNEL_CAUSATION_SOURCE, ChannelIngressInspectionQuery 
 export function inspect(
   input: { platform: z.output<typeof ChannelId>; requestID: string } & z.input<typeof ChannelIngressInspectionQuery>,
 ) {
+  const { platform, requestID, ...queryInput } = input
+  const query = ChannelIngressInspectionQuery.parse(queryInput)
   const accepted = Database.use((db) =>
     db
       .select()
       .from(ChannelIngressAcceptedTable)
       .where(
         and(
-          eq(ChannelIngressAcceptedTable.project_id, input.projectID ?? Instance.project.id),
-          eq(ChannelIngressAcceptedTable.platform, input.platform),
-          eq(ChannelIngressAcceptedTable.request_id, input.requestID),
+          eq(ChannelIngressAcceptedTable.project_id, query.projectID ?? Instance.project.id),
+          eq(ChannelIngressAcceptedTable.platform, platform),
+          eq(ChannelIngressAcceptedTable.request_id, requestID),
         ),
       )
       .get(),
   )
-  if (!accepted) throw new NotFoundError({ message: `Channel ingress request not found: ${input.requestID}` })
-  return inspectAccepted(accepted, ChannelIngressInspectionQuery.parse(input))
+  if (!accepted) throw new NotFoundError({ message: `Channel ingress request not found: ${requestID}` })
+  return inspectAccepted(accepted, query)
 }
 
 export class ChannelIngressOutcomeUnknownError extends Error {

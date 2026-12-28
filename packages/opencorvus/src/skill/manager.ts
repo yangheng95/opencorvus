@@ -388,6 +388,7 @@ export namespace SkillManager {
   }
 
   export async function importFile(raw: z.input<typeof ImportFileInput>) {
+    Config.assertProjectConfigWritable()
     const input = ImportFileInput.parse(raw)
     const projectConfigDir = Config.projectConfigDirectory()
     const skillRoots = await Bundles.readImportSkillRoots(input)

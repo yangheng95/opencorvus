@@ -48,6 +48,9 @@ export namespace Bus {
   export type ProcessSettlementGate = durable.ProcessSettlementGate
   export const acquireProcessSettlementGate = durable.acquireProcessSettlementGate
   export const resumeDurablePublications = durable.resumeDurablePublications
+  export function waitForPendingPublication(pub: Publication): Promise<void> {
+    return durable.waitForPendingDurableDrain(pub.occurrenceID)
+  }
   export import TestHooks = durable.TestHooks
 
   // Only transaction-owned, explicitly rebuildable projections can be live.

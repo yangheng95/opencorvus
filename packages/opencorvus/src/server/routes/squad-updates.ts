@@ -4,6 +4,7 @@ import { Instance } from "@/project/instance"
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
+import { HttpEmptyQuery } from "../query-schema"
 import z from "zod"
 import { AuthReadUnavailableResponse, errors, badRequestOrNamedErrorResponse, namedErrorResponse } from "../error"
 import {
@@ -173,6 +174,7 @@ export function squadUpdates() {
           409: namedErrorResponse("Expert squad package changed", "ExpertSquadPackageMutationConflictError"),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", InstallPayloadInput),
       async (c) => {
         const input = c.req.valid("json")

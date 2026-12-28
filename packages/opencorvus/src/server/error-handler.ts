@@ -31,24 +31,30 @@ function isNamedErrorLike(err: unknown): err is NamedErrorLike {
 }
 
 const MAX_EXPLICIT_REQUEST_ID_LENGTH = 200
+const IDEMPOTENT_REQUEST_ID_HEADERS = [
+  "x-opencorvus-request-id",
+  "idempotency-key",
+  "x-request-id",
+] as const
 
 export function readExplicitRequestIDHeader(
   raw: string | undefined,
   maxLength = MAX_EXPLICIT_REQUEST_ID_LENGTH,
+  headerName = "x-opencorvus-request-id",
 ): string | undefined {
   if (raw === undefined) return undefined
   const trimmed = raw.trim()
   if (!trimmed) {
-    throw new HTTPException(400, { message: "x-opencorvus-request-id header must not be blank" })
+    throw new HTTPException(400, { message: `${headerName} header must not be blank` })
   }
   if (trimmed.includes(",")) {
     throw new HTTPException(400, {
-      message: "x-opencorvus-request-id header must be a single identifier without commas",
+      message: `${headerName} header must be a single identifier without commas`,
     })
   }
   if (trimmed.length > maxLength) {
     throw new HTTPException(400, {
-      message: `x-opencorvus-request-id header must be at most ${maxLength} characters`,
+      message: `${headerName} header must be at most ${maxLength} characters`,
     })
   }
   return trimmed
@@ -58,14 +64,26 @@ export function resolveIdempotentRequestID(
   c: { req: { header(name: string): string | undefined } },
   bodyRequestID?: string,
 ): string | undefined {
-  const headerRequestID = readExplicitRequestIDHeader(c.req.header("x-opencorvus-request-id"))
-  const normalizedBody = bodyRequestID?.trim() || undefined
-  if (headerRequestID && normalizedBody && headerRequestID !== normalizedBody) {
-    throw new HTTPException(400, {
-      message: "Conflicting x-opencorvus-request-id header and requestID body values",
-    })
+  const candidates: Array<{ source: string; value: string }> = []
+  for (const headerName of IDEMPOTENT_REQUEST_ID_HEADERS) {
+    const value = readExplicitRequestIDHeader(c.req.header(headerName), MAX_EXPLICIT_REQUEST_ID_LENGTH, headerName)
+    if (value !== undefined) candidates.push({ source: `${headerName} header`, value })
   }
-  return normalizedBody ?? headerRequestID
+  const normalizedBody = bodyRequestID?.trim() || undefined
+  if (normalizedBody !== undefined) {
+    candidates.push({ source: "requestID body", value: normalizedBody })
+  }
+  const first = candidates[0]
+  if (!first) return undefined
+  for (let index = 1; index < candidates.length; index += 1) {
+    const next = candidates[index]!
+    if (next.value !== first.value) {
+      throw new HTTPException(400, {
+        message: `Conflicting ${first.source} and ${next.source} values`,
+      })
+    }
+  }
+  return first.value
 }
 
 export function requestID(c: { req: { header(name: string): string | undefined }; res: Response }) {
@@ -126,6 +144,7 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["LogFileNotFoundError", 404],
   ["ProviderModelNotFoundError", 400],
   ["ConfigCandidateValidationError", 400],
+  ["ProjectConfigDisabledError", 400],
   ["ConversationCapabilityInvalidAssignmentError", 400],
   ["ProviderAuthOAuthExchangeActiveError", 409],
   ["ProviderAuthOAuthExchangeUncertainError", 409],

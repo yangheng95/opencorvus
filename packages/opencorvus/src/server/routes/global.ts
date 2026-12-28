@@ -3,6 +3,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import { isAbsolute } from "node:path"
 import { rejectDuplicateJsonObjectKeys } from "../json-duplicate-key"
 import { validator } from "@/server/validator"
+import { HttpEmptyQuery } from "../query-schema"
 import z from "zod"
 import { GlobalBus } from "@/bus/global"
 import { Event as ServerEvent } from "../event"
@@ -343,6 +344,7 @@ const globalRoutes = lazy(() =>
           503: ConfigOrAuthReadUnavailableResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       rejectDuplicateJsonObjectKeys,
       validator("json", z.record(z.string(), z.unknown())),
       async (c) => {

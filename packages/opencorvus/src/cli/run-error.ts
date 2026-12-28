@@ -8,7 +8,7 @@ const DEFAULT_JSON_COMMANDS = new Set(["export"])
 const JSON_FLAG_COMMANDS = new Set(["fork", "resume", "config", "status", "doctor"])
 const DB_NAMED_SUBCOMMANDS = new Set(["path", "doctor", "repair", "reset", "converge-project-identities"])
 const FORMAT_JSON_SUBCOMMANDS: Record<string, ReadonlySet<string>> = {
-  session: new Set(["list", "ls"]),
+  session: new Set(["list"]),
 }
 const JSON_FLAG_SUBCOMMANDS: Record<string, ReadonlySet<string>> = Object.fromEntries(
   Object.entries(jsonFlagSubcommands).map(([command, specs]) => [command, commandNames(specs)]),
@@ -46,6 +46,7 @@ const STRICT_BOOLEAN_FLAGS = new Set([
   "global",
   "project",
   "strict",
+  "strict-command",
   "refresh",
   "summary",
   "timeline",

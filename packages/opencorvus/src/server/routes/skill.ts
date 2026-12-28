@@ -1,6 +1,7 @@
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
+import { HttpEmptyQuery } from "../query-schema"
 import z from "zod"
 import { Skill } from "@/skill/skill"
 import { ImportError as SkillImportError } from "@/skill/manager-bundles"
@@ -159,6 +160,7 @@ export function SkillRoutes() {
           ...errors(404),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", SkillMount.SetOverrideInput),
       async (c) => {
         const input = c.req.valid("json")
@@ -185,6 +187,7 @@ export function SkillRoutes() {
           400: SkillMountMutationBadRequest,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", SkillMount.BatchMountInput),
       async (c) => {
         const input = c.req.valid("json")
@@ -397,6 +400,7 @@ export function SkillRoutes() {
           },
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", SkillManager.ImportFileInput),
       async (c) => {
         return c.json(await SkillManager.importFile(c.req.valid("json")))

@@ -453,6 +453,15 @@ export function createTaskCancellationService(claimLifecycleLease: ClaimLifecycl
     const joined = onRequestCommitted(cancellationRequest.id)
     if (joined) return joined
     await stopRequestedPub
+    if (stopRequestedPub) {
+      await Promise.race([
+        Bus.waitForPendingPublication(stopRequestedPub),
+        new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, 250)
+          timer.unref?.()
+        }),
+      ]).catch(() => undefined)
+    }
     const parsedCancellation = findPendingTaskCancellationRequestEvent(taskID)
     if (!parsedCancellation || parsedCancellation.requested.id !== cancellationRequest.id) {
       // Another process may have already settled this stop wave.

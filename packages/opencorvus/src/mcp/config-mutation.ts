@@ -88,6 +88,7 @@ export const ConfigureInput = ConfigureRequest.superRefine((input, context) => {
 })
 
 export async function configure(name: string, mcp: Config.Mcp, credentialSecret?: string) {
+  Config.assertProjectConfigWritable()
   const parsed = ConfigureInput.parse({ name, config: mcp, credentialSecret })
   const s = await state()
   return Config.withMutationOwner(() =>
@@ -183,6 +184,7 @@ export async function configure(name: string, mcp: Config.Mcp, credentialSecret?
 }
 
 export async function removeConfigured(raw: z.input<typeof RemoveConfiguredInput>) {
+  Config.assertProjectConfigWritable()
   const { names: rawNames } = RemoveConfiguredInput.parse(raw)
   const names = [...new Set(rawNames)]
   const s = await state()

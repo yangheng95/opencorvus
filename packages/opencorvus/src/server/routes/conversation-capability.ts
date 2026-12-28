@@ -2,6 +2,7 @@ import { ConversationCapability, type ConversationAgentID } from "@/conversation
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
+import { HttpEmptyQuery } from "../query-schema"
 import { badRequestBody, errors } from "../error"
 
 function harnessLabel(experience: ConversationAgentID): string {
@@ -23,9 +24,10 @@ export function ConversationCapabilityRoutes(experience: ConversationAgentID) {
             description: `Native ${label} capability settings`,
             content: { "application/json": { schema: resolver(settingsSchema) } },
           },
-          ...errors(500),
+          ...errors(400, 500),
         },
       }),
+      validator("query", HttpEmptyQuery),
       async (c) => c.json(await ConversationCapability.settings(experience)),
     )
     .patch(
@@ -42,6 +44,7 @@ export function ConversationCapabilityRoutes(experience: ConversationAgentID) {
           ...errors(400, 500),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", ConversationCapability.Update),
       async (c) => {
         try {

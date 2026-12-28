@@ -74,7 +74,14 @@ export {
   resolveMcpConfigFile,
 } from "./read"
 export { writeMcpConfigEntry } from "./entry"
-export { withMutationOwner, updateProjectPatch, updateProjectPatchAtomic, update } from "./project-write"
+export {
+  ProjectConfigDisabledError,
+  assertProjectConfigWritable,
+  withMutationOwner,
+  updateProjectPatch,
+  updateProjectPatchAtomic,
+  update,
+} from "./project-write"
 export {
   SecurityConflict,
   hasSecurityOverlay,

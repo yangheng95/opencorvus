@@ -154,6 +154,7 @@ export const ProjectRoutes = lazy(() =>
         operationId: "project.current.delete",
         responses: deleteResponses,
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", ProjectDeleteInput),
       (c) => deleteBoundProject(c, c.req.valid("json")),
     )
@@ -164,6 +165,7 @@ export const ProjectRoutes = lazy(() =>
         operationId: "project.delete",
         responses: deleteResponses,
       }),
+      validator("query", HttpEmptyQuery),
       validator("param", z.object({ projectID: z.string().min(1) })),
       validator("json", ProjectDeleteInput),
       (c) => deleteBoundProject(c, c.req.valid("json"), c.req.valid("param").projectID),

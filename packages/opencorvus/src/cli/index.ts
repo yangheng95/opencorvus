@@ -43,6 +43,7 @@ function rootHelp() {
     "  -w, --worktree            " + local("new managed Git worktree", "新建托管 Git 工作树"),
     "  -C, --cd <path>           " + localized("dir", "workspace") + " · --attach <url>",
     "      --preset <name>       --permission-mode <mode> · --sandbox <mode>",
+    "      --strict-command      " + local("reject unregistered subcommands instead of running as a prompt", "拒绝未注册子命令，不作为提示词执行"),
   ]
   for (const [key, option] of Object.entries({ help, version, ...options })) {
     const alias = "alias" in option ? "-" + option.alias + ", " : "    "

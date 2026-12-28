@@ -124,7 +124,7 @@ export async function validateOptionalJsonRequestBody<S extends z.ZodType>(
     throw error
   }
   let body: unknown = options?.defaultValue ?? {}
-  if (text.trim().length > 0) {
+  if (text.length > 0) {
     const duplicateKey = findDuplicateJsonObjectKey(text)
     if (duplicateKey !== undefined) {
       throw new HTTPException(400, {

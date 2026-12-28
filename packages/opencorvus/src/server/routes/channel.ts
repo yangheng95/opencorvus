@@ -1,7 +1,7 @@
 import { DeliveryCommand, DeliveryResponse, operateDelivery } from "@/channel/ingress/delivery"
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
-import { validator } from "@/server/validator"
+import { validateEmptyOptionalJsonBody, validator } from "@/server/validator"
 import { Config } from "@/config/config"
 import {
   ChannelIngress,
@@ -200,6 +200,7 @@ export const ChannelRoutes = lazy(() =>
           ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", ChannelIngressInput),
       async (c) => {
         return c.json(await ChannelIngress.message(c.req.valid("json")))
@@ -216,6 +217,7 @@ export const ChannelRoutes = lazy(() =>
           ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json",DeliveryCommand),
       c=>c.json(operateDelivery(c.req.valid("json"))),
     )
@@ -267,6 +269,7 @@ export const ChannelRoutes = lazy(() =>
         },
       }),
       validator("query", HttpEmptyQuery),
+      validateEmptyOptionalJsonBody,
       async (c) => {
         const disabled = ChannelSupervisor.disabledByProfile()
         if (disabled) return c.json(disabled)

@@ -1,6 +1,7 @@
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validateEmptyOptionalJsonBody, validator } from "@/server/validator"
+import { HttpEmptyQuery } from "../query-schema"
 import z from "zod"
 import { Config } from "../../config/config"
 import { publicProviderCatalog } from "../provider-catalog"
@@ -78,8 +79,10 @@ export const ProviderRoutes = lazy(() =>
               },
             },
           },
+          ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         return c.json(await ProviderAuth.methods())
       },
@@ -355,6 +358,7 @@ export const ProviderRoutes = lazy(() =>
           503: AuthReadUnavailableResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "param",
         z.object({

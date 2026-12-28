@@ -359,6 +359,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
         operationId: "global.rsi.conversationStream",
         responses: streamResponses,
       }),
+      validator("query", HttpEmptyQuery),
       validator("param", ConversationParams),
       requireConversation,
       (c) => {
@@ -374,6 +375,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
         operationId: "gateway.rsi.conversationStream",
         responses: streamResponses,
       }),
+      validator("query", HttpEmptyQuery),
       validator("param", ConversationParams),
       requireConversation,
       (c) => {

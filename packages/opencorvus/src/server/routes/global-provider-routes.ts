@@ -1,6 +1,7 @@
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validateEmptyOptionalJsonBody, validator } from "@/server/validator"
+import { HttpEmptyQuery } from "../query-schema"
 import z from "zod"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { Config } from "../../config/config"
@@ -108,8 +109,10 @@ export const GlobalProviderRoutes = lazy(() =>
               "application/json": { schema: resolver(z.record(z.string(), z.array(ProviderAuth.Method))) },
             },
           },
+          ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
       async (c) => c.json(await ProviderAuth.methods("global")),
     )
     .get(
@@ -524,6 +527,7 @@ export const GlobalProviderRoutes = lazy(() =>
           503: AuthReadUnavailableResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("param", z.object({ providerID: z.string() })),
       validator("json", ProviderConnectionTestInput.optional()),
       async (c) => {

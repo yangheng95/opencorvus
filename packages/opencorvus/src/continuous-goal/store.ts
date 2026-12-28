@@ -320,6 +320,28 @@ export function pauseContinuousGoalForArchive(target: { taskID: string } | { ses
   }
 }
 
+/** An unconditional operator abort on a standalone chat session stops ongoing continuous-goal automation even between turns. */
+export function pauseChatContinuousGoalOnAbort(sessionID: string): boolean {
+  return Database.immediateTransaction(() => {
+    const owner = availableOwner({ kind: "chat", id: sessionID })
+    if (!owner) return false
+    const goal = readContinuousGoal(owner)
+    if (!goal || goal.status !== "active") return false
+    updateContinuousGoal(
+      owner,
+      {
+        requestID: "abort:" + goal.revision,
+        goalID: goal.id,
+        expectedRevision: goal.revision,
+        status: "paused",
+        reason: "owner_cancelled",
+      },
+      "owner-control",
+    )
+    return true
+  })
+}
+
 function renderContinuousGoalSystem(
   sessionID: string,
   goal: ContinuousGoalView,

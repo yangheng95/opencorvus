@@ -5,6 +5,7 @@ import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
 import type { LocalEnvironment } from "./schema"
 import fs from "fs/promises"
+import { Flag } from "../flag/flag"
 import { ProjectInstanceContext } from "../project/instance-context"
 import { configGenerationOwner, ConfigGenerationReentrantMutationError, withConfigGenerationWrite } from "./generation"
 import { type ProjectMergePatch, TestHooks, ProjectConfigCommittedReconcileError } from "./core"
@@ -38,10 +39,26 @@ export async function withMutationOwner<T>(mutate: () => Promise<T>): Promise<T>
   )
 }
 
+export const ProjectConfigDisabledError = NamedError.create(
+  "ProjectConfigDisabledError",
+  z.object({
+    message: z.string(),
+  }),
+)
+
+export function assertProjectConfigWritable(): void {
+  if (!Flag.OPENCORVUS_DISABLE_PROJECT_CONFIG) return
+  throw new ProjectConfigDisabledError({
+    message:
+      "Project configuration is disabled (OPENCORVUS_DISABLE_PROJECT_CONFIG); project-scoped configuration mutations cannot take effect. Update global configuration instead.",
+  })
+}
+
 export async function writeProjectPatch(
   patch: ProjectMergePatch | ((currentProject: Source) => ProjectMergePatch | Promise<ProjectMergePatch>),
   options?: { literalField?: "mcp"; validate?: (candidate: Info) => Promise<void> },
 ) {
+  assertProjectConfigWritable()
   return withConfigMutationAuthority(async () => {
     const projectDirectory = ProjectInstanceContext.use().directory
     const target = await assertCanonicalProjectConfig()

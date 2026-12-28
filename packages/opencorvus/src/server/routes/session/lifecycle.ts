@@ -17,7 +17,7 @@ import {
   SessionForkConflict,
   WorktreeNotGitResponse,
 } from "@/server/error"
-import { readExplicitRequestIDHeader, requestID as resolveRequestID } from "@/server/error-handler"
+import { resolveIdempotentRequestID, requestID as resolveRequestID } from "@/server/error-handler"
 import { sessionAbortPeer } from "@/server/native-control-peer"
 import { assertActiveProjectSession, getActiveProjectSession } from "@/server/active-project-session"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
@@ -27,7 +27,7 @@ import {
   PublicSessionKindAuthorityError,
 } from "@/mission/public-session-authority"
 import { ProjectConversationCreationUnavailableError } from "@/session/deletion-cleanup"
-import { HttpQueryBoolean, SessionArchiveDeleteQuery, SessionArchiveTimestamp } from "@/server/query-schema"
+import { HttpEmptyQuery, HttpQueryBoolean, SessionArchiveDeleteQuery, SessionArchiveTimestamp } from "@/server/query-schema"
 import { Identifier } from "@/id/id"
 import { SessionControl } from "@/session/control"
 import { currentControlLease } from "@/engine/control-lease"
@@ -269,7 +269,7 @@ export function SessionLifecycleRoutes() {
       async (c) => {
         const input = c.req.valid("json")
         assertPublicSessionCreateAuthority(input.kind)
-        const explicitRequestID = readExplicitRequestIDHeader(c.req.header("x-opencorvus-request-id"))
+        const explicitRequestID = resolveIdempotentRequestID(c)
         if (!explicitRequestID) {
           return c.json(await Session.create(input))
         }
@@ -460,6 +460,7 @@ export function SessionLifecycleRoutes() {
           412: WorktreeNotGitResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "param",
         z.object({
@@ -572,6 +573,7 @@ export function SessionLifecycleRoutes() {
           ),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "param",
         z.object({

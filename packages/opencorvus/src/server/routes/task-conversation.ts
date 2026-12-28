@@ -75,6 +75,15 @@ function taskHistoryPage(
   return { history, events: page.events.map(protocolTaskEvent), nextEventSequence: page.nextEventSequence }
 }
 
+function conversationRewindWatermark(taskID: string, rewindCursor: number | null) {
+  // Rewinding changes membership without producing live Message events.
+  // Epoch one is reserved outside the live allocation range so every
+  // historical snapshot expires once the rewind cursor is cleared.
+  return rewindCursor == null
+    ? conversationLiveWatermark(taskID, ProtocolStore)
+    : { liveEpoch: 1, lastLiveSequence: 0 }
+}
+
 export function TaskConversationRoutes() {
   return new Hono()
     .get(
@@ -128,9 +137,9 @@ export function TaskConversationRoutes() {
       async (c) => {
         const taskID = c.req.valid("param").taskID
         const query = c.req.valid("query")
-        const watermark = conversationLiveWatermark(taskID, ProtocolStore)
         const { sessionIDs } = await taskSessionIDs(taskID)
         const rewindCursor = taskRewindCursor(taskID)
+        const watermark = conversationRewindWatermark(taskID, rewindCursor)
         const tailLimit = query.tail_limit ?? CONVERSATION_TAIL_MESSAGE_LIMIT
         const { board, executionProjection, agentSessions } = compileConversationBoard(taskID)
         const primary = new Set(agentSessions
@@ -239,12 +248,7 @@ export function TaskConversationRoutes() {
         const cursors = c.req.valid("query")
         requireTaskEventCursor(taskID, cursors.after_event_sequence)
         const { after_live_sequence: afterLiveSequence, after_live_epoch: afterLiveEpoch } = cursors
-        // Rewinding changes membership without producing live Message events.
-        // Epoch one is reserved outside the live allocation range. A historical
-        // snapshot must expire after the rewind is cleared.
-        const { liveEpoch, lastLiveSequence } = rewindCursor == null
-          ? conversationLiveWatermark(taskID, ProtocolStore)
-          : { liveEpoch: 1, lastLiveSequence: 0 }
+        const { liveEpoch, lastLiveSequence } = conversationRewindWatermark(taskID, rewindCursor)
         const replay = !cursors.before && rewindCursor == null && afterLiveSequence !== undefined &&
           afterLiveEpoch !== undefined && afterLiveSequence <= lastLiveSequence
           ? ProtocolStore.listTaskLiveEventsAfter(taskID, afterLiveSequence, { liveEpoch: afterLiveEpoch })

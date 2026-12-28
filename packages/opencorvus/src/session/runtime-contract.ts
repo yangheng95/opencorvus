@@ -9,12 +9,21 @@ export {
 
 const contracts = new Map<string, SessionRuntimeContract>()
 const wakeWaiters = new Map<string, Set<() => void>>()
+const releaseWaiters = new Map<string, Set<() => void>>()
 type RuntimeContractUse = {
   active: Set<{ operation: string }>
   closing?: { drained: ReturnType<typeof Promise.withResolvers<void>>; attempt?: Promise<void> }
 }
 
 const runtimeContractOwners = new Map<string, RuntimeContractUse>()
+
+function notifyReleasedIfIdle(sessionID: string) {
+  if (contracts.has(sessionID) || runtimeContractOwners.has(sessionID)) return
+  const waiters = releaseWaiters.get(sessionID)
+  if (!waiters) return
+  releaseWaiters.delete(sessionID)
+  for (const resolve of waiters) resolve()
+}
 
 function contractUse(sessionID: string) {
   let use = runtimeContractOwners.get(sessionID)
@@ -133,6 +142,22 @@ export namespace SessionRuntimeContractStore {
     return contracts.get(sessionID)
   }
 
+  export function isOccupied(sessionID: string): boolean {
+    return contracts.has(sessionID) || runtimeContractOwners.has(sessionID)
+  }
+
+  export function whenReleased(sessionID: string): Promise<void> {
+    if (!isOccupied(sessionID)) return Promise.resolve()
+    return new Promise<void>((resolve) => {
+      let waiters = releaseWaiters.get(sessionID)
+      if (!waiters) {
+        waiters = new Set()
+        releaseWaiters.set(sessionID, waiters)
+      }
+      waiters.add(resolve)
+    })
+  }
+
   /** A prior close can fail after its connection has stopped accepting work.
    * The next execution joins or retries that cleanup before using the Session. */
   export async function prepareForUse(sessionID: string) {
@@ -185,6 +210,7 @@ export namespace SessionRuntimeContractStore {
       }
       contracts.delete(sessionID)
       runtimeContractOwners.delete(sessionID)
+      notifyReleasedIfIdle(sessionID)
     })
     return closing.attempt
   }
@@ -209,7 +235,10 @@ export namespace SessionRuntimeContractStore {
       [Symbol.dispose]() {
         if (!use.active.delete(claim) || use.active.size) return
         if (use.closing) use.closing.drained.resolve()
-        else runtimeContractOwners.delete(sessionID)
+        else {
+          runtimeContractOwners.delete(sessionID)
+          notifyReleasedIfIdle(sessionID)
+        }
       },
     }
   }

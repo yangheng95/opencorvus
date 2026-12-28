@@ -73,6 +73,7 @@ export namespace Auth {
       enterpriseUrl: z.string().optional(),
       metadata: z.record(z.string(), z.unknown()).optional(),
     })
+    .strict()
     .refine((value) => value.access.trim().length > 0 || value.refresh.trim().length > 0, {
       message: "OAuth credential requires a non-empty access or refresh token",
     })
@@ -92,6 +93,7 @@ export namespace Auth {
         }),
       metadata: z.record(z.string(), z.string()).optional(),
     })
+    .strict()
     .meta({ ref: "ApiAuth" })
 
   export const External = z
@@ -105,6 +107,7 @@ export namespace Auth {
         }),
       metadata: z.record(z.string(), z.string()).optional(),
     })
+    .strict()
     .meta({ ref: "ExternalAuth" })
 
   export const WellKnown = z
@@ -129,6 +132,7 @@ export namespace Auth {
           message: "Well-known auth token cannot be the redacted placeholder",
         }),
     })
+    .strict()
     .meta({ ref: "WellKnownAuth" })
 
   export const Info = z.discriminatedUnion("type", [Oauth, Api, External, WellKnown]).meta({ ref: "Auth" })

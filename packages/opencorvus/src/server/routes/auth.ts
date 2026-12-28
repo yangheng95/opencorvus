@@ -1,12 +1,13 @@
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
-import { validator } from "@/server/validator"
+import { validateEmptyOptionalJsonBody, validator } from "@/server/validator"
 import z from "zod"
 import { NativeAgentRegistryLifecycle } from "@/agent/native-agent-registry-lifecycle"
 import { Auth } from "@/auth"
 import { Provider } from "@/provider/provider"
 import { ProviderAuth } from "@/provider/auth"
 import { AuthReadUnavailableResponse, errors } from "../error"
+import { HttpEmptyQuery } from "../query-schema"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { settleProviderRefreshInvalidation } from "../provider-refresh"
 
@@ -46,6 +47,7 @@ export const AuthRoutes = lazy(() =>
           503: AuthReadUnavailableResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("param", AuthSetProviderIDParam),
       validator("json", Auth.Info),
       async (c) => {
@@ -78,7 +80,9 @@ export const AuthRoutes = lazy(() =>
           503: AuthReadUnavailableResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("param", AuthRemoveProviderIDParam),
+      validateEmptyOptionalJsonBody,
       async (c) => {
         const providerID = c.req.valid("param").providerID
         await ProviderAuth.disconnect(providerID)
