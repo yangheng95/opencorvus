@@ -49,7 +49,7 @@ export function GenomeView(input: { model: GenomeModel }) {
       class="rsi-genome-panel"
       data-ui="rsi-genome-panel"
     >
-      <div class="rsi-topbar" aria-label={t("rsi.header_title")}>
+      <div class="rsi-topbar" data-ui="rsi-panel-heading" tabIndex={-1} aria-label={t("rsi.header_title")}>
         <div class="rsi-segmented" role="group" aria-label={t("rsi.scope.aria")}>
           <button
             type="button"
@@ -86,7 +86,7 @@ export function GenomeView(input: { model: GenomeModel }) {
             title={t("rsi.chat.label")}
             aria-label={t("rsi.chat.label")}
             disabled={!activePointer()}
-            onClick={openCurrentConversation}
+            onClick={(event) => openCurrentConversation(event.currentTarget)}
           >
             <Icon name="message" size="compact" />
           </Button>

@@ -38,12 +38,13 @@ export type AutomationError = {
 }
 
 /**
- * Separate catalog-wide provider load failures from per-provider warnings
- * emitted alongside an otherwise usable model catalog (`resource === "provider"`).
+ * Separate catalog-wide provider load failures (or degraded states with zero
+ * usable models) from per-provider warnings emitted alongside an otherwise
+ * usable model catalog (`resource === "provider"` with at least one model).
  */
 export function classifyAutomationProviderLoad(
   input:
-    | { ok: true; issues: readonly ProviderLoadIssue[] }
+    | { ok: true; issues: readonly ProviderLoadIssue[]; availableModelCount?: number }
     | { ok: false; cause: unknown },
 ): Pick<AutomationError, "messageKey" | "messageParams" | "details" | "tone"> | null {
   if ("cause" in input) {
@@ -54,7 +55,11 @@ export function classifyAutomationProviderLoad(
   }
   if (input.issues.length === 0) return null
   const details = input.issues.map((issue) => issue.message).join("\n\n")
-  if (input.issues.some((issue) => issue.resource !== "provider")) {
+  const hasCatalogFailure = input.issues.some(
+    (issue) => issue.resource !== "provider" || issue.phase === "catalog.read",
+  )
+  const hasUsableModels = input.availableModelCount === undefined || input.availableModelCount > 0
+  if (hasCatalogFailure || !hasUsableModels) {
     return {
       messageKey: "automations.error.provider_setup_failed",
       details,

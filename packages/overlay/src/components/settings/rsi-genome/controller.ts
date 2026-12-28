@@ -292,7 +292,7 @@ export function createGenomeController() {
   const data = () => readyData()!
   const targetModules = () => (selectedModules().length < ALL_MODULES.length ? selectedModules() : undefined)
 
-  function openConversation(correlationID?: string) {
+  function openConversation(correlationID?: string, opener?: HTMLElement | null) {
     const owner = activePointer()
     if (!owner) return
     openRsiGatewayConversation({
@@ -300,16 +300,18 @@ export function createGenomeController() {
       scope: owner.scope,
       projectID: owner.projectID,
       projectDirectory: projectDirectory() || undefined,
-      returnFocus: () =>
-        refs.panelRoot?.querySelector<HTMLElement>(
-          '[data-ui="rsi-confirm-evolve"]:not(:disabled), [data-ui="rsi-open-conversation"]:not(:disabled), [data-ui="rsi-promote-staged"]:not(:disabled)',
-        ) ??
-        refs.panelRoot?.querySelector<HTMLElement>('[data-ui="rsi-refresh"]:not(:disabled)') ??
-        null,
+      opener,
+      panelRoot: refs.panelRoot ?? null,
     })
   }
 
-  function openCurrentConversation() {
+  function openCurrentConversation(trigger?: HTMLElement | { currentTarget?: EventTarget | null } | null) {
+    const opener =
+      trigger instanceof HTMLElement
+        ? trigger
+        : trigger && "currentTarget" in trigger && trigger.currentTarget instanceof HTMLElement
+          ? trigger.currentTarget
+          : undefined
     const stagedID = activePointer()?.stagedOperationID
     const staged =
       stagedID &&
@@ -320,6 +322,7 @@ export function createGenomeController() {
         currentReadiness()?.activeOperation?.correlationID ||
         conversations().find((item) => item.status === "running" || item.status === "staged")?.correlationID ||
         conversations()[0]?.correlationID,
+      opener,
     )
   }
 

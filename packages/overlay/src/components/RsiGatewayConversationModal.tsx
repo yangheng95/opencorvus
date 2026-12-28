@@ -1,6 +1,10 @@
 import { Key } from "@solid-primitives/keyed"
 import { Match, Show, Switch } from "solid-js"
-import { rsiGatewayConversationOpen, rsiGatewayConversationTarget } from "../services/rsi-gateway-conversation"
+import {
+  resolveRsiGatewayReturnFocus,
+  rsiGatewayConversationOpen,
+  rsiGatewayConversationTarget,
+} from "../services/rsi-gateway-conversation"
 import { createGatewayController } from "./gateway-controller"
 import { t } from "../utils/i18n"
 import { guardNativeFormEnter } from "../utils/keyboard"
@@ -29,16 +33,7 @@ export function RsiGatewayConversationModal() {
       backdropClose={true}
       open={rsiGatewayConversationOpen()}
       onClose={dismiss}
-      returnFocusTarget={() => {
-        const scoped = rsiGatewayConversationTarget()?.returnFocus?.()
-        if (scoped?.isConnected) return scoped
-        const statusCard = document.querySelector<HTMLElement>('[data-ui="rsi-status-card"]')
-        const action = statusCard?.querySelector<HTMLElement>(
-          '[data-ui="rsi-confirm-evolve"]:not(:disabled), [data-ui="rsi-open-conversation"]:not(:disabled), [data-ui="rsi-promote-staged"]:not(:disabled)',
-        )
-        if (action?.isConnected) return action
-        return document.querySelector<HTMLElement>('[data-ui="rsi-refresh"]:not(:disabled)')
-      }}
+      returnFocusTarget={() => resolveRsiGatewayReturnFocus()}
       class="rsi-gw-dialog"
       title={
         <span class="rsi-gw-row">

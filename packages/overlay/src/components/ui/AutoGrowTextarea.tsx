@@ -32,6 +32,7 @@ export function AutoGrowTextarea(props: AutoGrowTextareaProps) {
   let el: HTMLTextAreaElement | undefined
   let disposed = false
   let width: number | undefined
+  let containerHeight: number | undefined
   let observer: ResizeObserver | undefined
 
   function resize(revealEditingEnd = false) {
@@ -45,6 +46,7 @@ export function AutoGrowTextarea(props: AutoGrowTextareaProps) {
     el.style.minHeight = "0px"
     el.style.height = "0px"
     const cs = getComputedStyle(el)
+    const cssMaxHeight = cs.maxHeight.endsWith("px") ? parseFloat(cs.maxHeight) : undefined
     const height = autoGrowHeight({
       scrollHeight: el.scrollHeight,
       lineHeight: parseFloat(cs.lineHeight) || 20,
@@ -54,6 +56,7 @@ export function AutoGrowTextarea(props: AutoGrowTextareaProps) {
       borderBottom: parseFloat(cs.borderBottomWidth) || 0,
       borderBox: cs.boxSizing === "border-box",
       maxLines: local.maxLines ?? DEFAULT_MAX_VISIBLE_LINES,
+      maxHeight: cssMaxHeight,
     })
     el.style.minHeight = ""
     el.style.height = `${height}px`
@@ -73,15 +76,30 @@ export function AutoGrowTextarea(props: AutoGrowTextareaProps) {
   })
 
   onMount(() => {
-    observer = new ResizeObserver(([entry]) => {
-      // Mounts and hidden panes can precede their usable layout. Width changes
-      // invalidate wrapping; our own height writes must not trigger another resize.
-      const nextWidth = entry.contentRect.width
-      if (nextWidth === width) return
-      width = nextWidth
-      resize()
+    const heightHost = el?.closest<HTMLElement>(".side-chat-panel")
+    observer = new ResizeObserver((entries) => {
+      let shouldResize = false
+      for (const entry of entries) {
+        if (entry.target === el) {
+          // Mounts and hidden panes can precede their usable layout. Width changes
+          // invalidate wrapping; our own height writes must not trigger another resize.
+          const nextWidth = entry.contentRect.width
+          if (nextWidth !== width) {
+            width = nextWidth
+            shouldResize = true
+          }
+        } else if (entry.target === heightHost) {
+          const nextHeight = entry.contentRect.height
+          if (nextHeight !== containerHeight) {
+            containerHeight = nextHeight
+            shouldResize = true
+          }
+        }
+      }
+      if (shouldResize) resize()
     })
     observer.observe(el!)
+    if (heightHost) observer.observe(heightHost)
     queueMicrotask(resize)
   })
 

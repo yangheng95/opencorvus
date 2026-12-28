@@ -23,6 +23,24 @@ export interface ArtifactSpaceProps {
   onQuoteInChat: (item: ArtifactSpaceItem) => void | Promise<void>
 }
 
+export type SpaceGalleryTransition = "suspend" | "resume" | "reset"
+
+/**
+ * Distinguish temporary surface inactivity (such as visiting Settings and
+ * returning to Space) from a real query or deep-link navigation change so the
+ * selected inspector and URL `entryID` survive Settings round trips.
+ */
+export function classifySpaceGalleryTransition(
+  previous: { initialized: boolean; active: boolean; queryKey: string; intent: unknown } | null,
+  next: { active: boolean; queryKey: string; intent: unknown },
+): SpaceGalleryTransition {
+  if (!previous?.initialized) return next.active ? "reset" : "suspend"
+  if (previous.queryKey !== next.queryKey || previous.intent !== next.intent) return "reset"
+  if (!next.active) return "suspend"
+  if (!previous.active) return "resume"
+  return "reset"
+}
+
 export function createSpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof captureApiAuthority> }) {
   const authority = props.authority
   let canvas: HTMLDivElement | undefined
@@ -65,6 +83,8 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
   const [inspectorExpanded, setInspectorExpanded] = createSignal(false)
   const [pinBusy, setPinBusy] = createSignal(false)
   const [downloadBusy, setDownloadBusy] = createSignal(false)
+  const [resumeGeneration, setResumeGeneration] = createSignal(0)
+  let lastTransition: { initialized: boolean; active: boolean; queryKey: string; intent: EntryIntent | undefined } | null = null
 
   let searchTimer: number | undefined
   let activeFetchController: AbortController | undefined
@@ -314,7 +334,11 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
   }
 
   // Each query owns all list, detail and mutation work, including a same-ID deep link.
-  createEffect(on([props.active, queryParams, incoming], ([active, , intent]) => {
+  // Temporary inactivity (e.g. opening Settings and returning) suspends pending
+  // reads without discarding the selected inspector or URL entryID.
+  createEffect(on([props.active, queryParams, incoming], ([active, params, intent]) => {
+    const queryKey = JSON.stringify(params)
+    const transition = classifySpaceGalleryTransition(lastTransition, { active, queryKey, intent })
     queryOwner.abort()
     queryOwner = new AbortController()
     activeFetchController?.abort()
@@ -323,6 +347,26 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
     setPinBusy(false)
     setDownloadBusy(false)
     setLoadingMore(false)
+
+    if (transition === "suspend") {
+      lastTransition = {
+        initialized: lastTransition?.initialized ?? false,
+        active: false,
+        queryKey,
+        intent,
+      }
+      return
+    }
+
+    if (transition === "resume") {
+      lastTransition = { initialized: true, active: true, queryKey, intent }
+      if (isApiAuthorityCurrent(authority)) {
+        setResumeGeneration((value) => value + 1)
+        void reload(true)
+      }
+      return
+    }
+
     setLoading(true)
     setError(null)
     setMissingLinkEntryID(null)
@@ -340,12 +384,13 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
     if (focusOrigin instanceof HTMLElement && focusOrigin !== document.body &&
       focusOrigin !== document.documentElement && !inspector()?.contains(focusOrigin)) opener = focusOrigin
     setSelectedID(entry)
+    lastTransition = { initialized: active, active, queryKey, intent }
     if (active && isApiAuthorityCurrent(authority)) void reload()
   }))
 
   // A refreshed window can move the selection past the cursor. Keep the last
   // detail visible while the exact reader verifies its identity and existence.
-  createEffect(on([selectedID, items], ([id, rows]) => {
+  createEffect(on([selectedID, items, resumeGeneration], ([id, rows]) => {
     if (!id || !props.active()) return
     const found = rows.find(row => row.id === id)
     if (found) {

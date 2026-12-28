@@ -15,6 +15,8 @@ export interface RsiGatewayConversationTarget {
   scope: RsiScope
   projectID: string | null
   projectDirectory?: string
+  opener?: HTMLElement | null
+  panelRoot?: HTMLElement | null
   returnFocus?: () => HTMLElement | null | undefined
 }
 
@@ -22,12 +24,59 @@ const [rsiGatewayConversationTarget, setTarget] = createSignal<RsiGatewayConvers
 export { rsiGatewayConversationTarget }
 export const rsiGatewayConversationOpen = () => rsiGatewayConversationTarget() !== null
 
+type PendingRsiReturnFocus = {
+  opener: HTMLElement | null
+  panelRoot: HTMLElement | null
+  returnFocus?: () => HTMLElement | null | undefined
+}
+
+let pendingReturnFocus: PendingRsiReturnFocus | null = null
+
+function isFocusableReturnTarget(element: HTMLElement | null | undefined): element is HTMLElement {
+  if (!element?.isConnected) return false
+  if (element.hasAttribute("disabled") || element.getAttribute("aria-disabled") === "true") return false
+  if (element.closest('[inert], [hidden], [aria-hidden="true"]')) return false
+  return typeof element.getClientRects !== "function" || element.getClientRects().length > 0
+}
+
 export function openRsiGatewayConversation(target: RsiGatewayConversationTarget) {
-  setTarget(target)
+  const capturedOpener =
+    target.opener !== undefined
+      ? target.opener
+      : typeof document !== "undefined" && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
+  pendingReturnFocus = {
+    opener: capturedOpener,
+    panelRoot: target.panelRoot ?? null,
+    returnFocus: target.returnFocus,
+  }
+  setTarget({ ...target, opener: capturedOpener })
 }
 
 export function closeRsiGatewayConversation() {
   setTarget(null)
+}
+
+/**
+ * Single-source return-focus resolver for the Evolution gateway modal.
+ * Returns the original invoking control while connected, visible and enabled;
+ * otherwise falls back to a neutral focusable Evolution heading rather than
+ * an unrelated action button.
+ */
+export function resolveRsiGatewayReturnFocus(options: { consume?: boolean } = {}): HTMLElement | null {
+  const current = rsiGatewayConversationTarget()
+  const state: PendingRsiReturnFocus | null = pendingReturnFocus ?? (current
+    ? { opener: current.opener ?? null, panelRoot: current.panelRoot ?? null, returnFocus: current.returnFocus }
+    : null)
+  if (options.consume !== false) pendingReturnFocus = null
+  if (isFocusableReturnTarget(state?.opener)) return state.opener
+  const explicit = state?.returnFocus?.()
+  if (isFocusableReturnTarget(explicit)) return explicit
+  const root = state?.panelRoot?.isConnected ? state.panelRoot : typeof document !== "undefined" ? document : null
+  const neutralHeading = root?.querySelector<HTMLElement>('[data-ui="rsi-panel-heading"]')
+  if (isFocusableReturnTarget(neutralHeading)) return neutralHeading
+  return null
 }
 
 export function selectRsiGatewayConversation(correlationID: string) {

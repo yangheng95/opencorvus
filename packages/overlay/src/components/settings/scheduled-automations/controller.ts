@@ -10,6 +10,7 @@ import { createAutomationRefresh } from "../../../services/automation-refresh"
 import { loadDiscoveredProjects } from "../../../services/workspace"
 import { showAppDialog } from "../../../services/app-dialog"
 import { loadProviderInfo } from "../../../services/config-load"
+import { connectedModelOptions } from "../../../services/llm"
 import { closeConfigDialog, openConfigDialog } from "../../../services/config-dialog-control"
 import { setUnsavedExitGuardState } from "../../../services/unsaved-exit-guard"
 import { subscribeWorkLedgerChanges } from "../../../services/sse"
@@ -349,7 +350,7 @@ export function createScheduledAutomationsController(
     const authority = captureApiAuthority()
     const hadRetryFocus = Boolean(options.returnFocusFromRetry && document.activeElement === refs.errorRetryButton)
     const result = await loadProviderInfo().then(
-      (issues) => ({ ok: true as const, issues }),
+      (issues) => ({ ok: true as const, issues, availableModelCount: connectedModelOptions().length }),
       (cause) => ({ ok: false as const, cause }),
     )
     if (reads.disposed || generation !== reads.providerGeneration || !isApiAuthorityCurrent(authority)) return
@@ -357,7 +358,7 @@ export function createScheduledAutomationsController(
     setProviderError(classified ? {
       ...classified,
       retry: () => void initializeProviders({ returnFocusFromRetry: true }),
-      ...(classified.tone === "warning" ? { openProviders: () => void openConfigDialog("providers") } : {}),
+      openProviders: () => void openConfigDialog("providers"),
     } : null)
     if (!classified && hadRetryFocus) {
       focusAfterRender(() => {

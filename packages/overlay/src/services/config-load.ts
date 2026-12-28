@@ -135,18 +135,20 @@ function dedupeProviderLoadIssues(issues: ProviderLoadIssue[]): ProviderLoadIssu
   )
 }
 
-function providerProjectionIssues(value: Record<string, unknown>): ProviderLoadIssue[] {
+export function providerProjectionIssues(value: Record<string, unknown>): ProviderLoadIssue[] {
   const issues = value.issues
   if (!Array.isArray(issues)) return []
   return issues.flatMap((candidate) => {
     if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return []
     const issue = candidate as Record<string, unknown>
     if (typeof issue.phase !== "string" || typeof issue.message !== "string") return []
+    const providerID = typeof issue.providerID === "string" && issue.providerID.trim() ? issue.providerID : undefined
+    const isCatalogIssue = issue.phase === "catalog.read" || (!providerID && issue.phase.startsWith("catalog."))
     return [
       {
-        resource: "provider" as const,
+        resource: (isCatalogIssue ? "catalog" : "provider") as ProviderLoadIssue["resource"],
         phase: issue.phase,
-        ...(typeof issue.providerID === "string" ? { providerID: issue.providerID } : {}),
+        ...(providerID ? { providerID } : {}),
         message: issue.message,
       },
     ]
