@@ -132,7 +132,7 @@ export namespace Log {
       await fs.mkdir(logDirectory, { recursive: true, mode: 0o700 })
       if (process.platform !== "win32") await fs.chmod(logDirectory, 0o700)
       await flushCurrent()
-      const nextLogPath = path.join(logDirectory, options.dev ? "dev.log" : productionLogFileName(generation + 1))
+      const nextLogPath = path.join(logDirectory, logFileName(generation + 1))
 
       if (nextLogPath === logpath) await fs.appendFile(nextLogPath, "", { mode: 0o600 })
       else await fs.writeFile(nextLogPath, "", { mode: 0o600 })
@@ -300,13 +300,35 @@ export namespace Log {
     }
   }
 
-  function productionLogFileName(nextGeneration: number) {
+  function logFileName(nextGeneration: number) {
     const timestamp = new Date().toISOString().split(".")[0].replace(/:/g, "")
     return `${timestamp}-${process.pid}-${nextGeneration}.log`
   }
 
+  function logFileOwnerPid(basename: string): number | undefined {
+    const match = /^\d{4}-\d\d-\d\dT\d{6}-(\d+)-\d+(?:\.\d+)?\.log$/.exec(basename)
+    if (!match) return undefined
+    const pid = Number(match[1])
+    return Number.isInteger(pid) && pid > 0 ? pid : undefined
+  }
+
+  function isPeerProcessAlive(pid: number): boolean {
+    if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false
+    try {
+      process.kill(pid, 0)
+      return true
+    } catch (error) {
+      return (error as NodeJS.ErrnoException)?.code === "EPERM"
+    }
+  }
+
   function isMissingFile(error: unknown): boolean {
     return Boolean(error && typeof error === "object" && (error as { code?: string }).code === "ENOENT")
+  }
+
+  function isRemovablePeerConflict(error: unknown): boolean {
+    const code = error && typeof error === "object" ? (error as { code?: string }).code : undefined
+    return code === "ENOENT" || code === "EBUSY" || code === "EPERM"
   }
 
   async function cleanup(dir: string, current: string) {
@@ -317,8 +339,14 @@ export namespace Log {
     })
     const stats = await Promise.all(
       files
-        .filter(file => path.resolve(file) !== path.resolve(current) &&
-          /^(?:dev|\d{4}-\d\d-\d\dT\d{6}-\d+-\d+)(?:\.\d+)?\.log$/.test(path.basename(file)))
+        .filter((file) => {
+          if (path.resolve(file) === path.resolve(current)) return false
+          const basename = path.basename(file)
+          if (!/^(?:dev|\d{4}-\d\d-\d\dT\d{6}-\d+-\d+)(?:\.\d+)?\.log$/.test(basename)) return false
+          const ownerPid = logFileOwnerPid(basename)
+          if (ownerPid !== undefined && isPeerProcessAlive(ownerPid)) return false
+          return true
+        })
         .map(async (file) => {
           const stat = await fs.stat(file).catch((error) => {
             if (isMissingFile(error)) return undefined
@@ -335,7 +363,7 @@ export namespace Log {
     await Promise.all(
       filesToDelete.map((entry) =>
         fs.unlink(entry.file).catch((error) => {
-          if (isMissingFile(error)) return
+          if (isRemovablePeerConflict(error)) return
           throw error
         }),
       ),

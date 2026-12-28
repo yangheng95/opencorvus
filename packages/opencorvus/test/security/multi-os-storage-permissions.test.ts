@@ -28,7 +28,8 @@ describe("multi-OS storage and sensitive file permissions", () => {
 
       await Log.init({ print: false, dev: true, level: "INFO" })
       const logFile = Log.file()
-      expect(logFile).toBe(path.join(Global.Path.log, "dev.log"))
+      expect(path.dirname(logFile)).toBe(Global.Path.log)
+      expect(path.basename(logFile)).toMatch(new RegExp(`^\\d{4}-\\d\\d-\\d\\dT\\d{6}-${process.pid}-\\d+\\.log$`))
       const logStat = await fs.stat(logFile)
       expect(logStat.isFile()).toBe(true)
       if (process.platform !== "win32") expect(logStat.mode & 0o777).toBe(0o600)

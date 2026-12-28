@@ -6,12 +6,14 @@ import type { Provider } from "../provider/provider"
 import type { UI } from "./ui"
 import type { AttachError } from "./cmd/attach"
 import type { ImportFileInvalidJsonError, ImportFileMissingError } from "./cmd/import"
+import type { InvalidNetworkOptionError } from "./network"
 import { BusyError } from "@/session/message-mutations"
 
 type CliError = InstanceType<
   | typeof AttachError
   | typeof ImportFileMissingError
   | typeof ImportFileInvalidJsonError
+  | typeof InvalidNetworkOptionError
   | typeof MCP.Failed
   | typeof Provider.ModelNotFoundError
   | typeof Provider.InitError
@@ -135,7 +137,11 @@ export function FormatError(input: unknown) {
       "目录 " + error.data.dir + " 在 " + error.data.path + " 中无效，请改名为 " + error.data.suggestion + " 或移除。",
     )
   }
-  if (error.name === "ImportFileMissingError" || error.name === "ImportFileInvalidJsonError") {
+  if (
+    error.name === "ImportFileMissingError" ||
+    error.name === "ImportFileInvalidJsonError" ||
+    error.name === "CliInvalidNetworkOptionError"
+  ) {
     return error.data.message
   }
   if (error.name === "ConfigFrontmatterError") {

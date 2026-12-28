@@ -1,6 +1,17 @@
+import { NamedError } from "@opencorvus-ai/util/error"
+import z from "zod"
 import { local } from "./interactive/i18n"
 import type { Argv, InferredOptionTypes } from "yargs"
 import { DEFAULT_MDNS_DOMAIN, DEFAULT_SERVER_HOST, DEFAULT_SERVER_PORT } from "../server/defaults"
+
+export const InvalidNetworkOptionError = NamedError.create(
+  "CliInvalidNetworkOptionError",
+  z.object({
+    option: z.string(),
+    value: z.string(),
+    message: z.string(),
+  }),
+)
 
 const options = {
   port: {
@@ -45,7 +56,11 @@ export async function resolveNetworkOptions(args: NetworkOptions) {
   const { server } = await Config.global()
   const { mdns, hostname, port } = listener(args, server)
   if (!Number.isInteger(port) || port < 0 || port > 65_535) {
-    throw new Error(`Invalid --port value: ${String(port)} (expected an integer between 0 and 65535)`)
+    throw new InvalidNetworkOptionError({
+      option: "--port",
+      value: String(port),
+      message: `Invalid --port value: ${String(port)} (expected an integer between 0 and 65535)`,
+    })
   }
   const mdnsDomain = args["mdns-domain"] ?? server?.mdnsDomain ?? DEFAULT_MDNS_DOMAIN
   const configCors = server?.cors ?? []

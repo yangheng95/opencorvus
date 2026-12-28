@@ -211,8 +211,10 @@ export namespace ModelsDev {
     }
   }
 
-  function url() {
-    return Flag.OPENCORVUS_MODELS_URL || "https://models.dev"
+  const DEFAULT_CATALOG_URL = "https://models.dev/api.json"
+
+  export function catalogUrl(): string {
+    return Flag.OPENCORVUS_MODELS_URL?.trim() || DEFAULT_CATALOG_URL
   }
 
   const LOCAL_PROVIDER_IDS = ["opencorvus", "kilo"] as const
@@ -427,17 +429,17 @@ export namespace ModelsDev {
   export async function refresh(): Promise<{ ok: true; fetchedAt: number } | { ok: false; error: string }> {
     try {
       const before = await versionedCatalog()
-      const result = await fetch(`${url()}/api.json`, {
+      const source = catalogUrl()
+      const result = await fetch(source, {
         headers: { "User-Agent": Installation.USER_AGENT },
         signal: AbortSignal.timeout(10 * 1000),
       })
       if (!result.ok) {
         await result.body?.cancel?.().catch(() => undefined)
         const error = `${result.status} ${result.statusText}`
-        log.error("registry refresh non-2xx", { error })
+        log.error("registry refresh non-2xx", { error, source })
         return { ok: false, error }
       }
-      const source = `${url()}/api.json`
       const remote = parseCatalog(await result.json(), source, false)
       await writeCatalogTransaction(current => {
         const next = withLocalProviders(remote)

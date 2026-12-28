@@ -91,16 +91,18 @@ test("development log retains complete structured records across byte boundaries
   await Log.close()
   await Log.init({ dev: true, print: false })
   expect(Log.Default.enabled("INFO")).toBe(true)
+  const activeName = path.basename(Log.file())
+  const stem = activeName.slice(0, -4)
   const logger = Log.create({ service: "rotation" })
   const payload = "源".repeat(4096)
   for (let i = 0; i < 3000; i++) logger.info("sample", { i, payload })
   logger.error("final failure", { i: 3000 })
   await Log.flush()
-  const files = (await Log.files()).filter(file => file.name.startsWith("dev"))
+  const files = (await Log.files()).filter(file => file.name === activeName || file.name.startsWith(`${stem}.`))
   console.log("log sizes", JSON.stringify(files.map(file => [file.name, file.size])))
-  expect(files.map(file => file.name).sort()).toEqual(["dev.1.log", "dev.2.log", "dev.log"])
+  expect(files.map(file => file.name).sort()).toEqual([`${stem}.1.log`, `${stem}.2.log`, activeName].sort())
   const retained: number[] = []
-  for (const file of ["dev.2.log", "dev.1.log", "dev.log"]) {
+  for (const file of [`${stem}.2.log`, `${stem}.1.log`, activeName]) {
     const segment = files.find(entry => entry.name === file)!
     expect(segment.size).toBeLessThanOrEqual(8 * 1024 * 1024)
     const records = (await fs.readFile(segment.path, "utf8")).trimEnd().split("\n").map(line => JSON.parse(line))

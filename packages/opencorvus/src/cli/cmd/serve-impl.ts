@@ -267,6 +267,8 @@ async function handleServeCommandInner(args: ArgumentsCamelCase<ServeOptions>, d
     hideConsoleWindow()
   }
 
+  const managed = managedLifecycleInput(args)
+  const resolvedOptions = await resolveNetworkOptions(args)
   if (!Flag.OPENCORVUS_SERVER_PASSWORD) {
     console.log(
       local(
@@ -275,8 +277,6 @@ async function handleServeCommandInner(args: ArgumentsCamelCase<ServeOptions>, d
       ),
     )
   }
-  const managed = managedLifecycleInput(args)
-  const resolvedOptions = await resolveNetworkOptions(args)
   const childHandoff = childRestartHandoff()
   const opts = childHandoff
     ? {
