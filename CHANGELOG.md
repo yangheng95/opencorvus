@@ -4,6 +4,46 @@
 
 ## 未发布
 
+## 0.3.15 - 2026-12-28
+
+### zh-CN
+
+#### 升级前请读
+
+- 桌面正式版只接收更高版本的正式版，测试版可以接收更高版本的测试版或正式版。安装 0.3.15 后会继续跟随正式通道，更新下载完成后请确认重启以安装。
+- 从 0.3.14 或更早的第二代数据库（OCV2）版本升级时，应用会自动备份原库并执行非破坏性 OCV2 v36–v37 自动升级（为定时任务运行回执补充可逆的 `target_archived` 归档处置并收敛历史侧聊继承消息引用，同时加固 `memory_chunk` 复合外键完整性并新增不可变的渠道投递拒收记录表 `channel_delivery_rejection`），原有会话、任务、模型配置与产物全部保留，无需手动清理数据。
+
+#### 调整
+
+- **记忆整理自动复用对话模型并保持内部等待态静默**：统一项目记忆（`MEMORY.MD`）、跨会话执行过程摘要（rollout）、全局个人偏好与欢迎建议的模型解析链，在未配置顶层默认模型时自动复用当前会话、角色或消息已选定的可运行对话模型并消除旧会话队头阻塞；全项目确实尚未配置任何可用模型时仅在后台静默等待并于配置变更后自动恢复，不再向界面弹出误导性的“缺少整理记忆模型”警告横幅或注入助手提示词。
+- **内置专家团规范与运行时并发/边界加固（Slices CG–CR & Audit Batch 2–5）**：同步修订 `advanced`、`dynamic`、`research-studio` 与 `squad-sdk` 四个内置专家团的编排提示词、技能与报告 Schema（发布修订号推进至 `2026.12.28.1`）；在后端实施单任务并行度预算控制、项目被动只读注册边界收口、专家团密钥分类防升迁保护、不可变侧聊继承前缀、压缩上下文取消保全、任务保留边界与严格分页/查询/JSON 重复键校验，并同步刷新 OpenAPI 契约、JavaScript SDK 与双语接口文档。
+- **桌面工作台预览、缩放与焦点交互全面打磨**：改进图表直出 PNG 与 Vega 键盘高亮遍历、Cytoscape 关系图标签边界与暗色同心选区环、HTML 预览同文档锚点导航与实时草稿指示、无尺寸属性 `viewBox` SVG 预览、Mermaid 不透明边标签底衬、嵌入式与分栏 CSV 粘性翻页及单一滚动容器、Univer 电子表格渲染生命周期门控、110% 窄分栏编辑器查找替换布局、运行中多步任务归档确认、统一设置草稿保留与中文专家团错误提示，以及全表面弹窗/队列/终端/邮箱/任务列表的键盘焦点恢复与重名消歧。
+
+#### 修复
+
+- 修复已有对话模型但未单独设置顶层 `config.model` 时后台记忆整理报错并向用户暴露 `memory.notice_unavailable` 横幅的问题，以及对尚未注册的项目目录被动读取 `GET /experimental/project-memory` 触发外键约束返回 HTTP 500 的问题。
+- 修复冷恢复权限中止/归档收敛异常、工作树与分支副本回放/删除/脏状态提示遗漏、压缩快照空库恢复 `orderKey` 异常、已删除会话或任务的跨进程服务端推送事件（SSE）重复广播与流未终止、连续目标预算守卫缺口、文件重定位 409 与精确替换偏移，以及技能挂载表面诊断和自动发现模型计数偏差等后端根因缺陷。
+- 修复 Git 全量差异读取在 `TextDiffView` 中触发响应式递归、队列/多步任务/邮箱/定时任务/已安装技能面板的焦点丢失或误触发、模型服务商展开卡片按 `Escape` 未回退至搜索框、折叠/展开代码编辑器及文档引用后光标与滚动位置跳变等前端交互缺陷。
+
+### en-US
+
+#### Before upgrading
+
+- Stable desktop builds receive only newer stable releases, while beta builds can receive newer beta or stable releases. Installing 0.3.15 keeps you on the stable channel; confirm the restart after the download finishes to install the update.
+- Upgrading from 0.3.14 or an earlier OCV2 release automatically backs up your database and applies non-destructive OCV2 v36–v37 migrations (extending scheduled automation run receipts with reversible `target_archived` dispositions, reconciling historical side-chat inherited message references, hardening `memory_chunk` composite foreign-key ownership integrity, and adding the immutable `channel_delivery_rejection` audit table). All existing sessions, tasks, provider configurations, and artifacts are preserved with no manual cleanup required.
+
+#### Changed
+
+- **Unified Conversation-Model Resolution & Quiet Memory Organizer Unavailability**: Unified model resolution across Project `MEMORY.MD`, session rollout extraction, global personal preferences, and welcome suggestions so memory organizers automatically reuse runnable session, role, or per-message conversation models without head-of-line blocking when top-level `config.model` is unset; genuine missing-model states now wait silently in the background and resume on configuration changes instead of surfacing misleading user banners or injecting warnings into assistant prompts.
+- **Built-in Expert Squad Revisions & Runtime Boundary Hardening (Slices CG–CR & Audit Batch 2–5)**: Updated orchestration prompts, skills, and report schemas across the four built-in Expert Squads (`advanced`, `dynamic`, `research-studio`, `squad-sdk`, stamped to revision `2026.12.28.1`); enforced per-Task parallelism budgets, read-only project registration boundaries, Expert Squad secret-classification safeguards, immutable side-chat inherited prefixes, cancellation-safe compaction context preservation, retention boundaries, and strict paging/query/duplicate-JSON-key validation, synchronized with OpenAPI, the JavaScript SDK, and bilingual API reference docs.
+- **Workbench Previewers, Compact Layouts & Keyboard Focus Polish**: Improved direct chart PNG blob export and Vega keyboard frame traversal, Cytoscape label bounds and dark concentric selection rings, same-document HTML preview anchor navigation and live draft indicators, `viewBox`-only SVG previews, opaque Mermaid edge-label backing, sticky compact CSV pagination with a single scroll owner, Univer spreadsheet rendered-lifecycle gating, narrow split-editor find/replace layout, running-Mission archive confirmation, unified Settings draft retention and localized Chinese squad manifest errors, and keyboard focus handoffs and duplicate-name disambiguation across dialogs, docks, terminals, Mailbox, and Mission lists.
+
+#### Fixed
+
+- Fixed background memory organization failing with `MissingModelConfigError` and surfacing the `memory.notice_unavailable` warning banner when a runnable conversation model was already selected without top-level `config.model`, and fixed passive `GET /experimental/project-memory` reads on unregistered project directories returning HTTP 500 due to a foreign-key write.
+- Fixed cold-recovered permission stop/archive convergence, worktree/fork replay and dirty-deletion guidance, empty-store compacted snapshot `orderKey` restoration, duplicate cross-process deletion Server-Sent Events (SSE) and unterminated deleted-task streams, continuous-goal budget guards, file relocation 409 and exact replacement offsets, skill surface diagnostics, and discovered provider model count parity.
+- Fixed reactive recursion in `TextDiffView` full-version Git diff loading, focus drops across QueueDock, Mission, Mailbox, Scheduled Automations, and Installed Skills panels, expanded Provider cards failing to return to search on `Escape`, and caret/scroll jumps when collapsing code editors or returning from expanded document quotes.
+
 ## 0.3.14 - 2026-12-28
 
 ### zh-CN
