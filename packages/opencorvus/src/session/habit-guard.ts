@@ -309,9 +309,30 @@ function deliveryTurn({ message, source }: TurnInput, signal?: AbortSignal) {
   return { inputs, blocks, tools, questions }
 }
 
-function boundedText(text: string) {
+const MAX_USER_REQUEST_CHARS = 16_000
+const MAX_REPLY_CHARS = 64_000
+
+type EvidenceTextCoverage = {
+  complete: boolean
+  totalChars: number
+  omittedChars: number
+}
+
+function boundedEvidenceText(text: string, maxChars: number): { text: string; coverage: EvidenceTextCoverage } {
   const clean = redact(text.trim())
-  return clean.length <= 4000 ? clean : clean.slice(0, 1999) + "\n…\n" + clean.slice(-1998)
+  if (clean.length <= maxChars) {
+    return {
+      text: clean,
+      coverage: { complete: true, totalChars: clean.length, omittedChars: 0 },
+    }
+  }
+  const headChars = Math.floor((maxChars - 3) / 2)
+  const tailChars = maxChars - 3 - headChars
+  const omittedChars = clean.length - headChars - tailChars
+  return {
+    text: clean.slice(0, headChars) + "\n…\n" + clean.slice(-tailChars),
+    coverage: { complete: false, totalChars: clean.length, omittedChars },
+  }
 }
 
 type ToolEntry = {
@@ -433,11 +454,15 @@ function collectEvidence(input: TurnInput, turn: ReturnType<typeof deliveryTurn>
   const toolParts = messages.flatMap(row => row.parts.filter(part => part.type === "tool"))
   const answeredPrior = priorAnsweredQuestions(recentPriorQuestions, toolParts)
   const previous = turn.blocks.at(-1)
+  const boundedRequest = boundedEvidenceText(requests.join("\n\n"), MAX_USER_REQUEST_CHARS)
+  const boundedReply = boundedEvidenceText(input.replyText, MAX_REPLY_CHARS)
   return {
-    userRequest: boundedText(requests.join("\n\n")),
+    userRequest: boundedRequest.text,
+    userRequestCoverage: boundedRequest.coverage,
     ...toolLedger(turn.tools, toolParts, signal),
     ...(answeredPrior.length > 0 ? { priorAnsweredQuestions: answeredPrior } : {}),
-    reply: boundedText(input.replyText),
+    reply: boundedReply.text,
+    replyCoverage: boundedReply.coverage,
     priorHabitBlocks: turn.blocks.length,
     previousInterception: previous && {
       violatedHabit: redact(previous.violatedHabit).slice(0, 400),
@@ -477,6 +502,9 @@ or a concrete unverified, incomplete or out-of-scope delivery grounded in those 
 assistantIdentity is the runtime provider and model of the proposed delivery, independent of the reviewer.
 Accurately reporting the runtime-supplied model ID, provider ID, or host metadata stated in the active system prefix is truthful and must not be flagged as an unverified claim.
 The ledger is bounded. Check applicable project conventions before treating a decision as an assumption.
+Check replyCoverage and userRequestCoverage before assessing completeness: when replyCoverage.complete is false,
+the middle of reply was elided (replyCoverage.omittedChars characters omitted); never infer missing sections or flag
+incomplete_request based on elided middle text.
 Missing or truncated evidence alone is insufficient. Do not flag wording preferences, subjective
 improvements, or honestly reported blockers or unfinished work. Recheck the previous defect against the latest work.
 Use the user's language, or the dominant habit language. Be concise and state what needs fixing without prescribing tools.
@@ -594,6 +622,15 @@ async function reviewDeliveryAgainstHabits(
   if (decision.decision === "pass") return { action: "pass" }
   if (decision.habitSources.some(source => !habits.some(habit => habit.source === source))) {
     throw new Error("Unattributed habit guard flag")
+  }
+  if (decision.category === "incomplete_request" && !evidence.replyCoverage.complete) {
+    log.warn("habit delivery guard ignored incomplete_request flag on truncated reply evidence", {
+      sessionID,
+      messageID: id,
+      totalChars: evidence.replyCoverage.totalChars,
+      omittedChars: evidence.replyCoverage.omittedChars,
+    })
+    return { action: "pass" }
   }
   const foreignRefs = foreignTurnEntityReferences(
     decision,

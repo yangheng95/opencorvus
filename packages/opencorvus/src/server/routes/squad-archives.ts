@@ -3,6 +3,7 @@ import { Instance } from "@/project/instance"
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
+import z from "zod"
 import { badRequestOrNamedErrorResponse, namedErrorResponse } from "../error"
 import { ExpertSquadRegistry } from "@/expert-squad/registry"
 import {
@@ -39,6 +40,7 @@ export function squadArchives() {
           409: namedErrorResponse("Expert squad package changed", "ExpertSquadPackageMutationConflictError"),
         },
       }),
+      validator("query", z.object({}).strict()),
       async (c) => {
         await assertEmptyJsonBody(c.req, "Expert squad payload release")
         return c.json(
@@ -69,6 +71,7 @@ export function squadArchives() {
           400: badRequestOrNamedErrorResponse("Expert squad package validation rejected", "ExpertSquadPackageError"),
         },
       }),
+      validator("query", z.object({}).strict()),
       validator("json", ValidateFolderInput),
       async (c) => {
         const input = c.req.valid("json")
@@ -106,6 +109,7 @@ export function squadArchives() {
           ),
         },
       }),
+      validator("query", z.object({}).strict()),
       validator("json", ImportFolderInput),
       async (c) => {
         const input = c.req.valid("json")
@@ -152,6 +156,7 @@ export function squadArchives() {
           ),
         },
       }),
+      validator("query", z.object({}).strict()),
       validator("json", ImportFileInput),
       async (c) => {
         const input = c.req.valid("json")
@@ -195,6 +200,7 @@ export function squadArchives() {
           ),
         },
       }),
+      validator("query", z.object({}).strict()),
       validator("json", ImportExactFileInput),
       async (c) => {
         const input = c.req.valid("json")
@@ -241,6 +247,7 @@ export function squadArchives() {
           400: badRequestOrNamedErrorResponse("Expert squad package export rejected", "ExpertSquadPackageError"),
         },
       }),
+      validator("query", z.object({}).strict()),
       validator("json", ExportInput),
       async (c) => {
         const input = c.req.valid("json")

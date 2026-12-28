@@ -33,7 +33,9 @@ import {
 import z from "zod"
 import { SessionTable } from "@/session/session.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
+import { Project } from "@/project/project"
 import { ProjectTable } from "@/project/project.sql"
+import { Worktree } from "@/worktree"
 import { Config } from "@/config/config"
 import { Provider } from "@/provider/provider"
 import { runInTargetProject } from "./wake"
@@ -287,13 +289,21 @@ async function updateAutomation(
   if (observed.kind === "accepted") return observed.row
   const { next } = observed
   const { status: _status, ...merged } = next
+  const hasExplicitModelOrEffort =
+    (input.model !== undefined && input.model !== null) ||
+    (input.reasoningEffort !== undefined && input.reasoningEffort !== null)
   const isPurePause =
     next.status === "paused" &&
     input.target === undefined &&
+    input.executionMode === undefined &&
     input.model === undefined &&
     input.reasoningEffort === undefined
   const assertTargets = await assertPublicInput(CreateAutomationBody.parse(merged), {
-    allowMissingTarget: next.status === "paused" && input.target === undefined,
+    allowMissingTarget:
+      next.status === "paused" &&
+      input.target === undefined &&
+      !hasExplicitModelOrEffort &&
+      input.executionMode !== "worktree",
     skipTargetInit: isPurePause,
   })
   const recurrence = Recurrence.normalize(next.recurrence)
@@ -363,7 +373,7 @@ export function executionModeIssue(input: { scope?: string; executionMode?: stri
 }
 
 const nonBlank = z.string().min(1).regex(/\S/, "Must contain non-whitespace text")
-const automationModel = z.object({ providerID: nonBlank, modelID: nonBlank })
+const automationModel = z.object({ providerID: nonBlank, modelID: nonBlank }).strict()
 const projectTargetSchema = z
   .object({
     scope: z.literal("project"),
@@ -570,6 +580,13 @@ async function assertPublicInput(
     }
     return { session, projects }
   })
+  if (input.executionMode === "worktree") {
+    for (const { directory } of projects) {
+      if (!Project.isGitRepo(directory)) {
+        throw new Worktree.NotGitError({ message: "Worktrees are only supported for git projects" })
+      }
+    }
+  }
   if (input.model && input.target.scope === "global") {
     const modelInput = input.model
     const config = await Config.getGlobal()

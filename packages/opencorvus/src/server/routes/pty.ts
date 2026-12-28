@@ -100,8 +100,10 @@ export const PtyRoutes = lazy(() =>
               },
             },
           },
+          ...errors(400),
         },
       }),
+      validator("query", z.object({}).strict()),
       async (c) => c.json(Pty.list()),
     )
     .post(
@@ -126,6 +128,7 @@ export const PtyRoutes = lazy(() =>
           409: namedErrorResponse("Non-canonical configuration file", "NonCanonicalConfigFileError"),
         },
       }),
+      validator("query", z.object({}).strict()),
       validator("json", Pty.CreateInput),
       async (c) => {
         try {
@@ -153,10 +156,11 @@ export const PtyRoutes = lazy(() =>
               },
             },
           },
-          ...errors(404),
+          ...errors(400, 404),
         },
       }),
       validator("param", z.object({ ptyID: z.string() })),
+      validator("query", z.object({}).strict()),
       async (c) => {
         const info = Pty.get(c.req.valid("param").ptyID)
         if (!info) throw new NotFoundError({ message: "PTY session not found" })
@@ -182,6 +186,7 @@ export const PtyRoutes = lazy(() =>
         },
       }),
       validator("param", z.object({ ptyID: z.string() })),
+      validator("query", z.object({}).strict()),
       validator("json", Pty.UpdateInput),
       async (c) => {
         const info = await Pty.update(c.req.valid("param").ptyID, c.req.valid("json"))
@@ -204,10 +209,11 @@ export const PtyRoutes = lazy(() =>
               },
             },
           },
-          ...errors(404),
+          ...errors(400, 404),
         },
       }),
       validator("param", z.object({ ptyID: z.string() })),
+      validator("query", z.object({}).strict()),
       async (c) => {
         const id = c.req.valid("param").ptyID
         const removed = await Pty.remove(id)
@@ -235,7 +241,7 @@ export const PtyRoutes = lazy(() =>
         },
       }),
       validator("param", z.object({ ptyID: z.string() })),
-      validator("query", z.object({ cursor: PtyCursor.optional() })),
+      validator("query", z.object({ cursor: PtyCursor.optional() }).strict()),
       async (c) => {
         const id = c.req.valid("param").ptyID
         if (!Pty.get(id)) throw new NotFoundError({ message: "PTY session not found" })
@@ -262,6 +268,7 @@ export const PtyRoutes = lazy(() =>
         },
       }),
       validator("param", z.object({ ptyID: z.string() })),
+      validator("query", z.object({}).strict()),
       validator("json", Pty.Input),
       async (c) => {
         const id = c.req.valid("param").ptyID

@@ -112,6 +112,7 @@ class AutomationWakeFailure extends Error {
 }
 
 export function isPermanentWakeFailure(error: unknown): boolean {
+  if (Worktree.NotGitError.isInstance(error)) return true
   return error instanceof AutomationWakeFailure
     ? error.completion.retryable === false
     : SessionWake.failureRetryability(error) === false

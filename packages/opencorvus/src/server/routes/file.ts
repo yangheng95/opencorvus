@@ -201,6 +201,7 @@ export const FileRoutes = lazy(() =>
           409: fileResponse("File changed during planning", File.WriteConflictError.Schema),
         },
       }),
+      validator("query", z.object({}).strict()),
       validator("json", ReplaceRequest),
       async (c) => {
         const input = c.req.valid("json")
@@ -219,6 +220,7 @@ export const FileRoutes = lazy(() =>
           500: fileMutationErrors[500],
         },
       }),
+      validator("query", z.object({}).strict()),
       validator("json", z.object({ paths: z.array(z.string()).min(1).max(200) }).strict()),
       async (c) => {
         const nodes: File.Node[] = []
@@ -398,6 +400,7 @@ export const FileRoutes = lazy(() =>
           500: fileMutationErrors[500],
         },
       }),
+      validator("query", z.object({}).strict()),
       validator(
         "json",
         z
@@ -434,6 +437,7 @@ export const FileRoutes = lazy(() =>
           ...fileMutationErrors,
         },
       }),
+      validator("query", z.object({}).strict()),
       validator("json", File.CreateRequest),
       initializeFileMutationPlugins,
       async (c) => {
@@ -460,6 +464,7 @@ export const FileRoutes = lazy(() =>
           ...fileMutationErrors,
         },
       }),
+      validator("query", z.object({}).strict()),
       validator("json", File.CopyRequest),
       initializeFileMutationPlugins,
       async (c) => {
@@ -487,6 +492,7 @@ export const FileRoutes = lazy(() =>
           409: fileResponse("Source changed or destination exists", z.union([File.EntryChangedError.Schema, File.ConflictError.Schema])),
         },
       }),
+      validator("query", z.object({}).strict()),
       validator("json", File.MoveRequest),
       initializeFileMutationPlugins,
       async (c) => {
@@ -551,6 +557,7 @@ export const FileRoutes = lazy(() =>
           500: fileMutationErrors[500],
         },
       }),
+      validator("query", z.object({}).strict()),
       validator("json", File.UploadRequest),
       initializeFileMutationPlugins,
       async (c) => {

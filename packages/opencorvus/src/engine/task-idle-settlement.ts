@@ -4,6 +4,7 @@ import { enqueueSchedulerMessageInTransaction } from "@/protocol/delivery"
 import { signalSchedulerMessageDrain } from "@/protocol/scheduler-drain-signal"
 import { runOutsideInstanceContext } from "@/project/instance"
 import { Project } from "@/project/project"
+import { MessageTable } from "@/session/session.sql"
 import { Database, eq } from "@/storage/db"
 import { TaskCreatorMetadata } from "@/task-api/task-creator"
 import { Log } from "@/util/log"
@@ -37,6 +38,7 @@ export function settleIdleTaskInTransaction(
     ingressID: string
     dispositionID: string
     assistantMessageID?: string
+    assistantSessionID?: string
     now: number
   },
 ): void {
@@ -45,6 +47,15 @@ export function settleIdleTaskInTransaction(
   if (taskHasPendingInteractionsInTransaction(db, input.taskID)) return
   const taskRow = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, input.taskID)).get()
   if (!taskRow) return
+  const assistantSessionID =
+    input.assistantSessionID ??
+    (input.assistantMessageID
+      ? db
+          .select({ sessionID: MessageTable.session_id })
+          .from(MessageTable)
+          .where(eq(MessageTable.id, input.assistantMessageID))
+          .get()?.sessionID
+      : undefined)
   const summary = `Task ${input.taskID} settled ingress ${input.ingressID}`
   const settledEvent = EngineProtocol.emitInTransaction(
     Event.TaskSettled,
@@ -53,6 +64,7 @@ export function settleIdleTaskInTransaction(
       ingressID: input.ingressID,
       dispositionID: input.dispositionID,
       ...(input.assistantMessageID ? { assistantMessageID: input.assistantMessageID } : {}),
+      ...(assistantSessionID ? { assistantSessionID } : {}),
       summary,
     },
     { source: "task-control", emittedAt: input.now },
@@ -63,6 +75,7 @@ export function settleIdleTaskInTransaction(
     ingressID: input.ingressID,
     dispositionID: input.dispositionID,
     ...(input.assistantMessageID ? { assistantMessageID: input.assistantMessageID } : {}),
+    ...(assistantSessionID ? { assistantSessionID } : {}),
     summary,
   })
   const parsedCreator = TaskCreatorMetadata.safeParse(taskRow.metadata)

@@ -36,7 +36,7 @@ export namespace Pty {
 
   export type Info = z.infer<typeof Info>
 
-  export const Title = z.string().trim().min(1)
+  export const Title = z.string().min(1).regex(/\S/, "Must contain non-whitespace text")
 
   export const CreateInput = z
     .object({
@@ -161,7 +161,7 @@ export namespace Pty {
         command,
         cols: input.size?.cols,
         rows: input.size?.rows,
-        title: input.title ?? profile.label,
+        title: input.title?.trim() ?? profile.label,
         onExit: (id, event) => {
           const payload = { id, exitCode: event.exitCode }
           if (!created) {
@@ -207,7 +207,7 @@ export namespace Pty {
   export async function update(id: string, input: UpdateInput) {
     if (!get(id)) return
     let info: PtyHost.Info | undefined
-    if (input.title !== undefined) info = PtyHost.rename({ id, title: input.title })
+    if (input.title !== undefined) info = PtyHost.rename({ id, title: input.title.trim() })
     if (input.size) info = PtyHost.resizePty({ id, ...input.size })
     const mapped = fromHost(info ?? PtyHost.get(id))
     if (mapped) await Bus.publish(Event.Updated, { info: mapped })

@@ -154,8 +154,8 @@ export function currentTaskObservationAnchorInTransaction(db: Database.TxOrDb, t
     .limit(1)
     .get()
 
-  const latestOrchestratorMessage = db.get<{ id: string }>(sql`
-    SELECT m.id FROM (${taskSessionRootSql(taskID)}) root
+  const latestOrchestratorMessage = db.get<{ id: string; sessionID: string }>(sql`
+    SELECT m.id, m.session_id AS sessionID FROM (${taskSessionRootSql(taskID)}) root
     JOIN session child ON child.parent_id = root.id AND child.project_id = root.project_id
     JOIN message m ON m.session_id = child.id
     WHERE child.kind = 'orchestrator'
@@ -172,6 +172,7 @@ export function currentTaskObservationAnchorInTransaction(db: Database.TxOrDb, t
     latestIngressID: latestIngress?.id ?? null,
     latestArtifactRevision: latestArtifact?.revision ?? 0,
     latestOrchestratorMessageID: latestOrchestratorMessage?.id ?? null,
+    latestOrchestratorSessionID: latestOrchestratorMessage?.sessionID ?? null,
     settled,
   })
 }

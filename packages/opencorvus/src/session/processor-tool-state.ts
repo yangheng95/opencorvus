@@ -42,6 +42,18 @@ const PRE_EXECUTION_REJECTION_ERROR_NAMES = new Set([
   "ToolInputValidationError",
 ])
 
+export function isUncheckpointedWorkspaceMutatingToolPart(
+  part: Pick<Message.ToolPart, "tool" | "state">,
+): boolean {
+  if (CHECKPOINT_OWNED_MUTATING_TOOLS.has(part.tool)) return false
+  if (part.state.status === "pending") return false
+  if (isWorkspaceReadOnlyBuiltin(part.tool, part.state.input)) return false
+  if (part.state.status === "error" && PRE_EXECUTION_REJECTION_ERROR_NAMES.has(part.state.failure.name)) {
+    return false
+  }
+  return true
+}
+
 export function createProcessorToolState(input: Parameters<typeof SessionProcessor.create>[0]) {
   const statusOwner = { promptGenerationOwner: input.promptGenerationOwner ?? input.abort }
   const withWrites = Session.processorWrites(input.sessionID, statusOwner.promptGenerationOwner)
@@ -422,29 +434,23 @@ export function createProcessorToolState(input: Parameters<typeof SessionProcess
 
   async function publishSnapshotPatch() {
     const step = pendingSnapshot
-    const hasUncheckpointedMutation = stepExecutedUncheckpointedMutation
     pendingSnapshot = undefined
     stepExecutedUncheckpointedMutation = false
     if (!step) return false
-    let ownedFileKeys: Set<string> | undefined
-    if (!hasUncheckpointedMutation) {
-      const committed = await FileCheckpoints.forMessages(input.sessionID, new Set([input.assistantMessage.id]))
-      ownedFileKeys = new Set<string>()
-      for (const record of committed) {
-        for (const file of record.files) {
-          ownedFileKeys.add(Filesystem.normalizeForCompare(path.resolve(file.filePath)))
-        }
+    const committed = await FileCheckpoints.forMessages(input.sessionID, new Set([input.assistantMessage.id]))
+    const ownedFileKeys = new Set<string>()
+    for (const record of committed) {
+      for (const file of record.files) {
+        ownedFileKeys.add(Filesystem.normalizeForCompare(path.resolve(file.filePath)))
       }
-      if (ownedFileKeys.size === 0) return false
     }
+    if (ownedFileKeys.size === 0) return false
     const patch = await Snapshot.patch(step.before, step.after)
     Snapshot.assertPatchEvidenceIntegrity(patch)
-    const files = ownedFileKeys
-      ? patch.files.filter((file) => {
-          const resolved = path.resolve(ProjectInstanceContext.use().worktree, file)
-          return ownedFileKeys!.has(Filesystem.normalizeForCompare(resolved))
-        })
-      : patch.files
+    const files = patch.files.filter((file) => {
+      const resolved = path.resolve(ProjectInstanceContext.use().worktree, file)
+      return ownedFileKeys.has(Filesystem.normalizeForCompare(resolved))
+    })
     if (!files.length) return false
     await processorSession.updatePart({
       id: Identifier.ascending("part"),

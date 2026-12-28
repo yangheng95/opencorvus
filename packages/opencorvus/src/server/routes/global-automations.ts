@@ -2,7 +2,7 @@ import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
-import { badRequestBody, errors, BAD_REQUEST_SCHEMA } from "../error"
+import { badRequestBody, errors, BAD_REQUEST_SCHEMA, WorktreeNotGitResponse } from "../error"
 import { httpQueryLimit } from "../query-schema"
 import {
   AutomationCreationConflictError,
@@ -183,8 +183,10 @@ export function GlobalAutomationRoutes() {
             description: "The accepted scheduled automation was deleted",
             content: { "application/json": { schema: resolver(AutomationCreationUnavailableError.Schema) } },
           },
+          412: WorktreeNotGitResponse,
         },
       }),
+      validator("query", z.object({}).strict()),
       validator("json", CreateAutomationBody),
       async (c) => {
         const { requestID, ...input } = c.req.valid("json")
@@ -225,8 +227,10 @@ export function GlobalAutomationRoutes() {
             description: "The scheduled automation accepted for this update was deleted",
             content: { "application/json": { schema: resolver(AutomationUpdateUnavailableError.Schema) } },
           },
+          412: WorktreeNotGitResponse,
         },
       }),
+      validator("query", z.object({}).strict()),
       validator("json", UpdateAutomationBody),
       async (c) => {
         const { requestID, ...input } = c.req.valid("json")
@@ -260,6 +264,7 @@ export function GlobalAutomationRoutes() {
           },
         },
       }),
+      validator("query", z.object({}).strict()),
       validator("json", RunAutomationBody),
       async (c) => c.json(await AutomationService.runNow(c.req.param("id"), c.req.valid("json")?.requestID, c.req.raw.signal)),
     )

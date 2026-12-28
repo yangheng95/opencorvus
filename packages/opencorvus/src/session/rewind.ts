@@ -20,6 +20,7 @@ import { requireTimelineEntityOrderKey } from "@/timeline/order"
 import { Filesystem } from "@/util/filesystem"
 import { Session } from "./index"
 import { RewindPreviewStaleError, SessionRewindApplyError } from "./fork-errors"
+import { isUncheckpointedWorkspaceMutatingToolPart } from "./processor-tool-state"
 
 const SessionRewindFileOperationSchema = z.object({
   path: z.string(),
@@ -223,14 +224,20 @@ async function planRewind(sessionID: string, targetMessageID: string, inspectPen
     worktree,
     resolvedGitSteps,
   )
+  const hasUncheckpointedWorkspaceMutation = local.some((msg) =>
+    msg.parts.some((part) => part.type === "tool" && isUncheckpointedWorkspaceMutatingToolPart(part)),
+  )
   const previewToken = sha256(Buffer.from(JSON.stringify([
     sessionID, targetMessageID, messages.map(m => [m.info.id, m.parts.map(p => p.id)]),
     matched.map(record => record.id), steps, eviction, [...priorBoundaries], [...priorRestores],
-    pendingAffectedFiles, pathObservations,
+    pendingAffectedFiles, pathObservations, hasUncheckpointedWorkspaceMutation,
   ])))
   return {
     previewToken,
-    completeness: missing || matched.some(record => record.incomplete) ? "partial" : "complete",
+    completeness:
+      missing || hasUncheckpointedWorkspaceMutation || matched.some(record => record.incomplete)
+        ? "partial"
+        : "complete",
     evictedCount: eviction?.evictedCount ?? 0,
     sessionID,
     targetMessageID,

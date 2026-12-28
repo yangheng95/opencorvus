@@ -24,8 +24,10 @@ export const ConfigCommand = cmd({
         json: { type: "boolean" },
         dir: targetOptions.dir,
       })
-      .conflicts("global", "project")
       .check((args) => {
+        if (args.global && args.project) {
+          throw new Error(local("Arguments global and project are mutually exclusive", "参数 global 和 project 不能同时启用"))
+        }
         const extra = args._.slice(1)
         if (extra.length > 0) {
           throw new Error(local(`Unexpected extra argument: ${String(extra[0])}`, `多余的参数：${String(extra[0])}`))

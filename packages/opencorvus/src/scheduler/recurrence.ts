@@ -46,26 +46,46 @@ export namespace Recurrence {
     return Object.freeze({ normalized: normalize(rule) })
   }
 
-  function canonicalDatePropertyPrefix(rule: string, property: string, prefix: string): { prefix: string; hasTimeZone: boolean } {
+  function canonicalDatePropertyPrefix(
+    rule: string,
+    property: string,
+    prefix: string,
+  ): { prefix: string; hasTimeZone: boolean; valueType?: "DATE" | "DATE-TIME" } {
     const params = prefix.split(";").slice(1)
     if (params.length === 0) return { prefix: property, hasTimeZone: false }
     const canonicalParams: string[] = []
     let hasTimeZone = false
+    let valueType: "DATE" | "DATE-TIME" | undefined
     for (const param of params) {
       const eq = param.indexOf("=")
       if (eq === -1) invalid(rule, `Invalid ${property} parameter: ${param}`)
       const key = param.slice(0, eq).toUpperCase()
       const paramValue = param.slice(eq + 1)
+      if (!paramValue) invalid(rule, `Empty ${property} parameter value for ${key}`)
       if (key === "TZID") {
         if (hasTimeZone) invalid(rule, `Duplicate TZID parameter on ${property}`)
         assertTimeZone(rule, paramValue)
         hasTimeZone = true
         canonicalParams.push(`TZID=${paramValue}`)
+      } else if (key === "VALUE") {
+        if (valueType !== undefined) invalid(rule, `Duplicate VALUE parameter on ${property}`)
+        const normalizedValue = paramValue.toUpperCase()
+        if (normalizedValue !== "DATE" && normalizedValue !== "DATE-TIME") {
+          invalid(rule, `Unsupported ${property} VALUE parameter: ${paramValue}`)
+        }
+        if (property === "DTSTART" && normalizedValue === "DATE") {
+          invalid(rule, "DTSTART requires an anchored date-time value, not VALUE=DATE")
+        }
+        valueType = normalizedValue
+        canonicalParams.push(`VALUE=${normalizedValue}`)
       } else {
-        canonicalParams.push(`${key}=${paramValue}`)
+        invalid(rule, `Unsupported ${property} parameter: ${key}`)
       }
     }
-    return { prefix: `${property};${canonicalParams.join(";")}`, hasTimeZone }
+    if (hasTimeZone && valueType === "DATE") {
+      invalid(rule, `${property} cannot combine TZID with VALUE=DATE`)
+    }
+    return { prefix: `${property};${canonicalParams.join(";")}`, hasTimeZone, valueType }
   }
 
   function parseRaw(rule: string) {
@@ -86,12 +106,18 @@ export namespace Recurrence {
       const property = prefix.split(";")[0]!.toUpperCase()
       const value = line.slice(separator + 1)
       if (["DTSTART", "RDATE", "EXDATE"].includes(property)) {
-        const { prefix: canonicalPrefix, hasTimeZone } = canonicalDatePropertyPrefix(rule, property, prefix)
+        const { prefix: canonicalPrefix, hasTimeZone, valueType } = canonicalDatePropertyPrefix(rule, property, prefix)
         const canonicalDates: string[] = []
         for (const date of value.split(",")) {
           const upperDate = date.toUpperCase()
           if (hasTimeZone && upperDate.endsWith("Z")) {
             invalid(rule, `${property} cannot combine TZID with UTC Z suffix: ${date}`)
+          }
+          if (valueType === "DATE" && !/^\d{8}$/.test(upperDate)) {
+            invalid(rule, `${property} with VALUE=DATE requires YYYYMMDD date values: ${date}`)
+          }
+          if ((valueType === "DATE-TIME" || property === "DTSTART" || hasTimeZone) && !/^\d{8}T\d{6}Z?$/.test(upperDate)) {
+            invalid(rule, `${property} requires YYYYMMDDTHHMMSS[Z] date-time values: ${date}`)
           }
           assertCalendarDate(rule, upperDate, property)
           canonicalDates.push(upperDate)
@@ -100,6 +126,9 @@ export namespace Recurrence {
         continue
       }
       if (property === "RRULE" || property === "EXRULE") {
+        if (prefix.includes(";")) {
+          invalid(rule, `${property} does not accept property parameters: ${prefix}`)
+        }
         const fields = new Set<string>()
         const canonicalFields: string[] = []
         let ordinal = false

@@ -17,6 +17,7 @@ export const TaskObservationAnchorSchema = z
     latestIngressID: z.string().min(1).nullable(),
     latestArtifactRevision: z.number().int().nonnegative(),
     latestOrchestratorMessageID: z.string().min(1).nullable(),
+    latestOrchestratorSessionID: z.string().min(1).nullable().optional(),
     settled: z.boolean(),
   })
   .strict()
@@ -31,11 +32,16 @@ export const TaskArtifactObservationSchema = z.object(TaskArtifactObservationFie
 export type TaskArtifactObservation = z.infer<typeof TaskArtifactObservationSchema>
 
 export function sameTaskObservationAnchor(left: TaskObservationAnchor, right: TaskObservationAnchor): boolean {
+  const sameOrchestratorSession =
+    left.latestOrchestratorSessionID === undefined || right.latestOrchestratorSessionID === undefined
+      ? true
+      : left.latestOrchestratorSessionID === right.latestOrchestratorSessionID
   return (
     left.taskID === right.taskID &&
     left.latestIngressID === right.latestIngressID &&
     left.latestArtifactRevision === right.latestArtifactRevision &&
     left.latestOrchestratorMessageID === right.latestOrchestratorMessageID &&
+    sameOrchestratorSession &&
     left.settled === right.settled
   )
 }

@@ -148,6 +148,7 @@ export const Event = {
         ingressID: Identifier.schema("artifact"),
         dispositionID: Identifier.schema("artifact"),
         assistantMessageID: Identifier.schema("message").optional(),
+        assistantSessionID: Identifier.schema("session").optional(),
         summary: z.string(),
       })
       .strict(),
