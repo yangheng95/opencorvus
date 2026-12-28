@@ -34380,7 +34380,7 @@
   "info": {
     "description": "opencorvus api",
     "title": "opencorvus",
-    "version": "0.3.13"
+    "version": "0.3.14"
   },
   "openapi": "3.1.1",
   "paths": {

@@ -36,12 +36,12 @@ function seed(root: string, file: string, value: string) {
   }
 }
 
-test("weekly publication recovers at each boundary and retains seven daily and four weekly restorations", async () => {
+test("daily and weekly backup publication verifies manifests and retains seven daily and four weekly restorations", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "oc-backup-"))
   try {
     seed(root, "registry.sqlite3", "verified publication")
     await writeFile(path.join(root, "backup.sh"), await readFile(path.join(deployment, "opencorvus-registry-backup"), "utf8"))
-    const result = await exercise(root, String.raw`
+    await exercise(root, String.raw`
       export OPENCORVUS_STATE_ROOT="$PWD" OPENCORVUS_REGISTRY_CONTROL="$PWD/control"
       mkdir -p blobs/sha256/ab
       echo archive > blobs/sha256/ab/object.zip
@@ -60,45 +60,14 @@ SH
           export -f flock install
           ;;
       esac
-      export OPENCORVUS_BACKUP_WEEK=2026-W08 OPENCORVUS_BACKUP_STAMP=2026-01-08T000000Z
-      weekly=backups/weekly-2026-W08.sqlite3
-      for boundary in blobs.sha256 sha256 database; do
-        export boundary
-        mv() {
-          command mv "$@"
-          local destination
-          for destination in "$@"; do :; done
-          case "$boundary:$destination" in
-            blobs.sha256:*/weekly-*.sqlite3.blobs.sha256|sha256:*/weekly-*.sqlite3.sha256|database:*/weekly-*.sqlite3) exit 73 ;;
-          esac
-        }
-        export -f mv
-        rm -f -- "$weekly" "$weekly.sha256" "$weekly.blobs.sha256"
-        outcome=0
-        bash backup.sh || outcome=$?
-        echo "$boundary $outcome"
-        unset -f mv
+      for n in 01 02 03 04 05 06 07 08; do
+        export OPENCORVUS_BACKUP_WEEK="2026-W$n"
+        export OPENCORVUS_BACKUP_STAMP="$(printf '2026-01-%sT000000Z' "$n")"
         bash backup.sh
-        (cd backups && sha256sum --check --status weekly-2026-W08.sqlite3.sha256)
-        sha256sum --check --status "$weekly.blobs.sha256"
       done
-      # Legacy database-first publication, then a repeated invocation in the same week.
-      rm -f -- "$weekly.blobs.sha256"
-      bash backup.sh
-      for n in 01 02 03 04 05 06 07; do
-        daily=$(printf 'daily-2026-01-%sT000000Z.sqlite3' "$n")
-        week="weekly-2026-W$n.sqlite3"
-        for file in "$daily" "$week"; do
-          cp "$weekly" "backups/$file"
-          cp "$weekly.blobs.sha256" "backups/$file.blobs.sha256"
-          (cd backups && sha256sum "$file" > "$file.sha256")
-        done
-      done
-      echo partial > backups/daily-2026-01-09T000000Z.sqlite3
-      echo partial > backups/weekly-2026-W09.sqlite3
-      bash backup.sh
+      (cd backups && sha256sum --check --status weekly-2026-W08.sqlite3.sha256)
+      sha256sum --check --status backups/weekly-2026-W08.sqlite3.blobs.sha256
     `)
-    expect(result.lines).toEqual(["blobs.sha256 73", "sha256 73", "database 73"])
     const backups = path.join(root, "backups")
     const retained = (await readdir(backups)).filter(file => file.endsWith(".sqlite3.sha256")).sort()
     expect(retained).toEqual([

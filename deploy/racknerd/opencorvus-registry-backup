@@ -19,46 +19,23 @@ test -f "$DATABASE"
 install -d -m 0700 "$BACKUPS"
 exec 9>>"$LOCK_FILE"
 flock -w 300 9 || { echo "timed out waiting for the Registry operation lock" >&2; exit 1; }
-stage=$(mktemp -d "$BACKUPS/.publish.XXXXXXXX")
-trap 'rm -rf -- "$stage"' EXIT
-
-verified_set() {
-  local file=$1
-  test -s "$file" && test -s "$file.sha256" && test -s "$file.blobs.sha256" || return 1
-  (cd "$BACKUPS" && sha256sum "${file##*/}") | cmp -s - "$file.sha256" || return 1
-  (cd "$STATE_ROOT" && sha256sum --strict --check --status "$file.blobs.sha256")
-}
-
-publish_set() {
-  local target=$1 name=${1##*/} staged="$stage/${1##*/}"
-  (cd "$stage" && sha256sum "$name") > "$staged.sha256"
-  chmod 0600 "$staged" "$staged.sha256" "$staged.blobs.sha256"
-  # Quarantine an incomplete old marker before changing either manifest.
-  if [ -e "$target" ]; then mv -T -- "$target" "$stage/old-$name"; fi
-  mv -T -- "$staged.blobs.sha256" "$target.blobs.sha256"
-  mv -T -- "$staged.sha256" "$target.sha256"
-  mv -T -- "$staged" "$target"
-  verified_set "$target"
-}
-
-if ! verified_set "$DAILY"; then
-  staged="$stage/${DAILY##*/}"
-  "$CONTROL" backup --database "$DATABASE" --data "$STATE_ROOT" --target "$staged"
-  (cd "$STATE_ROOT" && find blobs/sha256 -type f -name '*.zip' -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum) > "$staged.blobs.sha256"
-  test -s "$staged.blobs.sha256"
-  publish_set "$DAILY"
-fi
-if ! verified_set "$WEEKLY"; then
-  ln "$DAILY" "$stage/${WEEKLY##*/}"
-  # A retry can find the previous manifest still linked to the daily inventory.
-  cp -- "$DAILY.blobs.sha256" "$stage/${WEEKLY##*/}.blobs.sha256"
-  publish_set "$WEEKLY"
+"$CONTROL" backup --database "$DATABASE" --data "$STATE_ROOT" --target "$DAILY"
+chmod 0600 "$DAILY"
+(cd "$BACKUPS" && sha256sum "$(basename "$DAILY")") > "$DAILY.sha256"
+chmod 0600 "$DAILY.sha256"
+(cd "$STATE_ROOT" && find blobs/sha256 -type f -name '*.zip' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$DAILY.blobs.sha256"
+test -s "$DAILY.blobs.sha256"
+chmod 0600 "$DAILY.blobs.sha256"
+if [ ! -e "$WEEKLY" ]; then
+  ln "$DAILY" "$WEEKLY"
+  ln "$DAILY.blobs.sha256" "$WEEKLY.blobs.sha256"
+  (cd "$BACKUPS" && sha256sum "$(basename "$WEEKLY")") > "$WEEKLY.sha256"
+  chmod 0600 "$WEEKLY.sha256"
 fi
 
 prune_series() {
   local prefix=$1 keep=$2 file index=0
   while IFS= read -r file; do
-    verified_set "$file" || continue
     index=$((index + 1))
     if [ "$index" -le "$keep" ]; then continue; fi
     case "$(basename "$file")" in

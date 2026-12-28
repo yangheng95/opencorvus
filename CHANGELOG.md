@@ -4,12 +4,51 @@
 
 ## 未发布
 
+## 0.3.14 - 2026-12-28
+
+### zh-CN
+
+#### 升级前请读
+
+- 桌面正式版只接收更高版本的正式版，测试版可以接收更高版本的测试版或正式版。安装 0.3.14 后会继续跟随正式通道，更新下载完成后请确认重启以安装。
+- `0.3.13` 发布尝试在 macOS Intel 打包阶段因系统 SQLite 3.43 外键校验语法不兼容未公开上线，已由本版本完整接替；从 0.3.12 或更早的第二代数据库（OCV2）版本直接升级到 0.3.14 时，应用会自动备份原库并执行全部非破坏性 OCV2 v29–v35 自动升级，原有会话、任务、模型配置与产物全部保留，无需手动清理数据。
+
+#### 调整
+
+- **桌面工作台交互与窄屏体验深化（Slices CE–CF）**：改进定时任务标题换行与未保存专家团关闭拦截、优化选择器焦点移交与快速打开（Quick Open）`Alt+Enter` 行为、完善专家团导入错误摘要与自进化详情展开、补齐收件箱/终端/产物空间焦点恢复、交互提问输入、差异视图平移/分屏及窄屏电子表格行显露与翻页体验。
+- **产物空间大对话引用与表格检视器视口保护**：扩大超长对话在产物空间中的交付引用检索窗口，并在表格检视器中稳定保留当前行视口位置。
+
+#### 修复
+
+- 修复 macOS Intel 系统自带 SQLite 3.43 不支持 `group_concat(... ORDER BY ...)` 导致 `darwin-x64` 构建前数据库外键映射校验失败的问题，改为全 SQLite 版本通用的排序与内存分组校验。
+- 修复专家团确定性 ZIP 归档（`ExpertSquadArchive.createDeterministicZip`）在本地时区与 UTC 之间写入不同 MS-DOS 时间的跨时区哈希漂移，并同步更新官网专家团市场静态分发目录摘要。
+- 修复发布校验与跨平台测试在 Linux / Windows 下的边界问题（包括跨平台 `bash`/`git` 调度测试与 SDK 打包清理测试的顶层目录约束），并保持官网部署与生产服务器已安装的根备份脚本契约对齐。
+
+### en-US
+
+#### Before upgrading
+
+- Stable desktop builds receive only newer stable releases, while beta builds can receive newer beta or stable releases. Installing 0.3.14 keeps you on the stable channel; confirm the restart after the download finishes to install the update.
+- The `0.3.13` release attempt remained unpublished after macOS Intel packaging hit a system SQLite 3.43 foreign-key check syntax incompatibility and is superseded by this release. Upgrading directly from 0.3.12 or an earlier OCV2 release automatically backs up your database and applies all non-destructive OCV2 v29–v35 migrations with no manual cleanup required.
+
+#### Changed
+
+- **Workbench Interaction & Narrow-Viewport Polish (Slices CE–CF)**: Improved scheduled automation header wrapping, unsaved Expert Squad close guards, picker focus handoffs, Quick Open `Alt+Enter` handling, manifest import error summaries, RSI operation disclosures, inbox/terminal/Artifact Space focus restoration, question input handling, diff pan/split behavior, and narrow workbook reveal and paging.
+- **Large-Conversation Artifact Quoting & Table Viewport Stability**: Extended Artifact Space quote delivery windows for large conversations and preserved the active row viewport inside the Table Inspector.
+
+#### Fixed
+
+- Fixed macOS Intel (`darwin-x64`) packaging failing on Apple's system SQLite 3.43 due to unsupported `group_concat(... ORDER BY ...)` syntax in the database foreign-key mapping check by sorting in SQL and grouping composite columns portably in JavaScript.
+- Fixed timezone-dependent MS-DOS header timestamps in `ExpertSquadArchive.createDeterministicZip` by binding canonical UTC date components across all host timezones, and refreshed the website Expert Squad static distribution catalog digest.
+- Fixed cross-platform CI release-dispatch bash/git path resolution and SDK cleanup test package directory constraints, and kept the website candidate backup script aligned with the installed production root contract.
+
 ## 0.3.13 - 2026-12-28
 
 ### zh-CN
 
 #### 升级前请读
 
+- 本版本在发布流水线（`52227873165`）的 macOS Intel 打包阶段因系统 SQLite 3.43 语法不兼容中止，未公开上线安装包或推进桌面更新通道，完整变更已合并由 `0.3.14` 正式发布。
 - 桌面正式版只接收更高版本的正式版，测试版可以接收更高版本的测试版或正式版。安装 0.3.13 后会继续跟随正式通道，更新下载完成后请确认重启以安装。
 - 从 0.3.12 或更早的第二代数据库（OCV2）版本升级时，应用会自动备份原库并执行非破坏性 OCV2 v29–v35 自动升级（涵盖产物空间结构化副标题指标与变更日志、技能基线载荷规范化、事件策略拦截终态回执、引擎产物媒体类型排序规范化、模型用量事件项目与活动步骤归属回填，以及已中止/失败未计量请求持久化与服务商/模型/智能体维度回填），原有会话、任务、模型配置与产物全部保留，无需手动清理数据。
 
@@ -36,6 +75,7 @@
 
 #### Before upgrading
 
+- This release attempt stopped during macOS Intel packaging in workflow run `52227873165` due to a system SQLite 3.43 syntax incompatibility and remained an unpublished draft; all changes are publicly delivered in `0.3.14`.
 - Stable desktop builds receive only newer stable releases, while beta builds can receive newer beta or stable releases. Installing 0.3.13 keeps you on the stable channel; confirm the restart after the download finishes to install the update.
 - Upgrading from 0.3.12 or an earlier OCV2 release automatically backs up your database and performs non-destructive OCV2 v29–v35 migrations (adding Artifact Space structured subtitle metrics and change revision log, canonicalizing historical skill surface baselines, extending event job fire receipts with `policy_blocked`, canonicalizing engine artifact media-type ordering, backfilling per-project and activity/step provider usage attribution while sealing open timed parts, and adding durable unmeasured provider attempt tracking with provider/model/agent dimensions). All existing sessions, tasks, provider configurations, and artifacts are preserved with no manual cleanup required.
 
