@@ -4,6 +4,60 @@
 
 ## 未发布
 
+## 0.3.16 - 2026-12-30
+
+### zh-CN
+
+#### 升级前请读
+
+- 桌面正式版只接收更高版本的正式版，测试版可以接收更高版本的测试版或正式版。安装 0.3.16 后会继续跟随正式通道，更新下载完成后请确认重启以安装。
+- 自 0.3.16 起，macOS 桌面安装包统一启用 Hardened Runtime 签名，并将最低系统版本要求提升至 **macOS 13.0（Ventura）及以上**。
+- 从 0.3.15 或更早的第二代数据库（OCV2）版本升级时，应用会自动备份原库并执行非破坏性 OCV2 v38–v44 自动升级（涵盖派发结算目标工作器取消终态、项目与会话删除引用及稀疏协议事件索引、已删项目代次的跨进程失效通知退隐、QuickNote 乐观并发修订号、嵌套权限所属父级 ToolPart 标识、快照导入已派发 Mission 草稿创建回执，以及跨重试与冷恢复的物理模型调用尝试序数持久化），原有会话、任务、模型配置与产物全部保留，无需手动清理数据。
+
+#### 新增
+
+- **作用域感知的安全预设、沙箱与网络控制面板**：设置界面新增双语安全预设、工作区沙箱边界与网络出站控制项，并同步补齐预览对比、能力与桌面就绪度诊断、上下文溯源与部分上下文遥测、欢迎页错误恢复以及 `opencorvus skill list` 命令行（CLI）查询子命令。
+- **附件删除引用冲突保护与操作者鉴权**：新增 `attachment.delete` 端点及活动引用冲突校验，强化公开读端点的操作者鉴权与已合并分支安全清理能力，并输出类型化的终端启动回执。
+- **离线 3D 模型解码与侧聊体验扩展**：内置自托管 `model-viewer` Draco/Basis 离线解码器以支持无网环境下渲染 3D 产物，新增侧聊（Side Chat）斜杠命令补全以及 12 色主题感知图表调色板。
+
+#### 调整
+
+- **原生打包、安全策略与内置专家团升级**：统一 macOS Hardened Runtime 签名与最低 13.0 系统要求，收紧默认跨源资源共享（CORS）与流式来源策略，去重打包期 Playwright 依赖至根 `node_modules`；整合菜单栏新建对话入口并移除冗余 `Quick Chat` 菜单项；将内置 `squad-sdk` 专家团更新至修订号 `2026.12.28.2`。
+- **多代理契约收敛与 OpenAPI / SDK / 双语文档全量同步**：以规范的 Delivery Slice 与 Requirement 事实替代硬编码 Completion Decision 验收界面与契约；为破坏性回退强制启用预览令牌校验；统一事件定时任务视图、生命周期与 RFC 5545 重复规则校验；隔离实时 MCP App 交互与不可变助手发布记录；将工作树、分叉与幂等会话标识绑定项目代次并解耦 `BusyError` 保持模块拓扑零循环；同步 487 个操作的 OpenAPI 规范、JavaScript SDK（含全形态 Unicode `x-opencorvus-directory` 目录头提升、按 HTTP 方法限定二进制 Blob 解码、245 处操作 `mergeHeaders` 保全及 OpenAPI 3.1 `prefixItems` 变长元组）与中英双语 API 参考文档。
+- **桌面工作台双语、多缩放比例与无障碍对比度全面打磨**：针对深浅双主题、中英双语及 `100%`–`160%` 缩放比例系统优化 Quick Open（支持 TypeScript/Markdown/JSON 语法符号与 URL/指针交互）、Git 差异审阅、Markdown/CSV/XLSX/DOCX/PDF/HTML/SVG/Mermaid/Cytoscape 预览器、任务看板、邮箱、定时任务、服务商与技能市场设置及分屏终端，并修复 10 个表面样式表中的 43 处设计 Token 与层级规范违例。
+
+#### 修复
+
+- **核心运行时、恢复与并发稳定性**：修复冷重启后的后台子代理/权限/阶段中断恢复、项目元数据刷新死锁、并发删除项目/会话/使命的 409/410 收敛与服务端推送事件（SSE）退隐、LSP 与 TypeScript 工作区诊断阻塞事件循环导致的跨项目卡顿、记忆整理退避与跨项目租约隔离、压缩零缩减终态误报错误、Shell 与工作树回退补丁归属以及只读 HTTP/CLI/ACP 路径误创建幽灵项目注册等后端根因缺陷。
+- **渠道、MCP、ACP、技能与命令行边界**：修复通道附件 RFC 9110 媒体类型与入站校验、MCP 连通性实时探测与冷连接作用域工具目录重准备、ACP 已归档会话保护/0 字节可选体/基础模型变体清除与会话级 MCP 隔离、跨项目技能与 Mission Skill 冲突及严格 Base64/ZIP 校验，以及 CLI 布尔选项、重复标志、`pr` 编号与非交互退出码诊断问题。
+- **桌面界面交互、焦点与窄分屏布局**：修复各类弹窗、命令面板、模型选择器、目录与日期选择器、差异检视、编辑器、终端、邮箱与任务面板中的焦点丢失、焦点陷阱与 `Escape` 回焦异常；消除窄/短分屏下侧聊、CSV、XLSX、DOCX、PDF、Markdown、时间轴与隔离浏览器预览的裁切、重叠与 0px 塌缩，并抑制离线重连期间的误报控制台错误与响应式状态泄漏。
+
+### en-US
+
+#### Before upgrading
+
+- Stable desktop builds receive only newer stable releases, while beta builds can receive newer beta or stable releases. Installing 0.3.16 keeps you on the stable channel; confirm the restart after the download finishes to install the update.
+- Starting with 0.3.16, macOS desktop installers use unified Hardened Runtime signing and require **macOS 13.0 (Ventura) or later**.
+- Upgrading from 0.3.15 or an earlier OCV2 release automatically backs up your database and applies non-destructive OCV2 v38–v44 migrations (adding targeted worker cancellation outcomes on dispatch settlement, project/session deletion reference and sparse protocol event indexes, peer-change retirement for physically deleted project generations, QuickNote optimistic concurrency revisions, owning parent ToolPart identity on nested permission requests, dispatched Mission draft creation receipts on snapshot import, and persistent physical provider activity attempt ordinals across retries and recovery). All existing sessions, tasks, provider configurations, and artifacts are preserved with no manual cleanup required.
+
+#### Added
+
+- **Scope-Aware Security Preset, Sandbox & Network Controls**: Added bilingual Settings controls for security presets, workspace sandbox boundaries, and network egress policies, alongside preview comparisons, computer/capability readiness diagnostics, context provenance and partial context telemetry, welcome recovery, and the `opencorvus skill list` CLI subcommand.
+- **Attachment Deletion Conflict Guards & Operator-Authenticated Publications**: Added `attachment.delete` with active reference conflict protection, operator authentication on publication reads, merged-branch cleanup, and typed terminal launch receipts.
+- **Offline 3D Model Decoders & Side Chat Enhancements**: Self-hosted `model-viewer` Draco and Basis decoders for offline 3D rendering, added Side Chat slash command completion, and introduced a 12-color theme-aware chart palette.
+
+#### Changed
+
+- **Native Packaging, Security Policy & Built-in Expert Squad Updates**: Unified macOS Hardened Runtime signing with a macOS 13.0 minimum version, tightened default CORS and stream origin policies, deduplicated packaged Playwright dependencies into root `node_modules`, consolidated the native `New Chat` menu by retiring the redundant `Quick Chat` item, and updated the built-in `squad-sdk` Expert Squad to revision `2026.12.28.2`.
+- **Multi-Agent Contract Convergence & OpenAPI / SDK / Bilingual Docs Parity**: Replaced hardcoded Completion Decision acceptance UI and contracts with canonical Delivery Slice and Requirement facts; enforced preview tokens on destructive rewinds; unified event-schedule views, lifecycle, and RFC 5545 recurrence validation; separated live MCP App interactions from immutable assistant publications; bound worktree, fork, and idempotent session IDs to project generations while extracting `BusyError` to preserve zero module cycles; and synchronized the 487-operation OpenAPI specification, JavaScript SDK (with Unicode `x-opencorvus-directory` header hoisting, HTTP-method-scoped binary blob responses, `mergeHeaders` preservation across all 245 operations, and OpenAPI 3.1 `prefixItems` variadic tuples), and bilingual API reference docs.
+- **Desktop Workbench Bilingual, Multi-Zoom & Accessibility Polish**: Refined Quick Open (syntax-aware TypeScript/Markdown/JSON symbols and URL/pointer handling), Git Diff Review, Markdown/CSV/XLSX/DOCX/PDF/HTML/SVG/Mermaid/Cytoscape previewers, Mission Board, Mailbox, Scheduled Automations, Provider & Skill Market settings, and split terminals across dark/light themes, EN/ZH locales, and `100%`–`160%` zoom, resolving 43 CSS design-token, typography, z-index, and spacing violations across 10 surface stylesheets.
+
+#### Fixed
+
+- **Core Runtime, Recovery & Concurrency Stability**: Fixed cold-restart subagent, permission, and phase-bearing interruption recovery; project metadata refresh deadlocks; concurrent project/session/mission deletion 409/410 convergence and SSE stream retirement; cross-project stalls caused by synchronous LSP/TypeScript diagnostic loops; memory organizer retry backoff and lease isolation; compaction `no_reduction` error misclassification; shell/worktree rewind patch attribution; and ghost project registration across read-only HTTP, CLI, and ACP paths.
+- **Channels, MCP, ACP, Skills & CLI Hardening**: Fixed RFC 9110 channel attachment media-type and ingress validation; live MCP connect probing and cold-start scoped tool catalog re-preparation; ACP archived-session guards, 0-byte optional-body routes, base-model variant clearing, and session-scoped MCP isolation; cross-project Skill/Mission Skill collisions and strict Base64/ZIP validation; and strict CLI boolean, duplicate-flag, PR-number, and non-TTY exit-code diagnostics.
+- **Desktop UI Interaction, Focus & Narrow Split-Pane Resilience**: Fixed focus traps, focus drops, and `Escape` return-focus regressions across dialogs, Command Palette, Model Selector, pickers, Git Review, editors, terminals, Mailbox, and Mission panels; eliminated narrow/short split-pane clipping, overlap, and 0px collapses across Side Chat, CSV, XLSX, DOCX, PDF, Markdown, Timeline, and isolated Browser Preview; and eliminated offline/reconnect console error noise and reactive state leaks.
+
 ## 0.3.15 - 2026-12-28
 
 ### zh-CN

@@ -36283,7 +36283,7 @@
   "info": {
     "description": "opencorvus api",
     "title": "opencorvus",
-    "version": "0.3.15"
+    "version": "0.3.16"
   },
   "openapi": "3.1.1",
   "paths": {
