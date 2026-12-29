@@ -21211,6 +21211,39 @@
           }
         ]
       },
+      "PluginInitializationUnavailableError": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "enum": [
+                  "PLUGIN_HOOK_TIMEOUT",
+                  "PLUGIN_HOOK_CANCELLED"
+                ],
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "PluginInitializationUnavailableError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "ProcessExecutionInterruptedError": {
         "properties": {
           "data": {
@@ -22919,7 +22952,9 @@
                 "code": {
                   "enum": [
                     "PROVIDER_PROTOCOL_UNSUPPORTED",
-                    "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+                    "PROVIDER_PROTOCOL_AUTH_CONFLICT",
+                    "PLUGIN_HOOK_TIMEOUT",
+                    "PLUGIN_HOOK_CANCELLED"
                   ],
                   "type": "string"
                 },
@@ -23065,7 +23100,9 @@
                 "code": {
                   "enum": [
                     "PROVIDER_PROTOCOL_UNSUPPORTED",
-                    "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+                    "PROVIDER_PROTOCOL_AUTH_CONFLICT",
+                    "PLUGIN_HOOK_TIMEOUT",
+                    "PLUGIN_HOOK_CANCELLED"
                   ],
                   "type": "string"
                 },
@@ -35797,6 +35834,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List primary assistants",
@@ -35896,6 +35943,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List QuickNotes",
@@ -35993,6 +36050,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Create QuickNote",
@@ -36156,6 +36223,16 @@
               }
             },
             "description": "QuickNote was modified concurrently"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Delete QuickNote",
@@ -36280,6 +36357,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get QuickNote",
@@ -36441,6 +36528,16 @@
               }
             },
             "description": "QuickNote was modified concurrently"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Update QuickNote",
@@ -36629,6 +36726,16 @@
               }
             },
             "description": "Uploaded image bytes are empty or unreadable"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Upload a conversation attachment",
@@ -36792,6 +36899,16 @@
               }
             },
             "description": "The canonical original is already published with another media type"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Reference a local directory",
@@ -36994,6 +37111,16 @@
               }
             },
             "description": "Attachment storage failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "security": [
@@ -37412,7 +37539,9 @@
                           "code": {
                             "enum": [
                               "PROVIDER_PROTOCOL_UNSUPPORTED",
-                              "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+                              "PROVIDER_PROTOCOL_AUTH_CONFLICT",
+                              "PLUGIN_HOOK_TIMEOUT",
+                              "PLUGIN_HOOK_CANCELLED"
                             ],
                             "type": "string"
                           },
@@ -37540,7 +37669,9 @@
                           "code": {
                             "enum": [
                               "PROVIDER_PROTOCOL_UNSUPPORTED",
-                              "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+                              "PROVIDER_PROTOCOL_AUTH_CONFLICT",
+                              "PLUGIN_HOOK_TIMEOUT",
+                              "PLUGIN_HOOK_CANCELLED"
                             ],
                             "type": "string"
                           },
@@ -37772,6 +37903,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Discover browser sessions in the selected Project",
@@ -38061,6 +38202,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Open a browser session for a conversation",
@@ -38195,6 +38346,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Close a browser session and its managed tabs",
@@ -38516,6 +38677,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Read tab logs, requests and performance without taking control",
@@ -38682,6 +38853,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Clear tab console, network or all telemetry without taking control",
@@ -38896,6 +39077,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Take human control and evaluate a JavaScript expression in the tab",
@@ -39358,6 +39549,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Take control and send browser input or navigation",
@@ -39659,6 +39860,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Inspect an element by viewport coordinates or CSS selector without taking control",
@@ -39812,6 +40023,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Return a Browser Use session to agent control",
@@ -40006,6 +40227,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Capture and store a PNG screenshot of a browser tab",
@@ -40241,6 +40472,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Stream live CDP screencast frames for a Browser Use session over SSE",
@@ -40450,6 +40691,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List managed tabs, selection, viewport and navigation history",
@@ -40673,6 +40924,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Open and select a new browser tab",
@@ -40903,6 +41164,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Attach and select an existing real browser tab",
@@ -41192,6 +41463,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Close a browser tab and report the surviving selection",
@@ -41410,6 +41691,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Select the active browser tab",
@@ -41563,6 +41854,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Take over a Browser Use session for human co-browsing",
@@ -41782,6 +42083,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Resize the viewport in CSS pixels or restore the native browser viewport",
@@ -42070,6 +42381,16 @@
               }
             },
             "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List channels",
@@ -42223,6 +42544,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Create a temporary channel attachment URL",
@@ -42776,6 +43107,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Reconcile channel delivery parts",
@@ -43351,6 +43692,16 @@
               }
             },
             "description": "Upstream provider failed while handling channel control message"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Handle channel message",
@@ -43736,6 +44087,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Read original channel ingress evidence",
@@ -43827,6 +44188,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get managed channel runtime",
@@ -44029,6 +44400,16 @@
               }
             },
             "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file, or channel runtime failed to reconcile against the committed project configuration"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Restart managed channel runtime",
@@ -44130,6 +44511,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Inspect native Chat capabilities",
@@ -44259,6 +44650,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Update native Chat capability assignments",
@@ -44485,7 +44886,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthReadError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthReadError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
@@ -44700,6 +45108,16 @@
               }
             },
             "description": "Session archive changed, deletion is in progress, or a Task or cancellation blocks deletion"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Delete right sidebar Chat session",
@@ -44833,6 +45251,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Claim right sidebar Chat session",
@@ -44988,6 +45416,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Update right sidebar Chat session",
@@ -45173,6 +45611,16 @@
               }
             },
             "description": "Execution cancellation did not complete"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Abort right sidebar Chat session",
@@ -45354,6 +45802,16 @@
               }
             },
             "description": "Execution cancellation did not complete"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Archive or restore right sidebar Chat session",
@@ -45526,6 +45984,16 @@
               }
             },
             "description": "The historical task has no concrete project binding"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Update right sidebar Chat task selection",
@@ -45679,6 +46147,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List right sidebar Chat sessions",
@@ -45799,6 +46277,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Open coding CLI",
@@ -45890,6 +46378,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List installed coding CLIs",
@@ -46116,7 +46614,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthReadError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthReadError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
@@ -46331,6 +46836,16 @@
               }
             },
             "description": "Session archive changed, deletion is in progress, or a Task or cancellation blocks deletion"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Delete right sidebar Work session",
@@ -46464,6 +46979,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Claim right sidebar Work session",
@@ -46619,6 +47144,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Update right sidebar Work session",
@@ -46804,6 +47339,16 @@
               }
             },
             "description": "Execution cancellation did not complete"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Abort right sidebar Work session",
@@ -46985,6 +47530,16 @@
               }
             },
             "description": "Execution cancellation did not complete"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Archive or restore right sidebar Work session",
@@ -47157,6 +47712,16 @@
               }
             },
             "description": "The historical task has no concrete project binding"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Update right sidebar Work task selection",
@@ -47310,6 +47875,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List right sidebar Work sessions",
@@ -47521,6 +48096,16 @@
               }
             },
             "description": "Command list failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List commands",
@@ -47624,6 +48209,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Inspect Computer Use discovery, capture and control readiness",
@@ -47824,6 +48419,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Return desktop control to Agent automation",
@@ -48024,6 +48629,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get Computer desktop ownership",
@@ -48224,6 +48839,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Take over the current desktop",
@@ -48397,6 +49022,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/ConfigReadError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
                     }
                   ]
                 }
@@ -48638,6 +49266,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/ConfigReadError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
                     }
                   ]
                 }
@@ -48778,7 +49409,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthReadError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthReadError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
@@ -48900,7 +49538,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthReadError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthReadError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
@@ -49009,6 +49654,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Test network proxy",
@@ -49305,6 +49960,16 @@
               }
             },
             "description": "Goal owner or revision conflict."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Read continuous goal",
@@ -49647,6 +50312,16 @@
               }
             },
             "description": "Goal owner, state or revision conflict."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Update continuous goal",
@@ -49965,6 +50640,16 @@
               }
             },
             "description": "Goal owner or request conflict."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Create an active Continuous Goal and start automatic continuation",
@@ -50080,6 +50765,16 @@
               }
             },
             "description": "No acceptable gzip or identity encoding for Server-Sent Events"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Subscribe to events",
@@ -50171,6 +50866,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List event-triggered tasks",
@@ -50344,6 +51049,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Create event-triggered task",
@@ -50475,6 +51190,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Cancel event-triggered task",
@@ -50619,6 +51344,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Pause or resume an event-triggered task",
@@ -50778,6 +51513,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get the Session MEMORY.MD document",
@@ -50993,6 +51738,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get the organized Project MEMORY.MD context",
@@ -51110,6 +51865,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Acknowledge a Project MEMORY.MD notice",
@@ -51206,6 +51971,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Extract settled session rollouts and organize Project MEMORY.MD",
@@ -51427,6 +52202,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List or search session rollout handoff summaries for the active Project",
@@ -51538,6 +52323,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Delete a session rollout summary and schedule surgical forgetting",
@@ -51807,6 +52602,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Read full Markdown content of a session rollout summary",
@@ -51937,6 +52742,16 @@
               }
             },
             "description": "MCP resources failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get MCP resources",
@@ -52065,6 +52880,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List historical task plans for a session",
@@ -52156,6 +52981,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List tools",
@@ -52247,6 +53082,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List tool IDs",
@@ -52338,6 +53183,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List workspaces",
@@ -52542,7 +53397,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WorktreeOwnershipObservationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/WorktreeOwnershipObservationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
@@ -52733,7 +53595,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WorktreeOwnershipObservationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/WorktreeOwnershipObservationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
@@ -53076,7 +53945,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WorktreeOwnershipObservationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/WorktreeOwnershipObservationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
@@ -53170,6 +54046,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List worktrees",
@@ -53369,6 +54255,16 @@
               }
             },
             "description": "Worktrees require a Git project"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Create worktree",
@@ -53534,6 +54430,16 @@
               }
             },
             "description": "Worktrees require a Git project"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Reset worktree",
@@ -54039,7 +54945,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthReadError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthReadError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
@@ -54575,7 +55488,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthReadError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthReadError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
@@ -54790,6 +55710,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get expert squad configuration",
@@ -55019,6 +55949,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Update expert squad configuration",
@@ -55151,6 +56091,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Page Expert Squad discovery diagnostics",
@@ -55332,6 +56282,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Export an expert squad ZIP archive",
@@ -55961,6 +56921,16 @@
               }
             },
             "description": "Expert squad package changed or existing skill mounts are incompatible with replacement"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Import an exact hosted expert squad ZIP revision",
@@ -56566,6 +57536,16 @@
               }
             },
             "description": "Expert squad package changed or existing skill mounts are incompatible with replacement"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Import an expert squad ZIP archive",
@@ -57167,6 +58147,16 @@
               }
             },
             "description": "Expert squad package changed or existing skill mounts are incompatible with replacement"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Import an expert squad folder",
@@ -57358,6 +58348,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Inspect one expert-squad declaration",
@@ -57933,6 +58933,16 @@
               }
             },
             "description": "Expert squad package changed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Install one bundled expert squad",
@@ -58034,6 +59044,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get expert-squad inventory status",
@@ -58292,6 +59312,16 @@
               }
             },
             "description": "The Expert Squad catalog changed; request the first page again"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Browse bundled expert squads",
@@ -58572,6 +59602,16 @@
               }
             },
             "description": "Expert Squad not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Inspect one bundled expert squad",
@@ -59223,6 +60263,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Preview a Multica squad import",
@@ -59461,6 +60511,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List Multica squads with expert-squad installation status",
@@ -59720,6 +60780,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Read preserved package mutation evidence",
@@ -60690,6 +61760,16 @@
               }
             },
             "description": "Expert squad package changed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Release bundled expert-squad packages",
@@ -61249,6 +62329,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Replace obsolete bundled Expert Squad installations",
@@ -61411,6 +62501,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Search expert-squad declarations",
@@ -61574,6 +62674,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Load one full expert-squad settings declaration",
@@ -61782,7 +62892,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthReadError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthReadError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
@@ -62392,6 +63509,16 @@
               }
             },
             "description": "Expert squad package changed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Update an installed expert squad",
@@ -62876,6 +64003,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Validate an expert squad source folder",
@@ -63002,6 +64139,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Export session messages",
@@ -63127,6 +64274,16 @@
               }
             },
             "description": "File operation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List files",
@@ -63261,6 +64418,16 @@
               }
             },
             "description": "File operation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Read file",
@@ -63416,6 +64583,16 @@
               }
             },
             "description": "File operation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Write file",
@@ -63550,6 +64727,16 @@
               }
             },
             "description": "File operation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Download an original file",
@@ -63712,6 +64899,16 @@
               }
             },
             "description": "File operation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Delete file item",
@@ -63894,6 +65091,16 @@
               }
             },
             "description": "File operation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Move file item",
@@ -64064,6 +65271,16 @@
               }
             },
             "description": "File operation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Create file item",
@@ -64227,6 +65444,16 @@
               }
             },
             "description": "File operation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Copy file item",
@@ -64364,6 +65591,16 @@
               }
             },
             "description": "File operation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Plan line-local ripgrep replacements with byte ranges, counts, expectedRevision and expectedEntryIdentity",
@@ -64486,6 +65723,16 @@
               }
             },
             "description": "File operation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Read an absolute source file",
@@ -64617,6 +65864,16 @@
               }
             },
             "description": "File operation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Stat file entries",
@@ -64731,6 +65988,16 @@
               }
             },
             "description": "File status failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get file status",
@@ -64916,6 +66183,16 @@
               }
             },
             "description": "File operation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Upload files",
@@ -65168,6 +66445,16 @@
               }
             },
             "description": "File operation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Find text",
@@ -65312,6 +66599,16 @@
               }
             },
             "description": "File operation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Find files",
@@ -65406,6 +66703,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get formatter status",
@@ -65678,6 +66985,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List gateway capabilities",
@@ -66257,6 +67574,16 @@
               }
             },
             "description": "Upstream provider failed while handling channel control message"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Handle gateway channel message",
@@ -69317,6 +70644,16 @@
               }
             },
             "description": "Accepted task creation target or draft is no longer available"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Run gateway control action",
@@ -69778,6 +71115,16 @@
               }
             },
             "description": "Upstream provider failed while handling gateway control message"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Handle gateway control message",
@@ -77337,6 +78684,16 @@
               }
             },
             "description": "Project not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get gateway stats",
@@ -82625,7 +83982,9 @@
                               "code": {
                                 "enum": [
                                   "PROVIDER_PROTOCOL_UNSUPPORTED",
-                                  "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+                                  "PROVIDER_PROTOCOL_AUTH_CONFLICT",
+                                  "PLUGIN_HOOK_TIMEOUT",
+                                  "PLUGIN_HOOK_CANCELLED"
                                 ],
                                 "type": "string"
                               },
@@ -83204,7 +84563,9 @@
                           "code": {
                             "enum": [
                               "PROVIDER_PROTOCOL_UNSUPPORTED",
-                              "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+                              "PROVIDER_PROTOCOL_AUTH_CONFLICT",
+                              "PLUGIN_HOOK_TIMEOUT",
+                              "PLUGIN_HOOK_CANCELLED"
                             ],
                             "type": "string"
                           },
@@ -83341,7 +84702,9 @@
                           "code": {
                             "enum": [
                               "PROVIDER_PROTOCOL_UNSUPPORTED",
-                              "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+                              "PROVIDER_PROTOCOL_AUTH_CONFLICT",
+                              "PLUGIN_HOOK_TIMEOUT",
+                              "PLUGIN_HOOK_CANCELLED"
                             ],
                             "type": "string"
                           },
@@ -83633,7 +84996,9 @@
                           "code": {
                             "enum": [
                               "PROVIDER_PROTOCOL_UNSUPPORTED",
-                              "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+                              "PROVIDER_PROTOCOL_AUTH_CONFLICT",
+                              "PLUGIN_HOOK_TIMEOUT",
+                              "PLUGIN_HOOK_CANCELLED"
                             ],
                             "type": "string"
                           },
@@ -84214,7 +85579,9 @@
                           "code": {
                             "enum": [
                               "PROVIDER_PROTOCOL_UNSUPPORTED",
-                              "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+                              "PROVIDER_PROTOCOL_AUTH_CONFLICT",
+                              "PLUGIN_HOOK_TIMEOUT",
+                              "PLUGIN_HOOK_CANCELLED"
                             ],
                             "type": "string"
                           },
@@ -97452,6 +98819,16 @@
               }
             },
             "description": "Task project or stale Delivery Slice revision conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Delete a Delivery Slice",
@@ -97694,6 +99071,16 @@
               }
             },
             "description": "Task project or stale Delivery Slice revision conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Update a Delivery Slice title",
@@ -97812,6 +99199,16 @@
               }
             },
             "description": "Owned prompt controllers prevent this operation"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Dispose instance",
@@ -98084,6 +99481,16 @@
               }
             },
             "description": "Question abandoned by infrastructure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Reject interaction",
@@ -98368,6 +99775,16 @@
               }
             },
             "description": "Question abandoned by infrastructure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Reply to interaction",
@@ -99146,6 +100563,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Find workspace definitions at a one-based position",
@@ -99328,6 +100755,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Check a file or unsaved editor buffer",
@@ -99518,6 +100955,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Read type information and documentation at a one-based position",
@@ -99645,6 +101092,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Inspect up to 200 workspace files for errors and warnings",
@@ -100737,6 +102194,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Remove project MCP servers",
@@ -100832,6 +102299,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get MCP status",
@@ -101022,6 +102499,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Add MCP server",
@@ -101181,6 +102668,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Remove MCP OAuth",
@@ -101365,6 +102862,16 @@
               }
             },
             "description": "MCP OAuth start failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Start MCP OAuth",
@@ -101542,6 +103049,16 @@
               }
             },
             "description": "MCP OAuth completion failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Authenticate MCP OAuth",
@@ -101739,6 +103256,16 @@
               }
             },
             "description": "MCP OAuth completion failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Complete MCP OAuth",
@@ -101906,6 +103433,16 @@
               }
             },
             "description": "MCP server failed to connect"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "x-codeSamples": [
@@ -102055,6 +103592,16 @@
               }
             },
             "description": "MCP configuration changed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "x-codeSamples": [
@@ -102156,6 +103703,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Scan external MCP server configurations",
@@ -102257,6 +103814,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Dismiss external MCP discovery prompt fingerprints",
@@ -102378,6 +103945,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Import discovered external MCP servers",
@@ -102475,6 +104052,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get project-owned MCP status",
@@ -102620,6 +104207,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get discovered MCP tools for connected servers",
@@ -103228,6 +104825,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List Mission Skills",
@@ -103397,6 +105004,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Prepare Mission Skill Directory",
@@ -103638,6 +105255,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Inspect Mission Skill Settings",
@@ -104119,6 +105746,16 @@
               }
             },
             "description": "The accepted Mission has been deleted"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Create a Mission draft",
@@ -104544,7 +106181,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthReadError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthReadError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
@@ -104801,6 +106445,16 @@
               }
             },
             "description": "Mission cancellation, closing, or archive conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Delete a Mission",
@@ -105016,6 +106670,16 @@
               }
             },
             "description": "Mission abort cancellation or closing conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Abort a Mission",
@@ -105228,6 +106892,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get Mission durable activity cursor",
@@ -105791,6 +107465,16 @@
               }
             },
             "description": "Mission archive cancellation or closing conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Archive or restore a Mission",
@@ -106095,7 +107779,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthReadError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthReadError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
@@ -106566,6 +108257,16 @@
               }
             },
             "description": "Mission draft changed, was consumed, or is archived"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Edit a Mission draft",
@@ -106713,6 +108414,16 @@
               }
             },
             "description": "Mission project is not a Git worktree"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Download Mission project archive",
@@ -107596,6 +109307,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get Mission status",
@@ -108100,6 +109821,16 @@
               }
             },
             "description": "Archived or deleting Mission cannot be renamed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Rename a Mission",
@@ -108412,6 +110143,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List panel capabilities",
@@ -108553,6 +110294,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List memory files for current project",
@@ -108743,6 +110494,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Search memories",
@@ -108876,6 +110637,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Delete memory file",
@@ -109059,6 +110830,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get memory file content (all chunks)",
@@ -109806,6 +111587,16 @@
               }
             },
             "description": "Upstream provider failed while handling control message"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Handle desktop panel message",
@@ -110645,6 +112436,16 @@
               }
             },
             "description": "Upstream provider failed while handling control message"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Handle desktop panel message with streaming",
@@ -110736,6 +112537,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get paths",
@@ -110829,6 +112640,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List durable pending permission requests",
@@ -111132,6 +112953,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List active permission grants",
@@ -111257,6 +113088,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Revoke an active permission grant",
@@ -111560,6 +113401,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List permission ledger history",
@@ -111784,6 +113635,16 @@
               }
             },
             "description": "Permission request or harness service not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Decide a pending permission request",
@@ -111878,6 +113739,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List all projects",
@@ -112113,6 +113984,16 @@
               }
             },
             "description": "Cancellation incomplete or worktree changes require confirmation"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Delete current project",
@@ -112229,6 +114110,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get current project",
@@ -112366,6 +114257,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Update current project",
@@ -112592,7 +114493,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WorktreeOwnershipObservationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/WorktreeOwnershipObservationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
@@ -112742,6 +114650,16 @@
               }
             },
             "description": "Owned prompt controllers prevent this operation"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Initialize git in current directory",
@@ -112924,6 +114842,16 @@
               }
             },
             "description": "Project conversion failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Convert current anonymous project to a named project",
@@ -113119,6 +115047,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List current project worktrees",
@@ -113474,7 +115412,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WorktreeOwnershipObservationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/WorktreeOwnershipObservationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
@@ -113722,6 +115667,16 @@
               }
             },
             "description": "Cancellation incomplete or worktree changes require confirmation"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Delete the selected project by its registered identity",
@@ -113918,6 +115873,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Update project",
@@ -113990,7 +115955,9 @@
                           "code": {
                             "enum": [
                               "PROVIDER_PROTOCOL_UNSUPPORTED",
-                              "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+                              "PROVIDER_PROTOCOL_AUTH_CONFLICT",
+                              "PLUGIN_HOOK_TIMEOUT",
+                              "PLUGIN_HOOK_CANCELLED"
                             ],
                             "type": "string"
                           },
@@ -114074,6 +116041,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List providers",
@@ -114174,6 +116151,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get provider auth methods",
@@ -114320,7 +116307,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthReadError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthReadError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
@@ -114432,7 +116426,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthReadError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthReadError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
@@ -114587,7 +116588,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthReadError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthReadError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
@@ -114710,6 +116718,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Dismiss discovered Provider prompt fingerprints",
@@ -114764,7 +116782,9 @@
                           "code": {
                             "enum": [
                               "PROVIDER_PROTOCOL_UNSUPPORTED",
-                              "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+                              "PROVIDER_PROTOCOL_AUTH_CONFLICT",
+                              "PLUGIN_HOOK_TIMEOUT",
+                              "PLUGIN_HOOK_CANCELLED"
                             ],
                             "type": "string"
                           },
@@ -114877,7 +116897,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthReadError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthReadError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
@@ -114936,7 +116963,9 @@
                           "code": {
                             "enum": [
                               "PROVIDER_PROTOCOL_UNSUPPORTED",
-                              "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+                              "PROVIDER_PROTOCOL_AUTH_CONFLICT",
+                              "PLUGIN_HOOK_TIMEOUT",
+                              "PLUGIN_HOOK_CANCELLED"
                             ],
                             "type": "string"
                           },
@@ -115019,6 +117048,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Refresh the provider registry",
@@ -115125,7 +117164,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthReadError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthReadError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
@@ -115236,7 +117282,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthReadError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthReadError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
@@ -115331,7 +117384,9 @@
                           "code": {
                             "enum": [
                               "PROVIDER_PROTOCOL_UNSUPPORTED",
-                              "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+                              "PROVIDER_PROTOCOL_AUTH_CONFLICT",
+                              "PLUGIN_HOOK_TIMEOUT",
+                              "PLUGIN_HOOK_CANCELLED"
                             ],
                             "type": "string"
                           },
@@ -115501,7 +117556,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthReadError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthReadError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
@@ -115681,6 +117743,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get auth prompts",
@@ -115912,7 +117984,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthReadError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthReadError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
@@ -116007,7 +118086,9 @@
                           "code": {
                             "enum": [
                               "PROVIDER_PROTOCOL_UNSUPPORTED",
-                              "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+                              "PROVIDER_PROTOCOL_AUTH_CONFLICT",
+                              "PLUGIN_HOOK_TIMEOUT",
+                              "PLUGIN_HOOK_CANCELLED"
                             ],
                             "type": "string"
                           },
@@ -116191,7 +118272,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthReadError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthReadError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
@@ -116361,7 +118449,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthReadError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthReadError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
@@ -116508,7 +118603,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthReadError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthReadError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
@@ -116607,6 +118709,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List PTY sessions",
@@ -116821,6 +118933,16 @@
               }
             },
             "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Create PTY session",
@@ -116947,6 +119069,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Remove PTY session",
@@ -117071,6 +119203,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get PTY session",
@@ -117245,6 +119387,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Update PTY session",
@@ -117391,6 +119543,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Write PTY input",
@@ -117649,6 +119811,16 @@
               }
             },
             "description": "No acceptable gzip or identity encoding for Server-Sent Events"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Stream PTY output",
@@ -117743,6 +119915,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List pending questions",
@@ -117892,6 +120074,16 @@
               }
             },
             "description": "Question request was abandoned by infrastructure and can no longer be rejected"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Reject question request",
@@ -118064,6 +120256,16 @@
               }
             },
             "description": "Question request was abandoned by infrastructure and can no longer be answered"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Reply to question request",
@@ -118334,6 +120536,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List sessions",
@@ -118615,6 +120827,16 @@
               }
             },
             "description": "Previously created session for this request ID was deleted"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Create session",
@@ -118980,6 +121202,16 @@
               }
             },
             "description": "Worktrees require a Git project"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Provision a standalone assistant session in a fresh worktree",
@@ -119077,6 +121309,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get session status",
@@ -119410,6 +121652,16 @@
               }
             },
             "description": "Session deletion failed or committed with cleanup diagnostics"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Delete session",
@@ -119535,6 +121787,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get session",
@@ -119786,6 +122048,16 @@
               }
             },
             "description": "Session update conflicts with Mission or Task lifecycle authority or incomplete archive cancellation"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Update session",
@@ -120013,6 +122285,16 @@
               }
             },
             "description": "Session abort conflicts with Mission or Task lifecycle authority"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Abort session",
@@ -120143,6 +122425,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get session children",
@@ -120937,6 +123229,16 @@
               }
             },
             "description": "Mission authority conflict, public Session execution conflict, or the command changed during template lookup"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Send command",
@@ -121122,16 +123424,23 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "code": {
-                      "const": "PredictionUnavailable",
-                      "type": "string"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "code": {
+                          "const": "PredictionUnavailable",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
                     }
-                  },
-                  "required": [
-                    "code"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -121284,7 +123593,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthReadError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthReadError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
@@ -122374,7 +124690,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthReadError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthReadError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
@@ -123469,6 +125792,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Inspect session context diagnostics",
@@ -126127,6 +128460,16 @@
               }
             },
             "description": "The historical task has no concrete project binding"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Hydrate session conversation state",
@@ -128473,6 +130816,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Page older session conversation transcript",
@@ -128629,6 +130982,16 @@
               }
             },
             "description": "Recorded snapshot comparison failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get message diff",
@@ -128916,6 +131279,16 @@
               }
             },
             "description": "No acceptable gzip or identity encoding for Server-Sent Events"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Subscribe to session events",
@@ -129196,6 +131569,16 @@
               }
             },
             "description": "Worktrees require a Git project"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Fork session",
@@ -129326,6 +131709,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List session forks",
@@ -129514,6 +131907,16 @@
               }
             },
             "description": "No acceptable gzip or identity encoding for Server-Sent Events"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Stream live HarnessPort events",
@@ -129663,6 +132066,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Clear pending session inbox",
@@ -129788,6 +132201,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get session inbox queue",
@@ -130169,7 +132592,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RuntimeExecutionAdmissionClosedError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RuntimeExecutionAdmissionClosedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
@@ -130343,7 +132773,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RuntimeExecutionAdmissionClosedError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RuntimeExecutionAdmissionClosedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
@@ -130545,6 +132982,16 @@
               }
             },
             "description": "Queued item is no longer pending"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Remove pending session inbox item",
@@ -130892,7 +133339,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RuntimeExecutionAdmissionClosedError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RuntimeExecutionAdmissionClosedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
@@ -131319,6 +133773,16 @@
               }
             },
             "description": "Mission authority conflict, public Session execution conflict, or the command changed during template lookup"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Initialize session",
@@ -131449,6 +133913,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List session instruction sources",
@@ -131612,6 +134086,16 @@
               }
             },
             "description": "Interactive artifact payload is corrupt"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Read session interactive artifact",
@@ -131802,6 +134286,16 @@
               }
             },
             "description": "Interactive artifact payload is corrupt"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Subscribe to MCP App capability changes",
@@ -132054,6 +134548,16 @@
               }
             },
             "description": "Interactive artifact payload is corrupt or MCP App request failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Forward an MCP App request",
@@ -132194,6 +134698,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get session messages",
@@ -133019,6 +135533,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/AuthReadError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
                     }
                   ]
                 }
@@ -133164,6 +135681,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Delete message",
@@ -133301,6 +135828,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get message",
@@ -133451,6 +135988,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "x-codeSamples": [
@@ -133598,6 +136145,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get message part",
@@ -133756,6 +136313,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "x-codeSamples": [
@@ -133920,6 +136487,16 @@
               }
             },
             "description": "No acceptable gzip or identity encoding for Server-Sent Events"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Subscribe to browser and desktop control changes for a session",
@@ -134221,6 +136798,16 @@
               }
             },
             "description": "File rewind failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Preview or apply session file rewind and conversation fork",
@@ -134603,6 +137190,16 @@
               }
             },
             "description": "Mission authority conflict, or the message identity is already bound to another public Session execution"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Run shell command",
@@ -134732,6 +137329,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List side conversations",
@@ -134912,6 +137519,16 @@
               }
             },
             "description": "Previously forked session for this request ID was deleted"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Open side conversation",
@@ -135196,6 +137813,16 @@
               }
             },
             "description": "Upstream provider failure or incomplete compaction summary"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Summarize session",
@@ -135327,6 +137954,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get session todos",
@@ -135522,6 +138159,16 @@
               }
             },
             "description": "The historical task has no concrete project binding"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get AgentTrace events for a Task-bound session",
@@ -135716,6 +138363,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Project Mission child Task artifacts onto their owning turns",
@@ -135843,6 +138500,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Read session usage",
@@ -136221,6 +138888,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List skills",
@@ -136328,6 +139005,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get skill directories",
@@ -136616,6 +139303,16 @@
               }
             },
             "description": "Skill installation target ownership conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Import a dropped skill source",
@@ -136769,6 +139466,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Install or import a skill source",
@@ -137149,6 +139856,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List installed skills",
@@ -137383,6 +140100,16 @@
               }
             },
             "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List Skill catalog issues",
@@ -137531,6 +140258,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List skill markets",
@@ -137776,6 +140513,16 @@
               }
             },
             "description": "Upstream service failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Inspect a Skill Market candidate",
@@ -137961,6 +140708,16 @@
               }
             },
             "description": "Upstream service failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Install an inspected Skill Market candidate",
@@ -138179,6 +140936,16 @@
               }
             },
             "description": "Upstream service failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Search the Skill Market",
@@ -139220,6 +141987,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Set a qualified skill mount override",
@@ -140140,6 +142917,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Batch mount or unmount a default Skill across compatible Expert Squad agents",
@@ -141080,6 +143867,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List agent skill mounts",
@@ -141200,6 +143997,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Set skill permission policy",
@@ -141333,6 +144140,16 @@
               }
             },
             "description": "Skill installation target ownership conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Remove a skill source",
@@ -141488,6 +144305,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Update an installed skill",
@@ -143349,6 +146176,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Pin or unpin an Artifact Space entry",
@@ -144598,6 +147435,16 @@
               }
             },
             "description": "Worktrees require a Git project"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Create task",
@@ -144855,6 +147702,16 @@
               }
             },
             "description": "Task deletion failed before commitment"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Delete task",
@@ -145723,6 +148580,16 @@
               }
             },
             "description": "Task project binding, execution eligibility, or cancellation conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Archive or restore task",
@@ -146101,6 +148968,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Read one exact Task deliverable Artifact chunk",
@@ -150096,6 +152973,16 @@
               }
             },
             "description": "Browser preview target or evidence is corrupt"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Resolve task browser preview target",
@@ -150619,6 +153506,16 @@
               }
             },
             "description": "Browser preview target is corrupt"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Capture browser preview verification evidence",
@@ -151732,6 +154629,16 @@
               }
             },
             "description": "Browser preview target is corrupt"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Compare browser preview regions against source visual evidence",
@@ -151978,6 +154885,16 @@
               }
             },
             "description": "Browser preview evidence capture is corrupt"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Read browser preview verification evidence",
@@ -152156,6 +155073,16 @@
               }
             },
             "description": "Browser preview evidence is corrupt"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Read browser preview region comparison artifact",
@@ -152320,6 +155247,16 @@
               }
             },
             "description": "Browser preview evidence artifact is corrupt"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Read browser preview evidence screenshot",
@@ -152737,6 +155674,16 @@
               }
             },
             "description": "Browser preview target is corrupt"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Set task browser preview target",
@@ -152952,6 +155899,16 @@
               }
             },
             "description": "Task project binding or archive eligibility conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Update task budget",
@@ -153167,6 +156124,16 @@
               }
             },
             "description": "The selected side is absent or its Git blob cannot be read"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Read an exact Build observation content range",
@@ -153672,6 +156639,16 @@
               }
             },
             "description": "Task project binding, execution eligibility, or cancellation conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Cancel task",
@@ -167166,6 +170143,16 @@
               }
             },
             "description": "The historical task has no concrete project binding"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get Task-root ingress debug projection",
@@ -168077,6 +171064,16 @@
               }
             },
             "description": "Task project binding, execution eligibility, request identity, immutable expert-squad profile or attachment conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Handle task message",
@@ -169830,6 +172827,16 @@
               }
             },
             "description": "Task project is not a Git worktree"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Download task project archive",
@@ -170100,6 +173107,16 @@
               }
             },
             "description": "Task project binding or archive eligibility conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Rewind the visible Task conversation timeline",
@@ -170277,6 +173294,16 @@
               }
             },
             "description": "Task project binding or archive eligibility conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Clear the Task conversation visibility cursor",
@@ -170502,6 +173529,16 @@
               }
             },
             "description": "Task project binding, execution eligibility, or cancellation conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Cancel a task agent session",
@@ -170763,6 +173800,16 @@
               }
             },
             "description": "Task project binding or operator steer request identity conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Steer a task agent session through operator coordination",
@@ -171654,6 +174701,16 @@
               }
             },
             "description": "Task project binding or archive eligibility conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Update task title",
@@ -171848,6 +174905,16 @@
               }
             },
             "description": "The historical task has no concrete project binding"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get task AgentTrace events (all sessions)",
@@ -172214,6 +175281,16 @@
               }
             },
             "description": "The historical task has no concrete project binding"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Project terminal artifacts onto the owning Task turn",
@@ -173418,6 +176495,16 @@
               }
             },
             "description": "The historical task has no concrete project binding"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Read verified delivery records by Task turn or as one Mission child catalog",
@@ -173905,6 +176992,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List project tasks",
@@ -174019,6 +177116,16 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Open system terminal",
@@ -174181,6 +177288,16 @@
               }
             },
             "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List system terminal profiles",
@@ -174296,6 +177413,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get VCS info",
@@ -174444,6 +177571,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Switch local VCS branch",
@@ -174595,6 +177732,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Create and switch to a Git branch",
@@ -174750,6 +177897,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Delete a reviewed, merged local Git branch",
@@ -174895,6 +178052,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List local VCS branches",
@@ -175059,6 +178226,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Commit current VCS changes",
@@ -175269,6 +178446,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Generate a Git commit message with streaming AI",
@@ -175438,6 +178625,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Get VCS diff",
@@ -175621,6 +178818,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Discard selected working tree changes",
@@ -175758,6 +178965,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List recent Git commits",
@@ -175913,6 +179130,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Push current VCS branch",
@@ -176099,6 +179326,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Resolve a Git review comparison",
@@ -176268,6 +179505,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Stage literal files or one unified patch",
@@ -176398,6 +179645,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List Git stashes",
@@ -176542,6 +179799,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Stash working tree changes",
@@ -176707,6 +179974,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Apply or pop a Git stash",
@@ -176869,6 +180146,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Drop a Git stash",
@@ -176999,6 +180286,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "List working tree and index status",
@@ -177168,6 +180465,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Unstage literal files or one unified patch",
@@ -179263,6 +182570,16 @@
               }
             },
             "description": "Task project binding or archived item pin conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Pin or unpin a Work Ledger item",
@@ -180030,6 +183347,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Read the exact selected Work Ledger item",
@@ -180131,6 +183458,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Inspect native Work capabilities",
@@ -180260,6 +183597,16 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                }
+              }
+            },
+            "description": "Plugin initialization temporarily unavailable"
           }
         },
         "summary": "Update native Work capability assignments",
