@@ -197,8 +197,32 @@ export function SessionLifecycleRoutes() {
       "/provision",
       describeRoute({
         summary: "Provision a standalone assistant session in a fresh worktree",
-        description: "Replay the same project request ID to recover the committed session and its worktree directory.",
+        description:
+          "Replay the same project request ID (via `body.requestID`, `Idempotency-Key`, `X-Request-Id`, or `x-opencorvus-request-id`) to recover the committed session and its worktree directory.",
         operationId: "session.provision",
+        parameters: [
+          {
+            name: "Idempotency-Key",
+            in: "header",
+            required: false,
+            description: "Optional standard idempotency key for safely retrying session worktree provisioning.",
+            schema: { type: "string", minLength: 1 },
+          },
+          {
+            name: "X-Request-Id",
+            in: "header",
+            required: false,
+            description: "Optional standard request ID header for safely retrying session worktree provisioning.",
+            schema: { type: "string", minLength: 1 },
+          },
+          {
+            name: "x-opencorvus-request-id",
+            in: "header",
+            required: false,
+            description: "Optional OpenCorvus request ID header for safely retrying session worktree provisioning.",
+            schema: { type: "string", minLength: 1 },
+          },
+        ],
         responses: {
           200: { description: "Provisioned session", content: { "application/json": { schema: resolver(Session.Info) } } },
           ...errors(400),
@@ -214,11 +238,17 @@ export function SessionLifecycleRoutes() {
         },
       }),
       validator("query", HttpEmptyQuery),
-      validator("json", z.object({ requestID: z.string().trim().min(1), title: Session.TitleSchema.optional() }).strict()),
+      validator("json", z.object({ requestID: z.string().trim().min(1).optional(), title: Session.TitleSchema.optional() }).strict().optional()),
       async (c) => {
-        const { requestID: bodyRequestID, title } = c.req.valid("json")
-        const requestID = resolveIdempotentRequestID(c, bodyRequestID) ?? bodyRequestID
-        return c.json(await Session.provisionWorktree({ requestID, title }))
+        const body = c.req.valid("json")
+        const requestID = resolveIdempotentRequestID(c, body?.requestID)
+        if (!requestID) {
+          return c.json(
+            badRequestBody("requestID is required via body.requestID, Idempotency-Key, X-Request-Id, or x-opencorvus-request-id"),
+            400,
+          )
+        }
+        return c.json(await Session.provisionWorktree({ requestID, title: body?.title }))
       },
     )
     // === mutate: CRUD ===

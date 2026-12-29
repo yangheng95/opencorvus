@@ -35,6 +35,7 @@ const SUBCOMMAND_VALUE_FLAGS = new Set([
   "--output-format",
 ])
 const EXECUTION_BOOLEAN_ALIAS_TO_CANONICAL = new Map<string, string>()
+const EXECUTION_SHORT_BOOLEAN_TO_CANONICAL = new Map<string, string>([["p", "print"]])
 const EXECUTION_BOOLEAN_FLAGS = Object.entries(executionFlags).flatMap(([name, option]) => {
   if (option.type !== "boolean") return []
   EXECUTION_BOOLEAN_ALIAS_TO_CANONICAL.set(name, name)
@@ -42,6 +43,9 @@ const EXECUTION_BOOLEAN_FLAGS = Object.entries(executionFlags).flatMap(([name, o
   const longAliases = aliases.filter((alias) => alias.length > 1)
   for (const alias of longAliases) {
     EXECUTION_BOOLEAN_ALIAS_TO_CANONICAL.set(alias, name)
+  }
+  for (const shortAlias of aliases.filter((alias) => alias.length === 1)) {
+    EXECUTION_SHORT_BOOLEAN_TO_CANONICAL.set(shortAlias, name)
   }
   return [name, ...longAliases]
 })
@@ -81,17 +85,36 @@ const NON_BOOLEAN_FLAGS_BY_COMMAND: Record<string, ReadonlySet<string>> = {
 const ROOT_VALUE_FLAGS = new Set(["--log-level", "--profile"])
 const EXECUTION_COMMANDS = new Set(["run", "exec", "fork", "resume", "review"])
 
+type PrintFlagSpan = { start: number; end: number; enabled: boolean }
+
 type ScannedCliInvocation = {
   command?: string
   subcommand?: string
   isRun: boolean
-  printSpan?: { start: number; end: number; enabled: boolean }
+  printSpans: PrintFlagSpan[]
+  printMode: "omitted" | "enabled" | "disabled"
   format?: string
   formatCount: number
   sawFormatJson: boolean
   json: boolean
   jsonCount: number
   sawJsonFlag: boolean
+}
+
+function parseShortBooleanFlag(
+  arg: string,
+): { rawName: string; canonical: string; value?: string } | undefined {
+  if (!arg.startsWith("-") || arg.startsWith("--") || arg.length < 2) return undefined
+  const eqIdx = arg.indexOf("=")
+  const rawName = eqIdx > 1 ? arg.slice(1, eqIdx) : arg.slice(1)
+  if (rawName.length !== 1) return undefined
+  const canonical = EXECUTION_SHORT_BOOLEAN_TO_CANONICAL.get(rawName)
+  if (!canonical) return undefined
+  return {
+    rawName,
+    canonical,
+    ...(eqIdx > 1 ? { value: arg.slice(eqIdx + 1) } : {}),
+  }
 }
 
 function parseInlineBooleanFlag(arg: string): { rawName: string; canonical: string; negated: boolean; value?: string } | undefined {
@@ -112,7 +135,7 @@ function parseInlineBooleanFlag(arg: string): { rawName: string; canonical: stri
 function scanCliArgs(args: string[]): ScannedCliInvocation {
   let command: string | undefined
   let subcommand: string | undefined
-  let printSpan: { start: number; end: number; enabled: boolean } | undefined
+  const printSpans: PrintFlagSpan[] = []
   let format: string | undefined
   let formatCount = 0
   let sawFormatJson = false
@@ -159,14 +182,29 @@ function scanCliArgs(args: string[]): ScannedCliInvocation {
       continue
     }
 
-    if (command === undefined && printSpan === undefined) {
-      if (arg === "-p") {
+    const inRootOrExecution = command === undefined || !explicit.has(command) || EXECUTION_COMMANDS.has(command)
+    if (inRootOrExecution) {
+      const parsedShort = parseShortBooleanFlag(arg)
+      if (parsedShort?.canonical === "print") {
+        if (parsedShort.value !== undefined) {
+          if (parsedShort.value === "true" || parsedShort.value === "false") {
+            printSpans.push({ start: i, end: i + 1, enabled: parsedShort.value === "true" })
+          }
+          continue
+        }
         const next = args[i + 1]
         if (next === "true" || next === "false") {
-          printSpan = { start: i, end: i + 2, enabled: next === "true" }
+          printSpans.push({ start: i, end: i + 2, enabled: next === "true" })
           i++
         } else {
-          printSpan = { start: i, end: i + 1, enabled: true }
+          printSpans.push({ start: i, end: i + 1, enabled: true })
+        }
+        continue
+      }
+      if (parsedShort) {
+        if (parsedShort.value === undefined) {
+          const next = args[i + 1]
+          if (next === "true" || next === "false") i++
         }
         continue
       }
@@ -175,17 +213,17 @@ function scanCliArgs(args: string[]): ScannedCliInvocation {
         if (parsedPrint.value !== undefined) {
           if (parsedPrint.value === "true" || parsedPrint.value === "false") {
             const enabled = parsedPrint.negated ? parsedPrint.value !== "true" : parsedPrint.value === "true"
-            printSpan = { start: i, end: i + 1, enabled }
+            printSpans.push({ start: i, end: i + 1, enabled })
           }
           continue
         }
         const next = args[i + 1]
         if (next === "true" || next === "false") {
           const enabled = parsedPrint.negated ? next !== "true" : next === "true"
-          printSpan = { start: i, end: i + 2, enabled }
+          printSpans.push({ start: i, end: i + 2, enabled })
           i++
         } else {
-          printSpan = { start: i, end: i + 1, enabled: !parsedPrint.negated }
+          printSpans.push({ start: i, end: i + 1, enabled: !parsedPrint.negated })
         }
         continue
       }
@@ -204,10 +242,11 @@ function scanCliArgs(args: string[]): ScannedCliInvocation {
       }
     }
 
-    if (command === undefined && !printSpan?.enabled) {
+    const printEnabled = printSpans.some((span) => span.enabled)
+    if (command === undefined && !printEnabled) {
       if ((ROOT_VALUE_FLAGS.has(arg) || executionValues.has(arg)) && !args[i + 1]?.startsWith("-")) i++
       else if (!arg.startsWith("-")) command = arg
-    } else if (command !== undefined && subcommand === undefined && !printSpan?.enabled) {
+    } else if (command !== undefined && subcommand === undefined && !printEnabled) {
       if (
         (ROOT_VALUE_FLAGS.has(arg) || executionValues.has(arg) || SUBCOMMAND_VALUE_FLAGS.has(arg)) &&
         !args[i + 1]?.startsWith("-")
@@ -219,8 +258,15 @@ function scanCliArgs(args: string[]): ScannedCliInvocation {
     }
   }
 
+  const printMode: ScannedCliInvocation["printMode"] =
+    printSpans.some((span) => span.enabled)
+      ? "enabled"
+      : printSpans.length > 0
+        ? "disabled"
+        : "omitted"
+
   const isRun =
-    Boolean(printSpan?.enabled) ||
+    printMode === "enabled" ||
     command === undefined ||
     !explicit.has(command) ||
     EXECUTION_COMMANDS.has(command)
@@ -229,7 +275,8 @@ function scanCliArgs(args: string[]): ScannedCliInvocation {
     command,
     subcommand,
     isRun,
-    printSpan,
+    printSpans,
+    printMode,
     format,
     formatCount,
     sawFormatJson,
@@ -258,15 +305,25 @@ export function assertValidCliBooleanFlags(args: string[]): void {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!
     if (arg === "--") break
-    if (arg === "-p" && scanned.isRun) {
-      const next = args[i + 1]
-      if (next === "true" || next === "false") {
-        i++
-        record("print", next === "true")
-      } else {
-        record("print", true)
+    if (scanned.isRun) {
+      const parsedShort = parseShortBooleanFlag(arg)
+      if (parsedShort) {
+        if (parsedShort.value !== undefined) {
+          if (parsedShort.value !== "true" && parsedShort.value !== "false") {
+            throw new TypeError(`Invalid -${parsedShort.rawName} value "${parsedShort.value}": must be true or false`)
+          }
+          record(parsedShort.canonical, parsedShort.value === "true")
+          continue
+        }
+        const next = args[i + 1]
+        if (next === "true" || next === "false") {
+          i++
+          record(parsedShort.canonical, next === "true")
+        } else {
+          record(parsedShort.canonical, true)
+        }
+        continue
       }
-      continue
     }
     if (!arg.startsWith("--")) continue
     const parsed = parseInlineBooleanFlag(arg)
@@ -321,10 +378,22 @@ export function resolveDbOutputFormat(input: { format?: string; json?: boolean }
   return "tsv"
 }
 
+function stripSpans(args: string[], spans: readonly PrintFlagSpan[]): string[] {
+  if (spans.length === 0) return args
+  const out: string[] = []
+  let cursor = 0
+  for (const span of spans) {
+    if (span.start > cursor) out.push(...args.slice(cursor, span.start))
+    cursor = Math.max(cursor, span.end)
+  }
+  if (cursor < args.length) out.push(...args.slice(cursor))
+  return out
+}
+
 /** Resolve root print dispatch and its error protocol before yargs can reject input. */
 export function executionInvocation(args: string[]) {
   const scanned = scanCliArgs(args)
-  const { command, subcommand, isRun, printSpan, format, formatCount, sawFormatJson, json, jsonCount, sawJsonFlag } =
+  const { command, subcommand, isRun, printSpans, printMode, format, formatCount, sawFormatJson, json, jsonCount, sawJsonFlag } =
     scanned
   const effectiveFormatJson =
     formatCount > 1
@@ -347,10 +416,18 @@ export function executionInvocation(args: string[]) {
       effectiveJson = sawFormatJson || sawJsonFlag
     }
   }
+  const hasExplicitNonExecutionCommand =
+    command !== undefined && explicit.has(command) && !EXECUTION_COMMANDS.has(command)
+  const rewrittenArgs =
+    printMode === "enabled" && !hasExplicitNonExecutionCommand
+      ? ["run", ...stripSpans(args, printSpans)]
+      : printMode === "disabled" && hasExplicitNonExecutionCommand
+        ? stripSpans(args, printSpans)
+        : printMode === "disabled" && printSpans.length > 0
+          ? ["--no-print", ...stripSpans(args, printSpans)]
+          : args
   return {
-    args: printSpan?.enabled
-      ? ["run", ...args.slice(0, printSpan.start), ...args.slice(printSpan.end)]
-      : args,
+    args: rewrittenArgs,
     json: effectiveJson,
   }
 }

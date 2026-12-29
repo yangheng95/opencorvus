@@ -48,6 +48,13 @@ export async function interactive(args: Input, continuation = false) {
   }
   const format = args.json ? "json" : args.format
   const options = { ...args, session, format, words, continuation }
+  if (args.print === false) {
+    if (!process.stdin.isTTY || !process.stdout.isTTY || format === "json") {
+      throw new TypeError(
+        "Headless prompt execution was explicitly disabled with --no-print / --print=false. Pass `opencorvus run ...` or omit --no-print to run a non-interactive prompt.",
+      )
+    }
+  }
   if (!process.stdin.isTTY || !process.stdout.isTTY || args.print || format === "json") {
     const { run } = await import("../execution/run")
     return run({

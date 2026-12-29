@@ -2,6 +2,7 @@ import { projectExecution, sessionExecution } from "@/application/execution"
 import { enqueueTaskNotice } from "@/channel/ingress/outbound"
 import { randomUUID } from "node:crypto"
 import { Bus } from "@/bus"
+import { GlobalBus } from "@/bus/global"
 import { PermissionAuthority } from "@/permission/authority"
 import { ProtocolStore } from "@/protocol/store"
 import { enqueueSchedulerMessageInTransaction } from "@/protocol/delivery"
@@ -15,7 +16,7 @@ import { Question } from "@/question"
 import { Session } from "@/session"
 import { SessionTable } from "@/session/session.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
-import { Database, NotFoundError, and, eq } from "@/storage/db"
+import { Database, NotFoundError, and, eq, sql } from "@/storage/db"
 import { Log } from "@/util/log"
 import { EngineTaskTable, EngineTaskRootIngressTable } from "@/engine/engine.sql"
 import {
@@ -143,6 +144,26 @@ type ClaimLifecycleLease = (
 ) => string | undefined
 
 export function createTaskCancellationService(claimLifecycleLease: ClaimLifecycleLease) {
+  GlobalBus.registerEventAudienceResolver(Event.TaskStopRequested.type, (properties, ownerDirectory) => {
+    const taskID = typeof properties.taskID === "string" ? properties.taskID.trim() : ""
+    if (!taskID) return undefined
+    return Database.use((db) => {
+      const rows = db.all<{ directory: string | null }>(sql`
+        WITH RECURSIVE lineage(id) AS (
+          SELECT session_id FROM engine_task WHERE id = ${taskID} AND session_id IS NOT NULL
+          UNION ALL
+          SELECT s.id FROM session s JOIN lineage l ON s.parent_id = l.id
+        )
+        SELECT DISTINCT s.directory AS directory
+        FROM session s
+        JOIN lineage l ON s.id = l.id
+        WHERE s.directory IS NOT NULL AND s.directory <> ${ownerDirectory}
+      `)
+      const dirs = rows.map((row) => row.directory).filter((dir): dir is string => Boolean(dir))
+      return dirs.length > 0 ? dirs : undefined
+    })
+  })
+
   async function acquireCancellationConvergence(taskID: string, requestEventID: string, recovery = false) {
     // The durable lease guarantees some process eventually acquires, so waiting
     // forever only hides a stuck owner. Past this deadline the caller fails, the

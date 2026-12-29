@@ -192,6 +192,7 @@ export const ArtifactSpaceItem = z
     category: ArtifactSpaceCategory,
     rendererOrMime: z.string().min(1),
     title: z.string().min(1),
+    disambiguator: z.string().min(1).optional(),
     subtitle: z.string().nullable(),
     subtitleMetrics: ArtifactSpaceSubtitleMetric.array().optional(),
     byteSize: z.number().int().nonnegative().nullable(),

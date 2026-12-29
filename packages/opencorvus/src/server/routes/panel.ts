@@ -167,7 +167,7 @@ export function PanelRoutes() {
                 result
                   ? { type: "done", result }
                   : localStreamError
-                    ? { type: "error", error: localStreamError }
+                    ? { type: "error", message: localStreamError }
                     : publicUnknownStreamError(),
               )
               void writer.write(JSON.stringify(terminal))

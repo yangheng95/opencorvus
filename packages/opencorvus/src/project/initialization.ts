@@ -268,8 +268,17 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
   await ProjectOpenLifecycle.stage("build-observation.reconcile-cleanup", lifecycleContext, () =>
     reconcileBuildObservationCleanups({ projectID: Instance.project.id }),
   )
-  await ProjectOpenLifecycle.stage("engine-task.reconcile-pending-cancellations", lifecycleContext, async () => {
-    await EngineService.reconcilePendingTaskCancellations()
+  // Reconcile pending Task cancellations outside the exclusive Project open
+  // turn: cancellation cleanup enters the primary worktree under an independent
+  // identity and would deadlock waiting on this initialization turn if awaited
+  // synchronously here. `runInstanceBackgroundWork` runs after initialization
+  // releases its exclusive turn and is automatically cancelled during teardown.
+  // The durable task.stop.requested fence remains active until task.stop.settled commits.
+  void runInstanceBackgroundWork("engine-task.reconcile-pending-cancellations", async (signal) => {
+    signal.throwIfAborted()
+    await ProjectOpenLifecycle.stage("engine-task.reconcile-pending-cancellations", lifecycleContext, () =>
+      EngineService.reconcilePendingTaskCancellations(),
+    )
   })
   EngineEventLog.init()
   await ProjectOpenLifecycle.stage("engine-interaction.reconcile-recovered-waiters", lifecycleContext, () =>

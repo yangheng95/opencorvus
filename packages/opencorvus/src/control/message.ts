@@ -9,6 +9,8 @@ import { SessionPrompt } from "@/session/prompt/execution"
 import { Identifier } from "@/id/id"
 import { MessageStore } from "@/session/message-store"
 import { MessageTable, SessionTable } from "@/session/session.sql"
+import { ProtocolEventTable } from "@/protocol/protocol.sql"
+import { ProtocolStore } from "@/protocol/store"
 import { Database, NotFoundError, and, eq, or, sql } from "@/storage/db"
 import { assertSessionExecutionNotArchivedInTransaction } from "@/session/archive-target"
 import { activeSessionDeletionFenceInTransaction } from "@/session/deletion-cleanup"
@@ -241,6 +243,17 @@ export namespace ControlMessage {
           }) : message
           Database.immediateTransaction(db => {
             signal?.throwIfAborted()
+            if (identity) {
+              const existingInTx = lookupDurableControlRequestInTransaction(db, Instance.project.id, identity, Boolean(input.sessionID))
+              if (existingInTx) {
+                throw new ControlMessageRequestConflictError({
+                  requestID: identity.requestID,
+                  surface: identity.surface,
+                  sessionID: existingInTx.sessionID,
+                  message: "Control request ID was already accepted concurrently.",
+                })
+              }
+            }
             if (reusable) {
               assertSessionExecutionNotArchivedInTransaction(db, session.id, inputID)
             } else if (deterministicSessionID && identity) {
@@ -264,6 +277,23 @@ export namespace ControlMessage {
             SessionPromptState.assertLocalPromptIdle(session.id)
             if (!reusable) Session.persistPreparedNextInTransaction(db, session, signal)
             persistMaterializedUserMessageBatchInTransaction([bound], () => ({ signal }))
+            if (identity) {
+              ProtocolStore.appendEventInTransaction({
+                kind: "event",
+                type: CONTROL_REQUEST_ACCEPTED_EVENT,
+                aggregate: "session",
+                aggregate_id: session.id,
+                source: "control.message",
+                correlation_id: identity.key,
+                payload: {
+                  requestID: identity.requestID,
+                  surface: identity.surface,
+                  key: identity.key,
+                  fingerprint: identity.fingerprint,
+                  messageID: inputID,
+                },
+              })
+            }
           })
           return { input, control: reusable ?? { info: session, created: true }, inputID } satisfies Admission
         },
@@ -359,8 +389,146 @@ function buildControlRequestIdentity(
   return { key, requestID, surface: input.surface, fingerprint }
 }
 
+const CONTROL_REQUEST_ACCEPTED_EVENT = "control.request.accepted"
+
 function deterministicControlSessionID(identity: ControlRequestIdentity): string {
   return Identifier.deterministic("session", JSON.stringify(["control-message-session-v1", identity.key]))
+}
+
+function lookupDurableControlRequestInTransaction(
+  db: Database.TxOrDb,
+  projectID: string,
+  identity: ControlRequestIdentity,
+  hasExplicitSession: boolean,
+): { sessionID: string; messageID: string; fingerprint: string } | undefined {
+  const acceptedRows = db
+    .select({
+      sessionID: ProtocolEventTable.aggregate_id,
+      payload: ProtocolEventTable.payload,
+    })
+    .from(ProtocolEventTable)
+    .where(
+      and(
+        eq(ProtocolEventTable.aggregate_type, "session"),
+        eq(ProtocolEventTable.type, CONTROL_REQUEST_ACCEPTED_EVENT),
+        eq(ProtocolEventTable.correlation_id, identity.key),
+      ),
+    )
+    .limit(2)
+    .all()
+  const [accepted] = acceptedRows
+  if (accepted) {
+    const payload = accepted.payload && typeof accepted.payload === "object" ? accepted.payload : undefined
+    const fingerprint = typeof payload?.fingerprint === "string" ? payload.fingerprint : ""
+    const messageID = typeof payload?.messageID === "string" ? payload.messageID : ""
+    if (acceptedRows.length > 1 || fingerprint !== identity.fingerprint) {
+      throw new ControlMessageRequestConflictError({
+        requestID: identity.requestID,
+        surface: identity.surface,
+        sessionID: accepted.sessionID,
+        message:
+          acceptedRows.length > 1
+            ? "Multiple original control request owners"
+            : "Control request ID already has a different payload",
+      })
+    }
+    if (activeSessionDeletionFenceInTransaction(db, accepted.sessionID)) {
+      throw new ControlMessageRequestConflictError({
+        requestID: identity.requestID,
+        surface: identity.surface,
+        sessionID: accepted.sessionID,
+        message: "Deletion of the accepted control conversation is in progress.",
+      })
+    }
+    const ownerExists = Boolean(
+      db
+        .select({ id: SessionTable.id })
+        .from(SessionTable)
+        .where(and(eq(SessionTable.id, accepted.sessionID), eq(SessionTable.project_id, projectID)))
+        .get(),
+    )
+    if (!ownerExists || Session.deletedInTransaction(db, accepted.sessionID)) {
+      throw new ControlMessageOwnerDeletedError({
+        requestID: identity.requestID,
+        surface: identity.surface,
+        sessionID: accepted.sessionID,
+        message: "The accepted control conversation for this request ID was deleted.",
+      })
+    }
+    return { sessionID: accepted.sessionID, messageID, fingerprint }
+  }
+
+  const rows = db
+    .select({
+      sessionID: MessageTable.session_id,
+      messageID: MessageTable.id,
+      fingerprint: sql<string>`json_extract(${MessageTable.data}, '$.extra.controlRequest.fingerprint')`,
+    })
+    .from(MessageTable)
+    .innerJoin(SessionTable, eq(SessionTable.id, MessageTable.session_id))
+    .where(
+      and(
+        eq(SessionTable.project_id, projectID),
+        sql`json_extract(${MessageTable.data}, '$.role') = 'user'`,
+        sql`json_extract(${MessageTable.data}, '$.copySources') IS NULL`,
+        sql`json_extract(${MessageTable.data}, '$.agent') = 'control'`,
+        sql`json_extract(${MessageTable.data}, '$.author') = 'user'`,
+        sql`json_extract(${MessageTable.data}, '$.extra.controlRequest.key') = ${identity.key}`,
+      ),
+    )
+    .limit(2)
+    .all()
+  const [row] = rows
+  if (rows.length > 1 || (row && row.fingerprint !== identity.fingerprint)) {
+    throw new ControlMessageRequestConflictError({
+      requestID: identity.requestID,
+      surface: identity.surface,
+      sessionID: row.sessionID,
+      message:
+        rows.length > 1
+          ? "Multiple original control request owners"
+          : "Control request ID already has a different payload",
+    })
+  }
+  if (row) {
+    if (activeSessionDeletionFenceInTransaction(db, row.sessionID)) {
+      throw new ControlMessageRequestConflictError({
+        requestID: identity.requestID,
+        surface: identity.surface,
+        sessionID: row.sessionID,
+        message: "Deletion of the accepted control conversation is in progress.",
+      })
+    }
+    if (Session.deletedInTransaction(db, row.sessionID)) {
+      throw new ControlMessageOwnerDeletedError({
+        requestID: identity.requestID,
+        surface: identity.surface,
+        sessionID: row.sessionID,
+        message: "The accepted control conversation for this request ID was deleted.",
+      })
+    }
+    return row
+  }
+  if (!hasExplicitSession) {
+    const deterministicID = deterministicControlSessionID(identity)
+    if (activeSessionDeletionFenceInTransaction(db, deterministicID)) {
+      throw new ControlMessageRequestConflictError({
+        requestID: identity.requestID,
+        surface: identity.surface,
+        sessionID: deterministicID,
+        message: "Deletion of the accepted control conversation is in progress.",
+      })
+    }
+    if (Session.deletedInTransaction(db, deterministicID)) {
+      throw new ControlMessageOwnerDeletedError({
+        requestID: identity.requestID,
+        surface: identity.surface,
+        sessionID: deterministicID,
+        message: "The accepted control conversation for this request ID was deleted.",
+      })
+    }
+  }
+  return undefined
 }
 
 function lookupDurableControlRequest(
@@ -368,79 +536,7 @@ function lookupDurableControlRequest(
   identity: ControlRequestIdentity,
   hasExplicitSession: boolean,
 ): { sessionID: string; messageID: string; fingerprint: string } | undefined {
-  return Database.use((db) => {
-    const rows = db
-      .select({
-        sessionID: MessageTable.session_id,
-        messageID: MessageTable.id,
-        fingerprint: sql<string>`json_extract(${MessageTable.data}, '$.extra.controlRequest.fingerprint')`,
-      })
-      .from(MessageTable)
-      .innerJoin(SessionTable, eq(SessionTable.id, MessageTable.session_id))
-      .where(
-        and(
-          eq(SessionTable.project_id, projectID),
-          sql`json_extract(${MessageTable.data}, '$.role') = 'user'`,
-          sql`json_extract(${MessageTable.data}, '$.copySources') IS NULL`,
-          sql`json_extract(${MessageTable.data}, '$.agent') = 'control'`,
-          sql`json_extract(${MessageTable.data}, '$.author') = 'user'`,
-          sql`json_extract(${MessageTable.data}, '$.extra.controlRequest.key') = ${identity.key}`,
-        ),
-      )
-      .limit(2)
-      .all()
-    const [row] = rows
-    if (rows.length > 1 || (row && row.fingerprint !== identity.fingerprint)) {
-      throw new ControlMessageRequestConflictError({
-        requestID: identity.requestID,
-        surface: identity.surface,
-        sessionID: row.sessionID,
-        message:
-          rows.length > 1
-            ? "Multiple original control request owners"
-            : "Control request ID already has a different payload",
-      })
-    }
-    if (row) {
-      if (activeSessionDeletionFenceInTransaction(db, row.sessionID)) {
-        throw new ControlMessageRequestConflictError({
-          requestID: identity.requestID,
-          surface: identity.surface,
-          sessionID: row.sessionID,
-          message: "Deletion of the accepted control conversation is in progress.",
-        })
-      }
-      if (Session.deletedInTransaction(db, row.sessionID)) {
-        throw new ControlMessageOwnerDeletedError({
-          requestID: identity.requestID,
-          surface: identity.surface,
-          sessionID: row.sessionID,
-          message: "The accepted control conversation for this request ID was deleted.",
-        })
-      }
-      return row
-    }
-    if (!hasExplicitSession) {
-      const deterministicID = deterministicControlSessionID(identity)
-      if (activeSessionDeletionFenceInTransaction(db, deterministicID)) {
-        throw new ControlMessageRequestConflictError({
-          requestID: identity.requestID,
-          surface: identity.surface,
-          sessionID: deterministicID,
-          message: "Deletion of the accepted control conversation is in progress.",
-        })
-      }
-      if (Session.deletedInTransaction(db, deterministicID)) {
-        throw new ControlMessageOwnerDeletedError({
-          requestID: identity.requestID,
-          surface: identity.surface,
-          sessionID: deterministicID,
-          message: "The accepted control conversation for this request ID was deleted.",
-        })
-      }
-    }
-    return undefined
-  })
+  return Database.use((db) => lookupDurableControlRequestInTransaction(db, projectID, identity, hasExplicitSession))
 }
 
 async function inspectAdmission(input: Admission["input"], identity?: ControlRequestIdentity): Promise<
@@ -448,17 +544,21 @@ async function inspectAdmission(input: Admission["input"], identity?: ControlReq
 > {
   assertTaskBindingAuthority(input)
   controlPromptContextForMessage(input)
-  const reusable = await resolveReusableSession(input)
+  // Resolve durable idempotent acceptance facts before live Session lookup so
+  // deleted explicit owners classify payload conflict (409) and deleted replay (410).
   const existing = identity && lookupDurableControlRequest(Instance.project.id, identity, Boolean(input.sessionID))
-  if (!existing) return { reusable, requestedModel: await validateRequestedModel(input) }
-  const info = await Session.getInProject({ sessionID: existing.sessionID, projectID: Instance.project.id })
-  assertPublicSessionOperationAuthority(info, "session.prompt")
-  const messages = controlReplies(info.id, existing.messageID)
-  const settled = messages.findLast(message => isSettledReplyToUserMessage(message, existing.messageID))
-  return { accepted: {
-    input, control: { info, created: false }, inputID: existing.messageID,
-    ...(settled && { replay: { settled, messages } }),
-  } }
+  if (existing) {
+    const info = await Session.getInProject({ sessionID: existing.sessionID, projectID: Instance.project.id })
+    assertPublicSessionOperationAuthority(info, "session.prompt")
+    const messages = controlReplies(info.id, existing.messageID)
+    const settled = messages.findLast(message => isSettledReplyToUserMessage(message, existing.messageID))
+    return { accepted: {
+      input, control: { info, created: false }, inputID: existing.messageID,
+      ...(settled && { replay: { settled, messages } }),
+    } }
+  }
+  const reusable = await resolveReusableSession(input)
+  return { reusable, requestedModel: await validateRequestedModel(input) }
 }
 
 async function run(admission: Admission, onEvent?: StreamCallback, options?: { signal: AbortSignal }): Promise<RunResult> {

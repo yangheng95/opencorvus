@@ -108,7 +108,58 @@ function resolveAvailableSourceDownload(raw: string | null) {
   return parsed
 }
 
-function mapRowToItem(row: RawJoinedRow): ArtifactSpaceItem {
+function computeDisambiguators(
+  entries: ReadonlyArray<{ id: string; title: string; ownerTitle: string }>,
+): Map<string, string> {
+  const byGroup = new Map<string, string[]>()
+  for (const entry of entries) {
+    const key = `${entry.title.trim()}\0${entry.ownerTitle.trim()}`
+    const ids = byGroup.get(key)
+    if (ids) ids.push(entry.id)
+    else byGroup.set(key, [entry.id])
+  }
+  const suffixes = new Map<string, string>()
+  for (const ids of byGroup.values()) {
+    if (ids.length <= 1) continue
+    const short4Counts = new Map<string, number>()
+    for (const id of ids) {
+      const s4 = id.slice(-4)
+      short4Counts.set(s4, (short4Counts.get(s4) ?? 0) + 1)
+    }
+    for (const id of ids) {
+      const s4 = id.slice(-4)
+      const shortID = (short4Counts.get(s4) ?? 0) > 1 ? id.slice(-8) : s4
+      suffixes.set(id, `(#${shortID})`)
+    }
+  }
+  return suffixes
+}
+
+function matchDisambiguatorSearchIDs(
+  entries: ReadonlyArray<{ id: string; title: string; ownerTitle: string }>,
+  disambiguators: ReadonlyMap<string, string>,
+  searchRaw?: string,
+): string[] {
+  if (!searchRaw || searchRaw.includes("\0") || disambiguators.size === 0) return []
+  const cleaned = searchRaw.normalize("NFC").trim().toLowerCase()
+  if (!cleaned) return []
+  const terms = cleaned.split(/\s+/).filter(Boolean)
+  if (terms.length === 0) return []
+  const matched: string[] = []
+  for (const entry of entries) {
+    const suffix = disambiguators.get(entry.id)
+    if (!suffix) continue
+    const lowerSuffix = suffix.toLowerCase()
+    const haystack = `${entry.title} ${entry.ownerTitle} ${suffix}`.toLowerCase()
+    const hitsSuffix = terms.some((term) => lowerSuffix.includes(term))
+    if (hitsSuffix && terms.every((term) => haystack.includes(term))) {
+      matched.push(entry.id)
+    }
+  }
+  return matched
+}
+
+function mapRowToItem(row: RawJoinedRow, disambiguator?: string): ArtifactSpaceItem {
   const projectName = row.project_name?.trim() || basenameOfPath(row.directory) || row.project_id
   return ArtifactSpaceItem.parse({
     id: row.id,
@@ -125,6 +176,7 @@ function mapRowToItem(row: RawJoinedRow): ArtifactSpaceItem {
     category: row.category,
     rendererOrMime: row.renderer_or_mime,
     title: row.title,
+    ...(disambiguator ? { disambiguator } : {}),
     subtitle: row.subtitle,
     ...(row.subtitle_metrics_json ? { subtitleMetrics: JSON.parse(row.subtitle_metrics_json) } : {}),
     byteSize: row.byte_size,
@@ -201,7 +253,7 @@ function buildAliveConditions() {
   `
 }
 
-function buildSearchCondition(searchRaw?: string) {
+function buildSearchCondition(searchRaw?: string, matchedDisambiguatorIDs: readonly string[] = []) {
   const raw = searchRaw ?? ""
   if (raw.includes("\0")) return sql`AND 0 = 1`
   const cleaned = raw.normalize("NFC").trim()
@@ -211,6 +263,10 @@ function buildSearchCondition(searchRaw?: string) {
   const forkGlobPattern = canonicalForkSearchPattern(cleaned)
   const ownerTitleExpr = sql`COALESCE(CASE WHEN e.owner_kind = 'task' THEN t.title ELSE os.title END, e.owner_title)`
   const hasPunctuation = /[^\p{L}\p{M}\p{N}_\s]/u.test(cleaned)
+  const disambiguatorCond =
+    matchedDisambiguatorIDs.length > 0
+      ? sql`OR e.id IN (${sql.join(matchedDisambiguatorIDs.map((id) => sql`${id}`), sql`, `)})`
+      : sql``
   const literalCond = forkGlobPattern
     ? sql`(
         e.title GLOB ${globPattern}
@@ -218,12 +274,14 @@ function buildSearchCondition(searchRaw?: string) {
         OR ${ownerTitleExpr} GLOB ${globPattern}
         OR ${ownerTitleExpr} GLOB ${forkGlobPattern}
         OR COALESCE(e.search_text, '') GLOB ${globPattern}
+        ${disambiguatorCond}
       )`
     : sql`(
         e.title GLOB ${globPattern}
         OR COALESCE(e.subtitle, '') GLOB ${globPattern}
         OR ${ownerTitleExpr} GLOB ${globPattern}
         OR COALESCE(e.search_text, '') GLOB ${globPattern}
+        ${disambiguatorCond}
       )`
   if (hasPunctuation) {
     return sql`AND ${literalCond}`
@@ -297,8 +355,27 @@ export function listArtifactSpace(input: ArtifactSpaceListQuery = {}): ArtifactS
     const forkCond = includeForkCopies ? sql`` : sql`AND e.is_fork_copy = 0`
     const ownerCond = input.ownerKind ? sql`AND e.owner_kind = ${input.ownerKind}` : sql``
     const sourceCond = input.sourceKind ? sql`AND e.source_kind = ${input.sourceKind}` : sql``
-    const searchCond = buildSearchCondition(input.search)
     const projectCond = scopedProjectID ? sql`AND e.project_id = ${scopedProjectID}` : sql``
+
+    const collisionRows = db.all<{ id: string; title: string; owner_title: string }>(sql`
+      SELECT
+        e.id,
+        e.title,
+        COALESCE(
+          CASE WHEN e.owner_kind = 'task' THEN t.title ELSE os.title END,
+          e.owner_title
+        ) AS owner_title
+      ${SPACE_FROM}
+      WHERE ${alive} ${archiveCond} ${forkCond}
+    `)
+    const collisionEntries = collisionRows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      ownerTitle: row.owner_title,
+    }))
+    const disambiguators = computeDisambiguators(collisionEntries)
+    const matchedDisambiguatorIDs = matchDisambiguatorSearchIDs(collisionEntries, disambiguators, input.search)
+    const searchCond = buildSearchCondition(input.search, matchedDisambiguatorIDs)
 
     const categoryCond = input.category
       ? sql`AND e.category = ${input.category}`
@@ -410,7 +487,7 @@ export function listArtifactSpace(input: ArtifactSpaceListQuery = {}): ArtifactS
 
     const hasMore = rawRows.length > limit
     const pageRows = hasMore ? rawRows.slice(0, limit) : rawRows
-    const items = pageRows.map(mapRowToItem)
+    const items = pageRows.map((row) => mapRowToItem(row, disambiguators.get(row.id)))
     const lastRow = pageRows[pageRows.length - 1]
     const last = items[items.length - 1]
     const nextCursor: ArtifactSpaceCursor | null =
@@ -443,11 +520,11 @@ export function listArtifactSpace(input: ArtifactSpaceListQuery = {}): ArtifactS
 }
 
 export function getArtifactSpaceEntry(entryID: string, scope?: ArtifactSpaceScopeFilter): ArtifactSpaceItem {
-  const row = Database.readSnapshot((db) => {
+  const result = Database.readSnapshot((db) => {
     const resolvedScope = resolveArtifactSpaceScope(scope)
     if (resolvedScope.kind === "empty") return undefined
     const projectCond = resolvedScope.kind === "project" ? sql`AND e.project_id = ${resolvedScope.projectID}` : sql``
-    return db.all<RawJoinedRow>(sql`
+    const row = db.all<RawJoinedRow>(sql`
       ${BASE_SELECT_SQL}
       ${SPACE_FROM}
       WHERE e.id = ${entryID}
@@ -455,11 +532,28 @@ export function getArtifactSpaceEntry(entryID: string, scope?: ArtifactSpaceScop
         AND ${buildAliveConditions()}
       LIMIT 1
     `)[0]
+    if (!row) return undefined
+    const siblingRows = db.all<{ id: string; title: string; owner_title: string }>(sql`
+      SELECT
+        e.id,
+        e.title,
+        COALESCE(
+          CASE WHEN e.owner_kind = 'task' THEN t.title ELSE os.title END,
+          e.owner_title
+        ) AS owner_title
+      ${SPACE_FROM}
+      WHERE ${buildAliveConditions()}
+        AND e.title = ${row.title}
+    `)
+    const disambiguators = computeDisambiguators(
+      siblingRows.map((entry) => ({ id: entry.id, title: entry.title, ownerTitle: entry.owner_title })),
+    )
+    return { row, disambiguator: disambiguators.get(row.id) }
   })
-  if (!row) {
+  if (!result) {
     throw new NotFoundError({ message: `Artifact Space entry not found: ${entryID}` })
   }
-  return mapRowToItem(row)
+  return mapRowToItem(result.row, result.disambiguator)
 }
 
 export function setArtifactSpacePin(input: {

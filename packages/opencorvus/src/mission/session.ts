@@ -13,7 +13,11 @@ import { Project } from "@/project/project"
 import { Session } from "@/session"
 import { literalSessionSearchCondition } from "@/session/session-queries"
 import { sessionDirectoryFilterCondition } from "@/session/directory-filter"
-import { activeSessionDeletionFenceInTransaction, assertSessionDeletionAdmissionInTransaction } from "@/session/deletion-cleanup"
+import {
+  activeSessionDeletionFenceInTransaction,
+  assertSessionDeletionAdmissionInTransaction,
+  ProjectConversationCreationUnavailableError,
+} from "@/session/deletion-cleanup"
 import { MessageTable, SessionTable, unfinishedLocalAssistantSql } from "@/session/session.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { Filesystem } from "@/util/filesystem"
@@ -391,6 +395,21 @@ function findScopedMissionSessionID(db: Database.TxOrDb, input: { missionID: str
     .get()?.id
 }
 
+function findAnyScopedMissionSessionID(db: Database.TxOrDb, input: { missionID: string; directory: string }) {
+  return db
+    .select({ id: SessionTable.id })
+    .from(SessionTable)
+    .where(
+      and(
+        eq(SessionTable.project_id, Instance.project.id),
+        eq(SessionTable.directory, input.directory),
+        eq(SessionTable.kind, "mission"),
+        sql`json_extract(${SessionTable.metadata}, '$.mission.id') = ${input.missionID}`,
+      ),
+    )
+    .get()?.id
+}
+
 function findMissionSessionIDByDirectory(input: { missionID: string; directory: string }) {
   return Database.use((db) => findScopedMissionSessionID(db, input))
 }
@@ -448,6 +467,16 @@ export function findExistingMissionSession(input: { missionID: string; directory
   return findMissionSessionIDByDirectory({
     missionID: MissionID.parse(input.missionID),
     directory: normalizeDirectory(input.directory),
+  })
+}
+
+export function findDeletedMissionSession(input: { missionID: string; directory: string }): string | undefined {
+  const missionID = MissionID.parse(input.missionID)
+  const directory = normalizeDirectory(input.directory)
+  return Database.use((db) => {
+    const existingID = findAnyScopedMissionSessionID(db, { missionID, directory })
+    if (!existingID) return undefined
+    return Session.deletedInTransaction(db, existingID) ? existingID : undefined
   })
 }
 
@@ -633,8 +662,14 @@ function persistNewMissionSession(db: Database.TxOrDb, input: MissionSessionCrea
 async function ensureMissionSessionInner(input: MissionSessionCreation) {
   const missionID = input.missionID
   const session = Database.immediateTransaction((db) => {
-    const existingID = findScopedMissionSessionID(db, input)
+    const existingID = findAnyScopedMissionSessionID(db, input)
     if (existingID) {
+      if (Session.deletedInTransaction(db, existingID)) {
+        throw new ProjectConversationCreationUnavailableError({
+          message: `Mission ${missionID} was deleted.`,
+          sessionID: existingID,
+        })
+      }
       assertSessionDeletionAdmissionInTransaction(db, existingID)
       const row = db.select().from(SessionTable).where(eq(SessionTable.id, existingID)).get()!
       const existing = Session.fromRow(row)

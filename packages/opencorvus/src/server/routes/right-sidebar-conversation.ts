@@ -17,7 +17,7 @@ import { PermissionAuthority } from "@/permission/authority"
 import { Question } from "@/question"
 import { awaitSessionPromptFinishedInScope, cancelSessionPromptInScope } from "@/engine/cancellation-scope"
 import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
-import { requestID as resolveRequestID } from "../error-handler"
+import { requestID as resolveRequestID, resolveIdempotentRequestID } from "../error-handler"
 import { ConversationAbortTarget, sessionAbortPeer } from "../native-control-peer"
 import {
   RightSidebarConversationSessionResponse,
@@ -180,13 +180,37 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
             "Conversation selection rejected", "ProviderModelNotFoundError", "ConfigCandidateValidationError",
           ),
         },
+        parameters: [
+          {
+            name: "Idempotency-Key",
+            in: "header",
+            required: false,
+            description: "Optional standard idempotency key for safely retrying project conversation creation.",
+            schema: { type: "string", minLength: 1 },
+          },
+          {
+            name: "X-Request-Id",
+            in: "header",
+            required: false,
+            description: "Optional standard request ID header for safely retrying project conversation creation.",
+            schema: { type: "string", minLength: 1 },
+          },
+          {
+            name: "x-opencorvus-request-id",
+            in: "header",
+            required: false,
+            description: "Optional OpenCorvus request ID header for safely retrying project conversation creation.",
+            schema: { type: "string", minLength: 1 },
+          },
+        ],
       }),
       validator("json", ConversationSessionCreateInput.optional()),
       async (c) => {
         const input = c.req.valid("json")
+        const requestID = resolveIdempotentRequestID(c, input?.requestID)
         const session = await createProjectConversationSession({
           experience,
-          requestID: input?.requestID,
+          requestID,
           title: input?.title,
           model: input?.model,
           variant: input?.variant,

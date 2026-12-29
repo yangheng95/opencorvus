@@ -1,7 +1,7 @@
 import { VcsRoutes } from "./vcs"
 import { Bus } from "@/bus"
 import { BusEvent } from "@/bus/bus-event"
-import { GlobalBus } from "@/bus/global"
+import { GlobalBus, matchesGlobalEventDirectory } from "@/bus/global"
 import { toolProgressSuperseded } from "@/session/tool-part-facts"
 import { NativeAgentInfoSchema } from "@/agent/native-agent-info"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
@@ -82,6 +82,7 @@ import { acquireExternalDeletionWatcher, createSessionDeletionDeduplicator } fro
 
 type ProjectEventSSEInput = {
   directory?: string
+  audienceDirectories?: readonly string[]
   payload?: { type?: string; properties?: unknown }
 }
 
@@ -94,7 +95,7 @@ export function createProjectEventSSEListener(input: {
   | { status: "accepted"; eventType: string } {
   const acceptSessionDeletion = createSessionDeletionDeduplicator()
   return (event) => {
-    if (event.directory !== input.directory || !event.payload) return { status: "ignored" }
+    if (!matchesGlobalEventDirectory(event, input.directory) || !event.payload) return { status: "ignored" }
     if (!acceptSessionDeletion(event.payload)) return { status: "ignored" }
     if (toolProgressSuperseded(event.payload)) return { status: "ignored" }
     const eventType = typeof event.payload.type === "string" ? event.payload.type : ""
@@ -730,7 +731,9 @@ export function AppRoutes() {
             }),
           )
           try {
-            GlobalBus.on("event", listener, { matches: (event) => event.directory === directory })
+            GlobalBus.on("event", listener, {
+              matches: (event) => matchesGlobalEventDirectory(event, directory),
+            })
             unsub = () => GlobalBus.off("event", listener)
 
             await writeData(JSON.stringify(serverEventPayload(ServerEvent.Connected, {})))

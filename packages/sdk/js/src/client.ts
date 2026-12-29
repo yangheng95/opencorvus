@@ -33,6 +33,7 @@ function withDirectoryQuery(request: Request, directory: string, route: string) 
   const url = new URL(request.url)
   if (!routeRequiresProjectDirectory(route, request.method) && !isTaskRecordReadRoute(route, request.method)) return request
   if (url.searchParams.has("directory")) return request
+  if (request.headers.get("x-opencorvus-directory")?.trim()) return request
   assertWellFormedUnicode(directory, "project directory")
   url.searchParams.set("directory", directory)
   return new Request(url, request)

@@ -19,7 +19,13 @@ import {
   AutomationService,
 } from "@/scheduler/automation-service"
 
-import { AutomationRequestID, CreateAutomationBody, UpdateAutomationBody, AutomationTargetSchema as AutomationTarget } from "@/scheduler/automation/commands"
+import {
+  AutomationRequestID,
+  AutomationRevisionID,
+  CreateAutomationBody,
+  UpdateAutomationBody,
+  AutomationTargetSchema as AutomationTarget,
+} from "@/scheduler/automation/commands"
 import { InvalidAutomationRecurrenceError } from "@/scheduler/recurrence"
 import { Provider } from "@/provider/provider"
 
@@ -386,7 +392,7 @@ export function GlobalAutomationRoutes() {
         "query",
         z
           .object({
-            expectedRevisionId: z.string().min(1),
+            expectedRevisionId: AutomationRevisionID,
             requestID: AutomationRequestID.optional(),
           })
           .strict(),

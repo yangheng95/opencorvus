@@ -373,6 +373,7 @@ export function executionModeIssue(input: { scope?: string; executionMode?: stri
 }
 
 const nonBlank = z.string().min(1).regex(/\S/, "Must contain non-whitespace text")
+export const AutomationRevisionID = nonBlank
 const automationModel = z.object({ providerID: nonBlank, modelID: nonBlank }).strict()
 const projectTargetSchema = z
   .object({
@@ -488,7 +489,7 @@ const AUTOMATION_EDITABLE_KEYS = [
 export const UpdateAutomationBody = definition
   .partial()
   .extend({
-    expectedRevisionId: nonBlank,
+    expectedRevisionId: AutomationRevisionID,
     requestID,
     model: automationModel.nullable().optional(),
     reasoningEffort: nonBlank.nullable().optional(),

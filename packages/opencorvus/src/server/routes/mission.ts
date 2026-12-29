@@ -12,6 +12,7 @@ import {
   ensureMissionSession,
   assertMissionExpertSquadSnapshot,
   MissionExpertSquadSnapshotMismatchError,
+  findDeletedMissionSession,
   findExistingMissionSession,
   firstMissionWakeID,
   getMissionSessionByDirectory,
@@ -37,6 +38,7 @@ import { requestID as resolveRequestID, resolveIdempotentRequestID } from "../er
 import { PersistedProjectContext } from "@/server/persisted-project-context"
 import { NotFoundError } from "@/storage/db"
 import { ArchivedSessionMutationError, assertArchiveTarget } from "@/session/archive-target"
+import { ProjectConversationCreationUnavailableError } from "@/session/deletion-cleanup"
 import { ArchiveDeleteQuery, ArchiveDeleteBody, HttpEmptyQuery } from "../query-schema"
 import {
   TaskArchiveRequestBody,
@@ -444,6 +446,10 @@ export function MissionRoutes() {
             "MissionExecutionWakeInputConflictError",
             "AttachmentMediaTypeConflictError",
           ),
+          410: {
+            description: "The Mission created for this first-launch request ID was deleted",
+            content: { "application/json": { schema: resolver(ProjectConversationCreationUnavailableError.Schema) } },
+          },
           503: AuthReadUnavailableResponse,
         },
       }),
@@ -458,6 +464,15 @@ export function MissionRoutes() {
         const existingSession = existingSessionID ? await Session.get(existingSessionID) : undefined
         if (!firstLaunch && !existingSession) {
           throw new NotFoundError({ message: `Mission not found: ${missionID}` })
+        }
+        if (firstLaunch && !existingSession) {
+          const deletedSessionID = findDeletedMissionSession({ missionID, directory: Instance.directory })
+          if (deletedSessionID) {
+            throw new ProjectConversationCreationUnavailableError({
+              message: `Mission ${missionID} was deleted.`,
+              sessionID: deletedSessionID,
+            })
+          }
         }
         const configPatch = missionWakePatch(input.model, input.variant)
         const resolveLaunchSquads = async () => {

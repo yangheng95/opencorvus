@@ -1,4 +1,5 @@
 import z from "zod"
+import path from "node:path"
 import { BusEvent } from "@/bus/bus-event"
 import { Log } from "@/util/log"
 import { randomUUID } from "node:crypto"
@@ -8,8 +9,30 @@ import type { Envelope } from "./bus-subscriptions"
 type GlobalPayload = Envelope<Record<string, unknown>>
 export type GlobalEvent = {
   directory?: string
+  /** Additional Project worktree directories that should observe this same single
+   *  event occurrence on `/event` without duplicating `/global/event` or durable outbox facts. */
+  audienceDirectories?: readonly string[]
   payload: Omit<GlobalPayload, "occurrenceID"> & Partial<Pick<GlobalPayload, "occurrenceID">>
 }
+
+function normalizeGlobalDirectory(directory: string): string {
+  const resolved = path.resolve(directory)
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved
+}
+
+export function matchesGlobalEventDirectory(
+  event: Pick<GlobalEvent, "directory" | "audienceDirectories">,
+  directory: string,
+): boolean {
+  const target = normalizeGlobalDirectory(directory)
+  if (event.directory && normalizeGlobalDirectory(event.directory) === target) return true
+  return Boolean(event.audienceDirectories?.some((entry) => normalizeGlobalDirectory(entry) === target))
+}
+
+type GlobalEventAudienceResolver = (
+  properties: Record<string, unknown>,
+  directory: string,
+) => readonly string[] | undefined
 
 export function validateDurableSubscriptionID(id: string): void {
   if (!id.trim()) throw new TypeError("Durable Bus subscription durableID must be non-empty")
@@ -62,7 +85,34 @@ class GlobalEventBus {
     occurrenceID: string
     pending: Map<string, { id: string; durable: boolean; source?: string }>
   }>()
+  private readonly audienceResolvers = new Map<string, GlobalEventAudienceResolver>()
   private sequence = 0
+
+  registerEventAudienceResolver(eventType: string, resolver: GlobalEventAudienceResolver): void {
+    this.audienceResolvers.set(eventType, resolver)
+  }
+
+  resolveAudienceDirectories(
+    eventType: string,
+    properties: Record<string, unknown>,
+    directory: string,
+  ): readonly string[] | undefined {
+    const resolver = this.audienceResolvers.get(eventType)
+    if (!resolver) return undefined
+    try {
+      const resolved = resolver(properties, directory)
+      if (!resolved?.length) return undefined
+      const unique = Array.from(new Set(resolved.filter((entry) => entry && entry !== directory)))
+      return unique.length > 0 ? unique : undefined
+    } catch (error) {
+      log.warn("global bus audience directory resolver failed", {
+        eventType,
+        directory,
+        error: errorMessage(error),
+      })
+      return undefined
+    }
+  }
 
   on(
     eventName: "event",
@@ -144,8 +194,23 @@ class GlobalEventBus {
     }
   }
 
+  private enrichEvent(event: GlobalEvent): GlobalEvent {
+    if (!event?.directory || event.audienceDirectories || !event.payload?.type) return event
+    const audienceDirectories = this.resolveAudienceDirectories(
+      event.payload.type,
+      event.payload.properties as Record<string, unknown>,
+      event.directory,
+    )
+    if (!audienceDirectories) return event
+    return {
+      ...event,
+      audienceDirectories,
+    }
+  }
+
   private async dispatchEvent(eventName: "event", args: GlobalBusEvents["event"]) {
-    const event = args[0]
+    const event = this.enrichEvent(args[0])
+    const enrichedArgs: GlobalBusEvents["event"] = [event]
     const listeners: Array<{
       eventName: "event"
       callback: (...args: GlobalBusEvents["event"]) => unknown
@@ -175,7 +240,7 @@ class GlobalEventBus {
           source: registration.source,
         })
         try {
-          await Reflect.apply(registration.callback, this, args)
+          await Reflect.apply(registration.callback, this, enrichedArgs)
         } finally {
           pending?.delete(registration.id)
         }
@@ -218,7 +283,8 @@ class GlobalEventBus {
     return this.durableListeners.size > 0
   }
 
-  deliveryTargets(eventName: "event", event: GlobalEvent) {
+  deliveryTargets(eventName: "event", rawEvent: GlobalEvent) {
+    const event = this.enrichEvent(rawEvent)
     const matched: Array<{
       id: string
       durable: boolean

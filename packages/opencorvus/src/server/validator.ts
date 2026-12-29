@@ -160,6 +160,8 @@ export const validateEmptyOptionalJsonBody: MiddlewareHandler = async (c, next) 
   return next()
 }
 
+const JSON_MEDIA_TYPE_PATTERN = /^application\/(?:[a-z0-9.+-]+\+)?json$/i
+
 export function validator<
   Target extends Parameters<typeof openapiValidator>[0],
   Schema extends Parameters<typeof openapiValidator>[1],
@@ -170,14 +172,22 @@ export function validator<
   if (target === "json") {
     const wrapped: MiddlewareHandler = async (c, next) => {
       let text: string
+      let byteLength = 0
       try {
         const bytes = await c.req.raw.clone().arrayBuffer()
+        byteLength = bytes.byteLength
         text = fatalUtf8Decoder.decode(bytes)
       } catch (error) {
         if (error instanceof TypeError) {
           return c.json(badRequestBody("Request body must be valid UTF-8 JSON"), 400)
         }
         throw error
+      }
+      if (byteLength > 0) {
+        const mediaType = c.req.header("content-type")?.split(";", 1)[0]?.trim() ?? ""
+        if (!JSON_MEDIA_TYPE_PATTERN.test(mediaType)) {
+          return c.json(badRequestBody("Request body must use Content-Type: application/json"), 400)
+        }
       }
       const duplicateKey = text ? findDuplicateJsonObjectKey(text) : undefined
       if (duplicateKey !== undefined) {
