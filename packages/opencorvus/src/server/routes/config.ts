@@ -209,6 +209,7 @@ export const ConfigRoutes = lazy(() =>
           },
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", NetworkProxyTestRequest),
       async (c) => {
         const { proxy } = c.req.valid("json")

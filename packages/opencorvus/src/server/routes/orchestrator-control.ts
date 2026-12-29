@@ -297,6 +297,7 @@ export function orchestratorControl() {
         },
       }),
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         return c.json(await EngineService.getSessionTrace(c.req.valid("param").sessionID))
       },

@@ -9,9 +9,14 @@ export const ConfigCommand = cmd({
     const { Config } = await import("../../../config/config")
     const { configForDisplay } = await import("../../config-display")
     const { bootstrap } = await import("../../bootstrap")
-    await bootstrap(process.cwd(), async () => {
-      const config = await Config.get()
-      process.stdout.write(JSON.stringify(configForDisplay(config), null, 2) + EOL)
-    })
+    await bootstrap(
+      process.cwd(),
+      async () => {
+        const config = await Config.get()
+        process.stdout.write(JSON.stringify(configForDisplay(config), null, 2) + EOL)
+      },
+      "runtime",
+      { persistRegistration: false },
+    )
   },
 })

@@ -6,6 +6,7 @@ import {
   compoundCursor,
   compoundCursorDescription,
   HttpCursorTime,
+  HttpEmptyQuery,
   HttpOptionalDirectoryQuery,
   HttpQueryBoolean,
   HttpQueryLimit,
@@ -330,6 +331,7 @@ export function WorkLedgerRoutes() {
             }
           }),
       ),
+      validator("query", HttpEmptyQuery),
       async (c) => c.json(await readWorkLedgerSelection({ ...c.req.valid("param"), directory: Instance.directory })),
     )
     .patch(
@@ -344,6 +346,7 @@ export function WorkLedgerRoutes() {
         },
       }),
       validator("param", z.object({ projectID: z.string().min(1) })),
+      validator("query", HttpEmptyQuery),
       validator("json", WorkLedgerPinInput),
       async (c) => {
         const { projectID } = c.req.valid("param")
@@ -398,6 +401,7 @@ export function WorkLedgerRoutes() {
             }
           }),
       ),
+      validator("query", HttpEmptyQuery),
       validator("json", WorkLedgerPinInput),
       async (c) => {
         const { kind, itemID } = c.req.valid("param")

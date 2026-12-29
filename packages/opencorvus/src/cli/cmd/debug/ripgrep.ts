@@ -1,11 +1,12 @@
 import { EOL } from "os"
+import { CliInputError } from "../../error"
 import { cmd } from "../cmd"
 
 function parseRipgrepLimit(value: number | undefined, minimum: 0 | 1): number | undefined {
   if (value === undefined) return undefined
   if (!Number.isInteger(value) || value < minimum) {
     const constraint = minimum === 0 ? "a non-negative integer" : "a positive integer"
-    throw new Error(`Invalid --limit value: ${value} (must be ${constraint})`)
+    throw new CliInputError({ message: `Invalid --limit value: ${value} (must be ${constraint})` })
   }
   return value
 }
@@ -29,9 +30,14 @@ const TreeCommand = cmd({
     const { readProjectDirectoryTree } = await import("../../../file/project-directory-tree")
     const { Instance } = await import("../../../project/instance")
     const { bootstrap } = await import("../../bootstrap")
-    await bootstrap(process.cwd(), async () => {
-      process.stdout.write((await readProjectDirectoryTree({ cwd: Instance.directory, limit })) + EOL)
-    })
+    await bootstrap(
+      process.cwd(),
+      async () => {
+        process.stdout.write((await readProjectDirectoryTree({ cwd: Instance.directory, limit })) + EOL)
+      },
+      "runtime",
+      { persistRegistration: false },
+    )
   },
 })
 
@@ -58,20 +64,25 @@ const FilesCommand = cmd({
     const { Ripgrep } = await import("../../../file/ripgrep")
     const { Instance } = await import("../../../project/instance")
     const { bootstrap } = await import("../../bootstrap")
-    await bootstrap(process.cwd(), async () => {
-      const files: string[] = []
-      if (limit !== 0) {
-        for await (const file of Ripgrep.filesForHost({
-          cwd: Instance.directory,
-          glob: args.glob ? [args.glob] : undefined,
-        })) {
-          if (query && !file.replaceAll("\\", "/").toLowerCase().includes(query)) continue
-          files.push(file)
-          if (limit !== undefined && files.length >= limit) break
+    await bootstrap(
+      process.cwd(),
+      async () => {
+        const files: string[] = []
+        if (limit !== 0) {
+          for await (const file of Ripgrep.filesForHost({
+            cwd: Instance.directory,
+            glob: args.glob ? [args.glob] : undefined,
+          })) {
+            if (query && !file.replaceAll("\\", "/").toLowerCase().includes(query)) continue
+            files.push(file)
+            if (limit !== undefined && files.length >= limit) break
+          }
         }
-      }
-      if (files.length > 0) process.stdout.write(files.join(EOL) + EOL)
-    })
+        if (files.length > 0) process.stdout.write(files.join(EOL) + EOL)
+      },
+      "runtime",
+      { persistRegistration: false },
+    )
   },
 })
 

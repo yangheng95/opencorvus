@@ -4,6 +4,7 @@ import { commands } from "../command-info"
 import type { Argv } from "yargs"
 import type { Database as BunDatabase } from "bun:sqlite"
 import { UI } from "../ui"
+import { CliInputError } from "../error"
 import { resolveDbOutputFormat, runErrorObject, writeRunError } from "../run-error"
 export { resolveDbOutputFormat } from "../run-error"
 import { coerceSingleChoice } from "./attach-options"
@@ -44,7 +45,9 @@ export function assertSingleSqlStatement(sqlText: string): void {
       continue
     }
     if (sawTerminator) {
-      throw new Error("db query accepts only a single read-only SQL statement; remove trailing statements after ';'")
+      throw new CliInputError({
+        message: "db query accepts only a single read-only SQL statement; remove trailing statements after ';'",
+      })
     }
     if (ch === ";") {
       if (sawStatementToken) sawTerminator = true
@@ -84,9 +87,9 @@ export function encodeDbJsonCell(value: unknown, context?: { row: number; column
   }
   if (typeof value === "number" && !Number.isFinite(value)) {
     const location = context ? ` at row ${context.row + 1}, column "${context.column}"` : ""
-    throw new Error(
-      `JSON output cannot represent non-finite number (${String(value)})${location}; use --format tsv or convert in SQL`,
-    )
+    throw new CliInputError({
+      message: `JSON output cannot represent non-finite number (${String(value)})${location}; use --format tsv or convert in SQL`,
+    })
   }
   return value
 }
@@ -118,9 +121,9 @@ export function formatDbQueryOutput(
       else seen.add(column)
     }
     if (duplicates.size > 0) {
-      throw new Error(
-        `JSON output cannot represent duplicate column names (${[...duplicates].join(", ")}); alias columns uniquely or use --format tsv`,
-      )
+      throw new CliInputError({
+        message: `JSON output cannot represent duplicate column names (${[...duplicates].join(", ")}); alias columns uniquely or use --format tsv`,
+      })
     }
     const objects = rows.map((row, rowIndex) =>
       Object.fromEntries(
@@ -161,14 +164,22 @@ const QueryCommand = cmd({
       })
   },
   handler: async (args: { query?: string; format?: string; json?: boolean }) => {
-    const outputFormat = resolveDbOutputFormat({ format: args.format, json: args.json })
+    let outputFormat: "json" | "tsv"
+    try {
+      outputFormat = resolveDbOutputFormat({ format: args.format, json: args.json })
+    } catch (error) {
+      if (error instanceof TypeError) {
+        throw new CliInputError({ message: error.message }, { cause: error })
+      }
+      throw error
+    }
     const { Database } = await import("../../storage/db")
     const raw = args.query?.trim() ?? ""
-    if (!raw) throw new Error("db query requires a nonempty SQL query")
+    if (!raw) throw new CliInputError({ message: "db query requires a nonempty SQL query" })
     if (/^[A-Za-z][A-Za-z0-9_-]*$/.test(raw)) {
-      throw new Error(
-        `Unknown db subcommand "${raw}". Use \`opencorvus db doctor\`, \`opencorvus db repair\`, \`opencorvus db path\`, or pass a read-only SQL statement (e.g. \`opencorvus db "SELECT 1"\`).`,
-      )
+      throw new CliInputError({
+        message: `Unknown db subcommand "${raw}". Use \`opencorvus db doctor\`, \`opencorvus db repair\`, \`opencorvus db path\`, or pass a read-only SQL statement (e.g. \`opencorvus db "SELECT 1"\`).`,
+      })
     }
     assertSingleSqlStatement(raw)
     const { Database: BunDatabase } = await import("bun:sqlite")
@@ -210,7 +221,12 @@ const QueryCommand = cmd({
         : error
       failed = true
     }
-    if (failed) throw failure
+    if (failed) {
+      if (failure instanceof Error && "code" in failure && failure.code === "SQLITE_ERROR") {
+        throw new CliInputError({ message: `${failure.message} (SQLITE_ERROR)` }, { cause: failure })
+      }
+      throw failure
+    }
 
     const output = formatDbQueryOutput(columns, rows, outputFormat)
     if (output) console.log(output)

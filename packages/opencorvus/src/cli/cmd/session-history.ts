@@ -9,6 +9,7 @@ import { EOL } from "os"
 import path from "path"
 import { targetOptions } from "../run-options"
 import { coerceOutputPath } from "../output/result"
+import { CliInputError } from "../error"
 
 export function targetDirectory(dir?: string): string {
   const raw: unknown = dir
@@ -207,11 +208,13 @@ export const SessionImportRolloutCommand = cmd({
     try {
       raw = await fs.readFile(filePath, "utf8")
     } catch (error) {
-      throw new Error(
-        local(
-          `Failed to read rollout file ${filePath}: ${error instanceof Error ? error.message : String(error)}`,
-          `读取记录文件 ${filePath} 失败：${error instanceof Error ? error.message : String(error)}`,
-        ),
+      throw new CliInputError(
+        {
+          message: local(
+            `Failed to read rollout file ${filePath}: ${error instanceof Error ? error.message : String(error)}`,
+            `读取记录文件 ${filePath} 失败：${error instanceof Error ? error.message : String(error)}`,
+          ),
+        },
         { cause: error },
       )
     }
@@ -245,6 +248,7 @@ export const SessionImportRolloutCommand = cmd({
         )
       },
       "identity",
+      { persistRegistration: false },
     )
   },
 })
@@ -362,28 +366,46 @@ export const SessionSubmitCommand = cmd({
       })
       .option("dir", targetOptions.dir),
   handler: async (args) => {
-    const { Plugin } = await import("@/plugin")
-    const { bootstrap } = await import("../bootstrap")
-    await bootstrap(targetDirectory(args.dir), async () => {
-      let rawParsed: unknown
-      try {
-        rawParsed = JSON.parse(args.op)
-      } catch (error) {
-        throw new Error(
-          local(
+    let rawParsed: unknown
+    try {
+      rawParsed = JSON.parse(args.op)
+    } catch (error) {
+      throw new CliInputError(
+        {
+          message: local(
             `Invalid --op JSON: ${error instanceof Error ? error.message : String(error)}`,
             `--op 的 JSON 无效，${error instanceof Error ? error.message : String(error)}`,
           ),
-          {
-            cause: error,
-          },
-        )
-      }
-      const op = HarnessOpSchema.parse(rawParsed)
-      const port = await Plugin.openHarnessPort(args.sessionID)
-      const receipt = await port.submit(op)
-      process.stdout.write(JSON.stringify(receipt) + EOL)
-    })
+        },
+        { cause: error },
+      )
+    }
+    const parsedOp = HarnessOpSchema.safeParse(rawParsed)
+    if (!parsedOp.success) {
+      const issue = parsedOp.error.issues[0]
+      const fieldPath = issue && issue.path.length > 0 ? `${issue.path.join(".")}: ` : ""
+      throw new CliInputError(
+        {
+          message: local(
+            `Invalid --op payload: ${fieldPath}${issue?.message ?? "invalid HarnessOp"}`,
+            `--op 载荷无效：${fieldPath}${issue?.message ?? "invalid HarnessOp"}`,
+          ),
+        },
+        { cause: parsedOp.error },
+      )
+    }
+    const { Plugin } = await import("@/plugin")
+    const { bootstrap } = await import("../bootstrap")
+    await bootstrap(
+      targetDirectory(args.dir),
+      async () => {
+        const port = await Plugin.openHarnessPort(args.sessionID)
+        const receipt = await port.submit(parsedOp.data)
+        process.stdout.write(JSON.stringify(receipt) + EOL)
+      },
+      "runtime",
+      { persistRegistration: false },
+    )
   },
 })
 

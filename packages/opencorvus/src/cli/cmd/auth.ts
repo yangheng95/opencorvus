@@ -4,6 +4,7 @@ import { local, number, localized, t } from "../interactive/i18n"
 import { cmd } from "./cmd"
 import type * as prompts from "@clack/prompts"
 import { UI } from "../ui"
+import { CliInputError } from "../error"
 import path from "path"
 import os from "os"
 import fs from "node:fs/promises"
@@ -530,7 +531,9 @@ const AuthExportCommand = cmd({
     }),
   async handler(args) {
     if (args.provider !== undefined && !args.provider.trim()) {
-      throw new Error("Provider ID must not be empty or whitespace-only when explicitly specified")
+      throw new CliInputError({
+        message: "Provider ID must not be empty or whitespace-only when explicitly specified",
+      })
     }
     const { Auth } = await import("../../auth")
     const all = await Auth.all()

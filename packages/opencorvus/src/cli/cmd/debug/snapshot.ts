@@ -41,6 +41,7 @@ const PatchCommand = cmd({
         console.log(await Snapshot.patch(args.hash))
       },
       "identity",
+      { persistRegistration: false },
     )
   },
 })
@@ -63,6 +64,7 @@ const DiffCommand = cmd({
         console.log(await Snapshot.diff(args.hash))
       },
       "identity",
+      { persistRegistration: false },
     )
   },
 })

@@ -56,10 +56,12 @@ export function squadUpdates() {
       }),
       validator(
         "query",
-        z.object({
-          id: ExpertSquadIDSchema,
-          installationScope: ExpertSquadPackageLocations.InstallationScopeSchema,
-        }),
+        z
+          .object({
+            id: ExpertSquadIDSchema,
+            installationScope: ExpertSquadPackageLocations.InstallationScopeSchema,
+          })
+          .strict(),
       ),
       async (c) => {
         const input = c.req.valid("query")
@@ -83,6 +85,7 @@ export function squadUpdates() {
           400: badRequestOrNamedErrorResponse("Expert squad configuration update rejected", "ExpertSquadPackageError"),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", ExpertSquadConfigurationUpdateSchema),
       async (c) => {
         const input = c.req.valid("json")
@@ -116,6 +119,7 @@ export function squadUpdates() {
           400: badRequestOrNamedErrorResponse("Multica squad catalog rejected", "ExpertSquadPackageError"),
         },
       }),
+      validator("query", HttpEmptyQuery),
       async (c) =>
         c.json(
           await packageRoute(() => MulticaExpertSquadImport.catalog({ projectDirectory: Instance.project.worktree })),
@@ -140,6 +144,7 @@ export function squadUpdates() {
           400: badRequestOrNamedErrorResponse("Multica squad preview rejected", "ExpertSquadPackageError"),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", MulticaPreviewInput),
       async (c) => {
         const input = c.req.valid("json")
@@ -219,6 +224,7 @@ export function squadUpdates() {
           400: badRequestOrNamedErrorResponse("Expert squad bundled repair rejected", "ExpertSquadPackageError"),
         },
       }),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         await assertEmptyJsonBody(c.req, "Expert squad bundled repair")
         return c.json(
@@ -246,6 +252,7 @@ export function squadUpdates() {
           409: namedErrorResponse("Expert squad package changed", "ExpertSquadPackageMutationConflictError"),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", UpdateInput),
       async (c) => {
         const input = c.req.valid("json")
@@ -302,6 +309,7 @@ export function squadUpdates() {
           503: AuthReadUnavailableResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", UninstallInput),
       async (c) => {
         const input = c.req.valid("json")

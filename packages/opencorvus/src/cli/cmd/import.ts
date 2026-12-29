@@ -6,6 +6,7 @@ import { commands } from "../command-info"
 import type { Argv } from "yargs"
 import { targetOptions } from "./run"
 import { attachDirectory } from "./attach"
+import { CliInputError } from "../error"
 import { cmd } from "./cmd"
 import { EOL } from "os"
 
@@ -121,32 +122,55 @@ export async function readSessionImportFile(file: string) {
 export async function resolveImportDirectory(rawDir?: string): Promise<string> {
   const directory = attachDirectory(rawDir)
   if (!(await stat(directory).catch(() => undefined))?.isDirectory()) {
-    throw new Error(t("invalidDir", { path: directory }))
+    throw new CliInputError({ message: t("invalidDir", { path: directory }) })
   }
   return directory
 }
 
+function buildImportDirectoryMismatchError(input: {
+  file: string
+  sessionID: string
+  expectedDir: string
+  targetDirectory: string
+}) {
+  return new ImportProjectDirectoryMismatchError({
+    file: input.file,
+    sessionID: input.sessionID,
+    snapshotDirectory: input.expectedDir,
+    targetDirectory: input.targetDirectory,
+    message: local(
+      `Session snapshot ${input.sessionID} belongs to project directory "${input.expectedDir}", not "${input.targetDirectory}". Re-run with \`--dir "${input.expectedDir}"\`.`,
+      `会话快照 ${input.sessionID} 属于项目目录 "${input.expectedDir}"，与当前目录 "${input.targetDirectory}" 不匹配。请使用 \`--dir "${input.expectedDir}"\` 重新导入。`,
+    ),
+  })
+}
+
 export async function importSessionFromFile(file: string, rawDir?: string): Promise<string> {
+  const directory = await resolveImportDirectory(rawDir)
+  const exportData = await readSessionImportFile(file)
+  const { Project } = await import("../../project/project")
   const { Session } = await import("../../session")
   const { Instance } = await import("../../project/instance")
   const { bootstrap } = await import("../bootstrap")
-  const directory = await resolveImportDirectory(rawDir)
+  const preview = await Project.fromDirectory(directory, { persistRegistration: false })
+  if (exportData.info.projectID !== preview.project.id) {
+    throw buildImportDirectoryMismatchError({
+      file,
+      sessionID: exportData.info.id,
+      expectedDir: exportData.info.directory,
+      targetDirectory: directory,
+    })
+  }
   let importedID = ""
   await bootstrap(
     directory,
     async () => {
-      const exportData = await readSessionImportFile(file)
       if (exportData.info.projectID !== Instance.project.id) {
-        const expectedDir = exportData.info.directory
-        throw new ImportProjectDirectoryMismatchError({
+        throw buildImportDirectoryMismatchError({
           file,
           sessionID: exportData.info.id,
-          snapshotDirectory: expectedDir,
+          expectedDir: exportData.info.directory,
           targetDirectory: directory,
-          message: local(
-            `Session snapshot ${exportData.info.id} belongs to project directory "${expectedDir}", not "${directory}". Re-run with \`--dir "${expectedDir}"\`.`,
-            `会话快照 ${exportData.info.id} 属于项目目录 "${expectedDir}"，与当前目录 "${directory}" 不匹配。请使用 \`--dir "${expectedDir}"\` 重新导入。`,
-          ),
         })
       }
       await Session.importSnapshot(exportData)

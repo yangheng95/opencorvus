@@ -82,6 +82,7 @@ export function orchestratorMutations() {
         },
       }),
       validator("param", z.object({ interactionID: Interaction.shape.id })),
+      validator("query", HttpEmptyQuery),
       validator("json", UserReplyInteractionInput.omit({ userInput: true })),
       async (c) => {
         const interactionID = c.req.valid("param").interactionID
@@ -130,6 +131,7 @@ export function orchestratorMutations() {
         },
       }),
       validator("param", z.object({ interactionID: Interaction.shape.id })),
+      validator("query", HttpEmptyQuery),
       validator("json", UserRejectInteractionInput.omit({ userInput: true })),
       async (c) => {
         const interactionID = c.req.valid("param").interactionID
@@ -165,6 +167,7 @@ export function orchestratorMutations() {
         },
       }),
       validator("param", z.object({ goalID: z.string() })),
+      validator("query", HttpEmptyQuery),
       validator("json", UpdateGoalTitleInput),
       async (c) => {
         return c.json(await EngineService.updateGoalTitle(c.req.valid("param").goalID, c.req.valid("json")))
@@ -190,6 +193,7 @@ export function orchestratorMutations() {
         },
       }),
       validator("param", z.object({ goalID: z.string() })),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         return c.json(
           await EngineService.deleteGoal(c.req.valid("param").goalID, {

@@ -8,6 +8,7 @@ import type { Argv } from "yargs"
 import { cmd } from "./cmd"
 import type { Session } from "../../session"
 import { UI } from "../ui"
+import { CliInputError, CliValidationTypeError } from "../error"
 import { Locale } from "../../util/locale"
 import { Flag } from "../../flag/flag"
 import { EOL } from "os"
@@ -120,42 +121,44 @@ const SessionForkCommand = cmd({
         describe: local("output forked session metadata as JSON", "以 JSON 输出派生会话元数据"),
         default: false,
       })
-      .option("dir", targetOptions.dir),
+      .option("dir", targetOptions.dir)
+      .check((args) => {
+        const parsedSession = Identifier.schema("session").safeParse(args.sessionID)
+        if (!parsedSession.success) {
+          throw new CliValidationTypeError(
+            `Invalid sessionID: ${parsedSession.error.issues[0]?.message ?? "Invalid canonical session identifier"}`,
+          )
+        }
+        if (args.through !== undefined && args.before !== undefined) {
+          throw new CliValidationTypeError(
+            "Cannot combine --through and --before; choose either an inclusive or exclusive message boundary.",
+          )
+        }
+        if (args.through !== undefined && !Identifier.isCanonical("message", args.through)) {
+          throw new CliValidationTypeError("Invalid --through message ID: Invalid canonical message identifier")
+        }
+        if (args.before !== undefined && !Identifier.isCanonical("message", args.before)) {
+          throw new CliValidationTypeError("Invalid --before message ID: Invalid canonical message identifier")
+        }
+        return true
+      }),
   handler: async (args) => {
-    const parsedSession = Identifier.schema("session").safeParse(args.sessionID)
-    if (!parsedSession.success) {
-      throw new TypeError(`Invalid sessionID: ${parsedSession.error.issues[0]?.message ?? "Invalid canonical session identifier"}`)
-    }
-    if (args.through !== undefined && args.before !== undefined) {
-      throw new Error(
-        "Cannot combine --through and --before; choose either an inclusive or exclusive message boundary.",
-      )
-    }
-    if (args.through !== undefined) {
-      if (!Identifier.isCanonical("message", args.through)) {
-        throw new TypeError("Invalid --through message ID: Invalid canonical message identifier")
-      }
-    }
-    if (args.before !== undefined) {
-      if (!Identifier.isCanonical("message", args.before)) {
-        throw new TypeError("Invalid --before message ID: Invalid canonical message identifier")
-      }
-    }
+    const parsedSessionID = Identifier.schema("session").parse(args.sessionID)
     const { Session } = await import("../../session")
     let validatedTitle: string | undefined
     if (args.title !== undefined) {
       const parsedTitle = Session.TitleSchema.safeParse(args.title)
       if (!parsedTitle.success) {
-        throw new TypeError(
-          `Invalid --title: ${parsedTitle.error.issues[0]?.message ?? "Title must be 1 to 200 non-blank characters"}`,
-        )
+        throw new CliInputError({
+          message: `Invalid --title: ${parsedTitle.error.issues[0]?.message ?? "Title must be 1 to 200 non-blank characters"}`,
+        })
       }
       validatedTitle = parsedTitle.data
     }
     const { Plugin } = await import("@/plugin")
     const { bootstrap } = await import("../bootstrap")
     await bootstrap(targetDirectory(args.dir), async () => {
-      const port = await Plugin.openHarnessPort(parsedSession.data)
+      const port = await Plugin.openHarnessPort(parsedSessionID)
       const receipt = await port.submit({
         type: "fork",
         ...(args.before !== undefined ? { messageID: args.before } : {}),
@@ -182,7 +185,7 @@ const SessionForkCommand = cmd({
           }${EOL}`,
         )
       }
-    }, "identity")
+    }, "identity", { persistRegistration: false })
   },
 })
 
@@ -270,7 +273,7 @@ const SessionRewindCommand = cmd({
       if (!args.apply && !args.fork) {
         process.stdout.write(t("previewKey", { token: result.previewToken }) + EOL + t("needPreview") + EOL)
       }
-    }, "identity")
+    }, "identity", { persistRegistration: false })
   },
 })
 
@@ -345,48 +348,53 @@ const SessionDeleteCommand = cmd({
       .option("dir", targetOptions.dir)
       .check((args) => {
         validateSessionDeleteSelector(args)
+        if (args.sessionID !== undefined) {
+          const parsedSession = Identifier.schema("session").safeParse(args.sessionID)
+          if (!parsedSession.success) {
+            throw new CliValidationTypeError(
+              `Invalid sessionID: ${parsedSession.error.issues[0]?.message ?? "Invalid canonical session identifier"}`,
+            )
+          }
+        }
         return true
       }),
   handler: async (args) => {
+    const validatedSessionID = args.sessionID ? Identifier.schema("session").parse(args.sessionID) : undefined
     const { Session } = await import("../../session")
     const { bootstrap } = await import("../bootstrap")
     const prompts = await import("@clack/prompts")
     const { EngineService } = await import("@/task-api")
     await bootstrap(targetDirectory(args.dir), async () => {
       const { Instance } = await import("../../project/instance")
-      const roots = args.sessionID ? [] : deletionCandidates(Session.listGlobal, Instance.project.id, Instance.directory)
+      const roots = validatedSessionID ? [] : deletionCandidates(Session.listGlobal, Instance.project.id, Instance.directory)
       const term = args.search?.toLowerCase()
       const filtered =
         term === undefined
           ? roots
           : roots.filter((x) => x.title.toLowerCase().includes(term) || x.id.toLowerCase().includes(term))
 
-      if (!args.sessionID && filtered.length === 0) {
+      if (!validatedSessionID && filtered.length === 0) {
         console.log(local("No sessions found", "尚无会话，运行 opencorvus 新建会话。"))
         return
       }
 
       let targets: Session.Info[] = []
 
-      if (args.sessionID) {
-        const parsedSession = Identifier.schema("session").safeParse(args.sessionID)
-        if (!parsedSession.success) {
-          throw new TypeError(`Invalid sessionID: ${parsedSession.error.issues[0]?.message ?? "Invalid canonical session identifier"}`)
-        }
-        const session = await Session.get(parsedSession.data).catch((error) => {
+      if (validatedSessionID) {
+        const session = await Session.get(validatedSessionID).catch((error) => {
           if (NotFoundError.isInstance(error)) return null
           throw error
         })
         if (!session) {
-          UI.error(local(`Session not found: ${parsedSession.data}`, `未找到会话 ${parsedSession.data}`))
+          UI.error(local(`Session not found: ${validatedSessionID}`, `未找到会话 ${validatedSessionID}`))
           process.exitCode = ExitCode.FAILURE
           return
         }
         if (session.projectID !== Instance.project.id) {
           UI.error(
             local(
-              `Session ${args.sessionID} belongs to project "${session.directory}", not "${Instance.directory}". Re-run with --dir "${session.directory}".`,
-              `会话 ${args.sessionID} 属于项目“${session.directory}”，而非当前目录“${Instance.directory}”。请使用 --dir "${session.directory}" 重试。`,
+              `Session ${validatedSessionID} belongs to project "${session.directory}", not "${Instance.directory}". Re-run with --dir "${session.directory}".`,
+              `会话 ${validatedSessionID} 属于项目“${session.directory}”，而非当前目录“${Instance.directory}”。请使用 --dir "${session.directory}" 重试。`,
             ),
           )
           process.exitCode = ExitCode.FAILURE
@@ -395,11 +403,11 @@ const SessionDeleteCommand = cmd({
         targets = [session]
       }
 
-      if (!args.sessionID && args.all) {
+      if (!validatedSessionID && args.all) {
         targets = filtered
       }
 
-      if (!args.sessionID && !args.all) {
+      if (!validatedSessionID && !args.all) {
         const { requireInteractiveTerminal } = await import("../execution/session")
         requireInteractiveTerminal(
           local(
@@ -482,7 +490,7 @@ const SessionDeleteCommand = cmd({
           `已处理 ${number(targets.length)} 个会话，保留历史 ${retained} 个，物理删除 ${physical} 个，等待清理 ${residue} 个，保留授权审计 ${authorizationAudit} 个`,
         ),
       )
-    }, "identity")
+    }, "identity", { persistRegistration: false })
   },
 })
 

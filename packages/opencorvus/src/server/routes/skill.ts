@@ -296,6 +296,7 @@ export function SkillRoutes() {
           400: SkillMarketInputErrorResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", SkillManager.MarketInstallInput),
       async (c) => c.json(await SkillManager.installMarket(c.req.valid("json"))),
     )
@@ -466,6 +467,7 @@ export function SkillRoutes() {
           },
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", SkillManager.UpdateInput),
       async (c) => {
         try {
