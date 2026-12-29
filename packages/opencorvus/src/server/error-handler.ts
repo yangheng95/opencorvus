@@ -9,6 +9,7 @@ import { ProcessAbortedError } from "@opencorvus-ai/util/process"
 import { HTTPException } from "hono/http-exception"
 import type { Context } from "hono"
 import type { ContentfulStatusCode } from "hono/utils/http-status"
+import { isWellFormedUnicode, LONE_SURROGATE_MESSAGE } from "@/util/unicode-schema"
 import { Log } from "../util/log"
 import { Database, NotFoundError } from "../storage/db"
 import { archiveTargetChangedStatus, badRequestBody } from "./error"
@@ -57,6 +58,11 @@ export function readExplicitRequestIDHeader(
       message: `${headerName} header must be at most ${maxLength} characters`,
     })
   }
+  if (!isWellFormedUnicode(trimmed)) {
+    throw new HTTPException(400, {
+      message: `${headerName} header: ${LONE_SURROGATE_MESSAGE}`,
+    })
+  }
   return trimmed
 }
 
@@ -71,6 +77,11 @@ export function resolveIdempotentRequestID(
   }
   const normalizedBody = bodyRequestID?.trim() || undefined
   if (normalizedBody !== undefined) {
+    if (!isWellFormedUnicode(normalizedBody)) {
+      throw new HTTPException(400, {
+        message: `requestID body: ${LONE_SURROGATE_MESSAGE}`,
+      })
+    }
     candidates.push({ source: "requestID body", value: normalizedBody })
   }
   const first = candidates[0]

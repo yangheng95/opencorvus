@@ -2,6 +2,7 @@ import * as registration from "./registration-authority"
 import { acquireRegistrationAdmissions, capturePhysicalRegistrationAuthority } from "./registration-authority"
 import { projectLifecycle } from "@/application/execution"
 import { ProjectInstanceContext, ProjectReplayContext } from "./instance-context"
+import { isWellFormedUnicode, LONE_SURROGATE_MESSAGE } from "@/util/unicode-schema"
 import z from "zod"
 import { Filesystem } from "../util/filesystem"
 import path from "path"
@@ -772,6 +773,7 @@ export namespace Project {
     .string()
     .min(1)
     .regex(/\S/, "Project name must not be empty or whitespace-only")
+    .refine(isWellFormedUnicode, LONE_SURROGATE_MESSAGE)
     .trim()
 
   const UpdateIconSchema = ProjectContracts.Icon.meta({

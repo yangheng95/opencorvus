@@ -11,7 +11,13 @@ import { ProjectDirectoryAdmission } from "./directory-admission"
 import { iife } from "@/util/iife"
 import { Filesystem } from "@/util/filesystem"
 import { ProjectOpenLifecycle } from "./open-lifecycle"
-import { assertReplayOwner, ProjectReplayContext, type InstanceInit } from "./instance-context"
+import {
+  assertReplayOwner,
+  ProjectInstanceContext,
+  ProjectReplayContext,
+  type InstanceContext as Context,
+  type InstanceInit,
+} from "./instance-context"
 import { SchedulerTaskOwner } from "../scheduler/task-owner"
 import { lifecycleError } from "./lifecycle-error"
 import { sleepAbortable, awaitWithAbort } from "@/util/abort"
@@ -53,7 +59,7 @@ export function createInstanceAdmission(
   ) => Promise<void>,
 ): Pick<
   InstanceApi,
-  "provide" | "withRetainedProjectIdentities" | "provideProjectIdentity" | "tryProvideActive" | "forEachActive"
+  "provide" | "withRetainedProjectIdentities" | "provideProjectIdentity" | "tryProvideActive" | "forEachActive" | "ensureRegistered"
 > {
   const {
     closedProjectAdmissions,
@@ -70,6 +76,7 @@ export function createInstanceAdmission(
     prepareCapabilityPreflight,
     prepareInheritedCapabilityPreflight,
     refreshedContext,
+    runRegisteredBootstrap,
     bindOccurrence,
     touchEntry,
     retryRollbackCleanup,
@@ -303,6 +310,50 @@ export function createInstanceAdmission(
     return operation
   }
   return {
+    async ensureRegistered(): Promise<Context> {
+      const current = ProjectInstanceContext.use()
+      const key = instanceCacheKey(current.directory)
+      const entry = cache.get(key)
+      if (!entry || entry.persisted !== false) return current
+      if (entry.registrationPromotion) return await entry.registrationPromotion
+      const promotion = (async () => {
+        if (entry.persisted !== false) return current
+        assertNotDisposing(current.directory)
+        const discovered = await ProjectOpenLifecycle.stage(
+          "project.from-directory",
+          { directory: current.directory },
+          () =>
+            Project.fromDirectory(current.directory, {
+              blockedProjectIDs: new Set(closedProjectAdmissions.keys()),
+              replayRunID: current.replayRunID,
+              persistRegistration: true,
+            }),
+        )
+        const next = refreshedContext(current.directory, discovered)
+        assertReplayOwner(discovered.project.worktree, next.replayRunID, current.replayRunID)
+        current.project = next.project
+        current.projectGeneration = next.projectGeneration
+        current.worktree = next.worktree
+        current.git = next.git
+        entry.occurrence = Object.freeze({
+          projectID: current.project.id,
+          projectGeneration: current.projectGeneration,
+          replayRunID: current.replayRunID,
+          replayRoot: current.project.worktree,
+        })
+        entry.persisted = discovered.persisted
+        assertEntryProjectAdmissionOpen(entry)
+        if (entry.initialized && entry.persisted !== false) {
+          await runRegisteredBootstrap(current)
+          await recoverAfterAdmission(entry)
+        }
+        return current
+      })().finally(() => {
+        if (entry.registrationPromotion === promotion) entry.registrationPromotion = undefined
+      })
+      entry.registrationPromotion = promotion
+      return await promotion
+    },
     async provide<R>(input: {
       directory: string
       replayRunID?: string

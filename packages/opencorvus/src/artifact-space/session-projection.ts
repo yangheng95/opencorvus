@@ -22,6 +22,7 @@ import {
 
 type SessionOwnerContext = {
   projectID: string
+  projectWorktree: string
   directory: string
   ownerKind: ArtifactSpaceOwnerKind
   ownerID: string
@@ -41,6 +42,7 @@ export type Write = (row: SpaceEntry) => void
 type OwnerNode = {
   id: string
   projectID: string
+  projectWorktree: string
   directory: string
   kind: string
   title: string
@@ -68,7 +70,7 @@ function resolveSessionOwnerContextInTransaction(
     // Join every durable Task first. Filtering tombstones in the join would
     // silently reclassify retained Task messages as ordinary conversations.
     const nodes: OwnerNode[] = db.all<OwnerNode>(sql`
-      SELECT s.id, s.project_id projectID, p.worktree directory, s.kind, s.title,
+      SELECT s.id, s.project_id projectID, p.worktree projectWorktree, s.directory directory, s.kind, s.title,
              s.parent_id parentID, s.metadata, t.id taskID, t.project_id taskProject, t.title taskTitle,
              (EXISTS (SELECT 1 FROM protocol_event WHERE aggregate_type='session'
                       AND aggregate_id=s.id AND type='session.deleted')
@@ -90,7 +92,7 @@ function resolveSessionOwnerContextInTransaction(
     const parent = row.parentID ?? sideSource
     if (row.taskID || !parent) {
       return {
-        projectID, directory: row.directory, sessionID, taskID: row.taskID,
+        projectID, projectWorktree: row.projectWorktree, directory: row.directory, sessionID, taskID: row.taskID,
         ownerID: row.taskID ?? row.id,
         ownerKind: ownerKindFromSession({ kind: row.kind, metadata, taskID: row.taskID }),
         ownerTitle: row.taskID ? row.taskTitle || row.taskID : row.title || row.id,
@@ -103,7 +105,7 @@ function resolveSessionOwnerContextInTransaction(
     // inherited copies continue obeying retired source visibility.
     if (cursor === sessionID && sideSource && !message.isForkCopy) {
       sideChatFallback = {
-        projectID, directory: row.directory, sessionID, taskID: null,
+        projectID, projectWorktree: row.projectWorktree, directory: row.directory, sessionID, taskID: null,
         ownerID: row.id,
         ownerKind: ownerKindFromSession({ kind: row.kind, metadata, taskID: null }),
         ownerTitle: row.title || row.id,
@@ -171,7 +173,7 @@ function fileIdentity(db: Database.TxOrDb, ctx: SessionOwnerContext, url: string
   if (sha && bytes === undefined && /^[a-f0-9]{64}\.[a-zA-Z0-9_-]+$/.test(located.name)) {
     const file = db.get<{ file: string }>(sql`SELECT file FROM pragma_database_list WHERE name='main'`)?.file
     if (file) {
-      const sidecar = metadataPath(path.join(attachmentStorageDir(ctx.directory, file), located.name))
+      const sidecar = metadataPath(path.join(attachmentStorageDir(ctx.projectWorktree, file), located.name))
       try {
         const stat = fs.lstatSync(sidecar, { throwIfNoEntry: false })
         if (stat?.isFile() && stat.size <= 65536) {

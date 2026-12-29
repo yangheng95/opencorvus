@@ -32,6 +32,7 @@ export interface CacheEntry {
   context: Promise<Context>
   identityKnown: Promise<void>
   persisted?: boolean
+  registrationPromotion?: Promise<Context>
   directoryOccurrence?: ProjectDirectoryAdmission.DirectoryOccurrence
   dotGitFingerprint?: string
   lastAccess: number

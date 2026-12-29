@@ -10,7 +10,7 @@ import {
   BrowserInspectElementInput, BrowserDevToolsSnapshot, BrowserDevToolsCleared, BrowserOperatorEvalResult, BrowserInspectResult,
 } from "@/browser-use/protocol"
 import { getBrowserUseService } from "@/browser-use/service"
-import { BAD_REQUEST_SCHEMA, errors } from "../error"
+import { BAD_REQUEST_SCHEMA, errors, operatorErrorBody, operatorErrorSchema } from "../error"
 import { HttpEmptyQuery } from "../query-schema"
 import { assertActiveProjectSession } from "../active-project-session"
 import { validator } from "../validator"
@@ -35,13 +35,10 @@ const ScreenshotResponse = PageResponse.extend({
   mime: z.literal("image/png"), dataBase64: z.string().min(1),
 })
 
-const BrowserFailure = z.strictObject({
-  success: z.literal(false),
-  data: z.strictObject({ code: BrowserErrorCodeSchema, message: z.string(), details: z.record(z.string(), z.unknown()) }),
-}).meta({ ref: "BrowserOperationError" })
+const BrowserFailure = operatorErrorSchema(BrowserErrorCodeSchema, "BrowserOperationError")
 
 function failure(error: BrowserUseError) {
-  return { success: false as const, data: { code: error.code, message: error.message, details: error.details } }
+  return operatorErrorBody({ code: error.code, message: error.message, details: error.details })
 }
 
 function browserErrors() {

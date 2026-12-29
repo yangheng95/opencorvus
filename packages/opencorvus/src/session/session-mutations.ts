@@ -29,6 +29,7 @@ export function setTitleInTransaction(input: { sessionID: string; title: string;
     const current = db.select().from(SessionTable).where(eq(SessionTable.id, input.sessionID)).get()
     if (!current) throw new NotFoundError({ message: `Session not found: ${input.sessionID}` })
     if (input.expectedTitle !== undefined && current.title !== input.expectedTitle) return fromRow(current)
+    if (current.title === input.title) return fromRow(current)
     const row = db
       .update(SessionTable)
       .set({ title: input.title, time_updated: Date.now() })

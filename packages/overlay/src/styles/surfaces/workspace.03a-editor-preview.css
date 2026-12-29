@@ -132,7 +132,8 @@
   flex: 1 1 0;
   min-height: 0;
   min-width: 0;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
   user-select: text;
   -webkit-user-select: text;
 }
@@ -160,11 +161,11 @@
 .file-editor-table-preview .msg-artifact-table__scroll {
   flex: 1 1 0;
   max-height: none;
-  min-height: calc(116px * var(--ui-scale));
+  min-height: calc(76px * var(--ui-scale));
   overscroll-behavior: contain;
 }
 
-@container file-editor-body (max-height: 420px) {
+@container file-editor-body (max-height: 460px) {
   .file-editor-table-preview .msg-artifact-table__toolbar {
     gap: var(--ui-gap-3xs);
     padding: var(--ui-gap-3xs) var(--ui-gap-sm);
@@ -179,7 +180,7 @@
   }
 }
 
-@container file-editor-body (max-height: 340px) {
+@container file-editor-body (max-height: 360px) {
   .file-editor-table-preview .msg-artifact-table__toolbar {
     padding: var(--ui-gap-3xs) var(--ui-gap-xs);
     --oc-input-height: calc(24px * var(--ui-scale));
@@ -205,7 +206,7 @@
 
   .file-editor-table-preview .msg-artifact-table__scroll {
     flex: 1 1 0;
-    min-height: calc(116px * var(--ui-scale));
+    min-height: calc(68px * var(--ui-scale));
     overflow: auto;
   }
 }

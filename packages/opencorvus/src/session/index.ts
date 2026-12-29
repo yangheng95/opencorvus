@@ -39,6 +39,7 @@ import {
 } from "./deletion-cleanup"
 import { sessionDeletionEventIDInTransaction } from "./retention-read"
 import { SessionForkLineage, resolveSessionCacheAffinityKey, sessionForkLineage } from "./fork-lineage"
+import { nonBlankUnicodeString } from "@/util/unicode-schema"
 import * as model from "./session-model"
 import * as relocation from "./session-relocation"
 import * as queries from "./session-queries"
@@ -100,7 +101,10 @@ export namespace Session {
 
   export const Event = config.Event
 
-  export const TitleSchema = z.string().trim().min(1).max(200)
+  export const TitleSchema = nonBlankUnicodeString({
+    maxLength: 200,
+    blankMessage: "Session title must not be empty or whitespace-only",
+  })
 
   export const ProvisionReplayConflictError = NamedError.create(
     "SessionProvisionReplayConflictError",

@@ -3,17 +3,28 @@
   min-height: 0;
   flex: 1;
   flex-direction: column;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
   overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 .work-ledger-projects-scroll {
   container: work-ledger-list / inline-size;
   flex: 1 1 0%;
-  min-height: 0;
+  min-height: calc(180px * var(--ui-scale));
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
+}
+
+@media (max-height: 820px) {
+  .work-ledger-projects-scroll {
+    flex: 0 0 auto;
+    min-height: 0;
+    overflow-y: visible;
+  }
 }
 
 .work-ledger-projects-toolbar {

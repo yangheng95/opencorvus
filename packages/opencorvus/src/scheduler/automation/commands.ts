@@ -595,7 +595,7 @@ async function assertPublicInput(
       }
     }
   }
-  if (input.model && input.target.scope === "global") {
+  if (input.model && input.target.scope === "global" && !skipTargetInit) {
     const modelInput = input.model
     const config = await Config.getGlobal()
     const model = await Provider.getModelGlobal(modelInput.providerID, modelInput.modelID, config)

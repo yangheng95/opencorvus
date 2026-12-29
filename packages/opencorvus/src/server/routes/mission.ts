@@ -8,6 +8,7 @@ import { validateOptionalJsonRequestBody, validator } from "@/server/validator"
 import z from "zod"
 import { randomUUID } from "node:crypto"
 import { Instance } from "@/project/instance"
+import { Project } from "@/project/project"
 import {
   ensureMissionSession,
   assertMissionExpertSquadSnapshot,
@@ -464,6 +465,24 @@ export function MissionRoutes() {
         const input = c.req.valid("json")
         const requestID = resolveIdempotentRequestID(c, input.requestID) ?? randomUUID()
         const firstLaunch = input.missionID === undefined
+        const configPatch = missionWakePatch(input.model, input.variant)
+        const resolveLaunchSquads = async () => {
+          try {
+            return await resolveMissionLaunchExpertSquadIDs({
+              projectDirectory: Instance.project.worktree,
+              productPillar: input.productPillar,
+              requestedExpertSquadIDs: input.expertSquadIDs,
+            })
+          } catch (error) {
+            missionWakeBadRequest(c, error)
+          }
+        }
+        let preValidatedFirstLaunchSquads: MissionVisibleExpertSquadIDs | undefined
+        if (firstLaunch && !Project.get(Instance.project.id)) {
+          preValidatedFirstLaunchSquads = await resolveLaunchSquads()
+          await validateNewMissionWakeModel(c, undefined, configPatch)
+          await Instance.ensureRegistered()
+        }
         const missionID = input.missionID ?? firstMissionWakeID(requestID)
         const existingSessionID = findExistingMissionSession({ missionID, directory: Instance.directory })
         const existingSession = existingSessionID ? await Session.get(existingSessionID) : undefined
@@ -479,23 +498,15 @@ export function MissionRoutes() {
             })
           }
         }
-        const configPatch = missionWakePatch(input.model, input.variant)
-        const resolveLaunchSquads = async () => {
-          try {
-            return await resolveMissionLaunchExpertSquadIDs({
-              projectDirectory: Instance.project.worktree,
-              productPillar: input.productPillar,
-              requestedExpertSquadIDs: input.expertSquadIDs,
-            })
-          } catch (error) {
-            missionWakeBadRequest(c, error)
-          }
-        }
         let session = existingSession
         let initialSquads: MissionVisibleExpertSquadIDs | undefined
         if (!session) {
-          initialSquads = await resolveLaunchSquads()
-          await validateNewMissionWakeModel(c, undefined, configPatch)
+          if (preValidatedFirstLaunchSquads) {
+            initialSquads = preValidatedFirstLaunchSquads
+          } else {
+            initialSquads = await resolveLaunchSquads()
+            await validateNewMissionWakeModel(c, undefined, configPatch)
+          }
           try {
             session = await ensureMissionSession({
               missionID,

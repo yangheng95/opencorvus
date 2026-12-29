@@ -29,8 +29,11 @@ export const PrCommand = cmd({
   async handler(args) {
     const { Instance } = await import("@/project/instance")
     const { Project } = await import("@/project/project")
+    const cwd = process.cwd()
+    if (!Project.isGitRepo(cwd)) return fail(t("prRepo"))
     await Instance.provide({
-      directory: process.cwd(),
+      directory: cwd,
+      persistRegistration: false,
       async fn() {
         if (!Project.isGitRepo(Instance.directory)) return fail(t("prRepo"))
         const id = args.number

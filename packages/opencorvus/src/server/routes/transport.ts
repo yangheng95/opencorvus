@@ -2,6 +2,9 @@ import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { z } from "zod"
 import { STREAM_SOCKET_METHOD_HEADER, STREAM_SOCKET_TARGET_HEADER } from "@opencorvus-ai/transport-protocol"
+import { BAD_REQUEST_SCHEMA } from "../error"
+import { HttpEmptyQuery } from "../query-schema"
+import { validator } from "../validator"
 import type { StreamSocketTransport } from "../stream-socket"
 
 export function StreamTransportRoutes() {
@@ -41,13 +44,18 @@ export function StreamTransportRoutes() {
           content: { "application/json": { schema: resolver(z.object({ ticket: z.string().uuid() })) } },
         },
         400: {
-          description: "Invalid stream target, method, or GET request body",
+          description: "Invalid stream query, target, method, or GET request body",
           content: {
             "application/json": {
-              schema: resolver(z.object({
-                name: z.literal("StreamTransportError"),
-                data: z.object({ code: z.enum(["invalid-target", "invalid-body"]), message: z.string() }),
-              })),
+              schema: resolver(
+                z.union([
+                  BAD_REQUEST_SCHEMA,
+                  z.object({
+                    name: z.literal("StreamTransportError"),
+                    data: z.object({ code: z.enum(["invalid-target", "invalid-body"]), message: z.string() }),
+                  }),
+                ]),
+              ),
             },
           },
         },
@@ -87,6 +95,7 @@ export function StreamTransportRoutes() {
         },
       },
     }),
+    validator("query", HttpEmptyQuery),
     (c) => {
       const transport = (c.env as { streamSockets?: StreamSocketTransport } | undefined)?.streamSockets
       if (!transport)

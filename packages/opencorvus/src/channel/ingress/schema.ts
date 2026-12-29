@@ -4,6 +4,7 @@ import { ChannelId } from "../catalog"
 import { isModelReference } from "@/provider/model-ref"
 import { ChannelIngressAcceptedTable } from "../channel.sql"
 import { NamedError } from "@opencorvus-ai/util/error"
+import { isWellFormedUnicode, LONE_SURROGATE_MESSAGE } from "@/util/unicode-schema"
 import z from "zod"
 
 export const ChannelIngressValidationError = NamedError.create(
@@ -27,6 +28,7 @@ const NonBlankExternalIdentifier = z
   .string()
   .min(1)
   .regex(/\S/, "must contain non-whitespace characters")
+  .refine(isWellFormedUnicode, LONE_SURROGATE_MESSAGE)
 
 export const ChannelIngressInput = z
   .object({

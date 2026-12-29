@@ -182,6 +182,43 @@ type RequestIssue = {
   readonly path?: readonly (PropertyKey | { readonly key: PropertyKey })[]
 }
 
+export function operatorErrorSchema<TCode extends z.ZodType<string>>(code: TCode, ref: string) {
+  return z
+    .strictObject({
+      success: z.literal(false),
+      data: z.strictObject({
+        code,
+        message: z.string(),
+        details: z.record(z.string(), z.unknown()).optional(),
+      }),
+      error: z
+        .array(
+          z.strictObject({
+            code,
+            message: z.string(),
+          }),
+        )
+        .min(1),
+    })
+    .meta({ ref })
+}
+
+export function operatorErrorBody<TCode extends string>(input: {
+  code: TCode
+  message: string
+  details?: Record<string, unknown>
+}) {
+  return {
+    success: false as const,
+    data: {
+      code: input.code,
+      message: input.message,
+      ...(input.details !== undefined ? { details: input.details } : {}),
+    },
+    error: [{ code: input.code, message: input.message }],
+  }
+}
+
 export function badRequestBody(message: string, issues: readonly RequestIssue[] = [{ message }]) {
   return {
     data: { message },
