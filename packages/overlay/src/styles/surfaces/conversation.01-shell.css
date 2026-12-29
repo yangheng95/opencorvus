@@ -182,6 +182,10 @@
   grid-column: 2;
 }
 
+.chat:has(#solidChatHomePromptMount:not(:empty)) #solidChatHomePromptMount {
+  min-block-size: max-content;
+}
+
 .chat:has(#solidChatHomePromptMount:not(:empty)) #chatScroll {
   overflow-y: hidden;
 }

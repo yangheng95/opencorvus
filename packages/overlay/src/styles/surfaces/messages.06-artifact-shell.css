@@ -487,12 +487,13 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  overflow-y: auto;
+  overflow: hidden;
 }
 
 .msg-artifact-file__pdf-preview > .pdf-reading-layout {
-  flex: 1 0 calc(180px * var(--ui-scale));
-  min-height: calc(180px * var(--ui-scale));
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
 }
 
 @container file-editor-pane (max-height: 460px) {

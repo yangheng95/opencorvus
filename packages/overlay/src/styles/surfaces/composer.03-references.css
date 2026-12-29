@@ -365,11 +365,9 @@
   padding: 0 var(--ui-gap-md);
   border: 0;
   border-radius: var(--oc-radius-pill);
-  background: transparent;
   color: inherit;
   font: inherit;
   text-align: left;
-  box-shadow: none;
   transition:
     background-color var(--ui-duration-base) var(--ui-timing-standard),
     color var(--ui-duration-base) var(--ui-timing-standard);

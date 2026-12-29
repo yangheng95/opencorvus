@@ -416,12 +416,12 @@
 }
 
 .browser-preview-panel[data-fit-mode="true"] {
-  overflow-y: hidden;
+  overflow-y: auto;
 }
 
 .browser-preview-panel[data-fit-mode="true"] .browser-preview-stage {
   flex: 1 1 0;
-  min-height: 0;
+  min-height: calc(120px * var(--ui-scale));
   overflow: hidden;
 }
 

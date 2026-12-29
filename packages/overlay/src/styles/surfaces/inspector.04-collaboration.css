@@ -759,6 +759,13 @@
   text-align: center;
 }
 
+.screenshot-browser-panel > .screenshot-browser-empty {
+  min-height: 0;
+  justify-content: safe center;
+  overflow-y: auto;
+  padding: var(--ui-gap-md);
+}
+
 .right-dock-panel-empty__icon {
   display: grid;
   place-items: center;

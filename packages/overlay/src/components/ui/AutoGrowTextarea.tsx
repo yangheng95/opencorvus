@@ -116,6 +116,17 @@ export function AutoGrowTextarea(props: AutoGrowTextareaProps) {
     // Measuring must preserve a reader's viewport. Value changes also keep an
     // actual end caret visible when an edit grows beyond the line cap.
     el.scrollTop = editingEnd ? el.scrollHeight : scrollTop
+    if (editingEnd) {
+      const cardScroll = el.closest<HTMLElement>(".interaction-card__content")
+      if (cardScroll && cardScroll.scrollHeight > cardScroll.clientHeight) {
+        const hostRect = cardScroll.getBoundingClientRect()
+        const fieldRect = el.getBoundingClientRect()
+        const clearance = 8
+        if (fieldRect.bottom + clearance > hostRect.bottom) {
+          cardScroll.scrollTop += Math.ceil(fieldRect.bottom + clearance - hostRect.bottom)
+        }
+      }
+    }
   }
 
   // queueMicrotask defers the measure until after Solid flushes the new value

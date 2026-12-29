@@ -156,6 +156,10 @@
 }
 
 .office-preview[data-compact-find="true"] .office-preview__find-bar {
+  position: sticky;
+  top: 0;
+  z-index: var(--ui-z-raised);
+  background: var(--surface);
   flex-wrap: wrap;
 }
 
