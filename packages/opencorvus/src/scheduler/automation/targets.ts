@@ -1,6 +1,6 @@
 import { type AutomationTarget } from "./contracts"
 import { Config } from "@/config/config"
-import { GlobalConversationService } from "@/chat/global-chat-service"
+import { preflightGlobalConversation } from "@/chat/global-chat-preflight"
 import { GlobalCreationAllocation } from "@/project/global-creation-allocation"
 import { latestAutomationDefinitionInTransaction, type AutomationRow } from "../automation-projection"
 import { Database, NotFoundError, eq } from "@/storage/db"
@@ -72,7 +72,7 @@ export async function executionTargets(job: AutomationRow, fireID: string): Prom
       return [{ scope: "global", projectID: reserved.target_project_id }]
     if (!reserved) {
       try {
-        await GlobalConversationService.preflight({
+        await preflightGlobalConversation({
           model: job.model_provider_id && job.model_id ? `${job.model_provider_id}/${job.model_id}` : undefined,
           variant: job.reasoning_effort ?? undefined,
           configSnapshot: await Config.getGlobal(),

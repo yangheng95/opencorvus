@@ -1,8 +1,8 @@
 import { InstanceBootstrap } from "@/project/bootstrap"
 import { Instance } from "@/project/instance"
 import { createRightSidebarConversationSession, type ConversationExperience } from "./session"
+import { preflightGlobalConversation } from "./global-chat-preflight"
 import { Config } from "@/config/config"
-import { validateConfigModelReferences } from "@/config/model-reference-validation"
 import { randomUUID } from "node:crypto"
 import {
   GlobalCreationAcceptedTargetConflictError,
@@ -18,16 +18,7 @@ import {
 } from "@/engine/global-creation-target"
 
 export namespace GlobalConversationService {
-  export async function preflight(input: { model?: string; variant?: string; configSnapshot: Config.Info }) {
-    const overlay = Config.Overlay.parse({
-      ...(input.model ? { model: input.model } : input.configSnapshot.model ? { model: input.configSnapshot.model } : {}),
-      ...(input.variant ? { variant: input.variant } : {}),
-      prompt_profile: { active: input.configSnapshot.prompt_profile.active },
-    })
-    const preview = Config.previewOverlayUpdate(input.configSnapshot, {}, overlay)
-    await validateConfigModelReferences(preview.effective, "globalConversation.configOverlay", "global", !!input.variant)
-    return { initialOverlay: preview.nextOverlay }
-  }
+  export const preflight = preflightGlobalConversation
 
   export async function create(input: {
     experience: ConversationExperience
