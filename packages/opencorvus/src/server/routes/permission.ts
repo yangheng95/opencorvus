@@ -8,6 +8,7 @@ import z from "zod"
 import { errors, namedErrorResponse, PermissionDecisionBadRequest } from "../error"
 import { HttpEmptyQuery } from "../query-schema"
 import { lazy } from "@opencorvus-ai/util/lazy"
+import { NotFoundError } from "@/storage/db"
 
 export const PermissionRoutes = lazy(() =>
   new Hono()
@@ -63,7 +64,6 @@ export const PermissionRoutes = lazy(() =>
         } catch (error) {
           // Physical session deletion retains permission audit rows (`authorizationAuditRetained: true`).
           // Preserve the idempotent winner-resolution contract when the ledger already holds a terminal outcome.
-          const { NotFoundError } = await import("@/storage/db")
           if (!NotFoundError.isInstance(error)) throw error
           const settled = await PermissionAuthority.replyUserWithOutcome({
             requestID,
