@@ -277,12 +277,7 @@ export function McpConnectionForm(input: { model: McpModel; editing: () => boole
           {(row, index) => {
             const keep = () => canKeepMcpProperty(mcpForm(), row())
             const required = () => mcpPropertyValueRequired(mcpForm(), row())
-            const keyError = () => {
-              const err = propertyKeyErrors().get(index)
-              // Avoid flagging a freshly added blank row until it has input or another row conflicts
-              if (err === "missing-key" && !row().storedKey && !row().key && !row().value) return undefined
-              return err
-            }
+            const keyError = () => propertyKeyErrors().get(index)
             const errorID = `${mcpAddFormID}-prop-err-${index}`
             return (
               <div class="mcp-property-row-group">

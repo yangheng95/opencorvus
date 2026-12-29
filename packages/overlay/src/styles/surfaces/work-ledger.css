@@ -23,7 +23,9 @@
   .work-ledger-projects-scroll {
     flex: 0 0 auto;
     min-height: 0;
+    overflow-x: clip;
     overflow-y: visible;
+    overscroll-behavior-y: auto;
   }
 }
 

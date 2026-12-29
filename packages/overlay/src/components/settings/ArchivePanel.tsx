@@ -119,7 +119,7 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
     ) {
       event.preventDefault()
       event.stopPropagation()
-      searchInput.focus({ preventScroll: true })
+      searchInput.focus()
       return
     }
     archiveNavigation.handleResultKeyDown(event)

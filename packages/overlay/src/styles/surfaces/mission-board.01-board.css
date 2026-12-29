@@ -329,7 +329,7 @@ body {
   }
 
   .mission-board[data-layout="board"] .mission-board__lanes {
-    padding: var(--ui-gap-xs) var(--ui-gap-lg) calc(var(--ui-gap-sm) + calc(56px * var(--ui-scale)));
+    padding: var(--ui-gap-xs) var(--ui-gap-lg) var(--ui-gap-sm);
   }
 
   .mission-board[data-layout="board"] .mission-board-lane__header {

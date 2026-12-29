@@ -64,10 +64,9 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item):not(:
   }
 
   .artifact-space[data-inspector-open="true"] .artifact-space-inspector__actions {
-    flex-wrap: nowrap;
-    overflow-x: auto;
+    flex-wrap: wrap;
+    overflow-x: visible;
     max-width: 100%;
-    scrollbar-width: thin;
   }
 
   .artifact-space[data-inspector-open="true"] .artifact-space-inspector__actions > * {
@@ -1092,13 +1091,8 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item):not(:
 }
 
 .artifact-space-inspector:not([data-expanded="true"]) .artifact-space-inspector__actions {
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.artifact-space-inspector:not([data-expanded="true"]) .artifact-space-inspector__actions::-webkit-scrollbar {
-  display: none;
+  flex-wrap: wrap;
+  overflow-x: visible;
 }
 
 .artifact-space-inspector:not([data-expanded="true"]) .artifact-space-inspector__actions > * {

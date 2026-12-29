@@ -99,7 +99,8 @@ export function TerminalPanel(props: TerminalPanelProps) {
     const searchFlags = paneSearchOpen()
     const chrome = paneChromePx()
     const container = bindings.panes
-    if (!isSplit || isWide || !container || !searchFlags[activeIndex]) return
+    if (!isSplit || isWide || !container) return
+    void searchFlags[activeIndex]
     void chrome[activeIndex]
     const frame = requestAnimationFrame(() => {
       if (!container.isConnected) return

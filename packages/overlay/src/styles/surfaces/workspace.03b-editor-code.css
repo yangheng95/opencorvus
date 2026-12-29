@@ -321,9 +321,10 @@
   }
 
   .file-editor-code .cm-editor {
-    flex: 1 0 auto;
-    height: auto;
-    min-height: 100%;
+    flex: 1 1 0;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
   }
 
   .right-dock-body[data-split="true"] .file-editor-code .cm-scroller,
@@ -337,10 +338,11 @@
 
   .file-editor-code .file-editor-view .cm-editor .cm-panels:has(.cm-search),
   .file-editor-code .cm-panels:has(.cm-search) {
-    flex: 0 0 auto;
-    min-height: auto;
-    max-height: none;
-    overflow-y: visible;
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: min(58%, calc(100% - calc(40px * var(--ui-scale))));
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 }
 

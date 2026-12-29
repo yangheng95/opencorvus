@@ -287,6 +287,8 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                             aria-busy={busy() || undefined}
                             data-provider-search-action=""
                             data-ui="provider-discovery-settings-activate"
+                            aria-keyshortcuts="ArrowUp ArrowDown PageUp PageDown Escape"
+                            onKeyDown={providerNavigation.handleResultKeyDown}
                             onClick={(event) => void runDiscoveryRowAction(event, item.providerID, () => activateDiscoveredProvider(item))}
                           >
                             {busy()
@@ -305,6 +307,8 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                             aria-busy={busy() || undefined}
                             data-provider-search-action=""
                             data-ui="provider-discovery-settings-auth"
+                            aria-keyshortcuts="ArrowUp ArrowDown PageUp PageDown Escape"
+                            onKeyDown={providerNavigation.handleResultKeyDown}
                             onClick={(event) => void runDiscoveryRowAction(event, item.providerID, () => authenticateDiscoveredProvider(item))}
                           >
                             {busy() ? t("discovery.action.authenticating")
@@ -320,6 +324,8 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                             aria-busy={busy() || undefined}
                             data-provider-search-action=""
                             data-ui="provider-discovery-settings-use-model"
+                            aria-keyshortcuts="ArrowUp ArrowDown PageUp PageDown Escape"
+                            onKeyDown={providerNavigation.handleResultKeyDown}
                             onClick={(event) => {
                               if (item.action.kind !== "use_model") return
                               const modelID = item.action.defaultModelID

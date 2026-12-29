@@ -253,6 +253,7 @@ export function QuickOpenDialog() {
                               type="button"
                               role="option"
                               aria-selected={isSelected()}
+                              tabIndex={isSelected() ? 0 : -1}
                               class="quick-open-item"
                               data-ui="quick-open-item"
                               data-quick-open-index={index()}
@@ -294,6 +295,7 @@ export function QuickOpenDialog() {
                             </button>
                             <button
                               type="button"
+                              tabIndex={isSelected() ? 0 : -1}
                               class="quick-open-item__split-btn"
                               data-ui="quick-open-open-split"
                               title={t("right_dock.split.open_to_side_hint")}

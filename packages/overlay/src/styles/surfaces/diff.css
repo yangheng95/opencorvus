@@ -496,7 +496,7 @@
   background: var(--subtle-1);
 }
 
-@container diff-comparison (max-width: 360px) {
+@container diff-comparison (max-width: 27.7em) {
   .diff-split-viewport {
     overflow-x: hidden;
   }
