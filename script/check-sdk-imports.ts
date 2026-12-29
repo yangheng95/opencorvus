@@ -33,13 +33,31 @@ for (const pattern of patterns) {
   }
 }
 
-if (issues.length === 0) {
+const sdkGenFile = path.join(root, "packages", "sdk", "js", "src", "gen", "sdk.gen.ts")
+const sdkGenSource = await Bun.file(sdkGenFile).text()
+const unmergedHeaderIssues: string[] = []
+if (/\.\.\.options\?\.headers/.test(sdkGenSource)) {
+  unmergedHeaderIssues.push("packages/sdk/js/src/gen/sdk.gen.ts contains unmerged `...options?.headers` spread")
+}
+const unmergedBareParams = [...sdkGenSource.matchAll(/(\.\.\.options,\s*\.\.\.params),?(?=\s*\})/g)]
+if (unmergedBareParams.length > 0) {
+  unmergedHeaderIssues.push(
+    `packages/sdk/js/src/gen/sdk.gen.ts has ${unmergedBareParams.length} bare \`...options, ...params,\` call site(s) missing \`headers: mergeHeaders(options?.headers, params.headers)\` — regenerate with \`bun run ./packages/sdk/js/script/build.ts\``,
+  )
+}
+
+if (issues.length === 0 && unmergedHeaderIssues.length === 0) {
   console.log("sdk import check passed (OpenCorvusClient)")
   process.exit(0)
 }
 
-console.error("deprecated SDK symbol found. use OpenCorvusClient/createOpenCorvus*")
-for (const issue of issues) {
-  console.error(`${issue.file}:${issue.line} ${issue.text}`)
+if (issues.length > 0) {
+  console.error("deprecated SDK symbol found. use OpenCorvusClient/createOpenCorvus*")
+  for (const issue of issues) {
+    console.error(`${issue.file}:${issue.line} ${issue.text}`)
+  }
+}
+for (const message of unmergedHeaderIssues) {
+  console.error(message)
 }
 process.exit(1)

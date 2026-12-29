@@ -71,11 +71,25 @@ async function runAzAccessToken(scope: string): Promise<AzureCliToken> {
   }
 }
 
+let cachedAzPathKey: string | undefined
+let cachedAzAvailable: boolean | undefined
+
+function detectAzCliAvailable(): boolean {
+  const pathKey = process.env.PATH ?? process.env.Path ?? ""
+  if (cachedAzPathKey === pathKey && cachedAzAvailable !== undefined) {
+    return cachedAzAvailable
+  }
+  const available = Boolean(Bun.which("az"))
+  cachedAzPathKey = pathKey
+  cachedAzAvailable = available
+  return available
+}
+
 export async function AzureAuthPlugin(
   _input: PluginInput,
   options: AzureAuthPluginOptions = {},
 ): Promise<Hooks> {
-  const azAvailable = options.azAvailable ?? Boolean(Bun.which("az"))
+  const azAvailable = options.azAvailable ?? detectAzCliAvailable()
   const acquireToken = options.acquireToken ?? runAzAccessToken
   const envResource = process.env.AZURE_RESOURCE_NAME || process.env.AZURE_COGNITIVE_SERVICES_RESOURCE_NAME
   const tokenCache = new Map<string, AzureCliToken>()

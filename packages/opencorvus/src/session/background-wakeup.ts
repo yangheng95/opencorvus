@@ -5,13 +5,16 @@ import { Instance, reenterActiveInstance } from "@/project/instance"
 import { SubagentRuntime, type ManagedSubagentRunSnapshot } from "@/runtime/subagent-runtime"
 import type { BackgroundProcessExit } from "@/shell/background-registry"
 import type { PersistentShellBackgroundSettledEvent } from "@/shell/persistent-shell"
-import { Database } from "@/storage/db"
+import { Database, sql } from "@/storage/db"
+import { SessionTable } from "./session.sql"
+import { sessionNotDeletedSql } from "./retention-read"
 import type { Tool } from "@/tool/tool"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import { Log } from "@/util/log"
 import { sliceUtf16 } from "@/util/utf8"
 import { Session } from "./index"
 import { SessionInbox } from "./inbox"
+import { Message } from "./message"
 import { MessageStore } from "./message-store"
 import {
   inspectSubagentWorktree,
@@ -205,8 +208,26 @@ export namespace BackgroundWakeup {
       typeof delegation.parentDirectory === "string" && delegation.parentDirectory.trim()
         ? delegation.parentDirectory
         : child.directory
-    const snapshot = SubagentRuntime.getManagedRun(child.parentID, child.id)
-    if (!snapshot || (snapshot.status !== "completed" && snapshot.status !== "error")) return
+    const rawSnapshot = SubagentRuntime.getManagedRun(child.parentID, child.id)
+    if (!rawSnapshot) return
+    let snapshot = rawSnapshot
+    if (snapshot.status === "aborted" && snapshot.finalMessageID) {
+      const finalInfo = (() => {
+        try {
+          return MessageStore.info({ sessionID: child.id, messageID: snapshot.finalMessageID })
+        } catch {
+          return undefined
+        }
+      })()
+      if (finalInfo?.role === "assistant" && Message.ProcessExecutionInterruptedError.isInstance(finalInfo.error)) {
+        snapshot = {
+          ...snapshot,
+          status: "error",
+          error: snapshot.error ?? finalInfo.error.data.message,
+        }
+      }
+    }
+    if (snapshot.status !== "completed" && snapshot.status !== "error") return
     if (SubagentRuntime.isManagedRunConsumed(child.parentID, child.id)) return
     await notifySubagentSettled({
       directory: parentDirectory,
@@ -215,6 +236,80 @@ export namespace BackgroundWakeup {
       snapshot,
       isConsumed: () => SubagentRuntime.isManagedRunConsumed(child.parentID!, child.id),
     })
+  }
+
+  /**
+   * Discover settled, unarchived `session-local` background subagents whose
+   * live parent has not yet received a durable `subagent-settled:` inbox wake.
+   * Used by startup host recovery so even a crash between terminal commit and
+   * parent inbox admission still converges to exactly one wakeup.
+   */
+  export function listUnreconciledSettledBackgroundSubagents(projectID?: string): Array<{
+    projectID: string
+    directory: string
+    childSessionID: string
+  }> {
+    return Database.readSnapshot((db) =>
+      db.all<{ projectID: string; directory: string; childSessionID: string }>(sql`
+        SELECT
+          child.project_id AS projectID,
+          COALESCE(
+            NULLIF(trim(json_extract(child.metadata, '$.delegation.parentDirectory')), ''),
+            parent.directory,
+            child.directory
+          ) AS directory,
+          child.id AS childSessionID
+        FROM ${SessionTable} AS child
+        INNER JOIN ${SessionTable} AS parent
+          ON parent.id = child.parent_id
+          AND parent.project_id = child.project_id
+        WHERE child.parent_id IS NOT NULL
+          AND (${projectID ?? null} IS NULL OR child.project_id = ${projectID ?? null})
+          AND child.time_archived IS NULL
+          AND parent.time_archived IS NULL
+          AND parent.kind IN ('assistant', 'mission')
+          AND ${sessionNotDeletedSql(sql`child.id`)}
+          AND ${sessionNotDeletedSql(sql`parent.id`)}
+          AND json_extract(child.metadata, '$.delegation.kind') = 'session-local'
+          AND json_extract(child.metadata, '$.delegation.background') = 1
+          AND NOT EXISTS (
+            SELECT 1
+            FROM message AS open_msg
+            WHERE open_msg.session_id = child.id
+              AND ${sql`json_extract(open_msg.data, '$.role') = 'assistant'`}
+              AND ${sql`json_extract(open_msg.data, '$.time.completed') IS NULL`}
+              AND ${sql`json_extract(open_msg.data, '$.copySources') IS NULL`}
+          )
+          AND EXISTS (
+            SELECT 1
+            FROM message AS done_msg
+            WHERE done_msg.session_id = child.id
+              AND json_extract(done_msg.data, '$.role') = 'assistant'
+              AND json_extract(done_msg.data, '$.time.completed') IS NOT NULL
+              AND json_extract(done_msg.data, '$.copySources') IS NULL
+              AND coalesce(json_extract(done_msg.data, '$.error.name'), '') <> 'MessageAbortedError'
+          )
+          AND NOT EXISTS (
+            SELECT 1
+            FROM session_inbox_item AS wake_item
+            WHERE wake_item.session_id = parent.id
+              AND wake_item.source_kind = 'subagent'
+              AND wake_item.request_id LIKE 'subagent-settled:' || child.id || ':%'
+          )
+      `),
+    )
+  }
+
+  export async function reconcileProjectSettledBackgroundSubagents(projectID: string): Promise<void> {
+    const candidates = listUnreconciledSettledBackgroundSubagents(projectID)
+    for (const candidate of candidates) {
+      await reconcileSubagentSettlement({ childSessionID: candidate.childSessionID }).catch((error) => {
+        log.debug("settled background subagent reconciliation skipped", {
+          childSessionID: candidate.childSessionID,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      })
+    }
   }
 
   type ProcessExit = BackgroundProcessExit | PersistentShellBackgroundSettledEvent

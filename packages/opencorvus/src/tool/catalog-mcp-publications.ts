@@ -290,25 +290,30 @@ export async function publishMcpCapabilities(
       ]),
     )
     directlyProjectedMcpToolDescriptors = [...projectedMcpChildren.values()]
-    const mcpServerDescriptors = [...new Set([...Object.keys(input.config.mcp ?? {}), ...attachedServers])]
-      .sort(compareCanonicalStrings)
-      .map((serverID) => {
-        const name = displayMcpName(serverID)
-        const label = name.length > 240 ? `${name.slice(0, 239)}…` : name
-        return descriptor({
-          ref: capabilityRef({
-            kind: "mcp_server",
-            source: "project",
-            owner_ref: "mcp-config",
-            local_ref: serverID,
-          }),
-          name: label,
-          description: `Configured Model Context Protocol server ${label}.`,
-          aliases: [],
-          search_terms: ["MCP", "Model Context Protocol"],
-          behavior: { kind: "unavailable", reason_code: "mcp_server_managed_in_settings" },
-        })
+    const attachedServerSet = new Set(attachedServers)
+    const configuredServerIDs = Object.keys(mcpCatalog.statuses).sort(compareCanonicalStrings)
+    const configuredServerSet = new Set(configuredServerIDs)
+    const makeMcpServerDescriptor = (ownerRef: string, serverID: string) => {
+      const name = displayMcpName(serverID)
+      const label = name.length > 240 ? `${name.slice(0, 239)}…` : name
+      return descriptor({
+        ref: capabilityRef({
+          kind: "mcp_server",
+          source: "project",
+          owner_ref: ownerRef,
+          local_ref: serverID,
+        }),
+        name: label,
+        description: `Configured Model Context Protocol server ${label}.`,
+        aliases: [],
+        search_terms: ["MCP", "Model Context Protocol"],
+        behavior: { kind: "unavailable", reason_code: "mcp_server_managed_in_settings" },
       })
+    }
+    // Publish ONLY project-configured servers under `mcp-config` so its
+    // descriptor set is strictly determined by `mcpCatalog.owner_revision`
+    // and never mutates when a session attaches or detaches ACP editor MCPs.
+    const mcpServerDescriptors = configuredServerIDs.map((serverID) => makeMcpServerDescriptor("mcp-config", serverID))
     const mcpConfigToolDescriptors = mcpCatalog.tool_ids.map((toolID) =>
       descriptorForProjectedRef(
         capabilityRef({
@@ -403,6 +408,16 @@ export async function publishMcpCapabilities(
     })
     for (const hostCatalog of hostSessionCatalogs) {
       const ownerRef = HostSessionMcpRuntime.catalogOwnerRef(hostCatalog.owner.owner_id)
+      const attachedEntryIDs = [
+        ...new Set(
+          hostCatalog.owner.entries
+            .map((entry) => entry.server_id)
+            .filter((serverID) => attachedServerSet.has(serverID)),
+        ),
+      ].sort(compareCanonicalStrings)
+      const attachedServerDescriptors = attachedEntryIDs.map((serverID) =>
+        makeMcpServerDescriptor(ownerRef, serverID),
+      )
       const toolDescriptors = hostCatalog.tool_ids.map((toolID) =>
         descriptorForProjectedRef(
           capabilityRef({ kind: "mcp_tool", source: "project", owner_ref: ownerRef, local_ref: toolID }),
@@ -416,10 +431,14 @@ export async function publishMcpCapabilities(
           descriptorForMcpMetadata("mcp_resource", ownerRef, binding),
         ),
       ]
-      const descriptors = [...toolDescriptors, ...metadataDescriptors]
+      const descriptors = [...attachedServerDescriptors, ...toolDescriptors, ...metadataDescriptors]
       for (const binding of Object.values(hostCatalog.tool_bindings).filter(
         (candidate) => assignedServers.has(candidate.server_id) && eligibleChildToolIDs.has(candidate.runtime_name),
       )) {
+        const serverOwnerRef =
+          attachedServerSet.has(binding.server_id) || !configuredServerSet.has(binding.server_id)
+            ? ownerRef
+            : "mcp-config"
         mcpToolParentBindings.push({
           tool_ref: capabilityRef({
             kind: "mcp_tool",
@@ -430,7 +449,7 @@ export async function publishMcpCapabilities(
           server_ref: capabilityRef({
             kind: "mcp_server",
             source: "project",
-            owner_ref: "mcp-config",
+            owner_ref: serverOwnerRef,
             local_ref: binding.server_id,
           }),
         })
@@ -440,6 +459,18 @@ export async function publishMcpCapabilities(
         ownerRevision: hostCatalog.owner_revision,
         descriptors,
         views: [
+          ...attachedServerDescriptors.map((entry) => {
+            const availability = mcpAvailability(hostStatusByServer.get(entry.ref.local_ref), true)
+            return view({
+              descriptor: entry,
+              caller,
+              availability,
+              nextOwner:
+                availability === "unavailable"
+                  ? { kind: "unavailable", reason: `MCP server ${entry.ref.local_ref} is unavailable.` }
+                  : { kind: "open_settings", target: `mcp.${entry.ref.local_ref}` },
+            })
+          }),
           ...toolDescriptors
             .filter((entry) => projectedMcpRefIDs.has(CapabilityRefCodec.encode(entry.ref)))
             .map((entry) => view({ descriptor: entry, caller, availability: "visible" })),

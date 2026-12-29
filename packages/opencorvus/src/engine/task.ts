@@ -1,6 +1,6 @@
 import { Database, and, eq, inArray, isNull } from "@/storage/db"
 import { EngineTaskTable, type EngineMetadata } from "./engine.sql"
-import { taskExecutionEligible, taskNotDeleted } from "./task-scope"
+import { taskExecutionEligible, taskNotDeleted, taskRowActive } from "./task-scope"
 import { Project } from "@/project/project"
 
 type EngineTaskInsert = typeof EngineTaskTable.$inferInsert
@@ -85,7 +85,7 @@ export function setEngineTaskArchived(
   const changed = db
     .update(EngineTaskTable)
     .set({ time_archived: input.timeArchived })
-    .where(and(eq(EngineTaskTable.id, input.taskID), input.timeArchived === null ? taskNotDeleted : taskExecutionEligible))
+    .where(and(eq(EngineTaskTable.id, input.taskID), input.timeArchived === null ? taskNotDeleted : taskRowActive))
     .returning({ id: EngineTaskTable.id })
     .get()
   if (!changed) throw new TaskExecutionIneligibleError(input.taskID)

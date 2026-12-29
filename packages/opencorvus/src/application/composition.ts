@@ -31,6 +31,12 @@ sessionExecution.install({
   resumeShell: async (input) => (await import("@/session/loop")).SessionLoop.loop(input),
   resumePermission: async (request, options) =>
     (await import("@/session/loop")).SessionLoop.resumePermissionContinuation(request, options),
+  reconcileSubagentSettlement: async (input) =>
+    (await import("@/session/background-wakeup")).BackgroundWakeup.reconcileSubagentSettlement(input),
+  listUnreconciledSettledBackgroundSubagents: async (projectID) =>
+    (await import("@/session/background-wakeup")).BackgroundWakeup.listUnreconciledSettledBackgroundSubagents(projectID),
+  reconcileProjectSettledBackgroundSubagents: async (projectID) =>
+    (await import("@/session/background-wakeup")).BackgroundWakeup.reconcileProjectSettledBackgroundSubagents(projectID),
 })
 
 missionExecution.install({

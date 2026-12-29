@@ -1,5 +1,5 @@
 import { projectControlReentry, runWithIndependentProjectIdentity } from "@/project/independent-project-identity"
-import { projectExecution } from "@/application/execution"
+import { projectExecution, sessionExecution } from "@/application/execution"
 import {
   runWithInitializedIndependentProject,
 } from "@/project/independent-project-execution"
@@ -41,6 +41,7 @@ import { Session } from "@/session"
 import { Question } from "@/question"
 import { failedToolQuestions } from "@/question/publication"
 import { terminalizeRecoveredIncompleteAssistant } from "@/session/interrupted-assistant-recovery"
+import { PluginInitializationUnavailableError } from "@/config/candidate-error"
 import { taskIDForSession } from "./task-session-lineage"
 import { Log } from "@/util/log"
 
@@ -300,15 +301,29 @@ export async function recoverStartedTaskProjects(input: {
 }): Promise<StartedTaskProjectRecoveryResult> {
   const outcomes = await mapBounded(
     input.directories, MISSION_RECOVERY_CONCURRENCY, async (directory) => {
-      try {
-        await input.initializeProject(directory)
-        return { initialized: true as const, directory }
-      } catch (error) {
-        return {
-          initialized: false as const,
-          directory,
-          error: error instanceof Error ? error.message : String(error),
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          await input.initializeProject(directory)
+          return { initialized: true as const, directory }
+        } catch (error) {
+          if (attempt === 0 && PluginInitializationUnavailableError.isInstance(error)) {
+            log.warn("retrying project recovery after transient plugin initialization timeout", {
+              directory,
+              error: error.data.message,
+            })
+            continue
+          }
+          return {
+            initialized: false as const,
+            directory,
+            error: error instanceof Error ? error.message : String(error),
+          }
         }
+      }
+      return {
+        initialized: false as const,
+        directory,
+        error: "Project recovery failed",
       }
     },
   )
@@ -413,6 +428,12 @@ export async function recoverStartedTaskExecutions(input?: {
   for (const session of standalone) {
     if (!directories.some(directory => Project.samePath(directory, session.directory))) directories.push(session.directory)
   }
+  const unreconciledSubagents = (
+    await sessionExecution.get().listUnreconciledSettledBackgroundSubagents()
+  ).filter((candidate) => projectInRecoveryScope(candidate.projectID, input?.scopeProjectWorktree))
+  for (const candidate of unreconciledSubagents) {
+    if (!directories.some(directory => Project.samePath(directory, candidate.directory))) directories.push(candidate.directory)
+  }
   directories.sort((left, right) => left.localeCompare(right))
   let missionWoken = 0
   let missionCompleted = stopRecovery.missionCompleted
@@ -438,7 +459,9 @@ export async function recoverStartedTaskExecutions(input?: {
             }),
             reconcileInterruptedStandaloneSessions(standalone.filter(session =>
               session.projectID === projectID && Project.samePath(session.directory, directory),
-            ), missionFailures),
+            ), missionFailures).then(() =>
+              sessionExecution.get().reconcileProjectSettledBackgroundSubagents(projectID),
+            ),
             drainSchedulerMessagesForProject(),
           ])
         },

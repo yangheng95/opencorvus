@@ -105,6 +105,45 @@ export function workLedgerDisambiguatorMapsInTransaction(
 
 const matchDisambiguatorItemIDs = matchTitleDisambiguatorIDs
 
+function parseOrdinalPrefixedQuery(rawSearch: string | undefined): { ordinal: number; titleQuery: string } | undefined {
+  const trimmed = rawSearch?.trim()
+  if (!trimmed) return undefined
+  const match = /^([0-9][0-9,]*)\.\s*(.+)$/.exec(trimmed)
+  if (!match) return undefined
+  const ordinal = Number.parseInt(match[1]!.replaceAll(",", ""), 10)
+  const titleQuery = match[2]!.trim()
+  if (!Number.isSafeInteger(ordinal) || ordinal < 1 || !titleQuery) return undefined
+  return { ordinal, titleQuery }
+}
+
+function matchOrdinalChatIDs(
+  chats: ReadonlyArray<{ id: string; title: string; created: number }>,
+  rawSearch: string | undefined,
+): string[] {
+  const parsed = parseOrdinalPrefixedQuery(rawSearch)
+  if (!parsed) return []
+  const byTitle = new Map<string, Array<{ id: string; title: string; created: number }>>()
+  for (const row of chats) {
+    const label = row.title || row.id
+    const group = byTitle.get(label) ?? []
+    group.push(row)
+    byTitle.set(label, group)
+  }
+  const needle = parsed.titleQuery.toLowerCase()
+  const matched: string[] = []
+  for (const [label, group] of byTitle) {
+    if (group.length < 2) continue
+    if (!label.toLowerCase().includes(needle)) continue
+    group.sort((left, right) => {
+      const earlier = left.created - right.created
+      return earlier || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0)
+    })
+    const target = group[parsed.ordinal - 1]
+    if (target) matched.push(target.id)
+  }
+  return matched
+}
+
 export function topRowCandidates(
   input: Required<Pick<WorkLedgerListInput, "limit">> & WorkLedgerListInput,
   precomputed?: WorkLedgerDisambiguatorMaps,
@@ -164,7 +203,43 @@ export function topRowCandidates(
         : sql`${column} IN (SELECT value FROM json_each(${directoryJson}))`
     let matchedMissionDisambiguatorJson: string | null = null
     let matchedTaskDisambiguatorJson: string | null = null
+    let matchedChatOrdinalJson: string | null = null
     if (search) {
+      if (parseOrdinalPrefixedQuery(input.search)) {
+        const chatItems = db.all<{ id: string; title: string; created: number }>(sql`
+          SELECT
+            ${SessionTable.id} AS id,
+            ${SessionTable.title} AS title,
+            ${SessionTable.time_created} AS created
+          FROM ${SessionTable}
+          WHERE ${SessionTable.kind} = 'assistant'
+            AND ${sessionArchiveCondition}
+            AND (
+              (
+                json_extract(${SessionTable.metadata}, '$.conversation.surface') = 'right-sidebar'
+                AND json_extract(${SessionTable.metadata}, '$.conversation.experience') IN ('chat', 'work')
+              )
+              OR (
+                json_extract(${SessionTable.metadata}, '$.sideChat.sourceSessionID') IS NOT NULL
+                AND NOT EXISTS (
+                  SELECT 1
+                  FROM ${SessionTable} AS side_source
+                  WHERE side_source.id = json_extract(${SessionTable.metadata}, '$.sideChat.sourceSessionID')
+                    AND side_source.project_id = ${SessionTable.project_id}
+                    AND NOT EXISTS (
+                      SELECT 1
+                      FROM ${ProtocolEventTable} AS deleted_side_source_event
+                      WHERE deleted_side_source_event.aggregate_type = 'session'
+                        AND deleted_side_source_event.aggregate_id = side_source.id
+                        AND deleted_side_source_event.type = 'session.deleted'
+                    )
+                )
+              )
+            )
+        `)
+        const ids = matchOrdinalChatIDs(chatItems, input.search)
+        if (ids.length > 0) matchedChatOrdinalJson = JSON.stringify(ids)
+      }
       const maps = precomputed ?? workLedgerDisambiguatorMapsInTransaction(db, archivedOnly)
       if (maps.missions.size > 0) {
         const missionItems = db.all<{ id: string; title: string }>(sql`
@@ -202,6 +277,9 @@ export function topRowCandidates(
       : sql``
     const matchesTaskDisambiguator = matchedTaskDisambiguatorJson
       ? sql`OR ${EngineTaskTable.id} IN (SELECT value FROM json_each(${matchedTaskDisambiguatorJson}))`
+      : sql``
+    const matchesChatOrdinal = matchedChatOrdinalJson
+      ? sql`OR ${SessionTable.id} IN (SELECT value FROM json_each(${matchedChatOrdinalJson}))`
       : sql``
     return db.all<WorkLedgerTopRowCandidate>(sql`
       WITH top_rows AS (
@@ -317,6 +395,7 @@ export function topRowCandidates(
             OR COALESCE(json_extract(${SessionTable.metadata}, '$.conversation.experience'), 'chat') GLOB ${search ?? null}
             OR ${SessionTable.title} GLOB ${search ?? null}
             OR (${forkSearch ?? null} IS NOT NULL AND ${SessionTable.title} GLOB ${forkSearch ?? null})
+            ${matchesChatOrdinal}
             OR ${SessionTable.id} GLOB ${search ?? null}
             OR ${SessionTable.directory} GLOB ${search ?? null}
             OR ${sessionProjectNameMatches}

@@ -25,6 +25,7 @@ import { toolFailureCauseFromUnknown } from "@/session/tool-failure-cause"
 import { normalizeToolResult } from "@/session/tool-result-normalization"
 import { recoverCompletedToolResult, recoverDeniedToolPermission } from "@/session/tool-result-recovery"
 import { requireControlPlaneToolLoaders } from "@/tool/control-plane-tool-provider"
+import { sessionExecution } from "@/application/execution"
 import { Question } from "@/question"
 import { failedToolQuestions } from "@/question/publication"
 import { Database } from "@/storage/db"
@@ -441,6 +442,9 @@ export async function terminalizeRecoveredIncompleteAssistant(
           },
           signal,
         })
+      }
+      if (!taskID && !options?.cancelled && session.parentID) {
+        await sessionExecution.get().reconcileSubagentSettlement({ childSessionID: sessionID })
       }
     }
     terminalized = true
