@@ -280,6 +280,28 @@ export class CatalogBindingStaleError extends Error {
   constructor(public readonly mismatches: readonly string[]) {
     super(`MCP Catalog binding is stale: ${mismatches.join(", ")}.`)
   }
+
+  toObject() {
+    return {
+      name: this.name,
+      data: {
+        mismatches: [...this.mismatches],
+        message: this.message,
+      },
+    }
+  }
+}
+
+export class HostSessionMcpCatalogPreparationError extends Error {
+  override readonly name = "HostSessionMcpCatalogPreparationError"
+
+  constructor(
+    public readonly serverID: string,
+    public readonly code: "inventory_inspection_failed",
+    options?: ErrorOptions,
+  ) {
+    super(`Host Session MCP Catalog could not inspect ${serverID}.`, options)
+  }
 }
 
 export interface ScopedConnectionOwner {

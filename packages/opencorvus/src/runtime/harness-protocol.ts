@@ -398,6 +398,7 @@ export interface HarnessEventStreamSource {
   listAfter(afterSeq: number, kinds: readonly HarnessEventKind[] | undefined, limit: number): Iterable<RawDurableSessionEvent>
   subscribeWake(listener: () => void): () => void
   subscribeExternalWake?(listener: () => void): () => void
+  isTerminal?(): boolean
   isBusy?(): boolean
 }
 
@@ -601,8 +602,8 @@ async function* streamFrames<T extends HarnessLiveEvent | HarnessEvent>(
     if (!follow || final) return
     initial = false
     if (wakeQueued || live.length) continue
-    if (options.stopWhenIdle && source.isBusy?.() === false) {
-      // Recheck once for events committed immediately before observing idle.
+    if (source.isTerminal?.() || (options.stopWhenIdle && source.isBusy?.() === false)) {
+      // Drain commits that raced the last read before observing the boundary.
       final = true
       continue
     }

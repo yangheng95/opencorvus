@@ -24,11 +24,15 @@ import { PersistedProjectContext } from "@/server/persisted-project-context"
 import {
   assertPublicSessionCreateAuthority,
   assertPublicSessionOperationAuthority,
+  MissionSessionAuthorityError,
   PublicSessionKindAuthorityError,
 } from "@/mission/public-session-authority"
 import { ProjectConversationCreationUnavailableError } from "@/session/deletion-cleanup"
 import { HttpEmptyQuery, HttpQueryBoolean, SessionArchiveDeleteQuery, SessionArchiveTimestamp } from "@/server/query-schema"
 import { Identifier } from "@/id/id"
+import { Instance } from "@/project/instance"
+import { Project } from "@/project/project"
+import { nonBlankUnicodeString } from "@/util/unicode-schema"
 import { SessionControl } from "@/session/control"
 import { currentControlLease } from "@/engine/control-lease"
 import { SessionPromptOwner } from "@/session/prompt/owner"
@@ -62,7 +66,7 @@ const SessionCopyBadRequest = {
 
 const SideChatCreateBody = z
   .object({
-    requestID: z.string().regex(/\S/, "requestID must not be blank").trim().min(1).optional(),
+    requestID: nonBlankUnicodeString({ maxLength: 200, blankMessage: "requestID must not be blank" }).optional(),
   })
   .strict()
 
@@ -99,6 +103,7 @@ export function SessionLifecycleRoutes() {
           ...errors(400, 404),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "param",
         z.object({
@@ -127,6 +132,7 @@ export function SessionLifecycleRoutes() {
           ...errors(400, 404),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "param",
         z.object({
@@ -155,6 +161,7 @@ export function SessionLifecycleRoutes() {
           ...errors(400, 404),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "param",
         z.object({
@@ -181,6 +188,7 @@ export function SessionLifecycleRoutes() {
           ...errors(400, 404),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "param",
         z.object({
@@ -238,7 +246,16 @@ export function SessionLifecycleRoutes() {
         },
       }),
       validator("query", HttpEmptyQuery),
-      validator("json", z.object({ requestID: z.string().trim().min(1).optional(), title: Session.TitleSchema.optional() }).strict().optional()),
+      validator(
+        "json",
+        z
+          .object({
+            requestID: nonBlankUnicodeString({ maxLength: 200, blankMessage: "requestID must not be blank" }).optional(),
+            title: Session.TitleSchema.optional(),
+          })
+          .strict()
+          .optional(),
+      ),
       async (c) => {
         const body = c.req.valid("json")
         const requestID = resolveIdempotentRequestID(c, body?.requestID)
@@ -247,6 +264,9 @@ export function SessionLifecycleRoutes() {
             badRequestBody("requestID is required via body.requestID, Idempotency-Key, X-Request-Id, or x-opencorvus-request-id"),
             400,
           )
+        }
+        if (Project.isGitRepo(Instance.directory)) {
+          await Instance.ensureRegistered()
         }
         return c.json(await Session.provisionWorktree({ requestID, title: body?.title }))
       },
@@ -279,7 +299,7 @@ export function SessionLifecycleRoutes() {
           ...errors(404),
           409: namedErrorResponse(
             "Session creation conflicts with managed ownership or an existing request ID",
-            "PublicSessionOperationAuthorityError",
+            MissionSessionAuthorityError.Schema,
             "SessionCreateReplayConflictError",
             "PublicSessionPromptIdentityConflictError",
           ),
@@ -297,11 +317,13 @@ export function SessionLifecycleRoutes() {
           },
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", Session.create.schema.strict()),
       async (c) => {
         const input = c.req.valid("json")
         assertPublicSessionCreateAuthority(input.kind)
         const explicitRequestID = resolveIdempotentRequestID(c)
+        await Instance.ensureRegistered()
         if (!explicitRequestID) {
           return c.json(await Session.create(input))
         }
@@ -558,11 +580,12 @@ export function SessionLifecycleRoutes() {
                 },
               },
             ],
-          }),
+          })
+          .optional(),
       ),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
-        const body = c.req.valid("json")
+        const body = c.req.valid("json") ?? {}
         const requestID = resolveIdempotentRequestID(c, body.requestID)
         const session = await assertActiveProjectSession(sessionID)
         if (body.purpose !== "side-chat") {
@@ -631,7 +654,7 @@ export function SessionLifecycleRoutes() {
           pending?.controlID ??
           (compactionRequestID ? compactionRequestControlID(sessionID, compactionRequestID) : undefined) ??
           abortBody.expectedControlID
-        const peer = sessionAbortPeer(c.req.raw, sessionID, "session", clearInbox, expectedInputMessageID, undefined, expectedControlID, stopBackground === true)
+        const peer = sessionAbortPeer(c.req.raw, sessionID, "session", clearInbox, expectedInputMessageID, session.directory, expectedControlID, stopBackground === true)
         if (peer) return peer
         const port = await Plugin.openHarnessPort(session.id)
         // Opening the port yields. Check the physical occurrence afterwards,

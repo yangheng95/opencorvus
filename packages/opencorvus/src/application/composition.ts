@@ -18,6 +18,10 @@ inboxExecution.install({
 sessionExecution.install({
   validateMounts: async (input) =>
     (await import("@/expert-squad/prompt-profile-resolver")).PromptProfileResolver.assertSkillMountConfig(input),
+  listLiveRootSessionSkillMounts: async (projectID) =>
+    (await import("@/session/session-config")).listLiveRootSessionSkillMounts(projectID),
+  reconcileSessionSkillMountsInProject: async (input) =>
+    (await import("@/session/session-config")).reconcileSessionSkillMountsInProject(input),
   archiveGoal: async () => (await import("@/continuous-goal/store")).pauseContinuousGoalForArchive,
   prompt: async () => (await import("@/session/prompt/execution")).SessionPrompt,
   terminalize: async (...args) =>

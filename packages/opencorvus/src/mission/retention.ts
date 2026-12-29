@@ -14,18 +14,23 @@ import {
 } from "@/engine/control-lease"
 import { Identifier } from "@/id/id"
 import { Session } from "@/session"
-import { assertSessionArchiveTarget } from "@/session/archive-target"
+import { ArchivedSessionMutationError, assertSessionArchiveTarget } from "@/session/archive-target"
 import { SessionTable } from "@/session/session.sql"
 import { sessionDeletedInTransaction } from "@/session/retention-read"
 import { Database, and, eq, sql } from "@/storage/db"
 import { abortAfterAny } from "@/util/abort"
-import { currentMissionExecutionClosureInTransaction, type MissionExecutionClosure } from "./execution-closure"
+import {
+  currentMissionExecutionClosureInTransaction,
+  MissionExecutionClosingError,
+  type MissionExecutionClosure,
+} from "./execution-closure"
 import { MissionID } from "./schema"
 import { MissionSessionAuthorityError } from "./public-session-authority"
 import {
   currentMissionDeleteRetentionIntent,
   currentMissionDeleteRetentionIntentInTransaction,
   ensureMissionDeleteRetentionIntentInTransaction,
+  isMissionDeleteInProgressInTransaction,
   type MissionDeleteRetentionIntent,
 } from "./retention-facts"
 import type { MissionExecutionCloseProvenance } from "./execution-closure-schema"
@@ -418,6 +423,35 @@ export function requireCompletedMissionDeleteRetention(
     sessionID: result.intent.sessionID,
     deleteRequestEventID: result.intent.eventID,
     leaseExpiresAt: result.leaseExpiresAt,
+  })
+}
+
+export function renameMissionTitle(input: {
+  missionID: string
+  sessionID: string
+  projectID: string
+  title: string
+}): Session.Info {
+  return Database.immediateTransaction((db) => {
+    const live = Session.readLiveInTransaction(db, { sessionID: input.sessionID, projectID: input.projectID })
+    if (live.time.archived !== undefined) {
+      throw new ArchivedSessionMutationError({
+        sessionID: live.id,
+        archivedAt: live.time.archived,
+        message: `Mission ${input.missionID} is archived and cannot be renamed; restore it first.`,
+      })
+    }
+    if (isMissionDeleteInProgressInTransaction(db, live.id)) {
+      const closure = currentMissionExecutionClosureInTransaction(db, live.id)
+      throw new MissionExecutionClosingError({
+        missionID: input.missionID,
+        sessionID: live.id,
+        operationID: closure?.operationID ?? live.id,
+        closureEventID: closure?.eventID ?? live.id,
+        message: `Mission ${input.missionID} deletion is in progress and cannot be renamed.`,
+      })
+    }
+    return Session.setTitleInTransaction({ sessionID: live.id, title: input.title })
   })
 }
 

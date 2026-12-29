@@ -271,7 +271,7 @@ body:has(#leftActivityShell:not([data-collapsed="true"])):has(.rail-notice-item)
 
 body:has(#leftActivityShell:not([data-collapsed="true"])):has(.rail-notice-item + .rail-notice-item)
   :is(.work-ledger, .mailbox-panel__body) {
-  margin-block-end: var(--rail-notice-tray-clearance);
+  margin-block-end: calc(var(--rail-notice-tray-clearance) * 2);
   padding-block-end: var(--ui-gap-xs);
   scroll-padding-bottom: var(--ui-gap-md);
 }

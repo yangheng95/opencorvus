@@ -147,6 +147,7 @@ const DelegateAgentOutcomeSchema = z
     session_id: z.string().min(1),
     final_message_id: z.string().min(1),
     handoff: z.string().min(1),
+    hook_feedback: z.array(z.string()).optional(),
     worktree: SubagentWorktreeSummarySchema.optional(),
   })
   .strict()
@@ -303,16 +304,27 @@ function completedSubagentResult(
   finalMessageID: string,
   handoff: string,
   worktree?: SubagentWorktreeSummary,
+  hookFeedback?: readonly string[],
 ) {
   const identity = { kind: "terminal_success", session_id: child.id, final_message_id: finalMessageID }
+  const feedback = hookFeedback?.length ? [...hookFeedback] : undefined
   return {
     title: child.title,
     metadata: childMetadata(parent, child.id, worktree?.worktree_path),
-    ...Truncate.structuredOutput(DelegateAgentOutcomeSchema.parse({ ...identity, handoff, worktree }), recoverable => ({
-      ...identity,
-      handoff_preview: Truncate.headTailPreview(handoff, { maxBytes: LIVE_OUTPUT_PREVIEW_BYTES, recoverable }),
-      worktree: worktreePreview(worktree),
-    })),
+    ...Truncate.structuredOutput(
+      DelegateAgentOutcomeSchema.parse({
+        ...identity,
+        handoff,
+        ...(feedback ? { hook_feedback: feedback } : {}),
+        worktree,
+      }),
+      recoverable => ({
+        ...identity,
+        handoff_preview: Truncate.headTailPreview(handoff, { maxBytes: LIVE_OUTPUT_PREVIEW_BYTES, recoverable }),
+        ...(feedback ? { hook_feedback: feedback } : {}),
+        worktree: worktreePreview(worktree),
+      }),
+    ),
   }
 }
 
@@ -368,7 +380,14 @@ async function settleManagedSubagentRun(input: {
     unsubProgress()
   }
 
-  return completedSubagentResult(owner, outcome.session, outcome.finalMessageID, outcome.handoff, await inspectSubagentWorktree(delegation))
+  return completedSubagentResult(
+    owner,
+    outcome.session,
+    outcome.finalMessageID,
+    outcome.handoff,
+    await inspectSubagentWorktree(delegation),
+    outcome.hookFeedback,
+  )
 }
 
 export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, DelegateAgentMetadata>(DELEGATE_AGENT_TOOL_ID, {
@@ -416,7 +435,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
         if (single.finalMessageID && single.handoff) {
           return completedSubagentResult(
             owner, { id: single.sessionID, title: single.title },
-            single.finalMessageID, single.handoff, waited.worktrees[single.sessionID],
+            single.finalMessageID, single.handoff, waited.worktrees[single.sessionID], single.hookFeedback,
           )
         }
       }
@@ -440,11 +459,21 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
     }
 
     if (action === "cancel") {
+      const reason = `Interrupted via delegate_agent(action="cancel") by parent session ${parent.id}`
       const { snapshot, worktree, ...receipt } = await cancelManagedSubagent({
         delivery: ctx.delivery,
         parentSessionID: parent.id,
         sessionID: input.session_id!,
-        reason: `Interrupted via delegate_agent(action="cancel") by parent session ${parent.id}`,
+        reason,
+        cancellation: {
+          actor: "runtime",
+          source: "delegate_agent.cancel",
+          surface: "agent",
+          requestID: ctx.callID,
+          reason,
+          messageID: ctx.messageID,
+          toolCallID: ctx.callID,
+        },
       })
       return {
         title: receipt.cancelled ? `Cancelled ${receipt.session_id}` : `Already settled ${receipt.session_id}`,
@@ -486,11 +515,21 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
     }
 
     if (action === "discard") {
+      const reason = `Discarded via delegate_agent(action="discard") by parent session ${parent.id}`
       const { snapshot, ...receipt } = await discardManagedSubagent({
         delivery: ctx.delivery,
         parentSessionID: parent.id,
         sessionID: input.session_id!,
-        reason: `Discarded via delegate_agent(action="discard") by parent session ${parent.id}`,
+        reason,
+        cancellation: {
+          actor: "runtime",
+          source: "delegate_agent.discard",
+          surface: "agent",
+          requestID: ctx.callID,
+          reason,
+          messageID: ctx.messageID,
+          toolCallID: ctx.callID,
+        },
       })
       return {
         title: `Discarded ${receipt.session_id}`,

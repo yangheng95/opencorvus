@@ -241,6 +241,7 @@ export async function run(args: Options) {
     const messageID = args.requestId ?? Identifier.ascending("message")
     inputMessageID = messageID
     cleanup = "pending"
+    const existingSessionLookup = Boolean(args.continuation || args.session || args.last || args.continue)
     const pending = await joinTarget(
       withTarget(args, async (initial) => {
         const comparison = args.review && (await resolveReview(initial, args.review, controller.signal))
@@ -315,7 +316,7 @@ export async function run(args: Options) {
         } finally {
           display.clear()
         }
-      }),
+      }, "runtime", existingSessionLookup ? { persistRegistration: false } : undefined),
       controller.signal,
       () => {
         cleanup = "uncertain"

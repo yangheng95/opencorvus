@@ -17,7 +17,7 @@ export function createFileEditorPaneController(props: FileEditorPaneProps) {
   const {
     resourceReady, isBusy, detachedDraft, draft, saving, textView, draftRevision, pendingCell,
     setPendingCell, contentTarget, content, loading, target, path, displayName, fileTitle, fileTitleLabel,
-    pathClipboard, fileIdentityLabel, textContent, identityOf, missingLinkedSection, activeEditor,
+    pathClipboard, fileIdentityLabel, textContent, identityOf, missingLinkedSection, reportMarkdownSectionNavigation, activeEditor,
     switchTextView, outlineOpen, setOutlineOpen, outlineQuery, setOutlineQuery, editorNavigation,
     setEditorNavigation, setSelectionInfo, tabRevealRevision, revealFocusOrigin, fileLocation, fullFileLocation,
     showFileLocation, folderTarget, revealRenderedDocument, toggleDocumentOutline, jumpToDocumentSymbol,
@@ -100,7 +100,7 @@ export function createFileEditorPaneController(props: FileEditorPaneProps) {
     editor: {
       detachedDraft, draft, saving, textView, draftRevision, pendingCell, setPendingCell, contentTarget, content,
       loading, target, path, displayName, fileTitle, fileTitleLabel, pathClipboard, fileIdentityLabel, textContent,
-      dirty, identityOf, resourceReady, missingLinkedSection, isBusy, activeEditor, switchTextView, updateDraft,
+      dirty, identityOf, resourceReady, missingLinkedSection, reportMarkdownSectionNavigation, isBusy, activeEditor, switchTextView, updateDraft,
     },
     navigation: {
       savedBaseline, outlineOpen, setOutlineOpen, outlineQuery, setOutlineQuery, editorNavigation,

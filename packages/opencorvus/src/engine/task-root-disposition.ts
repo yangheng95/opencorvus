@@ -5,6 +5,7 @@ import { Database, eq, inArray } from "@/storage/db"
 import { Log } from "@/util/log"
 import { compareCanonicalStrings } from "@/util/canonical-digest"
 import { taskStopCoversIngress } from "./task-stop-fence"
+import { activeControlLeaseInTransaction, releaseControlLeaseInTransaction } from "./control-lease"
 import { settleIdleTaskInTransaction } from "./task-idle-settlement"
 import { taskRootIngressFactsInTransaction } from "./task-root-fact-store"
 import type { TaskLifecycleFact, TaskRootIngressProjection } from "./task-root-ingress-reducer"
@@ -228,6 +229,21 @@ export function recordAbsorbingTaskRootIngressDisposition(input: {
             ...common,
             disposition: current.state === "host_fault" ? "operator_abandoned" : current.state,
           })
+    // Settlement state and physical lease handback commit as one fact so a
+    // settled Task-root ingress never retains an unexpired physical grant.
+    const activeLease = activeControlLeaseInTransaction(db, "task_root_ingress", input.ingressID, input.now)
+    if (activeLease) {
+      const releaseNow = Math.max(input.now, activeLease.lease.time_activated)
+      if (releaseNow < activeLease.lease.expires_at) {
+        releaseControlLeaseInTransaction(db, {
+          target: "task_root_ingress",
+          targetID: input.ingressID,
+          leaseID: activeLease.lease.id,
+          ownerOccurrenceID: activeLease.lease.owner_occurrence_id,
+          now: releaseNow,
+        })
+      }
+    }
     // A stale scan can reach this write after another runtime has already
     // released the ingress. Only that first write owns the idle transition.
     if (disposition.created && current.state !== "terminal_inapplicable") {

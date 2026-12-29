@@ -53,6 +53,7 @@ export type InstanceApi = {
   readonly project: Project.Info
   readonly projectGeneration: string
   current(): Context | undefined
+  ensureRegistered(): Promise<Context>
   refresh(directory?: string): Promise<Context>
   containsPath(filepath: string): boolean
   state: StateFactory

@@ -359,8 +359,12 @@ export function createPaletteCommands(
         }) : row.kind === "chat"
           ? workLedgerConversationTitle(row, conversationOrdinals.get(row.id))
           : row.kind === "task"
-            ? taskDisplayTitles.get(row.id) ?? (row.title || row.id)
-            : missionDisplayTitles.get(row.id) ?? (row.title || row.id),
+            ? row.disambiguator
+              ? `${row.title || row.id} ${row.disambiguator}`
+              : taskDisplayTitles.get(row.id) ?? (row.title || row.id)
+            : row.disambiguator
+              ? `${row.title || row.id} ${row.disambiguator}`
+              : missionDisplayTitles.get(row.id) ?? (row.title || row.id),
         hint: rowCommandHint(row),
         pendingMissionRequest: row.kind === "mission" ? row.pendingPromptText : undefined,
         group: t("cmdk.group.work"),

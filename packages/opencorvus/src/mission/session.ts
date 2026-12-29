@@ -4,7 +4,7 @@ import {
   unansweredMissionOperatorInputSql,
 } from "./process-recovery-facts"
 import { assistantOwnedByActiveSchedulerSessionWakeSql } from "@/protocol/session-wake-state"
-import { Database, NotFoundError, and, desc, eq, isNull, or, sql } from "../storage/db"
+import { Database, NotFoundError, and, desc, eq, inArray, isNull, or, sql } from "../storage/db"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Instance } from "@/project/instance"
@@ -12,6 +12,7 @@ import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Project } from "@/project/project"
 import { Session } from "@/session"
 import { literalSessionSearchCondition } from "@/session/session-queries"
+import { computeTitleDisambiguators, matchTitleDisambiguatorIDs } from "@/session/title-disambiguator"
 import { sessionDirectoryFilterCondition } from "@/session/directory-filter"
 import {
   activeSessionDeletionFenceInTransaction,
@@ -34,7 +35,7 @@ import {
 } from "./schema"
 import type { SessionPrompt } from "@/session/prompt"
 import { missionExpertSquadSnapshotsMatch } from "./expert-squad-authority"
-import { currentMissionDeleteRetentionIntentInTransaction } from "./retention-facts"
+import { isMissionDeleteInProgressInTransaction } from "./retention-facts"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { createHash, randomUUID } from "node:crypto"
 import z from "zod"
@@ -423,7 +424,11 @@ type MissionSessionListInput = {
   archived?: boolean
 }
 
-function missionSessionConditions(input?: MissionSessionListInput, projectID?: string) {
+function missionSessionConditions(
+  input?: MissionSessionListInput,
+  projectID?: string,
+  matchedDisambiguatorMissionIDs: readonly string[] = [],
+) {
   const conditions = [
     eq(SessionTable.kind, "mission"),
     sessionNotDeletedSql(SessionTable.id),
@@ -435,13 +440,17 @@ function missionSessionConditions(input?: MissionSessionListInput, projectID?: s
   } else conditions.push(belongsToRegisteredProject(SessionTable.project_id))
   const searchTerm = input?.search?.trim()
   if (searchTerm) {
-    conditions.push(
-      or(
-        literalSessionSearchCondition(searchTerm),
-        literalSessionSearchCondition(searchTerm, sql`json_extract(${SessionTable.metadata}, '$.mission.id')`),
-        literalSessionSearchCondition(searchTerm, sql`${SessionTable.directory}`),
-      )!,
-    )
+    const searchClauses = [
+      literalSessionSearchCondition(searchTerm),
+      literalSessionSearchCondition(searchTerm, sql`json_extract(${SessionTable.metadata}, '$.mission.id')`),
+      literalSessionSearchCondition(searchTerm, sql`${SessionTable.directory}`),
+    ]
+    if (matchedDisambiguatorMissionIDs.length > 0) {
+      searchClauses.push(
+        inArray(sql<string>`json_extract(${SessionTable.metadata}, '$.mission.id')`, [...matchedDisambiguatorMissionIDs]),
+      )
+    }
+    conditions.push(or(...searchClauses)!)
   }
   if (input?.cursorUpdated !== undefined && input.cursorSessionID) {
     conditions.push(sql`(
@@ -506,18 +515,49 @@ export async function* listGlobalMissionSessions(input?: MissionSessionListInput
   yield* readMissionSessionList(input)
 }
 
+function matchedMissionDisambiguatorIDsInTransaction(
+  db: Database.TxOrDb,
+  searchTerm: string,
+  includeArchived: boolean,
+): string[] {
+  const buckets = includeArchived ? [false, true] : [false]
+  const matched = new Set<string>()
+  for (const archivedOnly of buckets) {
+    const items = db.all<{ id: string; title: string }>(sql`
+      SELECT
+        json_extract(${SessionTable.metadata}, '$.mission.id') AS id,
+        ${SessionTable.title} AS title
+      FROM ${SessionTable}
+      WHERE ${SessionTable.kind} = 'mission'
+        AND ${belongsToRegisteredProject(SessionTable.project_id)}
+        AND ${sessionNotDeletedSql(SessionTable.id)}
+        AND ${archivedOnly ? sql`${SessionTable.time_archived} IS NOT NULL` : sql`${SessionTable.time_archived} IS NULL`}
+        AND json_extract(${SessionTable.metadata}, '$.mission.id') IS NOT NULL
+    `)
+    const disambiguators = computeTitleDisambiguators(items)
+    for (const id of matchTitleDisambiguatorIDs(items, disambiguators, searchTerm)) {
+      matched.add(id)
+    }
+  }
+  return [...matched]
+}
+
 function* readMissionSessionList(input?: MissionSessionListInput, projectID?: string) {
-  const conditions = missionSessionConditions(input, projectID)
   const limit = input?.limit ?? 100
-  const rows = Database.transaction((db) =>
-    db
+  const searchTerm = input?.search?.trim()
+  const rows = Database.transaction((db) => {
+    const matchedDisambiguatorIDs = searchTerm
+      ? matchedMissionDisambiguatorIDsInTransaction(db, searchTerm, input?.archived === true)
+      : []
+    const conditions = missionSessionConditions(input, projectID, matchedDisambiguatorIDs)
+    return db
       .select()
       .from(SessionTable)
       .where(and(...conditions, sessionDirectoryFilterCondition(db, input?.directory, projectID)))
       .orderBy(desc(SessionTable.time_updated), desc(SessionTable.id))
       .limit(limit)
-      .all(),
-  )
+      .all()
+  })
 
   for (const row of rows) yield missionSessionFromInfo(Session.fromRow(row))
 }
@@ -748,7 +788,7 @@ export async function createMissionDraft(input: {
     if (Session.deletedInTransaction(db, sessionID)) {
       throw new MissionDraftCreationUnavailableError({ ...target, message: "The accepted Mission draft was deleted." })
     }
-    if (currentMissionDeleteRetentionIntentInTransaction(db, sessionID) || activeSessionDeletionFenceInTransaction(db, sessionID)) {
+    if (isMissionDeleteInProgressInTransaction(db, sessionID)) {
       throw new MissionDraftCreationConflictError({
         ...target,
         message: "Deletion of the accepted Mission draft is in progress.",

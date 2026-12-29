@@ -4,8 +4,9 @@ import { Bus } from "@/bus"
 import z from "zod"
 import { Config } from "../config/config"
 import { Identifier } from "../id/id"
-import { Database, NotFoundError, eq, and } from "../storage/db"
+import { Database, NotFoundError, eq, and, isNull } from "../storage/db"
 import { SessionTable } from "./session.sql"
+import { sessionNotDeletedSql } from "./retention-read"
 import { Project } from "../project/project"
 import { SessionEvents } from "./events"
 import { Instance } from "../project/instance"
@@ -342,3 +343,88 @@ export const mergeConfigOverlay = fn(MergeConfigOverlayInput, async (input) => {
   const { session } = await mergeConfigOverlayInProject({ ...input, projectID: Instance.project.id })
   return session
 })
+
+export function listLiveRootSessionSkillMounts(projectID = Instance.project.id): Array<{
+  sessionID: string
+  projectID: string
+  skillMounts: NonNullable<Config.Overlay["skill_mounts"]>
+}> {
+  return Database.use((db) => {
+    const rows = db
+      .select({ id: SessionTable.id, project_id: SessionTable.project_id, metadata: SessionTable.metadata })
+      .from(SessionTable)
+      .where(
+        and(
+          eq(SessionTable.project_id, projectID),
+          isNull(SessionTable.parent_id),
+          sessionNotDeletedSql(SessionTable.id),
+        ),
+      )
+      .all()
+    const result: Array<{
+      sessionID: string
+      projectID: string
+      skillMounts: NonNullable<Config.Overlay["skill_mounts"]>
+    }> = []
+    for (const row of rows) {
+      const overlay = Config.parseStoredOverlay(row.metadata?.configOverlay)
+      if (!overlay.skill_mounts || Object.keys(overlay.skill_mounts).length === 0) continue
+      result.push({
+        sessionID: row.id,
+        projectID: row.project_id,
+        skillMounts: overlay.skill_mounts,
+      })
+    }
+    return result
+  })
+}
+
+/**
+ * Atomically reconcile a live root session's `configOverlay.skill_mounts` under
+ * the same per-session overlay lock used by user edits. Used by recoverable
+ * Skill removal to prune obsolete bindings and roll back cleanly on failure
+ * without disturbing historical messages or execution records.
+ */
+export async function reconcileSessionSkillMountsInProject(input: {
+  sessionID: string
+  projectID: string
+  computePatch: (current: Config.Overlay) => Config.Overlay | undefined
+}): Promise<boolean> {
+  const lockKey = `${input.projectID}:${input.sessionID}`
+  return withKeyedLock(configOverlayLocks, lockKey, async () =>
+    Database.immediateTransaction((db) => {
+      const row = db
+        .select()
+        .from(SessionTable)
+        .where(
+          and(
+            eq(SessionTable.id, input.sessionID),
+            eq(SessionTable.project_id, input.projectID),
+            isNull(SessionTable.parent_id),
+            sessionNotDeletedSql(SessionTable.id),
+          ),
+        )
+        .get()
+      if (!row) return false
+      const current = Config.parseStoredOverlay(row.metadata?.configOverlay)
+      const patch = input.computePatch(current)
+      if (!patch || Object.keys(patch).length === 0) return false
+      const nextOverlay = Config.applyOverlayPatch(current, Config.Overlay.parse(patch))
+      if (JSON.stringify(nextOverlay) === JSON.stringify(current)) return false
+      const metadata = {
+        ...((row.metadata ?? {}) as Record<string, unknown>),
+        configOverlay: nextOverlay,
+      }
+      const updated = db
+        .update(SessionTable)
+        .set({ metadata, time_updated: Date.now() })
+        .where(and(eq(SessionTable.id, input.sessionID), eq(SessionTable.project_id, input.projectID)))
+        .returning()
+        .get()!
+      const info = fromRow(updated)
+      Bus.publishOwnedInTransaction(Event.Updated, { info })
+      Bus.publishOwnedInTransaction(Event.ConfigChanged, { sessionID: input.sessionID })
+      return true
+    }),
+  )
+}

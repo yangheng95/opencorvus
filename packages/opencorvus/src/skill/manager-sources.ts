@@ -7,6 +7,7 @@ import { InvalidSkillEncodingError } from "./external"
 import { ImportError } from "./manager-bundles"
 import { SkillMarket } from "./market"
 import { defaultSkillRefFromName } from "./default-skill-ref"
+import { sessionExecution } from "@/application/execution"
 
 type Skills = { paths?: string[]; urls?: string[] }
 type SourceConfig = {
@@ -221,7 +222,10 @@ export function createSkillSources<ConfigInfo extends SourceConfig, Removal>({
       if (!(await Filesystem.isDir(directory))) continue
       await inProject(directory, async () => {
         const config = await Config.get()
-        if (!config.skill_mounts && !config.primary_assistant_capabilities && !config.skill_policy) return
+        const hasSessionMounts = (await sessionExecution.get().listLiveRootSessionSkillMounts()).length > 0
+        if (!config.skill_mounts && !config.primary_assistant_capabilities && !config.skill_policy && !hasSessionMounts) {
+          return
+        }
         const affected = new Set<string>()
         for (const skill of await Skill.all()) {
           if (skill.builtin || skill.bundle || !path.isAbsolute(skill.location)) continue

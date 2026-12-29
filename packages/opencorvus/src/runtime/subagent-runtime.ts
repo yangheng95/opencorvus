@@ -296,13 +296,13 @@ export namespace SubagentRuntime {
           await SessionStatus.settle(session.id, status, { inputMessageID: executionInputID }, () => terminal.status)
           log.warn("completed subagent publication failed after commit", { sessionID: session.id, error })
         }
-        await notifySubagentStop(session.directory, {
+        const hookFeedback = await notifySubagentStop(session.directory, {
           sessionID: session.id,
           ...(session.parentID ? { parentSessionID: session.parentID } : {}),
           agent: input.agent,
           finalMessageID,
         }, handoff)
-        return completed
+        return hookFeedback.length > 0 ? { ...completed, hookFeedback } : completed
       } catch (error) {
         if (completed) throw error
         // Decide once, before publication. A subscriber can stop the parent

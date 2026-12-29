@@ -9,7 +9,7 @@ import { Button } from "../ui/Button"
 import { captureApiAuthority, type ApiAuthority } from "../../services/api"
 import {
   artifactSpreadsheetActiveSheet,
-  artifactSpreadsheetSnapshot,
+  artifactSpreadsheetDraftRecord,
   setArtifactSpreadsheetActiveSheet,
   setArtifactSpreadsheetSnapshot,
 } from "../../store/conversation-ui"
@@ -27,17 +27,33 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
   let stopWheelGuard: (() => void) | undefined
   let stopThemeObserver: (() => void) | undefined
   let stopHistoryObserver: (() => void) | undefined
+  let stopMutationObserver: (() => void) | undefined
   let stopActiveSheetObserver: (() => void) | undefined
   let draftOwner: { id: string; authority: ApiAuthority } | undefined
   let viewOwner: { id: string; authority: ApiAuthority } | undefined
+  const instanceID = `sheet-${Math.random().toString(36).slice(2)}-${Date.now()}`
+  let syncedRevision = 0
+  let lastSnapshot = ""
   const [runtime, setRuntime] = createSignal<ReturnType<typeof mountUniverSpreadsheet>>()
   let pending: ReturnType<typeof mountUniverSpreadsheet> | undefined
   const [history, setHistory] = createSignal({ undos: 0, redos: 0 })
+
+  function publishSnapshot(mounted: ReturnType<typeof mountUniverSpreadsheet>, owner: { id: string; authority: ApiAuthority }) {
+    if (!props.payload.editable || disposed) return
+    const latest = artifactSpreadsheetDraftRecord(owner.id, owner.authority)
+    if (latest && latest.publisherID !== instanceID && latest.revision > syncedRevision) return
+    const snap = mounted.snapshot()
+    if (snap === lastSnapshot) return
+    syncedRevision = setArtifactSpreadsheetSnapshot(owner.id, snap, owner.authority, instanceID)
+    lastSnapshot = snap
+  }
 
   async function runHistory(kind: "undo" | "redo", action: () => Promise<boolean>, trigger?: HTMLButtonElement) {
     const hadFocus = Boolean(trigger && document.activeElement === trigger)
     try {
       if (!(await action())) throw new Error(t("artifact.spreadsheet.history_failed"))
+      const mounted = runtime()
+      if (mounted && draftOwner) publishSnapshot(mounted, draftOwner)
       if (hadFocus && !disposed) {
         requestAnimationFrame(() => {
           if (disposed) return
@@ -81,6 +97,45 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
     const rect = host.getBoundingClientRect()
     return rect.width >= 24 && rect.height >= 24
   }
+  const teardownRuntime = (saveDraft: boolean) => {
+    pending?.dispose()
+    pending = undefined
+    stopThemeObserver?.()
+    stopThemeObserver = undefined
+    stopHistoryObserver?.()
+    stopHistoryObserver = undefined
+    stopMutationObserver?.()
+    stopMutationObserver = undefined
+    stopActiveSheetObserver?.()
+    stopActiveSheetObserver = undefined
+    const mounted = runtime()
+    setRuntime(undefined)
+    if (!mounted) return
+    try {
+      const sheetId = mounted.activeSheetId()
+      if (viewOwner && sheetId) setArtifactSpreadsheetActiveSheet(viewOwner.id, sheetId, viewOwner.authority)
+      if (saveDraft && draftOwner) {
+        mounted.flushEditing()
+        publishSnapshot(mounted, draftOwner)
+      }
+    } finally {
+      mounted.dispose()
+    }
+  }
+
+  const scheduleMount = () => {
+    if (disposed || mountStarted || !host) return
+    if (hasUsableDimensions()) {
+      startMount()
+      return
+    }
+    bootstrapResizeObserver?.disconnect()
+    bootstrapResizeObserver = new ResizeObserver(() => {
+      if (!disposed && !mountStarted && hasUsableDimensions()) startMount()
+    })
+    bootstrapResizeObserver.observe(host)
+  }
+
   const startMount = () => {
     if (disposed || mountStarted || !host) return
     mountStarted = true
@@ -88,12 +143,17 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
     bootstrapResizeObserver = undefined
     try {
       const owner = { id: props.stateKey, authority: captureApiAuthority() }
+      const initialRecord = props.payload.editable
+        ? artifactSpreadsheetDraftRecord(owner.id, owner.authority)
+        : undefined
+      syncedRevision = initialRecord?.revision ?? 0
+      lastSnapshot = initialRecord?.snapshot ?? ""
       const mounted = mountUniverSpreadsheet(
         host,
         props.payload,
         getLocale(),
         appliedColorScheme() === "dark",
-        props.payload.editable ? artifactSpreadsheetSnapshot(owner.id, owner.authority) : undefined,
+        initialRecord?.snapshot,
         artifactSpreadsheetActiveSheet(owner.id, owner.authority),
         t("common.close"),
       )
@@ -101,8 +161,25 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
       void mounted
         .ready()
         .then(() => {
-          if (disposed) return
-          stopHistoryObserver = mounted.observeHistory(setHistory)
+          if (disposed || pending !== mounted) return
+          if (props.payload.editable) {
+            const latest = artifactSpreadsheetDraftRecord(owner.id, owner.authority)
+            if (latest && latest.publisherID !== instanceID && latest.revision > syncedRevision) {
+              pending = undefined
+              mounted.dispose()
+              mountStarted = false
+              scheduleMount()
+              return
+            }
+            if (!lastSnapshot) lastSnapshot = mounted.snapshot()
+          }
+          stopHistoryObserver = mounted.observeHistory((nextHistory) => {
+            setHistory(nextHistory)
+            publishSnapshot(mounted, owner)
+          })
+          stopMutationObserver = mounted.observeMutations(() => {
+            publishSnapshot(mounted, owner)
+          })
           stopActiveSheetObserver = mounted.observeActiveSheet((sheetId) => {
             setArtifactSpreadsheetActiveSheet(owner.id, sheetId, owner.authority)
           })
@@ -124,17 +201,23 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
       renderer.fail(error)
     }
   }
+
+  // Synchronize live or hidden mounted instances when another reader of the
+  // same reading key publishes a newer workbook revision.
+  createEffect(() => {
+    if (!props.payload.editable) return
+    const record = artifactSpreadsheetDraftRecord(props.stateKey, captureApiAuthority())
+    if (!record || record.publisherID === instanceID || record.revision <= syncedRevision) return
+    if (!mountStarted && !runtime() && !pending) return
+    teardownRuntime(false)
+    mountStarted = false
+    scheduleMount()
+  })
+
   onMount(() => {
     if (!host) return
     stopWheelGuard = attachEmbeddedSurfaceWheelGuard(host)
-    if (hasUsableDimensions()) {
-      startMount()
-      return
-    }
-    bootstrapResizeObserver = new ResizeObserver(() => {
-      if (!disposed && !mountStarted && hasUsableDimensions()) startMount()
-    })
-    bootstrapResizeObserver.observe(host)
+    scheduleMount()
   })
 
   onCleanup(() => {
@@ -143,20 +226,7 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
     bootstrapResizeObserver = undefined
     stopWheelGuard?.()
     stopWheelGuard = undefined
-    pending?.dispose()
-    pending = undefined
-    stopThemeObserver?.()
-    stopHistoryObserver?.()
-    stopActiveSheetObserver?.()
-    const mounted = runtime()
-    if (!mounted) return
-    try {
-      const sheetId = mounted.activeSheetId()
-      if (viewOwner && sheetId) setArtifactSpreadsheetActiveSheet(viewOwner.id, sheetId, viewOwner.authority)
-      if (draftOwner) setArtifactSpreadsheetSnapshot(draftOwner.id, mounted.snapshot(), draftOwner.authority)
-    } finally {
-      mounted.dispose()
-    }
+    teardownRuntime(true)
   })
 
   return (
@@ -165,6 +235,8 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
       exportFiles={() => {
         const mounted = runtime()
         if (!mounted) throw new Error(t("artifact.spreadsheet.load_failed"))
+        mounted.flushEditing()
+        if (draftOwner) publishSnapshot(mounted, draftOwner)
         return mounted.exportFiles()
       }}
       title={props.payload.title}

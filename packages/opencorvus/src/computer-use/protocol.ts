@@ -61,7 +61,7 @@ export const DEFAULT_COMPUTER_USE_CONFIG: Readonly<ComputerUseConfig> = Object.f
   app_denylist: [...DEFAULT_SENSITIVE_APP_DENYLIST],
 })
 
-const ComputerErrorCodeSchema = z.enum([
+export const ComputerErrorCodeSchema = z.enum([
   "COMPUTER_DISABLED",
   "COMPUTER_SESSION_NOT_FOUND",
   "COMPUTER_SESSION_IDENTITY_MISMATCH",

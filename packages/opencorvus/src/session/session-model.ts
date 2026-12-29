@@ -2,15 +2,27 @@ import z from "zod"
 import { Identifier } from "../id/id"
 import { SessionTable, SESSION_KINDS } from "./session.sql"
 import { CapabilityRules } from "@/capability/rules"
+import { SideChatIdentity, sideChatIdentity } from "@/chat/side-chat-identity"
 
 type SessionRow = typeof SessionTable.$inferSelect
 
-/** The ownerless inbox cursor is internal execution state. Public Session
- * metadata, forks and metadata patches cannot copy or replace it. */
+export const CREATE_INTENT_KEY = "__opencorvusCreateIntent"
+
+function internalMetadataKey(key: string) {
+  return key === "inboxHandoff" || key === "dynamicMember" || key.startsWith("__opencorvus")
+}
+
+function visibleSessionMetadata(metadata: Info["metadata"]) {
+  if (!metadata || !Object.keys(metadata).some(internalMetadataKey)) return metadata
+  const visible = Object.entries(metadata).filter(([key]) => !internalMetadataKey(key))
+  return visible.length ? Object.fromEntries(visible) : undefined
+}
+
+/** Metadata patches merge this projection into the stored row. Validate an
+ * identity supplied by a writer without rewriting its history or boundary. */
 export function publicSessionMetadata(metadata: Info["metadata"]) {
-  if (!metadata || (!Object.hasOwn(metadata, "inboxHandoff") && !Object.hasOwn(metadata, "dynamicMember"))) return metadata
-  const { inboxHandoff: _cursor, dynamicMember: _member, ...visible } = metadata
-  return visible
+  sideChatIdentity(metadata)
+  return visibleSessionMetadata(metadata)
 }
 
 export function fromRow(row: SessionRow): Info {
@@ -32,7 +44,7 @@ export function fromRow(row: SessionRow): Info {
     title: row.title,
     version: row.version,
     kind: row.kind,
-    metadata: publicSessionMetadata(row.metadata ?? undefined),
+    metadata: visibleSessionMetadata(row.metadata ?? undefined),
     summary,
     share,
     permission: row.permission ?? undefined,
@@ -55,7 +67,7 @@ export function toRow(info: Info) {
     title: info.title,
     version: info.version,
     kind: info.kind,
-    metadata: publicSessionMetadata(info.metadata) ?? null,
+    metadata: visibleSessionMetadata(info.metadata) ?? null,
     share_url: info.share?.url,
     summary_additions: info.summary?.additions,
     summary_deletions: info.summary?.deletions,
@@ -95,7 +107,7 @@ export const Info = z
      *  directly. See SessionKind in session.sql.ts. */
     kind: z.enum(SESSION_KINDS),
     /** Free-form per-session state. */
-    metadata: z.record(z.string(), z.any()).optional(),
+    metadata: z.looseObject({ delegation: z.record(z.string(), z.unknown()).optional() }).optional(),
     time: z.object({
       created: z.number(),
       updated: z.number(),
@@ -108,6 +120,33 @@ export const Info = z
     ref: "Session",
   })
 export type Info = z.output<typeof Info>
+
+export function validateKindParent(input: Pick<Info, "kind" | "parentID">, ctx: z.RefinementCtx) {
+  if (input.kind === "root" && input.parentID !== undefined) {
+    ctx.addIssue({ code: "custom", path: ["parentID"], message: 'Child session cannot have kind="root"' })
+  }
+}
+
+export const CreateMetadata = Info.shape.metadata.superRefine((metadata, ctx) => {
+  for (const key of Object.keys(metadata ?? {})) {
+    if (key === "sideChat" || internalMetadataKey(key)) {
+      ctx.addIssue({ code: "custom", path: [key], message: "Session metadata field is reserved for the server" })
+    }
+  }
+})
+
+export function validateSessionWrite(input: Pick<Info, "kind" | "parentID" | "metadata">, ctx: z.RefinementCtx) {
+  validateKindParent(input, ctx)
+  if (input.metadata?.sideChat === undefined) return
+  const identity = SideChatIdentity.safeParse(input.metadata.sideChat)
+  if (!identity.success) {
+    for (const issue of identity.error.issues) {
+      ctx.addIssue({ code: "custom", path: ["metadata", "sideChat", ...issue.path], message: issue.message })
+    }
+  }
+}
+
+export const SessionWrite = Info.pick({ kind: true, parentID: true, metadata: true }).superRefine(validateSessionWrite)
 
 export const ProjectInfo = z
   .object({

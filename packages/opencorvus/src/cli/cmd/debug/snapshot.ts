@@ -19,6 +19,7 @@ const TrackCommand = cmd({
         console.log(JSON.stringify(await Snapshot.trackResult(), null, 2))
       },
       "identity",
+      { persistRegistration: false },
     )
   },
 })
@@ -41,6 +42,7 @@ const PatchCommand = cmd({
         console.log(await Snapshot.patch(args.hash))
       },
       "identity",
+      { persistRegistration: false },
     )
   },
 })
@@ -63,6 +65,7 @@ const DiffCommand = cmd({
         console.log(await Snapshot.diff(args.hash))
       },
       "identity",
+      { persistRegistration: false },
     )
   },
 })

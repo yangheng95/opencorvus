@@ -47,6 +47,7 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
       identityOf,
       resourceReady,
       missingLinkedSection,
+      reportMarkdownSectionNavigation,
       isBusy,
       activeEditor,
       updateDraft,
@@ -310,8 +311,15 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
                         tabIndex={0}
                         aria-label={`${fileIdentityLabel()} · ${t("file_editor.view_preview")}`}
                       >
-                        <StaticTextPart model={markdownModel} onTask={writable() ? checkTask : undefined} text={draft()} images={previewImages()} onRendered={revealRenderedDocument()}
-                          onNavigationReady={setMarkdownNavigation} />
+                        <StaticTextPart
+                          model={markdownModel}
+                          onTask={writable() ? checkTask : undefined}
+                          text={draft()}
+                          images={previewImages()}
+                          onRendered={revealRenderedDocument()}
+                          onSectionNavigate={(result) => reportMarkdownSectionNavigation(result)}
+                          onNavigationReady={setMarkdownNavigation}
+                        />
                       </section>
                     </>
                   }

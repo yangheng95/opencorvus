@@ -10,6 +10,7 @@ import {
   pinnedInteractiveArtifactTabID,
   requestCloseRightDockArtifactTab,
 } from "../services/right-dock-artifact"
+import { rightDockOpen } from "../store/right-dock"
 import { InteractiveArtifactDockContext } from "./interactive-artifact/ArtifactFrame"
 import { previewSubscription } from "./interactive-artifact/preview-lifetime"
 import { formatErrorDetails } from "../utils/error-details"
@@ -345,7 +346,7 @@ export function InteractiveArtifactPart(props: { part: unknown; directory?: stri
                 <Icon name="panel-right" size="compact" />
                 <div class="msg-artifact-docked__copy">
                   <strong id={titleID}>{artifact()?.payload.title || t("project_runtime.interactive_delivery")}</strong>
-                  <span>{t("artifact.dock.opened_hint")}</span>
+                  <span>{t(rightDockOpen() ? "artifact.dock.opened_hint" : "artifact.dock.hidden_hint")}</span>
                 </div>
               </div>
               <div class="msg-artifact-docked__actions">
@@ -358,7 +359,7 @@ export function InteractiveArtifactPart(props: { part: unknown; directory?: stri
                   aria-labelledby={`${focusLabelID} ${titleID}`}
                   onClick={() => focusRightDockArtifactTab(tabID())}
                 >
-                  <span id={focusLabelID}>{t("artifact.dock.focus")}</span>
+                  <span id={focusLabelID}>{t(rightDockOpen() ? "artifact.dock.focus" : "artifact.dock.show_panel")}</span>
                 </Button>
                 <Button
                   type="button"

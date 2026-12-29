@@ -19,7 +19,7 @@ import type z from "zod"
 import {
   type GoalOwner, type GoalOwnerInput, CREATED, UPDATED, GOAL_CONTINUATION, resolveGoalOwner,
   taskGoalAuthority, goalOwnerForAgent, missionRoots, replayedDecision, append, goalOwnerBoundary,
-  project, readGoalExecutionState, readContinuousGoal, goalOwnersWhere, availableOwner,
+  project, readGoalExecutionState, readContinuousGoal, goalOwnersWhere, availableOwner, resolveAbortableChatGoalOwner,
   assertExclusiveGoalScope, recordReplyBoundary, type GoalContinuation,
 } from "./projection"
 export {
@@ -321,10 +321,10 @@ export function pauseContinuousGoalForArchive(target: { taskID: string } | { ses
 }
 
 /** An unconditional operator abort on a standalone chat session stops ongoing continuous-goal automation even between turns. */
-export function pauseChatContinuousGoalOnAbort(sessionID: string): boolean {
+export function pauseChatContinuousGoalOnAbort(sessionID: string): boolean | undefined {
   return Database.immediateTransaction(() => {
-    const owner = availableOwner({ kind: "chat", id: sessionID })
-    if (!owner) return false
+    const owner = resolveAbortableChatGoalOwner(sessionID)
+    if (!owner) return
     const goal = readContinuousGoal(owner)
     if (!goal || goal.status !== "active") return false
     updateContinuousGoal(

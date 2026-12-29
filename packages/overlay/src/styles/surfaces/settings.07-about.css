@@ -105,7 +105,7 @@ button.release-notes-row:focus-visible {
 }
 
 .release-notes-match {
-  padding: 0 calc(2px * var(--ui-scale));
+  padding: 0 var(--ui-gap-3xs);
   border-radius: var(--oc-radius-xs);
   background: var(--accent-dim);
   color: var(--text-strong);

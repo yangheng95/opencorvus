@@ -3,6 +3,7 @@ import { displayWidth, padCells, truncateCells } from "../terminal/width"
 import { commands } from "../command-info"
 import type { Argv } from "yargs"
 import { cmd } from "./cmd"
+import { CliInputError } from "../error"
 import type { UsageStats } from "../../usage"
 import type { readSessionStats } from "../../usage/session-stats"
 
@@ -67,8 +68,8 @@ export const StatsCommand = cmd({
       })
       .option("project", {
         describe: local(
-          "filter by project (default: all projects, empty string: current project)",
-          "按项目筛选（默认全部，空字符串表示当前项目）",
+          'filter by registered project ID or directory path (default: all projects; "" = current project)',
+          '按已注册项目 ID 或目录路径筛选（默认全部；"" 表示当前项目）',
         ),
         type: "string",
         coerce: (raw: unknown) => {
@@ -108,14 +109,53 @@ export const StatsCommand = cmd({
     }
     const { Global } = await import("../../global")
     await Global.bootstrap()
+    const projectID = args.project !== undefined ? await resolveRegisteredStatsProjectID(args.project) : undefined
     const stats = readSessionStats({
       days,
-      projectID: args.project,
+      projectID,
     })
 
     displayStats(stats, toolLimit, modelLimit)
   },
 })
+
+export async function resolveRegisteredStatsProjectID(selector: string): Promise<string> {
+  const { Project } = await import("../../project/project")
+  const { Filesystem } = await import("../../util/filesystem")
+  const { resolveCanonicalPathSync } = await import("../../sandbox")
+  const { Global } = await import("../../global")
+  const path = await import("node:path")
+
+  const registered = Project.list()
+  const exactID = registered.find((project) => project.id === selector)
+  if (exactID) return exactID.id
+
+  const canonicalKey = (value: string) => {
+    const expanded = Filesystem.expandHomePrefix(value, Global.Path.home)
+    try {
+      return Filesystem.normalizeForCompare(resolveCanonicalPathSync(expanded))
+    } catch {
+      return Filesystem.normalizeForCompare(path.resolve(expanded))
+    }
+  }
+
+  const trimmed = selector.trim()
+  if (trimmed) {
+    const targetKey = canonicalKey(trimmed)
+    const byPath = registered.find((project) => {
+      const candidates = [project.worktree, ...(project.sandboxes ?? [])]
+      return candidates.some((candidate) => Boolean(candidate) && canonicalKey(candidate) === targetKey)
+    })
+    if (byPath) return byPath.id
+  }
+
+  throw new CliInputError({
+    message: local(
+      `Unknown project selector ${JSON.stringify(selector)}. Pass a registered project ID, a registered project directory path, or --project "" for the current project.`,
+      `未知项目筛选条件 ${JSON.stringify(selector)}。请传入已注册项目 ID、已注册项目目录路径，或使用 --project "" 表示当前项目。`,
+    ),
+  })
+}
 
 function formatCost(summary: UsageStats.Summary, decimals: number, days = 1): string {
   const coverage = summary.billing.percent
@@ -139,6 +179,12 @@ function heading(label: string) {
 export function rankedToolUsage(tools: ReturnType<typeof readSessionStats>["tools"], toolLimit?: number) {
   const sortedTools = tools.toSorted((a, b) => b.count - a.count)
   return toolLimit === undefined ? sortedTools : sortedTools.slice(0, toolLimit)
+}
+
+export function rankedModelUsage(models: ReturnType<typeof readSessionStats>["models"], modelLimit?: number) {
+  if (modelLimit === undefined) return []
+  const sortedModels = models.toSorted((a, b) => b.summary.calls - a.summary.calls)
+  return modelLimit === Infinity ? sortedModels : sortedModels.slice(0, modelLimit)
 }
 
 function displayStats(stats: ReturnType<typeof readSessionStats>, toolLimit?: number, modelLimit?: number) {
@@ -186,10 +232,8 @@ function displayStats(stats: ReturnType<typeof readSessionStats>, toolLimit?: nu
   console.log()
 
   // Model Usage section
-  if (modelLimit !== undefined && stats.models.length > 0) {
-    const sortedModels = stats.models.toSorted((a, b) => b.summary.calls - a.summary.calls)
-    const modelsToDisplay = modelLimit === Infinity ? sortedModels : sortedModels.slice(0, modelLimit)
-
+  const modelsToDisplay = rankedModelUsage(stats.models, modelLimit)
+  if (modelsToDisplay.length > 0) {
     console.log("┌────────────────────────────────────────────────────────┐")
     console.log(heading(local("MODEL USAGE", "模型用量")))
     console.log("├────────────────────────────────────────────────────────┤")
@@ -202,8 +246,8 @@ function displayStats(stats: ReturnType<typeof readSessionStats>, toolLimit?: nu
       console.log(renderRow(local("  Cost", "  费用"), formatCost(summary, 4)))
     }
     console.log("└────────────────────────────────────────────────────────┘")
+    console.log()
   }
-  console.log()
 
   // Tool Usage section
   const toolsToDisplay = rankedToolUsage(stats.tools, toolLimit)

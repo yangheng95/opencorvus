@@ -1,4 +1,6 @@
 import { EOL } from "node:os"
+import { NamedError } from "@opencorvus-ai/util/error"
+import z from "zod"
 import { local } from "./interactive/i18n"
 import { commandName, commands, mcpAuthCommand, registeredCommandNames } from "./command-info"
 import type { ConfigMarkdown } from "@/config/markdown"
@@ -7,14 +9,39 @@ import type { MCP } from "../mcp"
 import type { Provider } from "../provider/provider"
 import type { UI } from "./ui"
 import type { AttachError } from "./cmd/attach"
-import type { ImportFileInvalidJsonError, ImportFileMissingError } from "./cmd/import"
+import type {
+  ImportFileInvalidJsonError,
+  ImportFileInvalidSnapshotError,
+  ImportFileMissingError,
+  ImportProjectDirectoryMismatchError,
+} from "./cmd/import"
 import type { InvalidNetworkOptionError } from "./network"
 import { BusyError } from "@/session/message-mutations"
+import { SessionDeletionFenceError } from "@/session/deletion-authority"
+
+export const CliInputError = NamedError.create(
+  "CliInputError",
+  z.object({
+    message: z.string(),
+  }),
+)
+
+/**
+ * Intentional CLI flag/argument validation failure that preserves the `TypeError`
+ * runtime name/prototype for JSON error contracts while allowing `FormatError`
+ * to present its message directly without the unexpected-crash banner.
+ */
+export class CliValidationTypeError extends TypeError {
+  override readonly name = "TypeError"
+}
 
 type CliError = InstanceType<
+  | typeof CliInputError
   | typeof AttachError
   | typeof ImportFileMissingError
   | typeof ImportFileInvalidJsonError
+  | typeof ImportFileInvalidSnapshotError
+  | typeof ImportProjectDirectoryMismatchError
   | typeof InvalidNetworkOptionError
   | typeof MCP.Failed
   | typeof Provider.ModelNotFoundError
@@ -43,6 +70,13 @@ export function formatCliFailure(error: unknown, log?: string, available: Readon
 export function FormatError(input: unknown, available: ReadonlySet<string> = fullCommands) {
   // yargs wraps option errors before logging starts and does not export YError.
   if (input instanceof Error && input.name === "YError") return input.message
+  if (input instanceof CliValidationTypeError) return input.message
+  if (input instanceof SessionDeletionFenceError) {
+    return local(
+      "This session is being deleted or has been deleted. A deleted session ID cannot be reused or reimported. Use a new session ID.",
+      "此会话正在删除或已被删除。已删除的会话标识无法重用或重新导入，请使用新的会话标识。",
+    )
+  }
   if (input instanceof BusyError) {
     if (input.reason === "live_peer_standby") {
       const pidSuffixEn = input.ownerPid ? ` (PID ${input.ownerPid})` : ""
@@ -70,6 +104,15 @@ export function FormatError(input: unknown, available: ReadonlySet<string> = ful
       local(
         "If upgrading, first close older OpenCorvus instances using the same data directory.",
         "升级时请先关闭使用同一数据目录的旧版 OpenCorvus 实例。",
+      ),
+    ].join("\n")
+  }
+  if (input instanceof Error && "code" in input && input.code === "SQLITE_READONLY") {
+    return [
+      `${input.message} (SQLITE_READONLY)`,
+      local(
+        "`opencorvus db <query>` runs in read-only mode. Use `opencorvus db repair` or `opencorvus db reset` for database maintenance.",
+        "`opencorvus db <query>` 以只读模式运行。如需维护数据库，请使用 `opencorvus db repair` 或 `opencorvus db reset`。",
       ),
     ].join("\n")
   }
@@ -160,8 +203,11 @@ export function FormatError(input: unknown, available: ReadonlySet<string> = ful
     )
   }
   if (
+    error.name === "CliInputError" ||
     error.name === "ImportFileMissingError" ||
     error.name === "ImportFileInvalidJsonError" ||
+    error.name === "ImportFileInvalidSnapshotError" ||
+    error.name === "ImportProjectDirectoryMismatchError" ||
     error.name === "CliInvalidNetworkOptionError"
   ) {
     return error.data.message

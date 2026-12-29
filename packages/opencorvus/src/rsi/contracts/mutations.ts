@@ -1,7 +1,8 @@
+import { Decimal } from "decimal.js"
 import z from "zod"
 import {
   NonBlankOpaqueRefSchema,
-  RsiScopeSchema,
+  RsiDomainError,
   DeploymentRefSchema,
   RsiDomainSchema,
   RsiEvalBucketSchema,
@@ -9,12 +10,34 @@ import {
   RsiAssetKindSchema,
 } from "./genome"
 
-export const RsiMutationSchema = z.strictObject({
-  scope: RsiScopeSchema,
-  projectID: NonBlankOpaqueRefSchema.nullable(),
-  expected: DeploymentRefSchema,
-  idempotencyKey: z.string().trim().min(1).max(200),
-})
+const mutationIdentity = z.discriminatedUnion("scope", [
+  z.object({ scope: z.literal("global"), projectID: z.null() }),
+  z.object({ scope: z.literal("project"), projectID: z.string().min(1).regex(/^\S(?:[\s\S]*\S)?$/) }),
+])
+
+export function assertMutationIdentity(
+  input: { scope: string; projectID: string | null },
+): asserts input is z.infer<typeof mutationIdentity> {
+  if (mutationIdentity.safeParse(input).success) return
+  if (input.scope === "project" && (typeof input.projectID !== "string" || !input.projectID.trim())) {
+    throw new RsiDomainError("project_identity_required")
+  }
+  throw new RsiDomainError("invalid_request")
+}
+
+function mutationSchema<T extends z.ZodRawShape>(fields: T, branchMeta?: Record<string, unknown>) {
+  const shape = {
+    expected: DeploymentRefSchema,
+    idempotencyKey: z.string().trim().min(1).max(200),
+    ...fields,
+  }
+  const [global, project] = mutationIdentity.options
+  const globalBranch = branchMeta ? global.strict().extend(shape).meta(branchMeta) : global.strict().extend(shape)
+  const projectBranch = branchMeta ? project.strict().extend(shape).meta(branchMeta) : project.strict().extend(shape)
+  return z.discriminatedUnion("scope", [globalBranch, projectBranch])
+}
+
+export const RsiMutationSchema = mutationSchema({})
 const evidenceRef = z.string().min(1)
 const workspaceExpectedArtifactRef = z
   .string()
@@ -101,30 +124,98 @@ export const RsiCurationBriefSchema = z
   .meta({ ref: "RsiCurationBrief" })
 export type RsiCurationBrief = z.infer<typeof RsiCurationBriefSchema>
 
-export const RsiEvolveRequestSchema = RsiMutationSchema.extend({
-  note: z.string().trim().min(1).max(1000).optional(),
-  qualification: RsiQualificationSchema.optional(),
-  curation: RsiCurationBriefSchema.optional(),
-  skillName: z.string().min(1).optional(),
-  mode: z.enum(["curate", "crystallize", "evolve", "prune", "qualify", "ablate"]).default("evolve"),
-  sessionID: z.string().optional(),
-  occurrenceID: z.string().optional(),
-  maxTier: RsiTierSchema.default(2),
-  targetModules: z.array(RsiAssetKindSchema).min(1).max(RsiAssetKindSchema.options.length).optional(),
+export const RsiEvolveRequestSchema = mutationSchema(
+  {
+    note: z.string().trim().min(1).max(1000).optional(),
+    qualification: RsiQualificationSchema.optional(),
+    curation: RsiCurationBriefSchema.optional(),
+    skillName: z.string().trim().min(1).optional(),
+    mode: z.enum(["curate", "crystallize", "evolve", "prune", "qualify", "ablate"]).default("evolve"),
+    sessionID: z.string().optional(),
+    occurrenceID: z.string().optional(),
+    maxTier: RsiTierSchema.default(2),
+    targetModules: z.array(RsiAssetKindSchema).min(1).max(RsiAssetKindSchema.options.length).optional(),
+  },
+  {
+    allOf: [
+      {
+        if: { properties: { mode: { const: "qualify" } }, required: ["mode"] },
+        then: { required: ["qualification"] },
+        else: { not: { required: ["qualification"] } },
+      },
+      {
+        if: { properties: { mode: { const: "ablate" } }, required: ["mode"] },
+        then: { required: ["skillName"] },
+        else: { not: { required: ["skillName"] } },
+      },
+      {
+        if: { properties: { mode: { const: "crystallize" } }, required: ["mode"] },
+        then: { properties: { scope: { const: "project" } }, required: ["scope"] },
+      },
+    ],
+  },
+).superRefine((value, ctx) => {
+  if (value.mode === "qualify" && value.qualification === undefined) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["qualification"],
+      message: 'RSI evolve mode "qualify" requires qualification',
+    })
+  }
+  if (value.mode !== "qualify" && value.qualification !== undefined) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["qualification"],
+      message: 'RSI evolve qualification is only valid when mode is "qualify"',
+    })
+  }
+  if (value.mode === "ablate" && !value.skillName) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["skillName"],
+      message: 'RSI evolve mode "ablate" requires a non-blank skillName',
+    })
+  }
+  if (value.mode !== "ablate" && value.skillName !== undefined) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["skillName"],
+      message: 'RSI evolve skillName is only valid when mode is "ablate"',
+    })
+  }
+  if (value.mode === "crystallize" && value.scope !== "project") {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["scope"],
+      message: 'RSI evolve mode "crystallize" requires scope "project"',
+    })
+  }
 })
-export const RsiRollbackRequestSchema = RsiMutationSchema.extend({
+export const RsiRollbackRequestSchema = mutationSchema({
   targetActivationID: NonBlankOpaqueRefSchema,
   reason: z.string().trim().min(1).max(400),
 })
-export const RsiRevertRequestSchema = RsiMutationSchema.extend({
+export const RsiRevertRequestSchema = mutationSchema({
   revertedActivationID: NonBlankOpaqueRefSchema,
   reason: z.string().trim().min(1).max(400),
 })
-export const RsiPromoteRequestSchema = RsiMutationSchema.extend({
+export const RsiPromoteRequestSchema = mutationSchema({
   stagedOperationID: NonBlankOpaqueRefSchema,
   candidateCommit: z.string().regex(/^[a-f0-9]{40}$/),
 })
-const limit = z.number().min(0).max(100000)
+const microUsdPerDollar = 1_000_000
+
+export function exactMicroUsdLimit(usd: number): number | undefined {
+  if (!Number.isFinite(usd) || usd < 0) return
+  const micro = new Decimal(usd).mul(microUsdPerDollar)
+  if (micro.isInteger() && micro.lte(Number.MAX_SAFE_INTEGER)) return micro.toNumber()
+}
+
+const limit = z.number()
+  .min(0)
+  .max(100000)
+  .refine((usd) => exactMicroUsdLimit(usd) !== undefined, "Budget limits must be whole microdollars")
+  .meta({ multipleOf: 1 / microUsdPerDollar })
 const POLICY_UPDATE_FIELDS = [
   "allowedModules",
   "minEvidence",
@@ -140,32 +231,33 @@ const POLICY_UPDATE_FIELDS = [
   "gatewayDailyLimitUsd",
 ] as const
 
-export const RsiPolicyUpdateRequestSchema = RsiMutationSchema.extend({
-  allowedModules: z.array(RsiAssetKindSchema).nonempty().optional(),
-  minEvidence: z.number().int().positive().optional(),
-  autoEvolveEnabled: z.boolean().optional(),
-  projectAutoActivation: z.boolean().optional(),
-  allowBuiltinToolEvolution: z.boolean().optional(),
-  minTriggerOccurrences: z.number().int().optional(),
-  minTriggerSignals: z.number().int().optional(),
-  cooldownHours: z.number().int().optional(),
-  dailyBudgetUsd: limit.optional(),
-  operationLimitUsd: limit.nullable().optional(),
-  planLimitUsd: limit.nullable().optional(),
-  gatewayDailyLimitUsd: limit.nullable().optional(),
-})
-  .superRefine((value, ctx) => {
-    if (!POLICY_UPDATE_FIELDS.some((field) => value[field] !== undefined)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: [],
-        message: "Policy update requires at least one policy field",
-      })
-    }
-  })
-  .meta({
+export const RsiPolicyUpdateRequestSchema = mutationSchema(
+  {
+    allowedModules: z.array(RsiAssetKindSchema).nonempty().optional(),
+    minEvidence: z.number().int().positive().optional(),
+    autoEvolveEnabled: z.boolean().optional(),
+    projectAutoActivation: z.boolean().optional(),
+    allowBuiltinToolEvolution: z.boolean().optional(),
+    minTriggerOccurrences: z.number().int().optional(),
+    minTriggerSignals: z.number().int().optional(),
+    cooldownHours: z.number().int().optional(),
+    dailyBudgetUsd: limit.optional(),
+    operationLimitUsd: limit.nullable().optional(),
+    planLimitUsd: limit.nullable().optional(),
+    gatewayDailyLimitUsd: limit.nullable().optional(),
+  },
+  {
     anyOf: POLICY_UPDATE_FIELDS.map((field) => ({ required: [field] })),
-  })
+  },
+).superRefine((value, ctx) => {
+  if (!POLICY_UPDATE_FIELDS.some((field) => value[field] !== undefined)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: [],
+      message: "Policy update requires at least one policy field",
+    })
+  }
+})
 export function validateCanonicalGenomeAssetPath(
   value: string,
   ctx: z.RefinementCtx,
@@ -186,7 +278,7 @@ export function validateCanonicalGenomeAssetPath(
   }
 }
 
-export const RsiAssetEditRequestSchema = RsiMutationSchema.extend({
+export const RsiAssetEditRequestSchema = mutationSchema({
   microToolSource: z.string().min(1).nullable().optional(),
   extraEdits: z
     .array(
@@ -209,12 +301,12 @@ export const RsiAssetEditRequestSchema = RsiMutationSchema.extend({
     }
   }
 })
-export const RsiSkillActionRequestSchema = RsiMutationSchema.extend({
+export const RsiSkillActionRequestSchema = mutationSchema({
   skillName: z.string().regex(/^[a-zA-Z0-9_-]+$/),
   action: z.enum(["promote_global", "archive"]),
   source: DeploymentRefSchema.optional(),
 })
-export const RsiBudgetResolveRequestSchema = RsiMutationSchema.extend({
+export const RsiBudgetResolveRequestSchema = mutationSchema({
   callID: NonBlankOpaqueRefSchema,
   action: z.enum(["settle_uncertain", "acknowledge_overrun"]),
   resolvedMicroUsd: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),

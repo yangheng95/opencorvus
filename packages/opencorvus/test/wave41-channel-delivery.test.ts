@@ -24,7 +24,7 @@ afterEach(async () => {
   await Instance.disposeAll()
   await resetMemoryDatabase()
 })
-const destination = { platform: "discord" as const, channel: "room", thread: "root" }
+const destination = { platform: "discord" as const, channel: "100000000000000001", thread: "200000000000000001" }
 const rows = () => Database.use((db) => db.select().from(ChannelDeliveryTable).orderBy(ChannelDeliveryTable.id).all())
 const rejections = () => Database.use((db) => db.select().from(ChannelDeliveryRejectionTable)
   .orderBy(ChannelDeliveryRejectionTable.delivery_id, ChannelDeliveryRejectionTable.attempt).all())
@@ -57,7 +57,7 @@ test("committed ingress, partial sends, provider replies and restart share the r
             project_generation: Instance.projectGeneration,
             occurrence: "settlement",
             result_id: "disposition",
-            reply_to: "root",
+            reply_to: destination.thread,
           },
           "a".repeat(2000) + "b".repeat(2000) + "end",
           [{ kind: "image", url: image.url, mime: "image/png", filename: "capture.png" }],
@@ -95,7 +95,7 @@ test("committed ingress, partial sends, provider replies and restart share the r
     async sendMessage(channel, thread, text) {
       if (reject && text.startsWith("b")) throw new DeliveryRejectedError("rate limited")
       sends.push(channel + "/" + thread + "/" + text.slice(0, 3))
-      return { receipt: "receipt-" + sends.length, providerID: "reply-" + sends.length }
+      return { receipt: "receipt-" + sends.length, providerID: "30000000000000000" + sends.length }
     },
   }
   const run = async () => {
@@ -132,7 +132,7 @@ test("committed ingress, partial sends, provider replies and restart share the r
       directory: dir.path,
       fn: async () => {
         await ChannelIngress.message(request)
-        expect(Database.use((db) => conversationRoot(db, "discord", "room", "reply-3"))).toBe("root")
+        expect(Database.use((db) => conversationRoot(db, "discord", destination.channel, "300000000000000003"))).toBe(destination.thread)
         expect(rows().map((row) => row.receipt)).toEqual([
           "receipt-1",
           "receipt-2",
@@ -143,14 +143,19 @@ test("committed ingress, partial sends, provider replies and restart share the r
       },
     })
     await run()
-    expect(sends).toEqual(["room/root/No ", "room/root/aaa", "room/root/bbb", "room/root/end"])
+    expect(sends).toEqual([
+      `${destination.channel}/${destination.thread}/No `,
+      `${destination.channel}/${destination.thread}/aaa`,
+      `${destination.channel}/${destination.thread}/bbb`,
+      `${destination.channel}/${destination.thread}/end`,
+    ])
     await Instance.provide({
       directory: dir.path,
       fn: async () => {
-        const nested = { ...request, thread: "reply-3", request_id: "reply-user", reply_to: "reply-user" }
+        const nested = { ...request, thread: "300000000000000003", request_id: "reply-user", reply_to: "400000000000000001" }
         await ChannelIngress.message(nested)
         await ChannelIngress.message(nested)
-        expect(rows().at(-1)).toMatchObject({ thread: "root", reply_to: "reply-user", status: "pending" })
+        expect(rows().at(-1)).toMatchObject({ thread: destination.thread, reply_to: "400000000000000001", status: "pending" })
       },
     })
   } finally {

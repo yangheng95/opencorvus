@@ -88,8 +88,8 @@ describe("Round 9 Astra real-machine backend remediation contracts", () => {
         try {
           await ChannelIngress.message({
             platform: "telegram",
-            channel: "chat-1",
-            thread: "thread-1",
+            channel: "123456789",
+            thread: "987654",
             request_id: requestID,
             text: "   \t\n  ",
             attachments: [],

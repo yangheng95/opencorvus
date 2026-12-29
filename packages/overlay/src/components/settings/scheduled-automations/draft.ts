@@ -159,6 +159,28 @@ export function automationDraftValidationBlockers(input: Readonly<{
   return blockers
 }
 
+export function shouldShowAutomationBlocker(input: Readonly<{
+  creating: boolean
+  touchedName: boolean
+  touchedPrompt: boolean
+  touchedAdvancedRule: boolean
+  name: string
+  prompt: string
+  calendarComplete: boolean
+  formDirty: boolean
+}>): boolean {
+  if (!input.creating) return true
+  return (
+    input.touchedName ||
+    input.touchedPrompt ||
+    input.touchedAdvancedRule ||
+    input.name.length > 0 ||
+    input.prompt.length > 0 ||
+    !input.calendarComplete ||
+    input.formDirty
+  )
+}
+
 export function canSubmitAutomationDraft(input: Readonly<{
   busy: boolean
   name: string

@@ -9,6 +9,17 @@ import { EOL } from "os"
 import path from "path"
 import { targetOptions } from "../run-options"
 import { coerceOutputPath } from "../output/result"
+import { CliInputError, CliValidationTypeError } from "../error"
+import { Identifier } from "../../id/id"
+
+export function assertCanonicalSessionID(sessionID: string): void {
+  const parsed = Identifier.schema("session").safeParse(sessionID)
+  if (!parsed.success) {
+    throw new CliValidationTypeError(
+      `Invalid sessionID: ${parsed.error.issues[0]?.message ?? "Invalid canonical session identifier"}`,
+    )
+  }
+}
 
 export function targetDirectory(dir?: string): string {
   const raw: unknown = dir
@@ -82,6 +93,7 @@ export const SessionRolloutCommand = cmd({
       })
       .option("dir", targetOptions.dir)
       .check((args) => {
+        assertCanonicalSessionID(args.sessionID)
         validateRolloutViewSelection(args)
         return true
       }),
@@ -200,18 +212,24 @@ export const SessionImportRolloutCommand = cmd({
         describe: local("output import summary as JSON", "以 JSON 输出导入摘要"),
         default: false,
       })
-      .option("dir", targetOptions.dir),
+      .option("dir", targetOptions.dir)
+      .check((args) => {
+        assertCanonicalSessionID(args.sessionID)
+        return true
+      }),
   handler: async (args) => {
     const filePath = path.resolve(args.file)
     let raw: string
     try {
       raw = await fs.readFile(filePath, "utf8")
     } catch (error) {
-      throw new Error(
-        local(
-          `Failed to read rollout file ${filePath}: ${error instanceof Error ? error.message : String(error)}`,
-          `读取记录文件 ${filePath} 失败：${error instanceof Error ? error.message : String(error)}`,
-        ),
+      throw new CliInputError(
+        {
+          message: local(
+            `Failed to read rollout file ${filePath}: ${error instanceof Error ? error.message : String(error)}`,
+            `读取记录文件 ${filePath} 失败：${error instanceof Error ? error.message : String(error)}`,
+          ),
+        },
         { cause: error },
       )
     }
@@ -245,6 +263,7 @@ export const SessionImportRolloutCommand = cmd({
         )
       },
       "identity",
+      { persistRegistration: false },
     )
   },
 })
@@ -313,7 +332,11 @@ export const SessionEventsCommand = cmd({
           "最多输出的事件数（非负整数，0 立即退出）",
         ),
       })
-      .option("dir", targetOptions.dir),
+      .option("dir", targetOptions.dir)
+      .check((args) => {
+        assertCanonicalSessionID(args.sessionID)
+        return true
+      }),
   handler: async (args) => {
     const { Plugin } = await import("@/plugin")
     const { bootstrap } = await import("../bootstrap")
@@ -360,30 +383,52 @@ export const SessionSubmitCommand = cmd({
         describe: local("JSON-encoded HarnessOp payload", "JSON 格式的 HarnessOp 操作内容"),
         demandOption: true,
       })
-      .option("dir", targetOptions.dir),
+      .option("dir", targetOptions.dir)
+      .check((args) => {
+        assertCanonicalSessionID(args.sessionID)
+        return true
+      }),
   handler: async (args) => {
-    const { Plugin } = await import("@/plugin")
-    const { bootstrap } = await import("../bootstrap")
-    await bootstrap(targetDirectory(args.dir), async () => {
-      let rawParsed: unknown
-      try {
-        rawParsed = JSON.parse(args.op)
-      } catch (error) {
-        throw new Error(
-          local(
+    let rawParsed: unknown
+    try {
+      rawParsed = JSON.parse(args.op)
+    } catch (error) {
+      throw new CliInputError(
+        {
+          message: local(
             `Invalid --op JSON: ${error instanceof Error ? error.message : String(error)}`,
             `--op 的 JSON 无效，${error instanceof Error ? error.message : String(error)}`,
           ),
-          {
-            cause: error,
-          },
-        )
-      }
-      const op = HarnessOpSchema.parse(rawParsed)
-      const port = await Plugin.openHarnessPort(args.sessionID)
-      const receipt = await port.submit(op)
-      process.stdout.write(JSON.stringify(receipt) + EOL)
-    })
+        },
+        { cause: error },
+      )
+    }
+    const parsedOp = HarnessOpSchema.safeParse(rawParsed)
+    if (!parsedOp.success) {
+      const issue = parsedOp.error.issues[0]
+      const fieldPath = issue && issue.path.length > 0 ? `${issue.path.join(".")}: ` : ""
+      throw new CliInputError(
+        {
+          message: local(
+            `Invalid --op payload: ${fieldPath}${issue?.message ?? "invalid HarnessOp"}`,
+            `--op 载荷无效：${fieldPath}${issue?.message ?? "invalid HarnessOp"}`,
+          ),
+        },
+        { cause: parsedOp.error },
+      )
+    }
+    const { Plugin } = await import("@/plugin")
+    const { bootstrap } = await import("../bootstrap")
+    await bootstrap(
+      targetDirectory(args.dir),
+      async () => {
+        const port = await Plugin.openHarnessPort(args.sessionID)
+        const receipt = await port.submit(parsedOp.data)
+        process.stdout.write(JSON.stringify(receipt) + EOL)
+      },
+      "runtime",
+      { persistRegistration: false },
+    )
   },
 })
 
@@ -405,7 +450,11 @@ export const SessionContextCommand = cmd({
         describe: local("output diagnostics as JSON", "以 JSON 输出诊断"),
         default: false,
       })
-      .option("dir", targetOptions.dir),
+      .option("dir", targetOptions.dir)
+      .check((args) => {
+        assertCanonicalSessionID(args.sessionID)
+        return true
+      }),
   handler: async (args) => {
     const { assertActiveProjectSession } = await import("../../server/active-project-session")
     const { SessionContextDiagnostics } = await import("../../session/context-diagnostics")

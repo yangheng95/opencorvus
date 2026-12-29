@@ -1,6 +1,6 @@
 import { NamedError } from "@opencorvus-ai/util/error"
 import { executionFlags, executionValues } from "./run-options"
-import { commandNames, commands, jsonFlagSubcommands } from "./command-info"
+import { commandNames, commands, jsonFlagSubcommands, sessionDeleteCommand } from "./command-info"
 
 const explicit = new Set(["sandbox", "completion", ...Object.values(commands).map((c) => c.command.split(" ")[0])])
 const FORMAT_JSON_COMMANDS = new Set(["task", "mission", "ledger", "permission", "question", "export"])
@@ -34,25 +34,25 @@ const SUBCOMMAND_VALUE_FLAGS = new Set([
   "--format",
   "--output-format",
 ])
-const EXECUTION_BOOLEAN_ALIAS_TO_CANONICAL = new Map<string, string>()
-const EXECUTION_SHORT_BOOLEAN_TO_CANONICAL = new Map<string, string>([["p", "print"]])
-const EXECUTION_BOOLEAN_FLAGS = Object.entries(executionFlags).flatMap(([name, option]) => {
-  if (option.type !== "boolean") return []
-  EXECUTION_BOOLEAN_ALIAS_TO_CANONICAL.set(name, name)
-  const aliases = "alias" in option ? (Array.isArray(option.alias) ? option.alias : [option.alias]) : []
-  const longAliases = aliases.filter((alias) => alias.length > 1)
-  for (const alias of longAliases) {
-    EXECUTION_BOOLEAN_ALIAS_TO_CANONICAL.set(alias, name)
+function booleanAliases(options: Record<string, { type: string; alias?: string | readonly string[] }>) {
+  const names = new Map<string, string>()
+  for (const [name, option] of Object.entries(options)) {
+    if (option.type !== "boolean") continue
+    names.set(name, name)
+    const aliases = typeof option.alias === "string" ? [option.alias] : option.alias ?? []
+    for (const alias of aliases) names.set(alias, name)
   }
-  for (const shortAlias of aliases.filter((alias) => alias.length === 1)) {
-    EXECUTION_SHORT_BOOLEAN_TO_CANONICAL.set(shortAlias, name)
-  }
-  return [name, ...longAliases]
+  return names
+}
+const EXECUTION_BOOLEANS = booleanAliases({ ...executionFlags, print: { type: "boolean", alias: "p" } })
+const SESSION_DELETE_NAMES = commandNames([sessionDeleteCommand])
+const SESSION_DELETE_BOOLEANS = booleanAliases({
+  [sessionDeleteCommand.confirmation.name]: sessionDeleteCommand.confirmation.option,
 })
 const GLOBAL_BOOLEAN_FLAGS = new Set(["print-logs", "help", "version"])
 const STRICT_BOOLEAN_FLAGS = new Set([
   ...GLOBAL_BOOLEAN_FLAGS,
-  ...EXECUTION_BOOLEAN_FLAGS,
+  ...[...EXECUTION_BOOLEANS.keys()].filter((name) => name.length > 1),
   "json",
   "network",
   "global",
@@ -64,7 +64,7 @@ const STRICT_BOOLEAN_FLAGS = new Set([
   "timeline",
   "benchmark",
   "all",
-  "yes",
+  sessionDeleteCommand.confirmation.name,
   "follow",
   "live",
   "idle-exit",
@@ -72,7 +72,6 @@ const STRICT_BOOLEAN_FLAGS = new Set([
   "verbose",
   "settled-only",
   "pick",
-  "print",
   "uncommitted",
   "staged",
   "unstaged",
@@ -103,12 +102,15 @@ type ScannedCliInvocation = {
 
 function parseShortBooleanFlag(
   arg: string,
+  aliases: ReadonlyMap<string, string>,
 ): { rawName: string; canonical: string; value?: string } | undefined {
   if (!arg.startsWith("-") || arg.startsWith("--") || arg.length < 2) return undefined
   const eqIdx = arg.indexOf("=")
-  const rawName = eqIdx > 1 ? arg.slice(1, eqIdx) : arg.slice(1)
-  if (rawName.length !== 1) return undefined
-  const canonical = EXECUTION_SHORT_BOOLEAN_TO_CANONICAL.get(rawName)
+  const names = eqIdx > 1 ? arg.slice(1, eqIdx) : arg.slice(1)
+  const rawName = names[0]!
+  // yargs expands repeated switches such as -yy into multiple confirmations.
+  if (names !== rawName.repeat(names.length)) return undefined
+  const canonical = aliases.get(rawName)
   if (!canonical) return undefined
   return {
     rawName,
@@ -184,7 +186,7 @@ function scanCliArgs(args: string[]): ScannedCliInvocation {
 
     const inRootOrExecution = command === undefined || !explicit.has(command) || EXECUTION_COMMANDS.has(command)
     if (inRootOrExecution) {
-      const parsedShort = parseShortBooleanFlag(arg)
+      const parsedShort = parseShortBooleanFlag(arg, EXECUTION_BOOLEANS)
       if (parsedShort?.canonical === "print") {
         if (parsedShort.value !== undefined) {
           if (parsedShort.value === "true" || parsedShort.value === "false") {
@@ -229,6 +231,14 @@ function scanCliArgs(args: string[]): ScannedCliInvocation {
       }
     }
 
+    if (command === commands.session.command && subcommand === undefined) {
+      const confirmation = parseShortBooleanFlag(arg, SESSION_DELETE_BOOLEANS)
+      if (confirmation && confirmation.value === undefined) {
+        const next = args[i + 1]
+        if (next === "true" || next === "false") i++
+        continue
+      }
+    }
     const parsedBool = parseInlineBooleanFlag(arg)
     if (parsedBool && parsedBool.value === undefined) {
       const nonBoolean = command ? NON_BOOLEAN_FLAGS_BY_COMMAND[command] : undefined
@@ -286,16 +296,18 @@ function scanCliArgs(args: string[]): ScannedCliInvocation {
   }
 }
 
+function isSessionDelete({ command, subcommand }: ScannedCliInvocation) {
+  return command === commands.session.command && subcommand !== undefined && SESSION_DELETE_NAMES.has(subcommand)
+}
+
 /** Reject invalid --flag=value boolean spellings and contradictory boolean pairs before yargs lossily coerces them. */
 export function assertValidCliBooleanFlags(args: string[]): void {
   const scanned = scanCliArgs(args)
   const nonBoolean = scanned.command ? NON_BOOLEAN_FLAGS_BY_COMMAND[scanned.command] : undefined
   const isStrictBoolean = (name: string) => STRICT_BOOLEAN_FLAGS.has(name) && !nonBoolean?.has(name)
-  const canonicalKey = (name: string) =>
-    scanned.isRun ? (EXECUTION_BOOLEAN_ALIAS_TO_CANONICAL.get(name) ?? name) : name
+  const aliases = isSessionDelete(scanned) ? SESSION_DELETE_BOOLEANS : scanned.isRun ? EXECUTION_BOOLEANS : undefined
   const seen = new Map<string, boolean>()
-  const record = (name: string, value: boolean) => {
-    const key = canonicalKey(name)
+  const record = (key: string, value: boolean) => {
     const previous = seen.get(key)
     if (previous !== undefined && previous !== value) {
       throw new TypeError(`Conflicting --${key} values: specify true or false, not both`)
@@ -305,34 +317,16 @@ export function assertValidCliBooleanFlags(args: string[]): void {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!
     if (arg === "--") break
-    if (scanned.isRun) {
-      const parsedShort = parseShortBooleanFlag(arg)
-      if (parsedShort) {
-        if (parsedShort.value !== undefined) {
-          if (parsedShort.value !== "true" && parsedShort.value !== "false") {
-            throw new TypeError(`Invalid -${parsedShort.rawName} value "${parsedShort.value}": must be true or false`)
-          }
-          record(parsedShort.canonical, parsedShort.value === "true")
-          continue
-        }
-        const next = args[i + 1]
-        if (next === "true" || next === "false") {
-          i++
-          record(parsedShort.canonical, next === "true")
-        } else {
-          record(parsedShort.canonical, true)
-        }
-        continue
-      }
-    }
-    if (!arg.startsWith("--")) continue
-    const parsed = parseInlineBooleanFlag(arg)
+    const short = aliases && parseShortBooleanFlag(arg, aliases)
+    const parsed = short ?? parseInlineBooleanFlag(arg)
     if (!parsed) continue
-    const { rawName, canonical, negated, value } = parsed
+    const { rawName, value } = parsed
+    const canonical = aliases?.get(parsed.canonical) ?? parsed.canonical
+    const negated = "negated" in parsed && parsed.negated
     if (!isStrictBoolean(canonical)) continue
     if (value !== undefined) {
       if (value !== "true" && value !== "false") {
-        throw new TypeError(`Invalid --${rawName} value "${value}": must be true or false`)
+        throw new TypeError(`Invalid ${short ? "-" : "--"}${rawName} value "${value}": must be true or false`)
       }
       const effective = negated ? value !== "true" : value === "true"
       record(canonical, effective)
@@ -416,20 +410,33 @@ export function executionInvocation(args: string[]) {
       effectiveJson = sawFormatJson || sawJsonFlag
     }
   }
-  const hasExplicitNonExecutionCommand =
-    command !== undefined && explicit.has(command) && !EXECUTION_COMMANDS.has(command)
+  const isExplicitCommand = command !== undefined && (explicit.has(command) || EXECUTION_COMMANDS.has(command))
+  const isExplicitRunCommand = command === "run" || command === "exec"
+  const hasExplicitNonExecutionCommand = isExplicitCommand && !EXECUTION_COMMANDS.has(command)
   const rewrittenArgs =
-    printMode === "enabled" && !hasExplicitNonExecutionCommand
+    printMode === "enabled" && !isExplicitCommand
       ? ["run", ...stripSpans(args, printSpans)]
-      : printMode === "disabled" && hasExplicitNonExecutionCommand
+      : printMode === "enabled" && isExplicitRunCommand
         ? stripSpans(args, printSpans)
-        : printMode === "disabled" && printSpans.length > 0
-          ? ["--no-print", ...stripSpans(args, printSpans)]
-          : args
-  return {
-    args: rewrittenArgs,
-    json: effectiveJson,
+        : printMode === "disabled" && hasExplicitNonExecutionCommand
+          ? stripSpans(args, printSpans)
+          : printMode === "disabled" && !isExplicitCommand && printSpans.length > 0
+            ? ["--no-print", ...stripSpans(args, printSpans)]
+            : args
+  // yargs treats --no-flag=value as a separately named option. Pass it the
+  // same effective confirmation that was checked against the original argv.
+  if (isSessionDelete(scanned)) {
+    const end = rewrittenArgs.indexOf("--")
+    const normalized = rewrittenArgs.map((arg, index) => {
+      if (end !== -1 && index >= end) return arg
+      const flag = parseInlineBooleanFlag(arg)
+      if (!flag?.negated || flag.value === undefined) return arg
+      const name = SESSION_DELETE_BOOLEANS.get(flag.canonical)
+      return name ? `--${name}=${flag.value === "false"}` : arg
+    })
+    return { args: normalized, json: effectiveJson }
   }
+  return { args: rewrittenArgs, json: effectiveJson }
 }
 
 export function isJsonRun(args: string[]) {

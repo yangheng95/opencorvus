@@ -23,7 +23,13 @@ export * from "./task-requests"
 export * from "./visible-mentions"
 export * from "./stream-contracts"
 
+/** Maximum PTY input payload size per write, measured in JavaScript UTF-16 code units. */
 export const PTY_INPUT_MAX_CODE_UNITS = 65_536
+
+/** Authoritative UTF-16 code-unit length guard shared by HTTP validation and terminal input senders. */
+export function isWithinPtyInputLimit(text: string): boolean {
+  return text.length <= PTY_INPUT_MAX_CODE_UNITS
+}
 
 /** A trailing high surrogate belongs to the next write, even across input events. */
 export function ptyInputPrefix(text: string): string {

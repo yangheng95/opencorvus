@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import {
+  type WorkLedgerItemRow,
   setWorkLedgerItemPinned, workLedgerActionFailureText, workLedgerProject, workLedgerTaskCanStop,
   conversationStopTarget, ownsConversationStop,
 } from "../../services/work-ledger"
@@ -23,8 +24,16 @@ export interface PendingArchiveFocus {
 export function ledgerActions(
   props: WorkLedgerProps,
   reload: WorkLedgerController["reload"],
+  resolveDisplayTitle?: (row: WorkLedgerItemRow) => string | undefined,
   onArchiveSettled?: (pending: PendingArchiveFocus) => void,
 ) {
+  const displayRowTitle = (current: WorkLedgerItemRow): string => {
+    const resolved = resolveDisplayTitle?.(current)?.trim()
+    if (resolved) return resolved
+    const base = rowTitle(current)
+    const disambiguator = "disambiguator" in current ? current.disambiguator?.trim() : ""
+    return disambiguator ? `${base} (${disambiguator})` : base
+  }
   const createRowActions: WorkLedgerController["createRowActions"] = (row, getMainButton, closeMenu) => {
     const [busy, setBusy] = createSignal(false)
 
@@ -122,7 +131,7 @@ export function ledgerActions(
       const ownsTarget = () => isApiAuthorityCurrent(authority) && row().id === id &&
         row().kind === kind && row().directory === directory && confirmationScopeAtOpen === confirmationScope()
       const description = t(background ? "coding_assistant.background_stop_confirm.message"
-        : "work_ledger.stop_confirm.message", { title: rowTitle(current) })
+        : "work_ledger.stop_confirm.message", { title: displayRowTitle(current) })
       const project = projectDisplayName({
         directory: current.directory,
         project: workLedgerProject(current.directory),
@@ -191,7 +200,7 @@ export function ledgerActions(
         const authority = captureApiAuthority()
         return runAction("archive", async () => {
           const current = row()
-          if (current.kind === "mission") await props.onArchiveMission(current)
+          if (current.kind === "mission") await props.onArchiveMission(current, displayRowTitle(current))
           else if (current.kind === "chat") await props.onArchiveChat(current)
           else await props.onArchiveTask(current)
           if (archivedKey && onArchiveSettled) {

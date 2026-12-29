@@ -1,3 +1,4 @@
+import { mcpToolResultMetadata } from "@opencorvus-ai/transport-protocol"
 import { DEFAULT_TIMEOUT_MS, executeHttpHook, executeHookCommand, type HookExecutionResult } from "./execution"
 import path from "node:path"
 import { readHookEntries, resolveDeclarativeHookKind, ALL_DECLARATIVE_HOOK_EVENTS, DeclarativeHookEventSchema, DeclarativeHookEntrySchema, DeclarativeHooksFileSchema, TOOL_MATCHED_EVENTS, matchesTool, type DeclarativeHookEntry, type DeclarativeHookEvent, type DeclarativeHooksConfig } from "./matcher"
@@ -453,6 +454,7 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
   const signal = meta.abortSignal instanceof AbortSignal ? meta.abortSignal : undefined
   const callID = textField(meta.callID) ?? textField(meta.toolCallID)
   const userPromptText = event === "UserPromptSubmit" ? promptPreview(out.parts) : undefined
+  const mcpResult = event === "PostToolUse" ? mcpToolResultMetadata(out.metadata) : undefined
 
   let mergedUpdatedInput: Record<string, unknown> | undefined
 
@@ -475,6 +477,7 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
       ...(event === "PostToolUse" && typeof out.output === "string"
         ? { output_preview: sliceUtf16(out.output, 0, MAX_OUTPUT_PREVIEW_CHARS) }
         : {}),
+      ...(event === "PostToolUse" && mcpResult !== undefined ? { mcp_is_error: mcpResult.is_error } : {}),
       ...(event === "PostToolUseFailure" && typeof meta.error === "string"
         ? { error: sliceUtf16(meta.error, 0, MAX_OUTPUT_PREVIEW_CHARS) }
         : {}),

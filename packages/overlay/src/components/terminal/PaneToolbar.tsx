@@ -318,33 +318,6 @@ export function PaneToolbar(input: {
                 </Popover.Content>
               </Popover.Portal>
             </Popover.Root>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              tone="neutral"
-              data-ui="terminal-search-toggle"
-              aria-pressed={searchOpen()}
-              aria-expanded={searchOpen()}
-              title={`${t("terminal.search")} (Ctrl/Cmd+F)`}
-              aria-label={t("terminal.search")}
-              onClick={toggleSearch}
-            >
-              <Icon name="search" size="compact" />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              tone="neutral"
-              data-ui="terminal-send-to-chat"
-              title={`${t(hasSelection() ? "terminal.send_selection_to_chat" : "terminal.send_output_to_chat")} (Ctrl+Shift+L)`}
-              aria-label={t(hasSelection() ? "terminal.send_selection_to_chat" : "terminal.send_output_to_chat")}
-              disabled={!outputOwner()}
-              onClick={() => sendTerminalToChat("auto")}
-            >
-              <Icon name="quotation" size="compact" />
-            </Button>
             <DropdownMenu.Root placement="bottom-end" gutter={4} fitViewport>
               <DropdownMenu.Trigger
                 as={Button}
@@ -493,6 +466,35 @@ export function PaneToolbar(input: {
                 </DropdownMenu.Content>
               </DropdownMenu.Portal>
             </DropdownMenu.Root>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              tone="neutral"
+              data-ui="terminal-search-toggle"
+              aria-pressed={searchOpen()}
+              aria-expanded={searchOpen()}
+              title={`${t("terminal.search")} (Ctrl/Cmd+F)`}
+              aria-label={t("terminal.search")}
+              onClick={toggleSearch}
+            >
+              <Icon name="search" size="compact" />
+            </Button>
+            <Show when={status() !== "exited"}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                tone="neutral"
+                data-ui="terminal-send-to-chat"
+                title={`${t(hasSelection() ? "terminal.send_selection_to_chat" : "terminal.send_output_to_chat")} (Ctrl+Shift+L)`}
+                aria-label={t(hasSelection() ? "terminal.send_selection_to_chat" : "terminal.send_output_to_chat")}
+                disabled={!outputOwner()}
+                onClick={() => sendTerminalToChat("auto")}
+              >
+                <Icon name="quotation" size="compact" />
+              </Button>
+            </Show>
           </div>
         </header>
       </Portal>

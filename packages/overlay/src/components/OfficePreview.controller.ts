@@ -14,7 +14,23 @@ import { localeTag, t } from "../utils/i18n"
 import type { OfficeFormat } from "../utils/office-file"
 import { ensureXlsxStylesheetForPreview } from "../services/xlsx-ooxml-compat"
 import { readSelectedCell } from "./SpreadsheetCellBar"
-import { computeOfficeStageRevealScrollTop, isCompactOfficeFindHeight } from "../utils/workbench-layout-contracts"
+import {
+  computeOfficeStageRevealScrollTop,
+  computeScrollContainerRevealTop,
+  isCompactOfficeFindHeight,
+} from "../utils/workbench-layout-contracts"
+import { selectActiveDocxHeadingIndex, type DocxHeading } from "../utils/docx-outline"
+
+const DOCX_FIND_HIGHLIGHT_COLORS = {
+  match: "rgba(255, 214, 0, 0.42)",
+  active: "rgba(255, 140, 0, 0.55)",
+} as const
+const DOCX_ACTIVE_HIGHLIGHT_BG = "rgba(255,140,0,0.55)"
+
+function isActiveDocxHighlightColor(value: string): boolean {
+  const normalized = value.replace(/\s+/g, "").toLowerCase()
+  return normalized === DOCX_ACTIVE_HIGHLIGHT_BG || normalized.startsWith("rgba(255,140,0,")
+}
 
 type Viewer = Omit<DocxScrollViewer, "load"> | Omit<PptxViewer, "load"> | XlsxViewer
 
@@ -121,12 +137,19 @@ export function createOfficePreview(props: {
     })
   })
   let searchRevision = 0
+  let navigationRevision = 0
+  let revealFrame = 0
+  let headingSyncFrame = 0
+  let docxScrollHost: HTMLElement | undefined
+  let pinnedHeading: { index: number; scrollTop: number } | undefined
   let fittingSheet = false
   const [fit, setFit] = createSignal<OfficeFit>()
   const [notes, setNotes] = createSignal("")
   const [presentation, setPresentation] = createSignal<PptxPresentation>()
   const [word, setWord] = createSignal<DocxDocument>()
   const [outline, setOutline] = createSignal(false)
+  const [outlineHeadings, setOutlineHeadings] = createSignal<readonly DocxHeading[]>([])
+  const [activeHeadingIndex, setActiveHeadingIndex] = createSignal<number | undefined>()
   const [layout, setLayout] = createSignal(0)
   const [linkError, setLinkError] = createSignal("")
   let outlineButton: HTMLButtonElement | undefined
@@ -166,6 +189,161 @@ export function createOfficePreview(props: {
       }
     })
   }
+
+  const findDocxScrollContainer = (): HTMLElement | undefined => {
+    if (docxScrollHost?.isConnected && docxScrollHost.scrollHeight > docxScrollHost.clientHeight + 1) {
+      return docxScrollHost
+    }
+    if (!host?.isConnected) return undefined
+    for (const candidate of host.querySelectorAll<HTMLElement>("*")) {
+      if (candidate.scrollHeight <= candidate.clientHeight + 1 || candidate.clientHeight <= 0) continue
+      const overflowY = window.getComputedStyle(candidate).overflowY
+      if (overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay") {
+        docxScrollHost = candidate
+        return candidate
+      }
+    }
+    const viewport = host.querySelector<HTMLElement>(".office-preview__viewport") ?? undefined
+    if (viewport && viewport.scrollHeight > viewport.clientHeight + 1) {
+      docxScrollHost = viewport
+      return viewport
+    }
+    return docxScrollHost?.isConnected ? docxScrollHost : viewport
+  }
+
+  const unionRects = (elements: Iterable<HTMLElement>): { top: number; bottom: number } | undefined => {
+    let top = Infinity
+    let bottom = -Infinity
+    for (const el of elements) {
+      const rect = el.getBoundingClientRect()
+      if (rect.height <= 0 || rect.width <= 0) continue
+      if (rect.top < top) top = rect.top
+      if (rect.bottom > bottom) bottom = rect.bottom
+    }
+    return Number.isFinite(top) && Number.isFinite(bottom) ? { top, bottom } : undefined
+  }
+
+  const findActiveDocxHighlightBounds = (page: number): { top: number; bottom: number } | undefined => {
+    if (!host?.isConnected) return undefined
+    const pageSurface = host.querySelector<HTMLElement>(
+      `[data-ooxml-selection-surface="docx"][data-page-index="${page}"]`,
+    )
+    const scope = pageSurface?.parentElement ?? host
+    const matched: HTMLElement[] = []
+    for (const el of scope.querySelectorAll<HTMLElement>("div")) {
+      const inlineBg = el.style.backgroundColor || el.style.background
+      if (inlineBg && isActiveDocxHighlightColor(inlineBg)) {
+        matched.push(el)
+        continue
+      }
+      if (el.style.pointerEvents === "none" && el.style.position === "absolute") {
+        const computed = window.getComputedStyle(el).backgroundColor
+        if (computed && isActiveDocxHighlightColor(computed)) matched.push(el)
+      }
+    }
+    return unionRects(matched)
+  }
+
+  const findDocxHeadingBounds = (heading: DocxHeading): { top: number; bottom: number } | undefined => {
+    if (!host?.isConnected || heading.page === undefined) return undefined
+    const pageSurface = host.querySelector<HTMLElement>(
+      `[data-ooxml-selection-surface="docx"][data-page-index="${heading.page}"]`,
+    )
+    if (!pageSurface) return undefined
+    const byPath = pageSurface.querySelectorAll<HTMLElement>(
+      `[data-ooxml-selection-run="docx"][data-source-story="body"][data-source-story-instance="body"][data-source-path="[${heading.index}]"]`,
+    )
+    if (byPath.length > 0) return unionRects(byPath)
+    if (heading.paragraphId) {
+      const byId = pageSurface.querySelectorAll<HTMLElement>(
+        `[data-ooxml-selection-run="docx"][data-paragraph-id="${CSS.escape(heading.paragraphId)}"]`,
+      )
+      if (byId.length > 0) return unionRects(byId)
+    }
+    return undefined
+  }
+
+  const syncActiveHeading = () => {
+    const headings = outlineHeadings()
+    if (!headings.length || props.source.format !== "docx") {
+      setActiveHeadingIndex(undefined)
+      return
+    }
+    const container = findDocxScrollContainer()
+    if (pinnedHeading && container && Math.abs(container.scrollTop - pinnedHeading.scrollTop) <= 4) {
+      setActiveHeadingIndex(pinnedHeading.index)
+      return
+    }
+    pinnedHeading = undefined
+    const visibleHeadings: Array<{ index: number; topOffsetPx: number }> = []
+    if (container) {
+      const containerRect = container.getBoundingClientRect()
+      for (const heading of headings) {
+        if (heading.ambiguous || heading.page === undefined) continue
+        const bounds = findDocxHeadingBounds(heading)
+        if (bounds) {
+          visibleHeadings.push({ index: heading.index, topOffsetPx: bounds.top - containerRect.top })
+        }
+      }
+    }
+    setActiveHeadingIndex(
+      selectActiveDocxHeadingIndex({
+        headings,
+        currentPage: index(),
+        visibleHeadings,
+      }),
+    )
+  }
+
+  const scheduleActiveHeadingSync = () => {
+    if (headingSyncFrame) window.cancelAnimationFrame(headingSyncFrame)
+    headingSyncFrame = window.requestAnimationFrame(() => {
+      headingSyncFrame = 0
+      syncActiveHeading()
+    })
+  }
+
+  const revealDocxMatch = (page: number, revision: number) => {
+    if (props.source.format !== "docx") return
+    if (revealFrame) window.cancelAnimationFrame(revealFrame)
+    let remaining = 14
+    const step = () => {
+      revealFrame = 0
+      if (revision !== searchRevision || !host?.isConnected) return
+      const container = findDocxScrollContainer()
+      const bounds = findActiveDocxHighlightBounds(page)
+      if (container && bounds) {
+        const containerRect = container.getBoundingClientRect()
+        const nextTop = computeScrollContainerRevealTop({
+          scrollTop: container.scrollTop,
+          clientHeight: container.clientHeight,
+          scrollHeight: container.scrollHeight,
+          targetTop: bounds.top,
+          targetBottom: bounds.bottom,
+          containerTop: containerRect.top,
+          containerBottom: containerRect.bottom,
+          padding: 48,
+          mode: "nearest",
+        })
+        if (nextTop !== null) {
+          pinnedHeading = undefined
+          container.scrollTop = nextTop
+        }
+        return
+      }
+      if (--remaining > 0) {
+        revealFrame = window.requestAnimationFrame(step)
+      }
+    }
+    revealFrame = window.requestAnimationFrame(step)
+  }
+
+  createEffect(() => {
+    outlineHeadings()
+    index()
+    layout()
+    scheduleActiveHeadingSync()
+  })
 
   createEffect(() => {
     const el = rootElement()
@@ -229,6 +407,10 @@ export function createOfficePreview(props: {
     }
     setLinkError("")
     setOutline(false)
+    setOutlineHeadings([])
+    setActiveHeadingIndex(undefined)
+    docxScrollHost = undefined
+    pinnedHeading = undefined
     host.replaceChildren(mount)
     setReady(false)
     setError(undefined)
@@ -256,7 +438,9 @@ export function createOfficePreview(props: {
         (event) => {
           if (!viewer || !("topVisiblePage" in viewer) || !(event.target instanceof HTMLElement)) return
           scrollHost = event.target
+          docxScrollHost = event.target
           visible(viewer.topVisiblePage, viewer.pageCount)
+          scheduleActiveHeadingSync()
         },
         { capture: true, signal },
       )
@@ -380,6 +564,7 @@ export function createOfficePreview(props: {
         if (model.partFailures.length) setPartial(true)
         active = reader.DocxScrollViewer.fromDocument(mount, model, {
           ...scroll,
+          findHighlightColors: DOCX_FIND_HIGHLIGHT_COLORS,
           onVisiblePageChange: visible,
           enableHyperlinks: true,
           onHyperlinkClick: async (target) => {
@@ -478,9 +663,20 @@ export function createOfficePreview(props: {
     void load().catch(fail)
     onCleanup(() => {
       controller.abort()
+      if (revealFrame) {
+        window.cancelAnimationFrame(revealFrame)
+        revealFrame = 0
+      }
+      if (headingSyncFrame) {
+        window.cancelAnimationFrame(headingSyncFrame)
+        headingSyncFrame = 0
+      }
+      docxScrollHost = undefined
+      pinnedHeading = undefined
       setSheetMount(undefined)
       observer?.disconnect()
       searchRevision++
+      navigationRevision++
       const active = viewer
       viewer = undefined
       const documentModel = presentation()
@@ -512,16 +708,65 @@ export function createOfficePreview(props: {
 
   const move = (page: number) => {
     if (!viewer || !Number.isInteger(page) || page < 0 || page >= total()) return
+    navigationRevision++
+    pinnedHeading = undefined
     if (page !== index()) props.selection.clear()
     if ("scrollToPage" in viewer) {
       viewer.scrollToPage(page)
       setIndex(page)
+      scheduleActiveHeadingSync()
     } else if ("goToSlide" in viewer) {
       const active = viewer
       void active.goToSlide(page).catch((cause) => {
         if (viewer === active) setError(cause)
       })
     }
+  }
+
+  const selectOutlineHeading = (heading: DocxHeading) => {
+    if (!viewer || !("scrollToPage" in viewer) || heading.ambiguous || heading.page === undefined) return
+    const targetPage = heading.page
+    if (!Number.isInteger(targetPage) || targetPage < 0 || targetPage >= total()) return
+    const navRev = ++navigationRevision
+    if (revealFrame) {
+      window.cancelAnimationFrame(revealFrame)
+      revealFrame = 0
+    }
+    if (targetPage !== index()) props.selection.clear()
+    setActiveHeadingIndex(heading.index)
+    viewer.scrollToPage(targetPage)
+    setIndex(targetPage)
+    let remaining = 14
+    const step = () => {
+      revealFrame = 0
+      if (navRev !== navigationRevision || !host?.isConnected) return
+      const container = findDocxScrollContainer()
+      const bounds = findDocxHeadingBounds(heading)
+      if (container && bounds) {
+        const containerRect = container.getBoundingClientRect()
+        const nextTop = computeScrollContainerRevealTop({
+          scrollTop: container.scrollTop,
+          clientHeight: container.clientHeight,
+          scrollHeight: container.scrollHeight,
+          targetTop: bounds.top,
+          targetBottom: bounds.bottom,
+          containerTop: containerRect.top,
+          containerBottom: containerRect.bottom,
+          padding: 20,
+          mode: "start",
+        })
+        if (nextTop !== null) {
+          container.scrollTop = nextTop
+        }
+        pinnedHeading = { index: heading.index, scrollTop: container.scrollTop }
+        setActiveHeadingIndex(heading.index)
+        return
+      }
+      if (--remaining > 0) {
+        revealFrame = window.requestAnimationFrame(step)
+      }
+    }
+    revealFrame = window.requestAnimationFrame(step)
   }
   const zoom = async (operation: "zoomIn" | "zoomOut" | "width" | "page") => {
     const active = viewer
@@ -569,7 +814,10 @@ export function createOfficePreview(props: {
           if (revision !== searchRevision) return
           if (first && "page" in first.location) setIndex(first.location.page)
           setResult({ current: first ? first.matchIndex + 1 : 0, total: matches.length })
-          if (first) revealStage()
+          if (first) {
+            revealStage()
+            if ("page" in first.location) revealDocxMatch(first.location.page, revision)
+          }
         })
         .catch(() => {
           if (revision === searchRevision) setFindFailed(true)
@@ -586,6 +834,7 @@ export function createOfficePreview(props: {
         if ("page" in match.location) setIndex(match.location.page)
         setResult((r) => r && { ...r, current: match.matchIndex + 1 })
         revealStage()
+        if ("page" in match.location) revealDocxMatch(match.location.page, revision)
       }
     } catch {
       if (revision === searchRevision) setFindFailed(true)
@@ -595,6 +844,7 @@ export function createOfficePreview(props: {
   return {
     fit, notes, presentation, word, outline, setOutline, layout, linkError, setLinkError, overview,
     setOverview, cell, deck, retry, ready, error, partial, pageErrorID, pageDraft, setPageDraft, index, total,
+    activeHeadingIndex, setOutlineHeadings, selectOutlineHeading,
     finding, compactFind, query, setQuery, result, findFailed, percent, move, zoom, openSearch, closeSearch, nextMatch,
     get root() { return root },
     set root(value: typeof root) {

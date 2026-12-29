@@ -348,7 +348,7 @@
   font-weight: var(--ui-font-weight-body);
 }
 
-.docx-outline__item.oc-button[aria-current="page"] {
+.docx-outline__item.oc-button[aria-current="location"] {
   --oc-button-bg: var(--surface-pill-active);
   --oc-button-color: var(--text-strong);
   font-weight: var(--ui-font-weight-medium);

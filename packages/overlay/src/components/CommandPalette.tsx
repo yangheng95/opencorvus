@@ -83,8 +83,13 @@ function paletteLedgerRows(rows: readonly WorkLedgerRow[], query: string): Palet
 
 function rowMatches(row: WorkLedgerMissionRow | WorkLedgerTaskRow, query: string): boolean {
   const term = query.trim()
+  const displayWithDisambiguator = row.disambiguator
+    ? `${row.title} ${row.disambiguator}`
+    : undefined
   return [
     row.title,
+    row.disambiguator,
+    displayWithDisambiguator,
     row.id,
     row.directory,
     row.kind,

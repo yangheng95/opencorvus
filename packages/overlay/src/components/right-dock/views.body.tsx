@@ -22,6 +22,7 @@ export function renderDockBody(controller: DockController, props: RightDockProps
     sideBySide,
     splitBounds,
     effectiveSplitRatio,
+    setBoundedSplitRatio,
     observeSeparator,
     handleSplitResizerPointerDown,
     scheduleReflow,
@@ -145,7 +146,7 @@ export function renderDockBody(controller: DockController, props: RightDockProps
               title={t("right_dock.split.resizer_hint")}
               aria-label={t("right_dock.split.resizer_hint")}
               onPointerDown={handleSplitResizerPointerDown}
-              onDblClick={() => props.onSplitRatioChange?.(0.5)}
+              onDblClick={() => setBoundedSplitRatio(0.5)}
               onKeyDown={(event) => {
                 if (
                   event.defaultPrevented ||
@@ -157,17 +158,16 @@ export function renderDockBody(controller: DockController, props: RightDockProps
                 ) {
                   return
                 }
-                const bounds = splitBounds()
                 const current = effectiveSplitRatio()
                 if (event.key === (sideBySide() ? "ArrowLeft" : "ArrowUp")) {
                   event.preventDefault()
-                  props.onSplitRatioChange?.(Math.max(bounds.min, current - 0.05))
+                  setBoundedSplitRatio(current - 0.05)
                 } else if (event.key === (sideBySide() ? "ArrowRight" : "ArrowDown")) {
                   event.preventDefault()
-                  props.onSplitRatioChange?.(Math.min(bounds.max, current + 0.05))
+                  setBoundedSplitRatio(current + 0.05)
                 } else if (event.key === "Home" || event.key === "Enter") {
                   event.preventDefault()
-                  props.onSplitRatioChange?.(Math.min(bounds.max, Math.max(bounds.min, 0.5)))
+                  setBoundedSplitRatio(0.5)
                 }
               }}
             />

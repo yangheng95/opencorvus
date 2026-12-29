@@ -46,6 +46,10 @@ export const inboxExecution = executionBinding<{
 
 export const sessionExecution = executionBinding<{
   validateMounts: typeof import("@/expert-squad/prompt-profile-resolver").PromptProfileResolver.assertSkillMountConfig
+  listLiveRootSessionSkillMounts: (
+    projectID?: string,
+  ) => Promise<ReturnType<typeof import("@/session/session-config").listLiveRootSessionSkillMounts>>
+  reconcileSessionSkillMountsInProject: typeof import("@/session/session-config").reconcileSessionSkillMountsInProject
   archiveGoal: () => Promise<typeof import("@/continuous-goal/store").pauseContinuousGoalForArchive>
   prompt: () => Promise<
     Pick<

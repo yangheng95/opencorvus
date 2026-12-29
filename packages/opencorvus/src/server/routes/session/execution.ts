@@ -1,6 +1,7 @@
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
+import { HttpEmptyQuery } from "@/server/query-schema"
 import z from "zod"
 import { promptFileRejection } from "@/session/text-mime"
 import { PredictionRequest, PredictionResponse, predictNextMessage } from "@/session/composer-prediction"
@@ -194,6 +195,7 @@ export function SessionExecutionRoutes() {
           sessionID: Identifier.schema("session").meta({ description: "Session ID" }),
         }),
       ),
+      validator("query", HttpEmptyQuery),
       validator("json", SessionInitializer.initialize.schema.omit({ sessionID: true, extra: true }).strict()),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
@@ -281,6 +283,7 @@ export function SessionExecutionRoutes() {
           sessionID: Identifier.schema("session").meta({ description: "Session ID" }),
         }),
       ),
+      validator("query", HttpEmptyQuery),
       validator("json", PublicSessionPromptInput),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
@@ -321,6 +324,7 @@ export function SessionExecutionRoutes() {
           sessionID: Identifier.schema("session").meta({ description: "Session ID" }),
         }),
       ),
+      validator("query", HttpEmptyQuery),
       validator("json", PublicSessionCommandInput),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
@@ -389,6 +393,7 @@ export function SessionExecutionRoutes() {
           sessionID: Identifier.schema("session").meta({ description: "Session ID" }),
         }),
       ),
+      validator("query", HttpEmptyQuery),
       validator("json", PublicSessionShellInput),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
@@ -435,6 +440,7 @@ export function SessionExecutionRoutes() {
         },
       }),
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
+      validator("query", HttpEmptyQuery),
       validator("json", PredictionRequest),
       async (c) => {
         const session = await getActiveProjectSession(c.req.valid("param").sessionID)

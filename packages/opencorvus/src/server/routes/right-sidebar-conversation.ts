@@ -32,22 +32,25 @@ import {
   type ConversationExperience,
 } from "@/chat/session"
 import { AuthReadUnavailableResponse, CancellationIncompleteResponse, badRequestOrNamedErrorResponse, errors, namedErrorResponse, TaskProjectConflict } from "../error"
-import { SessionArchiveDeleteQuery, httpQueryLimit, HttpSessionPageQuery } from "../query-schema"
+import { HttpEmptyQuery, SessionArchiveDeleteQuery, httpQueryLimit, HttpSessionPageQuery } from "../query-schema"
+import { nonBlankUnicodeString } from "@/util/unicode-schema"
 
 const ConversationSessionQuery = HttpSessionPageQuery.safeExtend({
   limit: httpQueryLimit(100).default(20),
-})
+}).strict()
 
-const ConversationSessionSelectionInput = z.object({
-  taskID: Identifier.schema("task").nullable(),
-})
+const ConversationSessionSelectionInput = z
+  .object({
+    taskID: Identifier.schema("task").nullable(),
+  })
+  .strict()
 
 const ConversationSessionCreateInput = z
   .object({
-    requestID: z.string().trim().min(1).max(200).optional(),
+    requestID: nonBlankUnicodeString({ maxLength: 200, blankMessage: "requestID must not be blank" }).optional(),
     title: Session.TitleSchema.optional(),
     model: Config.ModelId.optional(),
-    variant: z.string().trim().min(1).optional(),
+    variant: nonBlankUnicodeString({ blankMessage: "variant must not be blank" }).optional(),
   })
   .strict()
 
@@ -65,7 +68,7 @@ const ConversationAbortInput = z.object({
   ? input.expectedInputMessageID !== undefined
   : input.expectedUpdatedAt !== undefined && input.expectedInputMessageID === undefined)
 
-const ConversationSessionArchiveInput = z.object({ archived: z.boolean() })
+const ConversationSessionArchiveInput = z.object({ archived: z.boolean() }).strict()
 
 const ConversationSessionsResponse = z.object({
   sessions: Session.Info.array(),
@@ -204,27 +207,31 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
           },
         ],
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", ConversationSessionCreateInput.optional()),
       async (c) => {
         const input = c.req.valid("json")
         const requestID = resolveIdempotentRequestID(c, input?.requestID)
+        const resolveOverlay = async () => {
+          if (!input?.model && !input?.variant) return undefined
+          const base = await Config.get()
+          const overlay = Config.Overlay.parse({
+            ...(input.model ? { model: input.model } : {}),
+            ...(input.variant ? { variant: input.variant } : {}),
+          })
+          const preview = Config.previewOverlayUpdate(base, {}, overlay)
+          await validateConfigModelReferences(preview.effective, "conversation.configOverlay", "project", !!input.variant)
+          return preview.nextOverlay
+        }
+        const preResolvedOverlay = Project.get(Instance.project.id) ? undefined : await resolveOverlay()
+        await Instance.ensureRegistered()
         const session = await createProjectConversationSession({
           experience,
           requestID,
           title: input?.title,
           model: input?.model,
           variant: input?.variant,
-          resolveConfigOverlay: async () => {
-            if (!input?.model && !input?.variant) return undefined
-            const base = await Config.get()
-            const overlay = Config.Overlay.parse({
-              ...(input.model ? { model: input.model } : {}),
-              ...(input.variant ? { variant: input.variant } : {}),
-            })
-            const preview = Config.previewOverlayUpdate(base, {}, overlay)
-            await validateConfigModelReferences(preview.effective, "conversation.configOverlay", "project", !!input.variant)
-            return preview.nextOverlay
-          },
+          resolveConfigOverlay: preResolvedOverlay !== undefined ? async () => preResolvedOverlay : resolveOverlay,
         })
         return c.json({ session }, 201)
       },
@@ -275,7 +282,9 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
           ...errors(400, 404),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const session = await assertRightSidebarConversationSession(c.req.valid("param").sessionID, experience)
         return c.json({ session: await sanitizeRightSidebarConversationSession(session) })
@@ -299,7 +308,9 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
           ...errors(400, 404),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
+      validator("query", HttpEmptyQuery),
       validator("json", ConversationSessionUpdateInput),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
@@ -381,7 +392,9 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
           409: CancellationIncompleteResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
+      validator("query", HttpEmptyQuery),
       validator("json", ConversationSessionArchiveInput),
       async (c) => {
         const session = await assertRightSidebarConversationSession(c.req.valid("param").sessionID, experience)
@@ -423,13 +436,15 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
           409: CancellationIncompleteResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
+      validator("query", HttpEmptyQuery),
       validator("json", ConversationAbortInput),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
         const session = await assertRightSidebarConversationSession(sessionID, experience)
         const target = ConversationAbortTarget.parse(c.req.valid("json"))
-        const peer = sessionAbortPeer(c.req.raw, sessionID, experience, target)
+        const peer = sessionAbortPeer(c.req.raw, sessionID, experience, target, session.directory)
         if (peer) return peer
         // Keep admission synchronous through cancelSessionPromptInScope, including on the owning peer.
         if (session.time.archived !== undefined) return c.json(false)
@@ -469,7 +484,9 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
           409: TaskProjectConflict,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
+      validator("query", HttpEmptyQuery),
       validator("json", ConversationSessionSelectionInput),
       async (c) => {
         const session = await assertRightSidebarConversationSession(c.req.valid("param").sessionID, experience)

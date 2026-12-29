@@ -530,7 +530,7 @@
     flex-wrap: nowrap;
     overflow-x: auto;
     scrollbar-width: none;
-    padding: calc(2px * var(--ui-scale)) var(--ui-gap-sm);
+    padding: var(--ui-gap-3xs) var(--ui-gap-sm);
     gap: var(--ui-gap-3xs);
     --oc-input-height: calc(22px * var(--ui-scale));
     --oc-button-height: calc(22px * var(--ui-scale));
@@ -546,12 +546,12 @@
   }
 
   .terminal-panel__stage {
-    padding: calc(2px * var(--ui-scale)) var(--ui-gap-sm);
+    padding: var(--ui-gap-3xs) var(--ui-gap-sm);
     min-height: calc(28px * var(--ui-scale));
   }
 
   .terminal-panel__exit-banner {
-    padding: calc(3px * var(--ui-scale)) var(--ui-gap-sm);
+    padding: var(--ui-gap-3xs) var(--ui-gap-sm);
     gap: var(--ui-gap-xs);
     --oc-button-height: calc(22px * var(--ui-scale));
   }

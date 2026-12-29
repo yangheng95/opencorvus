@@ -34,7 +34,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
     missionTypeOptions, projectOptions, projectHints, selectedProject, selectedExpertSquadIDs,
     matchingExpertSquadIDs, isCurrentSquadCandidate, canFocusSquadMatch, hasSquadSearch, squadSearchNavigation,
     visibleExpertSquads, selectedExpertSquadCount, selectedExpertSquadSummary, noMatchingSquads,
-    projectUnavailableMessage, prerequisiteMessage, canSubmit,
+    projectUnavailableMessage, prerequisiteMessage, canAttemptSubmit,
     titleInvalid, requestInvalid, updateExpertSquadSelection, clearPendingSquadArrow, handleSquadSearchKeyDown,
     searchSquads, changeProject, changeMissionType,
     retryExpertSquads, market, installMarketExpertSquad, openMarketExpertSquad, submit,
@@ -117,7 +117,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
             tone="accent"
             data-ui="mission-create-submit"
             aria-describedby={modeHelpID}
-            disabled={!canSubmit()}
+            disabled={!canAttemptSubmit()}
             aria-disabled={submitting() || undefined}
             aria-busy={submitting() || undefined}
             title={prerequisiteMessage() || undefined}
@@ -222,7 +222,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
             onKeyDown={(event) => {
               if (!isFormSubmitShortcut(event, true)) return
               event.preventDefault()
-              if (canSubmit()) void submit()
+              if (canAttemptSubmit()) void submit()
             }}
           />
           <Show when={requestInvalid()}>

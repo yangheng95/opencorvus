@@ -391,78 +391,87 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
               </p>
             </Show>
           </div>
-          <Show when={accountUsage.failed()}>
-            <div class="model-selector-catalog-feedback">
-              <Button type="button" variant="outline" size="sm" tone="neutral" onClick={accountUsage.refresh}>
-                <Icon name="refresh" />
-                {t("common.retry")} · {t("model_selector.account_usage_balance")}
-              </Button>
-            </div>
-          </Show>
-          <Show when={catalogIssue() || catalogRetry() || retainedModelList()}>
-            <div class="model-selector-catalog-feedback">
-              <Show when={retainedModelList() && !catalogIssue()}>
-                <Feedback tone="info">
-                  {t(filteredGroups().length ? "model_selector.catalog_reading_retained" : "model_selector.catalog_reading")}
-                </Feedback>
-              </Show>
-              <Show when={catalogIssue()}>
-                {(issue) => (
-                  <Feedback tone="error" details={issue().message}>
-                    {t(filteredGroups().length ? "model_selector.catalog_failed_retained" : "model_selector.catalog_failed")}
-                  </Feedback>
-                )}
-              </Show>
-              <Show when={catalogIssue() || catalogRetry()}>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  tone="neutral"
-                  aria-disabled={providerLoading() || Boolean(catalogRetry()) || undefined}
-                  aria-busy={providerLoading() || Boolean(catalogRetry()) || undefined}
-                  onClick={(event) => {
-                    const trigger = event.currentTarget
-                    runModelSelectorAction("composer-provider-info", () => retryCatalog(trigger))
-                  }}
-                >
-                  <Icon name={providerLoading() || Boolean(catalogRetry()) ? "loading" : "refresh"} />
-                  {t(providerLoading() || Boolean(catalogRetry()) ? "common.retrying" : "model_selector.catalog_retry")}
-                </Button>
-              </Show>
-            </div>
-          </Show>
-          <Show
-            when={groups().length > 0}
-            fallback={
-              <Show when={!catalogIssue()}>
-                <div class="model-selector-popover-empty">
-                  {providerLoading() || !appStore.providerCatalog
-                    ? t("common.loading")
-                    : t("model_selector.no_available_models", { providers: t("cmdk.settings.providers") })}
-                </div>
-              </Show>
-            }
-          >
-            <Show
-              when={filteredGroups().length > 0}
-              fallback={
-                <div class="model-selector-popover-empty">
-                  {t(retainedModelList() ? "model_selector.no_matches_retained" : "model_selector.no_matches")}
-                </div>
+          <div
+            class="model-selector-popover-scroll"
+            ref={modelListRef}
+            onKeyDown={modelNavigation.handleResultKeyDown}
+            onFocusIn={(event) => {
+              const target = event.target
+              if (!(target instanceof HTMLElement) || !modelListRef) return
+              if (target.classList.contains("model-selector-option")) {
+                target.scrollIntoView({ block: "nearest" })
               }
-            >
-              <div
-                class="model-selector-popover-body"
-                ref={modelListRef}
-                onKeyDown={modelNavigation.handleResultKeyDown}
-              >
-                <For each={filteredGroups()}>
-                  {(group) => <ProviderModelGroup group={group} currentModel={effectiveModel()} onPick={pickModel} />}
-                </For>
+            }}
+          >
+            <Show when={accountUsage.failed()}>
+              <div class="model-selector-catalog-feedback">
+                <Button type="button" variant="outline" size="sm" tone="neutral" onClick={accountUsage.refresh}>
+                  <Icon name="refresh" />
+                  {t("common.retry")} · {t("model_selector.account_usage_balance")}
+                </Button>
               </div>
             </Show>
-          </Show>
+            <Show when={catalogIssue() || catalogRetry() || retainedModelList()}>
+              <div class="model-selector-catalog-feedback">
+                <Show when={retainedModelList() && !catalogIssue()}>
+                  <Feedback tone="info">
+                    {t(filteredGroups().length ? "model_selector.catalog_reading_retained" : "model_selector.catalog_reading")}
+                  </Feedback>
+                </Show>
+                <Show when={catalogIssue()}>
+                  {(issue) => (
+                    <Feedback tone="error" details={issue().message}>
+                      {t(filteredGroups().length ? "model_selector.catalog_failed_retained" : "model_selector.catalog_failed")}
+                    </Feedback>
+                  )}
+                </Show>
+                <Show when={catalogIssue() || catalogRetry()}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    tone="neutral"
+                    aria-disabled={providerLoading() || Boolean(catalogRetry()) || undefined}
+                    aria-busy={providerLoading() || Boolean(catalogRetry()) || undefined}
+                    onClick={(event) => {
+                      const trigger = event.currentTarget
+                      runModelSelectorAction("composer-provider-info", () => retryCatalog(trigger))
+                    }}
+                  >
+                    <Icon name={providerLoading() || Boolean(catalogRetry()) ? "loading" : "refresh"} />
+                    {t(providerLoading() || Boolean(catalogRetry()) ? "common.retrying" : "model_selector.catalog_retry")}
+                  </Button>
+                </Show>
+              </div>
+            </Show>
+            <Show
+              when={groups().length > 0}
+              fallback={
+                <Show when={!catalogIssue()}>
+                  <div class="model-selector-popover-empty">
+                    {providerLoading() || !appStore.providerCatalog
+                      ? t("common.loading")
+                      : t("model_selector.no_available_models", { providers: t("cmdk.settings.providers") })}
+                  </div>
+                </Show>
+              }
+            >
+              <Show
+                when={filteredGroups().length > 0}
+                fallback={
+                  <div class="model-selector-popover-empty">
+                    {t(retainedModelList() ? "model_selector.no_matches_retained" : "model_selector.no_matches")}
+                  </div>
+                }
+              >
+                <div class="model-selector-popover-body">
+                  <For each={filteredGroups()}>
+                    {(group) => <ProviderModelGroup group={group} currentModel={effectiveModel()} onPick={pickModel} />}
+                  </For>
+                </div>
+              </Show>
+            </Show>
+          </div>
           <Button
             type="button"
             variant="ghost"

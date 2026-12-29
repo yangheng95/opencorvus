@@ -4,10 +4,26 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import { HttpEmptyQuery } from "../query-schema"
 import { z } from "zod"
-import { ComputerUseError, WindowIdSchema } from "@/computer-use/protocol"
+import { ComputerErrorCodeSchema, ComputerUseError, WindowIdSchema } from "@/computer-use/protocol"
 import { getComputerUseService } from "@/computer-use/service"
 import { ComputerHealthReport } from "@/computer-use/backend"
-import { badRequestBody, errors } from "../error"
+import { BAD_REQUEST_SCHEMA, errors, operatorErrorBody, operatorErrorSchema } from "../error"
+
+const ComputerFailure = operatorErrorSchema(ComputerErrorCodeSchema, "ComputerOperationError")
+
+function computerErrors() {
+  return {
+    ...errors(500),
+    400: {
+      description: "Invalid request or computer operation failure",
+      content: { "application/json": { schema: resolver(z.union([BAD_REQUEST_SCHEMA, ComputerFailure])) } },
+    },
+  }
+}
+
+function computerFailure(error: ComputerUseError) {
+  return operatorErrorBody({ code: error.code, message: error.message, details: error.details })
+}
 
 const ComputerOwnershipResponse = z
   .object({
@@ -42,7 +58,7 @@ export function ComputerRoutes() {
             description: "Driver health report",
             content: { "application/json": { schema: resolver(ComputerHealthReport) } },
           },
-          ...errors(400, 500),
+          ...computerErrors(),
         },
       }),
       validator("query", HttpEmptyQuery),
@@ -50,7 +66,7 @@ export function ComputerRoutes() {
         try {
           return c.json(await getComputerUseService().health())
         } catch (error) {
-          if (error instanceof ComputerUseError) return c.json(badRequestBody(error.message), 400)
+          if (error instanceof ComputerUseError) return c.json(computerFailure(error), 400)
           throw error
         }
       },
@@ -66,7 +82,7 @@ export function ComputerRoutes() {
             description: "Current Computer ownership",
             content: { "application/json": { schema: resolver(ComputerOwnershipResponse) } },
           },
-          ...errors(400, 500),
+          ...computerErrors(),
         },
       }),
       validator("query", HttpEmptyQuery),
@@ -78,7 +94,7 @@ export function ComputerRoutes() {
         try {
           return c.json(getComputerUseService().statusForConversation(input.sessionID, input.computerID))
         } catch (error) {
-          if (error instanceof ComputerUseError) return c.json(badRequestBody(error.message, [error]), 400)
+          if (error instanceof ComputerUseError) return c.json(computerFailure(error), 400)
           throw error
         }
       },
@@ -94,7 +110,7 @@ export function ComputerRoutes() {
             description: "Human Computer ownership",
             content: { "application/json": { schema: resolver(ComputerOwnershipResponse) } },
           },
-          ...errors(400, 500),
+          ...computerErrors(),
         },
       }),
       validator("query", HttpEmptyQuery),
@@ -106,7 +122,7 @@ export function ComputerRoutes() {
         try {
           return c.json(await getComputerUseService().takeover(input.sessionID, input.computerID))
         } catch (error) {
-          if (error instanceof ComputerUseError) return c.json(badRequestBody(error.message, [error]), 400)
+          if (error instanceof ComputerUseError) return c.json(computerFailure(error), 400)
           throw error
         }
       },
@@ -122,7 +138,7 @@ export function ComputerRoutes() {
             description: "New Agent Computer ownership",
             content: { "application/json": { schema: resolver(ComputerOwnershipResponse) } },
           },
-          ...errors(400, 500),
+          ...computerErrors(),
         },
       }),
       validator("query", HttpEmptyQuery),
@@ -134,7 +150,7 @@ export function ComputerRoutes() {
         try {
           return c.json(getComputerUseService().returnControl(input.sessionID, input.computerID))
         } catch (error) {
-          if (error instanceof ComputerUseError) return c.json(badRequestBody(error.message, [error]), 400)
+          if (error instanceof ComputerUseError) return c.json(computerFailure(error), 400)
           throw error
         }
       },

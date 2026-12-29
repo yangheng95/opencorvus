@@ -283,9 +283,7 @@ const generate = async (input: string, output: string, defaultBaseUrl: string) =
 
 // The pinned parameter template mistakes opaque bodies for empty placeholder
 // objects. Only its own unpopulated body can be removed after binding.
-async function preserveGeneratedBodyArguments(output: string) {
-  const file = path.join(output, "core", "params.gen.ts")
-  const source = await fs.readFile(file, "utf8")
+export function patchGeneratedParams(source: string) {
   const cleanup =
     /const stripEmptySlots = \(params: Params\) => \{\s*for \(const \[slot, value\] of Object\.entries\(params\)\) \{/
   const initialization = /const map = buildKeyMap\(fields\);?/
@@ -295,32 +293,44 @@ async function preserveGeneratedBodyArguments(output: string) {
       (pattern) => [...source.matchAll(new RegExp(pattern, "g"))].length === 1,
     )
   ) {
-    throw new Error("SDK parameter template changed; review explicit request body ownership before generating")
+    throw new Error("SDK parameter template changed; review request body and directory binding before generating")
   }
-  await fs.writeFile(
-    file,
-    source
-      .replace(
-        cleanup,
-        `const stripEmptySlots = (params: Params, initialBody: unknown) => {
+  return source
+    .replace(
+      cleanup,
+      `const stripEmptySlots = (params: Params, initialBody: unknown) => {
   for (const [slot, value] of Object.entries(params)) {
     if (slot === "body" && value !== initialBody) continue`,
-      )
-      .replace(
-        initialization,
-        `const initialBody = params.body
+    )
+    .replace(
+      initialization,
+      `const initialBody = params.body
   const map = buildKeyMap(fields)`,
-      )
-      .replace(invocation, "stripEmptySlots(params, initialBody)"),
-  )
+    )
+    .replace(
+      invocation,
+      String.raw`// Fetch headers require ByteString values. Resolve the selector before
+  // constructing Headers, with an explicit query taking precedence.
+  for (const [key, value] of Object.entries(params.headers)) {
+    if (key.toLowerCase() !== "x-opencorvus-directory" || typeof value !== "string") continue
+    if (params.query.directory === undefined && !/[^\x00-\xff]/.test(value)) continue
+    params.query.directory ??= value
+    delete params.headers[key]
+  }
+  stripEmptySlots(params, initialBody)`,
+    )
 }
 
 // Apply transport fixes to the pinned fetch template before compiling and publishing it.
 async function patchGeneratedTransport(output: string, openapiPath: string) {
+  const params = path.join(output, "core", "params.gen.ts")
+  await fs.writeFile(params, patchGeneratedParams(await fs.readFile(params, "utf8")))
   const file = path.join(output, "core", "serverSentEvents.gen.ts")
   await fs.writeFile(file, patchTransportTemplate("events", await fs.readFile(file, "utf8")))
   const fetchClient = path.join(output, "client", "client.gen.ts")
   await fs.writeFile(fetchClient, patchTransportTemplate("fetch", await fs.readFile(fetchClient, "utf8")))
+  const utilsClient = path.join(output, "client", "utils.gen.ts")
+  await fs.writeFile(utilsClient, patchTransportTemplate("utils", await fs.readFile(utilsClient, "utf8")))
   const requestTypes = path.join(output, "client", "types.gen.ts")
   await fs.writeFile(requestTypes, patchTransportTemplate("requestTypes", await fs.readFile(requestTypes, "utf8")))
 
@@ -331,8 +341,12 @@ async function patchGeneratedTransport(output: string, openapiPath: string) {
     paths?: Record<string, Record<string, { responses?: Record<string, { content?: Record<string, { schema?: { type?: string; format?: string } }> }> }>>
   }
   const binaryDownloadOperations = new Set<string>()
+  const notModifiedOperations = new Set<string>()
   for (const [routePath, methods] of Object.entries(spec.paths ?? {})) {
     for (const [method, op] of Object.entries(methods ?? {})) {
+      if (op?.responses?.["304"]) {
+        notModifiedOperations.add(`${method.toLowerCase()} ${routePath}`)
+      }
       const content = op?.responses?.["200"]?.content
       if (!content) continue
       const entries = Object.values(content)
@@ -348,8 +362,30 @@ async function patchGeneratedTransport(output: string, openapiPath: string) {
   ) {
     throw new Error("Review generated binary download operations in OpenAPI")
   }
+  if (
+    !notModifiedOperations.has("get /attachment/{projectID}/{name}") ||
+    !notModifiedOperations.has("get /task/{taskID}/board")
+  ) {
+    throw new Error("Review generated 304 Not Modified operations in OpenAPI")
+  }
   const sdk = path.join(output, "sdk.gen.ts")
   let client = await fs.readFile(sdk, "utf8")
+  client = patchGeneratedSdkHeaders(client)
+  for (const operation of [...notModifiedOperations].sort()) {
+    const space = operation.indexOf(" ")
+    const method = operation.slice(0, space)
+    const routePath = operation.slice(space + 1)
+    const escaped = routePath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    const pattern = new RegExp(
+      `(\\.${method}<\\s*)([A-Za-z0-9_]+)(,\\s*[A-Za-z0-9_]+,\\s*ThrowOnError\\s*>\\(\\{\\s*url:\\s*['"]${escaped}['"],)`,
+      "g",
+    )
+    const matches = [...client.matchAll(pattern)]
+    if (matches.length !== 1) {
+      throw new Error(`Expected 1 SDK call site for 304 Not Modified route ${method.toUpperCase()} ${routePath}, found ${matches.length}`)
+    }
+    client = client.replace(pattern, "$1$2 & { 304: undefined }$3\nallowNotModified: true,")
+  }
   for (const operation of [...binaryDownloadOperations].sort()) {
     const space = operation.indexOf(" ")
     const method = operation.slice(0, space)
@@ -365,7 +401,36 @@ async function patchGeneratedTransport(output: string, openapiPath: string) {
   await fs.writeFile(sdk, client)
 }
 
-export function patchTransportTemplate(kind: "events" | "fetch" | "requestTypes", source: string) {
+export function patchGeneratedSdkHeaders(source: string): string {
+  const importPattern = /import \{\s*buildClientParams,/g
+  if ([...source.matchAll(importPattern)].length !== 1) {
+    throw new Error("SDK template import changed; review mergeHeaders import injection")
+  }
+  let patched = source.replace(importPattern, "import { buildClientParams, mergeHeaders,")
+  const headerSpreadPattern =
+    /headers:\s*\{\s*['"]Content-Type['"]:\s*(['"][^'"]+['"]),\s*\.\.\.options\?\.headers,\s*\.\.\.params\.headers,?\s*\}/g
+  if ([...patched.matchAll(headerSpreadPattern)].length === 0) {
+    throw new Error("SDK template header spread pattern changed; review mergeHeaders generation")
+  }
+  patched = patched.replace(
+    headerSpreadPattern,
+    'headers: mergeHeaders({ "Content-Type": $1 }, options?.headers, params.headers)',
+  )
+  // Operations without a literal Content-Type (such as GET/DELETE with typed
+  // header params like `x-opencorvus-directory`) previously spread `...params`
+  // after `...options`, clobbering `options.headers` (e.g. `If-None-Match`).
+  const bareParamsPattern = /(\.\.\.options,\s*\.\.\.params,)(?!\s*headers:)/g
+  patched = patched.replace(bareParamsPattern, "$1\n      headers: mergeHeaders(options?.headers, params.headers),")
+  if (/\.\.\.options\?\.headers/.test(patched)) {
+    throw new Error("Unexpected remaining ...options?.headers spread in generated sdk.gen.ts")
+  }
+  if (/(\.\.\.options,\s*\.\.\.params,)(?!\s*headers:)/.test(patched)) {
+    throw new Error("Unexpected unmerged ...options/...params call site in generated sdk.gen.ts")
+  }
+  return patched
+}
+
+export function patchTransportTemplate(kind: "events" | "fetch" | "utils" | "requestTypes", source: string) {
   function replace(pattern: RegExp, replacement: string) {
     if ([...source.matchAll(new RegExp(pattern, "g"))].length !== 1) {
       throw new Error(kind + " template changed, review transport ownership: " + pattern.source)
@@ -373,8 +438,47 @@ export function patchTransportTemplate(kind: "events" | "fetch" | "requestTypes"
     source = source.replace(pattern, replacement)
   }
 
+  if (kind === "utils") {
+    replace(
+      /const iterator = header instanceof Headers \? headersEntries\(header\) : Object\.entries\(header\);?\s*for \(const \[key, value\] of iterator\) \{\s*if \(value === null\) \{\s*mergedHeaders\.delete\(key\);?\s*\} else if \(Array\.isArray\(value\)\) \{\s*for \(const v of value\) \{\s*mergedHeaders\.append\(key, v as string\);?\s*\}\s*\} else if \(value !== undefined\) \{\s*(?:\/\/[^\n]*\n\s*)*mergedHeaders\.set\(\s*key,\s*typeof value === ['"]object['"] \? JSON\.stringify\(value\) : \(value as string\),?\s*\);?\s*\}\s*\}/,
+      `const iterator: Array<[string, unknown]> =
+      header instanceof Headers
+        ? headersEntries(header)
+        : Array.isArray(header)
+          ? (header as Array<[string, string]>)
+          : Object.entries(header)
+    const seenKeys = new Set<string>()
+
+    for (const [key, value] of iterator) {
+      const normalizedKey = key.toLowerCase()
+      if (value === null) {
+        mergedHeaders.delete(key)
+        seenKeys.delete(normalizedKey)
+      } else if (Array.isArray(value)) {
+        if (!seenKeys.has(normalizedKey)) {
+          mergedHeaders.delete(key)
+          seenKeys.add(normalizedKey)
+        }
+        for (const v of value) {
+          mergedHeaders.append(key, v as string)
+        }
+      } else if (value !== undefined) {
+        const serialized = typeof value === "object" ? JSON.stringify(value) : String(value)
+        if (seenKeys.has(normalizedKey)) {
+          mergedHeaders.append(key, serialized)
+        } else {
+          mergedHeaders.set(key, serialized)
+          seenKeys.add(normalizedKey)
+        }
+      }
+    }`,
+    )
+    return source
+  }
+
   if (kind === "requestTypes") {
     replace(/\|\s*['"]sseMaxRetryAttempts['"]/, '$& | "sseAllowReplay"')
+    replace(/security\?: ReadonlyArray<Auth>;?/, "$&\n  allowNotModified?: boolean;")
     return source
   }
 
@@ -417,6 +521,19 @@ export function patchTransportTemplate(kind: "events" | "fetch" | "requestTypes"
     replace(
       /body: getValidRequestBody\(opts\),/,
       'body,\n        ...(typeof ReadableStream !== "undefined" && body instanceof ReadableStream ? { duplex: "half" as const } : {}),',
+    )
+    replace(
+      /if \(response\.ok\) \{/,
+      `if (response.status === 304 && opts.allowNotModified) {
+        return opts.responseStyle === "data"
+          ? undefined
+          : {
+              data: undefined,
+              ...result,
+            }
+      }
+
+      if (response.ok) {`,
     )
     replace(/let emptyData: any\b/, "let emptyData: unknown")
     replace(/let data: any\b/, "let data: unknown")
@@ -630,7 +747,6 @@ if (import.meta.main) {
         await writeFileWithRetry(transactionOpenapi, generatedOpenapi)
         await generate(transactionOpenapi, transactionGen, `http://${serverDefaults.host}:${serverDefaults.port}`)
         await waitForGeneratedClient(transactionGen)
-        await preserveGeneratedBodyArguments(transactionGen)
         await patchGeneratedTransport(transactionGen, transactionOpenapi)
 
         const prettierBin = await Bun.resolve("prettier/bin/prettier.cjs", dir)

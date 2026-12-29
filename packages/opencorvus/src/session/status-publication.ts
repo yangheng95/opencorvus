@@ -5,8 +5,12 @@ import {
 } from "@/orchestrator/protocol/message-bridge"
 import { Instance, type ProjectDeletionAdmission } from "@/project/instance"
 import { runWithIndependentProjectIdentity, runWithProjectDeletionIdentity } from "@/project/independent-project-identity"
+import { Project } from "@/project/project"
+import { ProjectTable } from "@/project/project.sql"
 import type { Session } from "@/session"
+import { SessionTable } from "@/session/session.sql"
 import { SessionStatus } from "@/session/status"
+import { Database, eq } from "@/storage/db"
 import { readSessionTerminalReceipt } from "./terminal-receipt"
 import { awaitWithAbort } from "@/util/abort"
 
@@ -16,6 +20,43 @@ type SettledSessionTerminalStatusInput = {
   inputMessageID: string
   status: Extract<SessionStatus.Info, { type: "terminal" }>
   signal?: AbortSignal
+  projectDeletionAdmission?: ProjectDeletionAdmission
+}
+
+function owningProjectWorktreeForVanishedChildDirectory(
+  session: Pick<Session.Info, "id" | "directory"> & { projectID?: string },
+): string | undefined {
+  const row = Database.use((db) =>
+    db
+      .select({ projectID: SessionTable.project_id, worktree: ProjectTable.worktree })
+      .from(SessionTable)
+      .innerJoin(ProjectTable, eq(ProjectTable.id, SessionTable.project_id))
+      .where(eq(SessionTable.id, session.id))
+      .get(),
+  )
+  if (!row) return undefined
+  if (session.projectID && row.projectID !== session.projectID) return undefined
+  return Project.samePath(row.worktree, session.directory) ? undefined : row.worktree
+}
+
+async function runTerminalPublicationWithValidatedProject<R>(
+  session: Pick<Session.Info, "id" | "directory"> & { projectID?: string },
+  fn: () => Promise<R>,
+): Promise<R> {
+  try {
+    return await runWithIndependentProjectIdentity({ directory: session.directory, fn })
+  } catch (error) {
+    if (
+      Project.DirectoryIntegrityError.isInstance(error) &&
+      (error.data.reason === "missing" || error.data.reason === "not-directory")
+    ) {
+      const owningWorktree = owningProjectWorktreeForVanishedChildDirectory(session)
+      if (owningWorktree) {
+        return await runWithIndependentProjectIdentity({ directory: owningWorktree, fn })
+      }
+    }
+    throw error
+  }
 }
 
 /**
@@ -25,7 +66,7 @@ type SettledSessionTerminalStatusInput = {
  * publish or let the lease close before the durable protocol bridge settles.
  */
 export async function publishSessionStatus(
-  session: Pick<Session.Info, "id" | "directory">,
+  session: Pick<Session.Info, "id" | "directory"> & { projectID?: string },
   status: SessionStatus.Info,
   options?: {
     promptGenerationOwner?: AbortSignal
@@ -51,7 +92,9 @@ export async function publishSessionStatus(
         projectDeletionAdmission: options.projectDeletionAdmission,
         fn: publish,
       })
-    : runWithIndependentProjectIdentity({ directory: session.directory, fn: publish })
+    : status.type === "terminal"
+      ? runTerminalPublicationWithValidatedProject(session, publish)
+      : runWithIndependentProjectIdentity({ directory: session.directory, fn: publish })
   await awaitWithAbort(publication, options?.signal)
   options?.signal?.throwIfAborted()
 }
@@ -84,12 +127,9 @@ export async function publishSettledSessionTerminalStatus(
 ): Promise<Extract<SessionStatus.Info, { type: "terminal" }>> {
   input.signal?.throwIfAborted()
   return await awaitWithAbort(
-    runWithIndependentProjectIdentity({
-      directory: input.session.directory,
-      fn: () => {
-        input.signal?.throwIfAborted()
-        return persistSettledSessionTerminalStatus(input)
-      },
+    runTerminalPublicationWithValidatedProject(input.session, () => {
+      input.signal?.throwIfAborted()
+      return persistSettledSessionTerminalStatus(input)
     }),
     input.signal,
   )
@@ -114,5 +154,9 @@ export async function publishSettledSessionTerminalStatusInCurrentProject(
         `not active project ${current.project.id}`,
     )
   }
-  return persistSettledSessionTerminalStatus(input)
+  return input.projectDeletionAdmission
+    ? provideTaskMessageProtocolBridgeProjectDeletionAdmission(input.projectDeletionAdmission, () =>
+        persistSettledSessionTerminalStatus(input),
+      )
+    : persistSettledSessionTerminalStatus(input)
 }

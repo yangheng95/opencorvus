@@ -1,4 +1,6 @@
 import { assertDirectoryIntegrity } from "./project-identity"
+import { readFile, stat } from "node:fs/promises"
+import path from "node:path"
 import { disposeEntry, rollbackError } from "./instance-rollback"
 import { hasCatalogOwner } from "@/skill/publication-owner"
 import { projectLifecycle } from "@/application/execution"
@@ -9,7 +11,13 @@ import { ProjectDirectoryAdmission } from "./directory-admission"
 import { iife } from "@/util/iife"
 import { Filesystem } from "@/util/filesystem"
 import { ProjectOpenLifecycle } from "./open-lifecycle"
-import { assertReplayOwner, ProjectReplayContext, type InstanceInit } from "./instance-context"
+import {
+  assertReplayOwner,
+  ProjectInstanceContext,
+  ProjectReplayContext,
+  type InstanceContext as Context,
+  type InstanceInit,
+} from "./instance-context"
 import { SchedulerTaskOwner } from "../scheduler/task-owner"
 import { lifecycleError } from "./lifecycle-error"
 import { sleepAbortable, awaitWithAbort } from "@/util/abort"
@@ -51,7 +59,7 @@ export function createInstanceAdmission(
   ) => Promise<void>,
 ): Pick<
   InstanceApi,
-  "provide" | "withRetainedProjectIdentities" | "provideProjectIdentity" | "tryProvideActive" | "forEachActive"
+  "provide" | "withRetainedProjectIdentities" | "provideProjectIdentity" | "tryProvideActive" | "forEachActive" | "ensureRegistered"
 > {
   const {
     closedProjectAdmissions,
@@ -68,6 +76,7 @@ export function createInstanceAdmission(
     prepareCapabilityPreflight,
     prepareInheritedCapabilityPreflight,
     refreshedContext,
+    runRegisteredBootstrap,
     bindOccurrence,
     touchEntry,
     retryRollbackCleanup,
@@ -90,6 +99,36 @@ export function createInstanceAdmission(
         await closeLease(lease)
       }
     })
+  }
+
+  async function captureDotGitFingerprint(directory: string): Promise<string> {
+    const dotGitPath = path.join(directory, ".git")
+    let info
+    try {
+      info = await stat(dotGitPath, { bigint: true })
+    } catch (error) {
+      const code = typeof error === "object" && error && "code" in error ? String(error.code) : ""
+      if (code === "ENOENT" || code === "ENOTDIR") return "none"
+      throw error
+    }
+    const base = `${info.isDirectory() ? "dir" : info.isFile() ? "file" : "other"}:${info.dev}:${info.ino}:${info.birthtimeNs}`
+    if (info.isFile()) {
+      const pointer = await readFile(dotGitPath, "utf8").catch(() => "")
+      return `${base}:${pointer.trim()}`
+    }
+    if (info.isDirectory()) {
+      // Track canonical repository identity (`.git` directory + OpenCorvus marker +
+      // common-dir pointer) rather than mutable `.git/HEAD`, which ordinary
+      // operations like `git branch -m` or `git checkout` replace atomically.
+      const markerPath = path.join(dotGitPath, "opencorvus")
+      const [markerInfo, markerContent, commonDir] = await Promise.all([
+        stat(markerPath, { bigint: true }).catch(() => undefined),
+        readFile(markerPath, "utf8").catch(() => ""),
+        readFile(path.join(dotGitPath, "commondir"), "utf8").catch(() => ""),
+      ])
+      return `${base}:m=${markerInfo ? `${markerInfo.dev}:${markerInfo.ino}:${markerInfo.birthtimeNs}:${markerContent.trim()}` : "none"}:c=${commonDir.trim()}`
+    }
+    return base
   }
 
   async function getOrCreateCacheEntry(
@@ -120,8 +159,22 @@ export function createInstanceAdmission(
           }
           throw error
         }
-        retainProjectIdentity(key, existing)
-        return existing
+        const [currentOccurrence, currentDotGit] = await Promise.all([
+          ProjectDirectoryAdmission.observeDirectory(directory),
+          captureDotGitFingerprint(directory),
+        ])
+        const replaced =
+          (existing.directoryOccurrence !== undefined &&
+            !ProjectDirectoryAdmission.sameOccurrence(existing.directoryOccurrence, currentOccurrence)) ||
+          (existing.dotGitFingerprint !== undefined && existing.dotGitFingerprint !== currentDotGit)
+        if (replaced) {
+          // Physical directory or `.git` root changed in place; retire the stale
+          // cached entry and re-enter authoritative cold discovery (`409` on conflict).
+          await disposeInvalidDirectory(key, existing)
+        } else {
+          retainProjectIdentity(key, existing)
+          return existing
+        }
       }
     }
     const ambient = ProjectReplayContext.current()
@@ -178,6 +231,12 @@ export function createInstanceAdmission(
         () => Project.fromDirectory(directory, { blockedProjectIDs, replayRunID, persistRegistration }),
       )
       created.persisted = discovered.persisted
+      const [observedOccurrence, dotGitFingerprint] = await Promise.all([
+        ProjectDirectoryAdmission.observeDirectory(directory),
+        captureDotGitFingerprint(directory),
+      ])
+      created.directoryOccurrence = observedOccurrence
+      created.dotGitFingerprint = dotGitFingerprint
       const context = refreshedContext(directory, discovered)
       assertReplayOwner(discovered.project.worktree, context.replayRunID, replayRunID)
       bindOccurrence(created, context)
@@ -258,6 +317,50 @@ export function createInstanceAdmission(
     return operation
   }
   return {
+    async ensureRegistered(): Promise<Context> {
+      const current = ProjectInstanceContext.use()
+      const key = instanceCacheKey(current.directory)
+      const entry = cache.get(key)
+      if (!entry || entry.persisted !== false) return current
+      if (entry.registrationPromotion) return await entry.registrationPromotion
+      const promotion = (async () => {
+        if (entry.persisted !== false) return current
+        assertNotDisposing(current.directory)
+        const discovered = await ProjectOpenLifecycle.stage(
+          "project.from-directory",
+          { directory: current.directory },
+          () =>
+            Project.fromDirectory(current.directory, {
+              blockedProjectIDs: new Set(closedProjectAdmissions.keys()),
+              replayRunID: current.replayRunID,
+              persistRegistration: true,
+            }),
+        )
+        const next = refreshedContext(current.directory, discovered)
+        assertReplayOwner(discovered.project.worktree, next.replayRunID, current.replayRunID)
+        current.project = next.project
+        current.projectGeneration = next.projectGeneration
+        current.worktree = next.worktree
+        current.git = next.git
+        entry.occurrence = Object.freeze({
+          projectID: current.project.id,
+          projectGeneration: current.projectGeneration,
+          replayRunID: current.replayRunID,
+          replayRoot: current.project.worktree,
+        })
+        entry.persisted = discovered.persisted
+        assertEntryProjectAdmissionOpen(entry)
+        if (entry.initialized && entry.persisted !== false) {
+          await runRegisteredBootstrap(current)
+          await recoverAfterAdmission(entry)
+        }
+        return current
+      })().finally(() => {
+        if (entry.registrationPromotion === promotion) entry.registrationPromotion = undefined
+      })
+      entry.registrationPromotion = promotion
+      return await promotion
+    },
     async provide<R>(input: {
       directory: string
       replayRunID?: string

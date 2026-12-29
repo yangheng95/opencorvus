@@ -22,6 +22,7 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  min-width: 0;
   gap: var(--ui-gap-xs) var(--ui-gap-md);
   min-height: calc(48px * var(--ui-scale));
   padding: var(--ui-gap-sm) var(--ui-gap-lg);
@@ -178,7 +179,17 @@
 
 .msg-artifact[data-artifact-workspace]:popover-open {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
+}
+
+[data-artifact-workspace]:popover-open > [data-top-layer-focus-guard] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
 }
 
 :is(.msg-artifact, .file-editor-pane)[data-artifact-workspace]:popover-open::backdrop {

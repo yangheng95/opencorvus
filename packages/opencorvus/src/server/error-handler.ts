@@ -9,6 +9,7 @@ import { ProcessAbortedError } from "@opencorvus-ai/util/process"
 import { HTTPException } from "hono/http-exception"
 import type { Context } from "hono"
 import type { ContentfulStatusCode } from "hono/utils/http-status"
+import { isWellFormedUnicode, LONE_SURROGATE_MESSAGE } from "@/util/unicode-schema"
 import { Log } from "../util/log"
 import { Database, NotFoundError } from "../storage/db"
 import { archiveTargetChangedStatus, badRequestBody } from "./error"
@@ -33,9 +34,23 @@ function isNamedErrorLike(err: unknown): err is NamedErrorLike {
 const MAX_EXPLICIT_REQUEST_ID_LENGTH = 200
 const IDEMPOTENT_REQUEST_ID_HEADERS = [
   "x-opencorvus-request-id",
-  "idempotency-key",
-  "x-request-id",
+  "Idempotency-Key",
+  "X-Request-Id",
 ] as const
+export const requestIdentitySources =
+  `requestID in the body or one of the supported headers (${IDEMPOTENT_REQUEST_ID_HEADERS.join(", ")})`
+export const requestIdentityParameters = IDEMPOTENT_REQUEST_ID_HEADERS.map((name) => ({
+  name,
+  in: "header" as const,
+  required: false,
+  description: "Stable request identifier for retries. All supplied request identifiers must agree.",
+  schema: {
+    type: "string" as const,
+    minLength: 1,
+    maxLength: MAX_EXPLICIT_REQUEST_ID_LENGTH,
+    pattern: "^[^,]*[^,\\s][^,]*$",
+  },
+}))
 
 export function readExplicitRequestIDHeader(
   raw: string | undefined,
@@ -57,6 +72,11 @@ export function readExplicitRequestIDHeader(
       message: `${headerName} header must be at most ${maxLength} characters`,
     })
   }
+  if (!isWellFormedUnicode(trimmed)) {
+    throw new HTTPException(400, {
+      message: `${headerName} header: ${LONE_SURROGATE_MESSAGE}`,
+    })
+  }
   return trimmed
 }
 
@@ -71,6 +91,11 @@ export function resolveIdempotentRequestID(
   }
   const normalizedBody = bodyRequestID?.trim() || undefined
   if (normalizedBody !== undefined) {
+    if (!isWellFormedUnicode(normalizedBody)) {
+      throw new HTTPException(400, {
+        message: `requestID body: ${LONE_SURROGATE_MESSAGE}`,
+      })
+    }
     candidates.push({ source: "requestID body", value: normalizedBody })
   }
   const first = candidates[0]
@@ -117,6 +142,7 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["ChannelIngressProjectContextConflictError", 409],
   ["ChannelAttachmentConfigError", 400],
   ["McpConfigInvalidError", 400],
+  ["McpCatalogBindingStaleError", 409],
   ["SchedulerProjectOwnerError", 409],
   ["WorktreeOccurrenceChangedError", 409],
   ["WorktreeDirtyError", 409],
@@ -186,6 +212,7 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["WorkspaceLifecyclePendingError", 409],
   ["ChildSessionConfigError", 400],
   ["SideChatSourceError", 400],
+  ["SideChatIdentityIntegrityError", 409],
   ["SessionForkReplayConflictError", 409],
   ["TaskBoundSessionForkError", 409],
   ["IncompleteSessionForkError", 409],
@@ -256,6 +283,7 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["AutomationCreationUnavailableError", 410],
   ["EventJobValidationError", 400],
   ["ChannelIngressValidationError", 400],
+  ["ChannelBindingTargetUnavailableError", 410],
   ["AutomationUpdateConflictError", 409],
   ["AutomationDeletionConflictError", 409],
   ["AutomationUpdateUnavailableError", 410],

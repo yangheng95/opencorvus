@@ -392,11 +392,27 @@ export function settleSchedulerDeliveryInTransaction(
     }
     return parseDeliveryRow(projected)
   }
-  if (projected.status !== "leased" || projected.lease_owner !== input.ownerID)
+  const lease = activeControlLeaseInTransaction(db, "protocol_delivery", input.inboxID, now)?.lease
+  if (
+    projected.status !== "leased" ||
+    projected.lease_owner !== input.ownerID ||
+    !lease ||
+    lease.owner_occurrence_id !== input.ownerID
+  )
     throw new Error(`Scheduler delivery ${input.inboxID} is not leased by ${input.ownerID}`)
   db.insert(ProtocolDeliveryReceiptTable)
     .values({ id: Identifier.ascending("protocol_inbox"), inbox_id: input.inboxID, receipt: result, time_created: now })
     .run()
+  const releaseNow = Math.max(now, lease.time_activated)
+  if (releaseNow < lease.expires_at) {
+    releaseControlLeaseInTransaction(db, {
+      target: "protocol_delivery",
+      targetID: input.inboxID,
+      leaseID: lease.id,
+      ownerOccurrenceID: input.ownerID,
+      now: releaseNow,
+    })
+  }
   return parseDeliveryRow(projectProtocolDeliveryInTransaction(db, current, now))
 }
 
@@ -528,7 +544,7 @@ function appendDeadLetterReceipts(
     const status = projectProtocolDeliveryInTransaction(db, row, now).status
     return status === "pending" || status === "leased"
   })
-  for (const row of unresolved)
+  for (const row of unresolved) {
     db.insert(ProtocolDeliveryReceiptTable)
       .values({
         id: Identifier.ascending("protocol_inbox"),
@@ -537,6 +553,20 @@ function appendDeadLetterReceipts(
         time_created: now,
       })
       .run()
+    const activeLease = activeControlLeaseInTransaction(db, "protocol_delivery", row.id, now)
+    if (activeLease) {
+      const releaseNow = Math.max(now, activeLease.lease.time_activated)
+      if (releaseNow < activeLease.lease.expires_at) {
+        releaseControlLeaseInTransaction(db, {
+          target: "protocol_delivery",
+          targetID: row.id,
+          leaseID: activeLease.lease.id,
+          ownerOccurrenceID: activeLease.lease.owner_occurrence_id,
+          now: releaseNow,
+        })
+      }
+    }
+  }
   return unresolved.length
 }
 

@@ -54,11 +54,16 @@ export interface RightDockClosedTabRecord {
 const MAX_CLOSED_TAB_HISTORY = 20
 export const MIN_SPLIT_RATIO = 0.25
 export const MAX_SPLIT_RATIO = 0.75
+export const SPLIT_RATIO_PRECISION = 1000
 const DEFAULT_SPLIT_RATIO = 0.5
 
-function clampSplitRatio(ratio: number): number {
+export function quantizeSplitRatio(ratio: number): number {
+  return Math.round(ratio * SPLIT_RATIO_PRECISION) / SPLIT_RATIO_PRECISION
+}
+
+export function clampSplitRatio(ratio: number): number {
   if (!Number.isFinite(ratio)) return DEFAULT_SPLIT_RATIO
-  return Math.min(MAX_SPLIT_RATIO, Math.max(MIN_SPLIT_RATIO, Math.round(ratio * 1000) / 1000))
+  return Math.min(MAX_SPLIT_RATIO, Math.max(MIN_SPLIT_RATIO, quantizeSplitRatio(ratio)))
 }
 
 const WORKSPACE_SCOPED_PANELS = new Set<RightDockPanel>(["explorer", "search", "problems", "terminal", "file"])

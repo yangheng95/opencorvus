@@ -56,6 +56,7 @@ function projectResources(envelope: EngineArtifactEnvelope, projectID: string) {
 
 type LiveTaskRow = {
   projectID: string
+  projectWorktree: string
   directory: string
   title: string
   sessionID: string | null
@@ -63,8 +64,9 @@ type LiveTaskRow = {
 
 function findLiveTaskRow(db: Database.TxOrDb, taskID: string): LiveTaskRow | undefined {
   return db.get<LiveTaskRow>(sql`
-    SELECT t.project_id projectID, p.worktree directory, t.title, t.session_id sessionID
+    SELECT t.project_id projectID, p.worktree projectWorktree, COALESCE(ts.directory, p.worktree) directory, t.title, t.session_id sessionID
     FROM engine_task t JOIN project p ON p.id=t.project_id
+    LEFT JOIN session ts ON ts.id=t.session_id
     WHERE t.id=${taskID} AND p.replay_run_id IS NULL
       AND NOT EXISTS (SELECT 1 FROM protocol_event WHERE aggregate_type='task' AND aggregate_id=t.id AND type='task.deleted')
       AND NOT EXISTS (SELECT 1 FROM protocol_event WHERE aggregate_type='session' AND aggregate_id=t.session_id AND type='session.deleted')`)
@@ -207,14 +209,14 @@ export function syncTaskArtifactSnapshotInTransaction(
 
 function readCommittedCatalogTaskSnapshotsSync(input: {
   projectID: string
-  directory: string
+  projectWorktree: string
   taskID: string
 }): Array<{
   snapshot: TaskArtifactSnapshotIdentity
   manifest: TaskArtifactSnapshotManifest
   resources: TaskArtifactRef[]
 }> {
-  const snapshotsDir = path.join(ProjectRuntimePaths.taskArtifactRoot(input.directory, input.taskID), "snapshots")
+  const snapshotsDir = path.join(ProjectRuntimePaths.taskArtifactRoot(input.projectWorktree, input.taskID), "snapshots")
   const root = fs.lstatSync(snapshotsDir, { throwIfNoEntry: false })
   if (!root) return []
   if (!root.isDirectory()) throw new Error(`Invalid snapshot catalog directory: ${snapshotsDir}`)

@@ -6,24 +6,27 @@ export const targetOptions = {
     alias: "url",
     coerce: serverAddress,
     type: "string",
+    requiresArg: true,
     describe: local("connect to a running server", "连接运行中的服务"),
   },
   dir: {
     alias: ["C", "cd"],
     coerce: coerceSingleString("--dir"),
     type: "string",
+    requiresArg: true,
     describe: local("workspace directory on the target", "目标工作区目录"),
   },
 } as const
 
 export const turnOptions = {
   ...targetOptions,
-  model: { alias: "m", type: "string", describe: local("provider/model", "服务商/模型") },
-  agent: { type: "string", describe: local("primary assistant", "主助手") },
-  variant: { type: "string", describe: local("provider reasoning variant", "推理变体") },
+  model: { alias: "m", type: "string", requiresArg: true, describe: local("provider/model", "服务商/模型") },
+  agent: { type: "string", requiresArg: true, describe: local("primary assistant", "主助手") },
+  variant: { type: "string", requiresArg: true, describe: local("provider reasoning variant", "推理变体") },
   format: {
     alias: "output-format",
     type: "string",
+    requiresArg: true,
     choices: ["default", "json"],
     default: "default",
     coerce: coerceSingleChoice(["default", "json"] as const, "--format"),
@@ -61,6 +64,7 @@ export const turnOptions = {
   quiet: { alias: "q", type: "boolean", describe: local("suppress progress", "隐藏进度") },
   color: {
     type: "string",
+    requiresArg: true,
     choices: ["auto", "always", "never"],
     default: "auto",
     coerce: coerceSingleChoice(["auto", "always", "never"] as const, "--color"),
@@ -112,19 +116,21 @@ export const executionFlags = {
   title: { type: "string", describe: local("session title (omit value to derive)", "会话标题（空值自动生成）") },
   preset: {
     type: "string",
+    requiresArg: true,
     choices: ["read-only", "auto", "full-access"] as const,
     coerce: coerceOptionalSingleChoice(["read-only", "auto", "full-access"] as const, "--preset"),
     describe: local("session security preset", "会话安全预设"),
   },
   "permission-mode": {
     type: "string",
+    requiresArg: true,
     choices: ["ask", "workspace_auto", "full_access"] as const,
     coerce: coerceOptionalSingleChoice(["ask", "workspace_auto", "full_access"] as const, "--permission-mode"),
     describe: local("session authorization mode", "会话授权模式"),
   },
   sandbox: {
     type: "string",
-
+    requiresArg: true,
     describe: local("session sandbox mode", "会话沙箱模式"),
   },
   "output-schema": {

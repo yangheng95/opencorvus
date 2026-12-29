@@ -35,6 +35,8 @@ const ExecutionCancellationSourceIdentity = z.enum([
   "orchestrator.abort_cascade",
   "orchestrator.inactivity",
   "delegate_agent.parent_signal",
+  "delegate_agent.cancel",
+  "delegate_agent.discard",
   "engine.child_execution_abort",
   "dispatch.preparation",
   "runtime.prompt_owner",

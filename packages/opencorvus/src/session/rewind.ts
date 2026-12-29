@@ -192,13 +192,19 @@ async function planRewind(sessionID: string, targetMessageID: string, inspectPen
       boundaries.push({ ...part, time })
     }
     for (const { checkpoints, patch, to } of FileCheckpoints.mutationBatches(boundaries, byMessage.get(msg.info.id) ?? [])) {
-      steps.push(...FileCheckpoints.uncovered(checkpoints, patch?.files ?? [], worktree))
-      if (!patch || patch.files.length === 0) continue
-      for (const file of patch.files) {
+      // Per-tool checkpoints capture exact tool-scoped before/after hashes.
+      // Never discard them in favor of the closing step Git tree, which can absorb
+      // concurrent sibling-session writes between tool completion and step-finish.
+      steps.push(...checkpoints)
+      const remainingPatchFiles = patch
+        ? FileCheckpoints.excludeCheckpointCoveredPaths(checkpoints, patch.files, worktree)
+        : []
+      if (!patch || remainingPatchFiles.length === 0) continue
+      for (const file of remainingPatchFiles) {
         affectedFiles.add(file)
         gitPaths.set(Filesystem.normalizeForCompare(path.resolve(worktree, file)), file)
       }
-      steps.push({ partID: patch.id, hash: patch.hash, files: patch.files, after: to })
+      steps.push({ partID: patch.id, hash: patch.hash, files: remainingPatchFiles, after: to })
       patchCount++
     }
     offsets.set(msg.info.id, steps.length)

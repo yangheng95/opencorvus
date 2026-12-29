@@ -5,6 +5,7 @@ import { validator } from "@/server/validator"
 import z from "zod"
 import { conversationMessageHasDisplay } from "@/conversation/view"
 import { Instance } from "@/project/instance"
+import { Project } from "@/project/project"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
 import {
   createMissionDraft,
@@ -118,20 +119,23 @@ export function missionDraftRoutes() {
       async (c) => {
         const input = c.req.valid("json")
         const requestID = resolveIdempotentRequestID(c, input.requestID)
+        const resolveSquads = async () => {
+          try {
+            return await resolveMissionLaunchExpertSquadIDs({
+              projectDirectory: Instance.project.worktree,
+              productPillar: input.productPillar,
+              requestedExpertSquadIDs: input.expertSquadIDs,
+            })
+          } catch (error) {
+            missionWakeBadRequest(c, error)
+          }
+        }
+        const preResolvedSquads = Project.get(Instance.project.id) ? undefined : await resolveSquads()
+        await Instance.ensureRegistered()
         const created = await createMissionDraft({
           ...input,
           ...(requestID !== undefined ? { requestID } : {}),
-          resolveExpertSquadIDs: async () => {
-            try {
-              return await resolveMissionLaunchExpertSquadIDs({
-                projectDirectory: Instance.project.worktree,
-                productPillar: input.productPillar,
-                requestedExpertSquadIDs: input.expertSquadIDs,
-              })
-            } catch (error) {
-              missionWakeBadRequest(c, error)
-            }
-          },
+          resolveExpertSquadIDs: preResolvedSquads ? async () => preResolvedSquads : resolveSquads,
         })
         return c.json(missionRecord(created))
       },

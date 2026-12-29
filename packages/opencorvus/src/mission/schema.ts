@@ -1,6 +1,7 @@
 import z from "zod"
 import { hasAuthoredInput } from "@/control/message-schema"
 import { ExpertSquadIDSchema } from "@/expert-squad/id"
+import { isWellFormedUnicode, LONE_SURROGATE_MESSAGE } from "@/util/unicode-schema"
 export { ProductPillarSchema, type ProductPillar } from "@opencorvus-ai/sdk/expert-squad-manifest-v2"
 
 // Mission identifier shape. It matches mission_state's path guard before the
@@ -37,6 +38,7 @@ export function nonBlankTrimmedString(maxLength: number, emptyMessage: string) {
     .string()
     .regex(/\S/, emptyMessage)
     .max(maxLength)
+    .refine(isWellFormedUnicode, LONE_SURROGATE_MESSAGE)
     .transform((value) => value.trim())
     .refine((text) => hasAuthoredInput(text), emptyMessage)
 }

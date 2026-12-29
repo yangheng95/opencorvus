@@ -1,6 +1,7 @@
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
+import { HttpEmptyQuery } from "../query-schema"
 import { selectProjectDirectory } from "../directory"
 import { BAD_REQUEST_SCHEMA, badRequestBody, errors, namedErrorResponse } from "../error"
 import * as fs from "node:fs/promises"
@@ -33,11 +34,13 @@ const attachmentStorageFailure = {
 
 const binaryMediaType = "application/octet-stream"
 
-const AttachmentUploadQuery = z.object({
-  filename: AttachmentDownloadFilenameSchema,
-})
+const AttachmentUploadQuery = z
+  .object({
+    filename: AttachmentDownloadFilenameSchema,
+  })
+  .strict()
 
-const DirectoryReferenceInput = z.object({
+const DirectoryReferenceInput = z.strictObject({
   path: z.string().trim().min(1).max(32_768),
 })
 
@@ -118,7 +121,9 @@ async function assertExplicitAttachmentProjectBoundary(
   if (!rawDirectory) return
   const directory = Filesystem.resolve(rawDirectory)
   const active = Instance.current()
-  const expectedProjectID = active ? active.project.id : (await Project.fromDirectory(directory)).project.id
+  const expectedProjectID = active
+    ? active.project.id
+    : (await Project.fromDirectory(directory, { persistRegistration: false })).project.id
   if (projectID !== expectedProjectID) {
     throw new AttachmentStore.ProjectBoundaryError({
       url: `/attachment/${projectID}/${name}`,
@@ -138,7 +143,7 @@ async function assertExplicitAttachmentProjectBoundary(
  * download. Other sources, including active SVG, are download-only octet-streams.
  * 404 when the project or file is unknown — no fallback lookups.
  */
-const AttachmentProjectDirectoryQuery = z.object({
+const AttachmentProjectDirectoryQuery = z.strictObject({
   directory: z
     .string()
     .optional()
@@ -194,6 +199,7 @@ export const AttachmentRoutes = lazy(() =>
           },
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", DirectoryReferenceInput),
       async (c) => {
         const selectedPath = c.req.valid("json").path
@@ -217,6 +223,7 @@ export const AttachmentRoutes = lazy(() =>
         const manifest = Buffer.from(JSON.stringify(
           DirectoryReferenceManifestSchema.parse({ version: 1, kind: "directory", path: canonicalPath }),
         ), "utf8")
+        await Instance.ensureRegistered()
         const reference = await AttachmentStore.write(Instance.project.id, manifest, DIRECTORY_REFERENCE_MIME, filename, c.req.raw.signal)
         return c.json(DirectoryReference.parse({ ...reference, kind: "folder", path: canonicalPath }))
       },
@@ -289,6 +296,7 @@ export const AttachmentRoutes = lazy(() =>
         // The upload contract's wildcard denotes opaque bytes. Persist a concrete
         // media type so a subsequent explicit binary upload has the same identity.
         const mime = rawMime === "*/*" ? binaryMediaType : rawMime
+        await Instance.ensureRegistered()
         const reference = await AttachmentStore.writeUserUpload(Instance.project.id, bytes, mime, filename, c.req.raw.signal)
         return c.json(AttachmentUploadReceipt.parse(reference))
       },
@@ -317,6 +325,7 @@ export const AttachmentRoutes = lazy(() =>
         },
       }),
       operatorAccess.require,
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const { projectID, name } = c.req.param()
         const active = Instance.current()
@@ -433,7 +442,7 @@ export const AttachmentRoutes = lazy(() =>
             .enum(ATTACHMENT_IMAGE_VARIANTS)
             .optional()
             .meta({ description: "Select image-display for the published image's display representation, or image-preview / screenshot-browser-thumbnail for a derived rendition." }),
-        }),
+        }).strict(),
       ),
       validator("header", AttachmentProjectDirectoryHeader),
       async (c) => {

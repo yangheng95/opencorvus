@@ -1,7 +1,9 @@
 import { Database, and, eq } from "@/storage/db"
 import { Identifier } from "@/id/id"
 import { acquireControlLeaseInTransaction } from "@/engine/control-lease"
+import { requireTaskInCurrentProject } from "@/engine/task-project-read"
 import { Instance } from "@/project/instance"
+import { Provider } from "@/provider/provider"
 import { ChannelId } from "./catalog"
 import { ChannelIngressAcceptedTable } from "./channel.sql"
 import { Bus } from "@/bus"
@@ -9,11 +11,16 @@ import { ProjectTable } from "@/project/project.sql"
 import { joinProcessLiveness } from "@/engine/process-liveness"
 import { currentRuntimeOccurrenceID } from "@/runtime/process-occurrence"
 import { hasAuthoredInput } from "@/control/message-schema"
-import { NamedError } from "@opencorvus-ai/util/error"
+import { validateChannelDestination } from "@opencorvus-ai/channel-config"
 import z from "zod"
-import { CHANNEL_CAUSATION_SOURCE, ChannelIngressInput, ChannelIngressResult } from "./ingress/schema"
+import {
+  CHANNEL_CAUSATION_SOURCE,
+  ChannelIngressInput,
+  ChannelIngressResult,
+  ChannelIngressValidationError as ChannelIngressValidationErrorDef,
+} from "./ingress/schema"
 import { inspect as inspectIngress, assertCurrentOwner } from "./ingress/inspection"
-import { bindingsByTaskID as taskBindings } from "./ingress/bindings"
+import { bindingsByTaskID as taskBindings, ChannelBindingTargetUnavailableError } from "./ingress/bindings"
 import { selectEffect } from "./ingress/effect-selection"
 import { executeMessage, toControlAttachment } from "./ingress/effect-execution"
 import { recoverAccepted } from "./ingress/effect-recovery"
@@ -27,6 +34,7 @@ export {
   ChannelIngressInspectionQuery,
   ChannelIngressConflict,
 } from "./ingress/schema"
+export { ChannelBindingTargetUnavailableError } from "./ingress/bindings"
 export {
   ChannelIngressOutcomeUnknownError,
   ChannelIngressProcessingError,
@@ -91,13 +99,23 @@ export namespace ChannelIngress {
     return owned
   }
 
-  export const ChannelIngressValidationError = NamedError.create(
-    "ChannelIngressValidationError",
-    z.object({
-      message: z.string(),
-      path: z.string(),
-    }),
-  )
+  export const ChannelIngressValidationError = ChannelIngressValidationErrorDef
+  export const BindingTargetUnavailableError = ChannelBindingTargetUnavailableError
+
+  function assertValidDestination(input: z.output<typeof ChannelIngressInput>) {
+    const issue = validateChannelDestination({
+      platform: input.platform,
+      channel: input.channel,
+      thread: input.thread,
+      reply_to: input.reply_to,
+    })
+    if (issue) {
+      throw new ChannelIngressValidationError({
+        path: issue.field,
+        message: issue.message,
+      })
+    }
+  }
 
   async function executeOwnedMessage(input: z.output<typeof ChannelIngressInput>, options?: MessageOptions) {
     const acceptedID = Identifier.deterministic(
@@ -108,6 +126,17 @@ export namespace ChannelIngress {
     const serialized = JSON.stringify(payload(input))
     const processOwner = joinProcessLiveness(currentRuntimeOccurrenceID())
     try {
+      // Preserve idempotent replay priority before running fresh-admission preflight checks.
+      const prior = Database.use((db) =>
+        db.select().from(ChannelIngressAcceptedTable).where(eq(ChannelIngressAcceptedTable.id, acceptedID)).get(),
+      )
+      if (!prior) {
+        assertValidDestination(input)
+        if (input.model) {
+          const parsed = Provider.parseModel(input.model)
+          await Provider.getModel(parsed.providerID, parsed.modelID)
+        }
+      }
       const accepted = Database.immediateTransaction((db) => {
         const project = db.select().from(ProjectTable).where(eq(ProjectTable.id, Instance.project.id)).get()
         const current = db
@@ -138,12 +167,17 @@ export namespace ChannelIngress {
         // Resolve its reference exactly once inside the accepting writer.
         const root = input.reply_to ? conversationRoot(db, input.platform, input.channel, input.thread) : input.thread
         input = { ...input, thread: root }
+        assertValidDestination(input)
         const selection = selectEffect(input)
         if (selection.effect?.kind === "control" && !hasAuthoredInput(input.text, input.attachments)) {
           throw new ChannelIngressValidationError({
             path: "text",
             message: "Control message requires text or an attachment",
           })
+        }
+        if (selection.effect?.kind === "control" && selection.effect.taskID) {
+          // Verify explicit or bound target task ownership before recording durable acceptance.
+          requireTaskInCurrentProject(selection.effect.taskID)
         }
         const attachments = selection.effect?.kind === "control"
           ? input.attachments.map((attachment, index) => {

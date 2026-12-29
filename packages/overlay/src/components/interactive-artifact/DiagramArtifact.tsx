@@ -30,16 +30,19 @@ export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: stri
   let viewportFrame: number | undefined
   let resizeFrame: number | undefined
   let viewportObserver: ResizeObserver | undefined
-  let activeRenderHost: HTMLDivElement | undefined
+  const activeRenderHosts = new Set<HTMLDivElement>()
   let scrollAnchor: DiagramScrollAnchor | undefined
   let lastViewportSize: { width: number; height: number } | undefined
   let applyingResizeAnchor = false
 
   const cleanupRenderHost = (host?: HTMLDivElement) => {
-    const target = host ?? activeRenderHost
-    if (!target) return
-    if (activeRenderHost === target) activeRenderHost = undefined
-    target.remove()
+    if (host) {
+      activeRenderHosts.delete(host)
+      host.remove()
+      return
+    }
+    for (const current of activeRenderHosts) current.remove()
+    activeRenderHosts.clear()
   }
   const owner = { id: props.stateKey, authority: captureApiAuthority() }
   let position = artifactDiagramPosition(owner.id, owner.authority)
@@ -206,13 +209,12 @@ export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: stri
       fontFamily: visualTheme.font,
       flowchart: { useMaxWidth: true },
     })
-    cleanupRenderHost()
     const renderHost = document.createElement("div")
     renderHost.setAttribute("aria-hidden", "true")
     renderHost.style.cssText =
       "position:fixed;left:-10000px;top:0;width:1000px;visibility:hidden;pointer-events:none;overflow:hidden;"
     document.body.appendChild(renderHost)
-    activeRenderHost = renderHost
+    activeRenderHosts.add(renderHost)
     const id = `artifact-diagram-${randomUUID().replaceAll("-", "")}`
     void mermaid
       .render(id, props.payload.source, renderHost)

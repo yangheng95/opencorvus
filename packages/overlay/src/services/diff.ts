@@ -12,6 +12,7 @@ import { readToolPart } from "./tool-part"
 import { combinedHeader, reconstructUnifiedPatchSides } from "./diff-patch"
 export { reconstructUnifiedPatchSides }
 const BUILD_OBSERVATION_CONTENT_CHUNK_BYTES = 256 * 1024
+const GIT_REVIEW_DIFF_TIMEOUT_MS = 30_000
 export interface DiffTarget {
   filePath: string
   groupID?: string
@@ -481,12 +482,16 @@ export interface GitReviewActions {
 
 export type VcsFileDiffEntry = VcsDiffResponse[number]
 
+function gitReviewScope(mode: VcsDiffMode): GitScope | undefined {
+  return mode === "staged" || mode === "unstaged" ? mode : undefined
+}
+
 export function vcsDiffToChangeGroups(
   entries: readonly VcsFileDiffEntry[],
   mode: VcsDiffMode,
   directory: string,
 ): ChangeGroup[] {
-  const gitScope = mode === "staged" || mode === "unstaged" ? mode : undefined
+  const gitScope = gitReviewScope(mode)
   if (!entries.length && !gitScope) return []
   const observationKind = mode === "branch" ? "vcs_branch" : "vcs_working_tree"
   const changes: FileChange[] = entries.map((entry, index) => {
@@ -586,6 +591,7 @@ async function readVcsDiff(input: VcsDiffRead, context?: number): Promise<VcsDif
   return apiJson<VcsDiffResponse>(`${basePath}${basePath.includes("?") ? "&" : "?"}${params}`, {
     authority: input.authority ?? captureApiAuthority(),
     signal: input.signal,
+    timeoutMilliseconds: context === undefined && gitReviewScope(input.mode) ? GIT_REVIEW_DIFF_TIMEOUT_MS : undefined,
   })
 }
 

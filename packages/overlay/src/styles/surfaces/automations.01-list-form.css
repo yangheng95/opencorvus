@@ -167,12 +167,20 @@
   outline-offset: calc(-1 * var(--oc-border-width));
 }
 
-.automation-list-item__top,
-.automation-list-item__timing {
+.automation-list-item__top {
   display: flex;
   align-items: center;
   min-width: 0;
   gap: var(--ui-gap-lg);
+}
+
+.automation-list-item__timing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  row-gap: var(--ui-gap-3xs);
+  column-gap: var(--ui-gap-lg);
 }
 
 .automation-list-item__top strong {
@@ -223,10 +231,8 @@
 }
 
 .automation-list-item__rule {
-  flex: 0 1 auto;
-}
-
-.automation-list-item__rule {
+  flex: 0 0 auto;
+  max-width: 100%;
   color: var(--text-soft);
 }
 

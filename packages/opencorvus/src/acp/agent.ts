@@ -224,6 +224,7 @@ export namespace ACP {
             {
               sessionID: sourceSessionId,
               directory,
+              body: {},
             },
             { throwOnError: false },
           )

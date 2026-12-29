@@ -39,6 +39,12 @@ export const externalCommands = {
 
 export const mcpAuthCommand = "auth [name]"
 
+export const sessionDeleteCommand = {
+  command: "delete [sessionID]",
+  aliases: ["rm", "remove"],
+  confirmation: { name: "yes", option: { alias: "y", type: "boolean", default: false } },
+} as const
+
 export const mcpScanCommand = {
   command: "scan",
   aliases: ["discover"] as const,

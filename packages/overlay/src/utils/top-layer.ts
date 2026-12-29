@@ -38,8 +38,39 @@ function workspaceFocusAvailable(el: HTMLElement): boolean {
 
 function findWorkspaceTabbableElements(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(WORKSPACE_TABBABLE_SELECTOR)).filter(
-    (el) => el.tabIndex >= 0 && workspaceFocusAvailable(el),
+    (el) => el.tabIndex >= 0 && !el.hasAttribute("data-top-layer-focus-guard") && workspaceFocusAvailable(el),
   )
+}
+
+// Tab inside a frame never reaches the parent keydown listener, and an
+// expanded artifact can mount an iframe lazily (e.g. switching Code -> Preview).
+// Always guard both edges of the expanded workspace so native Tab/Shift+Tab
+// crossing out of any embedded document wraps cleanly back inside the workspace.
+function installWorkspaceFocusGuards(element: HTMLElement) {
+  const doc = element.ownerDocument
+  const start = doc.createElement("span")
+  const end = doc.createElement("span")
+  start.tabIndex = end.tabIndex = 0
+  start.setAttribute("aria-hidden", "true")
+  end.setAttribute("aria-hidden", "true")
+  start.dataset.topLayerFocusGuard = "start"
+  end.dataset.topLayerFocusGuard = "end"
+  const wrapFocus = (event: FocusEvent) => {
+    if (hasBlockingModalLayer(doc, element) || !element.matches(":popover-open")) return
+    const tabbable = findWorkspaceTabbableElements(element)
+    const target = event.currentTarget === start ? tabbable.at(-1) : tabbable[0]
+    ;(target ?? element).focus({ preventScroll: true })
+  }
+  start.addEventListener("focus", wrapFocus)
+  end.addEventListener("focus", wrapFocus)
+  element.prepend(start)
+  element.append(end)
+  return () => {
+    start.removeEventListener("focus", wrapFocus)
+    end.removeEventListener("focus", wrapFocus)
+    start.remove()
+    end.remove()
+  }
 }
 
 /**
@@ -177,6 +208,7 @@ export function openArtifactWorkspace(element: HTMLElement): void {
     element.setAttribute("popover", "manual")
     element.showPopover()
     const releaseBackground = isolateWorkspaceBackground(element)
+    const removeFocusGuards = installWorkspaceFocusGuards(element)
     const initialFocus = resolveWorkspaceInitialFocus(element, doc.activeElement)
     if (initialFocus) initialFocus.focus({ preventScroll: true })
     const onKeyDownCapture = (event: KeyboardEvent) => {
@@ -235,6 +267,7 @@ export function openArtifactWorkspace(element: HTMLElement): void {
       doc.removeEventListener("keydown", onKeyDownCapture, true)
       doc.removeEventListener("keydown", onEscapeBubble, false)
       doc.removeEventListener("pointerdown", onPointerDown, true)
+      removeFocusGuards?.()
       releaseBackground()
       if (opener?.isConnected) {
         const currentActive = doc.activeElement

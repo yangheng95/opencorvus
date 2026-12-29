@@ -5,7 +5,7 @@ import { Event } from "@/engine/model"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { ProtocolStore, protocolTimelineOrderKey } from "@/protocol/store"
 import { ProjectTable } from "@/project/project.sql"
-import { PartTable } from "@/session/session.sql"
+import { PartTable, SessionTable } from "@/session/session.sql"
 import { unicodeSimpleCaseFold } from "@opencorvus-ai/util/unicode-search"
 import { Database, and, asc, desc, eq, inArray, or, sql } from "@/storage/db"
 import { EngineTaskTable } from "./engine.sql"
@@ -397,12 +397,13 @@ function allMailboxSourceRows(): MailboxSourceRow[] {
       .select({
         event: ProtocolEventTable,
         taskTitle: EngineTaskTable.title,
-        directory: ProjectTable.worktree,
+        directory: sql<string>`COALESCE(${SessionTable.directory}, ${ProjectTable.worktree})`,
         projectName: ProjectTable.name,
       })
       .from(ProtocolEventTable)
       .innerJoin(EngineTaskTable, protocolEventTaskJoin())
       .innerJoin(ProjectTable, eq(ProjectTable.id, EngineTaskTable.project_id))
+      .leftJoin(SessionTable, eq(SessionTable.id, EngineTaskTable.session_id))
       .where(and(inArray(ProtocolEventTable.type, mailboxSourceEventTypes()), taskNotDeletedSql()))
       .orderBy(desc(ProtocolEventTable.emitted_at), desc(ProtocolEventTable.id))
       .all(),

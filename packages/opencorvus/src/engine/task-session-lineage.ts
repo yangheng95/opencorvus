@@ -199,3 +199,14 @@ export async function resolveSessionExecutionAuthority(input: {
     directory: execution.kind === "task_native" ? execution.cwd : execution.capsule.cwd,
   })
 }
+
+/** Resolve the authoritative current title when `sessionID` is a Task root session. */
+export function taskRootTitleForSession(sessionID: string): string | undefined {
+  return Database.use((db) =>
+    db
+      .select({ title: EngineTaskTable.title })
+      .from(EngineTaskTable)
+      .where(eq(EngineTaskTable.session_id, sessionID))
+      .get()?.title,
+  )
+}

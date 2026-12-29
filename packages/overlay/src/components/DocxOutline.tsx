@@ -11,7 +11,9 @@ export function DocxOutline(props: {
   layout: number
   pages: number
   current: number
-  onSelect: (index: number) => void
+  activeHeadingIndex?: number
+  onHeadingsChange?: (headings: readonly DocxHeading[]) => void
+  onSelectHeading: (heading: DocxHeading) => void
   onClose: () => void
 }) {
   const [items, setItems] = createSignal<DocxHeading[]>()
@@ -20,6 +22,7 @@ export function DocxOutline(props: {
     const model = props.model
     const layout = props.layout, pages = props.pages
     setItems(undefined)
+    props.onHeadingsChange?.([])
     setFailed(false)
     let active = true
     const owns = () => active && model === props.model && layout === props.layout && pages === props.pages
@@ -28,7 +31,10 @@ export function DocxOutline(props: {
       if (!owns()) return
       const headings = await docxOutline(model.document.body, model.pageCount,
         page => model.collectPageRuns(page), owns, () => new Promise(resolve => setTimeout(resolve, 0)))
-      if (owns()) setItems(headings)
+      if (owns()) {
+        setItems(headings)
+        props.onHeadingsChange?.(headings)
+      }
     }).catch(() => { if (owns()) setFailed(true) })
   })
   return (
@@ -56,12 +62,15 @@ export function DocxOutline(props: {
         }>
           <For each={items()}>{item => {
             const page = item.ambiguous ? undefined : item.page
+            const isCurrent = () =>
+              page !== undefined && props.activeHeadingIndex !== undefined && item.index === props.activeHeadingIndex
             return <Button type="button" size="sm" variant="ghost" tone="neutral"
               class="docx-outline__item"
               data-ui="docx-outline-item"
-              aria-current={page === props.current ? "page" : undefined}
+              data-heading-index={item.index}
+              aria-current={isCurrent() ? "location" : undefined}
               style={{ "padding-inline-start": `calc(var(--ui-gap-sm) + ${Math.max(0, item.level - 1)} * var(--ui-gap-md))` }}
-              disabled={page === undefined} onClick={() => page !== undefined && props.onSelect(page)}>
+              disabled={page === undefined} onClick={() => page !== undefined && props.onSelectHeading(item)}>
               <span class="docx-outline__label">{item.title || t("artifact.file.outline_untitled")}</span>
               <span class="docx-outline__page">{page !== undefined ? (page + 1).toLocaleString(localeTag()) :
                 t(item.ambiguous ? "docx.ambiguous" : "docx.unmapped")}</span>

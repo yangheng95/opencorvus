@@ -24,6 +24,7 @@ import { detailStamp, relativeTime } from "../../utils/time"
 import { useNowTick } from "../../services/clock"
 import { formatNumber, t } from "../../utils/i18n"
 import { projectLedgerDisplayName } from "../../utils/project-directory"
+import { formatLocalizedSessionTitle } from "../../utils/session-title"
 import { Icon } from "../ui/Icon"
 import { canForkChatInWorktree } from "../../services/session-fork"
 import { Badge } from "../ui/Badge"
@@ -140,7 +141,7 @@ export function WorkLedgerRowView(props: {
     const fork = chatForkInfo()
     if (!fork) return ""
     const title = fork.sourceTitle?.trim()
-    if (title) return title
+    if (title) return formatLocalizedSessionTitle(title)
     if (fork.sourceAvailable === false) return t("fork.lineage.deleted_source_short")
     return fork.sourceSessionID.slice(0, 12)
   }

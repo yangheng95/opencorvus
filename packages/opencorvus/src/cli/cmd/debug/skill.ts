@@ -8,9 +8,14 @@ export const SkillCommand = cmd({
   async handler() {
     const { Skill } = await import("../../../skill")
     const { bootstrap } = await import("../../bootstrap")
-    await bootstrap(process.cwd(), async () => {
-      const skills = await Skill.all()
-      process.stdout.write(JSON.stringify(skills, null, 2) + EOL)
-    })
+    await bootstrap(
+      process.cwd(),
+      async () => {
+        const skills = await Skill.all()
+        process.stdout.write(JSON.stringify(skills, null, 2) + EOL)
+      },
+      "runtime",
+      { persistRegistration: false },
+    )
   },
 })

@@ -151,6 +151,21 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
     if (value && JSON.stringify(value.query) === JSON.stringify(snapshot())) return value
   })
   const result = () => current()?.result ?? { groups: [], totalMatches: 0, fileCount: 0, truncated: false }
+  let lastAcceptedQueryKey = ""
+  const modifiedPathsSinceLastAccept = new Set<string>()
+  const queryIdentityKey = (req: ReturnType<typeof snapshot>) =>
+    JSON.stringify({
+      selectionEpoch: req.selectionEpoch,
+      directory: req.directory,
+      authorityRevision: req.authority.revision,
+      pattern: req.pattern,
+      caseSensitive: req.caseSensitive,
+      wholeWord: req.wholeWord,
+      regex: req.regex,
+      path: req.path,
+      glob: req.glob,
+    })
+
   const [collapsedFiles, setCollapsedFiles] = createSignal<Set<string>>(new Set())
   const [dismissedFiles, setDismissedFiles] = createSignal<Set<string>>(new Set())
   const [dismissedMatchKeys, setDismissedMatchKeys] = createSignal<Set<string>>(new Set())
@@ -258,6 +273,8 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
       setHasSearchError(false)
       setErrorDetails("")
       setAccepted(undefined)
+      lastAcceptedQueryKey = ""
+      modifiedPathsSinceLastAccept.clear()
       setDismissedFiles(new Set<string>())
       setDismissedMatchKeys(new Set<string>())
       return
@@ -287,10 +304,47 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
           { directory, authority, signal: controller.signal },
         )
         if (!ownsRun()) return
+        const nextQueryKey = queryIdentityKey(request)
+        const sameQueryRefresh = nextQueryKey === lastAcceptedQueryKey
+        const nextPaths = new Set(next.groups.map((group) => group.path))
+        const nextMatchKeys = new Set<string>()
+        for (const group of next.groups) {
+          for (const match of group.matches) {
+            nextMatchKeys.add(searchMatchKey(match.path, match.lineNumber, directory))
+          }
+        }
+        const modifiedKeys = new Set(modifiedPathsSinceLastAccept)
+        lastAcceptedQueryKey = nextQueryKey
+        modifiedPathsSinceLastAccept.clear()
         setAccepted({ query: request, result: next })
-        setCollapsedFiles(new Set<string>())
-        setDismissedFiles(new Set<string>())
-        setDismissedMatchKeys(new Set<string>())
+        if (sameQueryRefresh) {
+          // Preserve user-dismissed files and unchanged-file line exclusions across
+          // selective replacements or file-change refreshes of the same query.
+          setCollapsedFiles((prev) => new Set([...prev].filter((path) => nextPaths.has(path))))
+          setDismissedFiles(
+            (prev) =>
+              new Set(
+                [...prev].filter(
+                  (path) => nextPaths.has(path) && !modifiedKeys.has(searchPathKey(path, directory)),
+                ),
+              ),
+          )
+          setDismissedMatchKeys(
+            (prev) =>
+              new Set(
+                [...prev].filter((key) => {
+                  if (!nextMatchKeys.has(key)) return false
+                  const sep = key.lastIndexOf(":")
+                  const pathKey = sep > 0 ? key.slice(0, sep) : key
+                  return !modifiedKeys.has(pathKey)
+                }),
+              ),
+          )
+        } else {
+          setCollapsedFiles(new Set<string>())
+          setDismissedFiles(new Set<string>())
+          setDismissedMatchKeys(new Set<string>())
+        }
         const trimmedTerm = pattern.trim()
         if (trimmedTerm && next.totalMatches > 0 && (immediate || historyCursor() === -1)) {
           setSearchHistory((current) => {
@@ -581,6 +635,11 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
       if (disposed || !isApiAuthorityCurrent(authority) || currentDirectory() !== directory) return
       const failed = outcomes.filter((item) => item.status !== "replaced")
       const written = outcomes.length - failed.length
+      for (const item of outcomes) {
+        if (item.status === "replaced") {
+          modifiedPathsSinceLastAccept.add(searchPathKey(item.path, directory))
+        }
+      }
       if (written) requestOpenFileDiskCheck()
       if (!ownsFeedback()) return
       if (failed.length || remaining) {

@@ -475,6 +475,7 @@ export function AppRoutes() {
           ...errors(400, 404),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "json",
         z

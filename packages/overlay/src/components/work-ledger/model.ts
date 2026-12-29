@@ -60,7 +60,7 @@ export interface WorkLedgerProps {
   onAbortMission: (row: WorkLedgerMissionRow) => void | Promise<void>
   onDownloadMission: (row: WorkLedgerMissionRow) => void | Promise<void>
   onRenameMission: (row: WorkLedgerMissionRow, presentation?: WorkLedgerRenamePresentation) => void | Promise<void>
-  onArchiveMission: (row: WorkLedgerMissionRow) => void | Promise<void>
+  onArchiveMission: (row: WorkLedgerMissionRow, displayTitle?: string) => void | Promise<void>
   onCancelTask: (row: WorkLedgerTaskRow) => void | Promise<void>
   onDownloadTask: (row: WorkLedgerTaskRow) => void | Promise<void>
   onRenameTask: (row: WorkLedgerTaskRow, presentation?: WorkLedgerRenamePresentation) => void | Promise<void>

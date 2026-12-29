@@ -32,7 +32,7 @@ function invalidPathError(detail?: string): Error {
  * - quoted bracket literal segments (`provider.di2.models["v1.5"]` or `['v1.5']`)
  */
 export function parseConfigPath(raw: string): ParsedConfigPath {
-  if (!raw || typeof raw !== "string") throw invalidPathError()
+  if (!raw || typeof raw !== "string" || !raw.trim()) throw invalidPathError()
   const segments: ConfigPathSegment[] = []
   let index = 0
   let expectSegment = true
@@ -97,7 +97,7 @@ export function parseConfigPath(raw: string): ParsedConfigPath {
       key += c
       index += 1
     }
-    if (!key || FORBIDDEN_SEGMENTS.has(key)) throw invalidPathError()
+    if (!key || (!escaped && !key.trim()) || FORBIDDEN_SEGMENTS.has(key)) throw invalidPathError()
     segments.push({ key, literal: escaped })
     expectSegment = false
   }

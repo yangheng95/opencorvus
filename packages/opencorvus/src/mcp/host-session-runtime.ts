@@ -13,6 +13,7 @@ import {
   type CatalogToolBinding,
   type CatalogMetadataBinding,
   CatalogBindingStaleError,
+  HostSessionMcpCatalogPreparationError,
   hostProcessAuthority,
   mcpRequestOptions,
 } from "./contracts"
@@ -168,17 +169,8 @@ export namespace HostSessionMcpRuntime {
       .map(({ runtimeName, value }) => [runtimeName, value]))
   }
 
-  export class CatalogPreparationError extends Error {
-    override readonly name = "HostSessionMcpCatalogPreparationError"
-
-    constructor(
-      public readonly serverID: string,
-      public readonly code: "inventory_inspection_failed",
-      options?: ErrorOptions,
-    ) {
-      super(`Host Session MCP Catalog could not inspect ${serverID}.`, options)
-    }
-  }
+  export const CatalogPreparationError = HostSessionMcpCatalogPreparationError
+  export type CatalogPreparationError = HostSessionMcpCatalogPreparationError
 
   export function catalogOwnerRef(ownerID: string): string {
     return `host-session-mcp:${ownerID}`
@@ -339,7 +331,9 @@ export namespace HostSessionMcpRuntime {
         bindings.set(serverName, projectCatalogBinding(project, serverName, configured, project.projectID))
         effectiveConfigs.set(serverName, config)
       } catch (error) {
-        if (!(error instanceof CatalogBindingStaleError)) throw error
+        if (!(error instanceof CatalogBindingStaleError) || !sessionMayOwnConnections(project.projectID, sessionID)) {
+          throw error
+        }
         const liveConfig = await getLiveConfig()
         const liveConfigured = liveConfig.mcp?.[serverName]
         if (!liveConfigured || !("type" in liveConfigured) || liveConfigured.enabled === false) continue
@@ -394,7 +388,9 @@ export namespace HostSessionMcpRuntime {
       try {
         await prepareOne(effectiveConfigs.get(serverName) ?? config, serverName, bindings.get(serverName))
       } catch (error) {
-        if (!(error instanceof CatalogBindingStaleError)) throw error
+        if (!(error instanceof CatalogBindingStaleError) || !sessionMayOwnConnections(project.projectID, sessionID)) {
+          throw error
+        }
         // A concurrent MCP deletion or edit invalidated the pre-turn binding
         // before model execution started. Resolve the live project catalog once:
         // retire removed/disabled servers cleanly, or rebind once against the

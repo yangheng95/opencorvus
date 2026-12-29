@@ -534,14 +534,16 @@ export function FileEditorPane(props: FileEditorPaneProps) {
                   setMarkdownOutlineOpen(false)
                   requestAnimationFrame(() => {
                     if (!preview.isConnected || !ownsRenderedPreview(preview) || markdownNavigation() !== currentNavigation) return
-                    currentNavigation.revealSection(fragment)
+                    const found = currentNavigation.revealSection(fragment)
+                    controller.editor.reportMarkdownSectionNavigation(found ? "found" : "missing")
                     if (splitLine !== undefined) {
                       editorNavigation()?.revealLine(splitLine)
                     }
                   })
                   return
                 }
-                currentNavigation.revealSection(fragment)
+                const found = currentNavigation.revealSection(fragment)
+                controller.editor.reportMarkdownSectionNavigation(found ? "found" : "missing")
                 if (splitLine !== undefined) {
                   editorNavigation()?.revealLine(splitLine)
                 }
@@ -573,17 +575,9 @@ export function FileEditorPane(props: FileEditorPaneProps) {
             {t(dirty() ? "file_editor.disk_update_dirty" : "file_editor.disk_update")}
           </Feedback>
         </Show>
-        {renderFileEditorBody(controller, props)}
-        <DocumentSelectionActions controller={selection} />
-        <Show when={formatWarning()}>
-          {warning => <Feedback tone="warning" details={warning().diagnostic}>{t(warning().key)}</Feedback>}
-        </Show>
-        <Show when={previewableFile() === "markdown" && stats()}>
-          <div class="markdown-stats" data-ui="markdown-reading-stats" title={t("markdown.estimate")}>{stats()}</div>
-        </Show>
         <Show when={!leaveDialogOpen() && !originalDownloadFailure() && error()}>{(failure) =>
           <Feedback
-              class="file-editor-error file-editor-compare-feedback"
+            class="file-editor-error file-editor-compare-feedback"
             tone={isUnconfirmedSave(failure().messageKey) ? "warning" : "error"}
             details={fileErrorDetails(failure())}
             actions={fileFeedbackAction()}
@@ -591,6 +585,14 @@ export function FileEditorPane(props: FileEditorPaneProps) {
             {fileFeedbackMessage()}
           </Feedback>
         }
+        </Show>
+        {renderFileEditorBody(controller, props)}
+        <DocumentSelectionActions controller={selection} />
+        <Show when={formatWarning()}>
+          {warning => <Feedback tone="warning" details={warning().diagnostic}>{t(warning().key)}</Feedback>}
+        </Show>
+        <Show when={previewableFile() === "markdown" && stats()}>
+          <div class="markdown-stats" data-ui="markdown-reading-stats" title={t("markdown.estimate")}>{stats()}</div>
         </Show>
       </Show>
       {renderFileEditorLeave(controller)}

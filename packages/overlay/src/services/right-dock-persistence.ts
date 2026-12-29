@@ -1,5 +1,5 @@
 import { openBrowserRecord, type BrowserRecord } from "./browser-record-storage"
-import type { RightDockPanel, RightDockTab } from "../store/right-dock"
+import { clampSplitRatio, type RightDockPanel, type RightDockTab } from "../store/right-dock"
 import type { IconName } from "../components/ui/Icon"
 import { projectDirectoryKey } from "../utils/project-directory"
 
@@ -184,7 +184,7 @@ export function serializeRightDockSnapshot(input: {
     splitTabIndex >= 0 && splitTabIndex !== resolvedActiveIndex ? splitTabIndex : undefined
   const resolvedSplitRatio =
     typeof input.splitRatio === "number" && Number.isFinite(input.splitRatio)
-      ? Math.min(0.75, Math.max(0.25, Math.round(input.splitRatio * 1000) / 1000))
+      ? clampSplitRatio(input.splitRatio)
       : undefined
 
   return {
@@ -288,7 +288,7 @@ export function parsePersistedRightDockProjectState(value: unknown): PersistedRi
   const splitTabIndex = split !== activeTabIndex ? split : undefined
   const rawSplitRatio =
     typeof item.splitRatio === "number" && Number.isFinite(item.splitRatio)
-      ? Math.min(0.75, Math.max(0.25, Math.round(item.splitRatio * 1000) / 1000))
+      ? clampSplitRatio(item.splitRatio)
       : undefined
   const updatedAt = typeof item.updatedAt === "number" && Number.isFinite(item.updatedAt) ? item.updatedAt : 0
   return {

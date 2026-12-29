@@ -47,7 +47,7 @@ function parse(raw: string) {
     const data: unknown = JSON.parse(text)
     return isRecord(data) && typeof data.text === "string" ? data.text : undefined
   } catch {
-    return text
+    return undefined
   }
 }
 

@@ -13,10 +13,15 @@ const FileSearchCommand = cmd({
   async handler(args) {
     const { File } = await import("../../../file")
     const { bootstrap } = await import("../../bootstrap")
-    await bootstrap(process.cwd(), async () => {
-      const results = await File.search({ query: args.query })
-      process.stdout.write(results.join(EOL) + EOL)
-    })
+    await bootstrap(
+      process.cwd(),
+      async () => {
+        const results = await File.search({ query: args.query })
+        process.stdout.write(results.join(EOL) + EOL)
+      },
+      "runtime",
+      { persistRegistration: false },
+    )
   },
 })
 
@@ -32,10 +37,15 @@ const FileReadCommand = cmd({
   async handler(args) {
     const { File } = await import("../../../file")
     const { bootstrap } = await import("../../bootstrap")
-    await bootstrap(process.cwd(), async () => {
-      const content = await File.read(args.path)
-      process.stdout.write(JSON.stringify(content, null, 2) + EOL)
-    })
+    await bootstrap(
+      process.cwd(),
+      async () => {
+        const content = await File.read(args.path)
+        process.stdout.write(JSON.stringify(content, null, 2) + EOL)
+      },
+      "runtime",
+      { persistRegistration: false },
+    )
   },
 })
 
@@ -46,10 +56,15 @@ const FileStatusCommand = cmd({
   async handler() {
     const { File } = await import("../../../file")
     const { bootstrap } = await import("../../bootstrap")
-    await bootstrap(process.cwd(), async () => {
-      const status = await File.status()
-      process.stdout.write(JSON.stringify(status, null, 2) + EOL)
-    })
+    await bootstrap(
+      process.cwd(),
+      async () => {
+        const status = await File.status()
+        process.stdout.write(JSON.stringify(status, null, 2) + EOL)
+      },
+      "runtime",
+      { persistRegistration: false },
+    )
   },
 })
 
@@ -65,10 +80,15 @@ const FileListCommand = cmd({
   async handler(args) {
     const { File } = await import("../../../file")
     const { bootstrap } = await import("../../bootstrap")
-    await bootstrap(process.cwd(), async () => {
-      const files = await File.list(args.path)
-      process.stdout.write(JSON.stringify(files, null, 2) + EOL)
-    })
+    await bootstrap(
+      process.cwd(),
+      async () => {
+        const files = await File.list(args.path)
+        process.stdout.write(JSON.stringify(files, null, 2) + EOL)
+      },
+      "runtime",
+      { persistRegistration: false },
+    )
   },
 })
 

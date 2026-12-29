@@ -162,15 +162,20 @@ export function createSquadActions(scope: SquadCatalog) {
     isCurrent: () => boolean,
     trigger: HTMLElement | undefined,
     hadDetailFocus: boolean,
+    preferredTarget?: () => HTMLElement | undefined,
   ) {
     window.requestAnimationFrame(() => {
       if (!isCurrent() || !scope.detailOpen()) return
       const active = document.activeElement
       if (active && active !== document.body && active !== trigger && active.isConnected) return
       if (!hadDetailFocus && active !== document.body) return
-      const target = scope.refs.installedBackButton?.isConnected
-        ? scope.refs.installedBackButton
-        : scope.refs.installedDetailHeading
+      const preferred = preferredTarget?.()
+      const target =
+        preferred?.isConnected && !(preferred instanceof HTMLButtonElement && preferred.disabled)
+          ? preferred
+          : scope.refs.installedBackButton?.isConnected
+            ? scope.refs.installedBackButton
+            : scope.refs.installedDetailHeading
       if (target?.isConnected) target.focus({ preventScroll: true })
     })
   }
@@ -357,6 +362,13 @@ export function createSquadActions(scope: SquadCatalog) {
     const squad = currentSquad()
     const captured = captureCatalogActionScope()
     if (!squad || !captured || squad.built_in || squad.source.kind !== "installed_package") return
+    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
+    const hadDetailFocus = Boolean(
+      trigger &&
+        (scope.refs.installedLayout?.contains(trigger) ||
+          Boolean(trigger.closest(".expert-squad-package-menu")) ||
+          trigger === scope.refs.packageActionsTrigger),
+    )
     const installationScope = squad.source.installation_scope
     const expectedCurrentPackageDigest = squad.source.package_digest
     await runBusy(
@@ -386,6 +398,12 @@ export function createSquadActions(scope: SquadCatalog) {
             version: result.receipt.after.version ?? "",
           }),
           "active",
+        )
+        restoreDetailFocusAfterRefresh(
+          captured.current,
+          trigger,
+          hadDetailFocus,
+          () => scope.refs.packageActionsTrigger,
         )
       },
       captured.identity,

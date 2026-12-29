@@ -13,3 +13,12 @@ export {
 export { ChannelCatalog } from "./catalog"
 export * from "./resolve"
 export { channelTextLimit, polishText, splitText, truncateUnicode } from "./delivery"
+export {
+  ChannelAddressError,
+  classifyGoogleChatReplyTarget,
+  parseDiscordReplyMessageId,
+  parseTelegramChatId,
+  parseTelegramReplyMessageId,
+  validateChannelDestination,
+  validateGoogleChatSpace,
+} from "./address"

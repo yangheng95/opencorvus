@@ -13,8 +13,10 @@ export const GcCommand = cmd({
   async handler(args) {
     const { ProjectGC } = await import("../../../project/gc")
     const { bootstrap } = await import("../../bootstrap")
-    await bootstrap(process.cwd(), async () => {
-      const plan = await ProjectGC.inspect()
+    await bootstrap(
+      process.cwd(),
+      async () => {
+        const plan = await ProjectGC.inspect()
       console.log("[plan]")
       console.log("  orphan snapshot dirs       :", plan.orphanSnapshots.length)
       for (const id of plan.orphanSnapshots) console.log("    -", id)
@@ -31,7 +33,10 @@ export const GcCommand = cmd({
       console.log("[applied]")
       console.log("  removed snapshot dirs     :", result.removedSnapshotDirs)
       console.log("  removed session_diff dirs :", result.removedSessionDiffDirs)
-      console.log("  vacuumed                  :", result.vacuumed)
-    })
+        console.log("  vacuumed                  :", result.vacuumed)
+      },
+      "runtime",
+      { persistRegistration: false },
+    )
   },
 })

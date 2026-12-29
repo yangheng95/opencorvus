@@ -686,10 +686,15 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
   function focusExpandedRow(row: WorkLedgerItemRow, list: HTMLElement): void {
     focusLedgerControl(workLedgerRowControl(list, ledgerRowKey(row)))
   }
-  const createRowActions = ledgerActions(props, reload, (pending) => {
-    pendingArchiveFocus = pending
-    flushPendingArchiveFocus()
-  })
+  const createRowActions = ledgerActions(
+    props,
+    reload,
+    (row) => itemDisplayTitleParts().get(ledgerRowKey(row))?.full,
+    (pending) => {
+      pendingArchiveFocus = pending
+      flushPendingArchiveFocus()
+    },
+  )
 
   return {
     refs, missionCounts, busyMissionLanes, oneListGroups, loading, error, directoryCollapse, reload,

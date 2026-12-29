@@ -3,9 +3,11 @@ import {
   distinctProjectDirectories,
   workLedgerArchiveLabel,
   workLedgerPresentationStatus,
+  workLedgerProject,
   workLedgerProjectDirectories,
   workLedgerSessionExecution,
 } from "../services/work-ledger"
+import { projectLedgerDisplayName } from "../utils/project-directory"
 import { captureArchiveFocusIntent, scheduleArchivedComposerFocus } from "./ledger-item-actions"
 import {
   type WorkspaceSettingsDismissal, openMissionSession, assertUserNavigationCurrent, openMissionWithUILifecycle,
@@ -212,10 +214,21 @@ export async function confirmDeleteMissionBoardMission(
   opener: HTMLButtonElement | undefined,
   signal: AbortSignal,
 ): Promise<boolean> {
+  const displayTitle = mission.displayTitle || mission.title || mission.missionID
+  const description = t("mission_board.delete.confirm", { title: displayTitle })
+  const projectName =
+    mission.projectLabel ||
+    projectLedgerDisplayName({
+      directory: mission.directory,
+      customName: workLedgerProject(mission.directory)?.title,
+      unknownName: "",
+      implicitProjectName: t("work_ledger.implicit_project"),
+    })
+  const projectContext = [projectName, mission.directory].filter(Boolean).join("\n")
   const confirmation = await showAppDialog({
     signal,
     title: t("mission_board.delete.title"),
-    message: t("mission_board.delete.confirm", { title: mission.title || mission.missionID }),
+    message: projectContext ? [description, projectContext].join("\n\n") : description,
     cancel: true,
     okLabel: t("common.delete"),
     okTone: "danger",
@@ -255,7 +268,7 @@ export async function deleteMissionBoardMission(mission: MissionDeletion): Promi
   reportSuccess({
     id: `mission:delete:${mission.missionID}`,
     title: t("mission_board.delete.succeeded"),
-    message: mission.title || mission.missionID,
+    message: mission.displayTitle || mission.title || mission.missionID,
   })
   return true
 }
@@ -317,7 +330,10 @@ export async function renameWorkLedgerMission(
   })
 }
 
-export async function archiveWorkLedgerMission(row: WorkLedgerMissionRow): Promise<void> {
+export async function archiveWorkLedgerMission(
+  row: WorkLedgerMissionRow,
+  displayTitle?: string,
+): Promise<void> {
   const authority = captureApiAuthority()
   const focusIntent = captureArchiveFocusIntent()
   const latest = workLedgerSessionExecution(row.sessionID)
@@ -331,11 +347,26 @@ export async function archiveWorkLedgerMission(row: WorkLedgerMissionRow): Promi
         : focusIntent.activeBefore instanceof HTMLElement && focusIntent.activeBefore.isConnected
           ? focusIntent.activeBefore
           : null
+    const baseTitle = row.title || row.missionID
+    const resolvedTitle =
+      displayTitle?.trim() ||
+      (row.disambiguator?.trim() ? `${baseTitle} (${row.disambiguator.trim()})` : baseTitle)
+    const archiveActionLabel = workLedgerArchiveLabel(row)
+    const archiveTitle = archiveActionLabel.replace(/[.。]\s*$/, "")
+    const projectName = projectLedgerDisplayName({
+      directory: row.directory,
+      customName: workLedgerProject(row.directory)?.title,
+      unknownName: "",
+      implicitProjectName: t("work_ledger.implicit_project_row"),
+    })
+    const projectContext = [projectName, row.directory].filter(Boolean).join("\n")
+    const description = t("work_ledger.stop_confirm.message", { title: resolvedTitle })
+    const archiveEffect = t("work_ledger.archived_mission_readonly")
     const confirmation = await showAppDialog({
-      title: t("work_ledger.stop_confirm.title", { kind: t("work_ledger.kind.mission") }),
-      message: t("work_ledger.stop_confirm.message", { title: row.title || row.missionID }),
+      title: archiveTitle,
+      message: [description, archiveEffect, projectContext].filter(Boolean).join("\n\n"),
       cancel: true,
-      okLabel: workLedgerArchiveLabel(row),
+      okLabel: archiveTitle,
       okTone: "danger",
       openingGuard: () => isApiAuthorityCurrent(authority),
       returnFocusTarget: () => (returnTarget?.isConnected ? returnTarget : null),

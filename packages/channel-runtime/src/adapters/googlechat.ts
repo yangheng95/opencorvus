@@ -1,5 +1,10 @@
 import { providerReceipt, providerFailure } from "../adapter"
-import { parseGoogleChatServiceAccountJson, webhookDefaults } from "@opencorvus-ai/channel-config"
+import {
+  classifyGoogleChatReplyTarget,
+  parseGoogleChatServiceAccountJson,
+  validateGoogleChatSpace,
+  webhookDefaults,
+} from "@opencorvus-ai/channel-config"
 import { ListenerOwner, type Admit } from "./listener-owner"
 import { createSign } from "node:crypto"
 import { readFile } from "node:fs/promises"
@@ -10,7 +15,6 @@ import { isRecord } from "@opencorvus-ai/util/is-record"
 
 const GOOGLE_CHAT_SENDER = "chat@system.gserviceaccount.com"
 const GOOGLE_OIDC_KEYS = new URL("https://www.googleapis.com/oauth2/v3/certs")
-const GOOGLE_CHAT_SPACE_RE = /^spaces\/[A-Za-z0-9._-]+$/
 
 type Body = {
   type?: string
@@ -142,15 +146,11 @@ export class GoogleChatAdapter implements ChannelAdapter {
   }
 
   private async preparePost(channel: string, payload: Record<string, unknown>, thread = "") {
-    if (!GOOGLE_CHAT_SPACE_RE.test(channel)) {
-      throw new Error(`Invalid Google Chat space name: ${channel}`)
-    }
+    validateGoogleChatSpace(channel)
+    const replyKind = classifyGoogleChatReplyTarget(channel, thread)
     const token = await this.auth()
     // A non-threaded inbound event uses its message resource as local identity.
-    const reply = thread.startsWith(channel + "/threads/") && /^spaces\/[^/]+\/threads\/[^/]+$/.test(thread)
-    if (thread && !reply && !thread.startsWith(channel + "/messages/")) {
-      throw new Error(`Invalid Google Chat thread name: ${thread}`)
-    }
+    const reply = replyKind === "thread"
     const query = reply ? "?messageReplyOption=REPLY_MESSAGE_OR_FAIL" : ""
     const body = JSON.stringify(reply ? { ...payload, thread: { name: thread } } : payload)
     return async () => {

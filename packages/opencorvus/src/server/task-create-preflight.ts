@@ -1,5 +1,7 @@
 import { NamedError } from "@opencorvus-ai/util/error"
 import { Project } from "../project/project"
+import { assertDirectoryIntegrity } from "../project/project-identity"
+import { findByRegisteredDirectory, findByRegisteredSandbox } from "../project/project-registry"
 import {
   hasProjectOwnedPromptControllersForDirectory,
   ownedPromptControllersError,
@@ -34,6 +36,20 @@ export function parseTaskCreateInitGit(value: string | undefined) {
 }
 
 export async function prepareTaskCreateDirectory(input: { directory: string; initGit: boolean }) {
+  // Resolve durable registered directory/sandbox ownership BEFORE any mkdir or
+  // git init so a vanished registered worktree never materializes a rogue
+  // nested `.git` on disk before failing directory integrity / conflict checks.
+  const registeredSandbox = findByRegisteredSandbox(input.directory)
+  if (registeredSandbox) {
+    await assertDirectoryIntegrity(input.directory)
+    if (Project.isGitRepo(input.directory)) return
+    throw new Worktree.NotGitError({
+      message: `Registered worktree directory is not a Git repository (${input.directory}).`,
+    })
+  }
+  if (findByRegisteredDirectory(input.directory)) {
+    await assertDirectoryIntegrity(input.directory)
+  }
   if (Project.isGitRepo(input.directory)) return
   if (!input.initGit) {
     throw new Worktree.NotGitError({

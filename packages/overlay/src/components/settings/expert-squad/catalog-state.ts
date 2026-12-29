@@ -1,7 +1,7 @@
 import { squadSelectionKey, squadInstallationKey } from "../../../services/expert-squad-selection"
 import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent } from "../../../services/api"
 import { formatErrorDetails } from "../../../services/diagnostics"
-import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
+import { createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js"
 import { t } from "../../../utils/i18n"
 import {
   loadExpertSquadSettings, type ExpertSquadCatalog, type ExpertSquadConfiguration,
@@ -25,6 +25,7 @@ export function createCatalogState() {
     installedLayout?: HTMLDivElement
     installedBackButton?: HTMLButtonElement
     installedDetailHeading?: HTMLHeadingElement
+    packageActionsTrigger?: HTMLButtonElement
     installationsMoreButton?: HTMLButtonElement
     installationsFooter?: HTMLDivElement
     diagnosticDisclosure?: HTMLDetailsElement
@@ -445,9 +446,12 @@ export function createCatalogState() {
       setInstalledDetailRead(undefined)
       return
     }
-    setInstalledDetailRead(
-      failure ? { kind: "retrying", identity, error: failure.error } : { kind: "loading", identity },
-    )
+    const existing = untrack(installedDetailRead)
+    if (failure) {
+      setInstalledDetailRead({ kind: "retrying", identity, error: failure.error })
+    } else if (!(existing?.kind === "ready" && existing.identity === identity)) {
+      setInstalledDetailRead({ kind: "loading", identity })
+    }
     const authority = captureApiAuthority()
     const navigation = sequences.installedFocus
     const owns = () =>
@@ -512,7 +516,7 @@ export function createCatalogState() {
   })
   return {
     catalogState: {
-      refs, detailOpen, catalog, installationPageBusy, installationPageFailure, installationPageActionLabel,
+      refs, detailOpen, catalog, catalogIdentity, installationPageBusy, installationPageFailure, installationPageActionLabel,
       catalogDiagnostics, catalogDiagnosticsOpen, setCatalogDiagnosticsOpen, notice, noticeTone, setBusy,
       setMarketBusy, loading, diagnosticActionBusy, diagnosticContinuationFailure, marketLoading, catalogFilter,
       setCatalogFilter, catalogError, actionError, setActionError, configuration, setConfiguration,

@@ -18,6 +18,7 @@ import { artifactByteCount } from "./ConversationArtifactInspector"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { fullStampWithRelative, shortStamp } from "../utils/time"
+import { useNowTick } from "../services/clock"
 import { formatLocalizedSessionTitle } from "../utils/session-title"
 import { t } from "../utils/i18n"
 
@@ -143,14 +144,15 @@ interface ArtifactSpaceCardProps {
 }
 
 export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
+  const now = useNowTick(15_000)
   const canDownload = () =>
     Boolean(props.item.sourceDownload || props.item.locator.kind === "session_file" || props.item.locator.kind === "task_resource")
 
   const displayTime = () => (props.sort === "updated" ? props.item.timeUpdated : props.item.timeCreated)
   const displayTimeTitle = () =>
     props.sort === "updated"
-      ? t("memory.updated", { value: fullStampWithRelative(props.item.timeUpdated) })
-      : t("memory.created", { value: fullStampWithRelative(props.item.timeCreated) })
+      ? t("memory.updated", { value: fullStampWithRelative(props.item.timeUpdated, now()) })
+      : t("memory.created", { value: fullStampWithRelative(props.item.timeCreated, now()) })
 
   const ownerTitle = () => formatLocalizedSessionTitle(props.item.ownerTitle)
   const projectLabel = () => artifactSpaceProjectDisplayName(props.item.directory, props.item.projectName)
@@ -353,7 +355,7 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
               tone="neutral"
               aria-disabled={props.downloadBusy || undefined}
               title={t("space.action.download")}
-              aria-label={`${t("space.action.download")}: ${props.item.title}`}
+              aria-label={`${t("space.action.download")}: ${props.pinDisambiguator ? `${props.item.title} ${props.pinDisambiguator}` : props.item.title}`}
               onClick={() => {
                 if (!props.downloadBusy) props.onDownload(props.item)
               }}
@@ -367,7 +369,7 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
             size="icon"
             tone="neutral"
             title={t("space.action.jump_to_source")}
-            aria-label={`${t("space.action.jump_to_source")}: ${ownerTitle()}`}
+            aria-label={`${t("space.action.jump_to_source")}: ${props.pinDisambiguator ? `${props.item.title} ${props.pinDisambiguator} · ${ownerTitle()}` : ownerTitle()}`}
             onClick={() => props.onJumpToSource(props.item)}
           >
             <Icon name="arrow-up-right" size="compact" />

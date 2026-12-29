@@ -240,10 +240,22 @@ function runtimeProjectRouter(routes: Hono) {
       if (projectContext === "persisted") {
         return enterBoundedProjectRuntime(() => PersistedProjectContext.provide({ directory, fn: () => next() }))
       }
-      const persistRegistration = projectRouteAllowsRegistration(c.req.path, c.req.method)
+      const allowRegistration = projectRouteAllowsRegistration(c.req.path, c.req.method)
+      const normalizedPath = c.req.path.replace(/\/+$/, "") || "/"
+      const upperMethod = c.req.method.toUpperCase()
+      const persistRegistration =
+        allowRegistration &&
+        upperMethod === "POST" &&
+        (normalizedPath === "/experimental/worktree" || /^\/experimental\/workspace\/[^/]+$/.test(normalizedPath))
+      const runRoute = async () => {
+        await next()
+        if (allowRegistration && !persistRegistration && c.res.status < 400) {
+          await Instance.ensureRegistered()
+        }
+      }
       if (projectContext === "identity") {
         return enterBoundedProjectRuntime(() =>
-          Instance.provideProjectIdentity({ directory, persistRegistration, signal: c.req.raw.signal, fn: () => next() }),
+          Instance.provideProjectIdentity({ directory, persistRegistration, signal: c.req.raw.signal, fn: runRoute }),
         )
       }
       return enterBoundedProjectRuntime(() =>
@@ -252,7 +264,7 @@ function runtimeProjectRouter(routes: Hono) {
           init: InstanceBootstrap,
           persistRegistration,
           signal: c.req.raw.signal,
-          fn: () => next(),
+          fn: runRoute,
         }),
       )
     })

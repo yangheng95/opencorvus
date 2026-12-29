@@ -1,5 +1,6 @@
 import { channelTextLimit, splitText } from "@opencorvus-ai/channel-config"
 import { EngineChannelBindingTable, EngineTaskTable } from "@/engine/engine.sql"
+import { taskDeletedInTransaction } from "@/engine/store"
 import { ProjectTable } from "@/project/project.sql"
 import { type Database, eq } from "@/storage/db"
 import { ChannelDeliveryTable, type DeliveryPart } from "../channel.sql"
@@ -37,6 +38,7 @@ export function enqueueTaskNotice(
   resultID: string,
   text: string | (() => string),
 ) {
+  if (taskDeletedInTransaction(db, taskID)) return
   const destinations = db
     .select({
       project_id: ProjectTable.id,

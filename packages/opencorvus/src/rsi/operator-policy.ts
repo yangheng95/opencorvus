@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util"
 import { Decimal } from "decimal.js"
 import { type Database, eq, sql } from "@/storage/db"
 import { RsiGenomePointerTable as Pointer } from "./rsi.sql"
+import { exactMicroUsdLimit } from "./contracts/mutations"
 import {
   RsiDomainError,
   RsiAssetKindSchema,
@@ -21,6 +22,13 @@ export function toMicroUsd(usd: Decimal.Value) {
     throw new RsiDomainError("pricing_unavailable")
   return n.toNumber()
 }
+
+function toExactMicroUsdLimit(usd: number) {
+  const micro = exactMicroUsdLimit(usd)
+  if (micro === undefined) throw new RsiDomainError("invalid_request")
+  return micro
+}
+
 export interface OperatorPolicy {
   allowedModules?: RsiAssetKind[]
   minEvidence?: number
@@ -219,9 +227,9 @@ export function updatePolicy(db: Database.TxOrDb, input: RsiPolicyUpdateRequest)
     ["planLimitMicro", input.planLimitUsd],
     ["gatewayDailyLimitMicro", input.gatewayDailyLimitUsd],
   ] as const) {
-    if (value !== undefined) candidate[field] = value === null ? null : toMicroUsd(value)
+    if (value !== undefined) candidate[field] = value === null ? null : toExactMicroUsdLimit(value)
   }
-  const daily_micro = input.dailyBudgetUsd === undefined ? row.daily_micro : toMicroUsd(input.dailyBudgetUsd)
+  const daily_micro = input.dailyBudgetUsd === undefined ? row.daily_micro : toExactMicroUsdLimit(input.dailyBudgetUsd)
   const { revision: _beforeRev, ...beforeComparable } = beforeNormalized
   const { revision: _afterRev, ...afterComparable } = candidate
   if (daily_micro === row.daily_micro && isDeepStrictEqual(beforeComparable, afterComparable)) {

@@ -53,6 +53,28 @@ export type PrepareNextInput = {
   metadata?: Record<string, unknown>
 }
 
+function copyIntent(purpose: SessionForkPurpose, input: { messageID?: string; throughMessageID?: string; settledOnly?: boolean }) {
+  const settledOnly = purpose === "side-chat" || input.settledOnly === true
+  const boundaryMode: ForkBoundaryMode = input.throughMessageID ? "through_message"
+    : input.messageID ? "before_message"
+    : settledOnly ? "settled" : "full"
+  return { boundaryMode, settledOnly, forkPoint: input.throughMessageID ?? input.messageID }
+}
+
+function recordedCopyIntent(event: Record<string, unknown>, purpose: SessionForkPurpose) {
+  const mode = event.implicit_boundary === true ? "full" : event.boundary_mode
+  const point = event.implicit_boundary === true ? undefined : event.fork_point_message_id
+  const settledOnly = typeof event.settled_only === "boolean" ? event.settled_only : mode === "settled"
+  if (mode === "through_message" || mode === "before_message") {
+    if (typeof point !== "string" || !point) return
+    return copyIntent(purpose, mode === "through_message" ? { throughMessageID: point, settledOnly } : { messageID: point, settledOnly })
+  }
+  if (point !== undefined || (mode !== "full" && mode !== "settled")) return
+  // Older unbounded side chats recorded "full" even though only settled turns were copied.
+  if (purpose !== "side-chat" && settledOnly !== (mode === "settled")) return
+  return copyIntent(purpose, { settledOnly })
+}
+
 export function createSessionFork({
   prepareNext,
   persistPreparedNextInTransaction,
@@ -104,15 +126,7 @@ export function createSessionFork({
           message: "Cannot open a side chat in an isolated worktree.",
         })
       }
-      const requestedSettledOnly = side || input.settledOnly === true
-      const requestedBoundaryMode: z.output<typeof ForkBoundaryMode> = input.throughMessageID
-        ? "through_message"
-        : input.messageID
-          ? "before_message"
-          : input.settledOnly === true
-            ? "settled"
-            : "full"
-      const requestedForkPoint = input.throughMessageID ?? input.messageID
+      const intent = copyIntent(purpose, input)
       const runFork = async () => {
       if (deterministicID) {
         const prior = Database.use((db) => {
@@ -134,20 +148,10 @@ export function createSessionFork({
           const automatic = requestedIsolation === "worktree" && !input.directory
           const isolation = Project.samePath(destination, original.directory) ? requestedIsolation : "worktree"
           const priorTitle = (prior.session.metadata?.fork as { requestedTitle?: string } | undefined)?.requestedTitle
-          const priorSettledOnly =
-            typeof event?.settled_only === "boolean"
-              ? event.settled_only
-              : event?.purpose === "side-chat" || event?.boundary_mode === "settled"
-                ? true
-                : event?.boundary_mode === "full"
-                  ? false
-                  : undefined
-          const settledIntentChanged =
-            priorSettledOnly === undefined ? requestedSettledOnly : priorSettledOnly !== requestedSettledOnly
+          const recorded = event?.purpose === purpose ? recordedCopyIntent(event, purpose) : undefined
           const intentChanged = !event || event.source_session_id !== original.id || event.purpose !== purpose ||
-            (event.implicit_boundary === true ? "full" : event.boundary_mode) !== requestedBoundaryMode ||
-            settledIntentChanged ||
-            (requestedForkPoint !== undefined && event.fork_point_message_id !== requestedForkPoint) ||
+            recorded?.boundaryMode !== intent.boundaryMode || recorded.settledOnly !== intent.settledOnly ||
+            recorded.forkPoint !== intent.forkPoint ||
             event.isolation !== isolation || (event.generated_worktree === true) !== automatic ||
             typeof event.directory !== "string" || (!automatic && !Project.samePath(event.directory, destination)) ||
             (purpose === "fork" && priorTitle !== input.title)
@@ -194,43 +198,34 @@ export function createSessionFork({
       assertCopyOwnership(original)
 
       const snapshot = Database.transaction((db) =>
-        readForkHistory(db, original, purpose, requestedIsolation, input))
-      let msgs = snapshot.messages
-      if (side || input.settledOnly === true) {
-        msgs = selectSettledHistory(msgs)
-      }
-      let boundaryMode: z.output<typeof ForkBoundaryMode> =
-        input.settledOnly === true && !input.throughMessageID && !input.messageID ? "settled" : "full"
-      let forkPointMessageID: string | undefined
-      if (input.throughMessageID) {
-        const targetIndex = msgs.findIndex((msg) => msg.info.id === input.throughMessageID!)
+        readForkHistory(db, original, purpose, requestedIsolation, { ...input, settledOnly: intent.settledOnly }))
+      let msgs = intent.settledOnly ? selectSettledHistory(snapshot.messages) : snapshot.messages
+      let { boundaryMode, forkPoint: forkPointMessageID } = intent
+      if (boundaryMode === "through_message") {
+        const targetIndex = msgs.findIndex((msg) => msg.info.id === forkPointMessageID)
         if (targetIndex === -1) {
           throw new NotFoundError({
-            message: `Message not found in session ${input.sessionID}: ${input.throughMessageID}`,
+            message: `Message not found in session ${input.sessionID}: ${forkPointMessageID}`,
           })
         }
         const targetMsg = msgs[targetIndex]!
         if (targetMsg.info.role === "assistant" && targetMsg.info.time.completed === undefined) {
           throw new IncompleteSessionForkError({
             sessionID: input.sessionID,
-            messageID: input.throughMessageID,
-            message: `Assistant message ${input.throughMessageID} is incomplete. Wait for completion, abort the turn, or fork before its user message.`,
+            messageID: targetMsg.info.id,
+            message: `Assistant message ${targetMsg.info.id} is incomplete. Wait for completion, abort the turn, or fork before its user message.`,
           })
         }
         msgs = historyThrough(msgs, targetIndex)
-        boundaryMode = "through_message"
-        forkPointMessageID = input.throughMessageID
-      } else if (input.messageID) {
-        const cutoff = msgs.findIndex((msg) => msg.info.id === input.messageID!)
+      } else if (boundaryMode === "before_message") {
+        const cutoff = msgs.findIndex((msg) => msg.info.id === forkPointMessageID)
         if (cutoff < 0) {
           throw new NotFoundError({
-            message: `Message not found in session ${input.sessionID}: ${input.messageID}`,
+            message: `Message not found in session ${input.sessionID}: ${forkPointMessageID}`,
           })
         }
         msgs = msgs.slice(0, cutoff)
-        boundaryMode = "before_message"
-        forkPointMessageID = input.messageID
-      } else if (subagent && input.settledOnly !== true) {
+      } else if (subagent && !intent.settledOnly) {
         // Only the parent's own unfinished step is live. An earlier fork can
         // contain an unfinished snapshot followed by newer local work.
         const incompleteIndex = msgs.findIndex(
@@ -435,8 +430,8 @@ export function createSessionFork({
               source_session_id: original.id,
               root_session_id: forkLineage?.rootSessionID ?? original.id,
               boundary_mode: boundaryMode,
-              settled_only: requestedSettledOnly,
-              ...(boundaryMode !== requestedBoundaryMode && { implicit_boundary: true }),
+              settled_only: intent.settledOnly,
+              ...(boundaryMode !== intent.boundaryMode && { implicit_boundary: true }),
               ...(createdWorktree && { generated_worktree: true }),
               ...(forkPointMessageID ? { fork_point_message_id: forkPointMessageID } : {}),
               inherited_message_count: clones.length,

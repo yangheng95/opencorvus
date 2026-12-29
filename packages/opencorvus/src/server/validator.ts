@@ -71,14 +71,14 @@ function contextWithoutQueryKeys(c: Context, omitted: ReadonlySet<string>): Cont
 const fatalUtf8Decoder = new TextDecoder("utf-8", { fatal: true })
 const JSON_MEDIA_TYPE_PATTERN = /^application\/(?:[a-z0-9.+-]+\+)?json$/i
 
-async function decodeValidatedJsonBodyText(
+async function decodeValidatedJsonText(
   request: Request,
-  options?: { clone?: boolean; optional?: boolean },
+  options?: { invalidMessage?: string },
 ): Promise<{ text: string; byteLength: number }> {
   let bytes: ArrayBuffer
   let text: string
   try {
-    bytes = await (options?.clone ? request.clone() : request).arrayBuffer()
+    bytes = await request.arrayBuffer()
     text = fatalUtf8Decoder.decode(bytes)
   } catch (error) {
     if (error instanceof TypeError) {
@@ -88,8 +88,7 @@ async function decodeValidatedJsonBodyText(
     }
     throw error
   }
-  const byteLength = bytes.byteLength
-  if (byteLength > 0) {
+  if (bytes.byteLength > 0) {
     const mediaType = request.headers.get("content-type")?.split(";", 1)[0]?.trim() ?? ""
     if (!JSON_MEDIA_TYPE_PATTERN.test(mediaType)) {
       throw new HTTPException(400, {
@@ -103,19 +102,27 @@ async function decodeValidatedJsonBodyText(
       })
     }
   }
-  return { text, byteLength }
+  return { text, byteLength: bytes.byteLength }
+}
+
+function parseJsonBodyText(text: string, invalidMessage?: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    throw new HTTPException(400, {
+      res: Response.json(badRequestBody(invalidMessage ?? "Malformed JSON in request body"), { status: 400 }),
+    })
+  }
 }
 
 export async function validateJsonRequestBody<S extends z.ZodType>(request: Request, schema: S): Promise<z.output<S>> {
-  const { text } = await decodeValidatedJsonBodyText(request)
-  let body: unknown
-  try {
-    body = JSON.parse(text)
-  } catch {
+  const { text, byteLength } = await decodeValidatedJsonText(request)
+  if (byteLength === 0) {
     throw new HTTPException(400, {
       res: Response.json(badRequestBody("Malformed JSON in request body"), { status: 400 }),
     })
   }
+  const body = parseJsonBodyText(text)
   const parsed = schema.safeParse(body)
   if (!parsed.success) {
     throw new HTTPException(400, {
@@ -130,17 +137,9 @@ export async function validateOptionalJsonRequestBody<S extends z.ZodType>(
   schema: S,
   options?: { defaultValue?: unknown; invalidMessage?: string },
 ): Promise<z.output<S>> {
-  const { text, byteLength } = await decodeValidatedJsonBodyText(request, { optional: true })
-  let body: unknown = options?.defaultValue ?? {}
-  if (byteLength > 0) {
-    try {
-      body = JSON.parse(text)
-    } catch {
-      throw new HTTPException(400, {
-        res: Response.json(badRequestBody(options?.invalidMessage ?? "Malformed JSON in request body"), { status: 400 }),
-      })
-    }
-  }
+  const { text, byteLength } = await decodeValidatedJsonText(request, options)
+  const defaultValue = options && "defaultValue" in options ? options.defaultValue : {}
+  const body = byteLength > 0 ? parseJsonBodyText(text, options?.invalidMessage) : defaultValue
   const parsed = schema.safeParse(body)
   if (!parsed.success) {
     const detail = parsed.error.issues[0]?.message
@@ -155,11 +154,27 @@ export async function validateOptionalJsonRequestBody<S extends z.ZodType>(
   return parsed.data
 }
 
+export const jsonBodyRequired = Symbol.for("opencorvus.jsonBodyRequired")
+
 const EmptyOptionalJsonBody = z.object({}).strict()
 
 export const validateEmptyOptionalJsonBody: MiddlewareHandler = async (c, next) => {
   await validateOptionalJsonRequestBody(c.req.raw, EmptyOptionalJsonBody)
   return next()
+}
+;(validateEmptyOptionalJsonBody as unknown as Record<symbol, unknown>)[jsonBodyRequired] = () => false
+
+function parseOptionalEmptySchema(schema: unknown): { ok: true; data: unknown } | { ok: false } {
+  if (!schema || typeof schema !== "object") return { ok: false }
+  const candidate = schema as { safeParse?: (input: unknown) => { success: boolean; data?: unknown } }
+  if (typeof candidate.safeParse !== "function") return { ok: false }
+  const asUndefined = candidate.safeParse(undefined)
+  if (asUndefined.success) return { ok: true, data: asUndefined.data }
+  // Align with server/openapi.ts (`markRequiredJsonRequestBodies`): a JSON object
+  // schema whose every property is optional advertises an optional requestBody, so
+  // 0-byte `application/json` bodies from SDK/ACP clients validate identically to `{}`.
+  const asEmptyObject = candidate.safeParse({})
+  return asEmptyObject.success ? { ok: true, data: asEmptyObject.data } : { ok: false }
 }
 
 export function validator<
@@ -171,12 +186,24 @@ export function validator<
   })
   if (target === "json") {
     const wrapped: MiddlewareHandler = async (c, next) => {
-      await decodeValidatedJsonBodyText(c.req.raw, { clone: true })
+      const { byteLength } = await decodeValidatedJsonText(c.req.raw.clone())
+      if (byteLength === 0) {
+        const empty = parseOptionalEmptySchema(schema)
+        if (empty.ok) {
+          ;(c.req as unknown as { addValidatedData(target: "json", data: unknown): void }).addValidatedData(
+            "json",
+            empty.data,
+          )
+          return next()
+        }
+        return c.json(badRequestBody("Malformed JSON in request body"), 400)
+      }
       return inner(c, next)
     }
     for (const symbol of Object.getOwnPropertySymbols(inner)) {
       ;(wrapped as unknown as Record<symbol, unknown>)[symbol] = (inner as unknown as Record<symbol, unknown>)[symbol]
     }
+    ;(wrapped as unknown as Record<symbol, unknown>)[jsonBodyRequired] = () => !parseOptionalEmptySchema(schema).ok
     return wrapped as typeof inner
   }
   if (target !== "query") {

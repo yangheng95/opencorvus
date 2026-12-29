@@ -481,7 +481,8 @@ export function createScheduledAutomationsController(
   })
 
   return {
-    refs, loading, saving, busyAction, runningAutomationID, hasUnconfirmedRun, showForm, creating, editDirty, displayedError,
+    refs, loading, saving, busyAction, runningAutomationID, hasUnconfirmedRun, showForm, creating, editDirty,
+    formDirty: reads.formDirty, displayedError,
     initialLoadError, feedbackRetryPending, statusNeedsCheck, deletionNeedsRetry, listActionDisabled,
     automationsByID, selectedID, selected, selectedRunState, ...list, clearFilters,
     loadRuns, selectAutomation, beginCreate, beginSuggestion, returnToList, beginEdit, cancelForm,

@@ -1,24 +1,12 @@
+import { parseTelegramChatId, parseTelegramReplyMessageId } from "@opencorvus-ai/channel-config"
 import { providerError, providerReceipt } from "../adapter"
 import { Bot, GrammyError, InputFile } from "grammy"
 import { createHttpAudioSource } from "./audio-download"
 import type { AudioAttachment, ChannelAdapter, IncomingMessage, MessageHandler } from "../adapter"
 import { assertSTTAudioSize } from "../stt/limits"
 
-function parseTelegramChatId(channel: string): number {
-  const trimmed = channel.trim()
-  if (!/^-?\d+$/.test(trimmed)) throw new Error(`Invalid Telegram chat id: ${channel}`)
-  const parsed = Number(trimmed)
-  if (!Number.isSafeInteger(parsed)) throw new Error(`Invalid Telegram chat id: ${channel}`)
-  return parsed
-}
-
 function parseOptionalMessageId(thread: string): number | undefined {
-  if (thread === "") return undefined
-  const id = Number(thread)
-  if (typeof thread !== "string" || !Number.isSafeInteger(id) || id <= 0 || String(id) !== thread) {
-    throw new TypeError("Invalid Telegram reply message id")
-  }
-  return id
+  return parseTelegramReplyMessageId(thread)
 }
 
 function classifyTelegramSendError(action: string, error: unknown): never {

@@ -5,6 +5,7 @@ import { encodeBasicAuthHeader } from "@opencorvus-ai/util/base64"
 import { DEFAULT_SERVER_URL } from "./defaults.js"
 import { createClient } from "./gen/client/client.gen.js"
 import { type Config } from "./gen/client/types.gen.js"
+import { mergeHeaders } from "./gen/client/utils.gen.js"
 import { OpenCorvusClient as GeneratedOpenCorvusClient } from "./gen/sdk.gen.js"
 import { isTaskRecordReadRoute, routeRequiresProjectDirectory } from "./route-policy.js"
 
@@ -26,7 +27,7 @@ export type OpenCorvusClientConfig = Config & {
 }
 
 function headerBag(headers: Config["headers"]) {
-  return new Headers(headers as HeadersInit | undefined)
+  return mergeHeaders(headers)
 }
 
 function withDirectoryQuery(request: Request, directory: string, route: string) {

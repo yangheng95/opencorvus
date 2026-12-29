@@ -29,6 +29,7 @@ import { Instance, runInActiveInstanceActivityIfPresent } from "../project/insta
 import path from "path"
 import { realpathSync } from "node:fs"
 import { Filesystem } from "@/util/filesystem"
+import { canonicalJSONValue } from "@/util/canonical-digest"
 import { fn } from "@opencorvus-ai/util/fn"
 import { SessionPromptState } from "./prompt/state"
 import { HostProcessingFaultError } from "@/llm/host-fault"
@@ -39,6 +40,7 @@ import {
 } from "./deletion-cleanup"
 import { sessionDeletionEventIDInTransaction } from "./retention-read"
 import { SessionForkLineage, resolveSessionCacheAffinityKey, sessionForkLineage } from "./fork-lineage"
+import { isWellFormedUnicode, LONE_SURROGATE_MESSAGE, nonBlankUnicodeString } from "@/util/unicode-schema"
 import * as model from "./session-model"
 import * as relocation from "./session-relocation"
 import * as queries from "./session-queries"
@@ -100,7 +102,11 @@ export namespace Session {
 
   export const Event = config.Event
 
-  export const TitleSchema = z.string().trim().min(1).max(200)
+  const titleLimit = 200
+  export const TitleSchema = nonBlankUnicodeString({
+    maxLength: titleLimit,
+    blankMessage: "Session title must not be empty or whitespace-only",
+  })
 
   export const ProvisionReplayConflictError = NamedError.create(
     "SessionProvisionReplayConflictError",
@@ -205,22 +211,35 @@ export namespace Session {
   export const create = fn(
     z.object({
       kind: Info.shape.kind,
-      parentID: Identifier.schema("session").optional(),
-      title: TitleSchema.optional(),
+      parentID: Info.shape.parentID,
+      // Retain the exact requested title until the keyed receipt is captured.
+      title: z.string().min(1).max(titleLimit).regex(/\S/, "Session title must not be empty or whitespace-only").refine(isWellFormedUnicode, LONE_SURROGATE_MESSAGE).optional(),
       permission: Info.shape.permission,
-      metadata: Info.shape.metadata,
-    }),
+      metadata: model.CreateMetadata,
+    }).superRefine(model.validateKindParent),
     async (input) => {
       return createNext({
         kind: input.kind,
         parentID: input.parentID,
         directory: Instance.directory,
-        title: input.title,
+        title: input.title?.trim(),
         permission: input.permission,
         metadata: input.metadata,
       })
     },
   )
+
+  function createIntent(input: z.infer<typeof create.schema>, directory: string) {
+    return {
+      version: 1 as const,
+      kind: input.kind,
+      parentID: input.parentID ?? null,
+      directory,
+      ...(input.title !== undefined && { requestedTitle: input.title }),
+      permission: input.permission ?? null,
+      metadata: input.metadata ?? null,
+    }
+  }
 
   export async function createWithRequestID(input: z.infer<typeof create.schema> & { requestID: string }): Promise<Info> {
     const parsed = create.schema.parse(input)
@@ -229,25 +248,25 @@ export namespace Session {
     const projectID = Instance.project.id
     const directory = Instance.directory
     const id = Identifier.deterministic("session", JSON.stringify(["session_create", projectID, requestID]))
+    const intent = createIntent(parsed, directory)
     const existing = (db: Database.TxOrDb): Info | undefined => {
-      try {
-        const live = readLiveInTransaction(db, { sessionID: id, projectID })
-        if (live.kind !== parsed.kind || live.parentID !== parsed.parentID || live.directory !== directory) {
-          throw new CreateReplayConflictError({
-            sessionID: id,
-            requestID,
-            message: `Session request ID ${requestID} is already bound to different session creation semantics`,
-          })
-        }
-        return live
-      } catch (error) {
-        if (!(error instanceof NotFoundError)) throw error
-      }
       if (sessionDeletionEventIDInTransaction(db, id)) {
         throw new ProjectConversationCreationUnavailableError({
           message: "The session created for this request ID was deleted.",
           sessionID: id,
         })
+      }
+      const row = db.select({ metadata: SessionTable.metadata }).from(SessionTable).where(eq(SessionTable.id, id)).get()
+      if (row) {
+        const recorded = row.metadata?.[model.CREATE_INTENT_KEY]
+        if (recorded === undefined || canonicalJSONValue(recorded) !== canonicalJSONValue(intent)) {
+          throw new CreateReplayConflictError({
+            sessionID: id,
+            requestID,
+            message: `Session request ID ${requestID} cannot be matched to the original creation input.`,
+          })
+        }
+        return readLiveInTransaction(db, { sessionID: id, projectID })
       }
       if (Identifier.isCanonical("message", requestID)) {
         const claimed = db
@@ -261,17 +280,13 @@ export namespace Session {
       }
       return undefined
     }
-    return createNext(
-      {
-        id,
-        kind: parsed.kind,
-        parentID: parsed.parentID,
-        directory,
-        title: parsed.title,
-        permission: parsed.permission,
-        metadata: parsed.metadata,
-      },
-      existing,
+    // Resolve replays before parent admission, then recheck under the writer
+    // lock because another process can create or delete while preparation yields.
+    const prior = Database.readSnapshot(existing)
+    if (prior) return prior
+    const prepared = await prepareNext({ ...parsed, title: parsed.title?.trim(), id, directory })
+    return Database.immediateTransaction(db =>
+      existing(db) ?? persistPreparedNextInTransaction(db, prepared, undefined, undefined, { createIntent: intent }),
     )
   }
 
@@ -332,16 +347,21 @@ export namespace Session {
     result: Info,
     signal?: AbortSignal,
     inheritedPin?: Record<string, unknown> | null,
-    options?: { origin?: SessionCreationOrigin },
+    options?: { origin?: SessionCreationOrigin; createIntent?: ReturnType<typeof createIntent> },
   ): Info {
     const origin = options?.origin ?? "live"
     // Preparation can yield during lineage checks or while creating an isolated worktree.
     signal?.throwIfAborted()
+    model.SessionWrite.parse(result)
+    const metadata = model.publicSessionMetadata(result.metadata)
+    if (metadata !== result.metadata) result = { ...result, metadata }
     Project.assertDirectoryOwnerAdmissionOpen(db, result.projectID, result.directory)
     assertSessionDeletionAdmissionInTransaction(db, result.id)
     if (result.parentID) assertSessionDeletionAdmissionInTransaction(db, result.parentID)
     const replayPin = bindReplaySession(db, result)
-    db.insert(SessionTable).values(toRow(result)).run()
+    const row = toRow(result)
+    if (options?.createIntent) row.metadata = { ...row.metadata, [model.CREATE_INTENT_KEY]: options.createIntent }
+    db.insert(SessionTable).values(row).run()
     if (replayPin) persistGenomePin(db, result.id, replayPin)
     else {
       // A fork captures its source under the history read transaction. Null
@@ -420,6 +440,8 @@ export namespace Session {
   export const mergeConfigOverlayInProject = config.mergeConfigOverlayInProject
   export const replaceRootPromptProfile = config.replaceRootPromptProfile
   export const mergeConfigOverlay = config.mergeConfigOverlay
+  export const listLiveRootSessionSkillMounts = config.listLiveRootSessionSkillMounts
+  export const reconcileSessionSkillMountsInProject = config.reconcileSessionSkillMountsInProject
 
   export const statusInProject = queries.statusInProject
   export const rootSessionsByID = queries.rootSessionsByID
@@ -480,7 +502,7 @@ export namespace Session {
   export const importSnapshot = fn(
     z.object({
       schemaVersion: z.unknown().optional(),
-      info: Info,
+      info: Info.superRefine(model.validateSessionWrite),
       messages: z.array(Message.WithParts).superRefine((messages, ctx) => {
         const seen = new Set<string>()
         const sessionIDSchema = Identifier.canonicalSchema("session")
@@ -552,13 +574,6 @@ export namespace Session {
       attachments: z.array(SessionSnapshotAttachment).optional(),
       artifacts: z.array(InteractiveArtifactRecord).optional(),
     }).superRefine((snapshot, ctx) => {
-      if (snapshot.info.kind === "root" && snapshot.info.parentID) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["info", "parentID"],
-          message: `Child session ${snapshot.info.id} cannot have kind="root"`,
-        })
-      }
       for (const [index, { info }] of snapshot.messages.entries()) {
         const violation = validateSessionMessageRole({
           sessionID: snapshot.info.id,

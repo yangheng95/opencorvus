@@ -52,6 +52,8 @@ export type MarkdownRenderedHandler = (
   revealSection: (fragment: string, moveFocus: boolean) => "found" | "missing" | "render-failed",
 ) => void
 
+export type MarkdownSectionNavigateHandler = (result: "found" | "missing", fragment: string) => void
+
 export interface MarkdownNavigation {
   sections: readonly { label: string; fragment: string; depth: number }[]
   revealSection: (fragment: string) => boolean
@@ -85,6 +87,7 @@ function StreamingMarkdownPart(props: {
   images?: MarkdownImageReader
   onFileLink?: MarkdownFileLinkHandler
   onRendered?: MarkdownRenderedHandler
+  onSectionNavigate?: MarkdownSectionNavigateHandler
   onNavigationReady?: (navigation: MarkdownNavigation | undefined) => void
 }) {
   const { frozenHtml, pending, error } = props.model ?? createStreamingTextPartModel(props)
@@ -142,7 +145,9 @@ function StreamingMarkdownPart(props: {
     const href = anchor.getAttribute("href") ?? ""
     if (!href.startsWith("#") || href.length < 2) return
     event.preventDefault()
-    revealMarkdownSection(owner, href.slice(1))
+    const fragment = href.slice(1)
+    const found = revealMarkdownSection(owner, fragment)
+    props.onSectionNavigate?.(found ? "found" : "missing", fragment)
   }
 
   return (
@@ -243,8 +248,24 @@ function StreamingMarkdownPart(props: {
 export function StaticTextPart(props: {
   model?: ReturnType<typeof createStreamingTextPartModel>
   onTask?: (task: TaskMarker, source: string) => boolean
-  text: string; images?: MarkdownImageReader; onFileLink?: MarkdownFileLinkHandler; onRendered?: MarkdownRenderedHandler;
-  onNavigationReady?: (navigation: MarkdownNavigation | undefined) => void }) {
-  return <StreamingMarkdownPart document={!!props.onNavigationReady} model={props.model} onTask={props.onTask} text={props.text} images={props.images} onFileLink={props.onFileLink} onRendered={props.onRendered}
-    onNavigationReady={props.onNavigationReady} />
+  text: string
+  images?: MarkdownImageReader
+  onFileLink?: MarkdownFileLinkHandler
+  onRendered?: MarkdownRenderedHandler
+  onSectionNavigate?: MarkdownSectionNavigateHandler
+  onNavigationReady?: (navigation: MarkdownNavigation | undefined) => void
+}) {
+  return (
+    <StreamingMarkdownPart
+      document={!!props.onNavigationReady}
+      model={props.model}
+      onTask={props.onTask}
+      text={props.text}
+      images={props.images}
+      onFileLink={props.onFileLink}
+      onRendered={props.onRendered}
+      onSectionNavigate={props.onSectionNavigate}
+      onNavigationReady={props.onNavigationReady}
+    />
+  )
 }

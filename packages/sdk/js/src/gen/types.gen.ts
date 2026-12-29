@@ -417,11 +417,29 @@ export type BrowserOperationError = {
       | "BROWSER_ACTION_FAILED"
       | "BROWSER_OPERATION_TIMEOUT"
       | "BROWSER_WORKER_ERROR"
-    details: {
+    details?: {
       [key: string]: unknown
     }
     message: string
   }
+  error: Array<{
+    code:
+      | "BROWSER_DISABLED"
+      | "BROWSER_SESSION_NOT_FOUND"
+      | "BROWSER_TAB_NOT_FOUND"
+      | "STALE_SNAPSHOT"
+      | "BROWSER_ORIGIN_BLOCKED"
+      | "BROWSER_SSRF_BLOCKED"
+      | "BROWSER_HUMAN_TAKEOVER"
+      | "BROWSER_REQUEST_CANCELLED"
+      | "BROWSER_STORAGE_EXPORT_FORBIDDEN"
+      | "BROWSER_ATTACH_FAILED"
+      | "BROWSER_WEBMCP_UNAVAILABLE"
+      | "BROWSER_ACTION_FAILED"
+      | "BROWSER_OPERATION_TIMEOUT"
+      | "BROWSER_WORKER_ERROR"
+    message: string
+  }>
   success: false
 }
 
@@ -440,6 +458,17 @@ export type ChannelAttachmentConfigError = {
     message: string
   }
   name: "ChannelAttachmentConfigError"
+}
+
+export type ChannelBindingTargetUnavailableError = {
+  data: {
+    channel: string
+    message: string
+    platform: string
+    taskID: string
+    thread: string
+  }
+  name: "ChannelBindingTargetUnavailableError"
 }
 
 /**
@@ -617,6 +646,16 @@ export type ChannelIngressConflict =
       }
       name: "ChannelIngressProjectContextConflictError"
     }
+  | TaskChannelBindingProjectConflictError
+  | TaskGlobalProjectBindingError
+
+export type ChannelIngressValidationError = {
+  data: {
+    message: string
+    path: string
+  }
+  name: "ChannelIngressValidationError"
+}
 
 export type ChannelRuntimeSnapshot = {
   channels: Array<string>
@@ -922,6 +961,49 @@ export type ComputerHealthReport = {
     discovery: boolean
   }
   schema_version: string
+}
+
+export type ComputerOperationError = {
+  data: {
+    code:
+      | "COMPUTER_DISABLED"
+      | "COMPUTER_SESSION_NOT_FOUND"
+      | "COMPUTER_SESSION_IDENTITY_MISMATCH"
+      | "STALE_OBSERVATION"
+      | "COMPUTER_INPUT_OUT_OF_BOUNDS"
+      | "COMPUTER_RUN_REVOKED"
+      | "COMPUTER_OUTCOME_UNKNOWN"
+      | "COMPUTER_SELF_CONTROL_FORBIDDEN"
+      | "COMPUTER_SENSITIVE_APP_DENIED"
+      | "COMPUTER_TARGET_OCCLUDED"
+      | "COMPUTER_DESKTOP_NOT_ESCALATED"
+      | "COMPUTER_BACKGROUND_UNAVAILABLE"
+      | "COMPUTER_UNSUPPORTED_ACTION"
+      | "COMPUTER_BACKEND_ERROR"
+    details?: {
+      [key: string]: unknown
+    }
+    message: string
+  }
+  error: Array<{
+    code:
+      | "COMPUTER_DISABLED"
+      | "COMPUTER_SESSION_NOT_FOUND"
+      | "COMPUTER_SESSION_IDENTITY_MISMATCH"
+      | "STALE_OBSERVATION"
+      | "COMPUTER_INPUT_OUT_OF_BOUNDS"
+      | "COMPUTER_RUN_REVOKED"
+      | "COMPUTER_OUTCOME_UNKNOWN"
+      | "COMPUTER_SELF_CONTROL_FORBIDDEN"
+      | "COMPUTER_SENSITIVE_APP_DENIED"
+      | "COMPUTER_TARGET_OCCLUDED"
+      | "COMPUTER_DESKTOP_NOT_ESCALATED"
+      | "COMPUTER_BACKGROUND_UNAVAILABLE"
+      | "COMPUTER_UNSUPPORTED_ACTION"
+      | "COMPUTER_BACKEND_ERROR"
+    message: string
+  }>
+  success: false
 }
 
 export type Config = {
@@ -3682,6 +3764,9 @@ export type GlobalSession = {
     | "visual-qa"
     | "system"
   metadata?: {
+    delegation?: {
+      [key: string]: unknown
+    }
     [key: string]: unknown
   }
   parentID?: string
@@ -5157,6 +5242,8 @@ export type MessageAbortedError = {
         | "orchestrator.abort_cascade"
         | "orchestrator.inactivity"
         | "delegate_agent.parent_signal"
+        | "delegate_agent.cancel"
+        | "delegate_agent.discard"
         | "engine.child_execution_abort"
         | "dispatch.preparation"
         | "runtime.prompt_owner"
@@ -7252,6 +7339,9 @@ export type Session = {
     | "visual-qa"
     | "system"
   metadata?: {
+    delegation?: {
+      [key: string]: unknown
+    }
     [key: string]: unknown
   }
   parentID?: string
@@ -8116,6 +8206,8 @@ export type SessionStatus =
           | "orchestrator.abort_cascade"
           | "orchestrator.inactivity"
           | "delegate_agent.parent_signal"
+          | "delegate_agent.cancel"
+          | "delegate_agent.discard"
           | "engine.child_execution_abort"
           | "dispatch.preparation"
           | "runtime.prompt_owner"
@@ -8451,6 +8543,19 @@ export type TaskBoundSessionForkError = {
     taskID: string
   }
   name: "TaskBoundSessionForkError"
+}
+
+export type TaskChannelBindingProjectConflictError = {
+  data: {
+    activeProjectID: string
+    channel: string
+    message: string
+    platform: string
+    projectID: string
+    taskID: string
+    thread: string
+  }
+  name: "TaskChannelBindingProjectConflictError"
 }
 
 export type TaskDeleteResult =
@@ -12209,6 +12314,11 @@ export type ChannelDeliveryData = {
           kind: "begin"
         }
       | {
+          evidence: string
+          id: number
+          kind: "reject_local"
+        }
+      | {
           attempt: string
           evidence: string
           id: number
@@ -12268,9 +12378,14 @@ export type ChannelDeliveryData = {
 
 export type ChannelDeliveryErrors = {
   /**
-   * Bad request
+   * Invalid channel delivery command or destination address
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | ChannelIngressValidationError
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -12312,7 +12427,16 @@ export type ChannelDeliveryResponses = {
       resultID?: string
       thread: string
     }>
-    status: "page" | "claimed" | "conflict" | "pending" | "confirmed" | "queued" | "duplicate" | "incomplete"
+    status:
+      | "page"
+      | "claimed"
+      | "conflict"
+      | "pending"
+      | "confirmed"
+      | "rejected_local"
+      | "queued"
+      | "duplicate"
+      | "incomplete"
   }
 }
 
@@ -12383,9 +12507,32 @@ export type ChannelMessageData = {
 
 export type ChannelMessageErrors = {
   /**
-   * Bad request
+   * Invalid channel message request, destination address, attachment, or unavailable provider model
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | ChannelIngressValidationError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderModelNotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigCandidateValidationError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissingModelConfigError"
+      }
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -12395,9 +12542,46 @@ export type ChannelMessageErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * The original outcome is unknown, still processing, has a different payload, or belongs to a conflicting project occurrence.
+   * Task not found in the current project
    */
-  409: ChannelIngressConflict
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
+  /**
+   * The original outcome is unknown, still processing, has a different payload, or belongs to a conflicting project, channel binding, or control request
+   */
+  409:
+    | ChannelIngressConflict
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ControlMessageRequestConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ControlExecutionInterruptedError"
+      }
+  /**
+   * Bound task or accepted control conversation is no longer available
+   */
+  410:
+    | ChannelBindingTargetUnavailableError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ControlMessageOwnerDeletedError"
+      }
+  /**
+   * Upstream provider failed while handling channel control message
+   */
+  502: ControlProviderError
 }
 
 export type ChannelMessageError = ChannelMessageErrors[keyof ChannelMessageErrors]
@@ -14090,9 +14274,14 @@ export type ComputerHealthData = {
 
 export type ComputerHealthErrors = {
   /**
-   * Bad request
+   * Invalid request or computer operation failure
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | ComputerOperationError
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -14141,9 +14330,14 @@ export type ComputerReturnData = {
 
 export type ComputerReturnErrors = {
   /**
-   * Bad request
+   * Invalid request or computer operation failure
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | ComputerOperationError
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -14210,9 +14404,14 @@ export type ComputerStatusData = {
 
 export type ComputerStatusErrors = {
   /**
-   * Bad request
+   * Invalid request or computer operation failure
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | ComputerOperationError
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -14279,9 +14478,14 @@ export type ComputerTakeoverData = {
 
 export type ComputerTakeoverErrors = {
   /**
-   * Bad request
+   * Invalid request or computer operation failure
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | ComputerOperationError
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -20559,9 +20763,32 @@ export type GatewayChannelMessageData = {
 
 export type GatewayChannelMessageErrors = {
   /**
-   * Bad request
+   * Invalid channel message request, destination address, attachment, or unavailable provider model
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | ChannelIngressValidationError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderModelNotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigCandidateValidationError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissingModelConfigError"
+      }
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -20571,9 +20798,46 @@ export type GatewayChannelMessageErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * The original outcome is unknown, still processing, has a different payload, or belongs to a conflicting project occurrence.
+   * Task not found in the current project
    */
-  409: ChannelIngressConflict
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
+  /**
+   * The original outcome is unknown, still processing, has a different payload, or belongs to a conflicting project, channel binding, or control request
+   */
+  409:
+    | ChannelIngressConflict
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ControlMessageRequestConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ControlExecutionInterruptedError"
+      }
+  /**
+   * Bound task or accepted control conversation is no longer available
+   */
+  410:
+    | ChannelBindingTargetUnavailableError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ControlMessageOwnerDeletedError"
+      }
+  /**
+   * Upstream provider failed while handling channel control message
+   */
+  502: ControlProviderError
 }
 
 export type GatewayChannelMessageError = GatewayChannelMessageErrors[keyof GatewayChannelMessageErrors]
@@ -21648,6 +21912,34 @@ export type GatewayControlActionErrors = {
         }
         name: "PublicSessionPromptIdentityConflictError"
       }
+  /**
+   * Accepted task creation target or draft is no longer available
+   */
+  410:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskCreationAcceptedTargetUnavailableError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "GlobalCreationAcceptedTargetUnavailableError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "GlobalCreationAllocatedProjectUnavailableError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissionDraftCreationUnavailableError"
+      }
 }
 
 export type GatewayControlActionError = GatewayControlActionErrors[keyof GatewayControlActionErrors]
@@ -21893,21 +22185,37 @@ export type GatewayRsiAssetResponses = {
 export type GatewayRsiAssetResponse = GatewayRsiAssetResponses[keyof GatewayRsiAssetResponses]
 
 export type GatewayRsiEditAssetData = {
-  body: {
-    content: string | null
-    expected: RsiDeploymentRef
-    extraEdits?: Array<{
-      content: string | null
-      path: string
-    }>
-    hypothesis?: string
-    idempotencyKey: string
-    microToolSource?: string | null
-    path: string
-    projectID: string | null
-    scope: "global" | "project"
-    title: string
-  }
+  body:
+    | {
+        content: string | null
+        expected: RsiDeploymentRef
+        extraEdits?: Array<{
+          content: string | null
+          path: string
+        }>
+        hypothesis?: string
+        idempotencyKey: string
+        microToolSource?: string | null
+        path: string
+        projectID: null
+        scope: "global"
+        title: string
+      }
+    | {
+        content: string | null
+        expected: RsiDeploymentRef
+        extraEdits?: Array<{
+          content: string | null
+          path: string
+        }>
+        hypothesis?: string
+        idempotencyKey: string
+        microToolSource?: string | null
+        path: string
+        projectID: string
+        scope: "project"
+        title: string
+      }
   path?: never
   query?: never
   url: "/gateway/rsi/assets/edit"
@@ -21968,16 +22276,27 @@ export type GatewayRsiEditAssetResponses = {
 export type GatewayRsiEditAssetResponse = GatewayRsiEditAssetResponses[keyof GatewayRsiEditAssetResponses]
 
 export type GatewayRsiResolveBudgetData = {
-  body: {
-    action: "settle_uncertain" | "acknowledge_overrun"
-    callID: string
-    expected: RsiDeploymentRef
-    idempotencyKey: string
-    projectID: string | null
-    reason: string
-    resolvedMicroUsd?: number
-    scope: "global" | "project"
-  }
+  body:
+    | {
+        action: "settle_uncertain" | "acknowledge_overrun"
+        callID: string
+        expected: RsiDeploymentRef
+        idempotencyKey: string
+        projectID: null
+        reason: string
+        resolvedMicroUsd?: number
+        scope: "global"
+      }
+    | {
+        action: "settle_uncertain" | "acknowledge_overrun"
+        callID: string
+        expected: RsiDeploymentRef
+        idempotencyKey: string
+        projectID: string
+        reason: string
+        resolvedMicroUsd?: number
+        scope: "project"
+      }
   path?: never
   query?: never
   url: "/gateway/rsi/budget/resolve"
@@ -22328,72 +22647,139 @@ export type GatewayRsiEventsResponses = {
 export type GatewayRsiEventsResponse = GatewayRsiEventsResponses[keyof GatewayRsiEventsResponses]
 
 export type GatewayRsiEvolveData = {
-  body: {
-    curation?: RsiCurationBrief
-    expected: RsiDeploymentRef
-    idempotencyKey: string
-    maxTier?: 1 | 2 | 3 | 4
-    mode?: "curate" | "crystallize" | "evolve" | "prune" | "qualify" | "ablate"
-    note?: string
-    occurrenceID?: string
-    projectID: string | null
-    qualification?: {
-      authorized: true
-      bucket: "hot" | "anchor_holdout" | "ood_holdout" | "meta_holdout"
-      domain?: "coding" | "research" | "analysis" | "task_recovery" | "mission_coordination" | "tool_compilation"
-      familyID: string
-      /**
-       * Authorize project workspace replays to reuse the first session prompt's frozen memory, including any injected user preferences.
-       */
-      includeInitialSessionMemory?: true
-      sourceOccurrenceIDs: Array<string>
-      verifier:
-        | {
-            checkerID: "artifact-content"
-            checkerRevision: "1"
-            /**
-             * Non-empty list of JSON-serialized workspace artifact expectations, e.g. '{"path":"out.txt","format":"text","content":"ok\n"}'. Each entry must fail on `failureRef` and pass on `successRef`.
-             */
-            expectedArtifactRefs: Array<string>
-            /**
-             * Pre-change frozen workspace snapshot tree OID from overview `replaySources.initialTree` (the before-state where expected artifacts must not yet pass).
-             */
-            failureRef: string
-            kind: "workspace"
-            /**
-             * When set to "snapshot_transition", verifies that `expectedArtifactRefs` fail against the frozen `failureRef` tree (`replaySources.initialTree`) and pass against the `successRef` delivery snapshot (`replaySources.delivery`).
-             */
-            proof?: "snapshot_transition"
-            /**
-             * Terminal assistant message ID from overview `replaySources.delivery` identifying the recorded post-change workspace snapshot (must differ from `failureRef`).
-             */
-            successRef: string
-          }
-        | {
-            cases: Array<{
-              category: "normal" | "boundary" | "domain_error" | "holdout"
-              expectedEffects: Array<string>
-              expectedOutput: unknown
-              input: {
-                [key: string]: unknown
+  body:
+    | (unknown & {
+        curation?: RsiCurationBrief
+        expected: RsiDeploymentRef
+        idempotencyKey: string
+        maxTier?: 1 | 2 | 3 | 4
+        mode?: "curate" | "crystallize" | "evolve" | "prune" | "qualify" | "ablate"
+        note?: string
+        occurrenceID?: string
+        projectID: null
+        qualification?: {
+          authorized: true
+          bucket: "hot" | "anchor_holdout" | "ood_holdout" | "meta_holdout"
+          domain?: "coding" | "research" | "analysis" | "task_recovery" | "mission_coordination" | "tool_compilation"
+          familyID: string
+          /**
+           * Authorize project workspace replays to reuse the first session prompt's frozen memory, including any injected user preferences.
+           */
+          includeInitialSessionMemory?: true
+          sourceOccurrenceIDs: Array<string>
+          verifier:
+            | {
+                checkerID: "artifact-content"
+                checkerRevision: "1"
+                /**
+                 * Non-empty list of JSON-serialized workspace artifact expectations, e.g. '{"path":"out.txt","format":"text","content":"ok\n"}'. Each entry must fail on `failureRef` and pass on `successRef`.
+                 */
+                expectedArtifactRefs: Array<string>
+                /**
+                 * Pre-change frozen workspace snapshot tree OID from overview `replaySources.initialTree` (the before-state where expected artifacts must not yet pass).
+                 */
+                failureRef: string
+                kind: "workspace"
+                /**
+                 * When set to "snapshot_transition", verifies that `expectedArtifactRefs` fail against the frozen `failureRef` tree (`replaySources.initialTree`) and pass against the `successRef` delivery snapshot (`replaySources.delivery`).
+                 */
+                proof?: "snapshot_transition"
+                /**
+                 * Terminal assistant message ID from overview `replaySources.delivery` identifying the recorded post-change workspace snapshot (must differ from `failureRef`).
+                 */
+                successRef: string
               }
-            }>
-            kind: "micro_tool"
-            toolID: string
-          }
-        | {
-            dimensions: Array<string>
-            kind: "multi_turn_rubric"
-            minScore: number
-            requiredEvidence: Array<string>
-            rubricID: string
-          }
-    }
-    scope: "global" | "project"
-    sessionID?: string
-    skillName?: string
-    targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
-  }
+            | {
+                cases: Array<{
+                  category: "normal" | "boundary" | "domain_error" | "holdout"
+                  expectedEffects: Array<string>
+                  expectedOutput: unknown
+                  input: {
+                    [key: string]: unknown
+                  }
+                }>
+                kind: "micro_tool"
+                toolID: string
+              }
+            | {
+                dimensions: Array<string>
+                kind: "multi_turn_rubric"
+                minScore: number
+                requiredEvidence: Array<string>
+                rubricID: string
+              }
+        }
+        scope: "global"
+        sessionID?: string
+        skillName?: string
+        targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
+      })
+    | (unknown & {
+        curation?: RsiCurationBrief
+        expected: RsiDeploymentRef
+        idempotencyKey: string
+        maxTier?: 1 | 2 | 3 | 4
+        mode?: "curate" | "crystallize" | "evolve" | "prune" | "qualify" | "ablate"
+        note?: string
+        occurrenceID?: string
+        projectID: string
+        qualification?: {
+          authorized: true
+          bucket: "hot" | "anchor_holdout" | "ood_holdout" | "meta_holdout"
+          domain?: "coding" | "research" | "analysis" | "task_recovery" | "mission_coordination" | "tool_compilation"
+          familyID: string
+          /**
+           * Authorize project workspace replays to reuse the first session prompt's frozen memory, including any injected user preferences.
+           */
+          includeInitialSessionMemory?: true
+          sourceOccurrenceIDs: Array<string>
+          verifier:
+            | {
+                checkerID: "artifact-content"
+                checkerRevision: "1"
+                /**
+                 * Non-empty list of JSON-serialized workspace artifact expectations, e.g. '{"path":"out.txt","format":"text","content":"ok\n"}'. Each entry must fail on `failureRef` and pass on `successRef`.
+                 */
+                expectedArtifactRefs: Array<string>
+                /**
+                 * Pre-change frozen workspace snapshot tree OID from overview `replaySources.initialTree` (the before-state where expected artifacts must not yet pass).
+                 */
+                failureRef: string
+                kind: "workspace"
+                /**
+                 * When set to "snapshot_transition", verifies that `expectedArtifactRefs` fail against the frozen `failureRef` tree (`replaySources.initialTree`) and pass against the `successRef` delivery snapshot (`replaySources.delivery`).
+                 */
+                proof?: "snapshot_transition"
+                /**
+                 * Terminal assistant message ID from overview `replaySources.delivery` identifying the recorded post-change workspace snapshot (must differ from `failureRef`).
+                 */
+                successRef: string
+              }
+            | {
+                cases: Array<{
+                  category: "normal" | "boundary" | "domain_error" | "holdout"
+                  expectedEffects: Array<string>
+                  expectedOutput: unknown
+                  input: {
+                    [key: string]: unknown
+                  }
+                }>
+                kind: "micro_tool"
+                toolID: string
+              }
+            | {
+                dimensions: Array<string>
+                kind: "multi_turn_rubric"
+                minScore: number
+                requiredEvidence: Array<string>
+                rubricID: string
+              }
+        }
+        scope: "project"
+        sessionID?: string
+        skillName?: string
+        targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
+      })
   path?: never
   query?: never
   url: "/gateway/rsi/evolve"
@@ -22848,12 +23234,19 @@ export type GatewayRsiOperationResponses = {
 export type GatewayRsiOperationResponse = GatewayRsiOperationResponses[keyof GatewayRsiOperationResponses]
 
 export type GatewayRsiCancelOperationData = {
-  body: {
-    expected: RsiDeploymentRef
-    idempotencyKey: string
-    projectID: string | null
-    scope: "global" | "project"
-  }
+  body:
+    | {
+        expected: RsiDeploymentRef
+        idempotencyKey: string
+        projectID: null
+        scope: "global"
+      }
+    | {
+        expected: RsiDeploymentRef
+        idempotencyKey: string
+        projectID: string
+        scope: "project"
+      }
   path: {
     id: string
   }
@@ -23232,24 +23625,43 @@ export type GatewayRsiOverviewResponses = {
 export type GatewayRsiOverviewResponse = GatewayRsiOverviewResponses[keyof GatewayRsiOverviewResponses]
 
 export type GatewayRsiUpdatePolicyData = {
-  body: unknown & {
-    allowBuiltinToolEvolution?: boolean
-    allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
-    autoEvolveEnabled?: boolean
-    cooldownHours?: number
-    dailyBudgetUsd?: number
-    expected: RsiDeploymentRef
-    gatewayDailyLimitUsd?: number | null
-    idempotencyKey: string
-    minEvidence?: number
-    minTriggerOccurrences?: number
-    minTriggerSignals?: number
-    operationLimitUsd?: number | null
-    planLimitUsd?: number | null
-    projectAutoActivation?: boolean
-    projectID: string | null
-    scope: "global" | "project"
-  }
+  body:
+    | (unknown & {
+        allowBuiltinToolEvolution?: boolean
+        allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
+        autoEvolveEnabled?: boolean
+        cooldownHours?: number
+        dailyBudgetUsd?: number
+        expected: RsiDeploymentRef
+        gatewayDailyLimitUsd?: number | null
+        idempotencyKey: string
+        minEvidence?: number
+        minTriggerOccurrences?: number
+        minTriggerSignals?: number
+        operationLimitUsd?: number | null
+        planLimitUsd?: number | null
+        projectAutoActivation?: boolean
+        projectID: null
+        scope: "global"
+      })
+    | (unknown & {
+        allowBuiltinToolEvolution?: boolean
+        allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
+        autoEvolveEnabled?: boolean
+        cooldownHours?: number
+        dailyBudgetUsd?: number
+        expected: RsiDeploymentRef
+        gatewayDailyLimitUsd?: number | null
+        idempotencyKey: string
+        minEvidence?: number
+        minTriggerOccurrences?: number
+        minTriggerSignals?: number
+        operationLimitUsd?: number | null
+        planLimitUsd?: number | null
+        projectAutoActivation?: boolean
+        projectID: string
+        scope: "project"
+      })
   path?: never
   query?: never
   url: "/gateway/rsi/policy"
@@ -23310,14 +23722,23 @@ export type GatewayRsiUpdatePolicyResponses = {
 export type GatewayRsiUpdatePolicyResponse = GatewayRsiUpdatePolicyResponses[keyof GatewayRsiUpdatePolicyResponses]
 
 export type GatewayRsiPromoteData = {
-  body: {
-    candidateCommit: string
-    expected: RsiDeploymentRef
-    idempotencyKey: string
-    projectID: string | null
-    scope: "global" | "project"
-    stagedOperationID: string
-  }
+  body:
+    | {
+        candidateCommit: string
+        expected: RsiDeploymentRef
+        idempotencyKey: string
+        projectID: null
+        scope: "global"
+        stagedOperationID: string
+      }
+    | {
+        candidateCommit: string
+        expected: RsiDeploymentRef
+        idempotencyKey: string
+        projectID: string
+        scope: "project"
+        stagedOperationID: string
+      }
   path?: never
   query?: never
   url: "/gateway/rsi/promote"
@@ -23378,14 +23799,23 @@ export type GatewayRsiPromoteResponses = {
 export type GatewayRsiPromoteResponse = GatewayRsiPromoteResponses[keyof GatewayRsiPromoteResponses]
 
 export type GatewayRsiRevertData = {
-  body: {
-    expected: RsiDeploymentRef
-    idempotencyKey: string
-    projectID: string | null
-    reason: string
-    revertedActivationID: string
-    scope: "global" | "project"
-  }
+  body:
+    | {
+        expected: RsiDeploymentRef
+        idempotencyKey: string
+        projectID: null
+        reason: string
+        revertedActivationID: string
+        scope: "global"
+      }
+    | {
+        expected: RsiDeploymentRef
+        idempotencyKey: string
+        projectID: string
+        reason: string
+        revertedActivationID: string
+        scope: "project"
+      }
   path?: never
   query?: never
   url: "/gateway/rsi/revert"
@@ -23446,14 +23876,23 @@ export type GatewayRsiRevertResponses = {
 export type GatewayRsiRevertResponse = GatewayRsiRevertResponses[keyof GatewayRsiRevertResponses]
 
 export type GatewayRsiRollbackData = {
-  body: {
-    expected: RsiDeploymentRef
-    idempotencyKey: string
-    projectID: string | null
-    reason: string
-    scope: "global" | "project"
-    targetActivationID: string
-  }
+  body:
+    | {
+        expected: RsiDeploymentRef
+        idempotencyKey: string
+        projectID: null
+        reason: string
+        scope: "global"
+        targetActivationID: string
+      }
+    | {
+        expected: RsiDeploymentRef
+        idempotencyKey: string
+        projectID: string
+        reason: string
+        scope: "project"
+        targetActivationID: string
+      }
   path?: never
   query?: never
   url: "/gateway/rsi/rollback"
@@ -23600,15 +24039,25 @@ export type GatewayRsiSkillsResponses = {
 export type GatewayRsiSkillsResponse = GatewayRsiSkillsResponses[keyof GatewayRsiSkillsResponses]
 
 export type GatewayRsiSkillActionData = {
-  body: {
-    action: "promote_global" | "archive"
-    expected: RsiDeploymentRef
-    idempotencyKey: string
-    projectID: string | null
-    scope: "global" | "project"
-    skillName: string
-    source?: RsiDeploymentRef
-  }
+  body:
+    | {
+        action: "promote_global" | "archive"
+        expected: RsiDeploymentRef
+        idempotencyKey: string
+        projectID: null
+        scope: "global"
+        skillName: string
+        source?: RsiDeploymentRef
+      }
+    | {
+        action: "promote_global" | "archive"
+        expected: RsiDeploymentRef
+        idempotencyKey: string
+        projectID: string
+        scope: "project"
+        skillName: string
+        source?: RsiDeploymentRef
+      }
   path?: never
   query?: never
   url: "/gateway/rsi/skills/action"
@@ -23834,11 +24283,11 @@ export type GlobalAutomationsListResponses = {
           sessionId: string
         }
       | {
-          projectIds: Array<string>
-          scope: "project"
+          scope: "global"
         }
       | {
-          scope: "global"
+          projectIds: Array<string>
+          scope: "project"
         }
     targetSession: {
       directory: string
@@ -23854,13 +24303,8 @@ export type GlobalAutomationsCreateData = {
   body: (
     | {
         executionMode?: "local" | "worktree"
-        name: string
-        prompt: string
-        /**
-         * RFC 5545 recurrence string containing one anchored DTSTART (TZID or UTC Z) and an RRULE.
-         */
-        recurrence: string
-        requestID?: string
+        model?: unknown
+        reasoningEffort?: unknown
         target: {
           projectIds: Array<string>
           scope: "project"
@@ -23872,14 +24316,7 @@ export type GlobalAutomationsCreateData = {
           modelID: string
           providerID: string
         }
-        name: string
-        prompt: string
         reasoningEffort?: string
-        /**
-         * RFC 5545 recurrence string containing one anchored DTSTART (TZID or UTC Z) and an RRULE.
-         */
-        recurrence: string
-        requestID?: string
         target: {
           projectIds: Array<string>
           scope: "project"
@@ -23887,13 +24324,8 @@ export type GlobalAutomationsCreateData = {
       }
     | {
         executionMode?: "local"
-        name: string
-        prompt: string
-        /**
-         * RFC 5545 recurrence string containing one anchored DTSTART (TZID or UTC Z) and an RRULE.
-         */
-        recurrence: string
-        requestID?: string
+        model?: unknown
+        reasoningEffort?: unknown
         target:
           | {
               scope: "session"
@@ -23909,14 +24341,7 @@ export type GlobalAutomationsCreateData = {
           modelID: string
           providerID: string
         }
-        name: string
-        prompt: string
         reasoningEffort?: string
-        /**
-         * RFC 5545 recurrence string containing one anchored DTSTART (TZID or UTC Z) and an RRULE.
-         */
-        recurrence: string
-        requestID?: string
         target:
           | {
               scope: "session"
@@ -23946,11 +24371,11 @@ export type GlobalAutomationsCreateData = {
           sessionId: string
         }
       | {
-          projectIds: Array<string>
-          scope: "project"
+          scope: "global"
         }
       | {
-          scope: "global"
+          projectIds: Array<string>
+          scope: "project"
         }
   }
   path?: never
@@ -24092,11 +24517,11 @@ export type GlobalAutomationsUpdateData = {
           sessionId: string
         }
       | {
-          projectIds: Array<string>
-          scope: "project"
+          scope: "global"
         }
       | {
-          scope: "global"
+          projectIds: Array<string>
+          scope: "project"
         }
   }
   path: {
@@ -24177,11 +24602,11 @@ export type GlobalAutomationsUpdateResponses = {
           sessionId: string
         }
       | {
-          projectIds: Array<string>
-          scope: "project"
+          scope: "global"
         }
       | {
-          scope: "global"
+          projectIds: Array<string>
+          scope: "project"
         }
     targetSession: {
       directory: string
@@ -26593,21 +27018,37 @@ export type GlobalRsiAssetResponses = {
 export type GlobalRsiAssetResponse = GlobalRsiAssetResponses[keyof GlobalRsiAssetResponses]
 
 export type GlobalRsiEditAssetData = {
-  body: {
-    content: string | null
-    expected: RsiDeploymentRef
-    extraEdits?: Array<{
-      content: string | null
-      path: string
-    }>
-    hypothesis?: string
-    idempotencyKey: string
-    microToolSource?: string | null
-    path: string
-    projectID: string | null
-    scope: "global" | "project"
-    title: string
-  }
+  body:
+    | {
+        content: string | null
+        expected: RsiDeploymentRef
+        extraEdits?: Array<{
+          content: string | null
+          path: string
+        }>
+        hypothesis?: string
+        idempotencyKey: string
+        microToolSource?: string | null
+        path: string
+        projectID: null
+        scope: "global"
+        title: string
+      }
+    | {
+        content: string | null
+        expected: RsiDeploymentRef
+        extraEdits?: Array<{
+          content: string | null
+          path: string
+        }>
+        hypothesis?: string
+        idempotencyKey: string
+        microToolSource?: string | null
+        path: string
+        projectID: string
+        scope: "project"
+        title: string
+      }
   path?: never
   query?: never
   url: "/global/rsi/assets/edit"
@@ -26668,16 +27109,27 @@ export type GlobalRsiEditAssetResponses = {
 export type GlobalRsiEditAssetResponse = GlobalRsiEditAssetResponses[keyof GlobalRsiEditAssetResponses]
 
 export type GlobalRsiResolveBudgetData = {
-  body: {
-    action: "settle_uncertain" | "acknowledge_overrun"
-    callID: string
-    expected: RsiDeploymentRef
-    idempotencyKey: string
-    projectID: string | null
-    reason: string
-    resolvedMicroUsd?: number
-    scope: "global" | "project"
-  }
+  body:
+    | {
+        action: "settle_uncertain" | "acknowledge_overrun"
+        callID: string
+        expected: RsiDeploymentRef
+        idempotencyKey: string
+        projectID: null
+        reason: string
+        resolvedMicroUsd?: number
+        scope: "global"
+      }
+    | {
+        action: "settle_uncertain" | "acknowledge_overrun"
+        callID: string
+        expected: RsiDeploymentRef
+        idempotencyKey: string
+        projectID: string
+        reason: string
+        resolvedMicroUsd?: number
+        scope: "project"
+      }
   path?: never
   query?: never
   url: "/global/rsi/budget/resolve"
@@ -27028,72 +27480,139 @@ export type GlobalRsiEventsResponses = {
 export type GlobalRsiEventsResponse = GlobalRsiEventsResponses[keyof GlobalRsiEventsResponses]
 
 export type GlobalRsiEvolveData = {
-  body: {
-    curation?: RsiCurationBrief
-    expected: RsiDeploymentRef
-    idempotencyKey: string
-    maxTier?: 1 | 2 | 3 | 4
-    mode?: "curate" | "crystallize" | "evolve" | "prune" | "qualify" | "ablate"
-    note?: string
-    occurrenceID?: string
-    projectID: string | null
-    qualification?: {
-      authorized: true
-      bucket: "hot" | "anchor_holdout" | "ood_holdout" | "meta_holdout"
-      domain?: "coding" | "research" | "analysis" | "task_recovery" | "mission_coordination" | "tool_compilation"
-      familyID: string
-      /**
-       * Authorize project workspace replays to reuse the first session prompt's frozen memory, including any injected user preferences.
-       */
-      includeInitialSessionMemory?: true
-      sourceOccurrenceIDs: Array<string>
-      verifier:
-        | {
-            checkerID: "artifact-content"
-            checkerRevision: "1"
-            /**
-             * Non-empty list of JSON-serialized workspace artifact expectations, e.g. '{"path":"out.txt","format":"text","content":"ok\n"}'. Each entry must fail on `failureRef` and pass on `successRef`.
-             */
-            expectedArtifactRefs: Array<string>
-            /**
-             * Pre-change frozen workspace snapshot tree OID from overview `replaySources.initialTree` (the before-state where expected artifacts must not yet pass).
-             */
-            failureRef: string
-            kind: "workspace"
-            /**
-             * When set to "snapshot_transition", verifies that `expectedArtifactRefs` fail against the frozen `failureRef` tree (`replaySources.initialTree`) and pass against the `successRef` delivery snapshot (`replaySources.delivery`).
-             */
-            proof?: "snapshot_transition"
-            /**
-             * Terminal assistant message ID from overview `replaySources.delivery` identifying the recorded post-change workspace snapshot (must differ from `failureRef`).
-             */
-            successRef: string
-          }
-        | {
-            cases: Array<{
-              category: "normal" | "boundary" | "domain_error" | "holdout"
-              expectedEffects: Array<string>
-              expectedOutput: unknown
-              input: {
-                [key: string]: unknown
+  body:
+    | (unknown & {
+        curation?: RsiCurationBrief
+        expected: RsiDeploymentRef
+        idempotencyKey: string
+        maxTier?: 1 | 2 | 3 | 4
+        mode?: "curate" | "crystallize" | "evolve" | "prune" | "qualify" | "ablate"
+        note?: string
+        occurrenceID?: string
+        projectID: null
+        qualification?: {
+          authorized: true
+          bucket: "hot" | "anchor_holdout" | "ood_holdout" | "meta_holdout"
+          domain?: "coding" | "research" | "analysis" | "task_recovery" | "mission_coordination" | "tool_compilation"
+          familyID: string
+          /**
+           * Authorize project workspace replays to reuse the first session prompt's frozen memory, including any injected user preferences.
+           */
+          includeInitialSessionMemory?: true
+          sourceOccurrenceIDs: Array<string>
+          verifier:
+            | {
+                checkerID: "artifact-content"
+                checkerRevision: "1"
+                /**
+                 * Non-empty list of JSON-serialized workspace artifact expectations, e.g. '{"path":"out.txt","format":"text","content":"ok\n"}'. Each entry must fail on `failureRef` and pass on `successRef`.
+                 */
+                expectedArtifactRefs: Array<string>
+                /**
+                 * Pre-change frozen workspace snapshot tree OID from overview `replaySources.initialTree` (the before-state where expected artifacts must not yet pass).
+                 */
+                failureRef: string
+                kind: "workspace"
+                /**
+                 * When set to "snapshot_transition", verifies that `expectedArtifactRefs` fail against the frozen `failureRef` tree (`replaySources.initialTree`) and pass against the `successRef` delivery snapshot (`replaySources.delivery`).
+                 */
+                proof?: "snapshot_transition"
+                /**
+                 * Terminal assistant message ID from overview `replaySources.delivery` identifying the recorded post-change workspace snapshot (must differ from `failureRef`).
+                 */
+                successRef: string
               }
-            }>
-            kind: "micro_tool"
-            toolID: string
-          }
-        | {
-            dimensions: Array<string>
-            kind: "multi_turn_rubric"
-            minScore: number
-            requiredEvidence: Array<string>
-            rubricID: string
-          }
-    }
-    scope: "global" | "project"
-    sessionID?: string
-    skillName?: string
-    targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
-  }
+            | {
+                cases: Array<{
+                  category: "normal" | "boundary" | "domain_error" | "holdout"
+                  expectedEffects: Array<string>
+                  expectedOutput: unknown
+                  input: {
+                    [key: string]: unknown
+                  }
+                }>
+                kind: "micro_tool"
+                toolID: string
+              }
+            | {
+                dimensions: Array<string>
+                kind: "multi_turn_rubric"
+                minScore: number
+                requiredEvidence: Array<string>
+                rubricID: string
+              }
+        }
+        scope: "global"
+        sessionID?: string
+        skillName?: string
+        targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
+      })
+    | (unknown & {
+        curation?: RsiCurationBrief
+        expected: RsiDeploymentRef
+        idempotencyKey: string
+        maxTier?: 1 | 2 | 3 | 4
+        mode?: "curate" | "crystallize" | "evolve" | "prune" | "qualify" | "ablate"
+        note?: string
+        occurrenceID?: string
+        projectID: string
+        qualification?: {
+          authorized: true
+          bucket: "hot" | "anchor_holdout" | "ood_holdout" | "meta_holdout"
+          domain?: "coding" | "research" | "analysis" | "task_recovery" | "mission_coordination" | "tool_compilation"
+          familyID: string
+          /**
+           * Authorize project workspace replays to reuse the first session prompt's frozen memory, including any injected user preferences.
+           */
+          includeInitialSessionMemory?: true
+          sourceOccurrenceIDs: Array<string>
+          verifier:
+            | {
+                checkerID: "artifact-content"
+                checkerRevision: "1"
+                /**
+                 * Non-empty list of JSON-serialized workspace artifact expectations, e.g. '{"path":"out.txt","format":"text","content":"ok\n"}'. Each entry must fail on `failureRef` and pass on `successRef`.
+                 */
+                expectedArtifactRefs: Array<string>
+                /**
+                 * Pre-change frozen workspace snapshot tree OID from overview `replaySources.initialTree` (the before-state where expected artifacts must not yet pass).
+                 */
+                failureRef: string
+                kind: "workspace"
+                /**
+                 * When set to "snapshot_transition", verifies that `expectedArtifactRefs` fail against the frozen `failureRef` tree (`replaySources.initialTree`) and pass against the `successRef` delivery snapshot (`replaySources.delivery`).
+                 */
+                proof?: "snapshot_transition"
+                /**
+                 * Terminal assistant message ID from overview `replaySources.delivery` identifying the recorded post-change workspace snapshot (must differ from `failureRef`).
+                 */
+                successRef: string
+              }
+            | {
+                cases: Array<{
+                  category: "normal" | "boundary" | "domain_error" | "holdout"
+                  expectedEffects: Array<string>
+                  expectedOutput: unknown
+                  input: {
+                    [key: string]: unknown
+                  }
+                }>
+                kind: "micro_tool"
+                toolID: string
+              }
+            | {
+                dimensions: Array<string>
+                kind: "multi_turn_rubric"
+                minScore: number
+                requiredEvidence: Array<string>
+                rubricID: string
+              }
+        }
+        scope: "project"
+        sessionID?: string
+        skillName?: string
+        targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
+      })
   path?: never
   query?: never
   url: "/global/rsi/evolve"
@@ -27547,12 +28066,19 @@ export type GlobalRsiOperationResponses = {
 export type GlobalRsiOperationResponse = GlobalRsiOperationResponses[keyof GlobalRsiOperationResponses]
 
 export type GlobalRsiCancelOperationData = {
-  body: {
-    expected: RsiDeploymentRef
-    idempotencyKey: string
-    projectID: string | null
-    scope: "global" | "project"
-  }
+  body:
+    | {
+        expected: RsiDeploymentRef
+        idempotencyKey: string
+        projectID: null
+        scope: "global"
+      }
+    | {
+        expected: RsiDeploymentRef
+        idempotencyKey: string
+        projectID: string
+        scope: "project"
+      }
   path: {
     id: string
   }
@@ -27931,24 +28457,43 @@ export type GlobalRsiOverviewResponses = {
 export type GlobalRsiOverviewResponse = GlobalRsiOverviewResponses[keyof GlobalRsiOverviewResponses]
 
 export type GlobalRsiUpdatePolicyData = {
-  body: unknown & {
-    allowBuiltinToolEvolution?: boolean
-    allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
-    autoEvolveEnabled?: boolean
-    cooldownHours?: number
-    dailyBudgetUsd?: number
-    expected: RsiDeploymentRef
-    gatewayDailyLimitUsd?: number | null
-    idempotencyKey: string
-    minEvidence?: number
-    minTriggerOccurrences?: number
-    minTriggerSignals?: number
-    operationLimitUsd?: number | null
-    planLimitUsd?: number | null
-    projectAutoActivation?: boolean
-    projectID: string | null
-    scope: "global" | "project"
-  }
+  body:
+    | (unknown & {
+        allowBuiltinToolEvolution?: boolean
+        allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
+        autoEvolveEnabled?: boolean
+        cooldownHours?: number
+        dailyBudgetUsd?: number
+        expected: RsiDeploymentRef
+        gatewayDailyLimitUsd?: number | null
+        idempotencyKey: string
+        minEvidence?: number
+        minTriggerOccurrences?: number
+        minTriggerSignals?: number
+        operationLimitUsd?: number | null
+        planLimitUsd?: number | null
+        projectAutoActivation?: boolean
+        projectID: null
+        scope: "global"
+      })
+    | (unknown & {
+        allowBuiltinToolEvolution?: boolean
+        allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
+        autoEvolveEnabled?: boolean
+        cooldownHours?: number
+        dailyBudgetUsd?: number
+        expected: RsiDeploymentRef
+        gatewayDailyLimitUsd?: number | null
+        idempotencyKey: string
+        minEvidence?: number
+        minTriggerOccurrences?: number
+        minTriggerSignals?: number
+        operationLimitUsd?: number | null
+        planLimitUsd?: number | null
+        projectAutoActivation?: boolean
+        projectID: string
+        scope: "project"
+      })
   path?: never
   query?: never
   url: "/global/rsi/policy"
@@ -28009,14 +28554,23 @@ export type GlobalRsiUpdatePolicyResponses = {
 export type GlobalRsiUpdatePolicyResponse = GlobalRsiUpdatePolicyResponses[keyof GlobalRsiUpdatePolicyResponses]
 
 export type GlobalRsiPromoteData = {
-  body: {
-    candidateCommit: string
-    expected: RsiDeploymentRef
-    idempotencyKey: string
-    projectID: string | null
-    scope: "global" | "project"
-    stagedOperationID: string
-  }
+  body:
+    | {
+        candidateCommit: string
+        expected: RsiDeploymentRef
+        idempotencyKey: string
+        projectID: null
+        scope: "global"
+        stagedOperationID: string
+      }
+    | {
+        candidateCommit: string
+        expected: RsiDeploymentRef
+        idempotencyKey: string
+        projectID: string
+        scope: "project"
+        stagedOperationID: string
+      }
   path?: never
   query?: never
   url: "/global/rsi/promote"
@@ -28077,14 +28631,23 @@ export type GlobalRsiPromoteResponses = {
 export type GlobalRsiPromoteResponse = GlobalRsiPromoteResponses[keyof GlobalRsiPromoteResponses]
 
 export type GlobalRsiRevertData = {
-  body: {
-    expected: RsiDeploymentRef
-    idempotencyKey: string
-    projectID: string | null
-    reason: string
-    revertedActivationID: string
-    scope: "global" | "project"
-  }
+  body:
+    | {
+        expected: RsiDeploymentRef
+        idempotencyKey: string
+        projectID: null
+        reason: string
+        revertedActivationID: string
+        scope: "global"
+      }
+    | {
+        expected: RsiDeploymentRef
+        idempotencyKey: string
+        projectID: string
+        reason: string
+        revertedActivationID: string
+        scope: "project"
+      }
   path?: never
   query?: never
   url: "/global/rsi/revert"
@@ -28145,14 +28708,23 @@ export type GlobalRsiRevertResponses = {
 export type GlobalRsiRevertResponse = GlobalRsiRevertResponses[keyof GlobalRsiRevertResponses]
 
 export type GlobalRsiRollbackData = {
-  body: {
-    expected: RsiDeploymentRef
-    idempotencyKey: string
-    projectID: string | null
-    reason: string
-    scope: "global" | "project"
-    targetActivationID: string
-  }
+  body:
+    | {
+        expected: RsiDeploymentRef
+        idempotencyKey: string
+        projectID: null
+        reason: string
+        scope: "global"
+        targetActivationID: string
+      }
+    | {
+        expected: RsiDeploymentRef
+        idempotencyKey: string
+        projectID: string
+        reason: string
+        scope: "project"
+        targetActivationID: string
+      }
   path?: never
   query?: never
   url: "/global/rsi/rollback"
@@ -28299,15 +28871,25 @@ export type GlobalRsiSkillsResponses = {
 export type GlobalRsiSkillsResponse = GlobalRsiSkillsResponses[keyof GlobalRsiSkillsResponses]
 
 export type GlobalRsiSkillActionData = {
-  body: {
-    action: "promote_global" | "archive"
-    expected: RsiDeploymentRef
-    idempotencyKey: string
-    projectID: string | null
-    scope: "global" | "project"
-    skillName: string
-    source?: RsiDeploymentRef
-  }
+  body:
+    | {
+        action: "promote_global" | "archive"
+        expected: RsiDeploymentRef
+        idempotencyKey: string
+        projectID: null
+        scope: "global"
+        skillName: string
+        source?: RsiDeploymentRef
+      }
+    | {
+        action: "promote_global" | "archive"
+        expected: RsiDeploymentRef
+        idempotencyKey: string
+        projectID: string
+        scope: "project"
+        skillName: string
+        source?: RsiDeploymentRef
+      }
   path?: never
   query?: never
   url: "/global/rsi/skills/action"
@@ -28933,6 +29515,20 @@ export type TaskGlobalCreateData = {
     title?: string
     variant?: string
   }
+  headers?: {
+    /**
+     * Stable request identifier for retries. All supplied request identifiers must agree.
+     */
+    "x-opencorvus-request-id"?: string
+    /**
+     * Stable request identifier for retries. All supplied request identifiers must agree.
+     */
+    "Idempotency-Key"?: string
+    /**
+     * Stable request identifier for retries. All supplied request identifiers must agree.
+     */
+    "X-Request-Id"?: string
+  }
   path?: never
   query?: never
   url: "/global/tasks"
@@ -29122,15 +29718,17 @@ export type GlobalPrepareStreamData = {
 
 export type GlobalPrepareStreamErrors = {
   /**
-   * Invalid stream target, method, or GET request body
+   * Invalid stream query, target, method, or GET request body
    */
-  400: {
-    data: {
-      code: "invalid-target" | "invalid-body"
-      message: string
-    }
-    name: "StreamTransportError"
-  }
+  400:
+    | BadRequestError
+    | {
+        data: {
+          code: "invalid-target" | "invalid-body"
+          message: string
+        }
+        name: "StreamTransportError"
+      }
   /**
    * Server authentication required
    */
@@ -33504,14 +34102,27 @@ export type MissionRenameErrors = {
     name: "NotFoundError"
   }
   /**
-   * Archived Mission cannot be renamed
+   * Archived or deleting Mission cannot be renamed
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "ArchivedSessionMutationError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ArchivedSessionMutationError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissionExecutionClosingError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissionDeleteRetentionRequestedError"
+      }
 }
 
 export type MissionRenameError = MissionRenameErrors[keyof MissionRenameErrors]
@@ -37014,6 +37625,9 @@ export type PtyUpdateResponse = PtyUpdateResponses[keyof PtyUpdateResponses]
 
 export type PtyInputData = {
   body: {
+    /**
+     * Terminal input data, at most 65536 UTF-16 code units
+     */
     data: string
   }
   headers?: {
@@ -37480,6 +38094,9 @@ export type SessionCreateData = {
       | "visual-qa"
       | "system"
     metadata?: {
+      delegation?: {
+        [key: string]: unknown
+      }
       [key: string]: unknown
     }
     parentID?: string
@@ -55026,6 +55643,7 @@ export type WorkLedgerListResponses = {
           archived?: number
           created: number
           directory: string
+          disambiguator?: string
           id: string
           interruptible: boolean
           kind: "mission"
@@ -55050,6 +55668,7 @@ export type WorkLedgerListResponses = {
             created: number
             description: string
             directory: string
+            disambiguator?: string
             id: string
             kind: "task"
             lastSettledAt?: number
@@ -55074,6 +55693,7 @@ export type WorkLedgerListResponses = {
           created: number
           description: string
           directory: string
+          disambiguator?: string
           id: string
           kind: "task"
           lastSettledAt?: number
@@ -55185,6 +55805,7 @@ export type WorkLedgerListArchivedResponses = {
           archived?: number
           created: number
           directory: string
+          disambiguator?: string
           id: string
           interruptible: boolean
           kind: "mission"
@@ -55209,6 +55830,7 @@ export type WorkLedgerListArchivedResponses = {
             created: number
             description: string
             directory: string
+            disambiguator?: string
             id: string
             kind: "task"
             lastSettledAt?: number
@@ -55233,6 +55855,7 @@ export type WorkLedgerListArchivedResponses = {
           created: number
           description: string
           directory: string
+          disambiguator?: string
           id: string
           kind: "task"
           lastSettledAt?: number
@@ -55604,6 +56227,7 @@ export type WorkLedgerSelectionResponses = {
         archived?: number
         created: number
         directory: string
+        disambiguator?: string
         id: string
         interruptible: boolean
         kind: "mission"
@@ -55628,6 +56252,7 @@ export type WorkLedgerSelectionResponses = {
           created: number
           description: string
           directory: string
+          disambiguator?: string
           id: string
           kind: "task"
           lastSettledAt?: number
@@ -55652,6 +56277,7 @@ export type WorkLedgerSelectionResponses = {
         created: number
         description: string
         directory: string
+        disambiguator?: string
         id: string
         kind: "task"
         lastSettledAt?: number

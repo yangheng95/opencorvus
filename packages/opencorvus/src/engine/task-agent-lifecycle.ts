@@ -7,6 +7,9 @@ import type { ExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import { ProtocolStore } from "@/protocol/store"
 import { SessionStatus } from "@/session/status"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
+import type { ProjectDeletionAdmission } from "@/project/instance"
+import { MessageTable } from "@/session/session.sql"
+import { Database, desc, eq } from "@/storage/db"
 
 export type TaskAgentLifecycleReport = {
   taskID: string
@@ -68,6 +71,36 @@ export async function requestTaskAgentLifecycleCancellation(input: {
   }
 }
 
+function latestAbortedAssistantForSession(sessionID: string, inputMessageID?: string): {
+  id: string
+  parentID: string
+} | undefined {
+  const rows = Database.use((db) =>
+    db
+      .select({ id: MessageTable.id, data: MessageTable.data })
+      .from(MessageTable)
+      .where(eq(MessageTable.session_id, sessionID))
+      .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
+      .limit(16)
+      .all(),
+  )
+  for (const row of rows) {
+    const data = row.data as {
+      role?: unknown
+      summary?: unknown
+      parentID?: unknown
+      error?: { name?: unknown }
+    }
+    if (data.role !== "assistant" || data.summary === true || typeof data.parentID !== "string") continue
+    if (inputMessageID && data.parentID !== inputMessageID) continue
+    if (data.error?.name === "MessageAbortedError" || data.error?.name === "ProcessExecutionInterruptedError") {
+      return { id: row.id, parentID: data.parentID }
+    }
+    if (!inputMessageID) return undefined
+  }
+  return undefined
+}
+
 /**
  * Converge durable Agent lifecycle evidence only after physical prompt and
  * ingress ownership settlement has succeeded. Persisted streaming/retry is
@@ -77,27 +110,37 @@ export async function publishTaskAgentCancellationStatusesAfterSettlement(input:
   task: TaskRow
   reason: string
   signal?: AbortSignal
+  projectDeletionAdmission?: ProjectDeletionAdmission
 }): Promise<string[]> {
   input.signal?.throwIfAborted()
   const sessions = listTaskConversationAgentSessions(input.task.id).flatMap((session) => {
     if (!isAgentInvocationSession(session)) return []
     const descriptorInputMessageID = WorkerTurnDescriptor.latestForSession(session.sessionID)?.payload.messageAuthority
       .user_message_id
-    const sessionLifecycle = descriptorInputMessageID
+    const latestLifecycle = descriptorInputMessageID
       ? ProtocolStore.latestSessionOccurrenceEvent(
           session.sessionID,
           SessionStatus.Event.Status.type,
           descriptorInputMessageID,
         )
       : ProtocolStore.latestSessionEvent(session.sessionID, SessionStatus.Event.Status.type)
-    if ((sessionLifecycle?.payload?.status as SessionStatus.Info | undefined)?.type === "terminal") return []
     const lifecycleInputMessageID =
-      typeof sessionLifecycle?.payload?.inputMessageID === "string"
-        ? sessionLifecycle.payload.inputMessageID
+      typeof latestLifecycle?.payload?.inputMessageID === "string"
+        ? latestLifecycle.payload.inputMessageID
         : undefined
-    const inputMessageID = descriptorInputMessageID ?? lifecycleInputMessageID
+    const abortedReply = latestAbortedAssistantForSession(
+      session.sessionID,
+      descriptorInputMessageID ?? lifecycleInputMessageID,
+    )
+    const inputMessageID = descriptorInputMessageID ?? lifecycleInputMessageID ?? abortedReply?.parentID
     if (!inputMessageID) return []
-    return [{ session, inputMessageID }]
+    const sessionLifecycle = ProtocolStore.latestSessionOccurrenceEvent(
+      session.sessionID,
+      SessionStatus.Event.Status.type,
+      inputMessageID,
+    )
+    if ((sessionLifecycle?.payload?.status as SessionStatus.Info | undefined)?.type === "terminal") return []
+    return [{ session, inputMessageID, finalMessageID: abortedReply?.id }]
   })
   for (const row of sessions) {
     input.signal?.throwIfAborted()
@@ -114,8 +157,10 @@ export async function publishTaskAgentCancellationStatusesAfterSettlement(input:
         type: "terminal",
         reason: "aborted",
         error: input.reason,
+        ...(row.finalMessageID ? { final_message_id: row.finalMessageID } : {}),
       },
       signal: input.signal,
+      projectDeletionAdmission: input.projectDeletionAdmission,
     })
   }
   return sessions.map((row) => row.session.sessionID)

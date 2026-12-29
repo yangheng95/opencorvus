@@ -8,6 +8,7 @@ import { validateOptionalJsonRequestBody, validator } from "@/server/validator"
 import z from "zod"
 import { randomUUID } from "node:crypto"
 import { Instance } from "@/project/instance"
+import { Project } from "@/project/project"
 import {
   ensureMissionSession,
   assertMissionExpertSquadSnapshot,
@@ -37,7 +38,7 @@ import { AuthReadUnavailableResponse, badRequestBody, badRequestOrNamedErrorResp
 import { requestID as resolveRequestID, resolveIdempotentRequestID } from "../error-handler"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
 import { NotFoundError } from "@/storage/db"
-import { ArchivedSessionMutationError, assertArchiveTarget } from "@/session/archive-target"
+import { assertArchiveTarget } from "@/session/archive-target"
 import { ProjectConversationCreationUnavailableError } from "@/session/deletion-cleanup"
 import { ArchiveDeleteQuery, ArchiveDeleteBody, HttpEmptyQuery } from "../query-schema"
 import {
@@ -48,6 +49,7 @@ import {
 import {
   closeMissionExecutionOperation,
   currentMissionExecutionClosure,
+  MissionExecutionClosingError,
   missionOperatorAttachmentInputs,
   missionOperatorConfigPatch,
   missionOperatorWakeReason,
@@ -56,6 +58,7 @@ import {
 import {
   commitMissionArchiveRetention,
   findMissionDeleteRetention,
+  renameMissionTitle,
   requestMissionDeleteRetention,
   requireCompletedMissionDeleteRetention,
   resumeMissionDeleteRetention,
@@ -159,7 +162,12 @@ export function MissionRoutes() {
             content: { "application/json": { schema: resolver(MissionRecord) } },
           },
           ...errors(400, 404),
-          409: namedErrorResponse("Archived Mission cannot be renamed", "ArchivedSessionMutationError"),
+          409: namedErrorResponse(
+            "Archived or deleting Mission cannot be renamed",
+            "ArchivedSessionMutationError",
+            "MissionExecutionClosingError",
+            "MissionDeleteRetentionRequestedError",
+          ),
         },
       }),
       validator("param", MissionParam),
@@ -168,14 +176,12 @@ export function MissionRoutes() {
       async (c) => {
         const missionID = c.req.valid("param").missionID
         const session = await missionRouteSession(missionID)
-        if (session.time.archived !== undefined) {
-          throw new ArchivedSessionMutationError({
-            sessionID: session.id,
-            archivedAt: session.time.archived,
-            message: `Mission ${missionID} is archived and cannot be renamed; restore it first.`,
-          })
-        }
-        const updated = await Session.setTitle({ sessionID: session.id, title: c.req.valid("json").title })
+        const updated = renameMissionTitle({
+          missionID,
+          sessionID: session.id,
+          projectID: session.projectID,
+          title: c.req.valid("json").title,
+        })
         return c.json(missionRecord({ ...updated, missionID, productPillar: session.productPillar }))
       },
     )
@@ -459,6 +465,24 @@ export function MissionRoutes() {
         const input = c.req.valid("json")
         const requestID = resolveIdempotentRequestID(c, input.requestID) ?? randomUUID()
         const firstLaunch = input.missionID === undefined
+        const configPatch = missionWakePatch(input.model, input.variant)
+        const resolveLaunchSquads = async () => {
+          try {
+            return await resolveMissionLaunchExpertSquadIDs({
+              projectDirectory: Instance.project.worktree,
+              productPillar: input.productPillar,
+              requestedExpertSquadIDs: input.expertSquadIDs,
+            })
+          } catch (error) {
+            missionWakeBadRequest(c, error)
+          }
+        }
+        let preValidatedFirstLaunchSquads: MissionVisibleExpertSquadIDs | undefined
+        if (firstLaunch && !Project.get(Instance.project.id)) {
+          preValidatedFirstLaunchSquads = await resolveLaunchSquads()
+          await validateNewMissionWakeModel(c, undefined, configPatch)
+          await Instance.ensureRegistered()
+        }
         const missionID = input.missionID ?? firstMissionWakeID(requestID)
         const existingSessionID = findExistingMissionSession({ missionID, directory: Instance.directory })
         const existingSession = existingSessionID ? await Session.get(existingSessionID) : undefined
@@ -474,23 +498,15 @@ export function MissionRoutes() {
             })
           }
         }
-        const configPatch = missionWakePatch(input.model, input.variant)
-        const resolveLaunchSquads = async () => {
-          try {
-            return await resolveMissionLaunchExpertSquadIDs({
-              projectDirectory: Instance.project.worktree,
-              productPillar: input.productPillar,
-              requestedExpertSquadIDs: input.expertSquadIDs,
-            })
-          } catch (error) {
-            missionWakeBadRequest(c, error)
-          }
-        }
         let session = existingSession
         let initialSquads: MissionVisibleExpertSquadIDs | undefined
         if (!session) {
-          initialSquads = await resolveLaunchSquads()
-          await validateNewMissionWakeModel(c, undefined, configPatch)
+          if (preValidatedFirstLaunchSquads) {
+            initialSquads = preValidatedFirstLaunchSquads
+          } else {
+            initialSquads = await resolveLaunchSquads()
+            await validateNewMissionWakeModel(c, undefined, configPatch)
+          }
           try {
             session = await ensureMissionSession({
               missionID,

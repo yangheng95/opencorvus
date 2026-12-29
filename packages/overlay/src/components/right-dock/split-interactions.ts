@@ -1,35 +1,20 @@
-import { createMemo, createSignal, onCleanup } from "solid-js"
+import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
+import { MIN_SPLIT_RATIO, MAX_SPLIT_RATIO, SPLIT_RATIO_PRECISION, quantizeSplitRatio } from "../../store/right-dock"
 import { currentUIScale } from "../../utils/layout-tokens"
 import type { RightDockProps } from "./model"
 
-export function feasibleSplitRatioBounds(
-  bodyEl: HTMLDivElement | undefined,
-  sideBySide: boolean,
-): { min: number; max: number } {
-  if (!bodyEl) return { min: 0.25, max: 0.75 }
-  const rect = bodyEl.getBoundingClientRect()
-  const scale = currentUIScale()
-  if (sideBySide) {
-    const resizerWidth =
-      bodyEl.querySelector<HTMLElement>('[data-ui="right-dock-split-resizer"]')?.getBoundingClientRect().width ?? 1
-    const available = rect.width - resizerWidth
-    if (!Number.isFinite(available) || available <= 0) return { min: 0.25, max: 0.75 }
-    const minTrack = 220 * scale
-    const bound = Math.min(0.45, Math.max(0.25, minTrack / available))
-    return { min: bound, max: Math.max(bound, 1 - bound) }
-  }
-  const resizerHeight =
-    bodyEl.querySelector<HTMLElement>('[data-ui="right-dock-split-resizer"]')?.getBoundingClientRect().height ?? 1
-  const splitHeaderHeight =
-    bodyEl.querySelector<HTMLElement>('[data-ui="right-dock-split-header"]')?.getBoundingClientRect().height ?? 0
-  const available = rect.height - resizerHeight - splitHeaderHeight
-  if (!Number.isFinite(available) || available <= 0) return { min: 0.25, max: 0.75 }
-  const cssMinTrack = Math.min(available * 0.42, 220 * scale)
-  const primaryMin = Math.max(cssMinTrack, measureStackedPaneMinHeight(bodyEl, "primary"))
-  const secondaryMin = Math.max(cssMinTrack, measureStackedPaneMinHeight(bodyEl, "secondary") - splitHeaderHeight)
-  const lower = Math.min(0.45, Math.max(0.25, primaryMin / available))
-  const upper = Math.max(lower, Math.min(0.75, 1 - Math.min(0.45, Math.max(0.25, secondaryMin / available))))
-  return { min: lower, max: upper }
+export type SplitRatioBounds = {
+  readonly min: number
+  readonly max: number
+  readonly availablePx: number
+}
+
+function quantizeSplitMinBound(raw: number): number {
+  return Math.min(0.5, Math.max(MIN_SPLIT_RATIO, Math.ceil(raw * SPLIT_RATIO_PRECISION) / SPLIT_RATIO_PRECISION))
+}
+
+function quantizeSplitMaxBound(min: number, raw: number): number {
+  return Math.max(min, Math.min(MAX_SPLIT_RATIO, Math.floor(raw * SPLIT_RATIO_PRECISION) / SPLIT_RATIO_PRECISION))
 }
 
 export function clampStackedSplitRatio(
@@ -40,36 +25,59 @@ export function clampStackedSplitRatio(
 ): number {
   if (!Number.isFinite(rawRatio)) return 0.5
   if (!Number.isFinite(containerHeight) || containerHeight <= 0) {
-    return Math.min(0.75, Math.max(0.25, rawRatio))
+    return Math.min(MAX_SPLIT_RATIO, Math.max(MIN_SPLIT_RATIO, rawRatio))
   }
-  const maxMinFraction = 0.45
-  const minPrimary = Math.min(maxMinFraction, Math.max(0.25, primaryMinPx / containerHeight))
-  const minSecondary = Math.min(maxMinFraction, Math.max(0.25, secondaryMinPx / containerHeight))
+  const minPrimary = Math.min(0.5, Math.max(MIN_SPLIT_RATIO, primaryMinPx / containerHeight))
+  const minSecondary = Math.min(0.5, Math.max(MIN_SPLIT_RATIO, secondaryMinPx / containerHeight))
   const lower = minPrimary
   const upper = Math.max(lower, 1 - minSecondary)
   return Math.min(upper, Math.max(lower, rawRatio))
 }
 
-function measureStackedPaneMinHeight(bodyEl: HTMLDivElement, role: "primary" | "secondary"): number {
+/**
+ * Derive the exact physically reachable split fraction bounds from the CSS
+ * grid's available flexible track space and track minima (matching
+ * workspace.08-split-controls.css), so pointer drag, keyboard arrows, stored
+ * ratio, and ARIA value attributes all share one source of truth.
+ */
+export function computePhysicalSplitBounds(
+  bodyEl: HTMLDivElement | undefined,
+  isSideBySide: boolean,
+): SplitRatioBounds {
+  if (!bodyEl) return { min: MIN_SPLIT_RATIO, max: MAX_SPLIT_RATIO, availablePx: 0 }
+  const rect = bodyEl.getBoundingClientRect()
   const scale = currentUIScale()
-  const readableBodyMin = Math.round(72 * scale)
-  const pane = bodyEl.querySelector<HTMLElement>(`.center-workbench-view[data-split-role="${role}"]`)
-  if (!pane) return Math.round(120 * scale)
-  let chrome = 0
-  if (role === "secondary") {
-    const splitHeader = bodyEl.querySelector<HTMLElement>('[data-ui="right-dock-split-header"]')
-    if (splitHeader) chrome += splitHeader.getBoundingClientRect().height
+  const resizer = bodyEl.querySelector<HTMLElement>('[data-ui="right-dock-split-resizer"]')
+  if (isSideBySide) {
+    const totalWidth = rect.width
+    const resizerWidth = resizer ? resizer.getBoundingClientRect().width : 1
+    const available = totalWidth - resizerWidth
+    if (!Number.isFinite(available) || available <= 0) {
+      return { min: MIN_SPLIT_RATIO, max: MAX_SPLIT_RATIO, availablePx: 0 }
+    }
+    const trackMin = 220 * scale
+    const min = quantizeSplitMinBound(trackMin / available)
+    const max = quantizeSplitMaxBound(min, 1 - trackMin / available)
+    return { min, max, availablePx: available }
   }
-  for (const selector of [
-    ".file-editor-header",
-    ".file-editor-text-toolbar",
-    ".file-editor-footer",
-    ".terminal-panel__toolbar",
-  ]) {
-    const el = pane.querySelector<HTMLElement>(selector)
-    if (el) chrome += el.getBoundingClientRect().height
+  const totalHeight = rect.height
+  const resizerHeight = resizer ? resizer.getBoundingClientRect().height : 1
+  const splitHeader = bodyEl.querySelector<HTMLElement>('[data-ui="right-dock-split-header"]')
+  const headerHeight = splitHeader ? splitHeader.getBoundingClientRect().height : 0
+  const available = totalHeight - resizerHeight - headerHeight
+  if (!Number.isFinite(available) || available <= 0) {
+    return { min: MIN_SPLIT_RATIO, max: MAX_SPLIT_RATIO, availablePx: 0 }
   }
-  return Math.max(Math.round(120 * scale), Math.ceil(chrome + readableBodyMin))
+  // Must match CSS: minmax(min(42%, calc(220px * var(--ui-scale))), var(--right-dock-split-*-fr))
+  const cssTrackMin = Math.min(0.42 * totalHeight, 220 * scale)
+  const min = quantizeSplitMinBound(cssTrackMin / available)
+  const max = quantizeSplitMaxBound(min, 1 - cssTrackMin / available)
+  return { min, max, availablePx: available }
+}
+
+export function clampSplitRatioToBounds(rawRatio: number, bounds: SplitRatioBounds): number {
+  const quantized = Number.isFinite(rawRatio) ? quantizeSplitRatio(rawRatio) : 0.5
+  return Math.min(bounds.max, Math.max(bounds.min, quantized))
 }
 
 export function createSplitInteractions(
@@ -92,25 +100,57 @@ export function createSplitInteractions(
 
   // The container query is the single source for the grid and separator axis.
   const [sideBySide, setSideBySide] = createSignal(false)
-  const [splitBounds, setSplitBounds] = createSignal<{ min: number; max: number }>({ min: 0.25, max: 0.75 })
-  const effectiveSplitRatio = createMemo(() => {
-    const raw = props.splitRatio?.() ?? 0.5
-    const bounds = splitBounds()
-    return Math.min(bounds.max, Math.max(bounds.min, raw))
+  const [splitBounds, setSplitBounds] = createSignal<SplitRatioBounds>({
+    min: MIN_SPLIT_RATIO,
+    max: MAX_SPLIT_RATIO,
+    availablePx: 0,
   })
+  const measureBounds = () => {
+    const bodyEl = bodyAccessor()
+    const next = computePhysicalSplitBounds(bodyEl, sideBySide())
+    setSplitBounds((prev) =>
+      Math.abs(prev.min - next.min) < 0.0005 &&
+      Math.abs(prev.max - next.max) < 0.0005 &&
+      Math.abs(prev.availablePx - next.availablePx) < 0.5
+        ? prev
+        : next,
+    )
+    return next
+  }
+  const effectiveSplitRatio = createMemo(() =>
+    clampSplitRatioToBounds(props.splitRatio?.() ?? 0.5, splitBounds()),
+  )
+  const setBoundedSplitRatio = (rawRatio: number) => {
+    const bounds = measureBounds()
+    const clamped = clampSplitRatioToBounds(rawRatio, bounds)
+    props.onSplitRatioChange?.(clamped)
+  }
   const observeSeparator = (element: HTMLDivElement) => {
     const measure = () => {
-      const nextAxis = getComputedStyle(element).getPropertyValue("--right-dock-split-axis").trim() === "x"
-      setSideBySide(nextAxis)
-      setSplitBounds(feasibleSplitRatioBounds(bodyAccessor(), nextAxis))
+      setSideBySide(getComputedStyle(element).getPropertyValue("--right-dock-split-axis").trim() === "x")
+      measureBounds()
     }
     const observer = new ResizeObserver(measure)
     observer.observe(element)
     const bodyEl = bodyAccessor()
-    if (bodyEl) observer.observe(bodyEl)
+    if (bodyEl) {
+      observer.observe(bodyEl)
+      const splitHeader = bodyEl.querySelector<HTMLElement>('[data-ui="right-dock-split-header"]')
+      if (splitHeader) observer.observe(splitHeader)
+    }
     measure()
     onCleanup(() => observer.disconnect())
   }
+  createEffect(() => {
+    if (!splitTab()) return
+    const bounds = splitBounds()
+    const stored = props.splitRatio?.()
+    if (stored === undefined || bounds.availablePx <= 0) return
+    const clamped = clampSplitRatioToBounds(stored, bounds)
+    if (Math.abs(clamped - stored) > 0.001) {
+      props.onSplitRatioChange?.(clamped)
+    }
+  })
 
   let finishSplitDrag: (() => void) | undefined
   onCleanup(() => finishSplitDrag?.())
@@ -126,11 +166,11 @@ export function createSplitInteractions(
     const updateFromPointer = (clientX: number, clientY: number) => {
       const rect = bodyEl.getBoundingClientRect()
       if (rect.width <= 0 || rect.height <= 0) return
-      const raw = sideBySide() ? (clientX - rect.left) / rect.width : (clientY - rect.top) / rect.height
-      const bounds = feasibleSplitRatioBounds(bodyEl, sideBySide())
-      setSplitBounds(bounds)
-      const next = Math.min(bounds.max, Math.max(bounds.min, raw))
-      props.onSplitRatioChange?.(next)
+      const bounds = measureBounds()
+      const raw = sideBySide()
+        ? (clientX - rect.left) / (bounds.availablePx > 0 ? bounds.availablePx : rect.width)
+        : (clientY - rect.top) / (bounds.availablePx > 0 ? bounds.availablePx : rect.height)
+      props.onSplitRatioChange?.(clampSplitRatioToBounds(raw, bounds))
     }
     const controller = new AbortController()
     const options = { signal: controller.signal }
@@ -227,7 +267,8 @@ export function createSplitInteractions(
 
   return {
     draggingTabID, dropIndicator, setDropIndicator, splitDropHover, setSplitDropHover, splitDragging,
-    canDropToSplit, splitTab, sideBySide, splitBounds, effectiveSplitRatio, observeSeparator, handleSplitResizerPointerDown,
+    canDropToSplit, splitTab, sideBySide, splitBounds, effectiveSplitRatio, setBoundedSplitRatio,
+    observeSeparator, handleSplitResizerPointerDown,
     handleTabDragStart, handleTabDragOver, handleTabDrop, clearTabDrag, handleSplitDropZoneDrop,
   }
 }

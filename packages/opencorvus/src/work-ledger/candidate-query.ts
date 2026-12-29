@@ -1,5 +1,6 @@
 import { unicodeCaseInsensitiveGlob } from "@opencorvus-ai/util/unicode-search"
 import { canonicalForkSearchPattern } from "@/session/fork-search"
+import { computeTitleDisambiguators, matchTitleDisambiguatorIDs } from "@/session/title-disambiguator"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { taskUpdatedTimeSql } from "@/engine/store"
 import { ProjectTable, registeredProject, belongsToRegisteredProject } from "@/project/project.sql"
@@ -57,7 +58,57 @@ function canonicalDirectoryFilterValues(db: Database.TxOrDb, rawDirectory: strin
   return matched.length > 0 ? matched : [trimmed]
 }
 
-export function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limit">> & WorkLedgerListInput) {
+export type WorkLedgerDisambiguatorMaps = {
+  missions: ReadonlyMap<string, string>
+  tasks: ReadonlyMap<string, string>
+}
+
+export const computeWorkLedgerDisambiguators = computeTitleDisambiguators
+
+export function workLedgerDisambiguatorMapsInTransaction(
+  db: Database.TxOrDb,
+  archivedOnly = false,
+): WorkLedgerDisambiguatorMaps {
+  const sessionArchiveCondition = sql`${belongsToRegisteredProject(SessionTable.project_id)} AND ${sessionNotDeletedSql(SessionTable.id)} AND
+    ${archivedOnly ? sql`${SessionTable.time_archived} IS NOT NULL` : sql`${SessionTable.time_archived} IS NULL`}`
+  const taskNotDeletedCondition = sql`NOT EXISTS (
+    SELECT 1
+    FROM ${ProtocolEventTable} AS deleted_task_event
+    WHERE deleted_task_event.aggregate_type = 'task'
+      AND deleted_task_event.aggregate_id = ${EngineTaskTable.id}
+      AND deleted_task_event.type = 'task.deleted'
+  )`
+  const missionRows = db.all<{ id: string; title: string }>(sql`
+    SELECT
+      json_extract(${SessionTable.metadata}, '$.mission.id') AS id,
+      ${SessionTable.title} AS title
+    FROM ${SessionTable}
+    WHERE ${SessionTable.kind} = 'mission'
+      AND ${sessionArchiveCondition}
+      AND json_extract(${SessionTable.metadata}, '$.mission.id') IS NOT NULL
+  `)
+  const taskRows = db.all<{ id: string; title: string }>(sql`
+    SELECT
+      ${EngineTaskTable.id} AS id,
+      ${EngineTaskTable.title} AS title
+    FROM ${EngineTaskTable}
+    INNER JOIN ${ProjectTable} ON ${EngineTaskTable.project_id} = ${ProjectTable.id}
+    WHERE ${registeredProject}
+      AND ${taskNotDeletedCondition}
+      AND ${archivedOnly ? sql`${EngineTaskTable.time_archived} IS NOT NULL` : sql`${EngineTaskTable.time_archived} IS NULL`}
+  `)
+  return {
+    missions: computeWorkLedgerDisambiguators(missionRows),
+    tasks: computeWorkLedgerDisambiguators(taskRows),
+  }
+}
+
+const matchDisambiguatorItemIDs = matchTitleDisambiguatorIDs
+
+export function topRowCandidates(
+  input: Required<Pick<WorkLedgerListInput, "limit">> & WorkLedgerListInput,
+  precomputed?: WorkLedgerDisambiguatorMaps,
+) {
   const search = searchPattern(input.search)
   const forkSearch = canonicalForkSearchPattern(input.search)
   const limit = input.limit + 1
@@ -111,6 +162,47 @@ export function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limi
       directoryJson === null
         ? sql`1 = 1`
         : sql`${column} IN (SELECT value FROM json_each(${directoryJson}))`
+    let matchedMissionDisambiguatorJson: string | null = null
+    let matchedTaskDisambiguatorJson: string | null = null
+    if (search) {
+      const maps = precomputed ?? workLedgerDisambiguatorMapsInTransaction(db, archivedOnly)
+      if (maps.missions.size > 0) {
+        const missionItems = db.all<{ id: string; title: string }>(sql`
+          SELECT
+            json_extract(${SessionTable.metadata}, '$.mission.id') AS id,
+            ${SessionTable.title} AS title
+          FROM ${SessionTable}
+          WHERE ${SessionTable.kind} = 'mission'
+            AND ${sessionArchiveCondition}
+            AND json_extract(${SessionTable.metadata}, '$.mission.id') IS NOT NULL
+        `)
+        const ids = matchDisambiguatorItemIDs(missionItems, maps.missions, input.search)
+        if (ids.length > 0) matchedMissionDisambiguatorJson = JSON.stringify(ids)
+      }
+      if (maps.tasks.size > 0) {
+        const taskItems = db.all<{ id: string; title: string }>(sql`
+          SELECT
+            ${EngineTaskTable.id} AS id,
+            ${EngineTaskTable.title} AS title
+          FROM ${EngineTaskTable}
+          INNER JOIN ${ProjectTable} ON ${EngineTaskTable.project_id} = ${ProjectTable.id}
+          WHERE ${registeredProject}
+            AND ${taskNotDeletedCondition}
+            AND ${archivedOnly ? sql`${EngineTaskTable.time_archived} IS NOT NULL` : sql`${EngineTaskTable.time_archived} IS NULL`}
+        `)
+        const ids = matchDisambiguatorItemIDs(taskItems, maps.tasks, input.search)
+        if (ids.length > 0) matchedTaskDisambiguatorJson = JSON.stringify(ids)
+      }
+    }
+    const matchesMissionDisambiguator = matchedMissionDisambiguatorJson
+      ? sql`OR json_extract(${SessionTable.metadata}, '$.mission.id') IN (SELECT value FROM json_each(${matchedMissionDisambiguatorJson}))`
+      : sql``
+    const matchesChildTaskDisambiguator = matchedTaskDisambiguatorJson
+      ? sql`OR mission_task.id IN (SELECT value FROM json_each(${matchedTaskDisambiguatorJson}))`
+      : sql``
+    const matchesTaskDisambiguator = matchedTaskDisambiguatorJson
+      ? sql`OR ${EngineTaskTable.id} IN (SELECT value FROM json_each(${matchedTaskDisambiguatorJson}))`
+      : sql``
     return db.all<WorkLedgerTopRowCandidate>(sql`
       WITH top_rows AS (
         SELECT
@@ -145,21 +237,14 @@ export function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limi
         WHERE ${SessionTable.kind} = 'mission'
           AND ${sessionArchiveCondition}
           AND json_extract(${SessionTable.metadata}, '$.mission.id') IS NOT NULL
-          AND (
-            ${matchesDirectory(SessionTable.directory)}
-            OR EXISTS (
-              SELECT 1
-              FROM ${ProjectTable} AS owning_project
-              WHERE owning_project.id = ${SessionTable.project_id}
-                AND ${matchesDirectory(sql`owning_project.worktree`)}
-            )
-          )
+          AND ${matchesDirectory(SessionTable.directory)}
           AND (
             ${search ?? null} IS NULL
             OR 'mission' GLOB ${search ?? null}
             OR ${SessionTable.title} GLOB ${search ?? null}
             OR ${SessionTable.directory} GLOB ${search ?? null}
             OR json_extract(${SessionTable.metadata}, '$.mission.id') GLOB ${search ?? null}
+            ${matchesMissionDisambiguator}
             OR (
               json_type(${SessionTable.metadata}, ${missionRequestPath}) = 'text'
               AND json_extract(${SessionTable.metadata}, ${missionRequestPath}) GLOB ${search ?? null}
@@ -186,6 +271,7 @@ export function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limi
                   'task' GLOB ${search ?? null}
                   OR mission_task.title GLOB ${search ?? null}
                   OR mission_task.id GLOB ${search ?? null}
+                  ${matchesChildTaskDisambiguator}
                 )
             )
           )
@@ -224,15 +310,7 @@ export function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limi
               )
             )
           )
-          AND (
-            ${matchesDirectory(SessionTable.directory)}
-            OR EXISTS (
-              SELECT 1
-              FROM ${ProjectTable} AS owning_project
-              WHERE owning_project.id = ${SessionTable.project_id}
-                AND ${matchesDirectory(sql`owning_project.worktree`)}
-            )
-          )
+          AND ${matchesDirectory(SessionTable.directory)}
           AND (
             ${search ?? null} IS NULL
             OR 'chat' GLOB ${search ?? null}
@@ -264,6 +342,7 @@ export function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limi
             OR 'task' GLOB ${search ?? null}
             OR ${EngineTaskTable.title} GLOB ${search ?? null}
             OR ${EngineTaskTable.id} GLOB ${search ?? null}
+            ${matchesTaskDisambiguator}
             OR COALESCE(task_session.directory, ${ProjectTable.worktree}, '') GLOB ${search ?? null}
             OR ${ProjectTable.name} GLOB ${search ?? null}
             OR (${EngineTaskTable.session_id} IS NOT NULL AND ${sessionMessageTextMatches(EngineTaskTable.session_id)})

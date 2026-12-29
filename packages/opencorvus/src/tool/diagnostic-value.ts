@@ -44,3 +44,52 @@ function redactValue(value: unknown, memo: WeakMap<object, unknown>, ancestors: 
 export function redactToolDiagnosticValue<T>(value: T): T {
   return redactValue(value, new WeakMap(), new WeakSet()) as T
 }
+
+export const HOOK_MODIFIED_VALUE_LIMIT = 4_000
+export const HOOK_MODIFIED_TOTAL_LIMIT = 8_000
+
+export function formatHookModifiedValue(value: unknown): string {
+  const raw = typeof value === "string" ? value : JSON.stringify(value)
+  if (raw === undefined) return "undefined"
+  if (raw.length <= HOOK_MODIFIED_VALUE_LIMIT) return raw
+  return `${raw.slice(0, HOOK_MODIFIED_VALUE_LIMIT)}... [truncated ${raw.length - HOOK_MODIFIED_VALUE_LIMIT} chars]`
+}
+
+export interface NestedHookModifiedInputReceipt {
+  rpcIndex: number
+  tool: string
+  modifiedKeys: string[]
+  effectiveInput: Record<string, unknown>
+}
+
+export function formatNestedHookModifiedInputs(rewrites: readonly NestedHookModifiedInputReceipt[]): string {
+  if (rewrites.length === 0) return ""
+  const lines: string[] = [
+    "[PreToolUse hook modified nested tool input inside run_script; original script arguments were not executed verbatim:",
+  ]
+  let totalChars = 0
+  for (const rewrite of rewrites) {
+    const header = `- call #${rewrite.rpcIndex} (${rewrite.tool}, modified: ${rewrite.modifiedKeys.join(", ")}):`
+    if (totalChars + header.length > HOOK_MODIFIED_TOTAL_LIMIT) {
+      lines.push(`- ... (${rewrites.length - (lines.length - 1)} additional nested hook rewrites omitted due to size limit)`)
+      break
+    }
+    lines.push(header)
+    totalChars += header.length
+    for (const key of rewrite.modifiedKeys) {
+      const removed = !Object.hasOwn(rewrite.effectiveInput, key)
+      const value = rewrite.effectiveInput[key]
+      const formatted = removed ? "<removed>" : formatHookModifiedValue(value)
+      const rendered = removed ? formatted : typeof value === "string" ? JSON.stringify(formatted) : formatted
+      const entry = `  - ${key}: ${rendered}`
+      if (totalChars + entry.length <= HOOK_MODIFIED_TOTAL_LIMIT) {
+        lines.push(entry)
+        totalChars += entry.length
+      } else {
+        lines.push(`  - ${key}: [omitted due to size limit]`)
+      }
+    }
+  }
+  lines.push("]")
+  return lines.join("\n")
+}

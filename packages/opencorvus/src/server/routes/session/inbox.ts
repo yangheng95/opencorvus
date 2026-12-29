@@ -7,6 +7,7 @@ import { SessionPrompt } from "@/session/prompt"
 import { promptFileRejection } from "@/session/text-mime"
 import { Plugin } from "@/plugin"
 import { preflightInboxSelection } from "@/session/inbox-admission"
+import { nonBlankUnicodeString } from "@/util/unicode-schema"
 import { SessionInbox } from "@/session/inbox"
 import { SessionInboxRunner } from "@/session/inbox-runner"
 import {
@@ -95,7 +96,7 @@ export function SessionInboxRoutes() {
         "json",
         z
           .object({
-            requestID: z.string().trim().min(1).max(200).optional().describe(
+            requestID: nonBlankUnicodeString({ maxLength: 200, blankMessage: "requestID must not be blank" }).optional().describe(
               "Idempotency key for inbox acceptance. Reuse it when retrying the same submission. It is distinct from messageID on direct /message and /shell requests.",
             ),
             lane: SessionInbox.Lane.optional().default("next_turn"),

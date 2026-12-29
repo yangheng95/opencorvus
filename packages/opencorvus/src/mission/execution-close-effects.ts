@@ -60,7 +60,12 @@ async function settleMissionPrompt(input: ClosingSession): Promise<void> {
     }
     const observation = SessionPromptOwner.observation(owner)
     if (observation === "dead_or_reused") {
-      await sessionExecution.get().terminalize(session.id, input.signal)
+      await sessionExecution.get().terminalize(session.id, input.signal, undefined, undefined, {
+        cancelled: {
+          reason: input.origin.reason,
+          cancellation: input.origin,
+        },
+      })
       input.signal.throwIfAborted()
       if (!SessionPromptOwner.stopHandoff(session.id, { authority: owner, observation }, input.assertOwner)) {
         throw createTaskCancellationIncomplete({
@@ -125,6 +130,13 @@ async function settleMissionProcessRecoveryWake(input: ClosingSession): Promise<
       input.closure.sessionID,
       input.signal,
       incompleteFrontier.map((messageID) => ({ messageID, completedAt: occurrence.terminalAt })),
+      undefined,
+      {
+        cancelled: {
+          reason: input.origin.reason,
+          cancellation: input.origin,
+        },
+      },
     )
   }
   if (
@@ -193,8 +205,18 @@ async function settleSchedulerWakes(input: ClosingSession) {
     })
     if (!wake) return
     if (wake.replies.length) {
-      await sessionExecution.get().terminalize(input.session.id, input.signal,
-        wake.replies.map(reply => ({ ...reply, completedAt: wake.terminalAt })))
+      await sessionExecution.get().terminalize(
+        input.session.id,
+        input.signal,
+        wake.replies.map(reply => ({ ...reply, completedAt: wake.terminalAt })),
+        undefined,
+        {
+          cancelled: {
+            reason: input.origin.reason,
+            cancellation: input.origin,
+          },
+        },
+      )
       // Re-read the shared settlement predicate after recovering any interrupted Tool effects.
       continue
     }

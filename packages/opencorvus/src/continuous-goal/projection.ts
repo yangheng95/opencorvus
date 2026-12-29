@@ -19,7 +19,7 @@ import {
   ContinuousGoalCreate, ContinuousGoalUpdate, ContinuousGoalOwner, ContinuousGoalView,
   ContinuousGoalError, goalError,
 } from "./schema"
-import type z from "zod"
+import z from "zod"
 
 export type GoalOwner = ContinuousGoalOwner & {
   sessionID: string
@@ -41,8 +41,24 @@ function ownerSession(db: Database.TxOrDb, projectID: string, sessionID: string)
   }).from(s).where(and(eq(s.project_id, projectID), eq(s.id, sessionID), sessionNotDeletedSql(s.id))).get()
 }
 
-function goalOwnerFromSession(input: ContinuousGoalOwner, session: NonNullable<ReturnType<typeof ownerSession>>, taskID?: string): GoalOwner {
-  if (input.kind === "chat" && (session.kind !== "assistant" || session.parent_id || taskID))
+type OwnerSession = NonNullable<ReturnType<typeof ownerSession>>
+
+function isStandaloneChatGoalSession(session: OwnerSession, taskID?: string) {
+  return session.kind === "assistant" && session.parent_id === null && taskID === undefined
+}
+
+export function resolveAbortableChatGoalOwner(sessionID: string): GoalOwner | undefined {
+  return Database.readSnapshot((db) => {
+    const session = ownerSession(db, Instance.project.id, sessionID)
+    if (!session || session.time_archived !== null) return
+    const taskID = taskIDForSession(session.id)
+    if (!isStandaloneChatGoalSession(session, taskID)) return
+    return goalOwnerFromSession({ kind: "chat", id: session.id }, session, taskID)
+  })
+}
+
+function goalOwnerFromSession(input: ContinuousGoalOwner, session: OwnerSession, taskID?: string): GoalOwner {
+  if (input.kind === "chat" && !isStandaloneChatGoalSession(session, taskID))
     return goalError("owner_forbidden", "A Chat continuous goal belongs to its standalone primary Session.")
   if (input.kind === "mission" && !session.missionID)
     return goalError("owner_forbidden", "A Mission continuous goal belongs to its canonical Mission Session.")
@@ -200,7 +216,10 @@ export function append(owner: GoalOwner, type: string, payload: Record<string, u
   })
 }
 
-export function goalOwnerBoundary(owner: GoalOwner, afterRevisionSeq?: number): string | undefined {
+export const ContinuousGoalOwnerBoundary = z.enum(["owner_unavailable", "owner_archived", "owner_cancelled", "mission_closed"])
+export type ContinuousGoalOwnerBoundary = z.infer<typeof ContinuousGoalOwnerBoundary>
+
+export function goalOwnerBoundary(owner: GoalOwner, afterRevisionSeq?: number): ContinuousGoalOwnerBoundary | undefined {
   return Database.readSnapshot((db) => {
     const session = ownerSession(db, owner.projectID, owner.sessionID)
     if (!session || (owner.kind !== "task" && owner.id !== session.id)) return "owner_unavailable"
