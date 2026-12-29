@@ -22,14 +22,6 @@
   .usage-insights {
     grid-template-columns: minmax(0, 1fr);
   }
-
-  .usage-metric + .usage-metric::before {
-    display: none;
-  }
-
-  .usage-metric + .usage-metric {
-    border-top: var(--oc-border-width) solid var(--border);
-  }
 }
 
 @container settings-content (max-width: 440px) {

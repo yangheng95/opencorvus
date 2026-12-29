@@ -202,7 +202,7 @@
   gap: var(--ui-gap-xs);
 }
 
-@container right-dock-shell (width < 440px) {
+@container browser-preview (width < 480px) {
   .browser-preview-chrome {
     grid-template-columns: auto minmax(0, 1fr);
     row-gap: var(--ui-gap-xs);

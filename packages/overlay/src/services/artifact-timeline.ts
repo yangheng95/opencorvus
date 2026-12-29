@@ -245,18 +245,39 @@ const TIMELINE_AXIS_CANDIDATES: ReadonlyArray<{ scale: TimelineAxisScale; step: 
 
 const MIN_TIMELINE_TICK_PX = 48
 
+export function timelineAxisSampleLabel(scale: TimelineAxisScale, locale: string): string {
+  const isZh = locale === "zh-CN" || locale.toLowerCase().startsWith("zh")
+  switch (scale) {
+    case "minute":
+    case "hour":
+      return "23:59"
+    case "day":
+      return isZh ? "30日" : "30"
+    case "week":
+      return isZh ? "第52周" : "52"
+    case "month":
+      return isZh ? "12月" : "Dec"
+    case "year":
+      return isZh ? "2026年" : "2026"
+  }
+}
+
 /**
  * Derive a readable vis-timeline `{ scale, step }` for the active time window
  * and center canvas width so narrow docks keep month/day context instead of
- * collapsing a multi-day range onto a year-only month scale.
+ * collapsing a multi-day range onto a year-only month scale, and scaled
+ * localized tick labels never collide.
  */
 export function computeReadableTimelineAxis(
   spanMs: number,
   canvasWidth: number,
+  minTickPx?: number | ((scale: TimelineAxisScale) => number),
 ): { scale: TimelineAxisScale; step: number } | undefined {
   if (!Number.isFinite(spanMs) || spanMs <= 0 || !Number.isFinite(canvasWidth) || canvasWidth <= 0) return undefined
   for (const candidate of TIMELINE_AXIS_CANDIDATES) {
-    if ((candidate.ms / spanMs) * canvasWidth >= MIN_TIMELINE_TICK_PX) {
+    const requested = typeof minTickPx === "function" ? minTickPx(candidate.scale) : (minTickPx ?? MIN_TIMELINE_TICK_PX)
+    const threshold = Math.max(MIN_TIMELINE_TICK_PX, Number.isFinite(requested) ? requested : MIN_TIMELINE_TICK_PX)
+    if ((candidate.ms / spanMs) * canvasWidth >= threshold) {
       return { scale: candidate.scale, step: candidate.step }
     }
   }

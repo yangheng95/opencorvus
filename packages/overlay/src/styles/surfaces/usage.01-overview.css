@@ -96,8 +96,9 @@
 
 .usage-metrics {
   display: grid;
-  grid-template-columns: minmax(min-content, 1.5fr) repeat(4, minmax(min-content, 1fr));
-  align-items: center;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(148px * var(--ui-scale))), 1fr));
+  align-items: stretch;
+  overflow: hidden;
 }
 
 .usage-metric {
@@ -105,19 +106,15 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  justify-content: center;
   min-width: 0;
   padding: var(--ui-gap-lg) var(--ui-gap-xl);
   text-align: left;
-}
-
-.usage-metric + .usage-metric::before {
-  position: absolute;
-  top: calc(13px * var(--ui-scale));
-  bottom: calc(13px * var(--ui-scale));
-  left: 0;
-  width: var(--oc-border-width);
-  background: var(--divider-soft);
-  content: "";
+  box-shadow:
+    inset var(--oc-border-width) 0 0 var(--divider-soft),
+    inset 0 var(--oc-border-width) 0 var(--divider-soft);
+  margin-top: calc(-1 * var(--oc-border-width));
+  margin-left: calc(-1 * var(--oc-border-width));
 }
 
 .usage-metric strong {
@@ -131,15 +128,16 @@
 }
 
 .usage-metric__label {
+  max-width: 100%;
   margin-top: var(--ui-gap-sm);
   color: var(--text-muted);
   font: var(--ui-font-weight-body) var(--ui-font-secondary) / var(--ui-line-height-tight) var(--font);
   word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 .usage-metric--primary {
   align-items: flex-start;
-  padding-inline-start: var(--ui-gap-2xl);
   text-align: left;
 }
 

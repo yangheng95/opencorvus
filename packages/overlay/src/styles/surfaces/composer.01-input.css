@@ -363,11 +363,12 @@
    editable surface while visually reading as part of the composer shell. */
 .chat-textarea-wrap {
   position: relative;
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
   display: flex;
   align-self: stretch;
-  min-height: calc(var(--chat-textarea-height) - var(--ui-gap-sm) - var(--ui-gap-xs));
+  overflow: hidden;
   box-sizing: border-box;
 }
 
@@ -381,6 +382,7 @@
   flex: 1;
   min-width: 0;
   min-height: calc(var(--chat-textarea-height) - var(--ui-gap-sm) - var(--ui-gap-xs));
+  max-height: 100%;
   box-sizing: border-box;
 }
 

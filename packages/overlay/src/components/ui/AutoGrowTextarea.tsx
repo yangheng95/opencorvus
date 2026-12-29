@@ -33,7 +33,48 @@ export function AutoGrowTextarea(props: AutoGrowTextareaProps) {
   let disposed = false
   let width: number | undefined
   let containerHeight: number | undefined
+  let scrollShellHeight: number | undefined
+  let attachmentsHeight: number | undefined
   let observer: ResizeObserver | undefined
+  let stackMutationObserver: MutationObserver | undefined
+  let scaleMutationObserver: MutationObserver | undefined
+  let observedScale: string | undefined
+
+  function resolveComposerMountMaxHeight(target: HTMLTextAreaElement, oneLineMinHeight: number): number | undefined {
+    const composerMount = target.closest<HTMLElement>("#solidChatComposer")
+    if (!composerMount) return undefined
+    const mountStyle = getComputedStyle(composerMount)
+    if (mountStyle.maxBlockSize === "none") return undefined
+    let mountCapPx: number | undefined
+    if (mountStyle.maxBlockSize.endsWith("px")) {
+      mountCapPx = parseFloat(mountStyle.maxBlockSize)
+    } else {
+      const scrollShell = composerMount.closest<HTMLElement>(".conversation-scroll-shell")
+      const shellHeight = scrollShell?.getBoundingClientRect().height ?? 0
+      if (shellHeight > 0) {
+        const uiScale = parseFloat(getComputedStyle(composerMount).getPropertyValue("--ui-scale")) || 1
+        mountCapPx = Math.min(shellHeight * 0.62, shellHeight - 140 * uiScale)
+      }
+    }
+    if (mountCapPx === undefined || !Number.isFinite(mountCapPx) || mountCapPx <= 0) return undefined
+
+    const stack = target.closest<HTMLElement>(".chat-composer-stack")
+    if (!stack) return undefined
+    const wrap = target.closest<HTMLElement>(".chat-textarea-wrap") ?? target
+    const memoryBanner = composerMount.querySelector<HTMLElement>(":scope > .memory-banner-host")
+    const bannerStyle = memoryBanner ? getComputedStyle(memoryBanner) : undefined
+    const bannerHeight = memoryBanner
+      ? memoryBanner.getBoundingClientRect().height +
+        (parseFloat(bannerStyle?.marginTop ?? "0") || 0) +
+        (parseFloat(bannerStyle?.marginBottom ?? "0") || 0)
+      : 0
+    const stackStyle = getComputedStyle(stack)
+    const stackMargin = (parseFloat(stackStyle.marginTop) || 0) + (parseFloat(stackStyle.marginBottom) || 0)
+    const wrapHeight = wrap.getBoundingClientRect().height
+    const nonTextareaChrome = Math.max(0, stack.scrollHeight - wrapHeight)
+    const available = Math.floor(mountCapPx - bannerHeight - stackMargin - nonTextareaChrome)
+    return Math.max(oneLineMinHeight, available)
+  }
 
   function resize(revealEditingEnd = false) {
     if (disposed || !el?.isConnected || el.getBoundingClientRect().width <= 0) return
@@ -46,17 +87,29 @@ export function AutoGrowTextarea(props: AutoGrowTextareaProps) {
     el.style.minHeight = "0px"
     el.style.height = "0px"
     const cs = getComputedStyle(el)
+    const lineHeight = parseFloat(cs.lineHeight) || 20
+    const padTop = parseFloat(cs.paddingTop) || 0
+    const padBottom = parseFloat(cs.paddingBottom) || 0
+    const borderTop = parseFloat(cs.borderTopWidth) || 0
+    const borderBottom = parseFloat(cs.borderBottomWidth) || 0
+    const borderBox = cs.boxSizing === "border-box"
+    const oneLineMinHeight = Math.ceil(borderBox ? lineHeight + padTop + padBottom + borderTop + borderBottom : lineHeight)
     const cssMaxHeight = cs.maxHeight.endsWith("px") ? parseFloat(cs.maxHeight) : undefined
+    const composerMaxHeight = resolveComposerMountMaxHeight(el, oneLineMinHeight)
+    const effectiveMaxHeight =
+      cssMaxHeight !== undefined && composerMaxHeight !== undefined
+        ? Math.min(cssMaxHeight, composerMaxHeight)
+        : (composerMaxHeight ?? cssMaxHeight)
     const height = autoGrowHeight({
       scrollHeight: el.scrollHeight,
-      lineHeight: parseFloat(cs.lineHeight) || 20,
-      padTop: parseFloat(cs.paddingTop) || 0,
-      padBottom: parseFloat(cs.paddingBottom) || 0,
-      borderTop: parseFloat(cs.borderTopWidth) || 0,
-      borderBottom: parseFloat(cs.borderBottomWidth) || 0,
-      borderBox: cs.boxSizing === "border-box",
+      lineHeight,
+      padTop,
+      padBottom,
+      borderTop,
+      borderBottom,
+      borderBox,
       maxLines: local.maxLines ?? DEFAULT_MAX_VISIBLE_LINES,
-      maxHeight: cssMaxHeight,
+      maxHeight: effectiveMaxHeight,
     })
     el.style.minHeight = ""
     el.style.height = `${height}px`
@@ -77,6 +130,18 @@ export function AutoGrowTextarea(props: AutoGrowTextareaProps) {
 
   onMount(() => {
     const heightHost = el?.closest<HTMLElement>(".side-chat-panel")
+    const composerMount = el?.closest<HTMLElement>("#solidChatComposer")
+    const scrollShell = composerMount?.closest<HTMLElement>(".conversation-scroll-shell")
+    const composerStack = el?.closest<HTMLElement>(".chat-composer-stack")
+    let observedAttachments: HTMLElement | undefined
+    const syncAttachmentsObserver = () => {
+      const next = composerStack?.querySelector<HTMLElement>(":scope > .chat-attachments") ?? undefined
+      if (next === observedAttachments) return
+      if (observedAttachments) observer?.unobserve(observedAttachments)
+      observedAttachments = next
+      attachmentsHeight = undefined
+      if (observedAttachments) observer?.observe(observedAttachments)
+    }
     observer = new ResizeObserver((entries) => {
       let shouldResize = false
       for (const entry of entries) {
@@ -94,18 +159,52 @@ export function AutoGrowTextarea(props: AutoGrowTextareaProps) {
             containerHeight = nextHeight
             shouldResize = true
           }
+        } else if (entry.target === scrollShell) {
+          const nextHeight = entry.contentRect.height
+          if (nextHeight !== scrollShellHeight) {
+            scrollShellHeight = nextHeight
+            shouldResize = true
+          }
+        } else if (entry.target === observedAttachments) {
+          const nextHeight = entry.contentRect.height
+          if (nextHeight !== attachmentsHeight) {
+            attachmentsHeight = nextHeight
+            shouldResize = true
+          }
         }
       }
       if (shouldResize) resize()
     })
     observer.observe(el!)
     if (heightHost) observer.observe(heightHost)
+    if (scrollShell) observer.observe(scrollShell)
+    syncAttachmentsObserver()
+    if (composerStack) {
+      stackMutationObserver = new MutationObserver(() => {
+        syncAttachmentsObserver()
+        resize()
+      })
+      stackMutationObserver.observe(composerStack, { childList: true })
+    }
+    const root = el?.ownerDocument.documentElement
+    if (root && composerMount) {
+      observedScale = root.style.getPropertyValue("--ui-scale")
+      scaleMutationObserver = new MutationObserver(() => {
+        const nextScale = root.style.getPropertyValue("--ui-scale")
+        if (nextScale === observedScale) return
+        observedScale = nextScale
+        resize()
+      })
+      scaleMutationObserver.observe(root, { attributes: true, attributeFilter: ["style"] })
+    }
     queueMicrotask(resize)
   })
 
   onCleanup(() => {
     disposed = true
     observer?.disconnect()
+    stackMutationObserver?.disconnect()
+    scaleMutationObserver?.disconnect()
   })
 
   return (

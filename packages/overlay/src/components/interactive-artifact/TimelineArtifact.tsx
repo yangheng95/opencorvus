@@ -8,6 +8,7 @@ import {
   computeReadableTimelineAxis,
   computeRevealTimelineWindow,
   createArtifactTimelinePresentation,
+  timelineAxisSampleLabel,
 } from "../../services/artifact-timeline"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { localeTag, t } from "../../utils/i18n"
@@ -35,16 +36,43 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
   let host: HTMLDivElement | undefined
   let timeline: Timeline | undefined
   let resizeObserver: ResizeObserver | undefined
+  let scaleObserver: MutationObserver | undefined
   let readingOwner: { id: string; authority: ApiAuthority } | undefined
   let fitted = true
   let fitScope: "authored" | "all" = "all"
   let lastAxisKey = ""
+  const measureAxisTickSpacing = (locale: string) => {
+    const sampleEl = host?.querySelector<HTMLElement>(".vis-time-axis .vis-text.vis-minor") ?? host
+    const cs = sampleEl ? getComputedStyle(sampleEl) : undefined
+    const fontSize = parseFloat(cs?.fontSize ?? "") || 12
+    const font =
+      cs?.font && cs.font.trim().length > 0
+        ? cs.font
+        : `${cs?.fontWeight || "400"} ${fontSize}px ${cs?.fontFamily || "sans-serif"}`
+    const padX =
+      sampleEl && sampleEl !== host
+        ? (parseFloat(cs?.paddingLeft ?? "0") || 0) + (parseFloat(cs?.paddingRight ?? "0") || 0)
+        : Math.ceil(fontSize * 0.75)
+    const gap = Math.ceil(fontSize * 0.85)
+    const canvas = document.createElement("canvas")
+    const ctx = canvas.getContext("2d")
+    if (ctx) ctx.font = font
+    return {
+      signature: `${locale}:${Math.round(fontSize * 10)}:${Math.round(padX)}`,
+      minTickFor: (scale: Parameters<typeof timelineAxisSampleLabel>[0]) => {
+        const label = timelineAxisSampleLabel(scale, locale)
+        const textWidth = ctx ? ctx.measureText(label).width : label.length * fontSize * 0.65
+        return Math.ceil(textWidth + padX + gap)
+      },
+    }
+  }
   const applyReadableAxis = (startMs: number, endMs: number, centerWidth?: number) => {
     if (!timeline || !host) return
     const width = centerWidth ?? host.querySelector<HTMLElement>(".vis-panel.vis-center")?.getBoundingClientRect().width ?? 0
     if (width <= 0) return
-    const axis = computeReadableTimelineAxis(endMs - startMs, width)
-    const key = axis ? `${axis.scale}:${axis.step}` : "auto"
+    const measured = measureAxisTickSpacing(localeTag())
+    const axis = computeReadableTimelineAxis(endMs - startMs, width, measured.minTickFor)
+    const key = `${measured.signature}:${axis ? `${axis.scale}:${axis.step}` : "auto"}`
     if (key === lastAxisKey) return
     lastAxisKey = key
     timeline.setOptions({ timeAxis: axis })
@@ -66,6 +94,11 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
     const { groups } = data()
     timeline?.setOptions({ moment, format })
     if (groups.length) timeline?.setGroups(groups)
+    if (timeline && host) {
+      const current = timeline.getWindow()
+      applyReadableAxis(current.start.getTime(), current.end.getTime())
+      timeline.redraw()
+    }
   })
   const collectItemWidths = (): boolean => {
     if (!host) return false
@@ -310,6 +343,16 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
       }
     })
     resizeObserver.observe(host)
+    scaleObserver = new MutationObserver(() => {
+      if (!timeline || !host) return
+      const current = timeline.getWindow()
+      applyReadableAxis(current.start.getTime(), current.end.getTime())
+      timeline.redraw()
+    })
+    scaleObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["style", "class", "data-scale", "lang"],
+    })
     timeline.on("select", (event?: { event?: unknown }) => {
       syncSelection()
       if (event?.event) focusTimelineHost()
@@ -318,6 +361,7 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
 
   onCleanup(() => {
     resizeObserver?.disconnect()
+    scaleObserver?.disconnect()
     const mounted = timeline
     if (!mounted) return
     try {
