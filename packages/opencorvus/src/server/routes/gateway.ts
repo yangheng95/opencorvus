@@ -23,7 +23,7 @@ import {
 } from "@/panel/capability"
 import { ArtifactCatalogCursorInvalidError } from "@/artifact-catalog/cursor"
 import { createPanelUIRequestToolContext, PanelTool } from "@/tool/panel"
-import { requestID as resolveRequestID, resolveIdempotentRequestID } from "@/server/error-handler"
+import { requestID as resolveRequestID, requestIdentityParameters, resolveIdempotentRequestID } from "@/server/error-handler"
 import { badRequestOrNamedErrorResponse, errors, namedErrorResponse } from "../error"
 import { HttpEmptyQuery, httpQueryLimit } from "../query-schema"
 import { createRsiRoutes } from "./rsi"
@@ -229,8 +229,10 @@ export function GatewayRoutes() {
         summary: "Handle gateway control message",
         description:
           "Route a remote/mobile natural-language control message through the shared control plane. " +
+          "If supplied, request_id must agree with all request identity headers. " +
           "The response returns control_session_id, message_id and tool_result_refs. Read assistant text from canonical Session messages. The response omits inline assistant prose.",
         operationId: "gateway.control.message",
+        parameters: requestIdentityParameters,
         responses: {
           ...ControlMessageErrorResponses,
           200: {
@@ -261,8 +263,10 @@ export function GatewayRoutes() {
       "/control/action",
       describeRoute({
         summary: "Run gateway control action",
-        description: "Execute a structured gateway capability action without LLM interpretation.",
+        description:
+          "Execute a structured gateway capability action without LLM interpretation. If supplied, request_id must agree with all request identity headers.",
         operationId: "gateway.control.action",
+        parameters: requestIdentityParameters,
         responses: {
           200: {
             description: "Action result",

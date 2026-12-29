@@ -165,7 +165,7 @@ function assertSourceLimit(label: string, count: number, limit: number) {
   if (count > limit) throw new Error(`Multica ${label} count ${count} exceeds import limit ${limit}`)
 }
 
-function uniqueByID<T extends { id: string }>(values: T[], label: string): T[] {
+export function uniqueByID<T extends { id: string }>(values: T[], label: string): T[] {
   const seen = new Set<string>()
   for (const value of values) {
     if (seen.has(value.id)) throw new Error(`Multica ${label} repeats id ${value.id}`)

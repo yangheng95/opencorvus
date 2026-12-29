@@ -6,7 +6,10 @@ import { AcceptanceSpecSchema } from "@/acceptance/types"
 import { CheckConfig } from "@/engine/check-config"
 import { ChannelId } from "@/channel/catalog"
 import { ExpertSquadIDSchema } from "@/expert-squad/id"
+import { Identifier } from "@/id/id"
 import { isModelReference } from "@/provider/model-ref"
+import { Session } from "@/session"
+import { ForkIsolationMode } from "@/session/fork-lineage"
 import { TaskCallerMetadata } from "@/task-api/task-caller-metadata"
 import {
   ArtifactReadReferenceInputSchema, CrossTaskArtifactSourceListSchema, refineArtifactReadBatchItems,
@@ -131,7 +134,7 @@ const PanelCapabilityRegistry = list(
       messages: z
         .array(
           z.object({
-            sessionID: z.string().min(1).describe("Exact Session ID belonging to this Task."),
+            sessionID: Identifier.schema("session").describe("Exact Session ID belonging to this Task."),
             messageID: z.string().min(1).describe("Exact Message ID belonging to this Task Session."),
             text_part_id: z.string().min(1).optional().describe("Exact text Part ID returned in next_messages."),
             byte_offset: numericInput(z.number().int().min(0))
@@ -376,12 +379,10 @@ const PanelCapabilityRegistry = list(
     kind: "mutation",
     surfaces: localSurfaces,
     params: {
-      target: z
-        .object({
-          kind: z.enum(["task", "session"]),
-          id: z.string().min(1).describe("ID of the Task or Session to focus."),
-        })
-        .strict(),
+      target: z.discriminatedUnion("kind", [
+        z.strictObject({ kind: z.literal("task"), id: Identifier.schema("task") }),
+        z.strictObject({ kind: z.literal("session"), id: Identifier.schema("session") }),
+      ]),
     },
     local_action_types: ["select_task", "select_session"],
     local_action_surfaces: localSurfaces,
@@ -401,11 +402,11 @@ const PanelCapabilityRegistry = list(
     kind: "mutation",
     surfaces: sharedSurfaces,
     params: {
-      sessionID: z.string().describe("Session ID to fork."),
-      throughMessageID: z.string().optional().describe("Optional inclusive message ID boundary to fork through."),
-      messageID: z.string().optional().describe("Optional exclusive message ID boundary to fork before."),
-      isolation: z.enum(["shared", "worktree"]).optional().describe("Workspace isolation mode ('shared' or 'worktree')."),
-      title: z.string().optional().describe("Optional title for the forked session."),
+      sessionID: Identifier.schema("session").describe("Session ID to fork."),
+      throughMessageID: Identifier.canonicalSchema("message").optional().describe("Optional inclusive message ID boundary to fork through."),
+      messageID: Identifier.canonicalSchema("message").optional().describe("Optional exclusive message ID boundary to fork before."),
+      isolation: ForkIsolationMode.optional().describe("Workspace isolation mode ('shared' or 'worktree')."),
+      title: Session.TitleSchema.optional().describe("Optional title for the forked session."),
     },
     local_action_types: ["select_session"],
     local_action_surfaces: ["panel"],
@@ -416,7 +417,7 @@ const PanelCapabilityRegistry = list(
     kind: "mutation",
     surfaces: sharedSurfaces,
     params: {
-      sessionID: z.string().describe("Session ID to delete."),
+      sessionID: Identifier.schema("session").describe("Session ID to delete."),
     },
     local_action_types: ["invalidate_session"],
     local_action_surfaces: ["panel"],

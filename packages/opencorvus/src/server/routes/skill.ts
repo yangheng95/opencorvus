@@ -3,6 +3,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import { HttpEmptyQuery } from "../query-schema"
 import z from "zod"
+import { ConfigCandidateValidationError } from "@/config/candidate-error"
 import { Skill } from "@/skill/skill"
 import { ImportError as SkillImportError } from "@/skill/manager-bundles"
 import { SkillManager } from "@/skill/manager"
@@ -57,6 +58,7 @@ const SkillMountBadRequest = badRequestOrNamedErrorResponse(
 const SkillMountMutationBadRequest = projectConfigWriteBadRequestResponse(
   "Invalid skill mount, unavailable skill selection, unknown prompt profile/reference, or project configuration disabled",
   SkillManager.SelectionError.Schema,
+  ConfigCandidateValidationError.Schema,
   "PromptProfileNotFoundError",
   "SkillMountReferenceError",
 )

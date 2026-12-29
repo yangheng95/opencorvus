@@ -107,18 +107,20 @@ export async function handleSessions(
     case "fork_session": {
       const target = await Session.getInProject({ sessionID: params.sessionID, projectID: Instance.project.id })
       assertPublicSessionOperationAuthority(target, "session.fork")
+      const requestID = panelUIRequestContext(ctx)?.requestID
       let messageID = params.messageID
-      if (params.sessionID === ctx.sessionID && !params.throughMessageID && !messageID) {
+      if (params.sessionID === ctx.sessionID && params.throughMessageID === undefined && messageID === undefined) {
         const self = MessageStore.info({ sessionID: ctx.sessionID, messageID: ctx.messageID })
         if (self.role === "assistant" && self.time.completed === undefined) messageID = self.id
       }
       const session = await Session.fork({
         sessionID: params.sessionID,
         signal: ctx.abort,
-        ...(params.throughMessageID ? { throughMessageID: params.throughMessageID } : {}),
-        ...(messageID ? { messageID } : {}),
-        ...(params.isolation ? { isolation: params.isolation } : {}),
-        ...(params.title ? { title: params.title } : {}),
+        ...(requestID ? { requestID } : {}),
+        ...(params.throughMessageID !== undefined ? { throughMessageID: params.throughMessageID } : {}),
+        ...(messageID !== undefined ? { messageID } : {}),
+        ...(params.isolation !== undefined ? { isolation: params.isolation } : {}),
+        ...(params.title !== undefined ? { title: params.title } : {}),
       })
       return {
         title: "Session forked",

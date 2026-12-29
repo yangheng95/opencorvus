@@ -17,7 +17,7 @@ import { SOURCE_CONTRACT, configServerURL, targetSquadID, mappingDigest } from "
 import z from "zod"
 import { ExpertSquadCleanup } from "../cleanup"
 import { Log } from "@/util/log"
-import { RetrievalBudget, requestJSON, loadSquadMembers, loadSnapshot } from "./source-reader"
+import { RetrievalBudget, requestJSON, loadSquadMembers, loadSnapshot, uniqueByID } from "./source-reader"
 import { ExpertSquadRegistry } from "../registry"
 import { validateCanonicalPreview, writeSourcePackage, packageFiles } from "./package-projection"
 import { previewForSnapshot } from "./preview"
@@ -77,7 +77,7 @@ export async function catalog(input: {
   ])
   const installedIDs = new Set(installed.items.map((entry) => entry.id))
   return MulticaSquadCatalogSchema.parse(
-    await budget.map(sourceSquads, async ({ member_preview: _memberPreview, ...squad }) => ({
+    await budget.map(uniqueByID(sourceSquads, "squad"), async ({ member_preview: _memberPreview, ...squad }) => ({
       ...squad,
       installed: installedIDs.has(targetSquadID(squad.id)),
       members: (await loadSquadMembers(budget, config, squad.id)).map(({ member_type, member_id, role }) => ({

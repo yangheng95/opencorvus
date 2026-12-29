@@ -46,7 +46,7 @@ const MailboxActionInput = z.object({ action: MailboxUpdateAction }).strict()
 const MailboxReadAllInput = z.object({}).strict()
 
 const MailboxDeleteManyInput = z
-  .object({ messageIDs: z.array(z.string().min(1)).min(1) })
+  .object({ messageIDs: z.array(z.string().min(1)).min(1).meta({ uniqueItems: true }) })
   .strict()
   .refine((input) => new Set(input.messageIDs).size === input.messageIDs.length, {
     message: "messageIDs must be unique",
@@ -106,6 +106,14 @@ export const MailboxRoutes = lazy(() =>
         summary: "Mark all active mailbox items as read",
         description: "Append read acknowledgements for every active unread item across the registered-project Mailbox.",
         operationId: "mailbox.readAll",
+        requestBody: {
+          required: false,
+          content: {
+            "application/json": {
+              schema: z.toJSONSchema(MailboxReadAllInput, { target: "openapi-3.0" }) as { type: "object" },
+            },
+          },
+        },
         responses: {
           200: {
             description: "Mailbox read-all result",

@@ -611,7 +611,10 @@ export const GlobalProviderRoutes = lazy(() =>
             description: "Provider removal receipt",
             content: { "application/json": { schema: resolver(ProviderRemovalReceipt) } },
           },
-          ...errors(400),
+          400: badRequestOrNamedErrorResponse(
+            "Invalid provider removal or unresolved model reference after removal",
+            Provider.ModelNotFoundError.Schema,
+          ),
           409: namedErrorResponse(
             "Provider is still referenced by active scheduled automations",
             "ProviderInUseByAutomationError",

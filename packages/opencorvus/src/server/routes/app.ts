@@ -423,6 +423,16 @@ export function AppRoutes() {
         summary: "List commands",
         description: "Get a list of all available commands in the OpenCorvus system.",
         operationId: "command.list",
+        parameters: [
+          {
+            name: "x-opencorvus-command-resolve",
+            in: "header",
+            required: false,
+            description:
+              "Percent-encoded command name for exact lookup. The decoded name is trimmed and must be nonblank. This header takes precedence over catalog and returns a single command in an array.",
+            schema: { type: "string", minLength: 1 },
+          },
+        ],
         responses: {
           200: {
             description: "List of commands",
@@ -433,6 +443,7 @@ export function AppRoutes() {
             },
           },
           ...errors(400),
+          404: namedErrorResponse("Requested command not found", "NotFoundError"),
           409: namedErrorResponse("Command changed while its template was being read", "CommandProjectionChangedError"),
           500: namedErrorResponse("Command list failed", "UnknownError"),
         },

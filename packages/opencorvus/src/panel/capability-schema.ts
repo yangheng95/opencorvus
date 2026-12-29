@@ -78,6 +78,18 @@ export type Capability<S extends Shape = Shape, A extends string = string> = {
   schema: z.ZodObject<{ action: z.ZodLiteral<A> } & S>
 }
 
+// The registry, actor projections and leaf tools all construct their own strict object.
+function constrainForkBoundary<T extends z.ZodObject>(action: string, schema: T) {
+  if (action !== "fork_session") return schema
+  const boundaries = ["messageID", "throughMessageID"]
+  return schema
+    .refine((value) => !boundaries.every((key) => value[key] !== undefined), {
+      path: ["throughMessageID"],
+      message: "session.fork accepts either messageID (exclusive) or throughMessageID (inclusive), not both",
+    })
+    .meta({ not: { required: boundaries } })
+}
+
 export function item<const A extends string, const S extends Shape>(input: {
   action: A
   description: string
@@ -98,7 +110,7 @@ export function item<const A extends string, const S extends Shape>(input: {
     .strict()
   return {
     ...definition,
-    schema: refine ? schema.superRefine(refine) : schema,
+    schema: constrainForkBoundary(input.action, refine ? schema.superRefine(refine) : schema),
   } satisfies Capability<S, A>
 }
 
@@ -162,7 +174,7 @@ export function capabilitySchema(item: Capability, actor: "panel_ui" | "mission"
     if (item.action === "send_task_message") delete params.source
     if (item.action === "update_checks") params.checks = AgentTaskCheckConfig
   }
-  return z.object(params).strict()
+  return constrainForkBoundary(item.action, z.object(params).strict())
 }
 
 export function actorSchemas(items: readonly Capability[], actor: "panel_ui" | "mission" | "agent"): SchemaTuple {
