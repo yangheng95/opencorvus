@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [Harness Slices BW & BX Astra 实机审计与源码优化方案（Round 20 · Worktree 隔离交付，11/11 项确认缺陷 + 2 处横向物理租约未归还缺口全部根治含 1 P1 与 8 图可见 Chrome 实机视觉复核）](2026-12-29-harness-slices-bw-bx-astra-audit-and-optimization.md)
 - [Round 20（隔离工作树 · Slices DQ–DT · 端口 19111–19114）Astra 实机全链路审计与根因优化方案](2026-12-29-round20-worktree-slices-dq-dt-ports-19111-19114-astra-audit-and-optimization.md)
 - [OpenCorvus Harness R32 实机深度审计（ACP `session/fork` 与 7 处可选体 HTTP 路由 0 字节回归 / `fork` 与 `resume` 失败查询幽灵项目注册 / CLI 输入与空白配置键诊断 / 干净 HTTP 路由严格查询校验 / Overlay 43 处设计 Token 与尺度违规归零恢复 `check:css-tokens` 全绿，R32-01..R32-05）与源码根因优化方案](2026-12-29-harness-real-machine-audit-r32-acp-fork-cli-ghost-diagnostics-routes-css-tokens.md)
 - [OpenCorvus Harness R31 实机深度审计（CLI 失败导入/已有会话操作/只读调试命令防幽灵项目注册 / CLI 输入与只读 SQLite 直出诊断 / 17 处干净 HTTP 路由严格查询校验 / 定时任务新建首屏误报消除 / 服务商元信息折行孤立圆点修复，R31-01..R31-05）与源码根因优化方案](2026-12-29-harness-real-machine-audit-r31-cli-ghost-projects-errors-routes-scheduled-providers-ui.md)
