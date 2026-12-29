@@ -11,6 +11,23 @@ export function wellFormedUnicodeString(surrogateMessage = LONE_SURROGATE_MESSAG
 }
 
 /**
+ * Wire-visible nonblank well-formed Unicode string schema that preserves exact
+ * external identifier bytes (no trimming) while rejecting whitespace-only
+ * values and lone UTF-16 surrogates.
+ */
+export function nonBlankUntrimmedUnicodeString(options?: {
+  maxLength?: number
+  blankMessage?: string
+  surrogateMessage?: string
+}) {
+  const blankMessage = options?.blankMessage ?? "must contain non-whitespace characters"
+  const surrogateMessage = options?.surrogateMessage ?? LONE_SURROGATE_MESSAGE
+  const base = z.string().min(1)
+  const bounded = options?.maxLength !== undefined ? base.max(options.maxLength) : base
+  return bounded.regex(/\S/, blankMessage).refine(isWellFormedUnicode, surrogateMessage)
+}
+
+/**
  * Wire-visible nonblank well-formed Unicode string schema.
  *
  * Declares `minLength: 1`, optional `maxLength`, and `pattern: "\\S"` in
