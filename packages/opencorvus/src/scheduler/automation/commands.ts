@@ -431,6 +431,7 @@ export const AutomationRequestID = z
   .min(1, "requestID must not be empty")
   .max(200, "requestID must be at most 200 characters")
   .regex(/\S/, "requestID must contain non-whitespace characters")
+  .refine(isWellFormedUnicode, LONE_SURROGATE_MESSAGE)
   .trim()
 const requestID = AutomationRequestID.optional()
 function validateDefinition(input: Partial<UpdateAutomationInput>, ctx: z.RefinementCtx, complete: boolean) {

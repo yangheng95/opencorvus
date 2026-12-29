@@ -7,6 +7,7 @@ import { Hono } from "hono"
 import { STREAM_SOCKET_PATH } from "@opencorvus-ai/transport-protocol"
 import { clearServerUrl, requireServerUrl, setServerUrl } from "./runtime-url"
 import { retainNativeControlPeer } from "./native-control-peer"
+import { drainActiveSSEStreams } from "./sse"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { Instance } from "../project/instance"
 import { createStreamSocketTransport, streamSocketWebSocketHandler, type StreamSocketOwner } from "./stream-socket"
@@ -293,10 +294,33 @@ export namespace Server {
               listenerStopFailuresForTest -= 1
               throw new Error("injected server listener stop failure")
             }
-            // Graceful stop awaits upgraded connections. Drain their owners
-            // without invalidating this listener's ticket or relay services.
+            // Graceful stop awaits upgraded connections and live SSE streams.
+            // Signal SSE producers to finish cleanly so chunked 0-length
+            // terminators and gzip trailers flush before stopping the listener,
+            // reserving forced socket termination for deadline escalation.
             for (const socket of connections) cleanup(() => socket.close(1001, "Listener stopping"))
-            await originalStop(closeActiveConnections)
+            await drainActiveSSEStreams(1_500)
+            if (closeActiveConnections) {
+              let escalated = false
+              let escalationTimer: ReturnType<typeof setTimeout> | undefined
+              const gracefulStop = originalStop(false)
+              const deadline = new Promise<void>((resolve) => {
+                escalationTimer = setTimeout(() => {
+                  escalated = true
+                  resolve()
+                }, 1_500)
+                escalationTimer.unref?.()
+              })
+              await Promise.race([gracefulStop, deadline])
+              if (escalationTimer) clearTimeout(escalationTimer)
+              if (escalated) {
+                await originalStop(true)
+              } else {
+                await gracefulStop
+              }
+            } else {
+              await originalStop(false)
+            }
             listenerStopped = true
             clearServerUrl(server.url)
           } catch (error) {

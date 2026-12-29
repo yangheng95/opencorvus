@@ -10,7 +10,7 @@ import { sendUsageUpdate } from "./agent-usage"
 import { effectiveAcpSelection, resolveAcpPrimaryMode, parseAcpSessionID, type AcpPrimarySurface } from "./agent-options"
 import { parseUri, isHttpUri } from "./agent-content"
 import { AcpEvents } from "./agent-events"
-import { mapAcpInvalidParamsError } from "./session"
+import { mapAcpInvalidParamsError, type AcpMutableOperation } from "./session"
 
 type PromptOccurrence = {
   inputMessageID: string
@@ -129,7 +129,7 @@ export abstract class AcpPromptAgent extends AcpEvents {
     directory: string,
     sessionID: string,
     messages?: readonly SessionMessageResponse[],
-    options?: { requireMutable?: boolean },
+    options?: { mutableOperation?: AcpMutableOperation },
   ): Promise<AcpPrimarySurface>
   private readonly prompts = new Map<string, PromptOccurrence>()
 
@@ -165,7 +165,9 @@ export abstract class AcpPromptAgent extends AcpEvents {
     if (typeof modeId !== "string" || modeId.length === 0) {
       throw new Error(`ACP session ${sessionID} has no initialized primary assistant mode`)
     }
-    const primarySurface = await this.loadPrimarySurface(directory, sessionID, undefined, { requireMutable: true })
+    const primarySurface = await this.loadPrimarySurface(directory, sessionID, undefined, {
+      mutableOperation: "session.prompt",
+    })
     const agent = resolveAcpPrimaryMode({
       availableModes: primarySurface.availableModes,
       currentModeID: modeId,

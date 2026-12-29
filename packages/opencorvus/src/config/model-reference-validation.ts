@@ -11,7 +11,7 @@ import {
 import { findMcpServerRuntimeNameCollision } from "@/mcp/identity"
 import { Provider } from "@/provider/provider"
 import type { Config } from "./config"
-import { ConfigCandidateValidationError } from "./candidate-error"
+import { ConfigCandidateValidationError, PluginInitializationUnavailableError } from "./candidate-error"
 import { McpConfigSchema } from "./mcp-schema"
 import { activeModelReferences, modelVariantPath } from "./model-references"
 
@@ -255,6 +255,15 @@ export async function validateConfigModelReferences(
     })
   const pluginFailures = catalog.issues.filter((issue) => issue.phase === "plugin.catalog")
   if (pluginFailures.length) {
+    const transient = pluginFailures.every(
+      (issue) => issue.code === "PLUGIN_HOOK_TIMEOUT" || issue.code === "PLUGIN_HOOK_CANCELLED",
+    )
+    if (transient) {
+      throw new PluginInitializationUnavailableError({
+        message: `${root}.plugin: ${pluginFailures.map((issue) => issue.message).join("\n")}`,
+        code: pluginFailures[0]!.code as "PLUGIN_HOOK_TIMEOUT" | "PLUGIN_HOOK_CANCELLED",
+      })
+    }
     throw new ConfigCandidateValidationError({
       message: `${root}.plugin: ${pluginFailures.map((issue) => issue.message).join("\n")}`,
     })

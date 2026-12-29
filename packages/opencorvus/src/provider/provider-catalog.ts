@@ -141,6 +141,12 @@ function ownEntry<T>(record: Readonly<Record<string, T>> | undefined, key: strin
   return record && Object.hasOwn(record, key) ? record[key] : undefined
 }
 
+function isProtocolIssueCode(
+  code: string | undefined,
+): code is "PROVIDER_PROTOCOL_UNSUPPORTED" | "PROVIDER_PROTOCOL_AUTH_CONFLICT" {
+  return code === "PROVIDER_PROTOCOL_UNSUPPORTED" || code === "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+}
+
 export async function operationProjection(
   providerID: string,
   scope: { config: Config.Info; global: boolean; discovery?: boolean },
@@ -167,11 +173,11 @@ export async function operationProjection(
   }
   const conflict = state.issues.find(
     (issue) =>
-      issue.code &&
+      isProtocolIssueCode(issue.code) &&
       issue.providerID === providerID &&
       (issue.modelID === modelID || !provider || Object.keys(provider.models).length === 0),
   )
-  if (conflict) return { code: conflict.code!, message: conflict.message } as const
+  if (conflict && isProtocolIssueCode(conflict.code)) return { code: conflict.code, message: conflict.message } as const
   if (
     modelID &&
     (!Object.hasOwn((provider ?? declaration)!.models, modelID) ||
@@ -267,8 +273,10 @@ export function getModelFromCatalog(
   providerID: string,
   modelID: string,
 ): Model {
-  const conflict = s.issues?.find((issue) => issue.code && issue.providerID === providerID && issue.modelID === modelID)
-  if (conflict?.code) throw new ProviderProtocolError(conflict.code, conflict.message)
+  const conflict = s.issues?.find(
+    (issue) => isProtocolIssueCode(issue.code) && issue.providerID === providerID && issue.modelID === modelID,
+  )
+  if (conflict && isProtocolIssueCode(conflict.code)) throw new ProviderProtocolError(conflict.code, conflict.message)
   const provider = runnableProvider(s, providerID)
   if (!provider) {
     const availableProviders = Object.keys(runnableProviders(s))

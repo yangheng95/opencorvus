@@ -38,7 +38,8 @@ import { Question } from "@/question"
 import { bridgePeerMessage, bridgePeerPart } from "@/orchestrator/protocol/message-bridge"
 import { CONVERSATION_TAIL_MESSAGE_LIMIT } from "@/conversation/history-window"
 import { sessionLineageIdentity } from "@/engine/task-session-lineage"
-import { sessionDeletionEventID } from "@/session/retention-read"
+import { GlobalBus } from "@/bus/global"
+import { sessionDeletionEventID, sessionExistsInProjectGeneration } from "@/session/retention-read"
 import { conversationTransportEventDisposition, projectConversationTransportTranscript } from "@/conversation/transport"
 import { log } from "./shared"
 import { sessionConversationTailProjection, protocolSessionEvent, pendingPermissionsForConversation } from "./projection"
@@ -163,7 +164,9 @@ export function SessionEventRoutes() {
       validator("query", z.strictObject({})),
       async (c) => {
         const { sessionID } = c.req.valid("param")
-        await assertActiveProjectSession(sessionID)
+        const session = await assertActiveProjectSession(sessionID)
+        const projectID = session.projectID
+        const projectGeneration = Instance.projectGeneration
         return streamGlobalSSE(c, async (stream, bind) => {
           const done = Promise.withResolvers<void>()
           let closed = false
@@ -203,7 +206,7 @@ export function SessionEventRoutes() {
           const check = bind(() => {
             if (closed || closeAfterFlush) return
             try {
-              closeAfterFlush = sessionDeletionEventID(sessionID) !== undefined
+              closeAfterFlush = !sessionExistsInProjectGeneration(sessionID, projectID, projectGeneration)
               const latest = SessionEventLog.latestSeq(sessionID)
               if (cursor !== undefined && latest > cursor) {
                 for (const row of SessionEventLog.list(sessionID, { afterSeq: cursor, throughSeq: latest, kinds: ["session_control"] })) {
@@ -217,7 +220,12 @@ export function SessionEventRoutes() {
               finish(error)
             }
           })
-          const unsubscribe = SessionWakeHub.subscribe({ sessionID, sources: ["event_log", "deleted", "external_db"], onWake: check })
+          const unsubscribe = SessionWakeHub.subscribe({
+            sessionID,
+            projectID,
+            sources: ["event_log", "deleted", "external_db"],
+            onWake: check,
+          })
           const heartbeat = setInterval(
             bind(() => {
               if (closed || closeAfterFlush) return
@@ -371,7 +379,20 @@ export function SessionEventRoutes() {
               aggregate: "task",
               types: [...ProtocolStore.sessionExecutionEventTypes],
             })
+            const closeIfProjectDeleted = bind(() => {
+              if (closed) return
+              if (sessionExistsInProjectGeneration(sessionID, session.projectID, projectGeneration)) return
+              void writer.idle().finally(() => cleanup({ closeStream: true }))
+            })
+            const onGlobalProjectEvent = bind((event: import("@/bus/global").GlobalEvent) => {
+              if (closed || event.payload?.type !== "project.deleted") return
+              const props = event.payload.properties as { id?: unknown } | undefined
+              if (props?.id !== session.projectID) return
+              closeIfProjectDeleted()
+            })
+            GlobalBus.on("event", onGlobalProjectEvent)
             stopProtocol = () => {
+              GlobalBus.off("event", onGlobalProjectEvent)
               stopSessionProtocol()
               stopTaskLifecycleProtocol()
             }
@@ -506,6 +527,10 @@ export function SessionEventRoutes() {
               ownsSession,
               onExternalCommit: bind(() => {
                 if (closed) return
+                if (!sessionExistsInProjectGeneration(sessionID, session.projectID, projectGeneration)) {
+                  void writer.idle().finally(() => cleanup({ closeStream: true }))
+                  return
+                }
                 deliverExecution()
                 // Pending inputs have no Message/Part receipt. Mirror just the
                 // committed inbox projection through the normal live buffer.
@@ -517,6 +542,10 @@ export function SessionEventRoutes() {
               }),
               onWake: bind(() => {
                 if (closed) return
+                if (!sessionExistsInProjectGeneration(sessionID, session.projectID, projectGeneration)) {
+                  void writer.idle().finally(() => cleanup({ closeStream: true }))
+                  return
+                }
                 if (refreshing) dirty = true
                 else void refresh(false).catch(fail)
               }),
@@ -550,6 +579,8 @@ export function SessionEventRoutes() {
                     }),
                   ),
                 )
+                cleanup({ closeStream: true })
+              } else if (!sessionExistsInProjectGeneration(sessionID, session.projectID, projectGeneration)) {
                 cleanup({ closeStream: true })
               }
             }

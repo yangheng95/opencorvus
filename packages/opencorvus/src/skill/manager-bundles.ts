@@ -7,6 +7,7 @@ import { InvalidSkillEncodingError, parseSkillDocument } from "./external"
 import { CapabilityRules } from "@/capability/rules"
 import { SkillNameSchema } from "./name"
 import { Uint8ArrayReader, ZipReader } from "@zip.js/zip.js"
+import { isWellFormedUnicode, LONE_SURROGATE_MESSAGE } from "@/util/unicode-schema"
 import { SkillMarket } from "./market"
 
 import { InvalidError, parseDefinition } from "./skill-materialization"
@@ -71,16 +72,19 @@ export const MarketInstallResult = z
   })
   .strict()
 
+const wellFormedUnicodeText = z.string().refine(isWellFormedUnicode, LONE_SURROGATE_MESSAGE)
+const wellFormedUnicodeNonEmpty = z.string().min(1).refine(isWellFormedUnicode, LONE_SURROGATE_MESSAGE)
+
 export const ImportBundleFile = z.union([
   z
     .object({
-      path: z.string().min(1),
-      content: z.string(),
+      path: wellFormedUnicodeNonEmpty,
+      content: wellFormedUnicodeText,
     })
     .strict(),
   z
     .object({
-      path: z.string().min(1),
+      path: wellFormedUnicodeNonEmpty,
       contentBase64: z.string(),
     })
     .strict(),
@@ -89,24 +93,24 @@ export const ImportBundleFile = z.union([
 export const ImportFileInput = z.union([
   z
     .object({
-      filename: z.string().min(1).optional(),
-      content: z.string(),
-      sourceName: z.string().min(1).optional(),
+      filename: wellFormedUnicodeNonEmpty.optional(),
+      content: wellFormedUnicodeText,
+      sourceName: wellFormedUnicodeNonEmpty.optional(),
       policy: Policy.optional(),
     })
     .strict(),
   z
     .object({
-      filename: z.string().min(1).optional(),
-      sourceName: z.string().min(1).optional(),
+      filename: wellFormedUnicodeNonEmpty.optional(),
+      sourceName: wellFormedUnicodeNonEmpty.optional(),
       files: ImportBundleFile.array().min(1),
       policy: Policy.optional(),
     })
     .strict(),
   z
     .object({
-      filename: z.string().min(1).optional(),
-      sourceName: z.string().min(1).optional(),
+      filename: wellFormedUnicodeNonEmpty.optional(),
+      sourceName: wellFormedUnicodeNonEmpty.optional(),
       archiveBase64: z.string().min(1),
       policy: Policy.optional(),
     })

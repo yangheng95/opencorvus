@@ -153,6 +153,7 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["WorktreeOwnershipObservationError", 503],
   ["DatabaseUnavailableError", 503],
   ["RuntimeExecutionAdmissionClosedError", 503],
+  ["PluginInitializationUnavailableError", 503],
   ["AuthReadError", 503],
   ["ConfigReadError", 503],
   ["ConfigJsonError", 409],

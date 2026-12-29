@@ -106,7 +106,11 @@ export function recordProviderActivityEvent(assistantMessageID: string, event: L
       .where(eq(MessageTable.id, assistantMessageID))
       .get()
     const measuredAttempts = Number(owner?.measuredCount ?? 0)
-    const unmeasuredAttempts = Math.max(0, totalAttempts - measuredAttempts)
+    // When the activity terminated with `done`, the final attempt succeeded
+    // even if the provider omitted token usage (which is already recorded as an
+    // unknown zero-token usage receipt rather than an interrupted failure).
+    const maxInterruptedAttempts = event.outcome === "done" ? Math.max(0, totalAttempts - 1) : totalAttempts
+    const unmeasuredAttempts = Math.min(maxInterruptedAttempts, Math.max(0, totalAttempts - measuredAttempts))
     if (unmeasuredAttempts === 0) return
     // When a later retry succeeded (`done`), every earlier unmeasured attempt
     // ended as an interrupted/failed stream before the final measured success.

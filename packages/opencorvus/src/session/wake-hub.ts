@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util"
 import { Bus } from "@/bus"
+import { GlobalBus } from "@/bus/global"
 import { peerMessageReader } from "@/bus/peer-change"
 import { subscribeControlLeaseRelease } from "@/engine/control-lease"
 import { ProjectTable } from "@/project/project.sql"
@@ -162,6 +163,7 @@ export namespace SessionWakeHub {
 
   type Subscription = {
     sessionID: string
+    projectID?: string
     sources: readonly SessionWakeSource[]
     waitingControlID?: string
   }
@@ -180,6 +182,16 @@ export namespace SessionWakeHub {
         () => input.onWake({ source: "deleted" }),
         { aggregate: "session", sessionID: input.sessionID, types: ["session.deleted"] },
       ))
+      if (input.projectID) {
+        const targetProjectID = input.projectID
+        const onGlobalEvent = (event: import("@/bus/global").GlobalEvent) => {
+          if (event.payload?.type !== "project.deleted") return
+          const props = event.payload.properties as { id?: unknown } | undefined
+          if (props?.id === targetProjectID) input.onWake({ source: "deleted" })
+        }
+        GlobalBus.on("event", onGlobalEvent)
+        subscriptions.defer(() => GlobalBus.off("event", onGlobalEvent))
+      }
     }
     if (requested.has("inbox")) {
       subscriptions.defer(SessionInbox.subscribeWake(input.sessionID, () => input.onWake({ source: "inbox" })))

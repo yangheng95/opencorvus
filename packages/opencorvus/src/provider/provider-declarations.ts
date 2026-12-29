@@ -11,6 +11,7 @@ import { ProviderInfoSchema, ProviderModelSchema, type ProviderInfo, type Provid
 import { ProviderTransform } from "./transform"
 import { type CredentialSource, type CustomModelID } from "./vendor"
 import { InvalidModelReferenceError as ProviderInvalidModelReferenceError } from "./model-ref"
+import { PluginHookError } from "@/plugin/host/hook-lifetime"
 import { CanonicalCache } from "@/util/canonical-cache"
 
 export const log = Log.create({ service: "provider" })
@@ -65,7 +66,14 @@ export type Info = ProviderInfo
 export const LoadIssue = z
   .object({
     phase: z.string(),
-    code: z.enum(["PROVIDER_PROTOCOL_UNSUPPORTED", "PROVIDER_PROTOCOL_AUTH_CONFLICT"]).optional(),
+    code: z
+      .enum([
+        "PROVIDER_PROTOCOL_UNSUPPORTED",
+        "PROVIDER_PROTOCOL_AUTH_CONFLICT",
+        "PLUGIN_HOOK_TIMEOUT",
+        "PLUGIN_HOOK_CANCELLED",
+      ])
+      .optional(),
     providerID: z.string().optional(),
     modelID: z.string().optional(),
     message: z.string(),
@@ -74,11 +82,17 @@ export const LoadIssue = z
 export type LoadIssue = z.infer<typeof LoadIssue>
 
 export function loadIssue(phase: string, error: unknown, providerID?: string, modelID?: string): LoadIssue {
+  const code =
+    error instanceof ProviderProtocolError
+      ? error.code
+      : error instanceof PluginHookError
+        ? error.code
+        : undefined
   const issue = {
     phase,
     ...(providerID ? { providerID } : {}),
     ...(modelID ? { modelID } : {}),
-    ...(error instanceof ProviderProtocolError ? { code: error.code } : {}),
+    ...(code ? { code } : {}),
     message: ProviderError.redactSensitiveProviderText(error instanceof Error ? error.message : String(error)),
   }
   log.error("provider load phase failed", issue)

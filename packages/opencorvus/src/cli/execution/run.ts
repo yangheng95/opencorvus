@@ -82,9 +82,14 @@ export async function validateModelSelection(target: Target, model: string, sign
   const { providerID, modelID } = parseModelReference(model)
   const catalog = await runRequest("provider.list", target.sdk.provider.list({}, { signal }))
   const conflict = catalog.issues?.find(
-    (issue) => issue.code && issue.providerID === providerID && issue.modelID === modelID,
+    (issue) =>
+      (issue.code === "PROVIDER_PROTOCOL_UNSUPPORTED" || issue.code === "PROVIDER_PROTOCOL_AUTH_CONFLICT") &&
+      issue.providerID === providerID &&
+      issue.modelID === modelID,
   )
-  if (conflict?.code) throw new ProviderProtocolError(conflict.code, conflict.message)
+  if (conflict?.code === "PROVIDER_PROTOCOL_UNSUPPORTED" || conflict?.code === "PROVIDER_PROTOCOL_AUTH_CONFLICT") {
+    throw new ProviderProtocolError(conflict.code, conflict.message)
+  }
   const connected = new Set(catalog.connected)
   if (
     !connected.has(providerID) &&
@@ -241,7 +246,6 @@ export async function run(args: Options) {
     const messageID = args.requestId ?? Identifier.ascending("message")
     inputMessageID = messageID
     cleanup = "pending"
-    const existingSessionLookup = Boolean(args.continuation || args.session || args.last || args.continue)
     const pending = await joinTarget(
       withTarget(args, async (initial) => {
         const comparison = args.review && (await resolveReview(initial, args.review, controller.signal))
@@ -316,7 +320,7 @@ export async function run(args: Options) {
         } finally {
           display.clear()
         }
-      }, "runtime", existingSessionLookup ? { persistRegistration: false } : undefined),
+      }, "runtime", { persistRegistration: false }),
       controller.signal,
       () => {
         cleanup = "uncertain"

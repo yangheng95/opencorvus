@@ -174,6 +174,41 @@ type SSEOutcome = "completed" | "cancelled" | "failed"
 // all settle the same request, without teeing or buffering a second copy.
 const completions = new WeakMap<ReadableStream, Promise<SSEOutcome>>()
 
+type ActiveSSEStream = {
+  closeGracefully: () => void
+  completion: Promise<SSEOutcome>
+}
+
+const activeSSEStreams = new Set<ActiveSSEStream>()
+
+/**
+ * Ask all live SSE producers to wind down cleanly (without cancelling their
+ * readable streams) so Hono closes each writer, gzip flushes Z_FINISH, and
+ * HTTP chunked transfer emits its final 0-length terminator before listener
+ * teardown.
+ */
+export async function drainActiveSSEStreams(timeoutMs = 2_000): Promise<void> {
+  if (activeSSEStreams.size === 0) return
+  const snapshot = [...activeSSEStreams]
+  for (const entry of snapshot) {
+    try {
+      entry.closeGracefully()
+    } catch {}
+  }
+  const allSettled = Promise.allSettled(snapshot.map((entry) => entry.completion)).then(() => undefined)
+  if (timeoutMs <= 0) return allSettled
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, timeoutMs)
+    timer.unref?.()
+  })
+  try {
+    await Promise.race([allSettled, timeout])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
 export function sseCompletion(response: Response) {
   return response.body && completions.get(response.body)
 }
@@ -194,9 +229,39 @@ function createSSEStream(
     producerFailed = true
   }
   const signal = c.req.raw.signal
+  const gracefulListeners = new Set<() => void>()
+  let shutdownSignalled = false
+  const triggerGracefulShutdown = () => {
+    if (shutdownSignalled) return
+    shutdownSignalled = true
+    for (const listener of [...gracefulListeners]) {
+      try {
+        Promise.resolve(listener()).catch(() => {})
+      } catch {}
+    }
+  }
+  const activeEntry: ActiveSSEStream = {
+    closeGracefully: triggerGracefulShutdown,
+    completion: completion.promise,
+  }
+  activeSSEStreams.add(activeEntry)
+  void completion.promise.finally(() => {
+    activeSSEStreams.delete(activeEntry)
+    gracefulListeners.clear()
+  })
   const response = honoStreamSSE(
     c,
     async (stream) => {
+      const originalOnAbort = stream.onAbort.bind(stream)
+      stream.onAbort = (listener) => {
+        gracefulListeners.add(listener)
+        if (shutdownSignalled) {
+          try {
+            Promise.resolve(listener()).catch(() => {})
+          } catch {}
+        }
+        originalOnAbort(listener)
+      }
       const run = async () => {
         const restoreStreamContext = AsyncLocalStorage.snapshot()
         const bind: StreamSSEBind = (callback) => {
@@ -211,7 +276,7 @@ function createSSEStream(
         }
         await cb(Object.assign(stream, { markFailed }), bind)
       }
-      stream.onAbort(() => completion.resolve(signal.aborted ? "cancelled" : "failed"))
+      originalOnAbort(() => completion.resolve(signal.aborted ? "cancelled" : "failed"))
       const detach = attachRequestAbort(c, stream)
       void completion.promise.then(detach)
       try {

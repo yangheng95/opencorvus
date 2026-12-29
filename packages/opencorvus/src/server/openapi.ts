@@ -3,6 +3,7 @@ import { describeRoute, generateSpecs, uniqueSymbol, type HandlerUniqueProperty 
 import { isTaskRecordReadRoute, routeRequiresProjectDirectory } from "@opencorvus-ai/transport-protocol"
 import z from "zod"
 import { DirectoryIntegrityError, GitDiscoveryError } from "@/project/project-contracts"
+import { PluginInitializationUnavailableError } from "@/config/candidate-error"
 import { Filesystem } from "@/util/filesystem"
 import { CreateFailedError as WorktreeCreateFailedError } from "@/worktree/contracts"
 import { jsonBodyRequired } from "./validator"
@@ -208,6 +209,10 @@ const invalidDirectory = badRequestBranch(Filesystem.InvalidDirectoryError, "Inv
 const directoryIntegrity = badRequestBranch(DirectoryIntegrityError, "Invalid or missing project directory")
 const gitDiscovery = badRequestBranch(GitDiscoveryError, "Project Git discovery failed")
 const worktreeCreation = badRequestBranch(WorktreeCreateFailedError, "Worktree creation failed")
+const pluginInitializationUnavailable = badRequestBranch(
+  PluginInitializationUnavailableError,
+  "Plugin initialization temporarily unavailable",
+)
 
 const BAD_REQUEST_ERROR_NAME = "BadRequestError" as const
 const BAD_REQUEST_ERROR_REF = `#/components/schemas/${BAD_REQUEST_ERROR_NAME}` as const
@@ -355,7 +360,8 @@ function schemaIncludesRef(
   return false
 }
 
-function mergeBadRequestSchemaBranch(
+function mergeResponseSchemaBranch(
+  statusCode: "400" | "503",
   operation: OpenAPIOperation,
   spec: OpenAPISpecWithPaths,
   branch: { name: string; ref: string; schema: Record<string, unknown>; description: string; matchNamed?: boolean },
@@ -366,10 +372,10 @@ function mergeBadRequestSchemaBranch(
     spec.components.schemas[branch.name] = branch.schema
   }
   operation.responses ??= {}
-  const existing = operation.responses["400"]
+  const existing = operation.responses[statusCode]
   const branchRef = { $ref: branch.ref }
   if (!existing) {
-    operation.responses["400"] = {
+    operation.responses[statusCode] = {
       description: branch.description,
       content: {
         "application/json": {
@@ -382,7 +388,7 @@ function mergeBadRequestSchemaBranch(
   const existingJson = existing.content?.["application/json"]
   const existingSchema = existingJson?.schema
   if (!existingSchema) {
-    operation.responses["400"] = {
+    operation.responses[statusCode] = {
       ...existing,
       content: {
         ...(existing.content ?? {}),
@@ -408,7 +414,7 @@ function mergeBadRequestSchemaBranch(
           anyOf: [...(existingSchema as { anyOf: unknown[] }).anyOf, branchRef],
         }
       : { anyOf: [existingSchema, branchRef] }
-  operation.responses["400"] = {
+  operation.responses[statusCode] = {
     ...existing,
     content: {
       ...(existing.content ?? {}),
@@ -418,6 +424,14 @@ function mergeBadRequestSchemaBranch(
       },
     },
   }
+}
+
+function mergeBadRequestSchemaBranch(
+  operation: OpenAPIOperation,
+  spec: OpenAPISpecWithPaths,
+  branch: { name: string; ref: string; schema: Record<string, unknown>; description: string; matchNamed?: boolean },
+) {
+  mergeResponseSchemaBranch("400", operation, spec, branch)
 }
 
 function addProjectContracts<T extends OpenAPISpecWithPaths>(spec: T) {
@@ -459,6 +473,7 @@ function addProjectContracts<T extends OpenAPISpecWithPaths>(spec: T) {
           description: "Bad request or missing project directory",
           matchNamed: true,
         })
+        mergeResponseSchemaBranch("503", operation, spec, pluginInitializationUnavailable)
       }
       if (taskRead) {
         // Some event queries already carry a directory field. Give the

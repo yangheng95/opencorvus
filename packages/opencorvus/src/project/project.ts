@@ -377,10 +377,9 @@ export namespace Project {
               }
           const sandboxes = [...current.sandboxes]
           if (proposedSandbox && !sandboxes.some(sandbox => samePath(sandbox, proposedSandbox))) sandboxes.push(proposedSandbox)
-          const changed =
-            options.persistRegistration === false
-              ? false
-              : !currentRow || current.worktree !== data.worktree || !sameDirectoryList(current.sandboxes, sandboxes)
+          const needsRegistration =
+            !currentRow || current.worktree !== data.worktree || !sameDirectoryList(current.sandboxes, sandboxes)
+          const changed = options.persistRegistration === false ? false : needsRegistration
           const generation = currentRow?.generation ?? randomUUID()
           const result: Info = {
             ...current,
@@ -395,7 +394,7 @@ export namespace Project {
               worktree: result.worktree,
               timeCreated: result.time.created,
             })
-            committed = { result, changed, generation, persisted: Boolean(currentRow) }
+            committed = { result, changed, generation, persisted: Boolean(currentRow) && !needsRegistration }
             return
           }
 

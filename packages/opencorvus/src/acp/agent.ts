@@ -13,7 +13,7 @@ import { LoadAPIKeyError } from "ai"
 import type { OpenCorvusClient, SessionMessageResponse } from "@opencorvus-ai/sdk"
 import { log, sendUsageUpdate } from "./agent-usage"
 import { effectiveAcpSelection, resolveAcpPrimaryMode, resolvePersistedAcpPrimaryMode, decodeAcpSessionListCursor, parseAcpAbsoluteCwd, parseAcpSessionID, type AcpSessionListCursor, type AcpPrimarySurface, buildAvailableModels, modelVariants, selectableAcpModes, modelConfigOptions, buildVariantMeta } from "./agent-options"
-import { mapAcpInvalidParamsError, mapAcpSessionLookupError, assertAcpInteractiveSession, assertAcpMutableSession } from "./session"
+import { mapAcpInvalidParamsError, mapAcpSessionLookupError, assertAcpInteractiveSession, assertAcpMutableSession, type AcpMutableOperation } from "./session"
 import { parseAcpMcpServersRecord } from "./mcp-servers"
 import { isInteractivePublicSessionKind } from "@/mission/public-session-authority"
 
@@ -305,7 +305,7 @@ export namespace ACP {
       directory: string,
       sessionID?: string,
       messages?: readonly SessionMessageResponse[],
-      options?: { requireMutable?: boolean },
+      options?: { mutableOperation?: AcpMutableOperation },
     ): Promise<AcpPrimarySurface> {
       return Instance.provide({
         directory,
@@ -318,7 +318,7 @@ export namespace ACP {
                   mapAcpSessionLookupError(sessionID, "session.get", error)
                 }
                 if (!data) throw new Error(`Session ${sessionID} identity response missing`)
-                if (options?.requireMutable) assertAcpMutableSession(data, "session.prompt")
+                if (options?.mutableOperation) assertAcpMutableSession(data, options.mutableOperation)
                 else assertAcpInteractiveSession(data, "session.prompt")
                 return data
               })
@@ -496,7 +496,7 @@ export namespace ACP {
           persisted.error ?? new Error(`Session not found: ${session.id}`),
         )
       }
-      assertAcpMutableSession(persisted.data, "session.prompt")
+      assertAcpMutableSession(persisted.data, "session.set_config_option")
       const providers = await this.sdk.config
         .providers({ directory: session.cwd }, { throwOnError: true })
         .then((x) => x.data!.providers)
@@ -532,7 +532,9 @@ export namespace ACP {
 
     async setSessionMode(params: SetSessionModeRequest): Promise<SetSessionModeResponse | void> {
       const session = this.sessionManager.get(parseAcpSessionID(params.sessionId))
-      const primarySurface = await this.loadPrimarySurface(session.cwd, session.id, undefined, { requireMutable: true })
+      const primarySurface = await this.loadPrimarySurface(session.cwd, session.id, undefined, {
+        mutableOperation: "session.set_mode",
+      })
       const availableModes = selectableAcpModes(primarySurface, session.modeId)
       if (!availableModes.some((mode) => mode.id === params.modeId)) {
         throw RequestError.invalidParams({
