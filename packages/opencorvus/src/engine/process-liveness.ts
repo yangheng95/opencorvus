@@ -13,11 +13,9 @@ import {
   type RuntimeProcessOccurrenceObserver,
 } from "@/runtime/process-occurrence"
 import {
-  acquireControlLease,
   acquireControlLeaseInTransaction,
   currentControlLeaseInTransaction,
-  type AcquireControlLeaseInput,
-  type ControlLeaseAcquisition,
+  type ControlLease,
 } from "./control-lease"
 
 const ProcessIdentity = z
@@ -171,7 +169,12 @@ export function createProcessBoundLeaseOwnerOccurrenceID(): string {
   return `${processOccurrenceID}:${Identifier.ascending("call")}`
 }
 
-function isLeaseOwnerProcessDead(ownerOccurrenceID: string): boolean {
+/**
+ * Observe OS process liveness outside any database transaction to determine
+ * whether a process-bound control lease belongs to a dead or reused OS process.
+ */
+export function isProcessBoundLeaseOwnerDead(lease: Pick<ControlLease, "owner_occurrence_id">): boolean {
+  const ownerOccurrenceID = lease.owner_occurrence_id
   const sep = ownerOccurrenceID.indexOf(":")
   const processOccurrenceID = sep > 0 ? ownerOccurrenceID.slice(0, sep) : ownerOccurrenceID
   if (!processOccurrenceID || processOccurrenceID === currentRuntimeOccurrenceID()) return false
@@ -181,23 +184,4 @@ function isLeaseOwnerProcessDead(ownerOccurrenceID: string): boolean {
     if (error instanceof ProcessLivenessOwnerUnavailableError) return false
     throw error
   }
-}
-
-/**
- * Acquire an exclusive `lifecycle` control lease, immediately superseding an
- * un-expired lease when OS process inspection outside the transaction proves
- * the prior lease's owning process is dead or reused.
- */
-export function acquireProcessBoundLifecycleLease(
-  input: Omit<AcquireControlLeaseInput, "target" | "supersedeLeaseID">,
-): ControlLeaseAcquisition {
-  const first = acquireControlLease({ ...input, target: "lifecycle" })
-  if (first.acquired) return first
-  if (!isLeaseOwnerProcessDead(first.lease.owner_occurrence_id)) return first
-  return acquireControlLease({
-    ...input,
-    target: "lifecycle",
-    now: Math.max(input.now, Date.now()),
-    supersedeLeaseID: first.lease.id,
-  })
 }

@@ -1,12 +1,13 @@
 import { Identifier } from "@/id/id"
 import {
+  acquireControlLease,
   assertControlLeaseInTransaction,
   releaseControlLeaseOnErrorPath,
   renewControlLease,
 } from "@/engine/control-lease"
 import {
-  acquireProcessBoundLifecycleLease,
   createProcessBoundLeaseOwnerOccurrenceID,
+  isProcessBoundLeaseOwnerDead,
 } from "@/engine/process-liveness"
 import { SessionLoop } from "@/session/loop"
 import { MessageStore } from "@/session/message-store"
@@ -185,11 +186,13 @@ export async function recoverMissionProcessSession(
   const mission = await requireMissionSession(sessionID)
   const ownerOccurrenceID = createProcessBoundLeaseOwnerOccurrenceID()
   const targetID = `mission:${sessionID}`
-  const acquired = acquireProcessBoundLifecycleLease({
+  const acquired = acquireControlLease({
+    target: "lifecycle",
     targetID,
     ownerOccurrenceID,
     now: Date.now(),
     leaseMilliseconds: RECOVERY_LEASE_MS,
+    shouldSupersedeActive: isProcessBoundLeaseOwnerDead,
   })
   if (!acquired.acquired) return { status: "owned", sessionID, ownerExpiresAt: acquired.lease.expires_at }
 

@@ -244,8 +244,25 @@ export function acquireControlLeaseInTransaction(
   return { acquired: true as const, lease }
 }
 
-export function acquireControlLease(input: AcquireControlLeaseInput): ControlLeaseAcquisition {
-  return Database.immediateTransaction((db) => acquireControlLeaseInTransaction(db, input))
+export interface AcquireControlLeaseOptions extends AcquireControlLeaseInput {
+  /**
+   * Optional predicate evaluated outside any SQLite transaction when a live
+   * lease blocks initial acquisition (for example, OS process liveness proof
+   * that the prior owning process is dead or reused).
+   */
+  shouldSupersedeActive?: (lease: ControlLease) => boolean
+}
+
+export function acquireControlLease(input: AcquireControlLeaseOptions): ControlLeaseAcquisition {
+  const first = Database.immediateTransaction((db) => acquireControlLeaseInTransaction(db, input))
+  if (first.acquired || !input.shouldSupersedeActive?.(first.lease)) return first
+  return Database.immediateTransaction((db) =>
+    acquireControlLeaseInTransaction(db, {
+      ...input,
+      now: Math.max(input.now, Date.now()),
+      supersedeLeaseID: first.lease.id,
+    }),
+  )
 }
 
 export function currentControlLease(target: EngineControlActivationTarget, targetID: string): ControlLease | undefined {

@@ -16,8 +16,8 @@ import {
 } from "@opencorvus-ai/transport-protocol"
 import { acquireControlLease } from "@/engine/control-lease"
 import {
-  acquireProcessBoundLifecycleLease,
   createProcessBoundLeaseOwnerOccurrenceID,
+  isProcessBoundLeaseOwnerDead,
 } from "@/engine/process-liveness"
 import { currentRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
 import {
@@ -194,11 +194,13 @@ describe("Round 22 Slices ES-EU root-cause remediation positive contracts", () =
         })
         expect(first.acquired).toBe(true)
 
-        const second = acquireProcessBoundLifecycleLease({
+        const second = acquireControlLease({
+          target: "lifecycle",
           targetID,
           ownerOccurrenceID: liveOwner,
           now: now + 100,
           leaseMilliseconds: 180_000,
+          shouldSupersedeActive: isProcessBoundLeaseOwnerDead,
         })
         expect(second.acquired).toBe(true)
         expect(second.lease.owner_occurrence_id).toBe(liveOwner)
