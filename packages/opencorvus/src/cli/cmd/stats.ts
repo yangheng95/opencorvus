@@ -3,6 +3,7 @@ import { displayWidth, padCells, truncateCells } from "../terminal/width"
 import { commands } from "../command-info"
 import type { Argv } from "yargs"
 import { cmd } from "./cmd"
+import { CliInputError } from "../error"
 import type { UsageStats } from "../../usage"
 import type { readSessionStats } from "../../usage/session-stats"
 
@@ -148,12 +149,12 @@ export async function resolveRegisteredStatsProjectID(selector: string): Promise
     if (byPath) return byPath.id
   }
 
-  throw new Error(
-    local(
+  throw new CliInputError({
+    message: local(
       `Unknown project selector ${JSON.stringify(selector)}. Pass a registered project ID, a registered project directory path, or --project "" for the current project.`,
       `未知项目筛选条件 ${JSON.stringify(selector)}。请传入已注册项目 ID、已注册项目目录路径，或使用 --project "" 表示当前项目。`,
     ),
-  )
+  })
 }
 
 function formatCost(summary: UsageStats.Summary, decimals: number, days = 1): string {

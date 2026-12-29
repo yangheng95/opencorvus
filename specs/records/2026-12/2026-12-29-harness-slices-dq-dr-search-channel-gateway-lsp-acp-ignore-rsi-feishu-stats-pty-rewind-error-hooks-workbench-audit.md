@@ -2,7 +2,7 @@
 
 > **审计日期**：2026-12-29
 > **基线提交**：`5325017e3`（实机审计只读基线）/ `a35d3e52f`（隔离临时工作树 `D:\myhexin-local\opencorvus-wt-r26-dq-dr`，分支 `wt/r26-dq-dr`）
-> **状态**：实施前落盘方案（Section 五实机复验回执待实施与实机复验后回填）
+> **状态**：已完成源码修复、契约测试、SDK/OpenAPI/文档同步、端口 `18827` 全量后端实机复验与双语明暗可见 GUI Chromium 高分辨率视觉复核
 
 ---
 
@@ -99,6 +99,47 @@
 
 ---
 
-## 五、实机复验回执（待执行后回填）
+## 五、实机复验回执
 
-- 待实施、自动化检查与端口 `18827` 实机/可见 Chromium 高分辨率复核完成后回填完整命令输出、提交哈希与视觉复核结论。
+### 5.1 自动化契约测试与静态检查
+
+- **后端与通道正向契约测试**（`D:\myhexin-local\opencorvus-wt-r26-dq-dr`）：
+  - `packages/opencorvus/test/harness-slices-dq-dq2-remediation.test.ts`：**13/13 PASS（96 expect calls）**（覆盖 `DQ-01`..`DQ-09`、`DQ-11`..`DQ-13`、`DQ2-01`..`DQ2-04`）。
+  - `packages/channel-runtime/test/dq-channel-remediation.test.ts` + `discord-adapter.test.ts` + `mainstream-adapters.test.ts` + `wave41-channel-delivery.test.ts` + `harness-round9-astra-remediation.test.ts`：**57/57 PASS**。
+  - `packages/overlay/test/harness-slice-dr-contracts.test.ts`：**3/3 PASS（14 expect calls）**（纯 TypeScript 几何/索引/作用域函数正向契约测试，无 DOM 自动化）。
+- **类型、拓扑、迁移、OpenAPI/SDK 与文档检查**：
+  - `packages/channel-config`、`packages/transport-protocol`、`packages/channel-runtime`、`packages/opencorvus`、`packages/overlay`、`packages/sdk/js` 全量 `typecheck`：**0 错误**。
+  - `bun run check:module-topology`：**0 静态环、0 动态环（2160 modules）**。
+  - `bun run check:database-migrations`：**OCV2 v42 PASS**。
+  - `bun run check:architecture-index`：**21 docs, 100 targets PASS**。
+  - `packages/sdk/js build`、`docs:api`（487 ops, 29 groups）、`api:routes-check`（73 files, 14 streams）、`docs:check`、`overlay check:i18n`（2 locales, 6098 keys, 0 diff）、`overlay build:vite`：**全部 PASS**。
+
+### 5.2 端口 `18827` 隔离服务端实机复验（`backend=0`, `9/9 PASS`）
+
+- 启动隔离 `OPENCORVUS_HOME` 与预构建原生二进制（`opencorvus-process-supervisor.exe`、`opencorvus-project-index.exe`）及新构建 `packages/overlay/dist-vite`：
+  - `DQ-01`：`GET /find?pattern=MARKER_DQ01&path=%20DQleading.txt` 与 `POST /file/replace-plan` 均精确返回 `[" DQleading.txt"]`（200）。
+  - `DQ-02`：`POST /channel/message` Telegram `reply_to:"abc"` 与 `POST /gateway/channel/discord/message` `reply_to:"abc"` 均在受理前返回 `400 ChannelIngressValidationError`；`POST /channel/delivery` `reject_local` 返回 `200 {"status":"conflict","parts":[]}`。
+  - `DQ-04`：缺失 `task_id` 连续两次返回 `404, 404 NotFoundError`；缺失 `model` 连续两次返回 `400, 400 ProviderModelNotFoundError`（零 409 毒化）。
+  - `DQ-05`：实机 `GET /doc` 声明全部 400/404/409/410/502 命名错误及 `/gateway/control/action` 410 `TaskCreationAcceptedTargetUnavailableError`。
+  - `DQ-06`：`POST /lsp/problems` 显式检查 `["broken.d.ts","broken2.d.mts"]` 返回 `200, totalErrors: 2, codes: [1110, 1110]`。
+  - `DQ-08`：`POST /file/stat`、`GET /file?path=nested` 与 `GET /find` 对子目录 `.gitignore`、`.ignore`、`.rgignore` 返回完全一致的 `[true, true, true, true, false]` 与 `["nested/shownCase.txt"]`。
+  - `DQ-09`：`POST /global/rsi/evolve` 与 `/gateway/rsi/evolve` 分别返回精确 400 字段级诊断（`qualification`、`skillName`、`project`）。
+  - `DQ-11 & DQ-13`：`opencorvus stats --project <已注册路径>` 退出码 0；未知选择器返回退出码 1 与清晰 `CliInputError` 文案（无 `Unexpected error` 崩溃横幅）；`--models 0` 退出码 0 且不输出空 `MODEL USAGE` 盒子。
+  - `DQ-12`：实机 PowerShell PTY（`POST /pty` -> `POST /pty/:id/input` -> `DELETE /pty/:id`）对 32769 个代理对（65538 UTF-16 code units）返回 `400`，按 `ptyInputPrefix` 切分的两片均返回 `200`。
+
+### 5.3 可见 GUI Chromium 双语明暗高分辨率视觉复核（`ui=0`, `11/11 PASS`, `pageerror=0`）
+
+通过 Node.js Playwright 启动可见 GUI Chromium（`headless: false`, `deviceScaleFactor: 1`），分别在 `en-US dark` 与 `zh-CN light` 下完成全部 5 项界面修复实机复验，并逐张通过 `read_file` 高分辨率（`MediaResolution: "high"`）人工审查全部 10 张截图：
+
+- `DR-01`（`verify-dr01-en-dark.png`、`verify-dr01-zh-light.png`）：DOCX 预览查找 `NEEDLE_DR01_TARGET` 后显示 `1 of 1 match` / `第 1 项，共 1 项`，内层 DOCX 视口滚动至橙色命中高亮可见区域，查找框保持聚焦。
+- `DR-02`（`verify-dr02-en-dark-125.png`、`verify-dr02-zh-light-125.png`）：125% 缩放下同时存在 `catalog.read` 诊断详情展开与保留模型 `DR Local`（`Demo Blue`/`Demo Green`）时，顶部搜索栏与底部 `Configure Provider...`/`模型服务商设置...` 固定无裁切，`ArrowDown` 两次聚焦 `dr/demo-green` 自动滚动完整显露于 `.model-selector-popover-scroll` 中（43px 完整行高与清晰焦点环）。
+- `DR-03`（`verify-dr03-en-dark.png`、`verify-dr03-zh-light.png`）：DOCX 目录初始仅高亮 `Overview` 唯一当前项；点击 `Targets` 后仅高亮 `Targets`（`aria-current="location"`），正文直接滚动至 `Targets` 标题段落顶部（`offsetFromTop: 24px`）。
+- `DR-04`（`verify-dr04-en-dark.png`、`verify-dr04-zh-light.png`）：目标作用域切至 `Current project only` / `仅当前项目` 后，全局已安装专家团预览弹窗准确显示 `Installed · All projects` / `已安装 · 所有项目` 徽章与 `Install for this project` / `安装到当前项目` 按钮。
+- `DR-05`（`verify-dr05-en-dark.png`、`verify-dr05-zh-light.png`）：键盘触发 `Package actions -> Update from built-in` / `包操作 -> 从内置更新` 并在同范围原地刷新后（零白屏加载闪烁），完成提示横幅显示且焦点环稳固停留于 `Package actions` / `包操作` 按钮（`isBody: false`）。
+
+### 5.4 实机复验期间补充收口与收尾卫生检查
+
+- 实机复验中发现并根治两处补充细节：
+  1. `DQ-11`：`cli/cmd/stats.ts` 未知项目选择器改抛 `CliInputError`，消除外层意外崩溃提示横幅。
+  2. `DR-05`：`CatalogView.tsx` 与 `catalog-state.ts` 在同范围原地刷新期间保持已就绪详情挂载（并使用 `untrack(installedDetailRead)` 防止响应式自激循环），彻底消除刷新卸载造成的白屏闪烁与焦点漂移。
+- 环境卫生核验：`PORT_18827_LISTENERS=0`、`AUTH_FILES=0`，临时复验目录已全部清理。

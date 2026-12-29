@@ -25,6 +25,8 @@ export function CatalogView(input: { model: ExpertSquadModel }) {
     notice,
     noticeTone,
     loading,
+    catalogIdentity,
+    currentScopeIdentity,
     diagnosticActionBusy,
     diagnosticContinuationFailure,
     marketLoading,
@@ -208,7 +210,10 @@ export function CatalogView(input: { model: ExpertSquadModel }) {
             </Feedback>
           </Show>
 
-          <Show when={!loading()} fallback={<div class="loading-hint">{t("expert_squad.loading")}</div>}>
+          <Show
+            when={!loading() || (catalogIdentity() === currentScopeIdentity() && squads().length > 0)}
+            fallback={<div class="loading-hint">{t("expert_squad.loading")}</div>}
+          >
             <Show when={scopeStatus()}>
               {(status) => (
                 <div class="expert-squad-recovery" data-ui="expert-squad-scope-state" data-status={status().status}>
