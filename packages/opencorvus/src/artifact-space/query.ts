@@ -46,6 +46,7 @@ type RawJoinedRow = {
   id: string
   project_id: string
   directory: string
+  project_worktree: string
   project_name: string | null
   owner_kind: ArtifactSpaceOwnerKind
   owner_id: string
@@ -160,7 +161,7 @@ function matchDisambiguatorSearchIDs(
 }
 
 function mapRowToItem(row: RawJoinedRow, disambiguator?: string): ArtifactSpaceItem {
-  const projectName = row.project_name?.trim() || basenameOfPath(row.directory) || row.project_id
+  const projectName = row.project_name?.trim() || basenameOfPath(row.project_worktree) || row.project_id
   return ArtifactSpaceItem.parse({
     id: row.id,
     projectID: row.project_id,
@@ -198,6 +199,7 @@ const SPACE_FROM = sql`
   LEFT JOIN session s ON s.id = e.session_id
   LEFT JOIN session os ON os.id = CASE WHEN e.owner_kind != 'task' THEN e.owner_id ELSE e.session_id END
   LEFT JOIN engine_task t ON t.id = e.task_id
+  LEFT JOIN session ts ON ts.id = t.session_id
   LEFT JOIN artifact_space_pin pin ON pin.entry_id = e.id AND pin.project_id = e.project_id
 `
 
@@ -205,7 +207,13 @@ const BASE_SELECT_SQL = sql`
   SELECT
     e.id,
     e.project_id,
-    p.worktree AS directory,
+    COALESCE(
+      CASE WHEN e.owner_kind = 'task' THEN ts.directory ELSE os.directory END,
+      s.directory,
+      e.directory,
+      p.worktree
+    ) AS directory,
+    p.worktree AS project_worktree,
     p.name AS project_name,
     e.owner_kind,
     e.owner_id,

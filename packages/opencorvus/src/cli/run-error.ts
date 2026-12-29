@@ -416,16 +416,19 @@ export function executionInvocation(args: string[]) {
       effectiveJson = sawFormatJson || sawJsonFlag
     }
   }
-  const hasExplicitNonExecutionCommand =
-    command !== undefined && explicit.has(command) && !EXECUTION_COMMANDS.has(command)
+  const isExplicitCommand = command !== undefined && (explicit.has(command) || EXECUTION_COMMANDS.has(command))
+  const isExplicitRunCommand = command === "run" || command === "exec"
+  const hasExplicitNonExecutionCommand = isExplicitCommand && !EXECUTION_COMMANDS.has(command)
   const rewrittenArgs =
-    printMode === "enabled" && !hasExplicitNonExecutionCommand
+    printMode === "enabled" && !isExplicitCommand
       ? ["run", ...stripSpans(args, printSpans)]
-      : printMode === "disabled" && hasExplicitNonExecutionCommand
+      : printMode === "enabled" && isExplicitRunCommand
         ? stripSpans(args, printSpans)
-        : printMode === "disabled" && printSpans.length > 0
-          ? ["--no-print", ...stripSpans(args, printSpans)]
-          : args
+        : printMode === "disabled" && hasExplicitNonExecutionCommand
+          ? stripSpans(args, printSpans)
+          : printMode === "disabled" && !isExplicitCommand && printSpans.length > 0
+            ? ["--no-print", ...stripSpans(args, printSpans)]
+            : args
   return {
     args: rewrittenArgs,
     json: effectiveJson,

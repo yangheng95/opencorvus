@@ -78,7 +78,7 @@ export const ChannelRoutes = lazy(() =>
           ...errors(400, 404),
         },
       }),
-      validator("param", z.object({ platform: ChannelId, requestID: z.string().min(1) })),
+      validator("param", z.object({ platform: ChannelId, requestID: ChannelIngressInput.shape.request_id })),
       validator("query", ChannelIngressInspectionQuery),
       (c) => c.json(ChannelIngress.inspect({ ...c.req.valid("param"), ...c.req.valid("query") })),
     )

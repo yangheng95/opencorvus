@@ -151,6 +151,7 @@ export const ProjectRoutes = lazy(() =>
       }),
       validator("query", z.object({}).strict()),
       async (c) => {
+        await Instance.ensureRegistered()
         const project = Project.get(Instance.project.id)
         if (!project) throw new NotFoundError({ message: `Project not found: ${Instance.project.id}` })
         return c.json(project)

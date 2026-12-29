@@ -31,12 +31,14 @@ function scanAuthoritativeArtifactSpaceSqlite(
   for (const taskRow of db.all<{
     taskID: string
     projectID: string
+    projectWorktree: string
     directory: string
     title: string
     sessionID: string | null
   }>(sql`
-    SELECT t.id taskID, t.project_id projectID, p.worktree directory, t.title, t.session_id sessionID
+    SELECT t.id taskID, t.project_id projectID, p.worktree projectWorktree, COALESCE(ts.directory, p.worktree) directory, t.title, t.session_id sessionID
     FROM engine_task t JOIN project p ON p.id=t.project_id
+    LEFT JOIN session ts ON ts.id=t.session_id
     WHERE p.replay_run_id IS NULL
       AND NOT EXISTS (SELECT 1 FROM protocol_event WHERE aggregate_type='task' AND aggregate_id=t.id AND type='task.deleted')
       AND NOT EXISTS (SELECT 1 FROM protocol_event WHERE aggregate_type='session' AND aggregate_id=t.session_id AND type='session.deleted')

@@ -6,6 +6,7 @@ import { connect, createServer, type Socket } from "node:net"
 import path from "node:path"
 import { Readable } from "node:stream"
 import { z } from "zod"
+import { nonBlankUnicodeString } from "@/util/unicode-schema"
 import { Global } from "@/global"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
@@ -26,8 +27,8 @@ export const BrowserConversation = z.strictObject({
   sessionID: Identifier.schema("session").describe("Conversation that owns this browser session in the selected Project."),
 })
 export const ComputerOwnershipInput = z.strictObject({
-  sessionID: z.string().trim().min(1),
-  computerID: z.string().trim().min(1).optional(),
+  sessionID: nonBlankUnicodeString({ blankMessage: "sessionID must not be blank" }),
+  computerID: nonBlankUnicodeString({ blankMessage: "computerID must not be blank" }).optional(),
 })
 export const BrowserSessionPath = z.strictObject({ browserSessionID: z.string().regex(/^[\w-]+$/) })
 export const BrowserTabPath = BrowserSessionPath.extend({ tabId: z.string().regex(/^[\w-]+$/) })

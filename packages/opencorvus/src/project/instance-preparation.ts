@@ -488,22 +488,30 @@ export function createInstancePreparation(
     )
   }
 
-  async function bootstrapContext(ctx: Context, entry: CacheEntry, inits: readonly InstanceInit[]) {
+  async function runRegisteredBootstrap(ctx: Context) {
     const lifecycleContext = { directory: ctx.directory, worktree: ctx.worktree, projectID: ctx.project.id }
-    // Project metadata upkeep targets the primary project root so opening a
-    // managed child worktree never dirties its branch with untracked control files
-    // that would block merge_back.
     const managedWorktree =
       ctx.project.worktree !== "/" &&
       ProjectRuntimePaths.isManagedWorktreePath(
         Filesystem.resolve(ctx.project.worktree),
         Filesystem.resolve(ctx.directory),
       )
+    const { ensureGitProjectMetadata } = await import("@/engine/git-project-metadata")
+    await ProjectOpenLifecycle.stage("engine.git.ensure-project-metadata", lifecycleContext, () =>
+      ensureGitProjectMetadata(managedWorktree ? ctx.project.worktree : ctx.directory),
+    )
+    await ProjectOpenLifecycle.stage("attachment-store.sweep", lifecycleContext, () =>
+      projectLifecycle.get().sweep(ctx.project.id),
+    )
+  }
+
+  async function bootstrapContext(ctx: Context, entry: CacheEntry, inits: readonly InstanceInit[]) {
+    const lifecycleContext = { directory: ctx.directory, worktree: ctx.worktree, projectID: ctx.project.id }
+    // Project metadata upkeep targets the primary project root so opening a
+    // managed child worktree never dirties its branch with untracked control files
+    // that would block merge_back.
     if (entry.persisted !== false) {
-      const { ensureGitProjectMetadata } = await import("@/engine/git-project-metadata")
-      await ProjectOpenLifecycle.stage("engine.git.ensure-project-metadata", lifecycleContext, () =>
-        ensureGitProjectMetadata(managedWorktree ? ctx.project.worktree : ctx.directory),
-      )
+      await runRegisteredBootstrap(ctx)
     }
     await ProjectOpenLifecycle.stage("expert-squad.discover", lifecycleContext, async () => {
       const result = await projectLifecycle.get().discover(ctx.project.worktree)
@@ -514,11 +522,6 @@ export function createInstancePreparation(
         })
       }
     })
-    if (entry.persisted !== false) {
-      await ProjectOpenLifecycle.stage("attachment-store.sweep", lifecycleContext, () =>
-        projectLifecycle.get().sweep(ctx.project.id),
-      )
-    }
     await ProjectOpenLifecycle.stage("instance.init", lifecycleContext, async () => {
       for (const init of inits) await runContextInit(entry, init)
     })
@@ -637,6 +640,7 @@ export function createInstancePreparation(
     prepareInheritedCapabilityPreflight,
     needsProjectRefresh,
     refreshedContext,
+    runRegisteredBootstrap,
     bindOccurrence,
     touchEntry,
     retryRollbackCleanup,

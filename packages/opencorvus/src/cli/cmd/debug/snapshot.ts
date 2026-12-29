@@ -19,6 +19,7 @@ const TrackCommand = cmd({
         console.log(JSON.stringify(await Snapshot.trackResult(), null, 2))
       },
       "identity",
+      { persistRegistration: false },
     )
   },
 })

@@ -2,6 +2,7 @@ import { ControlMessageResult } from "@/control/message-schema"
 import { ChannelId } from "../catalog"
 import { isModelReference } from "@/provider/model-ref"
 import { ChannelIngressAcceptedTable } from "../channel.sql"
+import { isWellFormedUnicode, LONE_SURROGATE_MESSAGE } from "@/util/unicode-schema"
 import z from "zod"
 
 export type Accepted = typeof ChannelIngressAcceptedTable.$inferSelect
@@ -17,6 +18,7 @@ const NonBlankExternalIdentifier = z
   .string()
   .min(1)
   .regex(/\S/, "must contain non-whitespace characters")
+  .refine(isWellFormedUnicode, LONE_SURROGATE_MESSAGE)
 
 export const ChannelIngressInput = z
   .object({

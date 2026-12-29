@@ -85,6 +85,7 @@ export function orchestratorReads() {
       async (c) => {
         const input = c.req.valid("json")
         const requestID = resolveIdempotentRequestID(c, input.requestID)
+        await Instance.ensureRegistered()
         const taskID = await EngineService.createTask(
           {
             ...input,

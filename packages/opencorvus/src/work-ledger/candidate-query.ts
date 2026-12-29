@@ -1,5 +1,6 @@
-import { unicodeCaseInsensitiveGlob, unicodeCaseInsensitiveIncludes } from "@opencorvus-ai/util/unicode-search"
+import { unicodeCaseInsensitiveGlob } from "@opencorvus-ai/util/unicode-search"
 import { canonicalForkSearchPattern } from "@/session/fork-search"
+import { computeTitleDisambiguators, matchTitleDisambiguatorIDs } from "@/session/title-disambiguator"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { taskUpdatedTimeSql } from "@/engine/store"
 import { ProjectTable, registeredProject, belongsToRegisteredProject } from "@/project/project.sql"
@@ -62,32 +63,7 @@ export type WorkLedgerDisambiguatorMaps = {
   tasks: ReadonlyMap<string, string>
 }
 
-export function computeWorkLedgerDisambiguators(
-  items: readonly { id: string; title: string }[],
-): Map<string, string> {
-  const byTitle = new Map<string, Array<{ id: string; title: string }>>()
-  for (const item of items) {
-    const key = item.title.trim()
-    const group = byTitle.get(key) ?? []
-    group.push(item)
-    byTitle.set(key, group)
-  }
-  const resolved = new Map<string, string>()
-  for (const group of byTitle.values()) {
-    if (group.length <= 1) continue
-    const short4Counts = new Map<string, number>()
-    for (const item of group) {
-      const short4 = item.id.slice(-4)
-      short4Counts.set(short4, (short4Counts.get(short4) ?? 0) + 1)
-    }
-    for (const item of group) {
-      const short4 = item.id.slice(-4)
-      const shortID = (short4Counts.get(short4) ?? 0) > 1 ? item.id.slice(-8) : short4
-      resolved.set(item.id, `(#${shortID})`)
-    }
-  }
-  return resolved
-}
+export const computeWorkLedgerDisambiguators = computeTitleDisambiguators
 
 export function workLedgerDisambiguatorMapsInTransaction(
   db: Database.TxOrDb,
@@ -127,24 +103,7 @@ export function workLedgerDisambiguatorMapsInTransaction(
   }
 }
 
-function matchDisambiguatorItemIDs(
-  items: readonly { id: string; title: string }[],
-  disambiguators: ReadonlyMap<string, string>,
-  rawSearch: string | undefined,
-): string[] {
-  const term = rawSearch?.trim()
-  if (!term) return []
-  const matched: string[] = []
-  for (const item of items) {
-    const disambiguator = disambiguators.get(item.id)
-    if (!disambiguator) continue
-    const display = item.title ? `${item.title} ${disambiguator}` : disambiguator
-    if (unicodeCaseInsensitiveIncludes(disambiguator, term) || unicodeCaseInsensitiveIncludes(display, term)) {
-      matched.push(item.id)
-    }
-  }
-  return matched
-}
+const matchDisambiguatorItemIDs = matchTitleDisambiguatorIDs
 
 export function topRowCandidates(
   input: Required<Pick<WorkLedgerListInput, "limit">> & WorkLedgerListInput,
@@ -278,15 +237,7 @@ export function topRowCandidates(
         WHERE ${SessionTable.kind} = 'mission'
           AND ${sessionArchiveCondition}
           AND json_extract(${SessionTable.metadata}, '$.mission.id') IS NOT NULL
-          AND (
-            ${matchesDirectory(SessionTable.directory)}
-            OR EXISTS (
-              SELECT 1
-              FROM ${ProjectTable} AS owning_project
-              WHERE owning_project.id = ${SessionTable.project_id}
-                AND ${matchesDirectory(sql`owning_project.worktree`)}
-            )
-          )
+          AND ${matchesDirectory(SessionTable.directory)}
           AND (
             ${search ?? null} IS NULL
             OR 'mission' GLOB ${search ?? null}
@@ -359,15 +310,7 @@ export function topRowCandidates(
               )
             )
           )
-          AND (
-            ${matchesDirectory(SessionTable.directory)}
-            OR EXISTS (
-              SELECT 1
-              FROM ${ProjectTable} AS owning_project
-              WHERE owning_project.id = ${SessionTable.project_id}
-                AND ${matchesDirectory(sql`owning_project.worktree`)}
-            )
-          )
+          AND ${matchesDirectory(SessionTable.directory)}
           AND (
             ${search ?? null} IS NULL
             OR 'chat' GLOB ${search ?? null}

@@ -3,9 +3,15 @@ import { Database, and, asc, eq } from "@/storage/db"
 import { EngineGitProcess } from "./git-process"
 import { type TaskRow } from "./store"
 import { taskRootIngressDispositionInTransaction } from "./task-root-ingress-disposition"
-import { EngineGitCheckpointOutcomeTable, EngineGitCheckpointRequestTable } from "./engine.sql"
+import { EngineGitCheckpointOutcomeTable, EngineGitCheckpointRequestTable, EngineTaskTable } from "./engine.sql"
 import { Identifier } from "@/id/id"
-import { latestTaskIngressInTransaction } from "./task-stop-fence"
+import { ProtocolEventTable } from "@/protocol/protocol.sql"
+import {
+  isTaskStoppingInTransaction,
+  latestTaskIngressInTransaction,
+  taskStopBoundaryInTransaction,
+  taskStopCoversIngress,
+} from "./task-stop-fence"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
@@ -47,12 +53,40 @@ function checkpointRequestID(taskID: string, operationKey: string) {
   return Identifier.deterministic("artifact", `git-checkpoint\0${taskID}\0${operationKey}`)
 }
 
+function baselineTaskCancelledInTransaction(db: Database.TxOrDb, taskID: string): boolean {
+  const taskRow = db
+    .select({ id: EngineTaskTable.id, time_archived: EngineTaskTable.time_archived })
+    .from(EngineTaskTable)
+    .where(eq(EngineTaskTable.id, taskID))
+    .get()
+  if (!taskRow || taskRow.time_archived !== null) return true
+  const deleted = db
+    .select({ id: ProtocolEventTable.id })
+    .from(ProtocolEventTable)
+    .where(
+      and(
+        eq(ProtocolEventTable.aggregate_type, "task"),
+        eq(ProtocolEventTable.aggregate_id, taskID),
+        eq(ProtocolEventTable.type, "task.deleted"),
+      ),
+    )
+    .get()
+  if (deleted) return true
+  if (isTaskStoppingInTransaction(db, taskID)) return true
+  const stop = taskStopBoundaryInTransaction(db, taskID)
+  if (!stop) return true
+  const latest = latestTaskIngressInTransaction(db, taskID)
+  if (latest && taskStopCoversIngress(stop, { executionEpoch: latest.epoch, sequence: latest.sequence })) return true
+  return false
+}
+
 function beginCheckpointRequest(input: {
   taskID: string
   stage: "baseline" | "result" | "acceptance_round"
   operationKey: string
   effectInput: Record<string, unknown>
   admission?: (db: Database.TxOrDb) => void
+  shouldCancel?: (db: Database.TxOrDb) => boolean
 }) {
   return Database.immediateTransaction((db) => {
     const id = checkpointRequestID(input.taskID, input.operationKey)
@@ -70,7 +104,7 @@ function beginCheckpointRequest(input: {
       // A completed operation key is absorbing. Historical cutover can prove
       // its outcome even when the pre-cutover writer did not retain its exact
       // write-ahead input; replay must return that receipt, never repeat Git.
-      if (outcome) return { request: existing, outcome: outcome.result }
+      if (outcome) return { request: existing, outcome: outcome.result, cancelled: false as const }
       if (
         existing.task_id !== input.taskID ||
         existing.stage !== input.stage ||
@@ -79,6 +113,9 @@ function beginCheckpointRequest(input: {
       )
         throw new Error(`Git checkpoint request ${id} replay changed its exact input`)
       throw new GitCheckpointOutcomeUnknownError(existing)
+    }
+    if (input.shouldCancel?.(db)) {
+      return { request: undefined, outcome: undefined, cancelled: true as const }
     }
     input.admission?.(db)
     const request = {
@@ -90,7 +127,7 @@ function beginCheckpointRequest(input: {
       time_created: Date.now(),
     }
     db.insert(EngineGitCheckpointRequestTable).values(request).run()
-    return { request, outcome: undefined }
+    return { request, outcome: undefined, cancelled: false as const }
   })
 }
 
@@ -109,7 +146,7 @@ async function admitCheckpoint(task: TaskRow, input: Parameters<typeof beginChec
         lease.assertOwned()
         return EngineGit.reconcileCheckpoint({ requestID: request.id, result })
       }))
-    return { request, outcome }
+    return { request, outcome, cancelled: false as const }
   }
 }
 
@@ -355,6 +392,9 @@ async function commitAcceptanceRound(input: {
       declaredFiles,
     },
   })
+  if (admitted.cancelled || !admitted.request) {
+    return { mode: "skipped", error: "Git acceptance checkpoint cancelled" }
+  }
   if (admitted.outcome) {
     return "error" in admitted.outcome
       ? { mode: "skipped", error: String(admitted.outcome.error) }
@@ -501,7 +541,12 @@ export namespace EngineGit {
   export async function prepare(
     task: TaskRow,
     admission?: Readonly<{ executionEpoch: number; effect: (db: Database.TxOrDb) => void }>,
+    options?: Readonly<{ signal?: AbortSignal }>,
   ) {
+    const signal = options?.signal
+    if (signal?.aborted) {
+      return { task: projectGitTask(task), cancelled: true as const }
+    }
     const persistedBaseline = baseline(task)
     if (persistedBaseline) {
       return "error" in persistedBaseline
@@ -517,6 +562,9 @@ export namespace EngineGit {
     const request = Database.use(db => db.select({ input: EngineGitCheckpointRequestTable.input })
       .from(EngineGitCheckpointRequestTable)
       .where(eq(EngineGitCheckpointRequestTable.id, checkpointRequestID(task.id, operationKey))).get())
+    if (!request && (signal?.aborted || Database.use((db) => baselineTaskCancelledInTransaction(db, task.id)))) {
+      return { task: projectGitTask(task), cancelled: true as const }
+    }
     // Re-entry must verify the already admitted snapshot. Later workspace
     // edits cannot redefine its input or turn it into a new creation check.
     // A peer checkpoint can create the project runtime directory or update
@@ -524,7 +572,15 @@ export namespace EngineGit {
     // which takes the task lease before the repository lease during recovery.
     const executionBaselineTreeSHA256 = request
       ? request.input.executionBaselineTreeSHA256
-      : await withRepositoryTreeLock(() => executionCapsuleSourceTreeDigest(taskRootDirectory(task)))
+      : await withRepositoryTreeLock(async () => {
+          if (signal?.aborted || Database.use((db) => baselineTaskCancelledInTransaction(db, task.id))) {
+            return undefined
+          }
+          return executionCapsuleSourceTreeDigest(taskRootDirectory(task))
+        })
+    if (executionBaselineTreeSHA256 === undefined || signal?.aborted) {
+      return { task: projectGitTask(task), cancelled: true as const }
+    }
     if (typeof executionBaselineTreeSHA256 !== "string") throw new Error(`Invalid baseline request for ${task.id}`)
     // The guard is what its message says: the workspace must not be swapped
     // between task creation and the task's *first* execution. Checkpoints are
@@ -554,10 +610,14 @@ export namespace EngineGit {
         operationKey,
         effectInput: { root: taskRootDirectory(task), initialTreeSHA256, executionBaselineTreeSHA256 },
         admission: admission?.effect,
+        shouldCancel: (db) => Boolean(signal?.aborted) || baselineTaskCancelledInTransaction(db, task.id),
       })
     } catch (error) {
       if (error instanceof GitCheckpointOutcomeUnknownError) return { task: projectGitTask(task), error: error.message }
       throw error
+    }
+    if (admitted.cancelled || !admitted.request) {
+      return { task: projectGitTask(task), cancelled: true as const }
     }
     if (admitted.outcome) {
       return "error" in admitted.outcome
@@ -629,6 +689,9 @@ export namespace EngineGit {
     } catch (error) {
       if (error instanceof GitCheckpointOutcomeUnknownError) return { task: projectGitTask(task, finalMessageID), error: error.message }
       throw error
+    }
+    if (admitted.cancelled || !admitted.request) {
+      return { task: projectGitTask(task, finalMessageID) }
     }
     if (admitted.outcome) {
       return "error" in admitted.outcome

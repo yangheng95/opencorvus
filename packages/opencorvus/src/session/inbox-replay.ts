@@ -1,4 +1,5 @@
 import z from "zod"
+import { nonBlankUnicodeString } from "@/util/unicode-schema"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { BusEvent } from "@/bus/bus-event"
 import { Identifier } from "@/id/id"
@@ -165,7 +166,7 @@ export interface ProjectionState<T = Entry> {
 
 export const EnqueueInput = z.object({
   sessionID: Identifier.schema("session"),
-  requestID: z.string().trim().min(1).max(200).optional(),
+  requestID: nonBlankUnicodeString({ maxLength: 200, blankMessage: "requestID must not be blank" }).optional(),
   lane: Lane.default("next_turn"),
   sourceKind: SourceKind.default("user"),
   author: z.string().trim().min(1).default("user"),
