@@ -231,18 +231,18 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
   const selectedProject = createMemo(
     () => targetAvailable() ? projectOptions().find((option) => option.value === projectDirectory()) ?? null : null,
   )
-  const canSubmit = createMemo(
+  const canAttemptSubmit = createMemo(
     () =>
-      Boolean(
-        !submitting() &&
-          targetAvailable() &&
-          productPillar() &&
-          selectedExpertSquadCount() > 0 &&
-          request().trim() &&
-          !marketInstallingID() &&
-          squadResultsReady(),
-      ) && (mode() === "manual" ? Boolean(title().trim()) : true),
+      !submitting() &&
+      targetAvailable() &&
+      Boolean(productPillar()) &&
+      selectedExpertSquadCount() > 0 &&
+      !marketInstallingID() &&
+      squadResultsReady(),
   )
+  const titleMissing = () => mode() === "manual" && !title().trim()
+  const requestMissing = () => !request().trim()
+  const canSubmit = createMemo(() => canAttemptSubmit() && !titleMissing() && !requestMissing())
   const projectUnavailableMessage = createMemo(() => {
     if (targetAvailable()) return ""
     if (!projectDirectory()) return t("about.rt_tasks_no_project")
@@ -260,8 +260,8 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     }
     return ""
   })
-  const titleInvalid = createMemo(() => mode() === "manual" && submitAttempted() && !title().trim())
-  const requestInvalid = createMemo(() => submitAttempted() && !request().trim())
+  const titleInvalid = createMemo(() => submitAttempted() && titleMissing())
+  const requestInvalid = createMemo(() => submitAttempted() && requestMissing())
 
   function changeProject(directory: string): void {
     if (submitting()) return
@@ -408,7 +408,7 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
   }
 
   async function submit(): Promise<void> {
-    if (!props.open || submitting()) return
+    if (!props.open || !canAttemptSubmit()) return
     const owner = { generation: dialogGeneration, authority: captureApiAuthority() }
     const current = () => !disposed && props.open && dialogGeneration === owner.generation &&
       isApiAuthorityCurrent(owner.authority)
@@ -418,11 +418,8 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     if (!canSubmit() || !pillar) {
       queueMicrotask(() => {
         if (!current() || submitting()) return
-        if (mode() === "manual" && !title().trim()) {
-          if (refs.titleRef?.isConnected) refs.titleRef.focus()
-          return
-        }
-        if (!request().trim() && refs.requestRef?.isConnected) refs.requestRef.focus()
+        const invalid = titleInvalid() ? refs.titleRef : requestInvalid() ? refs.requestRef : undefined
+        if (invalid?.isConnected) invalid.focus()
       })
       return
     }
@@ -473,7 +470,7 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     missionTypeOptions, projectOptions, projectHints, selectedProject, selectedExpertSquadIDs,
     matchingExpertSquadIDs, isCurrentSquadCandidate, canFocusSquadMatch, hasSquadSearch, squadSearchNavigation,
     visibleExpertSquads, selectedExpertSquadCount, selectedExpertSquadSummary, noMatchingSquads,
-    projectUnavailableMessage, prerequisiteMessage, canSubmit,
+    projectUnavailableMessage, prerequisiteMessage, canAttemptSubmit, canSubmit,
     titleInvalid, requestInvalid, updateExpertSquadSelection, clearPendingSquadArrow, handleSquadSearchKeyDown,
     searchSquads, changeProject, changeMissionType,
     retryExpertSquads, market, installMarketExpertSquad, openMarketExpertSquad, submit,

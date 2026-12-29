@@ -268,7 +268,9 @@ export function renderBrowserStage(model: BrowserPreviewPanelController, props: 
                 <Disclosure.Root>
                   <Disclosure.Trigger>{t("common.details")}</Disclosure.Trigger>
                   <Disclosure.Content>
-                    <code class="browser-live-state-card__detail">{detail()}</code>
+                    <code class="browser-live-state-card__detail" style={{ display: "block", "white-space": "pre-wrap" }}>
+                      {detail()}
+                    </code>
                   </Disclosure.Content>
                 </Disclosure.Root>
               )}
@@ -402,6 +404,7 @@ export function renderBrowserStage(model: BrowserPreviewPanelController, props: 
         <Match when={stageKind() === "web-card"}>
           <Show when={acceptedWebProbe()}>
             {(probe) => {
+              const selfOrigin = () => probe().blockReason === "self-origin"
               const hostLabel = () => {
                 try {
                   return new URL(probe().finalUrl).host
@@ -424,14 +427,16 @@ export function renderBrowserStage(model: BrowserPreviewPanelController, props: 
                     <Show when={probe().description}>
                       {(desc) => <p class="browser-preview-web-card__description">{desc()}</p>}
                     </Show>
-                    <p class="browser-preview-web-card__reason">
-                      {t(webCardReasonMessageKey(probe().blockReason))}
-                    </p>
+                    <Show when={!selfOrigin()}>
+                      <p class="browser-preview-web-card__reason">
+                        {t(webCardReasonMessageKey(probe().blockReason))}
+                      </p>
+                    </Show>
                     <Show
                       when={
                         probe().detail &&
                         !(
-                          probe().blockReason === "self-origin" &&
+                          selfOrigin() &&
                           /^refusing to probe the opencorvus server origin\.?$/i.test(probe().detail!.trim())
                         )
                       }
@@ -446,16 +451,18 @@ export function renderBrowserStage(model: BrowserPreviewPanelController, props: 
                       )}
                     </Show>
                     <div class="browser-preview-web-card__actions">
-                      <Button
-                        type="button"
-                        variant="solid"
-                        size="sm"
-                        tone="accent"
-                        data-ui="browser-preview-open-live"
-                        onClick={() => switchEngine("live", probe().finalUrl)}
-                      >
-                        {t("browser_preview.live.open")}
-                      </Button>
+                      <Show when={!selfOrigin()}>
+                        <Button
+                          type="button"
+                          variant="solid"
+                          size="sm"
+                          tone="accent"
+                          data-ui="browser-preview-open-live"
+                          onClick={() => switchEngine("live", probe().finalUrl)}
+                        >
+                          {t("browser_preview.live.open")}
+                        </Button>
+                      </Show>
                       <Button type="button" variant="outline" size="sm" tone="neutral"
                         data-ui="browser-preview-web-open-new-tab"
                         disabled={!addressExternalOpenSupported()}
@@ -478,7 +485,7 @@ export function renderBrowserStage(model: BrowserPreviewPanelController, props: 
                         <Icon name={webCardUrlCopy.copied() ? "check" : "copy"} size="compact" />
                         <span>{t("browser_preview.web.copy_url")}</span>
                       </Button>
-                      <Show when={probe().blockReason !== "self-origin"}>
+                      <Show when={!selfOrigin()}>
                         <Button
                           type="button"
                           variant="ghost"

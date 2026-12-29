@@ -183,6 +183,15 @@
   grid-template-rows: auto minmax(0, 1fr);
 }
 
+[data-artifact-workspace]:popover-open > [data-top-layer-focus-guard] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
 :is(.msg-artifact, .file-editor-pane)[data-artifact-workspace]:popover-open::backdrop {
   background: var(--ui-scrim);
   pointer-events: auto;
