@@ -247,7 +247,11 @@ export namespace SessionProcessor {
                 ])
                 const tree = await Snapshot.track()
                 if (tree) {
-                  const workspace = await freezeTree(tree, input.assistantMessage.id)
+                  const workspace = await freezeTree(
+                    tree,
+                    input.assistantMessage.id,
+                    AbortSignal.timeout(10_000),
+                  )
                   SessionEventLog.append({
                     sessionID: input.sessionID,
                     kind: "session_control",
@@ -263,6 +267,9 @@ export namespace SessionProcessor {
                 })
               }
             }
+            // Stamp completion immediately before durable commit so assistant_turn
+            // completion time stays monotonic with any preceding rsi_workspace_final.
+            input.assistantMessage.time.completed = Date.now()
             await processorSession.updateMessage(input.assistantMessage)
           }
         }

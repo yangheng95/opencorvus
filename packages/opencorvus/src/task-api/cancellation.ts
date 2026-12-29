@@ -16,7 +16,8 @@ import { Question } from "@/question"
 import { Session } from "@/session"
 import { SessionTable } from "@/session/session.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
-import { Database, NotFoundError, and, eq, sql } from "@/storage/db"
+import { Database, NotFoundError, and, asc, eq, sql } from "@/storage/db"
+import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { Log } from "@/util/log"
 import { EngineTaskTable, EngineTaskRootIngressTable } from "@/engine/engine.sql"
 import {
@@ -49,7 +50,7 @@ import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import { TaskCreatorMetadata } from "./task-creator"
 import { assertSessionPromptSubtreeFinished } from "@/engine/cancellation-scope"
 import { createTaskCancellationIncomplete } from "@/engine/cancellation-error"
-import { TaskCancellationOrigin } from "@/engine/cancellation-origin"
+import { TaskCancellationOrigin, parseTaskStopRequestEvent } from "@/engine/cancellation-origin"
 import {
   findPendingTaskCancellationRequestEvent,
   pendingTaskCancellationProjection,
@@ -475,10 +476,43 @@ export function createTaskCancellationService(claimLifecycleLease: ClaimLifecycl
       })
     }
     let stopRequestedPub: Bus.Publication | undefined
+    const explicitIdempotencyKey = options.idempotencyKey?.trim() || undefined
     const cancellationRequest = Database.immediateTransaction((db) => {
       const current = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, taskID)).get()
       if (!current || taskDeletedInTransaction(db, taskID)) {
         throw new NotFoundError({ message: `Task not found: ${taskID}` })
+      }
+      if (explicitIdempotencyKey) {
+        const priorByKey = db
+          .select({ id: ProtocolEventTable.id })
+          .from(ProtocolEventTable)
+          .where(
+            and(
+              eq(ProtocolEventTable.aggregate_type, "task"),
+              eq(ProtocolEventTable.aggregate_id, taskID),
+              eq(ProtocolEventTable.type, Event.TaskStopRequested.type),
+              eq(ProtocolEventTable.correlation_id, explicitIdempotencyKey),
+            ),
+          )
+          .orderBy(asc(ProtocolEventTable.seq))
+          .limit(1)
+          .get()
+        if (priorByKey) {
+          const priorEvent = ProtocolStore.requireEvent(priorByKey.id)
+          const parsedPrior = parseTaskStopRequestEvent(taskID, priorEvent.id, priorEvent)
+          const intentChanged =
+            parsedPrior.origin.source !== origin.source ||
+            parsedPrior.origin.surface !== origin.surface ||
+            parsedPrior.origin.reason !== origin.reason
+          if (intentChanged) {
+            throw createTaskCancellationIncomplete({
+              taskID,
+              handle: "task.cancel",
+              cause: `Cancellation request key "${explicitIdempotencyKey}" was already used with different stop intent.`,
+            })
+          }
+          return priorEvent
+        }
       }
       const existingPending = findPendingTaskStopWaveInTransaction(db, taskID)
       if (recoveryEventID && existingPending?.requestEventID !== recoveryEventID) {

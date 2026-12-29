@@ -165,6 +165,8 @@ interface TaskCancellationSettlementOptions {
 
 export interface CancelTaskOptions extends TaskCancellationSettlementOptions {
   origin: TaskCancellationOriginValue
+  /** Caller-supplied stable retry key (e.g. Idempotency-Key / X-Request-Id) bound to one stop wave. */
+  idempotencyKey?: string
   projectDeletionAdmission?: ProjectDeletionAdmission
 }
 

@@ -34,12 +34,16 @@ async function git(cwd: string, args: string[], abort?: AbortSignal, env?: Recor
   if (result.exitCode !== 0) throw new RsiDomainError("workspace_unreproducible")
   return result.text().trimEnd()
 }
-export async function freezeTree(tree: string, sourceOccurrenceID: string): Promise<FrozenWorkspace> {
+export async function freezeTree(
+  tree: string,
+  sourceOccurrenceID: string,
+  abort?: AbortSignal,
+): Promise<FrozenWorkspace> {
   const { project } = ProjectInstanceContext.use()
   const store = ProjectRuntimePaths.snapshotCacheRoot(project.worktree, project.id)
-  const files = await git(store, ["ls-tree", "-r", "--name-only", tree])
+  const files = await git(store, ["ls-tree", "-r", "--name-only", tree], abort)
   const ref = "refs/rsi/snapshots/" + tree
-  await git(store, ["update-ref", ref, tree])
+  await git(store, ["update-ref", ref, tree], abort)
   return {
     projectID: project.id,
     snapshotTreeOID: tree,

@@ -18,7 +18,12 @@ import {
   type LoadedState,
   projectSourcesAreCurrent,
 } from "./project"
-import { type SourceRevision, withConfigGenerationRead, configGenerationOwner } from "./generation"
+import {
+  type SourceRevision,
+  withConfigGenerationRead,
+  configGenerationOwner,
+  isReadOnlyConfigValidation,
+} from "./generation"
 import { Info } from "./schema"
 import { type RuntimeTransition, ProjectConfigCommittedReconcileError, TestHooks, log, redactConfigForDiagnostics } from "./core"
 import { currentGlobalState } from "./global"
@@ -32,7 +37,15 @@ export const state = Object.assign(currentProjectState, {
 })
 
 export async function waitForDependencies() {
-  const deps = await state().then((x) => x.deps)
+  let deps: LoadedState["deps"]
+  if (isReadOnlyConfigValidation()) {
+    const dir = ProjectInstanceContext.tryUse()?.directory
+    const existing = dir ? stateSource.peek(dir) : undefined
+    if (!existing) return
+    deps = await existing.then((x) => x.deps)
+  } else {
+    deps = await state().then((x) => x.deps)
+  }
   const outcomes = await SkillReadDiagnostics.phase("config.dependencies", () => Promise.all(deps))
   const errors = outcomes.flatMap((outcome) => (outcome.ok ? [] : [outcome.error]))
   if (errors.length === 1) throw errors[0]

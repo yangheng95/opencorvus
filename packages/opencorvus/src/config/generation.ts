@@ -36,6 +36,16 @@ type ConfigGenerationToken = {
 
 export const configGenerationOwner = new AsyncLocalStorage<ConfigGenerationToken | undefined>()
 
+const readOnlyConfigValidationContext = new AsyncLocalStorage<boolean>()
+
+export function runInReadOnlyConfigValidation<T>(fn: () => Promise<T>): Promise<T> {
+  return readOnlyConfigValidationContext.run(true, fn)
+}
+
+export function isReadOnlyConfigValidation(): boolean {
+  return readOnlyConfigValidationContext.getStore() === true
+}
+
 export class ConfigGenerationReentrantMutationError extends Error {
   constructor() {
     super("A Config mutation cannot start inside another Config generation settlement")

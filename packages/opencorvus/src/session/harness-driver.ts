@@ -319,6 +319,12 @@ export namespace SessionHarnessDriver {
                 })
               })
             }
+            if (!op.expectedInputMessageID && !op.expectedControlID) {
+              // Persist the owner-control pause before awaiting bounded physical
+              // cleanup so a 5s cancellation-wait timeout or crash cannot leave
+              // an aborted chat session's Continuous Goal active across restarts.
+              pauseChatContinuousGoalOnAbort(session.id)
+            }
             const aborted = await SessionInboxRunner.abortSession({
               session,
               origin,

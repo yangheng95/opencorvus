@@ -453,9 +453,9 @@ function executeDurableOccurrence(id: string): Publication {
         ? Promise.resolve()
         : owner.kind !== "bound"
           ? preserveUnavailablePublication(row, owner.kind)
-          : Instance.current()?.project.id === row.project_id &&
-              Instance.current()?.projectGeneration === owner.generation &&
-              isInheritedLeaseOpen()
+          : isInheritedLeaseOpen() &&
+              Instance.current()?.project.id === row.project_id &&
+              Instance.current()?.projectGeneration === owner.generation
             ? runAsInstanceActivity(() => executeDurableRow(row, reservation!.signal))
             : (async () => {
                 const resumedActive = await runOutsideInstanceContext(() =>

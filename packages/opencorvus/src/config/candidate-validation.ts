@@ -8,6 +8,7 @@ import { ConfigCandidateValidationError } from "./candidate-error"
 import { SELECTABLE_DEFAULT_AGENT_IDS, SelectableDefaultAgentID } from "./assistant-schemas"
 import { validateConfigModelReferences, validateProjectAuthoredModelReferences } from "./model-reference-validation"
 import { SkillReadDiagnostics } from "@/skill/read-diagnostics"
+import { runInReadOnlyConfigValidation } from "./generation"
 
 export { ConfigCandidateValidationError }
 
@@ -24,6 +25,7 @@ export async function validateConfigCandidate(input: {
   providerScope?: "project" | "global"
   explicitVariant?: boolean
 }) {
+  return runInReadOnlyConfigValidation(async () => {
   if (
     input.config.default_agent !== undefined &&
     !SelectableDefaultAgentID.safeParse(input.config.default_agent).success
@@ -107,4 +109,5 @@ export async function validateConfigCandidate(input: {
       message: error instanceof Error ? error.message : String(error),
     })
   }
+  })
 }

@@ -158,7 +158,11 @@ export namespace Session {
   export async function provisionWorktree({ requestID, title }: { requestID: string; title?: string }) {
     const normalizedTitle = title === undefined ? undefined : TitleSchema.parse(title)
     const projectID = Instance.project.id
-    const id = Identifier.deterministic("session", JSON.stringify(["worktree", projectID, requestID]))
+    const projectGeneration = Instance.projectGeneration
+    const id = Identifier.deterministic(
+      "session",
+      JSON.stringify(["worktree", projectID, projectGeneration, requestID]),
+    )
     const existing = (db: Database.TxOrDb) => {
       try {
         return readLiveInTransaction(db, { sessionID: id, projectID })

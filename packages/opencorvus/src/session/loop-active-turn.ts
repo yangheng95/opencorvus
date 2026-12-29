@@ -1,4 +1,5 @@
 import { NamedError } from "@opencorvus-ai/util/error"
+import { Log } from "@/util/log"
 import { canonicalWireSha256 } from "@/util/canonical-digest"
 import { Message } from "./message"
 import { Session } from "."
@@ -37,6 +38,7 @@ export type { Standby, ActiveTurnOutcome } from "./turn-admission"
 
 const { flushCallbacks, fireStepHook } = stepHooks
 const { processTurn } = turn
+const log = Log.create({ service: "session.loop" })
 
 export async function executeActiveTurn(context: ActiveTurnContext): Promise<ActiveTurnOutcome> {
   const { session, abort, taskRootCoordinator, resolveTools, finalizePrompt } = context
@@ -109,17 +111,32 @@ export async function executeActiveTurn(context: ActiveTurnContext): Promise<Act
               limit: 1,
             }).length
           ) {
-            const { Snapshot } = await import("@/snapshot")
-            const tree = await Snapshot.track()
-            if (tree) {
-              const { freezeTree } = await import("@/snapshot/materialize")
-              const workspace = await freezeTree(tree, stepInput.lastUser.id)
-              stepInput.abort.throwIfAborted()
-              SessionEventLog.append({
+            try {
+              const { Snapshot } = await import("@/snapshot")
+              const tree = await Snapshot.track()
+              if (tree) {
+                const { freezeTree } = await import("@/snapshot/materialize")
+                const workspace = await freezeTree(
+                  tree,
+                  stepInput.lastUser.id,
+                  AbortSignal.any([stepInput.abort, AbortSignal.timeout(10_000)]),
+                )
+                stepInput.abort.throwIfAborted()
+                SessionEventLog.append({
+                  sessionID,
+                  kind: "session_control",
+                  refID: stepInput.lastUser.id,
+                  payload: { control_kind: "rsi_workspace", workspace },
+                })
+              }
+            } catch (snapshotError) {
+              if (stepInput.abort.aborted || isExecutionCancellationError(snapshotError)) {
+                throw snapshotError
+              }
+              log.warn("failed to capture initial rsi workspace snapshot; continuing user turn without qualification evidence", {
                 sessionID,
-                kind: "session_control",
-                refID: stepInput.lastUser.id,
-                payload: { control_kind: "rsi_workspace", workspace },
+                userMessageID: stepInput.lastUser.id,
+                error: snapshotError instanceof Error ? snapshotError.message : String(snapshotError),
               })
             }
           }

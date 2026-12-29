@@ -192,13 +192,15 @@ export function orchestratorControl() {
       async (c) => {
         const body = c.req.valid("json")
         const taskID = c.req.valid("param").taskID
+        const idempotencyKey = resolveIdempotentRequestID(c)
         return c.json(
           await EngineService.requestTaskCancellation(taskID, {
+            ...(idempotencyKey ? { idempotencyKey } : {}),
             origin: {
               actor: "user",
               source: "task.cancel",
               surface: body.surface,
-              requestID: resolveRequestID(c),
+              requestID: idempotencyKey ?? resolveRequestID(c),
               reason: body.reason,
             },
           }),

@@ -104,8 +104,12 @@ export function createSessionFork({
         throw new Error("Session.fork accepts either messageID (exclusive) or throughMessageID (inclusive), not both")
       }
       const original = await getInProject({ sessionID: input.sessionID, projectID: Instance.project.id })
+      const projectGeneration = Instance.projectGeneration
       const deterministicID = input.requestID
-        ? Identifier.deterministic("session", JSON.stringify(["fork", original.projectID, original.id, input.requestID]))
+        ? Identifier.deterministic(
+            "session",
+            JSON.stringify(["fork", original.projectID, projectGeneration, original.id, input.requestID]),
+          )
         : undefined
       const existingFork = (db: Database.TxOrDb) => {
         if (!deterministicID) return undefined
