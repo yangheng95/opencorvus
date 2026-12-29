@@ -401,7 +401,7 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  row-gap: var(--ui-gap-2xs);
+  row-gap: var(--ui-gap-3xs);
   column-gap: var(--ui-gap-xs);
   padding: var(--ui-gap-xs) var(--ui-gap-md);
   border-bottom: var(--oc-border-width) solid var(--divider-soft);

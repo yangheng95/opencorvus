@@ -151,6 +151,13 @@ export function missionModelNoteKey(source: MissionModelSource): string {
   }
 }
 
+export class MissionModelUnavailableError extends Error {
+  constructor(message = t("provider.test.model_not_projected")) {
+    super(message)
+    this.name = "MissionModelUnavailableError"
+  }
+}
+
 /** Read an exact destination snapshot without publishing it to the active workspace. */
 export async function resolveMissionModel(directory: string, authority: ApiAuthority) {
   const same = projectDirectoryKey(directory) === projectDirectoryKey(settingsStore.directory)
@@ -176,14 +183,14 @@ export async function resolveMissionModel(directory: string, authority: ApiAutho
   const selection = resolveTargetModel({
     directory, model, variant: model ? variant : "", catalog: projectModels(directory, catalog, config),
   })
-  if (!selection.model) throw new Error(t("provider.test.model_not_projected"))
+  if (!selection.model) throw new MissionModelUnavailableError()
   const [providerID, ...parts] = selection.model.split("/")
   const modelID = parts.join("/")
   const provider = catalog.all.find(item => item.id === providerID)
   const resolvedID = provider?.models[modelID]?.id || modelID
   const option = connectedModelOptions(catalog).find(item =>
     item.providerID === providerID && item.modelID === resolvedID)
-  if (!option) throw new Error(t("provider.test.model_not_projected"))
+  if (!option) throw new MissionModelUnavailableError()
   return {
     model: selection.model,
     variant: selection.explicit ? selection.effectiveVariant : undefined,

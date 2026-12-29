@@ -151,8 +151,8 @@
 }
 
 .office-preview[data-compact-find="true"] .office-preview__toolbar {
-  padding: var(--ui-gap-2xs) var(--ui-gap-sm);
-  gap: var(--ui-gap-2xs) var(--ui-gap-xs);
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  gap: var(--ui-gap-3xs) var(--ui-gap-xs);
 }
 
 .office-preview[data-compact-find="true"] .office-preview__find-bar {

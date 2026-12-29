@@ -27,6 +27,7 @@ export {
   type MissionModelSource,
   resolveMissionModelSource,
   missionModelNoteKey,
+  MissionModelUnavailableError,
   resolveMissionModel,
   resolveMissionDraftModelPatch,
   persistMissionDraftModelSelection,

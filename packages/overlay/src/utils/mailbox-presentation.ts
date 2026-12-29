@@ -4,6 +4,7 @@ import { matchesSearchTerms } from "../services/text-search"
 import type { LocalizedFeedback } from "./i18n"
 
 const sourceKeys = new Map([
+  ["host", "review.stream.step.runtime"],
   ["task-control", "mailbox.source.task_control"],
   ["task-control.activity-reconciliation", "mailbox.source.task_control"],
   ["task-scheduler", "mailbox.source.task_scheduler"],

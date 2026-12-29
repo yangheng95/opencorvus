@@ -22,7 +22,7 @@ import { wakeMission } from "../services/mission"
 import { openConfigDialog } from "../services/config-dialog-control"
 import { settingsStore } from "../store/settings"
 import { type Board, type TaskBoard, boardStore, type BoardSource } from "../store/board"
-import { currentOpenCorvusVariant } from "../services/task"
+import { MissionModelUnavailableError, resolveMissionModel } from "../services/composer-model"
 import {
   type SessionForkIsolation,
   type ForkedSessionResponse,
@@ -89,16 +89,22 @@ export async function startWorkLedgerMulticaImport(directory: string): Promise<v
   const authority = captureApiAuthority()
   const projectDirectory = directory.trim()
   if (!projectDirectory) throw new Error(t("project.new_chat_missing_directory"))
-  const model = appStore.composerModel.trim()
-  const variant = currentOpenCorvusVariant()
-  if (!model) {
-    await showAppDialog({
-      title: t("multica_import.model_required_title"),
-      message: t("multica_import.model_required_message"),
-      kind: "warning",
-    })
-    return
+  let resolved: Awaited<ReturnType<typeof resolveMissionModel>>
+  try {
+    resolved = await resolveMissionModel(projectDirectory, authority)
+  } catch (error) {
+    if (error instanceof MissionModelUnavailableError) {
+      assertApiAuthorityCurrent(authority)
+      await showAppDialog({
+        title: t("multica_import.model_required_title"),
+        message: t("multica_import.model_required_message"),
+        kind: "warning",
+      })
+      return
+    }
+    throw error
   }
+  assertApiAuthorityCurrent(authority)
   const confirmation = await showAppDialog({
     title: t("multica_import.confirm_title"),
     message: t("multica_import.confirm_message", { directory: projectDirectory }),
@@ -118,8 +124,8 @@ export async function startWorkLedgerMulticaImport(directory: string): Promise<v
       authority,
       directory: projectDirectory,
       text: t("multica_import.mission_request"),
-      model,
-      variant,
+      model: resolved.model,
+      variant: resolved.variant,
       productPillar: "code",
     })
     if (!isApiAuthorityCurrent(authority)) return

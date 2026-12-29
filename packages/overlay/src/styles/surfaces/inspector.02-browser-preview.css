@@ -426,8 +426,8 @@
 }
 
 .browser-preview-panel[data-compact-chrome="true"] .browser-preview-command-surface {
-  gap: var(--ui-gap-2xs);
-  padding: var(--ui-gap-2xs) var(--ui-gap-sm);
+  gap: var(--ui-gap-3xs);
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
 }
 
 .browser-preview-panel[data-compact-chrome="true"] .browser-preview-address-guidance {
@@ -444,7 +444,7 @@
   overflow-y: hidden;
   scrollbar-width: none;
   gap: var(--ui-gap-xs);
-  padding: var(--ui-gap-2xs) var(--ui-gap-sm);
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
 }
 
 .browser-preview-panel[data-compact-chrome="true"] .browser-preview-viewport-bar > * {
