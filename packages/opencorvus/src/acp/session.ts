@@ -63,6 +63,8 @@ export function mapAcpInvalidParamsError(
     name === "RootSessionExecutionAuthorityError" ||
     name === "TaskBoundSessionForkError" ||
     name === "PublicSessionKindAuthorityError" ||
+    name === "SessionInboxEditUnsupportedError" ||
+    name === "ArchivedSessionMutationError" ||
     status === 400 ||
     status === 422
   ) {
@@ -94,6 +96,24 @@ export function assertAcpInteractiveSession(
     const mapped = mapAcpInvalidParamsError(error, { sessionId: session.id, operation })
     if (mapped) throw mapped
     throw error
+  }
+}
+
+export function assertAcpMutableSession(
+  session: { id: string; kind: string; metadata?: Record<string, unknown>; time?: { archived?: number } },
+  operation: "session.prompt" | "session.fork" = "session.prompt",
+): void {
+  assertAcpInteractiveSession(session, operation)
+  if (session.time?.archived !== undefined) {
+    throw RequestError.invalidParams(
+      {
+        sessionId: session.id,
+        operation,
+        name: "ArchivedSessionMutationError",
+        archivedAt: session.time.archived,
+      },
+      `Session ${session.id} is archived and cannot be modified until restored`,
+    )
   }
 }
 

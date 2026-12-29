@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
-import { validator } from "@/server/validator"
+import { validateEmptyOptionalJsonBody, validator } from "@/server/validator"
 import z from "zod"
 import { Session } from "@/session"
 import { Plugin } from "@/plugin"
@@ -546,6 +546,7 @@ export function SessionMessageRoutes() {
         }),
       ),
       validator("query", HttpEmptyQuery),
+      validateEmptyOptionalJsonBody,
       async (c) => {
         const params = c.req.valid("param")
         await Session.getInProject({
@@ -577,6 +578,7 @@ export function SessionMessageRoutes() {
         }),
       ),
       validator("query", HttpEmptyQuery),
+      validateEmptyOptionalJsonBody,
       async (c) => {
         const params = c.req.valid("param")
         await assertActiveProjectSession(params.sessionID)

@@ -1,6 +1,6 @@
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
-import { validator } from "@/server/validator"
+import { validateEmptyOptionalJsonBody, validator } from "@/server/validator"
 import z from "zod"
 import {
   Budget,
@@ -194,6 +194,7 @@ export function orchestratorMutations() {
       }),
       validator("param", z.object({ goalID: z.string() })),
       validator("query", HttpEmptyQuery),
+      validateEmptyOptionalJsonBody,
       async (c) => {
         return c.json(
           await EngineService.deleteGoal(c.req.valid("param").goalID, {

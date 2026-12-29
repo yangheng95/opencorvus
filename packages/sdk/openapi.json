@@ -38120,6 +38120,10 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {},
+          "required": false
+        },
         "responses": {
           "200": {
             "content": {
@@ -39719,6 +39723,10 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {},
+          "required": false
+        },
         "responses": {
           "200": {
             "content": {
@@ -40974,6 +40982,10 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {},
+          "required": false
+        },
         "responses": {
           "200": {
             "content": {
@@ -41263,6 +41275,10 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {},
+          "required": false
+        },
         "responses": {
           "200": {
             "content": {
@@ -41472,6 +41488,10 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {},
+          "required": false
+        },
         "responses": {
           "200": {
             "content": {
@@ -44559,6 +44579,10 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {},
+          "required": false
+        },
         "responses": {
           "200": {
             "content": {
@@ -46191,6 +46215,10 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {},
+          "required": false
+        },
         "responses": {
           "200": {
             "content": {
@@ -81867,6 +81895,11 @@
       "post": {
         "description": "Clean up and dispose all OpenCorvus instances, releasing all resources.",
         "operationId": "global.dispose",
+        "parameters": [],
+        "requestBody": {
+          "content": {},
+          "required": false
+        },
         "responses": {
           "200": {
             "content": {
@@ -81877,6 +81910,16 @@
               }
             },
             "description": "Global disposed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -82341,6 +82384,11 @@
       "post": {
         "description": "Create a dated anonymous Git project under the server-owned OpenCorvus application-data directory for a connected UI without an explicit project.",
         "operationId": "global.projects.anonymous",
+        "parameters": [],
+        "requestBody": {
+          "content": {},
+          "required": false
+        },
         "responses": {
           "201": {
             "content": {
@@ -82351,6 +82399,16 @@
               }
             },
             "description": "Anonymous project"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -97274,6 +97332,10 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {},
+          "required": false
+        },
         "responses": {
           "200": {
             "content": {
@@ -133114,6 +133176,10 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {},
+          "required": false
+        },
         "responses": {
           "200": {
             "content": {
@@ -133401,6 +133467,10 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {},
+          "required": false
+        },
         "responses": {
           "200": {
             "content": {

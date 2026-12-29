@@ -1,6 +1,6 @@
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
-import { validator } from "@/server/validator"
+import { validateEmptyOptionalJsonBody, validator } from "@/server/validator"
 import z from "zod"
 import { Session } from "@/session"
 import { SessionPromptState } from "@/session/prompt/state"
@@ -353,6 +353,7 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
       }),
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
       validator("query", SessionArchiveDeleteQuery),
+      validateEmptyOptionalJsonBody,
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
         const owner = PersistedProjectContext.use()

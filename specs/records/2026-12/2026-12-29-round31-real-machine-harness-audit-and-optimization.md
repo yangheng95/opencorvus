@@ -131,13 +131,23 @@ All 4 implementation waves execute in parallel inside `D:\myhexin-local\opencorv
 
 ---
 
-## Delivery Ledger (To Be Backfilled Upon Completion)
+## Delivery Ledger (Completed & Verified)
 
 | Wave | Scope | Main Workspace Commit | Verification Summary |
 |---|---|---|---|
-| Plan | Round 31 Recall & Remediation Plan | *(pending)* | 4-slice real-machine audit adjudicated (`32` findings) |
-| 163 | `DM-01..06`, `DN-07`, `DO-08` | *(pending)* | *(pending)* |
-| 164 | `DN-01,03,04,05,08`, `DP-01,07` | *(pending)* | *(pending)* |
-| 165 | `DO-01..07` Overlay UI | *(pending)* | *(pending)* |
-| 166 | `DM-07,08`, `DN-02,06`, `DP-02..06,08` + SDK/OpenAPI/Docs sync | *(pending)* | *(pending)* |
-| Ledger | Final Ledger + Dual READMEs | *(pending)* | *(pending)* |
+| Plan | Round 31 Recall & Remediation Plan | `e91969a60` | 4-slice real-machine audit adjudicated (`32` confirmed root-cause findings: `4 P1 + 28 P2`, zero dirty-fence overlaps) |
+| 164 | `DN-01,03,04,05,08`, `DP-01,07`, `DM-04` 409 map + stale automation test fix | `b3acc8550` | `round31-dn-harness.test.ts` (`7/7`, 291 assertions) + `round31-dp-cli-harness.test.ts` (`3/3`, 318 assertions) + `scheduler-automation-edit-receipt.test.ts` (`1/1`) |
+| 163 | `DM-01..06`, `DN-07`, `DO-08` + 2 stale side-chat test fixes | `2fc3d2e56` | `round31-dm-harness.test.ts` (`15/15`, 167 assertions) + `artifact-space-index.test.ts` & `compaction-fork-lifecycle.test.ts` (`2/2`); real dev browser worker `ping` + live Isolated Browser render without `packages/util/dist` |
+| 165 | `DO-01..DO-06` Overlay Web UI fixes + `DO-03` pure service test (`DO-07` already landed in `41de29134`) | `63f4cb5d0` | `packages/overlay/test/round31-do-services.test.ts` (`6/6`, 16 assertions), `packages/overlay typecheck` (exit `0`), `build:vite` (exit `0`), visible headed Chromium (`headless: false`, `1440×900`) bilingual EN Dark + ZH Light manual screenshot audit across `DO-01..DO-08` (all verified visually, zero UI automated tests) |
+| 166 | `DM-07,08`, `DN-02,06`, `DP-02,04,05,06,08` (`DP-03` outer routing & `lsp`/`fork` optional body already on `main` via `996fc3578`/`949b4786f`) | `f38ef657a` | `round31-dp-harness.test.ts` (`8/8`, 116 assertions, incl. real ACP `session/fork`), `packages/sdk/js/test/round31-dp-harness.test.ts` (`3/3`, 8 assertions) |
+| DP-03 | Pre-write `Instance.ensureRegistered()` on `attachment.ts`, `file.ts`, `pty.ts` (closing cold-project 500 gap after `949b4786f`) | `5a437875d` | Re-verified `round31-dp-harness.test.ts` (`8/8`, 116 assertions) + `tsc --noEmit` (exit `0`) on pure committed `HEAD` |
+| SDK/Docs | Pure `HEAD`-only OpenAPI, JS SDK (`params.gen.ts`, `sdk.gen.ts`, `types.gen.ts`), and bilingual API docs (`en`/`zh-cn`) sync | `a7c752af4` | `packages/sdk/js build` + `docs:api` + `docs:check` (`487 ops, 29 groups`), `packages/sdk/js typecheck` & tests (`3/3`), `api:routes-check`, `module-topology` (`0` cycles), `check:control-lease-owners`, `check:database-migrations`, `check:sdk-imports`, `check:ai-runtime`, `check:dead-code` (Knip `6.57.0`) all exit `0` |
+| Ledger | Final Delivery Ledger + surgical dual-README bullets | *(this commit)* | `check:architecture-index` exit `0` |
+
+### Final Pure-`HEAD` Verification Summary
+- **Backend & SDK & Overlay Pure Service Tests**: **45 passed, 0 failed, 981 assertions** across all 6 new Round 31 positive contract suites + 3 updated existing tests (`round31-dm-harness.test.ts`, `round31-dn-harness.test.ts`, `round31-dp-cli-harness.test.ts`, `round31-dp-harness.test.ts`, `packages/sdk/js/test/round31-dp-harness.test.ts`, `packages/overlay/test/round31-do-services.test.ts`, `artifact-space-index.test.ts`, `compaction-fork-lifecycle.test.ts`, `scheduler-automation-edit-receipt.test.ts`).
+- **Visible Headed Chromium Bilingual Visual Verification (`headless: false`, `1440×900`, Node.js Playwright)**:
+  - Verified `DO-01`, `DO-02`, `DO-04`, `DO-05`, `DO-06`, `DO-07` in both **EN Dark** and **ZH Light**, plus `DO-08` live Isolated Browser + DevTools connection (`● Connected`, live rendered page) after `conditions: ["source"]` fix.
+  - Visual verification caught and drove the final fix for `DO-04` dynamic `Code -> Preview` iframe mounting (`top-layer.ts` always installs `1px×1px` transparent `aria-hidden` focus guards on expanded workspaces; confirmed `Tab` wraps to first toolbar button `Copy text`/`复制文本`, `Shift+Tab` reverses cleanly, `Escape` removes both guards and restores focus to `Expand`).
+- **Static & Architecture Gates**: `api:routes-check`, `module-topology` (`0` static / `0` server cycles across 2,162 modules), `check:control-lease-owners`, `check:database-migrations` (OCV2 v42), `check:sdk-imports`, `check:ai-runtime`, `docs:check` (`487 ops, 29 groups`), `check:dead-code` (Knip `6.57.0`), `tsc --noEmit` across `packages/opencorvus`, `packages/sdk/js`, and `packages/overlay`, and `packages/overlay build:vite` all exited `0`.
+

@@ -82,9 +82,11 @@ export const GlobalProviderRoutes = lazy(() =>
             description: "Provider account usage lookup result",
             content: { "application/json": { schema: resolver(ProviderAccountUsage.Response) } },
           },
+          ...errors(400),
           503: AuthReadUnavailableResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "param",
         z.object({

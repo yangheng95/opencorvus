@@ -13,7 +13,7 @@ import { getBrowserUseService } from "@/browser-use/service"
 import { BAD_REQUEST_SCHEMA, errors, operatorErrorBody, operatorErrorSchema } from "../error"
 import { HttpEmptyQuery } from "../query-schema"
 import { assertActiveProjectSession } from "../active-project-session"
-import { validator } from "../validator"
+import { validateEmptyOptionalJsonBody, validator } from "../validator"
 
 const OperatorScope = BrowserConversation.extend({ directory: z.string().optional() })
 const DiscoveryScope = OperatorScope.partial({ sessionID: true })
@@ -154,6 +154,7 @@ export function BrowserRoutes() {
       }),
       validator("param", BrowserSessionPath),
       validator("query", OperatorScope),
+      validateEmptyOptionalJsonBody,
       (c) => {
         return operate(c, c.req.valid("query").sessionID, {
           action: "close", ...c.req.valid("param"),
@@ -226,6 +227,7 @@ export function BrowserRoutes() {
       }),
       validator("param", BrowserTabPath),
       validator("query", OperatorScope),
+      validateEmptyOptionalJsonBody,
       (c) => {
         return operate(c, c.req.valid("query").sessionID, {
           action: "selectTab", ...c.req.valid("param"),
@@ -244,6 +246,7 @@ export function BrowserRoutes() {
       }),
       validator("param", BrowserTabPath),
       validator("query", OperatorScope),
+      validateEmptyOptionalJsonBody,
       (c) => {
         return operate(c, c.req.valid("query").sessionID, {
           action: "closeTab", ...c.req.valid("param"),
@@ -424,6 +427,7 @@ export function BrowserRoutes() {
       }),
       validator("param", BrowserSessionPath),
       validator("query", OperatorScope),
+      validateEmptyOptionalJsonBody,
       (c) => control(c, c.req.valid("param").browserSessionID, c.req.valid("query").sessionID, "takeover"),
     )
     .post(
@@ -441,6 +445,7 @@ export function BrowserRoutes() {
       }),
       validator("param", BrowserSessionPath),
       validator("query", OperatorScope),
+      validateEmptyOptionalJsonBody,
       (c) => control(c, c.req.valid("param").browserSessionID, c.req.valid("query").sessionID, "return"),
     )
     .get(

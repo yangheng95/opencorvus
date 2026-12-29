@@ -548,6 +548,50 @@ const AuthExportCommand = cmd({
   },
 })
 
+/**
+ * Parse and validate an `auth import` JSON payload without echoing secret values in error diagnostics.
+ */
+export async function parseAuthImportPayload(raw: string) {
+  const { Auth } = await import("../../auth")
+  let decoded: unknown
+  try {
+    decoded = JSON.parse(raw)
+  } catch (error) {
+    throw new CliInputError(
+      {
+        message: local(
+          `Invalid credentials JSON: ${error instanceof Error ? error.message : String(error)}`,
+          `凭据 JSON 无效：${error instanceof Error ? error.message : String(error)}`,
+        ),
+      },
+      { cause: error },
+    )
+  }
+  if (!decoded || typeof decoded !== "object" || Array.isArray(decoded)) {
+    throw new CliInputError({
+      message: local(
+        "Invalid credentials payload: expected a JSON object mapping provider IDs to credentials",
+        "凭据载荷无效：需要以服务商标识为键的 JSON 对象",
+      ),
+    })
+  }
+  const parsed = z.record(Auth.ProviderKeySchema, Auth.Info).safeParse(decoded)
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]
+    const fieldPath = issue && issue.path.length > 0 ? `${issue.path.join(".")}: ` : ""
+    throw new CliInputError(
+      {
+        message: local(
+          `Invalid credentials payload: ${fieldPath}${issue?.message ?? "invalid credential entry"}`,
+          `凭据载荷无效：${fieldPath}${issue?.message ?? "凭据项无效"}`,
+        ),
+      },
+      { cause: parsed.error },
+    )
+  }
+  return parsed.data
+}
+
 const AuthImportCommand = cmd({
   command: "import [file]",
   describe: local("import stored credentials from a JSON file or stdin", "从 JSON 文件或标准输入导入凭据"),
@@ -562,8 +606,26 @@ const AuthImportCommand = cmd({
   async handler(args) {
     const { Auth } = await import("../../auth")
     const prompts = await import("@clack/prompts")
-    const raw = args.file ? await fs.readFile(args.file, "utf8") : await new Response(Bun.stdin.stream()).text()
-    const parsed = z.record(Auth.ProviderKeySchema, Auth.Info).parse(JSON.parse(raw))
+    let raw: string
+    if (args.file) {
+      try {
+        raw = await fs.readFile(args.file, "utf8")
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error)
+        throw new CliInputError(
+          {
+            message: local(
+              `Failed to read credentials file ${args.file}: ${detail}`,
+              `读取凭据文件 ${args.file} 失败：${detail}`,
+            ),
+          },
+          { cause: error },
+        )
+      }
+    } else {
+      raw = await new Response(Bun.stdin.stream()).text()
+    }
+    const parsed = await parseAuthImportPayload(raw)
     const importedCount = await Auth.setMany(parsed)
     prompts.log.success(local("Imported credentials · ", "已导入凭据 · ") + number(importedCount))
   },

@@ -289,9 +289,11 @@ export const ProviderRoutes = lazy(() =>
               },
             },
           },
+          ...errors(400),
           503: AuthReadUnavailableResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "param",
         z.object({

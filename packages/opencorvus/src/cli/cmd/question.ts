@@ -4,6 +4,7 @@ import { EOL } from "os"
 import { cmd } from "./cmd"
 import { local, number, language } from "../interactive/i18n"
 import { coerceSingleString, withAttachOptions } from "./attach-options"
+import { CliInputError, CliValidationTypeError } from "../error"
 import { Answer } from "../../question/types"
 
 /**
@@ -127,8 +128,38 @@ const QuestionRejectCommand = cmd({
 
 /** Preserve exact option values and custom text through the server's answer schema. */
 export function parseQuestionAnswers(raw: unknown): string[][] {
-  if (typeof raw !== "string") {
-    throw new TypeError(local("--answers requires one non-empty JSON string", "--answers 需要一个非空 JSON 字符串"))
+  if (typeof raw !== "string" || raw.trim().length === 0) {
+    throw new CliValidationTypeError(
+      local("--answers requires one non-empty JSON string", "--answers 需要一个非空 JSON 字符串"),
+    )
   }
-  return Answer.array().parse(JSON.parse(raw))
+  let decoded: unknown
+  try {
+    decoded = JSON.parse(raw)
+  } catch (error) {
+    throw new CliInputError(
+      {
+        message: local(
+          `Invalid --answers JSON: ${error instanceof Error ? error.message : String(error)}`,
+          `--answers 的 JSON 无效：${error instanceof Error ? error.message : String(error)}`,
+        ),
+      },
+      { cause: error },
+    )
+  }
+  const parsed = Answer.array().safeParse(decoded)
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]
+    const fieldPath = issue && issue.path.length > 0 ? `${issue.path.join(".")}: ` : ""
+    throw new CliInputError(
+      {
+        message: local(
+          `Invalid --answers payload (expected JSON array of string arrays): ${fieldPath}${issue?.message ?? "invalid answers"}`,
+          `--answers 载荷无效（应为字符串数组的 JSON 数组）：${fieldPath}${issue?.message ?? "答案格式无效"}`,
+        ),
+      },
+      { cause: parsed.error },
+    )
+  }
+  return parsed.data
 }
