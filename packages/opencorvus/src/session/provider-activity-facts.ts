@@ -2,7 +2,13 @@ import { Identifier } from "@/id/id"
 import type { LLMActivityEvent } from "@/llm/activity"
 import { Log } from "@/util/log"
 import { Database, and, eq, isNull, sql } from "@/storage/db"
-import { MessageTable, ProviderActivityOutcomeTable, ProviderActivityRequestTable, SessionTable } from "./session.sql"
+import {
+  MessageTable,
+  ProviderActivityAttemptTable,
+  ProviderActivityOutcomeTable,
+  ProviderActivityRequestTable,
+  SessionTable,
+} from "./session.sql"
 import { ProviderUnmeasuredAttemptTable, ProviderUsageEventTable } from "@/usage/usage.sql"
 import { assertTaskRootAssistantActivationFenceInTransaction } from "@/engine/task-root-fact-store"
 
@@ -13,8 +19,40 @@ const log = Log.create({ service: "session.provider-activity" })
  * real receipt may legitimately contradict. */
 const PROVIDER_ACTIVITY_INTERRUPTION_ERROR_NAME = "ProcessExecutionInterruptedError"
 
+function unmeasuredRequestIDForAttempt(activityID: string, attemptOrdinal: number): string {
+  return attemptOrdinal <= 1 ? activityID : `${activityID}#attempt-${attemptOrdinal}`
+}
+
+function extractAssistantDimensions(messageData: unknown) {
+  const messageRecord =
+    messageData && typeof messageData === "object"
+      ? (messageData as { role?: unknown; providerID?: unknown; modelID?: unknown; agent?: unknown })
+      : undefined
+  return {
+    providerID:
+      messageRecord?.role === "assistant" && typeof messageRecord.providerID === "string"
+        ? messageRecord.providerID
+        : null,
+    modelID:
+      messageRecord?.role === "assistant" && typeof messageRecord.modelID === "string"
+        ? messageRecord.modelID
+        : null,
+    agentID:
+      messageRecord?.role === "assistant" && typeof messageRecord.agent === "string"
+        ? messageRecord.agent
+        : null,
+  }
+}
+
 export function recordProviderActivityEvent(assistantMessageID: string, event: LLMActivityEvent): void {
-  if (event.type !== "started" && event.type !== "terminal") return
+  if (
+    event.type !== "started" &&
+    event.type !== "attempt" &&
+    event.type !== "retry" &&
+    event.type !== "terminal"
+  ) {
+    return
+  }
   // This is a cross-process write-ahead/terminal fact writer. Reserve the
   // SQLite writer before reading the existing request or outcome so a peer
   // writer cannot turn the later insert into a deferred read-to-write
@@ -43,6 +81,83 @@ export function recordProviderActivityEvent(assistantMessageID: string, event: L
         assistant_message_id: assistantMessageID,
         time_created: event.ts,
       }).run()
+      db.insert(ProviderActivityAttemptTable)
+        .values({
+          request_id: event.id,
+          attempt: 1,
+          time_started: event.ts,
+        })
+        .onConflictDoNothing()
+        .run()
+      return
+    }
+
+    if (event.type === "attempt") {
+      const existing = db
+        .select({ assistantMessageID: ProviderActivityRequestTable.assistant_message_id })
+        .from(ProviderActivityRequestTable)
+        .where(eq(ProviderActivityRequestTable.id, event.id))
+        .get()
+      if (!existing || existing.assistantMessageID !== assistantMessageID) {
+        throw new Error(`Provider activity ${event.id} attempt has no matching request.`)
+      }
+      const attempt = Math.max(1, Math.trunc(event.attempt))
+      db.insert(ProviderActivityAttemptTable)
+        .values({
+          request_id: event.id,
+          attempt,
+          time_started: event.ts,
+        })
+        .onConflictDoNothing()
+        .run()
+      return
+    }
+
+    if (event.type === "retry") {
+      const existing = db
+        .select({ assistantMessageID: ProviderActivityRequestTable.assistant_message_id })
+        .from(ProviderActivityRequestTable)
+        .where(eq(ProviderActivityRequestTable.id, event.id))
+        .get()
+      if (!existing || existing.assistantMessageID !== assistantMessageID) {
+        throw new Error(`Provider activity ${event.id} retry has no matching request.`)
+      }
+      const failedAttempt = Math.max(1, Math.trunc(event.attempt))
+      db.insert(ProviderActivityAttemptTable)
+        .values({
+          request_id: event.id,
+          attempt: failedAttempt,
+          time_started: event.ts,
+        })
+        .onConflictDoNothing()
+        .run()
+      const owner = db
+        .select({
+          sessionID: MessageTable.session_id,
+          projectID: SessionTable.project_id,
+          messageData: MessageTable.data,
+          measuredCount: sql<number>`(SELECT count(*) FROM ${ProviderUsageEventTable} WHERE ${ProviderUsageEventTable.provider_activity_id} = ${event.id} AND (${ProviderUsageEventTable.billing_status} != 'unknown' OR ${ProviderUsageEventTable.total_tokens} > 0))`,
+        })
+        .from(MessageTable)
+        .leftJoin(SessionTable, eq(SessionTable.id, MessageTable.session_id))
+        .where(eq(MessageTable.id, assistantMessageID))
+        .get()
+      const measuredAttempts = Number(owner?.measuredCount ?? 0)
+      if (failedAttempt <= measuredAttempts) return
+      const dimensions = extractAssistantDimensions(owner?.messageData)
+      db.insert(ProviderUnmeasuredAttemptTable)
+        .values({
+          request_id: unmeasuredRequestIDForAttempt(event.id, failedAttempt),
+          occurred_at: event.ts,
+          project_id: owner?.projectID ?? null,
+          session_id: owner?.sessionID ?? null,
+          outcome: "failed",
+          provider_id: dimensions.providerID,
+          model_id: dimensions.modelID,
+          agent_id: dimensions.agentID,
+        })
+        .onConflictDoNothing()
+        .run()
       return
     }
 
@@ -51,6 +166,7 @@ export function recordProviderActivityEvent(assistantMessageID: string, event: L
         assistantMessageID: ProviderActivityRequestTable.assistant_message_id,
         existingID: ProviderActivityOutcomeTable.id,
         existingData: ProviderActivityOutcomeTable.data,
+        recordedAttempts: sql<number>`coalesce((SELECT max(${ProviderActivityAttemptTable.attempt}) FROM ${ProviderActivityAttemptTable} WHERE ${ProviderActivityAttemptTable.request_id} = ${ProviderActivityRequestTable.id}), 1)`,
       })
       .from(ProviderActivityRequestTable)
       .leftJoin(ProviderActivityOutcomeTable, eq(ProviderActivityOutcomeTable.request_id, ProviderActivityRequestTable.id))
@@ -59,10 +175,11 @@ export function recordProviderActivityEvent(assistantMessageID: string, event: L
     if (!requestWithOutcome || requestWithOutcome.assistantMessageID !== assistantMessageID) {
       throw new Error(`Provider activity ${event.id} terminal receipt has no matching request.`)
     }
+    const totalAttempts = Math.max(1, event.attempts ?? 1, Number(requestWithOutcome.recordedAttempts ?? 1))
     const id = Identifier.deterministic("part", `provider-activity-outcome\0${event.id}`)
     const data = {
       outcome: event.outcome,
-      attempt_count: event.attempts ?? 1,
+      attempt_count: totalAttempts,
       ...(event.cls ? { error_class: event.cls } : {}),
       ...(event.error ? { error: event.error } : {}),
     }
@@ -93,7 +210,6 @@ export function recordProviderActivityEvent(assistantMessageID: string, event: L
       return
     }
     db.insert(ProviderActivityOutcomeTable).values({ id, request_id: event.id, data, time_created: event.ts }).run()
-    const totalAttempts = Math.max(1, event.attempts ?? 1)
     const owner = db
       .select({
         sessionID: MessageTable.session_id,
@@ -112,27 +228,13 @@ export function recordProviderActivityEvent(assistantMessageID: string, event: L
     const maxInterruptedAttempts = event.outcome === "done" ? Math.max(0, totalAttempts - 1) : totalAttempts
     const unmeasuredAttempts = Math.min(maxInterruptedAttempts, Math.max(0, totalAttempts - measuredAttempts))
     if (unmeasuredAttempts === 0) return
-    // When a later retry succeeded (`done`), every earlier unmeasured attempt
-    // ended as an interrupted/failed stream before the final measured success.
+    // Prior failed attempts were already sealed as `failed` on each retry boundary;
+    // `onConflictDoNothing()` preserves their truthful cause while sealing only the
+    // still-unrecorded attempt(s) with the terminal outcome.
     const unmeasuredOutcome: "aborted" | "failed" = event.outcome === "aborted" ? "aborted" : "failed"
-    const messageRecord =
-      owner?.messageData && typeof owner.messageData === "object"
-        ? (owner.messageData as { role?: unknown; providerID?: unknown; modelID?: unknown; agent?: unknown })
-        : undefined
-    const assistantProviderID =
-      messageRecord?.role === "assistant" && typeof messageRecord.providerID === "string"
-        ? messageRecord.providerID
-        : null
-    const assistantModelID =
-      messageRecord?.role === "assistant" && typeof messageRecord.modelID === "string"
-        ? messageRecord.modelID
-        : null
-    const assistantAgentID =
-      messageRecord?.role === "assistant" && typeof messageRecord.agent === "string"
-        ? messageRecord.agent
-        : null
+    const dimensions = extractAssistantDimensions(owner?.messageData)
     for (let attemptIndex = 0; attemptIndex < unmeasuredAttempts; attemptIndex += 1) {
-      const unmeasuredRequestID = attemptIndex === 0 ? event.id : `${event.id}#attempt-${attemptIndex + 1}`
+      const unmeasuredRequestID = unmeasuredRequestIDForAttempt(event.id, attemptIndex + 1)
       db.insert(ProviderUnmeasuredAttemptTable)
         .values({
           request_id: unmeasuredRequestID,
@@ -140,9 +242,9 @@ export function recordProviderActivityEvent(assistantMessageID: string, event: L
           project_id: owner?.projectID ?? null,
           session_id: owner?.sessionID ?? null,
           outcome: unmeasuredOutcome,
-          provider_id: assistantProviderID,
-          model_id: assistantModelID,
-          agent_id: assistantAgentID,
+          provider_id: dimensions.providerID,
+          model_id: dimensions.modelID,
+          agent_id: dimensions.agentID,
         })
         .onConflictDoNothing()
         .run()

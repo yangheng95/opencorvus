@@ -1,5 +1,7 @@
 import { QUICK_NOTE_REVISION_V41_DDL } from "./migrations/quick-note-revision-v41"
 import { PERMISSION_NESTED_OWNER_V42_DDL } from "./migrations/permission-nested-owner-v42"
+import { MISSION_DRAFT_DISPATCH_IMPORT_V43_DDL } from "./migrations/mission-draft-dispatch-import-v43"
+import { PROVIDER_ACTIVITY_ATTEMPT_V44_DDL } from "./migrations/provider-activity-attempt-v44"
 import { PEER_CHANGE_RETIREMENT_V40_DDL } from "./migrations/peer-change-retirement-v40"
 import { RSI_DELETION_INDEXES_V39_DDL } from "./migrations/deletion-and-protocol-indexes-v39"
 import { DISPATCH_CANCELLED_OUTCOME_V38_DDL } from "./migrations/dispatch-cancelled-outcome-v38"
@@ -262,6 +264,7 @@ const incrementalTables = new Set<AnySQLiteTable>([
   ApplicationSchema.ArtifactSpacePinTable,
   ApplicationSchema.ArtifactSpaceChangeTable,
   ApplicationSchema.ProviderUnmeasuredAttemptTable,
+  ApplicationSchema.ProviderActivityAttemptTable,
 ])
 
 // Only fresh databases read the live registry. Keep the original trigger text
@@ -379,4 +382,6 @@ export const SCHEMA_DDL = [
   PEER_CHANGE_RETIREMENT_V40_DDL,
   QUICK_NOTE_REVISION_V41_DDL,
   PERMISSION_NESTED_OWNER_V42_DDL,
+  MISSION_DRAFT_DISPATCH_IMPORT_V43_DDL,
+  PROVIDER_ACTIVITY_ATTEMPT_V44_DDL,
 ].join("\n\n")

@@ -330,6 +330,14 @@ function updateMissionPendingPromptInTransaction(
       mission: {
         ...currentMission,
         ...(input.pendingPrompt ? { pendingPrompt: MissionPendingPrompt.parse(input.pendingPrompt) } : {}),
+        ...(input.consume
+          ? {
+              draftDispatched: {
+                version: 1,
+                requestID: input.consume.requestID,
+              },
+            }
+          : {}),
       },
     },
   })

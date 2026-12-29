@@ -4,8 +4,10 @@ import { isTaskRecordReadRoute, routeRequiresProjectDirectory } from "@opencorvu
 import z from "zod"
 import { DirectoryIntegrityError, GitDiscoveryError } from "@/project/project-contracts"
 import { PluginInitializationUnavailableError } from "@/config/candidate-error"
+import { NotFoundError } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
 import { CreateFailedError as WorktreeCreateFailedError } from "@/worktree/contracts"
+import { projectRouteContextKind } from "./project-route-context"
 import { jsonBodyRequired } from "./validator"
 import { OverlayUI } from "./overlay-ui"
 import { AppDocumentation } from "./routes/documentation"
@@ -213,6 +215,7 @@ const pluginInitializationUnavailable = badRequestBranch(
   PluginInitializationUnavailableError,
   "Plugin initialization temporarily unavailable",
 )
+const persistedProjectNotFound = badRequestBranch(NotFoundError, "Project not found")
 
 const BAD_REQUEST_ERROR_NAME = "BadRequestError" as const
 const BAD_REQUEST_ERROR_REF = `#/components/schemas/${BAD_REQUEST_ERROR_NAME}` as const
@@ -361,7 +364,7 @@ function schemaIncludesRef(
 }
 
 function mergeResponseSchemaBranch(
-  statusCode: "400" | "503",
+  statusCode: "400" | "404" | "503",
   operation: OpenAPIOperation,
   spec: OpenAPISpecWithPaths,
   branch: { name: string; ref: string; schema: Record<string, unknown>; description: string; matchNamed?: boolean },
@@ -474,6 +477,9 @@ function addProjectContracts<T extends OpenAPISpecWithPaths>(spec: T) {
           matchNamed: true,
         })
         mergeResponseSchemaBranch("503", operation, spec, pluginInitializationUnavailable)
+        if (projectRouteContextKind(routePath, method) === "persisted") {
+          mergeResponseSchemaBranch("404", operation, spec, persistedProjectNotFound)
+        }
       }
       if (taskRead) {
         // Some event queries already carry a directory field. Give the

@@ -650,7 +650,50 @@ export namespace Session {
             SessionOwnership.assertParentHops(id, lineage.length)
             SessionPromptState.assertSessionCreationAllowed(lineage.map(session => session.id))
           }
-          persistPreparedNextInTransaction(db, input.info, undefined, undefined, { origin: "import" })
+          let persistedInfo = input.info
+          if (persistedInfo.kind === "mission") {
+            const rawMission = persistedInfo.metadata?.mission
+            const missionMeta =
+              rawMission && typeof rawMission === "object" && !Array.isArray(rawMission)
+                ? (rawMission as Record<string, unknown>)
+                : undefined
+            if (missionMeta && missionMeta.draftCreation !== undefined && missionMeta.pendingPrompt === undefined) {
+              const hasDispatchedUserMessage = input.messages.some((message) => message.info.role === "user")
+              if (!hasDispatchedUserMessage) {
+                throw new HostProcessingFaultError(
+                  `Session snapshot ${id} has a consumed Mission draft without dispatched user message evidence`,
+                )
+              }
+              if (missionMeta.draftDispatched === undefined) {
+                const draftCreation =
+                  missionMeta.draftCreation &&
+                  typeof missionMeta.draftCreation === "object" &&
+                  !Array.isArray(missionMeta.draftCreation)
+                    ? (missionMeta.draftCreation as { requestID?: unknown })
+                    : undefined
+                const fallbackRequestID =
+                  typeof draftCreation?.requestID === "string" && draftCreation.requestID.trim().length > 0
+                    ? draftCreation.requestID
+                    : undefined
+                if (fallbackRequestID) {
+                  persistedInfo = {
+                    ...persistedInfo,
+                    metadata: {
+                      ...persistedInfo.metadata,
+                      mission: {
+                        ...missionMeta,
+                        draftDispatched: {
+                          version: 1,
+                          requestID: fallbackRequestID,
+                        },
+                      },
+                    },
+                  }
+                }
+              }
+            }
+          }
+          persistPreparedNextInTransaction(db, persistedInfo, undefined, undefined, { origin: "import" })
         }
 
         for (const msg of input.messages) {

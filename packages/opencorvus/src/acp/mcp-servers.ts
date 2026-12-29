@@ -93,6 +93,15 @@ export function validateRawAcpMcpServers(rawServers: unknown): AcpMcpValidationF
       if (typeof entry.url !== "string" || entry.url.trim().length === 0) {
         return { path: `${base}.url`, name, message: `${base}.url must be a non-empty string` }
       }
+      let parsedUrl: URL
+      try {
+        parsedUrl = new URL(entry.url)
+      } catch {
+        return { path: `${base}.url`, name, message: `${base}.url must be a valid http(s) URL` }
+      }
+      if ((parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") || !parsedUrl.hostname) {
+        return { path: `${base}.url`, name, message: `${base}.url must use http or https with a valid host` }
+      }
       const headersError = validateNameValueList(entry.headers, `${base}.headers`)
       if (headersError) return headersError
       continue

@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto"
 import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
-import { Bus } from "@/bus"
+import { GlobalBus } from "@/bus/global"
 import { PermissionAuthority } from "@/permission/authority"
 import { Question } from "@/question"
 import { Instance } from "@/project/instance"
+import { Project } from "@/project/project"
 import { provideInitializedProjectExecution } from "@/project/independent-project-execution"
 import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import {
@@ -50,7 +51,7 @@ import { preflightInboxSelection } from "./inbox-admission"
 import { MessageStore } from "./message-store"
 import { SessionPrompt } from "./prompt/execution"
 import { SessionPromptState } from "./prompt/state"
-import { sessionDeletionEventID } from "./retention-read"
+import { sessionDeletionEventID, sessionExistsInProjectGeneration } from "./retention-read"
 import { SessionStatus } from "./status"
 import { createExecutionCancellationOrigin, isExecutionCancellationError } from "./prompt/cancellation"
 import { waitManagedSubagents } from "./subagent-wait"
@@ -68,9 +69,23 @@ const EmptySessionCompactionError = SessionCompaction.EmptySessionCompactionErro
  * append-only `SessionEventLog` primitives.
  */
 export namespace SessionHarnessDriver {
+  const LIVE_HARNESS_EVENT_TYPES = new Set<string>([
+    Message.Event.PartRemoved.type,
+    Message.Event.AttemptCleanup.type,
+    Message.Event.PartDelta.type,
+    Message.Event.PartUpdated.type,
+    PermissionAuthority.Event.Asked.type,
+    SessionStatus.Event.Status.type,
+    Session.Event.Error.type,
+  ])
+
   export function open(sessionID: string): HarnessPort {
+    const projectID = Instance.project.id
+    const projectGeneration = Instance.projectGeneration
+    const directory = Instance.directory
+
     function currentSession() {
-      return Database.use((db) => Session.readLiveInTransaction(db, { sessionID, projectID: Instance.project.id }))
+      return Database.use((db) => Session.readLiveInTransaction(db, { sessionID, projectID }))
     }
 
     function busy() {
@@ -100,6 +115,8 @@ export namespace SessionHarnessDriver {
         subscribeWake: (listener) => {
           const stopHub = SessionWakeHub.subscribe({
             sessionID,
+            projectID,
+            directory,
             sources: ["event_log", "status", "inbox", "deleted"],
             onWake: () => listener(),
           })
@@ -110,7 +127,9 @@ export namespace SessionHarnessDriver {
           }
         },
         subscribeExternalWake: (listener) => SessionWakeHub.subscribeExternalDatabase(listener),
-        isTerminal: () => sessionDeletionEventID(sessionID) !== undefined,
+        isTerminal: () =>
+          sessionDeletionEventID(sessionID) !== undefined ||
+          !sessionExistsInProjectGeneration(sessionID, projectID, projectGeneration),
         isBusy: busy,
       }
     }
@@ -596,130 +615,147 @@ export namespace SessionHarnessDriver {
           {
             ...eventSource(),
             subscribeLive: (listener: (event: HarnessTransientLiveEvent) => void) => {
-              const unsubPartRemoved = Bus.subscribe(Message.Event.PartRemoved, ({ properties }) => {
-                if (properties.sessionID !== sessionID) return
-                listener({ version: 1, type: "part_removed", ...properties, timestamp: Date.now() })
-              })
-              const unsubCleanup = Bus.subscribe(Message.Event.AttemptCleanup, ({ properties }) => {
-                if (properties.sessionID !== sessionID) return
-                listener({ version: 1, type: "attempt_cleanup", ...properties, timestamp: Date.now() })
-              })
-              const unsubPartDelta = Bus.subscribe(Message.Event.PartDelta, (event) => {
-                const props = event.properties
-                if (props.sessionID !== sessionID) return
-                if (props.partType !== "text" && props.partType !== "reasoning") return
-                listener({
-                  version: 1,
-                  type: props.partType === "reasoning" ? "reasoning_delta" : "text_delta",
-                  sessionID,
-                  messageID: props.messageID,
-                  partID: props.partID,
-                  delta: props.delta,
-                  value: props.value,
-                  timestamp: Date.now(),
-                })
-              })
-              const unsubPartUpdated = Bus.subscribe(Message.Event.PartUpdated, (event) => {
-                const part = event.properties.part
-                if (part.sessionID !== sessionID || part.type !== "tool") return
-                const state = part.state
-                listener({
-                  version: 1,
-                  type: "tool_progress",
-                  sessionID,
-                  messageID: part.messageID,
-                  partID: part.id,
-                  callID: part.callID,
-                  tool: part.tool,
-                  status: state.status,
-                  ...(state.status === "running" || state.status === "completed"
-                    ? {
-                        ...(state.title ? { title: state.title } : {}),
-                        ...(state.metadata ? { metadata: state.metadata } : {}),
-                      }
-                    : {}),
-                  ...(state.status === "completed" ? { outputPreview: sliceUtf16(state.output, 0, 512) } : {}),
-                  ...(state.status === "error"
-                    ? {
-                        error: state.failure.message,
-                        ...(state.metadata ? { metadata: state.metadata } : {}),
-                      }
-                    : {}),
-                  timestamp: Date.now(),
-                })
-              })
-              const unsubPermissionAsked = Bus.subscribe(PermissionAuthority.Event.Asked, (event) => {
-                const req = event.properties
-                if (req.sessionID !== sessionID) return
-                listener({
-                  version: 1,
-                  type: "permission_asked",
-                  sessionID,
-                  requestID: req.id,
-                  messageID: req.messageID,
-                  toolCallID: req.toolCallID,
-                  toolName: req.toolName,
-                  effectClass: req.effectClass,
-                  summary: req.summary,
-                  choices: [...req.choices],
-                  projectGrantEligible: req.projectGrantEligible,
-                  timestamp: req.timeCreated,
-                })
-              })
-              const unsubStatus = Bus.subscribe(SessionStatus.Event.Status, (event) => {
-                const props = event.properties
-                if (props.sessionID !== sessionID) return
-                const status = props.status
-                listener({
-                  version: 1,
-                  type: "status",
-                  sessionID,
-                  inputMessageID: props.inputMessageID,
-                  status:
-                    status.type === "terminal"
-                      ? {
-                          type: "terminal",
-                          reason: status.reason,
-                          ...(status.error !== undefined ? { error: status.error } : {}),
-                          ...(status.final_message_id !== undefined ? { finalMessageID: status.final_message_id } : {}),
-                        }
-                      : status.type === "retry"
+              const onGlobalEvent = (envelope: import("@/bus/global").GlobalEvent) => {
+                const payload = envelope.payload
+                if (!payload || typeof payload.type !== "string") return
+                switch (payload.type) {
+                  case Message.Event.PartRemoved.type: {
+                    const properties = payload.properties as z.output<typeof Message.Event.PartRemoved.properties>
+                    if (properties.sessionID !== sessionID) return
+                    listener({ version: 1, type: "part_removed", ...properties, timestamp: Date.now() })
+                    return
+                  }
+                  case Message.Event.AttemptCleanup.type: {
+                    const properties = payload.properties as z.output<typeof Message.Event.AttemptCleanup.properties>
+                    if (properties.sessionID !== sessionID) return
+                    listener({ version: 1, type: "attempt_cleanup", ...properties, timestamp: Date.now() })
+                    return
+                  }
+                  case Message.Event.PartDelta.type: {
+                    const props = payload.properties as z.output<typeof Message.Event.PartDelta.properties>
+                    if (props.sessionID !== sessionID) return
+                    if (props.partType !== "text" && props.partType !== "reasoning") return
+                    listener({
+                      version: 1,
+                      type: props.partType === "reasoning" ? "reasoning_delta" : "text_delta",
+                      sessionID,
+                      messageID: props.messageID,
+                      partID: props.partID,
+                      delta: props.delta,
+                      value: props.value,
+                      timestamp: Date.now(),
+                    })
+                    return
+                  }
+                  case Message.Event.PartUpdated.type: {
+                    const props = payload.properties as z.output<typeof Message.Event.PartUpdated.properties>
+                    const part = props.part
+                    if (part.sessionID !== sessionID || part.type !== "tool") return
+                    const state = part.state
+                    listener({
+                      version: 1,
+                      type: "tool_progress",
+                      sessionID,
+                      messageID: part.messageID,
+                      partID: part.id,
+                      callID: part.callID,
+                      tool: part.tool,
+                      status: state.status,
+                      ...(state.status === "running" || state.status === "completed"
                         ? {
-                            type: "retry",
-                            attempt: status.attempt,
-                            message: status.message,
-                            next: status.next,
+                            ...(state.title ? { title: state.title } : {}),
+                            ...(state.metadata ? { metadata: state.metadata } : {}),
                           }
-                        : { type: status.type },
-                  timestamp: Date.now(),
-                })
-              })
-              const unsubError = Bus.subscribe(Session.Event.Error, (event) => {
-                const props = event.properties
-                if (props.sessionID !== sessionID) return
-                const err = props.error as { name?: string; data?: { message?: unknown } }
-                const message =
-                  typeof err.data?.message === "string"
-                    ? err.data.message
-                    : (props.summary ?? err.name ?? "Unknown session error")
-                listener({
-                  version: 1,
-                  type: "error",
-                  sessionID,
-                  name: err.name ?? "SessionError",
-                  message,
-                  ...(props.summary ? { summary: props.summary } : {}),
-                  timestamp: Date.now(),
-                })
+                        : {}),
+                      ...(state.status === "completed" ? { outputPreview: sliceUtf16(state.output, 0, 512) } : {}),
+                      ...(state.status === "error"
+                        ? {
+                            error: state.failure.message,
+                            ...(state.metadata ? { metadata: state.metadata } : {}),
+                          }
+                        : {}),
+                      timestamp: Date.now(),
+                    })
+                    return
+                  }
+                  case PermissionAuthority.Event.Asked.type: {
+                    const req = payload.properties as z.output<typeof PermissionAuthority.Event.Asked.properties>
+                    if (req.sessionID !== sessionID) return
+                    listener({
+                      version: 1,
+                      type: "permission_asked",
+                      sessionID,
+                      requestID: req.id,
+                      messageID: req.messageID,
+                      toolCallID: req.toolCallID,
+                      toolName: req.toolName,
+                      effectClass: req.effectClass,
+                      summary: req.summary,
+                      choices: [...req.choices],
+                      projectGrantEligible: req.projectGrantEligible,
+                      timestamp: req.timeCreated,
+                    })
+                    return
+                  }
+                  case SessionStatus.Event.Status.type: {
+                    const props = payload.properties as z.output<typeof SessionStatus.Event.Status.properties>
+                    if (props.sessionID !== sessionID) return
+                    const status = props.status
+                    listener({
+                      version: 1,
+                      type: "status",
+                      sessionID,
+                      inputMessageID: props.inputMessageID,
+                      status:
+                        status.type === "terminal"
+                          ? {
+                              type: "terminal",
+                              reason: status.reason,
+                              ...(status.error !== undefined ? { error: status.error } : {}),
+                              ...(status.final_message_id !== undefined ? { finalMessageID: status.final_message_id } : {}),
+                            }
+                          : status.type === "retry"
+                            ? {
+                                type: "retry",
+                                attempt: status.attempt,
+                                message: status.message,
+                                next: status.next,
+                              }
+                            : { type: status.type },
+                      timestamp: Date.now(),
+                    })
+                    return
+                  }
+                  case Session.Event.Error.type: {
+                    const props = payload.properties as z.output<typeof Session.Event.Error.properties>
+                    if (props.sessionID !== sessionID) return
+                    const err = props.error as { name?: string; data?: { message?: unknown } }
+                    const message =
+                      typeof err.data?.message === "string"
+                        ? err.data.message
+                        : (props.summary ?? err.name ?? "Unknown session error")
+                    listener({
+                      version: 1,
+                      type: "error",
+                      sessionID,
+                      name: err.name ?? "SessionError",
+                      message,
+                      ...(props.summary ? { summary: props.summary } : {}),
+                      timestamp: Date.now(),
+                    })
+                    return
+                  }
+                }
+              }
+              GlobalBus.on("event", onGlobalEvent, {
+                matches: (envelope) =>
+                  typeof envelope.payload?.type === "string" &&
+                  LIVE_HARNESS_EVENT_TYPES.has(envelope.payload.type) &&
+                  typeof envelope.directory === "string" &&
+                  (envelope.directory === directory || Project.samePath(envelope.directory, directory)),
               })
               return () => {
-                unsubPartRemoved()
-                unsubCleanup()
-                unsubPartDelta()
-                unsubPartUpdated()
-                unsubPermissionAsked()
-                unsubStatus()
-                unsubError()
+                GlobalBus.off("event", onGlobalEvent)
               }
             },
           },

@@ -8,7 +8,6 @@ import {
   sseEncodingResponses,
   streamAbortSignal,
   streamGlobalSSE,
-  streamProjectSSE,
 } from "@/server/sse"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
@@ -662,13 +661,12 @@ export function SessionEventRoutes() {
         const sessionID = c.req.valid("param").sessionID
         const query = c.req.valid("query")
         await assertActiveProjectSession(sessionID)
-        const directory = Instance.directory
         const port = await Plugin.openHarnessPort(sessionID)
         const follow = query.follow !== "false"
         const stopWhenIdle = query.stopWhenIdle === "true"
         c.header("X-Accel-Buffering", "no")
         c.header("X-Content-Type-Options", "nosniff")
-        return streamProjectSSE(c, directory, async (stream) => {
+        return streamGlobalSSE(c, async (stream) => {
           const signal = streamAbortSignal(stream)
           try {
             if (follow) await flushSSEHeaders(stream)

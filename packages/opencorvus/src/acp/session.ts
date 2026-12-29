@@ -103,17 +103,20 @@ export function mapAcpInvalidParamsError(
   return undefined
 }
 
+export type AcpInteractiveOperation = "session.prompt" | "session.fork" | "session.load" | "session.resume"
+
 export function assertAcpInteractiveSession(
   session: { id: string; kind: string; metadata?: Record<string, unknown> },
-  operation: "session.prompt" | "session.fork" = "session.prompt",
+  authorityOperation: "session.prompt" | "session.fork" = "session.prompt",
+  requestedOperation: AcpInteractiveOperation = authorityOperation,
 ): void {
   try {
     assertPublicSessionOperationAuthority(
       session as Parameters<typeof assertPublicSessionOperationAuthority>[0],
-      operation,
+      authorityOperation,
     )
   } catch (error) {
-    const mapped = mapAcpInvalidParamsError(error, { sessionId: session.id, operation })
+    const mapped = mapAcpInvalidParamsError(error, { sessionId: session.id, operation: requestedOperation })
     if (mapped) throw mapped
     throw error
   }

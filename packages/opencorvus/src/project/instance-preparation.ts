@@ -535,6 +535,7 @@ export function createInstancePreparation(
       projectGeneration: next.generation,
       replayRunID: Project.replayOwner(next.project.id),
       git: Project.isGitRepo(next.project.worktree),
+      persisted: next.persisted,
     }
   }
 

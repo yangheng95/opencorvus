@@ -344,6 +344,22 @@ export const ProviderActivityRequestTable = sqliteTable(
   ],
 )
 
+/** Append-only record of each physical attempt started for a provider activity. */
+export const ProviderActivityAttemptTable = sqliteTable(
+  "provider_activity_attempt",
+  {
+    request_id: text()
+      .notNull()
+      .references(() => ProviderActivityRequestTable.id, { onDelete: "cascade" }),
+    attempt: integer().notNull(),
+    time_started: integer().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.request_id, table.attempt] }),
+    check("provider_activity_attempt_ordinal_check", sql`${table.attempt} >= 1`),
+  ],
+)
+
 /** Exactly one immutable provider result settles a provider activity. */
 export const ProviderActivityOutcomeTable = sqliteTable(
   "provider_activity_outcome",

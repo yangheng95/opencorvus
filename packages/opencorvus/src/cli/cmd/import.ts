@@ -1,7 +1,8 @@
 import { local, t } from "../interactive/i18n"
 import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
-import { stat } from "node:fs/promises"
+import { readFile, stat } from "node:fs/promises"
+import { decodeUtf8Text, TextDecodingError } from "@opencorvus-ai/util/text-decoding"
 import { commands } from "../command-info"
 import type { Argv } from "yargs"
 import { targetOptions } from "./run"
@@ -69,7 +70,24 @@ export async function readSessionImportFile(file: string) {
   const { Filesystem } = await import("../../util/filesystem")
   const { findDuplicateJsonObjectKey } = await import("../../server/json-duplicate-key")
   try {
-    const rawText = await Filesystem.readText(file)
+    let rawText: string
+    try {
+      rawText = decodeUtf8Text(await readFile(file))
+    } catch (error) {
+      if (error instanceof TextDecodingError || error instanceof TypeError) {
+        throw new ImportFileInvalidJsonError(
+          {
+            file,
+            message: local(
+              `Import file is not valid UTF-8 text: ${file}`,
+              `导入文件不是有效的 UTF-8 文本：${file}`,
+            ),
+          },
+          { cause: error },
+        )
+      }
+      throw error
+    }
     const duplicateKey = findDuplicateJsonObjectKey(rawText)
     if (duplicateKey !== undefined) {
       throw new ImportFileInvalidJsonError({

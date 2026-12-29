@@ -3,6 +3,7 @@ import { ProjectTable } from "./project.sql"
 import { Log } from "../util/log"
 import { BusEvent } from "@/bus/bus-event"
 import { NamedError } from "@opencorvus-ai/util/error"
+import { wellFormedUnicodeString } from "@/util/unicode-schema"
 
 export const log = Log.create({ service: "project" })
 export type Row = typeof ProjectTable.$inferSelect
@@ -71,14 +72,14 @@ export const ExecutionDirectoryNotGitError = NamedError.create(
 
 export const Icon = z
   .object({
-    url: z.string().optional(),
-    color: z.string().optional(),
+    url: wellFormedUnicodeString().optional(),
+    color: wellFormedUnicodeString().optional(),
   })
   .strict()
 
 export const Commands = z
   .object({
-    start: z.string().optional().describe("Startup script to run when creating a new workspace (worktree)"),
+    start: wellFormedUnicodeString().optional().describe("Startup script to run when creating a new workspace (worktree)"),
   })
   .strict()
 

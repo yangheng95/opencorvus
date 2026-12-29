@@ -3,6 +3,7 @@ import { Config } from "../config/config"
 import { settleStagedCredentials, withConfigAdmission } from "./config-admission"
 import { McpAuth } from "./auth"
 import { Instance } from "../project/instance"
+import { ProjectInstanceContext } from "../project/instance-context"
 import { GlobalBus, type GlobalEvent } from "@/bus/global"
 import { subscribeExternalDatabaseWake } from "@/session/external-database-wake"
 import { sessionDeletedInTransaction, sessionNotDeletedSql } from "@/session/retention-read"
@@ -222,7 +223,8 @@ export async function runInOwningProject<R>(
   const directory = Instance.directory
   if (sameMcpDirectory(target, directory)) return fn(directory)
   const projectID = Instance.project.id
-  return Instance.provideProjectIdentity({ directory: target, fn: () => {
+  const persistRegistration = ProjectInstanceContext.use().persisted
+  return Instance.provideProjectIdentity({ directory: target, persistRegistration, fn: () => {
     if (Instance.project.id !== projectID) throw new Error("MCP project owner changed during admission")
     return fn(directory)
   } })

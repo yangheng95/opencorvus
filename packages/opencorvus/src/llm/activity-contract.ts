@@ -136,6 +136,7 @@ export type LLMActivityEvent =
       provider: string
       model: string
     }
+  | { type: "attempt"; id: string; ts: number; attempt: number }
   | { type: "heartbeat"; id: string; ts: number; kind: HeartbeatKind }
   | { type: "paused"; id: string; ts: number; reason: string }
   | { type: "resumed"; id: string; ts: number; reason: string }

@@ -588,10 +588,12 @@ export function createInstanceAdmission(
         retainProjectIdentity(key, entry)
         return await provideLeaseContext(inheritedLease, ctx, async () => input.fn())
       }
+      const effectivePersistRegistration =
+        input.persistRegistration ?? (inheritedLease?.entry.persisted === false ? false : undefined)
       for (;;) {
         input.signal?.throwIfAborted()
         assertNotDisposing(directory)
-        const entry = await getOrCreateCacheEntry(directory, key, undefined, input.persistRegistration)
+        const entry = await getOrCreateCacheEntry(directory, key, undefined, effectivePersistRegistration)
         retainProjectIdentity(key, entry)
         touchEntry(entry)
         const ctx = await awaitWithAbort(entry.context, input.signal)

@@ -1,5 +1,7 @@
 import { QUICK_NOTE_REVISION_V41_DDL } from "./quick-note-revision-v41"
 import { PERMISSION_NESTED_OWNER_V42_SQL } from "./permission-nested-owner-v42"
+import { MISSION_DRAFT_DISPATCH_IMPORT_V43_SQL } from "./mission-draft-dispatch-import-v43"
+import { PROVIDER_ACTIVITY_ATTEMPT_V44_SQL } from "./provider-activity-attempt-v44"
 import { PEER_CHANGE_RETIREMENT_V40_SQL } from "./peer-change-retirement-v40"
 import { DELETION_AND_PROTOCOL_INDEXES_V39_DDL } from "./deletion-and-protocol-indexes-v39"
 import { DISPATCH_CANCELLED_OUTCOME_V38_DDL } from "./dispatch-cancelled-outcome-v38"
@@ -273,5 +275,15 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
     version: 42,
     name: "Persist owning parent ToolPart identity for nested permission requests",
     sql: PERMISSION_NESTED_OWNER_V42_SQL,
+  },
+  {
+    version: 43,
+    name: "Admit dispatched Mission draft creation receipts on snapshot import",
+    sql: MISSION_DRAFT_DISPATCH_IMPORT_V43_SQL,
+  },
+  {
+    version: 44,
+    name: "Persist physical provider activity attempt ordinals across retries and recovery",
+    sql: PROVIDER_ACTIVITY_ATTEMPT_V44_SQL,
   },
 ]

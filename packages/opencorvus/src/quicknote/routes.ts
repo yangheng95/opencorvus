@@ -7,6 +7,8 @@ import { lazy } from "@opencorvus-ai/util/lazy"
 import z from "zod"
 import { errors, namedErrorResponse } from "@/server/error"
 import { decimalCursor, HttpOptionalDirectoryQuery } from "@/server/query-schema"
+import { Instance } from "@/project/instance"
+import { PersistedProjectContext } from "@/server/persisted-project-context"
 
 const CreateQuickNoteRequest = z
   .object({
@@ -140,7 +142,7 @@ export const QuickNoteRoutes = lazy(() =>
         },
       }),
       validator("query", ListQuickNotesQuery),
-      (c) => c.json({ code: 200, data: listNotes({ query: c.req.valid("query").query }) }),
+      (c) => c.json({ code: 200, data: listNotes({ projectID: Instance.project.id, query: c.req.valid("query").query }) }),
     )
     .post(
       "/notes",
@@ -164,7 +166,7 @@ export const QuickNoteRoutes = lazy(() =>
       validator("json", CreateQuickNoteRequest),
       async (c) => {
         const { content } = c.req.valid("json")
-        const result = createNote({ content })
+        const result = createNote({ projectID: PersistedProjectContext.currentProject().id, content })
 
         return c.json({ code: 200, data: result })
       },
@@ -189,7 +191,7 @@ export const QuickNoteRoutes = lazy(() =>
       }),
       validator("param", NoteParam),
       validator("query", QuickNoteItemQuery),
-      (c) => c.json({ code: 200, data: getNote({ noteID: c.req.valid("param").noteID }) }),
+      (c) => c.json({ code: 200, data: getNote({ projectID: Instance.project.id, noteID: c.req.valid("param").noteID }) }),
     )
     .patch(
       "/notes/:noteID",
@@ -218,6 +220,7 @@ export const QuickNoteRoutes = lazy(() =>
         return c.json({
           code: 200,
           data: updateNote({
+            projectID: PersistedProjectContext.currentProject().id,
             noteID: c.req.valid("param").noteID,
             content: body.content,
             expectedRevision: body.expectedRevision,
@@ -251,6 +254,7 @@ export const QuickNoteRoutes = lazy(() =>
         c.json({
           code: 200,
           data: deleteNote({
+            projectID: PersistedProjectContext.currentProject().id,
             noteID: c.req.valid("param").noteID,
             expectedRevision: c.req.valid("query").expectedRevision,
           }),

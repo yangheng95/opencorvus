@@ -6,6 +6,8 @@ import { Identifier } from "@/id/id"
 import { MCP } from "@/mcp"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
+import { sessionExistsInProjectGeneration } from "@/session/retention-read"
+import { SessionWakeHub } from "@/session/wake-hub"
 import { NotFoundError } from "@/storage/db"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { Hono } from "hono"
@@ -14,7 +16,7 @@ import { validator } from "@/server/validator"
 import z from "zod"
 import { errors, namedErrorResponse } from "../error"
 import { HttpEmptyQuery } from "../query-schema"
-import { sseEncodingResponses, createSerializedSSEWriter, streamProjectSSE } from "../sse"
+import { sseEncodingResponses, createSerializedSSEWriter, streamGlobalSSE } from "../sse"
 import { McpAppHostEvent } from "@opencorvus-ai/transport-protocol"
 
 const SessionIDParam = Identifier.schema("session")
@@ -161,9 +163,11 @@ export const InteractiveArtifactRoutes = lazy(() =>
           throw new NotFoundError({ message: `Interactive artifact is not an MCP App: ${artifactID}` })
         }
         const directory = Instance.directory
+        const projectID = Instance.project.id
+        const projectGeneration = Instance.projectGeneration
         c.header("X-Accel-Buffering", "no")
         c.header("X-Content-Type-Options", "nosniff")
-        return streamProjectSSE(c, directory, async (stream, bind) => {
+        return streamGlobalSSE(c, async (stream, bind) => {
           let heartbeat: ReturnType<typeof setInterval> | undefined
           let finishStream = () => {}
           let closed = false
@@ -183,6 +187,11 @@ export const InteractiveArtifactRoutes = lazy(() =>
           const write = (event: z.output<typeof McpAppHostEvent>) => {
             if (!closed) void writer.write(JSON.stringify(event))
           }
+          const checkRetirement = bind(() => {
+            if (!closed && !sessionExistsInProjectGeneration(sessionID, projectID, projectGeneration)) {
+              cleanup(true)
+            }
+          })
           const subscribe = (
             event: typeof MCP.ToolsChanged | typeof MCP.ResourcesChanged | typeof MCP.PromptsChanged,
             type: Extract<McpAppHostEvent, { serverID: string }>["type"],
@@ -198,6 +207,14 @@ export const InteractiveArtifactRoutes = lazy(() =>
             stops.push(() => GlobalBus.off("event", listener))
           }
           try {
+            stops.push(
+              SessionWakeHub.subscribe({
+                sessionID,
+                projectID,
+                sources: ["deleted"],
+                onWake: checkRetirement,
+              }),
+            )
             subscribe(MCP.ToolsChanged, "tools/list_changed")
             subscribe(MCP.ResourcesChanged, "resources/list_changed")
             subscribe(MCP.PromptsChanged, "prompts/list_changed")
@@ -213,8 +230,9 @@ export const InteractiveArtifactRoutes = lazy(() =>
               })
               stops.push(() => GlobalBus.off("event", listener))
             }
-            write({ type: "mcp-app.connected" })
+            checkRetirement()
             if (!closed) {
+              write({ type: "mcp-app.connected" })
               heartbeat = setInterval(bind(() => write({ type: "mcp-app.heartbeat" })), 10_000)
               heartbeat.unref?.()
             }

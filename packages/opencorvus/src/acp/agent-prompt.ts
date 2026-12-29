@@ -10,7 +10,7 @@ import { sendUsageUpdate } from "./agent-usage"
 import { effectiveAcpSelection, resolveAcpPrimaryMode, parseAcpSessionID, type AcpPrimarySurface } from "./agent-options"
 import { parseUri, isHttpUri } from "./agent-content"
 import { AcpEvents } from "./agent-events"
-import { mapAcpInvalidParamsError, type AcpMutableOperation } from "./session"
+import { mapAcpInvalidParamsError, type AcpInteractiveOperation, type AcpMutableOperation } from "./session"
 
 type PromptOccurrence = {
   inputMessageID: string
@@ -129,7 +129,7 @@ export abstract class AcpPromptAgent extends AcpEvents {
     directory: string,
     sessionID: string,
     messages?: readonly SessionMessageResponse[],
-    options?: { mutableOperation?: AcpMutableOperation },
+    options?: { mutableOperation?: AcpMutableOperation; interactiveOperation?: AcpInteractiveOperation },
   ): Promise<AcpPrimarySurface>
   private readonly prompts = new Map<string, PromptOccurrence>()
 

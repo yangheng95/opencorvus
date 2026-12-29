@@ -84,8 +84,9 @@ const deleteResponses = {
   200: { description: "Project deleted", content: { "application/json": { schema: resolver(ProjectDeleteResult) } } },
   ...errors(400, 404),
   409: namedErrorResponse(
-    "Cancellation incomplete or worktree changes require confirmation",
+    "Cancellation incomplete, deletion pending settlement, or worktree changes require confirmation",
     "TaskCancellationIncompleteError",
+    "ProjectDeletePendingError",
     "WorktreeDirtyError",
     "WorktreeUnmergedError",
   ),

@@ -244,6 +244,9 @@ export async function withLLMActivity<T>(
   try {
     while (true) {
       const remainingBeforeAttempt = requireBudget(attempt, readAbortCause(external.reason))
+      if (attempt > 0) {
+        sink({ type: "attempt", id, ts: Date.now(), attempt: attempt + 1 })
+      }
 
       // Per-attempt: first-byte timer + lazy idle monitor, bounded by remaining total budget.
       const firstByteBudgetMs = Math.min(policy.firstByteMs, remainingBeforeAttempt)

@@ -4,6 +4,7 @@ import { Identifier } from "../id/id"
 import type { ACPSessionState } from "./types"
 import { Provider } from "../provider/provider"
 import { Instance } from "@/project/instance"
+import { isWellFormedUnicode, LONE_SURROGATE_MESSAGE } from "@/util/unicode-schema"
 import type { VisibleMessage } from "@opencorvus-ai/sdk"
 
 
@@ -66,15 +67,20 @@ export type AcpSessionListCursor = {
 }
 
 export function parseAcpAbsoluteCwd(cwd: string): string {
+  if (typeof cwd !== "string") {
+    throw RequestError.invalidParams({ field: "cwd", cwd }, "ACP working directory must be an absolute path")
+  }
+  if (!isWellFormedUnicode(cwd)) {
+    throw RequestError.invalidParams({ field: "cwd" }, `ACP working directory: ${LONE_SURROGATE_MESSAGE}`)
+  }
   const isWindowsDriveOrUnc = /^([A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)/.test(cwd)
   const valid =
-    typeof cwd === "string" &&
     cwd.trim().length > 0 &&
     !cwd.includes("\0") &&
     path.isAbsolute(cwd) &&
     (process.platform !== "win32" || (isWindowsDriveOrUnc && !/[<>:"|?*\x00-\x1f]/.test(cwd.replace(/^[A-Za-z]:/, ""))))
   if (!valid) {
-    throw RequestError.invalidParams({ cwd }, "ACP working directory must be an absolute path")
+    throw RequestError.invalidParams({ field: "cwd", cwd }, "ACP working directory must be an absolute path")
   }
   return cwd
 }

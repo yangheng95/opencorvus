@@ -11,6 +11,7 @@ export interface InstanceContext {
   projectGeneration: string
   replayRunID?: string
   git: boolean
+  persisted?: boolean
 }
 
 export interface InstanceContextAuthority {

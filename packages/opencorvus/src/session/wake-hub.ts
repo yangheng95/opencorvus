@@ -4,6 +4,7 @@ import { GlobalBus } from "@/bus/global"
 import { peerMessageReader } from "@/bus/peer-change"
 import { subscribeControlLeaseRelease } from "@/engine/control-lease"
 import { ProjectTable } from "@/project/project.sql"
+import { Project } from "@/project/project"
 import { ProtocolStore } from "@/protocol/store"
 import { currentRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
 import { Database, NotFoundError, and, eq, sql } from "@/storage/db"
@@ -164,6 +165,7 @@ export namespace SessionWakeHub {
   type Subscription = {
     sessionID: string
     projectID?: string
+    directory?: string
     sources: readonly SessionWakeSource[]
     waitingControlID?: string
   }
@@ -202,22 +204,56 @@ export namespace SessionWakeHub {
       )
     }
     if (requested.has("status")) {
-      subscriptions.defer(
-        Bus.subscribe(SessionStatus.Event.Status, (event) => {
-          if (event.properties.sessionID === input.sessionID) {
+      if (input.directory) {
+        const targetDirectory = input.directory
+        const onStatus = (envelope: import("@/bus/global").GlobalEvent) => {
+          const props = envelope.payload?.properties as { sessionID?: unknown } | undefined
+          if (props?.sessionID === input.sessionID) {
             input.onWake({ source: "status" })
           }
-        }),
-      )
+        }
+        GlobalBus.on("event", onStatus, {
+          matches: (envelope) =>
+            envelope.payload?.type === SessionStatus.Event.Status.type &&
+            typeof envelope.directory === "string" &&
+            (envelope.directory === targetDirectory || Project.samePath(envelope.directory, targetDirectory)),
+        })
+        subscriptions.defer(() => GlobalBus.off("event", onStatus))
+      } else {
+        subscriptions.defer(
+          Bus.subscribe(SessionStatus.Event.Status, (event) => {
+            if (event.properties.sessionID === input.sessionID) {
+              input.onWake({ source: "status" })
+            }
+          }),
+        )
+      }
     }
     if (requested.has("message_updated")) {
-      subscriptions.defer(
-        Bus.subscribe(Message.Event.Updated, (event) => {
-          if (event.properties.info.sessionID === input.sessionID) {
+      if (input.directory) {
+        const targetDirectory = input.directory
+        const onMessage = (envelope: import("@/bus/global").GlobalEvent) => {
+          const props = envelope.payload?.properties as { info?: { sessionID?: unknown } } | undefined
+          if (props?.info?.sessionID === input.sessionID) {
             input.onWake({ source: "message_updated" })
           }
-        }),
-      )
+        }
+        GlobalBus.on("event", onMessage, {
+          matches: (envelope) =>
+            envelope.payload?.type === Message.Event.Updated.type &&
+            typeof envelope.directory === "string" &&
+            (envelope.directory === targetDirectory || Project.samePath(envelope.directory, targetDirectory)),
+        })
+        subscriptions.defer(() => GlobalBus.off("event", onMessage))
+      } else {
+        subscriptions.defer(
+          Bus.subscribe(Message.Event.Updated, (event) => {
+            if (event.properties.info.sessionID === input.sessionID) {
+              input.onWake({ source: "message_updated" })
+            }
+          }),
+        )
+      }
     }
     if (requested.has("control_lease_release") && input.waitingControlID !== undefined) {
       subscriptions.defer(

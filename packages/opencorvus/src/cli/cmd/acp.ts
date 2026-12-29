@@ -66,6 +66,7 @@ export const AcpCommand = cmd({
     try {
       await Instance.provide({
         directory: cwd,
+        persistRegistration: false,
         init: InstanceBootstrap,
         fn: async () => {
           const sdk = createOpenCorvusClient(serverClientOptions(server.url.origin))

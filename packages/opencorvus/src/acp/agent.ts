@@ -13,7 +13,7 @@ import { LoadAPIKeyError } from "ai"
 import type { OpenCorvusClient, SessionMessageResponse } from "@opencorvus-ai/sdk"
 import { log, sendUsageUpdate } from "./agent-usage"
 import { effectiveAcpSelection, resolveAcpPrimaryMode, resolvePersistedAcpPrimaryMode, decodeAcpSessionListCursor, parseAcpAbsoluteCwd, parseAcpSessionID, type AcpSessionListCursor, type AcpPrimarySurface, buildAvailableModels, modelVariants, selectableAcpModes, modelConfigOptions, buildVariantMeta } from "./agent-options"
-import { mapAcpInvalidParamsError, mapAcpSessionLookupError, assertAcpInteractiveSession, assertAcpMutableSession, type AcpMutableOperation } from "./session"
+import { mapAcpInvalidParamsError, mapAcpSessionLookupError, assertAcpInteractiveSession, assertAcpMutableSession, type AcpInteractiveOperation, type AcpMutableOperation } from "./session"
 import { parseAcpMcpServersRecord } from "./mcp-servers"
 import { isInteractivePublicSessionKind } from "@/mission/public-session-authority"
 
@@ -130,7 +130,9 @@ export namespace ACP {
 
       try {
         const messages = await this.loadSessionHistory(directory, sessionId)
-        const primarySurface = await this.loadPrimarySurface(directory, sessionId, messages)
+        const primarySurface = await this.loadPrimarySurface(directory, sessionId, messages, {
+          interactiveOperation: "session.load",
+        })
         const modeId = resolvePersistedAcpPrimaryMode({ ...primarySurface, messages })
 
         const state = await this.sessionManager.prepareLoad(sessionId, directory, params.mcpServers, undefined, modeId)
@@ -218,6 +220,16 @@ export namespace ACP {
       let sessionId: string | undefined
 
       try {
+        const sourceSession = await this.sdk.session
+          .get({ sessionID: sourceSessionId, directory }, { throwOnError: false })
+          .then(({ data, error }) => {
+            if (error !== undefined) {
+              mapAcpSessionLookupError(sourceSessionId, "session.fork", error)
+            }
+            if (!data) throw new Error(`Session ${sourceSessionId} identity response missing`)
+            return data
+          })
+        assertAcpInteractiveSession(sourceSession, "session.prompt", "session.fork")
 
         const forked = await this.sdk.session
           .fork(
@@ -242,7 +254,9 @@ export namespace ACP {
         sessionId = forked.id
 
         const messages = await this.loadSessionHistory(directory, sessionId)
-        const primarySurface = await this.loadPrimarySurface(directory, sessionId, messages)
+        const primarySurface = await this.loadPrimarySurface(directory, sessionId, messages, {
+          interactiveOperation: "session.fork",
+        })
         const modeId = resolvePersistedAcpPrimaryMode({ ...primarySurface, messages })
         const state = await this.sessionManager.prepareLoad(sessionId, directory, mcpServers, undefined, modeId)
 
@@ -275,7 +289,9 @@ export namespace ACP {
 
       try {
         const messages = await this.loadSessionHistory(directory, sessionId)
-        const primarySurface = await this.loadPrimarySurface(directory, sessionId, messages)
+        const primarySurface = await this.loadPrimarySurface(directory, sessionId, messages, {
+          interactiveOperation: "session.resume",
+        })
         const modeId = resolvePersistedAcpPrimaryMode({ ...primarySurface, messages })
         const state = await this.sessionManager.prepareLoad(sessionId, directory, mcpServers, undefined, modeId)
 
@@ -305,7 +321,7 @@ export namespace ACP {
       directory: string,
       sessionID?: string,
       messages?: readonly SessionMessageResponse[],
-      options?: { mutableOperation?: AcpMutableOperation },
+      options?: { mutableOperation?: AcpMutableOperation; interactiveOperation?: AcpInteractiveOperation },
     ): Promise<AcpPrimarySurface> {
       return Instance.provide({
         directory,
@@ -319,7 +335,10 @@ export namespace ACP {
                 }
                 if (!data) throw new Error(`Session ${sessionID} identity response missing`)
                 if (options?.mutableOperation) assertAcpMutableSession(data, options.mutableOperation)
-                else assertAcpInteractiveSession(data, "session.prompt")
+                else {
+                  const requested = options?.interactiveOperation ?? "session.prompt"
+                  assertAcpInteractiveSession(data, "session.prompt", requested)
+                }
                 return data
               })
             : undefined

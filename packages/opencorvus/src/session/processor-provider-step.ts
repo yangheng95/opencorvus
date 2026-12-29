@@ -349,7 +349,7 @@ export async function runProviderStep(
         (run) => runStreamAttempt(run, phase),
         (event: LLMActivityEvent) => {
           if (event.type === "started") phase.pendingStart = event
-          if (event.type === "terminal" && !phase.pendingStart) {
+          if ((event.type === "attempt" || event.type === "retry" || event.type === "terminal") && !phase.pendingStart) {
             recordProviderActivityEvent(input.assistantMessage.id, event)
           }
           // Translate retry events directly into SessionStatus retry
