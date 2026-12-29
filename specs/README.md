@@ -3,6 +3,7 @@
 - [OpenCorvus Harness 深度实机审计（Scoped Search Whitespace / Channel Address Validation & Local Rejection / Tombstoned Binding 410 / Channel Ingress Preflight / Channel & Gateway OpenAPI Parity / Explicit LSP Declaration Diagnostics / ACP Permission Cancel Settlement / Hierarchical Ignore Parity / RSI Conditional Contract / Feishu Malformed JSON / CLI Stats Project Resolution & Zero-Models Box / PTY UTF-16 Contract / Checkpoint-Authoritative Concurrent Rewind / Bounded Tool-Failure Replay / Nested `run_script` Hook-Rewrite Receipts / Lifecycle Hook Feedback Surface / DOCX Find & Outline Heading Scroll / Model Picker Scroll & Diagnostic Layout / Market Preview Scoped Badges / Squad Update Focus Continuity，Slices DQ–DR + DQ-2）源码优化与实机复验方案](records/2026-12/2026-12-29-harness-slices-dq-dr-search-channel-gateway-lsp-acp-ignore-rsi-feishu-stats-pty-rewind-error-hooks-workbench-audit.md)
 - [Harness Slices BW & BX Astra 实机审计与源码优化方案（Round 20 · Worktree 隔离交付，11/11 项确认缺陷 + 2 处横向物理租约未归还缺口全部根治含 1 P1 与 8 图可见 Chrome 实机视觉复核）](records/2026-12/2026-12-29-harness-slices-bw-bx-astra-audit-and-optimization.md)
 - [Round 20（隔离工作树 · Slices DQ–DT · 端口 19111–19114）Astra 实机全链路审计与根因优化方案](records/2026-12/2026-12-29-round20-worktree-slices-dq-dt-ports-19111-19114-astra-audit-and-optimization.md)
+- [Round 19（隔离工作树 · Slices EA–ED · 端口 18371–18375）Astra 实机深度审计与根因优化方案（24/24 项 `[CLEAN]` 缺陷全量根治：CLI `--print` 显式命令保留、HTTP/CLI 零幽灵项目注册、严格空查询与非空白良构 Unicode 契约、Browser/Computer 统一 400 错误信封、可取消 Git 基线检查点、链接工作树执行目录权威与消歧检索、未改名会话幂等、退休全局模型定时任务纯暂停、以及 6 项桌面界面交互与布局修复含 14/14 双语明暗可见 Chromium 实机截图复核）](records/2026-12/2026-12-29-round19-18371-astra-real-machine-audit-and-optimization.md)
 - [OpenCorvus Harness R32 实机深度审计（ACP `session/fork` 与 7 处可选体 HTTP 路由 0 字节回归 / `fork` 与 `resume` 失败查询幽灵项目注册 / CLI 输入与空白配置键诊断 / 干净 HTTP 路由严格查询校验 / Overlay 43 处设计 Token 与尺度违规归零恢复 `check:css-tokens` 全绿，R32-01..R32-05）与源码根因优化方案](records/2026-12/2026-12-29-harness-real-machine-audit-r32-acp-fork-cli-ghost-diagnostics-routes-css-tokens.md)
 - [OpenCorvus Harness R31 实机深度审计（CLI 失败导入/已有会话操作/只读调试命令防幽灵项目注册 / CLI 输入与只读 SQLite 直出诊断 / 17 处干净 HTTP 路由严格查询校验 / 定时任务新建首屏误报消除 / 服务商元信息折行孤立圆点修复，R31-01..R31-05）与源码根因优化方案](records/2026-12/2026-12-29-harness-real-machine-audit-r31-cli-ghost-projects-errors-routes-scheduled-providers-ui.md)
 - [OpenCorvus Harness 第二十九轮 Astra 实机深度审计（Slices DM–DP，端口 18851–18865，Wave 181 后端/传输协议/JS SDK 14 项 `[CLEAN]` 根因修复含冷停止开放文本段封闭结算/编排器中止终态事件保底/消失工作树目录取消终态防误判错误/主项目合法中止链接工作树会话/Task 预检拒绝在消失注册沙箱建 `.git`/未注册 Git 目录 `provision` 与 `panel/message` 权威持久注册/热缓存物理目录与 Git 公共根漂移失效/Mission 删除关闭期重命名与草稿重放 409/浏览器隔离工进程按派发单调分配网络策略代次/JS SDK 统一 `mergeHeaders` 支持 `Headers` 与元组数组及空体 `304 Not Modified`/统一可选 JSON 媒体类型与 0 字节契约/产物空间预可见性消歧映射/Work Ledger 后端预过滤消歧后缀与 `(#short4)` 搜索、Wave 182 桌面界面 10 项零 i18n 冲突修复含电子表格按读取键响应式单源同步防 Space 与 Chat 导出分叉/命令面板稳定消歧与 `(#short4)` 检索/展开产物检视器与卡片操作消歧名/长标题文档弹窗 `minmax(0, 1fr)` 防裁切 Close 按钮/全局单文件替换保留已排除项/短窄分屏 Side Chat 单行紧凑底部释放正文高度/冲突紧凑 CSV 表头与完整数据行最小高度/分屏拖拽与键盘和 `aria-valuenow` 统一物理轨道限幅/Markdown 本地缺失锚点提示与有效跳转清除/退出终端单源 Send 与直达键盘顺序，24/24 零冲突根治与可见 Chromium 实机截图复核）与源码优化方案](records/2026-12/2026-12-29-round29-harness-slices-dm-dp-ports-18851-18865-audit-and-optimization.md)
@@ -6370,6 +6371,33 @@ The current connection-workspace authority record also includes metadata selecti
 - [run_script 原件完整性与真实子进程终态](records/2026-12/2026-12-10-run-script-result-integrity.md)
 
 - [run_script 调用契约调查与偏离方案撤回记录](records/2026-12/2026-12-11-run-script-call-contract.md)
+
+- [工具历史压缩量的真实披露](records/2026-12/2026-12-11-tool-context-pruning-disclosure.md)
+
+- [工具历史压缩后的原始复制保真调查](records/2026-12/2026-12-11-tool-original-copy-fidelity.md)
+
+- [历史对话检索接手、查询脱敏与真实验收](records/2026-12/2026-12-11-conversation-history-search-memory.md)
+
+- [压缩拒绝的语义、本地化和原始诊断](records/2026-12/2026-12-11-compaction-rejection-display.md)
+
+- [原生展开续轮复核与误判更正](records/2026-12/2026-12-11-native-disclosure-continuation.md)
+
+- [历史检索响应预算覆盖元数据](records/2026-12/2026-12-11-history-metadata-budget.md)
+
+- [停止收尾期间新输入的队列交接](records/2026-12/2026-12-11-stop-queue-handoff.md)
+
+- [排队正文多行编辑的原文保留](records/2026-12/2026-12-11-queue-multiline-edit.md)
+
+- [消息展开层级偏移与共享几何来源](records/2026-12/2026-12-11-disclosure-spacing.md)
+
+- [run_script 同步计算响应性与取消修复](records/2026-12/2026-12-11-review-script-bridge.md)
+
+- [审阅入口与摘要展开计数](records/2026-12/2026-12-11-review-disclosure-counts.md)
+
+- [工具诊断复制与同会话恢复](records/2026-12/2026-12-11-tool-failure-review.md)
+
+- [对话导出的工具诊断交接](records/2026-12/2026-12-11-conversation-error-export.md)
+��与偏离方案撤回记录](records/2026-12/2026-12-11-run-script-call-contract.md)
 
 - [工具历史压缩量的真实披露](records/2026-12/2026-12-11-tool-context-pruning-disclosure.md)
 
