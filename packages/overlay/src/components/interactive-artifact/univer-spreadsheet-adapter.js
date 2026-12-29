@@ -766,9 +766,36 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
       dispose,
       undo: () => univerAPI.undo(),
       redo: () => univerAPI.redo(),
+      flushEditing: () => {
+        try {
+          if (typeof workbook.endEditing === "function") workbook.endEditing(true)
+          else if (typeof workbook.endEditingAsync === "function") void workbook.endEditingAsync(true)
+        } catch {
+          // Best-effort flush before reading snapshot/export.
+        }
+      },
       observeHistory: (onChange) => {
         const subscription = undoRedoService.undoRedoStatus$.subscribe(onChange)
         return () => subscription.unsubscribe()
+      },
+      observeMutations: (onChange) => {
+        const cleanups = []
+        if (univerAPI.Event?.SheetValueChanged) {
+          const sub = univerAPI.addEvent(univerAPI.Event.SheetValueChanged, () => onChange())
+          if (sub?.dispose) cleanups.push(() => sub.dispose())
+        }
+        if (univerAPI.Event?.CommandExecuted) {
+          const sub = univerAPI.addEvent(univerAPI.Event.CommandExecuted, (event) => {
+            const id = typeof event?.id === "string" ? event.id : ""
+            if (id.includes("mutation") || id.includes("set-") || id.includes("insert-") || id.includes("remove-") || id.includes("undo") || id.includes("redo")) {
+              onChange()
+            }
+          })
+          if (sub?.dispose) cleanups.push(() => sub.dispose())
+        }
+        return () => {
+          for (const stop of cleanups) stop()
+        }
       },
       /** @param {(sheetId: string) => void} onChange */
       observeActiveSheet: (onChange) => {
@@ -792,7 +819,14 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
         const range = sheet.getDataRange()
         sheet.autoResizeColumns(range.getColumn(), range.getWidth())
       },
-      exportFiles: () => artifactSpreadsheetExports(payload.title, workbook.save()),
+      exportFiles: () => {
+        try {
+          if (typeof workbook.endEditing === "function") workbook.endEditing(true)
+        } catch {
+          // Best-effort commit before exporting CSV bytes.
+        }
+        return artifactSpreadsheetExports(payload.title, workbook.save())
+      },
     }
   } catch (error) {
     dispose()

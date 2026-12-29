@@ -353,7 +353,7 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
               tone="neutral"
               aria-disabled={props.downloadBusy || undefined}
               title={t("space.action.download")}
-              aria-label={`${t("space.action.download")}: ${props.item.title}`}
+              aria-label={`${t("space.action.download")}: ${props.pinDisambiguator ? `${props.item.title} ${props.pinDisambiguator}` : props.item.title}`}
               onClick={() => {
                 if (!props.downloadBusy) props.onDownload(props.item)
               }}
@@ -367,7 +367,7 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
             size="icon"
             tone="neutral"
             title={t("space.action.jump_to_source")}
-            aria-label={`${t("space.action.jump_to_source")}: ${ownerTitle()}`}
+            aria-label={`${t("space.action.jump_to_source")}: ${props.pinDisambiguator ? `${props.item.title} ${props.pinDisambiguator} · ${ownerTitle()}` : ownerTitle()}`}
             onClick={() => props.onJumpToSource(props.item)}
           >
             <Icon name="arrow-up-right" size="compact" />

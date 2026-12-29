@@ -223,6 +223,8 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
   const categoryLabel = () => t(artifactSpaceCategoryLabelKey(props.item.category))
   const formatBadge = () => artifactSpaceFormatBadge(props.item)
   const showFormatBadge = () => !artifactSpaceFormatBadgeRedundant(props.item) && formatBadge() !== categoryLabel()
+  const displayTitle = () =>
+    props.item.disambiguator ? `${props.item.title} ${props.item.disambiguator}` : props.item.title
 
   return (
     <aside
@@ -282,7 +284,19 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
               <span class="artifact-space-inspector__icon" aria-hidden="true">
                 <Icon name={artifactSpaceCategoryIcon(props.item.category)} size="medium" />
               </span>
-              <h2 title={props.item.title}>{props.item.title}</h2>
+              <h2 title={displayTitle()}>
+                <span class="artifact-space-inspector__title-base">{props.item.title}</span>
+                <Show when={props.item.disambiguator}>
+                  {(suffix) => (
+                    <>
+                      {" "}
+                      <span class="artifact-space-card__title-suffix" data-ui="space-inspector-disambiguator">
+                        {suffix()}
+                      </span>
+                    </>
+                  )}
+                </Show>
+              </h2>
             </div>
           </div>
           <div class="artifact-space-inspector__meta" title={metaSummary()}>
@@ -328,6 +342,7 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
               size="sm"
               tone="neutral"
               data-ui="space-inspector-jump"
+              aria-label={`${t("space.action.jump_to_source")}: ${displayTitle()}`}
               onClick={() => props.onJumpToSource(props.item)}
             >
               <Icon name="arrow-up-right" size="compact" />
@@ -344,6 +359,7 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
                   disabled
                   data-ui="space-inspector-quote-archived"
                   title={t("space.action.quote_archived_hint")}
+                  aria-label={`${t("space.action.quote_in_chat")}: ${displayTitle()}`}
                 >
                   <Icon name="quotation" size="compact" />
                   <span>{t("space.action.quote_in_chat")}</span>
@@ -357,6 +373,7 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
                 tone="neutral"
                 data-ui="space-inspector-quote"
                 title={t("space.action.quote_in_chat")}
+                aria-label={`${t("space.action.quote_in_chat")}: ${displayTitle()}`}
                 onClick={() => props.onQuoteInChat(props.item)}
               >
                 <Icon name="quotation" size="compact" />
@@ -373,6 +390,7 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
                 aria-disabled={props.downloadBusy || undefined}
                 aria-busy={props.downloadBusy || undefined}
                 title={t(props.item.sourceKind === "work_office" ? "space.action.download_original" : "space.action.download")}
+                aria-label={`${t(props.item.sourceKind === "work_office" ? "space.action.download_original" : "space.action.download")}: ${displayTitle()}`}
                 onClick={() => {
                   if (!props.downloadBusy) props.onDownload(props.item)
                 }}
@@ -392,6 +410,7 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
               aria-pressed={props.item.pinned}
               aria-disabled={props.pinBusy || undefined}
               title={t(props.item.pinned ? "space.action.unpin" : "space.action.pin")}
+              aria-label={`${t(props.item.pinned ? "space.action.unpin" : "space.action.pin")}: ${displayTitle()}`}
               onClick={() => {
                 if (!props.pinBusy) props.onTogglePin(props.item)
               }}

@@ -1,4 +1,3 @@
-import { MIN_SPLIT_RATIO, MAX_SPLIT_RATIO } from "../../store/right-dock"
 import { For, Show, createMemo, onCleanup } from "solid-js"
 import { t } from "../../utils/i18n"
 import { QUICK_OPEN_SHORTCUT } from "../../solid/hotkey"
@@ -21,6 +20,9 @@ export function renderDockBody(controller: DockController, props: RightDockProps
     canDropToSplit,
     splitTab,
     sideBySide,
+    splitBounds,
+    effectiveSplitRatio,
+    setBoundedSplitRatio,
     observeSeparator,
     handleSplitResizerPointerDown,
     scheduleReflow,
@@ -40,8 +42,8 @@ export function renderDockBody(controller: DockController, props: RightDockProps
       style={
         splitTab()
           ? {
-              "--right-dock-split-primary-fr": `${Math.round((props.splitRatio?.() ?? 0.5) * 1000) / 10}fr`,
-              "--right-dock-split-secondary-fr": `${Math.round((1 - (props.splitRatio?.() ?? 0.5)) * 1000) / 10}fr`,
+              "--right-dock-split-primary-fr": `${Math.round(effectiveSplitRatio() * 1000) / 10}fr`,
+              "--right-dock-split-secondary-fr": `${Math.round((1 - effectiveSplitRatio()) * 1000) / 10}fr`,
             }
           : undefined
       }
@@ -137,14 +139,14 @@ export function renderDockBody(controller: DockController, props: RightDockProps
               ref={observeSeparator}
               role="separator"
               aria-orientation={sideBySide() ? "vertical" : "horizontal"}
-              aria-valuenow={Math.round((props.splitRatio?.() ?? 0.5) * 100)}
-              aria-valuemin={MIN_SPLIT_RATIO * 100}
-              aria-valuemax={MAX_SPLIT_RATIO * 100}
+              aria-valuenow={Math.round(effectiveSplitRatio() * 100)}
+              aria-valuemin={Math.round(splitBounds().min * 100)}
+              aria-valuemax={Math.round(splitBounds().max * 100)}
               tabIndex={0}
               title={t("right_dock.split.resizer_hint")}
               aria-label={t("right_dock.split.resizer_hint")}
               onPointerDown={handleSplitResizerPointerDown}
-              onDblClick={() => props.onSplitRatioChange?.(0.5)}
+              onDblClick={() => setBoundedSplitRatio(0.5)}
               onKeyDown={(event) => {
                 if (
                   event.defaultPrevented ||
@@ -156,16 +158,16 @@ export function renderDockBody(controller: DockController, props: RightDockProps
                 ) {
                   return
                 }
-                const current = props.splitRatio?.() ?? 0.5
+                const current = effectiveSplitRatio()
                 if (event.key === (sideBySide() ? "ArrowLeft" : "ArrowUp")) {
                   event.preventDefault()
-                  props.onSplitRatioChange?.(current - 0.05)
+                  setBoundedSplitRatio(current - 0.05)
                 } else if (event.key === (sideBySide() ? "ArrowRight" : "ArrowDown")) {
                   event.preventDefault()
-                  props.onSplitRatioChange?.(current + 0.05)
+                  setBoundedSplitRatio(current + 0.05)
                 } else if (event.key === "Home" || event.key === "Enter") {
                   event.preventDefault()
-                  props.onSplitRatioChange?.(0.5)
+                  setBoundedSplitRatio(0.5)
                 }
               }}
             />

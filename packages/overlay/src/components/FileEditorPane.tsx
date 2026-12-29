@@ -534,14 +534,16 @@ export function FileEditorPane(props: FileEditorPaneProps) {
                   setMarkdownOutlineOpen(false)
                   requestAnimationFrame(() => {
                     if (!preview.isConnected || !ownsRenderedPreview(preview) || markdownNavigation() !== currentNavigation) return
-                    currentNavigation.revealSection(fragment)
+                    const found = currentNavigation.revealSection(fragment)
+                    controller.editor.reportMarkdownSectionNavigation(found ? "found" : "missing")
                     if (splitLine !== undefined) {
                       editorNavigation()?.revealLine(splitLine)
                     }
                   })
                   return
                 }
-                currentNavigation.revealSection(fragment)
+                const found = currentNavigation.revealSection(fragment)
+                controller.editor.reportMarkdownSectionNavigation(found ? "found" : "missing")
                 if (splitLine !== undefined) {
                   editorNavigation()?.revealLine(splitLine)
                 }

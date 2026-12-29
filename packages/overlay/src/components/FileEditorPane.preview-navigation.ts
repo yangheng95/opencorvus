@@ -134,6 +134,9 @@ export function createPreviewNavigation(props: FileEditorPaneProps, state: Retur
       }
     }
   })
+  const reportMarkdownSectionNavigation = (result: "found" | "missing") => {
+    setLinkedSectionMiss(result === "missing" ? { revision: tabRevealRevision(), text: draft() } : undefined)
+  }
   const missingLinkedSection = () => {
     const miss = linkedSectionMiss()
     return miss?.revision === tabRevealRevision() && miss.text === draft()
@@ -333,7 +336,7 @@ export function createPreviewNavigation(props: FileEditorPaneProps, state: Retur
 
   return {
     ...preview,
-    isBusy, activeEditor, retireDownload, resourceReady, missingLinkedSection, switchTextView,
+    isBusy, activeEditor, retireDownload, resourceReady, missingLinkedSection, reportMarkdownSectionNavigation, switchTextView,
     revealRenderedDocument, toggleDocumentOutline, jumpToDocumentSymbol, textNavigationTarget, runTextNavigation,
     findInFile, replaceInFile, handleGoToLineShortcut, expanded, expandLabel, syncExpanded, withDownload,
     downloadCurrentFile, previewFocusTarget, ownsRenderedPreview, claimPreviewFocus, setLastPane, lastPane, inPreview,

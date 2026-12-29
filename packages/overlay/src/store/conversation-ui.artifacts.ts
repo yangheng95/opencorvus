@@ -121,12 +121,18 @@ type ConversationUiState = {
   artifactDisplays: Record<string, ConversationArtifactDisplayState>
 }
 
+export interface SpreadsheetDraftRecord {
+  readonly snapshot: string
+  readonly revision: number
+  readonly publisherID: string
+}
+
 const [store, setStore] = createStore({
   activeKey: "",
   conversations: {} as Record<string, ConversationUiState | undefined>,
   mainReadingPositions: {} as Record<string, MainConversationReadingPosition>,
   artifactCodeReaders: {} as Record<string, ArtifactCodeReader>,
-  artifactSpreadsheetDrafts: {} as Record<string, string>,
+  artifactSpreadsheetDrafts: {} as Record<string, SpreadsheetDraftRecord>,
   artifactSpreadsheetActiveSheets: {} as Record<string, string>,
   artifactPresentationPositions: {} as Record<string, PresentationReadingPosition>,
   artifactTimelinePositions: {} as Record<string, TimelineReadingPosition>,
@@ -274,14 +280,30 @@ export function setArtifactDiffPosition(id: string, position: DiffReadingPositio
   setStore("artifactDiffPositions", remember(JSON.stringify([authority.revision, id]), position))
 }
 
-/** A retired spreadsheet retains its complete workbook until its reader returns. */
-export function artifactSpreadsheetSnapshot(id: string, authority: ApiAuthority): string | undefined {
+/** Single reactive authority for an editable workbook shared across Space and Chat views. */
+export function artifactSpreadsheetDraftRecord(
+  id: string,
+  authority: ApiAuthority,
+): SpreadsheetDraftRecord | undefined {
   return store.artifactSpreadsheetDrafts[JSON.stringify([authority.revision, id])]
 }
 
-export function setArtifactSpreadsheetSnapshot(id: string, snapshot: string, authority: ApiAuthority): void {
+export function artifactSpreadsheetSnapshot(id: string, authority: ApiAuthority): string | undefined {
+  return artifactSpreadsheetDraftRecord(id, authority)?.snapshot
+}
+
+export function setArtifactSpreadsheetSnapshot(
+  id: string,
+  snapshot: string,
+  authority: ApiAuthority,
+  publisherID = "retired",
+): number {
   const key = JSON.stringify([authority.revision, id])
-  setStore("artifactSpreadsheetDrafts", remember(key, snapshot))
+  const existing = store.artifactSpreadsheetDrafts[key]
+  if (existing && existing.snapshot === snapshot) return existing.revision
+  const revision = (existing?.revision ?? 0) + 1
+  setStore("artifactSpreadsheetDrafts", remember(key, { snapshot, revision, publisherID }))
+  return revision
 }
 
 /** Active sheet selection transfers across inline, right-dock, and fullscreen views independently of editability. */
