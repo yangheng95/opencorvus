@@ -93,7 +93,7 @@ export function squadUpdates() {
         const input = c.req.valid("json")
         return c.json(
           await packageRoute(async () => {
-            const target = await packageConfiguration(input)
+            const target = await packageConfiguration({ ...input, allowUndeclared: true })
             return ExpertSquadConfigurationStore.update({
               ...target,
               updates: input.updates,

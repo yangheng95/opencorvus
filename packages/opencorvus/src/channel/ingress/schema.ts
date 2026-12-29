@@ -38,7 +38,7 @@ export const ChannelIngressInput = z
     thread: NonBlankExternalIdentifier,
     reply_to: NonBlankExternalIdentifier.optional(),
     text: wellFormedUnicodeString(),
-    task_id: wellFormedUnicodeString().optional(),
+    task_id: NonBlankExternalIdentifier.optional(),
     user_id: wellFormedUnicodeString().optional(),
     request_id: CanonicalExternalRequestID,
     source: wellFormedUnicodeString().optional(),

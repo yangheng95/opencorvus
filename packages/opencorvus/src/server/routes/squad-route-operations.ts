@@ -69,6 +69,7 @@ export async function packageRoute<T>(run: () => Promise<T>): Promise<T> {
 export async function packageConfiguration(input: {
   id: string
   installationScope: ExpertSquadPackageLocations.InstallationScope
+  allowUndeclared?: boolean
 }) {
   const parsedID = ExpertSquadIDSchema.parse(input.id)
   const entry = (await ExpertSquadRegistry.discoverInstalledPackageIdentities(Instance.project.worktree)).find(
@@ -76,7 +77,9 @@ export async function packageConfiguration(input: {
   )
   if (!entry) throw new Error(`Unknown ${input.installationScope} expert squad installation ${parsedID}`)
   const loaded = await ExpertSquadRegistry.loadCatalogPackage(entry.root)
-  if (!loaded.manifest.configuration) throw new Error(`Expert squad ${parsedID} does not declare configuration`)
+  if (!loaded.manifest.configuration && !input.allowUndeclared) {
+    throw new Error(`Expert squad ${parsedID} does not declare configuration`)
+  }
   return {
     identity: {
       installationScope: input.installationScope,
@@ -84,7 +87,7 @@ export async function packageConfiguration(input: {
       namespace: entry.namespace,
       id: parsedID,
     },
-    configuration: loaded.manifest.configuration,
+    configuration: loaded.manifest.configuration ?? { fields: [] },
   }
 }
 

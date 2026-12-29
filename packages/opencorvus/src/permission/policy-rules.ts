@@ -171,7 +171,7 @@ function resolveTargetPathCandidates(
       basenames.add(path.posix.basename(posixAbs))
       if (root) {
         const rel = toPosixPath(path.relative(root, absPath))
-        if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
+        if (rel && Filesystem.contains(root, absPath) && !path.isAbsolute(rel)) {
           pathCandidates.add(rel.replace(/^\.\//, ""))
         }
       }

@@ -322,6 +322,7 @@ function parseRolloutHydrationMessages(lines: readonly SessionEventRolloutLine[]
       if (p.tool !== request.tool) fail("tool")
       if ((event.kind === "tool_call" || p.call_id !== undefined) && p.call_id !== request.callID) fail("call_id")
       if (event.kind === "tool_call") {
+        if (calls.has(ref)) fail("tool_call (duplicate)")
         calls.add(ref)
       } else {
         const outcome = request.outcome ?? fail("outcome")

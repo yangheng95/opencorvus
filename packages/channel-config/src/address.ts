@@ -87,6 +87,9 @@ export function validateChannelDestination(input: {
   thread: string
   reply_to?: string
 }): { field: "channel" | "thread" | "reply_to"; message: string } | undefined {
+  if (input.channel.trim().length === 0) {
+    return { field: "channel", message: "Channel destination must not be blank" }
+  }
   try {
     switch (input.platform) {
       case "telegram":

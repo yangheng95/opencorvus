@@ -1,5 +1,5 @@
 import matter from "gray-matter"
-import { dump as dumpYaml, load as loadYaml } from "js-yaml"
+import { JSON_SCHEMA, dump as dumpYaml, load as loadYaml } from "js-yaml"
 
 const disabledJsEngine = {
   parse: () => {
@@ -20,7 +20,7 @@ function ensureFrontmatterRecord(parsed: unknown): Record<string, unknown> {
 const options = {
   engines: {
     yaml: {
-      parse: (source: string) => ensureFrontmatterRecord(loadYaml(source)),
+      parse: (source: string) => ensureFrontmatterRecord(loadYaml(source, { schema: JSON_SCHEMA })),
       stringify: (data: object) => dumpYaml(data, { noRefs: true }),
     },
     json: {

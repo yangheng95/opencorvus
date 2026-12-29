@@ -310,11 +310,17 @@ export function patchGeneratedParams(source: string) {
     .replace(
       invocation,
       String.raw`// Fetch headers require ByteString values. Resolve the selector before
-  // constructing Headers, with an explicit query taking precedence.
+  // constructing Headers, with an explicit non-blank query taking precedence.
   for (const [key, value] of Object.entries(params.headers)) {
     if (key.toLowerCase() !== "x-opencorvus-directory" || typeof value !== "string") continue
-    if (params.query.directory === undefined && !/[^\x00-\xff]/.test(value)) continue
-    params.query.directory ??= value
+    const existingQuery = typeof params.query.directory === "string" ? params.query.directory : undefined
+    if (existingQuery?.trim()) {
+      delete params.headers[key]
+      continue
+    }
+    if (!value.trim()) continue
+    if (existingQuery === undefined && !/[^\x00-\xff]/.test(value)) continue
+    params.query.directory = value
     delete params.headers[key]
   }
   stripEmptySlots(params, initialBody)`,

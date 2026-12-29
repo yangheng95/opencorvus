@@ -363,21 +363,21 @@ export const ProjectRoutes = lazy(() =>
       validator("query", HttpEmptyQuery),
       async (c) => {
         const [worktreeOrphans, gcPlan] = await Promise.all([
-          Ownership.Worktree.orphans({ primaryWorktreeDir: Instance.directory }),
+          Ownership.Worktree.orphans({ primaryWorktreeDir: Instance.project.worktree }),
           WorktreeGC.inspect(),
         ])
-        const current = path.resolve(Instance.directory)
+        const projectID = Instance.project.id
         return c.json({
           worktreeOrphans,
           worktreeGCCandidates: gcPlan.candidates
-            .filter((candidate) => path.resolve(candidate.primaryDir) === current)
+            .filter((candidate) => candidate.projectID === projectID)
             .map((candidate) => ({
               projectID: candidate.projectID,
               directory: candidate.directory,
               reason: candidate.reason,
             })),
           worktreeGCPreservations: gcPlan.preservations
-            .filter((preservation) => path.resolve(preservation.primaryDir) === current)
+            .filter((preservation) => preservation.projectID === projectID)
             .map((preservation) => ({
               projectID: preservation.projectID,
               ...(preservation.directory ? { directory: preservation.directory } : {}),
