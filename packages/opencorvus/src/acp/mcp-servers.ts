@@ -1,4 +1,5 @@
 import { RequestError, type AnyMessage, type McpServer, type Stream } from "@agentclientprotocol/sdk"
+import { McpConfigSchema } from "@/config/mcp-schema"
 import type { Config } from "@/config/config"
 
 const SESSION_MCP_SERVER_METHODS = new Set([
@@ -22,10 +23,12 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 function validateNameValueList(
   raw: unknown,
   path: string,
+  options?: { validateEnvName?: boolean },
 ): AcpMcpValidationFailure | undefined {
   if (!Array.isArray(raw)) {
     return { path, message: `${path} must be an array of { name, value } entries` }
   }
+  const seenNames = new Map<string, number>()
   for (let i = 0; i < raw.length; i += 1) {
     const entry = raw[i]
     if (!isPlainRecord(entry)) {
@@ -33,6 +36,25 @@ function validateNameValueList(
     }
     if (typeof entry.name !== "string" || entry.name.length === 0) {
       return { path: `${path}[${i}].name`, message: `${path}[${i}].name must be a non-empty string` }
+    }
+    if (options?.validateEnvName) {
+      const parsedName = McpConfigSchema.McpEnvName.safeParse(entry.name)
+      if (!parsedName.success) {
+        return {
+          path: `${path}[${i}].name`,
+          message: parsedName.error.issues[0]?.message ?? `${path}[${i}].name is not a valid environment variable name`,
+        }
+      }
+      const existing = seenNames.get(entry.name)
+      if (existing !== undefined) {
+        return {
+          path: `${path}[${i}].name`,
+          name: entry.name,
+          indices: [existing, i],
+          message: `Duplicate environment variable "${entry.name}" at ${path}[${existing}] and ${path}[${i}]`,
+        }
+      }
+      seenNames.set(entry.name, i)
     }
     if (typeof entry.value !== "string") {
       return { path: `${path}[${i}].value`, message: `${path}[${i}].value must be a string` }
@@ -113,7 +135,7 @@ export function validateRawAcpMcpServers(rawServers: unknown): AcpMcpValidationF
     if (!Array.isArray(entry.args) || entry.args.some((arg) => typeof arg !== "string")) {
       return { path: `${base}.args`, name, message: `${base}.args must be an array of strings` }
     }
-    const envError = validateNameValueList(entry.env, `${base}.env`)
+    const envError = validateNameValueList(entry.env, `${base}.env`, { validateEnvName: true })
     if (envError) return envError
   }
   return undefined

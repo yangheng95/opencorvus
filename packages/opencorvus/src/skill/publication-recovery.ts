@@ -366,11 +366,12 @@ export async function validateSkillDirectory(dir: string): Promise<Skill.Definit
     dot: true,
     symlink: true,
   })
-  if (matches.length === 0) {
-    throw new SkillDirectoryError(dir, "empty_directory", `No SKILL.md files found in ${dir}`)
+  const ordinaryMatches = matches.filter((file) => !Skill.isMissionSkillLocation(file))
+  if (ordinaryMatches.length === 0) {
+    throw new SkillDirectoryError(dir, "empty_directory", `No ordinary SKILL.md files found in ${dir}`)
   }
   const definitions: Skill.Definition[] = []
-  for (const file of matches.sort()) {
+  for (const file of ordinaryMatches.sort()) {
     const parsed = parseSkillDocument(await readFile(file), file)
     definitions.push(Skill.parseDefinition(parsed.data, file))
   }

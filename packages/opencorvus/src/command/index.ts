@@ -257,7 +257,21 @@ export namespace Command {
         readTemplate(args) {
           return prompt.read(args).then(
             (template) =>
-              template.messages.map((message) => (message.content.type === "text" ? message.content.text : "")).join("\n"),
+              template.messages
+                .map((message) => {
+                  const content = message.content
+                  if (content.type === "text") return content.text
+                  if (
+                    content.type === "resource" &&
+                    content.resource &&
+                    "text" in content.resource &&
+                    typeof content.resource.text === "string"
+                  ) {
+                    return content.resource.text
+                  }
+                  throw new Error(`MCP prompt "${name}" returned unsupported content type "${content.type}".`)
+                })
+                .join("\n"),
             (error) => {
               if (!(error instanceof MCP.CatalogBindingStaleError)) throw error
               throw new ProjectionChangedError(

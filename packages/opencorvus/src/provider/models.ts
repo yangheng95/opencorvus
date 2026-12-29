@@ -1,6 +1,7 @@
 import { LanguageProtocol } from "./protocol"
 import { Global } from "../global"
 import { CROSS_PROCESS_LOCK_RETRY, withProcessLock } from "@/util/process-lock"
+import { isModelReference } from "./model-ref"
 import { Log } from "../util/log"
 import path from "path"
 import fs from "fs/promises"
@@ -147,7 +148,19 @@ export namespace ModelsDev {
     return catalog
   }
 
-  const Catalog = z.record(z.string(), Provider)
+  const Catalog = z.record(z.string(), Provider).superRefine((providers, ctx) => {
+    for (const [providerID, provider] of Object.entries(providers)) {
+      for (const modelID of Object.keys(provider.models)) {
+        if (!isModelReference(`${providerID}/${modelID}`)) {
+          ctx.addIssue({
+            code: "custom",
+            path: [providerID, "models", modelID, "id"],
+            message: `Invalid model reference "${providerID}/${modelID}"`,
+          })
+        }
+      }
+    }
+  })
 
   function kiloModel(id: string): Model {
     return {
@@ -441,6 +454,9 @@ export namespace ModelsDev {
         return { ok: false, error }
       }
       const remote = parseCatalog(await result.json(), source, false)
+      if (Object.keys(remote).length === 0) {
+        throw new Error(`Registry refresh returned an empty provider catalog from ${source}`)
+      }
       await writeCatalogTransaction(current => {
         const next = withLocalProviders(remote)
         for (const [id, provider] of Object.entries(current)) {
