@@ -353,6 +353,9 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
               caseSensitive: request.caseSensitive,
               wholeWord: request.wholeWord,
               regex: request.regex,
+              include: includeGlob(),
+              exclude: excludeGlob(),
+              openEditorsOnly: openEditorsOnly(),
             })
             writeSearchHistory(workspaceHistoryKey(directory, authority), updated)
             return updated
@@ -500,6 +503,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
   }
 
   function applySearchHistoryEntry(entry: WorkspaceSearchHistoryEntry, executeNow = false) {
+    const hasScopedFilters = Boolean(entry.include || entry.exclude || entry.openEditorsOnly)
     batch(() => {
       if (executeNow) {
         setHistoryCursor(-1)
@@ -508,6 +512,10 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
       setCaseSensitive(entry.caseSensitive)
       setWholeWord(entry.wholeWord)
       setRegex(entry.regex)
+      setIncludeGlob(entry.include)
+      setExcludeGlob(entry.exclude)
+      setOpenEditorsOnly(entry.openEditorsOnly)
+      if (hasScopedFilters) setFiltersOpen(true)
       setQuery(entry.pattern)
     })
     if (executeNow) {
@@ -548,6 +556,9 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
         caseSensitive: caseSensitive(),
         wholeWord: wholeWord(),
         regex: regex(),
+        include: includeGlob(),
+        exclude: excludeGlob(),
+        openEditorsOnly: openEditorsOnly(),
       }
     }
     setHistoryCursor(next)
@@ -556,7 +567,15 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
       if (entry) applySearchHistoryEntry(entry, false)
       return
     }
-    const restored = historyDraftBeforeStep ?? { pattern: "", caseSensitive: false, wholeWord: false, regex: false }
+    const restored = historyDraftBeforeStep ?? {
+      pattern: "",
+      caseSensitive: false,
+      wholeWord: false,
+      regex: false,
+      include: "",
+      exclude: "",
+      openEditorsOnly: false,
+    }
     historyDraftBeforeStep = null
     applySearchHistoryEntry(restored, false)
   }

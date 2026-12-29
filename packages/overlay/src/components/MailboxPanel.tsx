@@ -14,6 +14,8 @@ import { Feedback } from "./ui/Feedback"
 import { Checkbox } from "./ui/Checkbox"
 import { Disclosure } from "./ui/Disclosure"
 import { SearchField } from "./ui/SearchField"
+import { SegmentedControl } from "./ui/SegmentedControl"
+import type { MailboxView } from "../services/mailbox"
 import {
   createMailboxModel, formatMailboxItemLabel, mailboxItemCollisionSuffix, itemIcon, itemTone, categoryLabel, type MailboxPanelProps,
 } from "./mailbox-model"
@@ -22,13 +24,13 @@ export { type MailboxPanelProps } from "./mailbox-model"
 
 export function MailboxPanel(props: MailboxPanelProps) {
   const {
-    refs, now, query, setQuery, searchOpen, items, cursor, counts, loading, loadingMore, markAllReadPending,
+    refs, now, view, setView, query, setQuery, searchOpen, items, cursor, counts, loading, loadingMore, markAllReadPending,
     deletePending, deletingMessageIDs, openingMessageID, selectedMessageIDs, expandedMessageIDs, currentSearch,
-    hasAcceptedMailbox, activeCountText,
+    hasAcceptedMailbox, activeCountText, archivedCountText,
     inboxLabel, retryUnavailable, baseLoadIssue, continuationUnavailable, searchKeyboardHintID, canBrowseMessages,
     canBrowseSearchResults, messageNavigation, continuationIssue, projectDirectories, projectGroup, projectOpen,
     selectedCount, visibleMessageIDs, allVisibleSelected, someVisibleSelected, setProjectOpen, setMessageSelected,
-    setVisibleMessagesSelected, setMessageExpanded, openSearch, closeSearch, mailboxActionPending, refresh,
+    setVisibleMessagesSelected, setMessageExpanded, openSearch, closeSearch, mailboxActionPending, refresh, applyAction,
     actionIssue, clearActionIssue,
     markAllAsRead, confirmDeleteMessages, deleteSelectedMessages, runOpenTask,
   } = createMailboxModel(props)
@@ -73,6 +75,31 @@ export function MailboxPanel(props: MailboxPanelProps) {
           >
             <Icon name={searchOpen() ? "close" : "search"} />
           </Button>
+        </div>
+        <div class="mailbox-panel__view-row">
+          <SegmentedControl<MailboxView>
+            size="sm"
+            class="mailbox-panel__view-switcher"
+            value={view()}
+            ariaLabel={t("mailbox.title")}
+            options={[
+              {
+                value: "active",
+                label: activeCountText() !== undefined ? `${t("mailbox.active")} (${activeCountText()})` : t("mailbox.active"),
+              },
+              {
+                value: "archived",
+                label:
+                  archivedCountText() !== undefined
+                    ? `${t("space.badge.archived")} (${archivedCountText()})`
+                    : t("space.badge.archived"),
+              },
+            ]}
+            itemAttributes={(option) => ({
+              "data-ui": `mailbox-view-${option.value}`,
+            })}
+            onChange={setView}
+          />
         </div>
         <Show when={searchOpen()}>
           <div class="mailbox-panel__toolbar">
@@ -149,26 +176,28 @@ export function MailboxPanel(props: MailboxPanelProps) {
                   <Icon name="delete" size="compact" />
                 </Button>
               </Show>
-              <Button
-                ref={(element) => { refs.markAllReadButton = element }}
-                type="button"
-                variant="ghost"
-                size="icon"
-                tone={counts().unread > 0 ? "accent" : "neutral"}
-                data-ui="mailbox-mark-all-read"
-                aria-label={t("mailbox.mark_all_read")}
-                title={t("mailbox.mark_all_read")}
-                disabled={counts().unread === 0 || !appStore.connected}
-                aria-disabled={(markAllReadPending() || loading()) || undefined}
-                aria-busy={markAllReadPending() || undefined}
-                onClick={(event) => {
-                  if (!markAllReadPending() && !loading() && counts().unread > 0 && appStore.connected) {
-                    void markAllAsRead(event.currentTarget)
-                  }
-                }}
-              >
-                <Icon name="mail-check" />
-              </Button>
+              <Show when={view() === "active"}>
+                <Button
+                  ref={(element) => { refs.markAllReadButton = element }}
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  tone={counts().unread > 0 ? "accent" : "neutral"}
+                  data-ui="mailbox-mark-all-read"
+                  aria-label={t("mailbox.mark_all_read")}
+                  title={t("mailbox.mark_all_read")}
+                  disabled={counts().unread === 0 || !appStore.connected}
+                  aria-disabled={(markAllReadPending() || loading()) || undefined}
+                  aria-busy={markAllReadPending() || undefined}
+                  onClick={(event) => {
+                    if (!markAllReadPending() && !loading() && counts().unread > 0 && appStore.connected) {
+                      void markAllAsRead(event.currentTarget)
+                    }
+                  }}
+                >
+                  <Icon name="mail-check" />
+                </Button>
+              </Show>
             </div>
           </div>
         </Show>
@@ -351,6 +380,8 @@ export function MailboxPanel(props: MailboxPanelProps) {
                                   data-selected={String(selectedMessageIDs().has(item().id))}
                                   aria-busy={
                                     (mailboxActionPending(item().id, "read") ||
+                                      mailboxActionPending(item().id, "archive") ||
+                                      mailboxActionPending(item().id, "restore") ||
                                       openingMessageID() === item().id ||
                                       deletingMessageIDs().has(item().id)) || undefined
                                   }
@@ -471,6 +502,43 @@ export function MailboxPanel(props: MailboxPanelProps) {
                                       }}
                                     >
                                       <Icon name="nav-forward" />
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      tone="neutral"
+                                      class={view() === "archived" ? "mailbox-item__restore" : "mailbox-item__archive"}
+                                      data-ui={view() === "archived" ? "mailbox-restore" : "mailbox-archive"}
+                                      data-id={item().id}
+                                      aria-disabled={
+                                        (deletePending() ||
+                                          openingMessageID() === item().id ||
+                                          mailboxActionPending(item().id, view() === "archived" ? "restore" : "archive")) ||
+                                        undefined
+                                      }
+                                      aria-busy={
+                                        mailboxActionPending(item().id, view() === "archived" ? "restore" : "archive") ||
+                                        undefined
+                                      }
+                                      title={
+                                        view() === "archived"
+                                          ? t("archive.restore", { title: itemLabel(), project: group().name })
+                                          : t("archive.title")
+                                      }
+                                      aria-label={
+                                        view() === "archived"
+                                          ? t("archive.restore", { title: itemLabel(), project: group().name })
+                                          : `${t("archive.title")}: ${itemLabel()}`
+                                      }
+                                      onClick={() => {
+                                        const action = view() === "archived" ? "restore" : "archive"
+                                        if (!deletePending() && openingMessageID() !== item().id && !mailboxActionPending(item().id, action)) {
+                                          void applyAction(item(), action)
+                                        }
+                                      }}
+                                    >
+                                      <Icon name={view() === "archived" ? "archive-restore" : "archive"} />
                                     </Button>
                                     <Button
                                       type="button"

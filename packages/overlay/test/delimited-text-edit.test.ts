@@ -68,9 +68,11 @@ test("TSV tabs and quotes, in-field newlines, mixed line endings and empty field
   expect(edit("h\r\n\n", cell(1, 0, "", "tail"))).toBe("h\r\ntail\n")
 })
 
-test("append uses CSV CRLF, preserves termination, and writes only real fields", () => {
-  expect(edit("h\nx", { kind: "append" })).toBe('h\nx\r\n""')
-  expect(edit("a,b\n001\n", { kind: "append" })).toBe("a,b\n001\n,\r\n")
+test("append preserves existing separator in CSV and TSV, defaults empty CSV to CRLF, and writes only real fields", () => {
+  expect(edit("h\nx", { kind: "append" })).toBe('h\nx\n""')
+  expect(edit("h\r\nx", { kind: "append" })).toBe('h\r\nx\r\n""')
+  expect(edit("a,b\n001\n", { kind: "append" })).toBe("a,b\n001\n,\n")
+  expect(edit("a,b\r\n001\r\n", { kind: "append" })).toBe("a,b\r\n001\r\n,\r\n")
   expect(edit("a\tb\n001\n", { kind: "append" }, "tsv")).toBe("a\tb\n001\n\t\n")
   expect(edit("\uFEFF", { kind: "append" })).toBe('\uFEFF""\r\n""')
 })

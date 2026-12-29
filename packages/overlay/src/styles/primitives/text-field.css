@@ -121,7 +121,7 @@
 .oc-text-field__textarea:focus-visible,
 .oc-text-field[data-variant="group"]:focus-within {
   outline: none;
-  border-color: var(--border-hover);
+  border-color: color-mix(in srgb, var(--accent) 72%, var(--border-hover));
   background: var(--surface-strong);
   box-shadow: var(--oc-control-focus-shadow);
 }

@@ -5,6 +5,23 @@ export interface WorkspaceSearchHistoryEntry {
   caseSensitive: boolean
   wholeWord: boolean
   regex: boolean
+  include: string
+  exclude: string
+  openEditorsOnly: boolean
+}
+
+export type WorkspaceSearchHistoryInput = {
+  pattern: string
+  caseSensitive: boolean
+  wholeWord: boolean
+  regex: boolean
+  include?: string
+  exclude?: string
+  openEditorsOnly?: boolean
+}
+
+function normalizeScopeGlob(value: unknown): string {
+  return typeof value === "string" ? value.trim() : ""
 }
 
 function sameWorkspaceSearchHistoryEntry(
@@ -15,13 +32,16 @@ function sameWorkspaceSearchHistoryEntry(
     left.pattern === right.pattern &&
     left.caseSensitive === right.caseSensitive &&
     left.wholeWord === right.wholeWord &&
-    left.regex === right.regex
+    left.regex === right.regex &&
+    left.include === right.include &&
+    left.exclude === right.exclude &&
+    left.openEditorsOnly === right.openEditorsOnly
   )
 }
 
 export function recordSearchHistoryEntry(
   entries: readonly WorkspaceSearchHistoryEntry[],
-  next: Readonly<WorkspaceSearchHistoryEntry>,
+  next: Readonly<WorkspaceSearchHistoryInput>,
 ): WorkspaceSearchHistoryEntry[] {
   const pattern = next.pattern
   if (!pattern.trim()) return [...entries].slice(0, SEARCH_HISTORY_LIMIT)
@@ -30,6 +50,9 @@ export function recordSearchHistoryEntry(
     caseSensitive: Boolean(next.caseSensitive),
     wholeWord: Boolean(next.wholeWord),
     regex: Boolean(next.regex),
+    include: normalizeScopeGlob(next.include),
+    exclude: normalizeScopeGlob(next.exclude),
+    openEditorsOnly: Boolean(next.openEditorsOnly),
   }
   return [
     normalized,
@@ -42,6 +65,8 @@ export function searchHistoryModeBadges(entry: Readonly<WorkspaceSearchHistoryEn
   if (entry.caseSensitive) badges.push("Aa")
   if (entry.wholeWord) badges.push("ab")
   if (entry.regex) badges.push(".*")
+  if (entry.include) badges.push(entry.include)
+  if (entry.exclude) badges.push(`!${entry.exclude}`)
   return badges
 }
 
@@ -50,6 +75,7 @@ function searchHistoryModeLabelKeys(entry: Readonly<WorkspaceSearchHistoryEntry>
   if (entry.caseSensitive) keys.push("workspace_search.case_sensitive")
   if (entry.wholeWord) keys.push("workspace_search.whole_word")
   if (entry.regex) keys.push("workspace_search.use_regex")
+  if (entry.openEditorsOnly) keys.push("workspace_search.open_editors_only")
   return keys
 }
 
@@ -58,6 +84,8 @@ export function searchHistoryAccessibleLabel(
   translate: (key: string, vars?: Record<string, string | number>) => string,
 ): string {
   const modes = searchHistoryModeLabelKeys(entry).map((key) => translate(key))
+  if (entry.include) modes.push(`${translate("workspace_search.include_label")}: ${entry.include}`)
+  if (entry.exclude) modes.push(`${translate("workspace_search.exclude_label")}: ${entry.exclude}`)
   if (modes.length === 0) return entry.pattern
   return translate("workspace_search.history_chip_label", {
     pattern: entry.pattern,
@@ -67,7 +95,17 @@ export function searchHistoryAccessibleLabel(
 
 function normalizeStoredEntry(item: unknown): WorkspaceSearchHistoryEntry | null {
   if (typeof item === "string") {
-    return item.trim() ? { pattern: item, caseSensitive: false, wholeWord: false, regex: false } : null
+    return item.trim()
+      ? {
+          pattern: item,
+          caseSensitive: false,
+          wholeWord: false,
+          regex: false,
+          include: "",
+          exclude: "",
+          openEditorsOnly: false,
+        }
+      : null
   }
   if (!item || typeof item !== "object" || Array.isArray(item)) return null
   const candidate = item as Record<string, unknown>
@@ -79,6 +117,9 @@ function normalizeStoredEntry(item: unknown): WorkspaceSearchHistoryEntry | null
     caseSensitive: candidate.caseSensitive === true,
     wholeWord: candidate.wholeWord === true,
     regex: candidate.regex === true,
+    include: normalizeScopeGlob(candidate.include),
+    exclude: normalizeScopeGlob(candidate.exclude),
+    openEditorsOnly: candidate.openEditorsOnly === true,
   }
 }
 

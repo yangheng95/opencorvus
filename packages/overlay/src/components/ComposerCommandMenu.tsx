@@ -24,18 +24,6 @@ interface ComposerCommandGroup {
   options: ComposerSlashOption[]
 }
 
-const VERTICAL_CLIPPING_OVERFLOW = new Set(["auto", "clip", "hidden", "scroll"])
-
-function menuTopBoundary(element: HTMLElement): number {
-  let boundary = 0
-  for (let ancestor = element.parentElement; ancestor; ancestor = ancestor.parentElement) {
-    const style = getComputedStyle(ancestor)
-    if (!VERTICAL_CLIPPING_OVERFLOW.has(style.overflowY)) continue
-    boundary = Math.max(boundary, ancestor.getBoundingClientRect().top)
-  }
-  return boundary
-}
-
 function sourceGroupLabel(source: ComposerSlashOptionSource): string {
   switch (source) {
     case "local":
@@ -118,14 +106,14 @@ export function ComposerCommandMenu(props: ComposerCommandMenuProps) {
       return
     }
     const panelRect = panel.getBoundingClientRect()
-    const listboxRect = listbox.getBoundingClientRect()
-    const menuChromeHeight = Math.max(0, panelRect.height - listboxRect.height)
+    const listboxRect = listbox?.getBoundingClientRect()
+    const menuChromeHeight = listboxRect ? Math.max(0, panelRect.height - listboxRect.height) : 0
     const availableListboxHeight = Math.max(0, Math.floor(availableMenuHeight - menuChromeHeight))
-    const compact = availableListboxHeight < Math.ceil(72 * scale)
+    const compact = Boolean(listbox) && availableListboxHeight < Math.ceil(72 * scale)
     if (compact) menuElement.dataset.compact = "true"
     else delete menuElement.dataset.compact
     menuElement.style.setProperty("--composer-mention-listbox-available-height", `${availableListboxHeight}px`)
-    if (props.selectedKey) {
+    if (props.selectedKey && listbox) {
       window.requestAnimationFrame(() => {
         if (!listboxElement?.isConnected) return
         listboxElement

@@ -37,6 +37,22 @@
   min-height: var(--oc-density-button-height);
 }
 
+.mailbox-panel__view-row {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+}
+
+.mailbox-panel__view-switcher {
+  width: 100%;
+  min-width: 0;
+}
+
+.mailbox-panel__view-switcher .oc-segmented__item {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
 .mailbox-panel__toolbar {
   width: 100%;
   min-width: 0;
@@ -388,33 +404,31 @@
 
 .mailbox-item__topline {
   min-width: 0;
-  display: flex;
-  align-items: baseline;
-  gap: var(--ui-gap-sm);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(var(--mailbox-item-action-size), auto) auto;
+  align-items: center;
+  row-gap: var(--ui-gap-3xs);
+  column-gap: var(--ui-gap-xs);
   transition: padding-right var(--ui-duration-fast) var(--ui-timing-standard);
-}
-
-.mailbox-item:not([data-expanded]):is(:hover, :has(:focus-visible)) .mailbox-item__topline {
-  gap: 0;
-  padding-right: calc(2 * var(--mailbox-item-action-size) + var(--ui-gap-xs));
 }
 
 .mailbox-item:not([data-expanded]):is(:hover, :has(:focus-visible)) .mailbox-item__time,
 .mailbox-item:not([data-expanded]):is(:hover, :has(:focus-visible)) .mailbox-item__chevron {
-  flex: 0 0 0;
-  width: 0;
-  max-width: 0;
   opacity: 0;
-  overflow: hidden;
   pointer-events: none;
 }
 
 .mailbox-item__subject {
-  display: inline-flex;
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--ui-gap-xs);
+  column-gap: var(--ui-gap-xs);
+  row-gap: 0;
   min-width: 0;
-  flex: 1 1 auto;
+  width: 100%;
   overflow: hidden;
   color: var(--text-muted);
   font-size: var(--ui-font-body);
@@ -423,6 +437,7 @@
 }
 
 .mailbox-item__subject-text {
+  flex: 1 1 min(100%, calc(120px * var(--ui-scale)));
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -444,7 +459,8 @@
 }
 
 .mailbox-item__time {
-  flex: 0 0 auto;
+  grid-column: 1;
+  grid-row: 1;
   min-width: 0;
   max-width: none;
   overflow: hidden;
@@ -456,13 +472,15 @@
 }
 
 .mailbox-item__chevron {
+  grid-column: 2;
+  grid-row: 1;
   flex: 0 0 auto;
   color: var(--text-muted);
 }
 
 .mailbox-item[data-expanded] .mailbox-item__topline {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto calc(2 * var(--mailbox-item-action-size));
+  grid-template-columns: minmax(0, 1fr) auto calc(3 * var(--mailbox-item-action-size));
   grid-template-rows: minmax(var(--mailbox-item-action-size), auto) auto;
   align-items: center;
   row-gap: var(--ui-gap-3xs);

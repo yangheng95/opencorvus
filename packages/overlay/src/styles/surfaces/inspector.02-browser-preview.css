@@ -202,7 +202,7 @@
   gap: var(--ui-gap-xs);
 }
 
-@container browser-preview (width < 480px) {
+@container browser-preview (width < 680px) {
   .browser-preview-chrome {
     grid-template-columns: auto minmax(0, 1fr);
     row-gap: var(--ui-gap-xs);
@@ -258,7 +258,7 @@
 
 .browser-preview-address-form {
   position: relative;
-  min-width: 0;
+  min-width: min(100%, calc(160px * var(--ui-scale)));
   display: block;
 }
 

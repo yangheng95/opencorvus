@@ -38,24 +38,11 @@ function categoryLabel(categories: readonly ComposerMentionCategory[], kind: Com
   return categories.find((category) => category.kind === kind)?.label ?? kind
 }
 
-const VERTICAL_CLIPPING_OVERFLOW = new Set(["auto", "clip", "hidden", "scroll"])
-
-function mentionMenuTopBoundary(element: HTMLElement): number {
-  let boundary = 0
-  for (let ancestor = element.parentElement; ancestor; ancestor = ancestor.parentElement) {
-    const style = getComputedStyle(ancestor)
-    if (!VERTICAL_CLIPPING_OVERFLOW.has(style.overflowY)) continue
-    boundary = Math.max(boundary, ancestor.getBoundingClientRect().top)
-  }
-  return boundary
-}
-
 export function ComposerMentionMenu(props: ComposerMentionMenuProps) {
   let anchorMarker!: HTMLSpanElement
   let menuElement!: HTMLDivElement
   let listboxElement: HTMLUListElement | undefined
   let revealSelectedFrame: number | undefined
-  let appliedShiftY = 0
   const groups = createMemo<ComposerMentionGroup[]>(() => {
     const firstAppearance = new Map<ComposerMentionKind, number>()
     props.options.forEach((option, index) => {
@@ -101,61 +88,48 @@ export function ComposerMentionMenu(props: ComposerMentionMenuProps) {
     const anchor = anchorMarker.parentElement
     const panel = menuElement.querySelector<HTMLElement>(".composer-mention-panel")
     if (!anchor || !panel) return
+    const listbox = menuElement.querySelector<HTMLElement>(".composer-mention-listbox")
 
     const scale = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) || 1
     const anchorRect = anchor.getBoundingClientRect()
+    const gap = Math.round(8 * scale)
+    const margin = Math.round(12 * scale)
     const width = Math.min(420 * scale, Math.max(260 * scale, anchorRect.width), Math.max(200, window.innerWidth - 16))
     const left = Math.max(8, Math.min(anchorRect.left, window.innerWidth - width - 8))
-    const bottom = Math.max(8, window.innerHeight - anchorRect.top + Math.round(8 * scale))
+    const panelRect = panel.getBoundingClientRect()
+    const listboxRect = listbox?.getBoundingClientRect()
+    const menuChromeHeight = listboxRect ? Math.max(0, panelRect.height - listboxRect.height) : panelRect.height
+    const stickyHeaderHeight =
+      listbox?.querySelector<HTMLElement>(".composer-mention-group")?.getBoundingClientRect().height ?? 0
+    const firstOptionHeight =
+      listbox?.querySelector<HTMLElement>(".composer-mention-option")?.getBoundingClientRect().height ?? 0
+    const minUsableListboxHeight = listbox
+      ? Math.ceil(stickyHeaderHeight + Math.max(firstOptionHeight, 48 * scale) + 8)
+      : 0
+    const spaceAbove = Math.max(0, Math.floor(anchorRect.top - gap - margin))
+    const spaceBelow = Math.max(0, Math.floor(window.innerHeight - anchorRect.bottom - gap - margin))
+    const openBelow = spaceAbove < menuChromeHeight + minUsableListboxHeight && spaceBelow > spaceAbove
+
     menuElement.style.position = "fixed"
     menuElement.style.left = `${Math.round(left)}px`
-    menuElement.style.bottom = `${Math.round(bottom)}px`
     menuElement.style.width = `${Math.round(width)}px`
     menuElement.style.zIndex = "var(--ui-z-popover)"
-
-    const topBoundary = 12
-    const availableMenuHeight = Math.max(0, Math.floor(anchorRect.top - Math.round(16 * scale)))
-    const listbox = menuElement.querySelector<HTMLElement>(".composer-mention-listbox")
-    if (!listbox) {
-      appliedShiftY = 0
-      menuElement.style.setProperty("--composer-mention-shift-y", "0px")
-      menuElement.style.setProperty("--composer-mention-menu-available-height", `${availableMenuHeight}px`)
-      menuElement.style.setProperty("--composer-mention-listbox-available-height", `${availableMenuHeight}px`)
-      return
+    if (openBelow) {
+      menuElement.style.top = `${Math.round(anchorRect.bottom + gap)}px`
+      menuElement.style.bottom = "auto"
+    } else {
+      menuElement.style.top = "auto"
+      menuElement.style.bottom = `${Math.max(margin, Math.round(window.innerHeight - anchorRect.top + gap))}px`
     }
-    const panelRect = panel.getBoundingClientRect()
-    const listboxRect = listbox.getBoundingClientRect()
-    const menuChromeHeight = Math.max(0, panelRect.height - listboxRect.height)
-    const stickyHeaderHeight =
-      listbox.querySelector<HTMLElement>(".composer-mention-group")?.getBoundingClientRect().height ?? 0
-    const firstOptionHeight =
-      listbox.querySelector<HTMLElement>(".composer-mention-option")?.getBoundingClientRect().height ?? 0
-    const minUsableListboxHeight = Math.ceil(
-      stickyHeaderHeight + Math.max(firstOptionHeight, 48) + 8,
-    )
-    const rawListboxHeight = Math.max(0, Math.floor(availableMenuHeight - menuChromeHeight))
-    const viewportHeightBudget = Math.max(
-      minUsableListboxHeight,
-      Math.floor(window.innerHeight - topBoundary - menuChromeHeight - 16),
-    )
-    const targetListboxHeight = Math.min(
-      viewportHeightBudget,
-      Math.max(rawListboxHeight, minUsableListboxHeight),
-    )
-    const extraNeeded = Math.max(0, targetListboxHeight - rawListboxHeight)
-    const maxDownwardShift = Math.max(0, Math.floor(window.innerHeight - anchorRect.top - 12))
-    const downwardShift = Math.min(extraNeeded, maxDownwardShift)
-    const effectiveListboxHeight = Math.min(targetListboxHeight, rawListboxHeight + downwardShift)
-    appliedShiftY = downwardShift
+
+    const availableMenuHeight = openBelow ? spaceBelow : spaceAbove
+    const availableListboxHeight = Math.max(0, Math.floor(availableMenuHeight - (listboxRect ? menuChromeHeight : 0)))
     if (stickyHeaderHeight > 0) {
       menuElement.style.setProperty("--composer-mention-sticky-heading-height", `${Math.ceil(stickyHeaderHeight)}px`)
     }
-    menuElement.style.setProperty("--composer-mention-shift-y", `${downwardShift}px`)
-    menuElement.style.setProperty(
-      "--composer-mention-menu-available-height",
-      `${Math.floor(availableMenuHeight + downwardShift)}px`,
-    )
-    menuElement.style.setProperty("--composer-mention-listbox-available-height", `${effectiveListboxHeight}px`)
+    menuElement.style.setProperty("--composer-mention-shift-y", "0px")
+    menuElement.style.setProperty("--composer-mention-menu-available-height", `${availableMenuHeight}px`)
+    menuElement.style.setProperty("--composer-mention-listbox-available-height", `${availableListboxHeight}px`)
   })
 
   onMount(() => {

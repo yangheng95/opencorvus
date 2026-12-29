@@ -318,8 +318,11 @@ body {
   --oc-switch-track-off-bg: color-mix(in srgb, var(--text-strong) 52%, var(--surface-inset));
   --oc-switch-track-off-border: color-mix(in srgb, var(--text-strong) 56%, transparent);
   --oc-control-focus-width: calc(3px * var(--ui-scale, 1));
-  --oc-control-focus-shadow: 0 0 0 var(--oc-control-focus-width) var(--oc-control-focus-ring);
-  --oc-control-focus-ring: color-mix(in srgb, var(--accent) 18%, transparent);
+  --oc-control-focus-edge: color-mix(in srgb, var(--accent) 72%, transparent);
+  --oc-control-focus-ring: color-mix(in srgb, var(--accent) 48%, transparent);
+  --oc-control-focus-shadow:
+    0 0 0 calc(1px * var(--ui-scale, 1)) var(--oc-control-focus-edge),
+    0 0 0 var(--oc-control-focus-width) var(--oc-control-focus-ring);
   --surface-elevated: var(--surface-strong);
   --oc-header-bg: transparent;
   --oc-titlebar-menu-text: var(--text-strong);

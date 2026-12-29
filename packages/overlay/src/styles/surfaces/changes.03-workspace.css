@@ -107,7 +107,29 @@
   min-width: 0;
 }
 
+.changes-narrow-filters-toggle {
+  display: none;
+}
+
 @container file-review (width < 800px) {
+  .changes-narrow-filters-toggle {
+    display: inline-flex;
+  }
+
+  .changes-review-workspace > .changes-file-controls[data-narrow-open="false"] {
+    display: none;
+  }
+
+  .changes-summary {
+    padding: var(--ui-gap-xs) var(--ui-gap-md);
+    gap: var(--ui-gap-xs);
+  }
+
+  .changes-review-toolbar {
+    padding: var(--ui-gap-xs) var(--ui-gap-md);
+    gap: var(--ui-gap-xs);
+  }
+
   .file-changes-body > .file-changes-view {
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -166,15 +188,15 @@
   .changes-file-pane {
     grid-column: 1;
     grid-row: 1;
-    min-height: calc(120px * var(--ui-scale));
-    max-height: calc(160px * var(--ui-scale));
+    min-height: calc(88px * var(--ui-scale));
+    max-height: calc(120px * var(--ui-scale));
     border-left: 0;
     border-bottom: var(--oc-border-width) solid var(--divider-soft);
   }
 
   .changes-diff-pane {
     grid-row: 2;
-    min-height: calc(340px * var(--ui-scale));
+    min-height: calc(220px * var(--ui-scale));
     max-height: min(calc(580px * var(--ui-scale)), 75vh);
   }
 

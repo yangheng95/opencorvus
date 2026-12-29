@@ -263,7 +263,7 @@
   height: 100%;
   min-height: 0;
   border: 0;
-  color-scheme: light;
+  color-scheme: inherit;
   background: canvas;
 }
 

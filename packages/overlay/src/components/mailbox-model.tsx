@@ -28,7 +28,6 @@ import type { BadgeTone } from "./ui/Badge"
 import { createMailboxState } from "./mailbox-state"
 
 const MAILBOX_PAGE_SIZE = 40
-const MAILBOX_VIEW: MailboxView = "active"
 const MAILBOX_REFRESH_DEBOUNCE_MILLISECONDS = 120
 
 export function itemIcon(item: MailboxItem): IconName {
@@ -81,13 +80,24 @@ export function createMailboxModel(props: MailboxPanelProps) {
   let unsubscribeMailboxChanges: (() => void) | undefined
   let refreshTimer: ReturnType<typeof setTimeout> | undefined
   let disposed = false
+  const [view, setViewSignal] = createSignal<MailboxView>("active")
   const {
     panel,
     setItems, setCursor, updateCounts, setLoading, setLoadingMore, loadedAuthorityRevision, setLoadedAuthorityRevision,
     pendingActions, setPendingActions, setMarkAllReadPending, setDeletePending, setDeletingMessageIDs,
     setOpeningMessageID, setSelectedMessageIDs, setExpandedMessageIDs, setLoadIssue, requestOwner, currentAuthority,
     mutations, ownsMutation, searchLocale, mailboxProjectName, currentRequestScope, mailboxActionKey, focusMailboxItem,
-  } = createMailboxState(MAILBOX_VIEW, () => disposed)
+  } = createMailboxState(view, () => disposed)
+
+  function setView(next: MailboxView): void {
+    if (next === view()) return
+    batch(() => {
+      setViewSignal(next)
+      setSelectedMessageIDs(new Set<string>())
+      setExpandedMessageIDs(new Set<string>())
+      setActionIssue(null)
+    })
+  }
   const {
     refs, query, searchOpen, items, cursor, counts, markAllReadPending, deletePending, openingMessageID,
     selectedMessageIDs, expandedMessageIDs, currentSearch, hasAcceptedMailbox, baseLoadIssue, continuationUnavailable,
@@ -155,7 +165,7 @@ export function createMailboxModel(props: MailboxPanelProps) {
   async function refresh(append = false): Promise<void> {
     if (!appStore.connected || (append && continuationUnavailable())) return
     const authority = currentAuthority()
-    const requestView = MAILBOX_VIEW
+    const requestView = view()
     const activeSearchQuery = currentSearch()
     const requestedScope = {
       authority,
@@ -319,12 +329,25 @@ export function createMailboxModel(props: MailboxPanelProps) {
       const prevIssue = actionIssue()
       const active = document.activeElement
       const hadIssueFocus = Boolean(active instanceof Element && active.closest('[data-ui="mailbox-action-error"]'))
+      const hadRowFocus = Boolean(active instanceof Element && refs.mailboxBody?.contains(active))
+      const priorIndex = Math.max(0, items().findIndex((entry) => entry.id === item.id))
       try {
         setActionIssue(null)
         await acknowledgeMailboxItem(item.id, action, mutation.authority, mutation.signal)
         if (ownsMutation(mutation)) {
           await refresh()
-          restoreFocusAfterIssueExit(prevIssue ?? { titleKey: "mailbox.action_failed", cause: null, focusMessageID: item.id }, hadIssueFocus)
+          if ((action === "archive" || action === "restore") && hadRowFocus) {
+            const activeAfter = document.activeElement
+            if (!activeAfter || activeAfter === document.body || !activeAfter.isConnected) {
+              const remaining = items()
+              focusMailboxItem(remaining.length > 0 ? remaining[Math.min(priorIndex, remaining.length - 1)] : undefined)
+            }
+          } else {
+            restoreFocusAfterIssueExit(
+              prevIssue ?? { titleKey: "mailbox.action_failed", cause: null, focusMessageID: item.id },
+              hadIssueFocus,
+            )
+          }
         }
       } catch (error) {
         if (!ownsMutation(mutation)) return
@@ -566,7 +589,7 @@ export function createMailboxModel(props: MailboxPanelProps) {
   }
 
   createEffect(
-    on([() => appStore.connected, currentAuthority, currentSearch, searchLocale], ([connected]) => {
+    on([() => appStore.connected, currentAuthority, view, currentSearch, searchLocale], ([connected]) => {
       if (!connected) {
         requestOwner.abortAll()
         setItems([])
@@ -621,7 +644,7 @@ export function createMailboxModel(props: MailboxPanelProps) {
   })
 
   return {
-    ...panel, actionIssue, clearActionIssue, setMessageExpanded, refresh,
+    ...panel, view, setView, actionIssue, clearActionIssue, setMessageExpanded, refresh, applyAction,
     markAllAsRead, confirmDeleteMessages, deleteSelectedMessages, runOpenTask,
   }
 }

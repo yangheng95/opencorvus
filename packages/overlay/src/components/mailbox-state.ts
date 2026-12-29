@@ -17,7 +17,7 @@ interface MailboxProjectGroup {
   items: MailboxItem[]
 }
 
-export function createMailboxState(view: MailboxView, disposed: () => boolean) {
+export function createMailboxState(view: () => MailboxView, disposed: () => boolean) {
   const now = useNowTick()
   const [query, setQuery] = createSignal("")
   const [searchOpen, setSearchOpen] = createSignal(false)
@@ -85,13 +85,16 @@ export function createMailboxState(view: MailboxView, disposed: () => boolean) {
   const activeCountText = createMemo(() =>
     appStore.connected && hasAcceptedMailbox() ? counts().active.toLocaleString(localeTag()) : undefined,
   )
+  const archivedCountText = createMemo(() =>
+    appStore.connected && hasAcceptedMailbox() ? counts().archived.toLocaleString(localeTag()) : undefined,
+  )
   const inboxLabel = () => {
     const count = activeCountText()
     return count === undefined ? t("mailbox.active") : `${t("mailbox.active")} (${count})`
   }
   const currentRequestScope = () => ({
     authority: currentAuthority(),
-    view,
+    view: view(),
     search: currentSearch() ? `${searchLocale()}\u0000${currentSearch()}` : "",
   })
   const retryUnavailable = () => loading() || !appStore.connected
@@ -228,7 +231,7 @@ export function createMailboxState(view: MailboxView, disposed: () => boolean) {
     panel: {
       refs, now, query, setQuery, searchOpen, items, cursor, counts, loading, loadingMore, markAllReadPending,
       deletePending, deletingMessageIDs, openingMessageID, selectedMessageIDs, expandedMessageIDs, currentSearch,
-      hasAcceptedMailbox, activeCountText,
+      hasAcceptedMailbox, activeCountText, archivedCountText,
       inboxLabel, retryUnavailable, baseLoadIssue, continuationUnavailable, searchKeyboardHintID, canBrowseMessages,
       canBrowseSearchResults, messageNavigation, continuationIssue, projectDirectories, projectGroup, projectOpen,
       selectedCount, visibleMessageIDs, allVisibleSelected, someVisibleSelected, setProjectOpen, setMessageSelected,

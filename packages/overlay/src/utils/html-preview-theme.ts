@@ -323,6 +323,15 @@ function previewBridgeScript(adaptive: boolean, initialScheme: "light" | "dark")
   return themeStyle + script
 }
 
+export function injectAdaptiveHtmlThemeBridge(html: string, initialScheme: "light" | "dark"): string {
+  const metadata = previewMetadata(html)
+  if (!metadata.adaptive) return html
+  const bridge =
+    `<style id="oc-theme-bridge">:root,body{color-scheme:${initialScheme} !important;}</style>` +
+    `<script>(function(){const s=document.getElementById("oc-theme-bridge");const f=(${previewThemeScheme.toString()});window.addEventListener("message",function(e){const m=f(e,window.parent,"${HTML_PREVIEW_THEME_MESSAGE}");if(m&&s)s.textContent=":root,body{color-scheme:"+m+" !important;}"})})()</script>`
+  return html.slice(0, metadata.offset) + bridge + html.slice(metadata.offset)
+}
+
 export function prepareHtmlPreviewDocument(html: string, initialScheme: "light" | "dark"): string {
   const metadata = previewMetadata(html)
   const csp = `<meta http-equiv="Content-Security-Policy" content="${policy}">`

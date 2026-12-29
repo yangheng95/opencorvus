@@ -62,10 +62,16 @@ export function reconcileSubmittedCommandEcho(
 // Read echoed buffer cells only. The PTY stream does not advertise echo mode.
 export function captureTerminalCommands(term: Terminal, publish: (blocks: readonly TerminalCommandBlock[]) => void) {
   const tracker = createCommandBlockTracker()
-  let input: { marker: IMarker; column: number; prompt: string; preOutput: boolean } | undefined
+  let input: {
+    marker: IMarker
+    column: number
+    prompt: string
+    preOutput: boolean
+    typedLeadingRedirect: boolean
+  } | undefined
   let submitted = false
   let hasRenderedOutput = false
-  let pendingMenuEcho: { command: string; buffered: string } | undefined
+  let pendingMenuEcho: { command: string; startMarker: IMarker; buffered: string } | undefined
   let output: { marker: IMarker; column: number } | undefined
   let executing = false
   const sync = () => publish(tracker.listBlocks())
@@ -75,6 +81,11 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
     input?.marker.dispose()
     input = undefined
     submitted = false
+  }
+
+  function clearPendingMenuEcho() {
+    pendingMenuEcho?.startMarker.dispose()
+    pendingMenuEcho = undefined
   }
 
   function isContinuedRow(row: number): boolean {
@@ -115,7 +126,7 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
     return false
   }
 
-  function beginInput() {
+  function beginInput(initialData = "") {
     resetInput()
     const marker = term.registerMarker()
     if (marker) {
@@ -125,8 +136,42 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
         column: term.buffer.active.cursorX,
         prompt,
         preOutput: !prompt && !hasRenderedOutput,
+        typedLeadingRedirect: initialData.trimStart().startsWith(">"),
       }
     }
+  }
+
+  function readLogicalLineForSubmission(startRow: number, endRow: number, markerLine: number, markerCol: number): string {
+    const buffer = term.buffer.active
+    let logicalStart = startRow
+    while (logicalStart > 0 && isContinuedRow(logicalStart)) {
+      logicalStart -= 1
+    }
+    // Always read from column 0 of the logical line when a prompt was observed
+    // (or wrapped before the marker) so terminal resize/font-size reflow never
+    // leaves a trailing prompt delimiter inside the extracted command slice.
+    let fullLine = ""
+    for (let i = logicalStart; i <= endRow; i++) {
+      const line = buffer.getLine(i)
+      if (!line) break
+      fullLine += line.translateToString(i === endRow, 0)
+    }
+    if (input?.prompt) {
+      const extracted = extractSubmittedCommandAndPrompt(fullLine, input.prompt, {
+        stripReflowPromptTail: !input.typedLeadingRedirect,
+      })
+      if (extracted.command !== fullLine.trim() || logicalStart < markerLine || markerCol === 0) {
+        return fullLine
+      }
+    }
+    const fromCol = startRow === markerLine ? markerCol : 0
+    let text = ""
+    for (let i = startRow; i <= endRow; i++) {
+      const line = buffer.getLine(i)
+      if (!line) break
+      text += line.translateToString(i === endRow, i === startRow ? fromCol : 0)
+    }
+    return text
   }
 
   function markOutput() {
@@ -158,13 +203,7 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
         endRow += 1
       }
       if (endRow >= cursorRow) return
-      const fromCol = row === markerLine ? markerCol : 0
-      let text = ""
-      for (let i = row; i <= endRow; i++) {
-        const line = buffer.getLine(i)
-        if (!line) break
-        text += line.translateToString(i === endRow, i === row ? fromCol : 0)
-      }
+      const text = readLogicalLineForSubmission(row, endRow, markerLine, markerCol)
       const trimmed = text.trim()
       // Windows ConPTY initializes fresh viewports with `\x1b[2J\x1b[H` plus
       // `rows - 1` blank `\r\n` feeds before `\x1b[H` and the first prompt.
@@ -173,7 +212,9 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
         row = endRow + 1
         continue
       }
-      const extracted = extractSubmittedCommandAndPrompt(text, input.prompt)
+      const extracted = extractSubmittedCommandAndPrompt(text, input.prompt, {
+        stripReflowPromptTail: !input.typedLeadingRedirect,
+      })
       if (input.preOutput && !extracted.prompt && endRow < MAX_PRE_OUTPUT_BANNER_ROW) {
         row = endRow + 1
         continue
@@ -204,13 +245,7 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
         logicalStart -= 1
       }
       const fromRow = logicalStart > markerLine ? logicalStart : markerLine
-      const fromCol = fromRow === markerLine ? markerCol : 0
-      let text = ""
-      for (let row = fromRow; row <= end; row++) {
-        const line = buffer.getLine(row)
-        if (!line || (row > fromRow && !isContinuedRow(row))) break
-        text += line.translateToString(row === end, row === fromRow ? fromCol : 0)
-      }
+      const text = readLogicalLineForSubmission(fromRow, end, markerLine, markerCol)
       const trimmed = text.trim()
       // Windows ConPTY initializes fresh viewports with `\x1b[2J\x1b[H` plus
       // `rows - 1` blank `\r\n` feeds before `\x1b[H` and the first prompt.
@@ -218,7 +253,9 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
       if (!input.prompt && !trimmed) {
         return
       }
-      const extracted = extractSubmittedCommandAndPrompt(text, input.prompt)
+      const extracted = extractSubmittedCommandAndPrompt(text, input.prompt, {
+        stripReflowPromptTail: !input.typedLeadingRedirect,
+      })
       const partialWrappedPrompt =
         !input.prompt &&
         !extracted.prompt &&
@@ -243,7 +280,7 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
   function flushPendingMenuEcho() {
     if (!pendingMenuEcho) return
     const pending = pendingMenuEcho
-    pendingMenuEcho = undefined
+    clearPendingMenuEcho()
     const reconciled = reconcileSubmittedCommandEcho(pending.command, pending.buffered, { flush: true })
     if (reconciled.status === "matched") {
       if (reconciled.remainder) tracker.appendOutput(reconciled.remainder)
@@ -259,8 +296,34 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
     if (!normal() || input || !output || tracker.latestBlock()?.status !== "running") return
     const buffer = term.buffer.active
     const end = buffer.baseY + buffer.cursorY
+    if (pendingMenuEcho) {
+      let start = pendingMenuEcho.startMarker.isDisposed ? 0 : pendingMenuEcho.startMarker.line
+      if (start === end) return
+      while (start > 0 && isContinuedRow(start)) {
+        start -= 1
+      }
+      let snapshot = ""
+      for (let row = end; row >= start && snapshot.length < TERMINAL_BLOCK_OUTPUT_LIMIT; row--) {
+        const line = buffer.getLine(row)
+        if (!line) break
+        const through = row === end ? buffer.cursorX : undefined
+        const wrapped = row < end && isContinuedRow(row + 1)
+        snapshot = line.translateToString(row < end && !wrapped, 0, through) + (row < end && !wrapped ? "\n" : "") + snapshot
+      }
+      pendingMenuEcho.buffered = snapshot
+      const reconciled = reconcileSubmittedCommandEcho(pendingMenuEcho.command, snapshot)
+      if (reconciled.status === "waiting") return
+      clearPendingMenuEcho()
+      markOutput()
+      if (reconciled.status === "matched") {
+        if (reconciled.remainder) tracker.appendOutput(reconciled.remainder)
+      } else if (reconciled.text) {
+        tracker.appendOutput(reconciled.text)
+      }
+      return
+    }
     const start = output.marker.isDisposed ? 0 : output.marker.line
-    if (start === end && (pendingMenuEcho || buffer.cursorX <= output.column)) return
+    if (start === end && buffer.cursorX <= output.column) return
     let text = ""
     for (let row = end; row >= start && text.length < TERMINAL_BLOCK_OUTPUT_LIMIT; row--) {
       const line = buffer.getLine(row)
@@ -269,19 +332,6 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
       const through = row === end ? buffer.cursorX : undefined
       const wrapped = row < end && isContinuedRow(row + 1)
       text = line.translateToString(row < end && !wrapped, from, through) + (row < end && !wrapped ? "\n" : "") + text
-    }
-    if (pendingMenuEcho) {
-      pendingMenuEcho.buffered += text
-      const reconciled = reconcileSubmittedCommandEcho(pendingMenuEcho.command, pendingMenuEcho.buffered)
-      markOutput()
-      if (reconciled.status === "waiting") return
-      pendingMenuEcho = undefined
-      if (reconciled.status === "matched") {
-        if (reconciled.remainder) tracker.appendOutput(reconciled.remainder)
-      } else if (reconciled.text) {
-        tracker.appendOutput(reconciled.text)
-      }
-      return
     }
     tracker.appendOutput(text)
     markOutput()
@@ -309,7 +359,7 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
       if (input) captureEcho(term.buffer.active.baseY + term.buffer.active.cursorY)
       resetInput()
       executing = true
-      pendingMenuEcho = undefined
+      clearPendingMenuEcho()
       markOutput()
     }
     tracker.handleOscMarker(marker)
@@ -321,7 +371,7 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
     output?.marker.dispose()
     output = undefined
     hasRenderedOutput = false
-    pendingMenuEcho = undefined
+    clearPendingMenuEcho()
     executing = false
     tracker.clear()
     sync()
@@ -333,13 +383,15 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
         resetInput()
         return
       }
-      if (!input && (/^[^\x00-\x1f\x7f]/.test(data) || /^\x1b\[(?:[AB]|200~)/.test(data))) beginInput()
+      if (!input && (/^[^\x00-\x1f\x7f]/.test(data) || /^\x1b\[(?:[AB]|200~)/.test(data))) beginInput(data)
       if (input && data.includes("\r")) submitted = true
     },
     onCommand(command: string) {
       if (!normal()) return
       resetInput()
-      pendingMenuEcho = command.trim() ? { command: command.trim(), buffered: "" } : undefined
+      clearPendingMenuEcho()
+      const trimmed = command.trim()
+      pendingMenuEcho = trimmed ? { command: trimmed, startMarker: term.registerMarker(), buffered: "" } : undefined
       markOutput()
       tracker.recordSubmittedCommand(command, Date.now(), currentPrompt())
       sync()
@@ -359,6 +411,7 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
     clear,
     dispose() {
       resetInput()
+      clearPendingMenuEcho()
       output?.marker.dispose()
       lineFeed.dispose()
       bufferChange.dispose()

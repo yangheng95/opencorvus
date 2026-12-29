@@ -44,20 +44,48 @@ export function parseOscShellMarker(oscNumber: 133 | 633, data: string): OscShel
 export function extractSubmittedCommandAndPrompt(
   rawCommand: string,
   observedPrompt = "",
+  options: { stripReflowPromptTail?: boolean } = {},
 ): { command: string; prompt: string } {
-  if (observedPrompt) return { command: rawCommand.trim(), prompt: observedPrompt }
+  const stripPromptTail = (candidate: string, promptText: string): string => {
+    const trimmed = candidate.trim()
+    if (!options.stripReflowPromptTail || !promptText.trimEnd().endsWith(">")) return trimmed
+    const dup = /^>\s+(.+)$/.exec(trimmed)
+    return dup ? dup[1]!.trim() : trimmed
+  }
   const normalized = rawCommand.replace(/^\s+/, "")
-  // Strip leading interactive shell prompts captured when typing starts before
-  // the shell renders its first prompt (e.g. PowerShell, cmd.exe, POSIX).
+  // Strip leading interactive shell prompts captured from the full logical row
+  // (including when typing starts before the first prompt or after ConPTY reflow).
   const promptPatterns = [
     /^(PS [^>\r\n]+>+\s+)(.+)$/,
     /^([A-Za-z]:\\[^>\r\n]*>\s*)(.+)$/,
     /^([^\s@\r\n]+@[^\s:\r\n]+:[^$#%\r\n]*[$#%]\s+)(.+)$/,
   ]
+  if (observedPrompt) {
+    if (rawCommand.startsWith(observedPrompt)) {
+      return {
+        command: stripPromptTail(rawCommand.slice(observedPrompt.length), observedPrompt),
+        prompt: observedPrompt,
+      }
+    }
+    const trimmedPrompt = observedPrompt.trim()
+    if (trimmedPrompt && normalized.startsWith(trimmedPrompt)) {
+      return {
+        command: stripPromptTail(normalized.slice(trimmedPrompt.length), observedPrompt),
+        prompt: observedPrompt,
+      }
+    }
+    for (const pattern of promptPatterns) {
+      const match = pattern.exec(normalized)
+      if (match) {
+        return { command: stripPromptTail(match[2]!, match[1]!), prompt: match[1]! }
+      }
+    }
+    return { command: stripPromptTail(rawCommand, observedPrompt), prompt: observedPrompt }
+  }
   for (const pattern of promptPatterns) {
     const match = pattern.exec(normalized)
     if (match) {
-      return { command: match[2]!.trim(), prompt: match[1]! }
+      return { command: stripPromptTail(match[2]!, match[1]!), prompt: match[1]! }
     }
   }
   return { command: rawCommand.trim(), prompt: "" }

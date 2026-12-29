@@ -80,8 +80,10 @@ export function editDelimitedDocument(doc: DelimitedDocument, edit: TableEdit, o
       throw new DelimitedTableLimitError()
     const row = Array<string>(width).fill("")
     const last = ranges.at(-1)
-    const first = ranges[0]
-    const separator = format === "csv" ? "\r\n" : (first && source.slice(first.to, first.end)) || "\n"
+    const existingSeparator = ranges
+      .map((range) => source.slice(range.to, range.end))
+      .find((value) => value.length > 0)
+    const separator = existingSeparator || (format === "csv" ? "\r\n" : "\n")
     // An empty file needs a real, empty header before its first data record.
     if (!last) expected.push([""])
     expected.push(row)

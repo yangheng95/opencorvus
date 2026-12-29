@@ -1,6 +1,8 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js"
 import { isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
+import { appliedColorScheme, observeAppliedTheme } from "../services/theme"
 import { currentFileDocumentEntry, openFileReference, selectedFileTarget, type FileContent, type FileEditorTarget } from "../services/file-workbench"
+import { HTML_PREVIEW_THEME_MESSAGE, injectAdaptiveHtmlThemeBridge } from "../utils/html-preview-theme"
 import { openImagePreview } from "../services/image-preview"
 import type { createDocumentReads } from "../services/shared-resource-read"
 import {
@@ -165,6 +167,15 @@ function WorkspaceHtmlPreviewEntry(props: WorkspaceHtmlPreviewProps) {
     requested.delete(index)
   }
 
+  const postCurrentScheme = () => {
+    const scheme = appliedColorScheme()
+    frame?.contentWindow?.postMessage({ type: HTML_PREVIEW_THEME_MESSAGE, scheme }, "*")
+  }
+
+  onCleanup(observeAppliedTheme(() => {
+    postCurrentScheme()
+  }))
+
   function replaceDocument(page?: ProjectMarkup) {
     setPendingPage(undefined)
     textEdited = false
@@ -175,7 +186,7 @@ function WorkspaceHtmlPreviewEntry(props: WorkspaceHtmlPreviewProps) {
     for (const index of requested.keys()) releaseImage(index)
     displayed = page
     revision++
-    setDocument(page && previewDocument(page, revision))
+    setDocument(page ? injectAdaptiveHtmlThemeBridge(previewDocument(page, revision), untrack(appliedColorScheme)) : undefined)
   }
 
   function present(page: ProjectMarkup) {
@@ -430,7 +441,7 @@ function WorkspaceHtmlPreviewEntry(props: WorkspaceHtmlPreviewProps) {
     if (target.sourceAbsolutePath || target.attachment) {
       setLoadingDependencies(false)
       if (displayed) replaceDocument()
-      setDocument(draft)
+      setDocument(injectAdaptiveHtmlThemeBridge(draft, untrack(appliedColorScheme)))
       setReady(true)
       queueMicrotask(() => focusFrameOnReady(false))
       return
@@ -549,7 +560,7 @@ function WorkspaceHtmlPreviewEntry(props: WorkspaceHtmlPreviewProps) {
       </Show>
       <Show when={document() !== undefined}>
         <iframe ref={mountFrame} class="file-editor-html-preview" inert={!props.active || !ready()} title={props.title} sandbox="allow-scripts allow-forms"
-          referrerPolicy="no-referrer" srcdoc={document()} />
+          referrerPolicy="no-referrer" srcdoc={document()} onLoad={postCurrentScheme} />
       </Show>
     </>
   )

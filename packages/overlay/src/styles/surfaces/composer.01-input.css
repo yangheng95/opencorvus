@@ -332,9 +332,9 @@
 }
 
 .chat-input:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 34%, var(--border-strong));
+  border-color: color-mix(in srgb, var(--accent) 52%, var(--border-strong));
   box-shadow:
-    0 0 0 calc(3px * var(--ui-scale)) color-mix(in srgb, var(--accent-ring) 64%, transparent),
+    inset 0 0 0 calc(2px * var(--ui-scale)) color-mix(in srgb, var(--accent-ring) 72%, transparent),
     var(--shadow-composer);
 }
 

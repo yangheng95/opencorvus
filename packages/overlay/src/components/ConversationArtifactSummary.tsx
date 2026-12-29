@@ -141,37 +141,39 @@ export function ConversationArtifactSummary(props: { onContentChanged?: () => vo
               <ChangeLineStats {...totals()} labelled aggregate />
             </span>
           </div>
-          <Show when={contextNotes().length > 0}>
-            <Tooltip.Root placement="top" fitViewport>
-              <Tooltip.Trigger
-                as={Button}
-                type="button"
-                variant="ghost"
-                size="sm"
-                tone="neutral"
-                class="conversation-artifact-summary__notice"
-                aria-label={contextNotes().join(" ")}
-              >
-                <Icon name="info-circle" size="standard" />
-              </Tooltip.Trigger>
-              <Tooltip.Portal>
-                <Tooltip.Content class="conversation-artifact-summary__tooltip">
-                  <For each={contextNotes()}>{(note) => <p>{note}</p>}</For>
-                </Tooltip.Content>
-              </Tooltip.Portal>
-            </Tooltip.Root>
-          </Show>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            tone="neutral"
-            class="conversation-artifact-summary__review"
-            data-ui="conversation-artifact-review"
-            onClick={requestReviewPanel}
-          >
-            {t("chat.artifacts.review")}
-          </Button>
+          <div class="conversation-artifact-summary__actions">
+            <Show when={contextNotes().length > 0}>
+              <Tooltip.Root placement="top" fitViewport>
+                <Tooltip.Trigger
+                  as={Button}
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  tone="neutral"
+                  class="conversation-artifact-summary__notice"
+                  aria-label={contextNotes().join(" ")}
+                >
+                  <Icon name="info-circle" size="standard" />
+                </Tooltip.Trigger>
+                <Tooltip.Portal>
+                  <Tooltip.Content class="conversation-artifact-summary__tooltip">
+                    <For each={contextNotes()}>{(note) => <p>{note}</p>}</For>
+                  </Tooltip.Content>
+                </Tooltip.Portal>
+              </Tooltip.Root>
+            </Show>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              tone="neutral"
+              class="conversation-artifact-summary__review"
+              data-ui="conversation-artifact-review"
+              onClick={requestReviewPanel}
+            >
+              {t("chat.artifacts.review")}
+            </Button>
+          </div>
         </header>
         <div class="conversation-artifact-summary__section">
           <div class="conversation-artifact-summary__files">

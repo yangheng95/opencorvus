@@ -1,5 +1,5 @@
 import { ListboxRoot } from "./ui/Listbox"
-import { createMemo, For, Show } from "solid-js"
+import { createMemo, createSignal, For, Show } from "solid-js"
 import { Virtualizer } from "virtua/solid"
 import { formatNumber, localeTag, t, tc } from "../utils/i18n"
 import { isImeKeyboardEvent } from "../utils/keyboard"
@@ -45,6 +45,7 @@ export function FileChangesView(props: FileChangesViewProps) {
     onFilterKeyDown,
   } = createFileChangesModel(props)
 
+  const [narrowFiltersOpen, setNarrowFiltersOpen] = createSignal(false)
   const hasActiveFilter = createMemo(
     () =>
       Boolean(filterQuery().trim()) ||
@@ -52,6 +53,7 @@ export function FileChangesView(props: FileChangesViewProps) {
       hideNonTextFiles() ||
       hideReviewed(),
   )
+  const narrowFiltersExpanded = createMemo(() => narrowFiltersOpen() || hasActiveFilter())
   const distinctFileCount = createMemo(() => new Set(allRows().map((row) => row.item.file)).size)
   const unreviewedTargetCount = createMemo(() => {
     const scopeRows = hasActiveFilter() ? filteredRows() : allRows()
@@ -217,6 +219,23 @@ export function FileChangesView(props: FileChangesViewProps) {
               </span>
             )}
           </Show>
+          <Show when={showList() && fileListVisible() && (shouldShowFilter() || allRows().length > 0)}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              tone={hasActiveFilter() ? "accent" : "neutral"}
+              class="changes-narrow-filters-toggle"
+              data-ui="changes-filters-toggle"
+              aria-expanded={narrowFiltersExpanded()}
+              aria-controls={fileControlsID}
+              title={t("files.status_filter_label")}
+              onClick={() => setNarrowFiltersOpen((open) => !open)}
+            >
+              <Icon name="search" size="compact" decorative />
+              <span>{t("files.status_filter_label")}</span>
+            </Button>
+          </Show>
           <Popover.Root placement="bottom-end" gutter={6} fitViewport>
             <Popover.Trigger as={Button} type="button" class="changes-reading-guide-trigger" variant="outline" size="sm" tone="neutral">
               <Icon name="info-circle" size="compact" decorative />
@@ -234,7 +253,12 @@ export function FileChangesView(props: FileChangesViewProps) {
         </div>
         <div class="changes-review-workspace" data-file-list-visible={showList() && fileListVisible()}>
           <Show when={showList()}>
-            <div id={fileControlsID} class="changes-file-controls" hidden={!fileListVisible()}>
+            <div
+              id={fileControlsID}
+              class="changes-file-controls"
+              data-narrow-open={String(narrowFiltersExpanded())}
+              hidden={!fileListVisible()}
+            >
               <Show when={shouldShowFilter()}>
                 <div class="changes-toolbar">
                   <SearchField
