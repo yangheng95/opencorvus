@@ -1,4 +1,5 @@
 import { Bus } from "@/bus"
+import type { ExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { DEFAULT_SUBAGENT_WAIT_MS, MAX_SUBAGENT_WAIT_MS } from "./harness-protocol"
 import { createInstanceState } from "@/project/instance-state"
@@ -415,6 +416,7 @@ export async function cancelManagedRun(input: {
   readonly parentSessionID: string
   readonly sessionID: string
   readonly reason?: string
+  readonly cancellation?: Partial<ExecutionCancellationOrigin>
 }): Promise<{ snapshot: ManagedSubagentRunSnapshot; cancelled: boolean }> {
   const store = managedSubagentStore()
   const entry = resolveManagedRuns(store, input.parentSessionID, new Set([input.sessionID])).get(input.sessionID)
@@ -425,8 +427,8 @@ export async function cancelManagedRun(input: {
   }
   const requested = entry.status === "running" && !entry.handle.signal.aborted
   if (entry.status === "running") {
-    const reason = input.reason ?? `Cancelled by parent session ${input.parentSessionID}`
-    if (requested) await entry.handle.cancel({ reason })
+    const reason = input.cancellation?.reason ?? input.reason ?? `Cancelled by parent session ${input.parentSessionID}`
+    if (requested) await entry.handle.cancel({ ...input.cancellation, reason })
     if (entry.status === "running") {
       using local = observeSettlements(store, [entry])
       await local.promise

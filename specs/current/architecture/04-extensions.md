@@ -1536,7 +1536,7 @@ OpenCorvus 作为 client / host 接入外部或 package-scoped MCP server，并�
 授予的工具暴露给 Agent。Task 调度使用内部 projected-agent runtime。原生 `builtin:browser-use` 的常驻 Playwright Sidecar Page 是浏览、ARIA 快照、截图、诊断和 Overlay 实时画面（CDP Screencast）的唯一页面事实源。
 
 `POST /mcp` 将请求中的连接原名用作项目配置、连接状态和凭据事务的同一个键。新增或更新要求
-名称至少含一个非空白字符，首尾空白参与名称匹配。相同原名完整替换该连接的定义，包括切换本地与远程类型。命令行注册和服务接口共用配置文件的写入、校验与运行时结算。普通配置补丁仍按字段合并。事务提交前比较实际配置
+名称非空且不含首尾空白字符（拒绝空字符串与首尾留白）。相同原名完整替换该连接的定义，包括切换本地与远程类型。命令行注册和服务接口共用配置文件的写入、校验与运行时结算。普通配置补丁仍按字段合并。事务提交前比较实际配置
 展开与该次字面补丁的预期结果，返回 `mcp_configuration_projection_changed` 表示无法按原值保存。
 
 Local MCP form arguments preserve the authored argument sequence, including an
@@ -1805,7 +1805,7 @@ Computer Use 作为 `ExtensionHost` 的一等原生扩展（`src/computer-use/ex
 
 ### 通用项目 MCP 连接契约
 
-项目 MCP 连接的接入和发现只接纳项目配置中显式声明的外部 MCP 服务器（不再保留内置 `browser` / `computer` 伪 MCP 保留名）。公开连接及授权操作在 `/mcp/connect`、`/mcp/disconnect`、`/mcp/auth`、`/mcp/auth/authenticate`、`/mcp/auth/callback` 的 JSON 请求体接受精确 `name`，空字符串表示真实的空名。手动完成授权另携带 `code` 和 `state`，浏览器本地 redirect 仍由 `/mcp/oauth/callback` broker 按 state 管理。
+项目 MCP 连接的接入和发现只接纳项目配置中显式声明的外部 MCP 服务器（不再保留内置 `browser` / `computer` 伪 MCP 保留名）。公开连接及授权操作在 `/mcp/connect`、`/mcp/disconnect`、`/mcp/auth`、`/mcp/auth/authenticate`、`/mcp/auth/callback` 的 JSON 请求体接受规范非空、无首尾空白的 `name`（与配置写入共用同一名称契约，拒绝空字符串与首尾留白）。手动完成授权另携带 `code` 和 `state`，浏览器本地 redirect 仍由 `/mcp/oauth/callback` broker 按 state 管理。
 连接、断开、授权启动及当前项目提示和资源读取先等待本项目已观察配置的运行态结算。具名操作以同一精确连接配置和代际执行，遇到操作中的配置更换返回 `MCPConnectionConfigurationChangedError`。
 Conversation capability catalog 由唯一 `mcp-config` owner 一次发布外部 configured server 与当前精确投影的 MCP tool 完整集合，重复 owner 继续失败关闭。`tool` 与 `mcp_tool` 是不同 canonical kind；跨类型搜索使用 `next_owner_kinds:["call_tool"]`，禁止 generic source merge、kind alias 或隐藏扩展。
 

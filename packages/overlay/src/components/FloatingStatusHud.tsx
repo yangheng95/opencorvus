@@ -32,7 +32,8 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
     showActivityPill, hasUsageTokens, partialUsage, showUsagePill, speedPillText, throughputLatestDetail,
     throughputBasisTitle, throughputAverageRateText, throughputAverageDetail, throughputFirstTokenText,
     showContextMeter, shouldRenderDock, usageScopeLabel, usageTotalCompact, usageTotalExact,
-    cacheHitPillText, cacheHitHealthy, contextReading, contextFiguresTitle, contextProvenance, ringStrokeDasharray, topTools,
+    cacheHitPillText, cacheHitHealthy, contextReading, contextFiguresTitle, contextProvenance,
+    contextUnavailableKey, ringStrokeDasharray, topTools,
     isCategoryOpen, toggleCategory, setPillOpen, handleScopeSwitch, handleOpenFullUsage,
     renderCategoryBreakdown,
   } = createHudModel(props)
@@ -458,11 +459,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                   when={snapshot().context.hasComposition}
                   fallback={
                     <div class="oc-ctx-dialog__unavailable" data-ui="floating-status-hud-context-unavailable" role="status">
-                      {t(
-                        snapshot().context.usedTokens > 0
-                          ? "floating_hud.ctx.breakdown_unavailable"
-                          : "floating_hud.ctx.no_breakdown_yet",
-                      )}
+                      {t(contextUnavailableKey())}
                     </div>
                   }
                 >

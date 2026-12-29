@@ -459,11 +459,21 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
     }
 
     if (action === "cancel") {
+      const reason = `Interrupted via delegate_agent(action="cancel") by parent session ${parent.id}`
       const { snapshot, worktree, ...receipt } = await cancelManagedSubagent({
         delivery: ctx.delivery,
         parentSessionID: parent.id,
         sessionID: input.session_id!,
-        reason: `Interrupted via delegate_agent(action="cancel") by parent session ${parent.id}`,
+        reason,
+        cancellation: {
+          actor: "runtime",
+          source: "delegate_agent.cancel",
+          surface: "agent",
+          requestID: ctx.callID,
+          reason,
+          messageID: ctx.messageID,
+          toolCallID: ctx.callID,
+        },
       })
       return {
         title: receipt.cancelled ? `Cancelled ${receipt.session_id}` : `Already settled ${receipt.session_id}`,
@@ -505,11 +515,21 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
     }
 
     if (action === "discard") {
+      const reason = `Discarded via delegate_agent(action="discard") by parent session ${parent.id}`
       const { snapshot, ...receipt } = await discardManagedSubagent({
         delivery: ctx.delivery,
         parentSessionID: parent.id,
         sessionID: input.session_id!,
-        reason: `Discarded via delegate_agent(action="discard") by parent session ${parent.id}`,
+        reason,
+        cancellation: {
+          actor: "runtime",
+          source: "delegate_agent.discard",
+          surface: "agent",
+          requestID: ctx.callID,
+          reason,
+          messageID: ctx.messageID,
+          toolCallID: ctx.callID,
+        },
       })
       return {
         title: `Discarded ${receipt.session_id}`,

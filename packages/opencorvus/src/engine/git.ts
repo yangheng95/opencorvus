@@ -142,9 +142,28 @@ async function admitCheckpoint(task: TaskRow, input: Parameters<typeof beginChec
         const settled = checkpointOutcome(task.id, input.operationKey)
         if (settled) return settled
         const result = await recoverPhysicalCheckpoint(task, request)
-        if (!result) throw error
-        lease.assertOwned()
-        return EngineGit.reconcileCheckpoint({ requestID: request.id, result })
+        if (result) {
+          lease.assertOwned()
+          return EngineGit.reconcileCheckpoint({ requestID: request.id, result })
+        }
+        // Holding both the Task checkpoint lease and the repository tree lock
+        // proves no prior baseline writer is still alive. If no physical anchor
+        // was published before interruption, this baseline request can never be
+        // retroactively completed; settle it explicitly as baseline_unavailable
+        // rather than throwing unknown outcome on every subsequent wake.
+        if (request.stage === "baseline") {
+          lease.assertOwned()
+          return EngineGit.reconcileCheckpoint({
+            requestID: request.id,
+            result: {
+              error: `Git baseline checkpoint ${request.id} was interrupted before publishing a repository anchor`,
+              disposition: "baseline_unavailable",
+              unrecoverable: true,
+              time: Date.now(),
+            },
+          })
+        }
+        throw error
       }))
     return { request, outcome, cancelled: false as const }
   }
