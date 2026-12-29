@@ -41,13 +41,13 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/global/composer-references` | 列出全局输入框可用的引用 错误: `RequestOriginForbiddenError`, `UnauthorizedError`, `UnknownError`. | `global.composerReferences` |
 | GET | `/global/config` | 读取全局配置 错误: `BadRequestError`, `ConfigInvalidError`, `ConfigJsonError`, `ConfigReadError`, `NonCanonicalConfigFileError`, `RequestOriginForbiddenError`, `UnauthorizedError`. | `global.config.get` |
 | PATCH | `/global/config` | 更新全局配置 错误: `AuthReadError`, `BadRequestError`, `ConfigJsonError`, `ConfigReadError`, `GlobalConfigCommittedReconcileError`, `NonCanonicalConfigFileError`, `ProviderModelNotFoundError`, `RequestOriginForbiddenError`, `UnauthorizedError`. | `global.config.update` |
-| POST | `/global/dispose` | 释放全局实例 错误: `OwnedPromptControllersError`, `RequestOriginForbiddenError`, `UnauthorizedError`. | `global.dispose` |
+| POST | `/global/dispose` | 释放全局实例 错误: `BadRequestError`, `OwnedPromptControllersError`, `RequestOriginForbiddenError`, `UnauthorizedError`. | `global.dispose` |
 | GET | `/global/event` | 获取全局事件 错误: `RequestOriginForbiddenError`, `UnauthorizedError`, `UnknownError`. | `global.event` |
 | GET | `/global/health` | 检查服务健康状态 错误: `RequestOriginForbiddenError`, `UnauthorizedError`. | `global.health` |
 | GET | `/global/mcp/discovery` | 扫描全局外部 MCP 服务配置 错误: `BadRequestError`, `RequestOriginForbiddenError`, `UnauthorizedError`. | `global.mcp.discovery.scan` |
 | POST | `/global/mcp/discovery/dismiss` | 按指纹忽略全局 MCP 发现提示 请求体: `fingerprints`, `restore`; 错误: `BadRequestError`, `RequestOriginForbiddenError`, `UnauthorizedError`. | `global.mcp.discovery.dismiss` |
 | POST | `/global/mcp/discovery/import` | 将发现的外部 MCP 服务导入全局配置 请求体: `items`, `targetScope`; 错误: `BadRequestError`, `McpDiscoveryTargetNotFoundError`, `RequestOriginForbiddenError`, `UnauthorizedError`. | `global.mcp.discovery.import` |
-| POST | `/global/projects/anonymous` | 创建匿名项目 错误: `RequestOriginForbiddenError`, `UnauthorizedError`. | `global.projects.anonymous` |
+| POST | `/global/projects/anonymous` | 创建匿名项目 错误: `BadRequestError`, `RequestOriginForbiddenError`, `UnauthorizedError`. | `global.projects.anonymous` |
 | GET | `/global/projects/check-directory` | 检查现有工作区目录 必填查询参数 `path`; 错误: `BadRequestError`, `InvalidDirectoryError`, `ProjectDirectoryIntegrityError`, `RequestOriginForbiddenError`, `UnauthorizedError`, `UnknownError`. | `global.projects.checkDirectory` |
 | GET | `/global/projects/discover` | 查找本地 OpenCorvus 项目 错误: `BadRequestError`, `RequestOriginForbiddenError`, `UnauthorizedError`, `UnknownError`. | `global.projects.discover` |
 | GET | `/global/providers` | 列出新建全局任务可用的模型服务商 错误: `BadRequestError`, `RequestOriginForbiddenError`, `UnauthorizedError`. | `global.providers.list` |

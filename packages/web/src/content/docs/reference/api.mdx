@@ -41,13 +41,13 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/global/composer-references` | List global Composer references Errors: `RequestOriginForbiddenError`, `UnauthorizedError`, `UnknownError`. | `global.composerReferences` |
 | GET | `/global/config` | Get global configuration Errors: `BadRequestError`, `ConfigInvalidError`, `ConfigJsonError`, `ConfigReadError`, `NonCanonicalConfigFileError`, `RequestOriginForbiddenError`, `UnauthorizedError`. | `global.config.get` |
 | PATCH | `/global/config` | Update global configuration Errors: `AuthReadError`, `BadRequestError`, `ConfigJsonError`, `ConfigReadError`, `GlobalConfigCommittedReconcileError`, `NonCanonicalConfigFileError`, `ProviderModelNotFoundError`, `RequestOriginForbiddenError`, `UnauthorizedError`. | `global.config.update` |
-| POST | `/global/dispose` | Dispose instance Errors: `OwnedPromptControllersError`, `RequestOriginForbiddenError`, `UnauthorizedError`. | `global.dispose` |
+| POST | `/global/dispose` | Dispose instance Errors: `BadRequestError`, `OwnedPromptControllersError`, `RequestOriginForbiddenError`, `UnauthorizedError`. | `global.dispose` |
 | GET | `/global/event` | Get global events Errors: `RequestOriginForbiddenError`, `UnauthorizedError`, `UnknownError`. | `global.event` |
 | GET | `/global/health` | Get health Errors: `RequestOriginForbiddenError`, `UnauthorizedError`. | `global.health` |
 | GET | `/global/mcp/discovery` | Scan global external MCP server configurations Errors: `BadRequestError`, `RequestOriginForbiddenError`, `UnauthorizedError`. | `global.mcp.discovery.scan` |
 | POST | `/global/mcp/discovery/dismiss` | Dismiss global external MCP discovery prompt fingerprints Body: `fingerprints`, `restore`; Errors: `BadRequestError`, `RequestOriginForbiddenError`, `UnauthorizedError`. | `global.mcp.discovery.dismiss` |
 | POST | `/global/mcp/discovery/import` | Import discovered external MCP servers into global configuration Body: `items`, `targetScope`; Errors: `BadRequestError`, `McpDiscoveryTargetNotFoundError`, `RequestOriginForbiddenError`, `UnauthorizedError`. | `global.mcp.discovery.import` |
-| POST | `/global/projects/anonymous` | Create an anonymous project Errors: `RequestOriginForbiddenError`, `UnauthorizedError`. | `global.projects.anonymous` |
+| POST | `/global/projects/anonymous` | Create an anonymous project Errors: `BadRequestError`, `RequestOriginForbiddenError`, `UnauthorizedError`. | `global.projects.anonymous` |
 | GET | `/global/projects/check-directory` | Check an existing workspace directory Required query parameters `path`; Errors: `BadRequestError`, `InvalidDirectoryError`, `ProjectDirectoryIntegrityError`, `RequestOriginForbiddenError`, `UnauthorizedError`, `UnknownError`. | `global.projects.checkDirectory` |
 | GET | `/global/projects/discover` | Discover local OpenCorvus projects Errors: `BadRequestError`, `RequestOriginForbiddenError`, `UnauthorizedError`, `UnknownError`. | `global.projects.discover` |
 | GET | `/global/providers` | List providers for a new global task Errors: `BadRequestError`, `RequestOriginForbiddenError`, `UnauthorizedError`. | `global.providers.list` |
