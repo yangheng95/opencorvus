@@ -53,9 +53,20 @@ export const getUsage = fn(
       input.usage.outputTokenDetails?.reasoningTokens,
       rawCompletionDetails?.reasoning_tokens,
     ].every(validOptionalCount)
-    const rawCountsValid = rawInputCountsValid && rawOutputCountsValid && validOptionalCount(input.usage.totalTokens)
+    const hasOpenAiStyleRawUsage =
+      rawUsage !== undefined &&
+      !("total_input_tokens" in rawUsage) &&
+      !("total_output_tokens" in rawUsage) &&
+      ("prompt_tokens" in rawUsage || "completion_tokens" in rawUsage || "total_tokens" in rawUsage)
+    const rawOpenAiBaseMeasured =
+      !hasOpenAiStyleRawUsage ||
+      (validIntCount(rawUsage.prompt_tokens) && validIntCount(rawUsage.completion_tokens))
+    const rawTotalTokens = rawUsage && "total_tokens" in rawUsage ? rawUsage.total_tokens : undefined
+    const rawTotalTokensValid = validOptionalCount(rawTotalTokens)
+    const rawCountsValid =
+      rawInputCountsValid && rawOutputCountsValid && validOptionalCount(input.usage.totalTokens) && rawTotalTokensValid
 
-    const baseMeasured = validIntCount(input.usage.inputTokens) && validIntCount(input.usage.outputTokens)
+    const baseMeasured = validIntCount(input.usage.inputTokens) && validIntCount(input.usage.outputTokens) && rawOpenAiBaseMeasured
     const inputTokens = safeInt(input.usage.inputTokens)
     const outputTokens = safeInt(input.usage.outputTokens)
     const reasoningTokens = safeInt(input.usage.outputTokenDetails?.reasoningTokens)
@@ -125,9 +136,14 @@ export const getUsage = fn(
     const effectiveReasoning = outputPartitionValid ? reasoningTokens : 0
     const total = effectiveInput + effectiveCacheRead + effectiveCacheWrite + effectiveOutput + effectiveReasoning
     const breakdownsTrusted = inputPartitionValid && outputPartitionValid
+    const rawTotalConsistent =
+      rawTotalTokens === undefined ||
+      rawTotalTokens === null ||
+      rawTotalTokens === total
     const measured =
       baseMeasured &&
       rawCountsValid &&
+      rawTotalConsistent &&
       breakdownsTrusted &&
       (reportedTotal == null ||
         reportedTotal === total ||

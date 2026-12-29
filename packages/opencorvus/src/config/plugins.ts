@@ -377,8 +377,17 @@ function readConfiguredPluginManifest(plugin: string) {
         { cause: error },
       )
     }
-    if (error instanceof SyntaxError || error instanceof Error) {
+    if (error instanceof SyntaxError) {
       throw new ConfigPaths.JsonError(
+        {
+          path: manifestPath,
+          message: error.message,
+        },
+        { cause: error },
+      )
+    }
+    if (error instanceof Error) {
+      throw new ConfigPaths.ReadError(
         {
           path: manifestPath,
           message: error.message,

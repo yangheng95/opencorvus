@@ -95,6 +95,12 @@ export async function writeProjectPatch(
     })
     const { projectDirectory, before, effective: candidate, source } = committed
     try {
+      // Ensure the owning project row is persisted before runtime listeners
+      // (such as ProjectMemoryOrganizer) react to Config.Event.ProjectChanged.
+      if (ProjectInstanceContext.tryUse()?.persisted === false) {
+        const { Instance } = await import("@/project/instance")
+        await Instance.ensureRegistered()
+      }
       await TestHooks.beforeProjectRuntimeSettlement?.({ directory: projectDirectory, config: candidate })
       await settleProjectRuntimeTransition({ directory: projectDirectory, before, after: candidate })
       // Project Config writers already own the exact project identity

@@ -594,6 +594,13 @@ export function WorkLedgerRoutes() {
                 // Metadata publications invalidate current reads without advancing a Protocol cursor.
                 sequence: 0,
               })
+              writeWorkLedgerEventData(writeData, {
+                type: "mailbox.changed",
+                sourceType: EngineEvent.TaskUpdated.type,
+                messageID: task.taskID,
+                taskID: task.taskID,
+                sequence: 0,
+              })
               return
             }
             const missionHandoffEvent = workLedgerGlobalBusMissionHandoffEvent(event)
@@ -622,6 +629,13 @@ export function WorkLedgerRoutes() {
                 directory: projectDeleted.worktree,
                 action: "removed",
                 sequence: 0,
+              })
+              writeWorkLedgerEventData(writeData, {
+                type: "mailbox.changed",
+                sourceType: Project.Event.Deleted.type,
+                messageID: projectDeleted.id,
+                taskID: null,
+                sequence: projectDeleted.time.deleted,
               })
               return
             }

@@ -416,6 +416,17 @@ export namespace ACP {
         if (input.state.variant !== undefined) input.state.variant = null
       }
       const base = `${model.providerID}/${model.modelID}`
+      if (!availableModels.has(base)) {
+        const provider = providers.find((entry) => entry.id === model.providerID)
+        const suggestions = provider
+          ? fuzzysort.go(model.modelID, Object.keys(provider.models), { limit: 3 }).map((match) => match.target)
+          : []
+        throw new Provider.ModelNotFoundError({
+          providerID: model.providerID,
+          modelID: model.modelID,
+          suggestions,
+        })
+      }
       const modes = {
         availableModes: selectableAcpModes(input.primarySurface, input.state.modeId),
         currentModeId: input.state.modeId,

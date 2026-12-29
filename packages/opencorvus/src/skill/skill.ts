@@ -332,7 +332,7 @@ export namespace Skill {
         if (stat.size <= MAX_FINGERPRINT_FILE_BYTES) {
           hash.update(await fs.readFile(target))
         }
-        if (entry.external) hash.update(await externalSupportingIdentity(target))
+        hash.update(await externalSupportingIdentity(target))
       } catch (error) {
         const code =
           error && typeof error === "object" && "code" in error

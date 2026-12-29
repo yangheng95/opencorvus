@@ -347,6 +347,17 @@ export namespace SkillManager {
           return { source, path: target, kind }
         }
         const definitions = await installDefinitions(kind, source, target)
+        const seenIncomingNames = new Map<string, string>()
+        for (const definition of definitions) {
+          const duplicatePath = seenIncomingNames.get(definition.name)
+          if (duplicatePath) {
+            throw new Skill.InvalidError({
+              path: definition.location ?? target,
+              message: `Skill name ${JSON.stringify(definition.name)} is defined more than once in ${source} (${duplicatePath} and ${definition.location ?? target}).`,
+            })
+          }
+          seenIncomingNames.set(definition.name, definition.location ?? target)
+        }
         // Always reject unresolved duplicate explicit skill identities across
         // the calling project, all registered projects, and global config before
         // publishing globally, independent of whether a policy was passed.

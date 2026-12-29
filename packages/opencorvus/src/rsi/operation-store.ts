@@ -221,8 +221,17 @@ export namespace RsiOperationStore {
           throw new RsiDomainError("idempotency_conflict")
         return { op: prior, created: false }
       }
-      const target = kind === "cancel" ? row(db, String(request.operationID)) : undefined
-      if (target && target.scope_key !== scope_key) throw new RsiDomainError("operation_not_found")
+      const target =
+        kind === "cancel"
+          ? db
+              .select()
+              .from(Ops)
+              .where(sql`${Ops.id} = ${String(request.operationID)} AND ${liveRsiOperation()}`)
+              .get()
+          : undefined
+      if (kind === "cancel" && (!target || target.scope_key !== scope_key)) {
+        throw new RsiDomainError("operation_not_found")
+      }
       if (target) {
         correlationID = target.correlation_id
         if (!["queued", "running", "reconciling", "staged"].includes(target.state)) {

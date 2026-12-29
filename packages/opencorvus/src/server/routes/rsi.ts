@@ -5,6 +5,8 @@ import { RsiEventFeed } from "@/rsi/event-feed"
 import { Hono, type Context, type MiddlewareHandler, type Next } from "hono"
 import { HTTPException } from "hono/http-exception"
 import { describeRoute, resolver } from "hono-openapi"
+import { Decimal } from "decimal.js"
+import { visit as visitJson } from "jsonc-parser"
 import { findDuplicateJsonObjectKey } from "../json-duplicate-key"
 import { attachJsonBodyRequiredMetadata, wrapQueryValidatorWithReservedKeys } from "../validator"
 import z from "zod"
@@ -127,6 +129,48 @@ const errors = Object.fromEntries(
   ]),
 )
 const rsiFatalUtf8Decoder = new TextDecoder("utf-8", { fatal: true })
+const RSI_BUDGET_LIMIT_KEYS = new Set([
+  "dailyBudgetUsd",
+  "operationLimitUsd",
+  "planLimitUsd",
+  "gatewayDailyLimitUsd",
+])
+
+function findInvalidRsiBudgetLiteral(text: string): string | undefined {
+  let depth = 0
+  let currentKey: string | undefined
+  let invalidKey: string | undefined
+  visitJson(text, {
+    onObjectBegin() {
+      depth++
+    },
+    onObjectEnd() {
+      if (depth === 1) currentKey = undefined
+      depth--
+    },
+    onObjectProperty(property) {
+      if (depth === 1) currentKey = property
+    },
+    onLiteralValue(value, offset, length) {
+      if (invalidKey !== undefined || depth !== 1 || !currentKey || !RSI_BUDGET_LIMIT_KEYS.has(currentKey)) return
+      if (typeof value !== "number") return
+      const raw = text.slice(offset, offset + length).trim()
+      if (raw.startsWith("-")) {
+        invalidKey = currentKey
+        return
+      }
+      try {
+        const micro = new Decimal(raw).mul(1_000_000)
+        if (!micro.isInteger() || micro.isNegative() || micro.gt(100_000 * 1_000_000)) {
+          invalidKey = currentKey
+        }
+      } catch {
+        invalidKey = currentKey
+      }
+    },
+  })
+  return invalidKey
+}
 
 function validator<T extends "json" | "query" | "param", S extends z.ZodType>(target: T, schema: S) {
   const inner = validate(target, schema, (result, c) => {
@@ -172,6 +216,13 @@ function validator<T extends "json" | "query" | "param", S extends z.ZodType>(ta
       return handleRsiDomainError(
         c,
         new RsiDomainError("invalid_request", {}, `Duplicate JSON object key at "${duplicateKey}"`),
+      )
+    }
+    const invalidBudgetKey = text ? findInvalidRsiBudgetLiteral(text) : undefined
+    if (invalidBudgetKey !== undefined) {
+      return handleRsiDomainError(
+        c,
+        new RsiDomainError("invalid_request", {}, `${invalidBudgetKey}: Budget limits must be whole microdollars`),
       )
     }
     return inner(c, next)

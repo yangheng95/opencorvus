@@ -240,7 +240,7 @@ const BASE_SELECT_SQL = sql`
     e.time_created,
     e.time_updated,
     pin.time_pinned AS time_pinned,
-    CASE WHEN e.owner_kind = 'task' THEN ${effectiveTaskArchivedAtSql("t")} ELSE COALESCE(os.time_archived, s.time_archived) END AS live_archived
+    CASE WHEN e.owner_kind = 'task' THEN COALESCE(${effectiveTaskArchivedAtSql("t")}, s.time_archived) ELSE COALESCE(os.time_archived, s.time_archived) END AS live_archived
 `
 
 function buildAliveConditions() {
@@ -360,7 +360,7 @@ export function listArtifactSpace(input: ArtifactSpaceListQuery = {}): ArtifactS
     const alive = buildAliveConditions()
     const archiveCond = includeArchived
       ? sql``
-      : sql`AND (CASE WHEN e.owner_kind = 'task' THEN ${effectiveTaskArchivedAtSql("t")} ELSE COALESCE(os.time_archived, s.time_archived) END) IS NULL`
+      : sql`AND (CASE WHEN e.owner_kind = 'task' THEN COALESCE(${effectiveTaskArchivedAtSql("t")}, s.time_archived) ELSE COALESCE(os.time_archived, s.time_archived) END) IS NULL`
     const forkCond = includeForkCopies ? sql`` : sql`AND e.is_fork_copy = 0`
     const ownerCond = input.ownerKind ? sql`AND e.owner_kind = ${input.ownerKind}` : sql``
     const sourceCond = input.sourceKind ? sql`AND e.source_kind = ${input.sourceKind}` : sql``
