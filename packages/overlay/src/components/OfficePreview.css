@@ -160,7 +160,19 @@
 }
 
 .office-preview[data-compact-find="true"] .office-preview__find-field {
-  flex: 1 1 calc(110px * var(--ui-scale));
+  flex: 1 1 0;
+  min-width: calc(72px * var(--ui-scale));
+  max-width: 100%;
+}
+
+.office-preview[data-compact-find="true"] .office-preview__find-field .oc-text-field__input {
+  flex: 1 1 0;
+  min-width: 0;
+  width: 0;
+}
+
+.office-preview[data-compact-find="true"] .office-preview__find-status {
+  flex: 0 0 auto;
 }
 
 .office-preview[data-compact-find="true"] .office-preview__stage {
