@@ -487,6 +487,11 @@
 }
 
 @container file-editor-pane (max-width: 559.98px) and (max-height: 460px) {
+  .file-editor-pane .md-outline {
+    flex: 0 0 auto;
+    min-height: calc(36px * var(--ui-scale));
+  }
+
   .file-editor-body[data-md-split="true"],
   .right-dock-body[data-split="true"] .file-editor-body[data-md-split="true"] {
     flex: 1 0 auto;

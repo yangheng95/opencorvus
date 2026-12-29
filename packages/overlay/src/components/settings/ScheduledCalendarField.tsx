@@ -476,6 +476,17 @@ function ScheduledCalendarPicker(props: {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !isPlainEscapeKey(event)) {
         event.stopPropagation()
+        return
+      }
+      if (event.key === "Tab") {
+        queueMicrotask(() => {
+          if (!picker().open) return
+          const active = document.activeElement
+          const popover = calendarGridRef?.closest<HTMLElement>(".automation-calendar-popover")
+          if (!popover || !(active instanceof Node) || !popover.contains(active)) {
+            picker().setOpen(false)
+          }
+        })
       }
     }
     window.addEventListener("keydown", onKeyDown, true)

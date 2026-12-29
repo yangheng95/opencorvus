@@ -257,9 +257,12 @@ export function createBrowserComputerPanel() {
               queueMicrotask(() => {
                 if (!mounted || !panelRef?.isConnected) return
                 if (!cdpEndpointInput?.isConnected) {
-                  panelRef
-                    .querySelector<HTMLInputElement>('.browser-extension-modes input[type="radio"]:checked')
-                    ?.focus({ preventScroll: true })
+                  const radio = panelRef.querySelector<HTMLInputElement>(
+                    '.browser-extension-modes input[type="radio"]:checked',
+                  )
+                  const visibleItem = radio?.closest<HTMLElement>(".oc-segmented__item") ?? radio
+                  visibleItem?.scrollIntoView({ block: "nearest", inline: "nearest" })
+                  radio?.focus({ preventScroll: true })
                 }
               })
             }

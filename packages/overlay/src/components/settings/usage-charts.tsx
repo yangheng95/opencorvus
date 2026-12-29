@@ -303,6 +303,13 @@ export function UsageActivityGrid(props: { data: UsageStatistics; section: () =>
     scroller.addEventListener("scroll", scheduleMeasure, { passive: true })
     let lastWidth = scroller.clientWidth
     let lastScrollWidth = scroller.scrollWidth
+    let pinnedRight = scroller.scrollWidth <= scroller.clientWidth ||
+      scroller.scrollLeft + scroller.clientWidth >= scroller.scrollWidth - 4
+    const trackRightEdge = () => {
+      pinnedRight = scroller.scrollWidth <= scroller.clientWidth ||
+        scroller.scrollLeft + scroller.clientWidth >= scroller.scrollWidth - 4
+    }
+    scroller.addEventListener("scroll", trackRightEdge, { passive: true })
     let resizeFrame = 0
     const observer =
       typeof ResizeObserver !== "undefined"
@@ -319,15 +326,22 @@ export function UsageActivityGrid(props: { data: UsageStatistics; section: () =>
               resizeFrame = 0
               if (!scroller.isConnected) return
               const active = scroller.ownerDocument.activeElement
-              if (!(active instanceof HTMLElement) || !scroller.contains(active)) return
-              revealRenderedListRow(active, scroller)
-              measureVisibleRange()
+              if (active instanceof HTMLElement && scroller.contains(active)) {
+                revealRenderedListRow(active, scroller)
+                measureVisibleRange()
+                return
+              }
+              if (pinnedRight && scroller.scrollWidth > scroller.clientWidth) {
+                scroller.scrollLeft = Math.max(0, scroller.scrollWidth - scroller.clientWidth)
+                measureVisibleRange()
+              }
             })
           })
         : undefined
     observer?.observe(scroller)
     if (timelineElement) observer?.observe(timelineElement)
     onCleanup(() => {
+      scroller.removeEventListener("scroll", trackRightEdge)
       scroller.removeEventListener("scroll", scheduleMeasure)
       observer?.disconnect()
       if (scrollFrame) cancelAnimationFrame(scrollFrame)

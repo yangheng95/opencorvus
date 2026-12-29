@@ -184,14 +184,15 @@ export function InstalledSkills(input: { model: SkillModel }) {
                   optionData={(option) => ({ "data-value": option.value })}
                 />
               </TextField.Root>
-              <TextField.Root as="label" invalid={skillForm.type === "url" && skillUrlError()}>
+              <TextField.Root invalid={skillForm.type === "url" && skillUrlError()}>
                 <TextField.Label>{t(`skill.source_field.${skillForm.type}.label`)}</TextField.Label>
-                <TextField.Root variant="group">
+                <div class="oc-text-field__group">
                   <TextField.Input
                     ref={(element) => (refs.skillInstallValueInput = element)}
                     class="mcp-mono-input"
                     data-ui="skill-install-value"
                     type={skillForm.type === "url" ? "url" : "text"}
+                    required
                     autocomplete="off"
                     autocapitalize="off"
                     value={skillForm.value}
@@ -217,7 +218,7 @@ export function InstalledSkills(input: { model: SkillModel }) {
                       {t("skill.browse_folder")}
                     </Button>
                   </Show>
-                </TextField.Root>
+                </div>
                 <Show when={skillForm.type === "url" && skillUrlError()}>
                   <TextField.ErrorMessage role="alert" data-ui="skill-install-url-error">
                     {t("skill.source_url_invalid")}

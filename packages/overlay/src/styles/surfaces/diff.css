@@ -57,18 +57,6 @@
   border-bottom: var(--oc-border-width) solid var(--border);
 }
 
-@container diff-comparison (max-width: 540px) {
-  .diff-text-comparison__toolbar {
-    position: static;
-  }
-}
-
-@media (max-height: 820px) {
-  .diff-text-comparison__toolbar {
-    position: static;
-  }
-}
-
 .diff-text-comparison__toolbar .oc-button[aria-pressed="false"] {
   --oc-button-color: var(--text-soft);
 }

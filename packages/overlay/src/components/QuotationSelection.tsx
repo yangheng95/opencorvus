@@ -43,10 +43,18 @@ export function QuotationSelection(props: {
       messageID: start.dataset.quotationMessage!,
     }
     if (!quote.sessionID || !quote.messageID) return setSelection(undefined)
+    const scale = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) || 1
+    const gap = Math.ceil(8 * scale)
+    const estimatedHeight = Math.ceil(40 * scale)
+    const estimatedWidth = Math.ceil(260 * scale)
+    const fitsAbove = rect.top - estimatedHeight - gap >= 8
+    const top = fitsAbove
+      ? rect.top - estimatedHeight - gap
+      : Math.min(window.innerHeight - estimatedHeight - 8, rect.bottom + gap)
     setSelection({
       quote,
-      x: Math.max(12, Math.min(rect.left, window.innerWidth - 300)),
-      y: Math.max(12, rect.top - 44),
+      x: Math.max(12, Math.min(rect.left, window.innerWidth - estimatedWidth)),
+      y: Math.max(8, top),
     })
   }
   const clear = () => setSelection(undefined)
