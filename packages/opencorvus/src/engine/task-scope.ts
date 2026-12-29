@@ -84,6 +84,30 @@ export const taskExecutionEligible = and(taskRowActive, taskParentMissionRetaine
 
 export const currentTaskVisible = and(taskRowActive, taskParentMissionRetained)!
 
+// Effective archive timestamp for a Task row: a Mission-owned Task inherits its
+// owning Mission Session's archive timestamp when the Mission is archived.
+export function effectiveTaskArchivedAtSql(taskAlias = "engine_task") {
+  const t = sql.raw(taskAlias)
+  return sql`COALESCE(
+    ${t}.time_archived,
+    CASE
+      WHEN ${t}.source = 'mission'
+        AND COALESCE(json_extract(${t}.metadata, '$.actor'), '') = 'mission'
+        AND json_extract(${t}.metadata, '$.mission.session_id') IS NOT NULL
+      THEN (
+        SELECT parent_mission_session.time_archived
+        FROM session AS parent_mission_session
+        WHERE parent_mission_session.id = json_extract(${t}.metadata, '$.mission.session_id')
+          AND parent_mission_session.project_id = ${t}.project_id
+          AND parent_mission_session.kind = 'mission'
+          AND json_extract(parent_mission_session.metadata, '$.mission.id') = json_extract(${t}.metadata, '$.mission.id')
+        LIMIT 1
+      )
+      ELSE NULL
+    END
+  )`
+}
+
 export function missionTaskConditions(input: { projectID: string; missionID: string; sessionID: string }) {
   return [
     eq(EngineTaskTable.project_id, input.projectID),

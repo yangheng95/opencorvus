@@ -177,10 +177,11 @@ async function finishTaskOperatorMessage(
   if (message.info.role !== "user") {
     throw new Error(`Task-root Message ${message.info.id} is not an accepted user Message.`)
   }
-  const wakeStatus = await dispatchPersistedTaskLoop(taskID, ingressID)
-  if (wakeStatus === "ignored" && !replayed) {
+  const rawWakeStatus = await dispatchPersistedTaskLoop(taskID, ingressID)
+  if (rawWakeStatus === "ignored" && !replayed) {
     throw new Error(`Task ${taskID} operator message was recorded, but the orchestrator wake was ignored.`)
   }
+  const wakeStatus: "accepted" = rawWakeStatus === "ignored" ? "accepted" : rawWakeStatus
   const latest = Database.transaction((db) => {
     const task = requireTaskInCurrentProject(taskID)
     return getTaskRootMessageInTransaction(db, task, message.info.id)
@@ -473,7 +474,7 @@ export async function handleTaskMessage(taskID: string, raw: z.input<typeof Task
   const accepted = Database.transaction((db) => {
     const current = requireTaskInCurrentProject(taskID)
     const replay = readAcceptedTaskOperatorMessage(db, current, identity)
-    if (replay) return replay
+    if (replay) return { ...replay, replayed: true }
     requireExecutableTask(db, current.id)
     return undefined
   })

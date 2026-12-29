@@ -425,9 +425,8 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       (c) => {
         const query = c.req.valid("query")
         try {
-          const scope = query.scope ?? (query.directory || query.projectID ? "project" : undefined)
-          const projectID = scope ? resolveRsiReadScope({ ...query, scope }).projectID : null
-          return c.json(RsiConversation.list({ scope, projectID, limit: query.limit }))
+          const resolved = resolveRsiReadScope(query)
+          return c.json(RsiConversation.list({ scope: resolved.scope, projectID: resolved.projectID, limit: query.limit }))
         } catch (err) {
           return handleRsiDomainError(c, err)
         }

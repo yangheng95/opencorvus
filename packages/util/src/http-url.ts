@@ -11,6 +11,7 @@ export function parseHttpDestinationUrl(raw: unknown): URL | undefined {
     const url = new URL(trimmed)
     if (url.protocol !== "http:" && url.protocol !== "https:") return undefined
     if (!url.hostname) return undefined
+    if (/%[0-9a-f]{2}/i.test(url.hostname) || /\s/.test(url.hostname)) return undefined
     if (url.port === "0") return undefined
     return url
   } catch {

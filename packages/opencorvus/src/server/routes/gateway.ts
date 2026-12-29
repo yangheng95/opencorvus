@@ -21,6 +21,7 @@ import {
   PanelCapabilityResponse,
   panelCapabilities,
 } from "@/panel/capability"
+import { ArtifactCatalogCursorInvalidError } from "@/artifact-catalog/cursor"
 import { createPanelUIRequestToolContext, PanelTool } from "@/tool/panel"
 import { requestID as resolveRequestID, resolveIdempotentRequestID } from "@/server/error-handler"
 import { badRequestOrNamedErrorResponse, errors, namedErrorResponse } from "../error"
@@ -317,13 +318,21 @@ export function GatewayRoutes() {
         const bodyRequestID = "request_id" in action && typeof action.request_id === "string" ? action.request_id : undefined
         const actionRequestID = resolveIdempotentRequestID(c, bodyRequestID) ?? traceRequestID
         const tool = await PanelTool.init({ agentID: "panel_ui" })
-        const result = await tool.execute(
-          action,
-          createPanelUIRequestToolContext({
-            surface: "gateway",
-            requestID: actionRequestID,
-          }),
-        )
+        let result: Awaited<ReturnType<typeof tool.execute>>
+        try {
+          result = await tool.execute(
+            action,
+            createPanelUIRequestToolContext({
+              surface: "gateway",
+              requestID: actionRequestID,
+            }),
+          )
+        } catch (err) {
+          if (err instanceof ArtifactCatalogCursorInvalidError) {
+            throw new HTTPException(400, { message: err.message })
+          }
+          throw err
+        }
         return c.json(
           GatewayActionResult.parse({
             title: result.title,

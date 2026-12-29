@@ -111,14 +111,23 @@ export function encodeCursor(cursor: CatalogCursor): string {
   return Buffer.from(stableJSON(wire), "utf8").toString("base64url")
 }
 
+export class ArtifactCatalogCursorInvalidError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options)
+    this.name = "ArtifactCatalogCursorInvalidError"
+  }
+}
+
 export function decodeCursor(input: string): CatalogCursor {
   let decoded: unknown
   try {
     decoded = JSON.parse(Buffer.from(input, "base64url").toString("utf8"))
   } catch (cause) {
-    throw new Error("artifact_search cursor is not valid canonical base64url JSON", { cause })
+    throw new ArtifactCatalogCursorInvalidError("artifact_search cursor is not valid canonical base64url JSON", { cause })
   }
-  if (!Array.isArray(decoded)) throw new Error("artifact_search cursor must be a compact tuple")
+  if (!Array.isArray(decoded)) {
+    throw new ArtifactCatalogCursorInvalidError("artifact_search cursor must be a compact tuple")
+  }
   const value = decoded as unknown as Partial<CatalogCursorWire>
   const suppliedAuthenticity =
     typeof value[12] === "string" && /^[A-Za-z0-9_-]{43}$/.test(value[12])
@@ -131,12 +140,12 @@ export function decodeCursor(input: string): CatalogCursor {
     suppliedAuthenticity.byteLength !== 32 ||
     suppliedAuthenticity.toString("base64url") !== value[12]
   ) {
-    throw new Error("artifact_search cursor has an invalid shape")
+    throw new ArtifactCatalogCursorInvalidError("artifact_search cursor has an invalid shape")
   }
   const payload = value.slice(0, 12) as unknown as CatalogCursorPayloadWire
   const expectedAuthenticity = cursorAuthenticity(payload)
   if (!timingSafeEqual(suppliedAuthenticity, expectedAuthenticity)) {
-    throw new Error("artifact_search cursor authenticity check failed")
+    throw new ArtifactCatalogCursorInvalidError("artifact_search cursor authenticity check failed")
   }
   const sourceSnapshots = value[8]
   const availableSourceMask = value[9]

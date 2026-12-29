@@ -7,6 +7,7 @@ import { ProjectTable, registeredProject, belongsToRegisteredProject } from "@/p
 import { matchingStoredDirectories } from "@/session/directory-filter"
 import { MessageTable, PartTable, SessionTable } from "@/session/session.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
+import { effectiveTaskArchivedAtSql } from "@/engine/task-scope"
 import { Database, sql } from "@/storage/db"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 
@@ -87,6 +88,7 @@ export function workLedgerDisambiguatorMapsInTransaction(
       AND ${sessionArchiveCondition}
       AND json_extract(${SessionTable.metadata}, '$.mission.id') IS NOT NULL
   `)
+  const taskEffectiveArchivedAt = effectiveTaskArchivedAtSql("engine_task")
   const taskRows = db.all<{ id: string; title: string }>(sql`
     SELECT
       ${EngineTaskTable.id} AS id,
@@ -95,7 +97,7 @@ export function workLedgerDisambiguatorMapsInTransaction(
     INNER JOIN ${ProjectTable} ON ${EngineTaskTable.project_id} = ${ProjectTable.id}
     WHERE ${registeredProject}
       AND ${taskNotDeletedCondition}
-      AND ${archivedOnly ? sql`${EngineTaskTable.time_archived} IS NOT NULL` : sql`${EngineTaskTable.time_archived} IS NULL`}
+      AND ${archivedOnly ? sql`${taskEffectiveArchivedAt} IS NOT NULL` : sql`${taskEffectiveArchivedAt} IS NULL`}
   `)
   return {
     missions: computeWorkLedgerDisambiguators(missionRows),
@@ -164,6 +166,31 @@ export function topRowCandidates(
     FROM ${MessageTable} AS search_msg
     INNER JOIN ${PartTable} AS search_part ON search_part.message_id = search_msg.id
     WHERE search_msg.session_id = ${sessionIdColumn}
+      AND COALESCE(json_extract(search_msg.data, '$.summary'), 0) != 1
+      AND json_extract(search_msg.data, '$.copySources') IS NULL
+      AND json_extract(search_part.data, '$.type') = 'text'
+      AND COALESCE(json_extract(search_part.data, '$.source'), 'user') != 'system'
+      AND COALESCE(json_extract(search_part.data, '$.kind'), 'user_content') NOT IN ('context', 'control')
+      AND json_extract(search_part.data, '$.text') GLOB ${search ?? null}
+  )`
+  const taskEffectiveArchivedAt = effectiveTaskArchivedAtSql("engine_task")
+  const taskLineageMessageTextMatches = (
+    rootSessionIdColumn: ReturnType<typeof sql> | typeof EngineTaskTable.session_id,
+    projectIdColumn: ReturnType<typeof sql> | typeof EngineTaskTable.project_id,
+  ) => sql`EXISTS (
+    SELECT 1
+    FROM ${MessageTable} AS search_msg
+    INNER JOIN ${PartTable} AS search_part ON search_part.message_id = search_msg.id
+    WHERE (
+      search_msg.session_id = ${rootSessionIdColumn}
+      OR search_msg.session_id IN (
+        SELECT orch_ses.id
+        FROM ${SessionTable} AS orch_ses
+        WHERE orch_ses.parent_id = ${rootSessionIdColumn}
+          AND orch_ses.project_id = ${projectIdColumn}
+          AND orch_ses.kind = 'orchestrator'
+      )
+    )
       AND COALESCE(json_extract(search_msg.data, '$.summary'), 0) != 1
       AND json_extract(search_msg.data, '$.copySources') IS NULL
       AND json_extract(search_part.data, '$.type') = 'text'
@@ -263,7 +290,7 @@ export function topRowCandidates(
           INNER JOIN ${ProjectTable} ON ${EngineTaskTable.project_id} = ${ProjectTable.id}
           WHERE ${registeredProject}
             AND ${taskNotDeletedCondition}
-            AND ${archivedOnly ? sql`${EngineTaskTable.time_archived} IS NOT NULL` : sql`${EngineTaskTable.time_archived} IS NULL`}
+            AND ${archivedOnly ? sql`${taskEffectiveArchivedAt} IS NOT NULL` : sql`${taskEffectiveArchivedAt} IS NULL`}
         `)
         const ids = matchDisambiguatorItemIDs(taskItems, maps.tasks, input.search)
         if (ids.length > 0) matchedTaskDisambiguatorJson = JSON.stringify(ids)
@@ -348,8 +375,10 @@ export function topRowCandidates(
                 AND (
                   'task' GLOB ${search ?? null}
                   OR mission_task.title GLOB ${search ?? null}
+                  OR COALESCE(mission_task.request, '') GLOB ${search ?? null}
                   OR mission_task.id GLOB ${search ?? null}
                   ${matchesChildTaskDisambiguator}
+                  OR (mission_task.session_id IS NOT NULL AND ${taskLineageMessageTextMatches(sql.raw("mission_task.session_id"), sql.raw("mission_task.project_id"))})
                 )
             )
           )
@@ -420,11 +449,12 @@ export function topRowCandidates(
             ${search ?? null} IS NULL
             OR 'task' GLOB ${search ?? null}
             OR ${EngineTaskTable.title} GLOB ${search ?? null}
+            OR COALESCE(${EngineTaskTable.request}, '') GLOB ${search ?? null}
             OR ${EngineTaskTable.id} GLOB ${search ?? null}
             ${matchesTaskDisambiguator}
             OR COALESCE(task_session.directory, ${ProjectTable.worktree}, '') GLOB ${search ?? null}
             OR ${ProjectTable.name} GLOB ${search ?? null}
-            OR (${EngineTaskTable.session_id} IS NOT NULL AND ${sessionMessageTextMatches(EngineTaskTable.session_id)})
+            OR (${EngineTaskTable.session_id} IS NOT NULL AND ${taskLineageMessageTextMatches(EngineTaskTable.session_id, EngineTaskTable.project_id)})
           )
       )
       SELECT

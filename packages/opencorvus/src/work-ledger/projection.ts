@@ -258,7 +258,23 @@ export async function readWorkLedgerSelection(input: { kind: "task" | "session";
     if (input.kind === "task") {
       const task = findTask(input.id)
       if (!task || task.project_id !== Instance.project.id) throw unavailable()
-      const disambiguators = workLedgerDisambiguatorMapsInTransaction(db, task.time_archived !== null)
+      let effectivelyArchived = task.time_archived !== null
+      if (!effectivelyArchived && task.source === "mission") {
+        const meta = task.metadata as { actor?: unknown; mission?: { id?: unknown; session_id?: unknown } } | null | undefined
+        const missionSessionID =
+          meta?.actor === "mission" && typeof meta.mission?.session_id === "string" ? meta.mission.session_id : undefined
+        if (missionSessionID) {
+          const parentMission = db
+            .select({ time_archived: SessionTable.time_archived })
+            .from(SessionTable)
+            .where(and(eq(SessionTable.id, missionSessionID), eq(SessionTable.project_id, task.project_id)))
+            .get()
+          if (parentMission?.time_archived !== null && parentMission?.time_archived !== undefined) {
+            effectivelyArchived = true
+          }
+        }
+      }
+      const disambiguators = workLedgerDisambiguatorMapsInTransaction(db, effectivelyArchived)
       const row = workLedgerTaskFromTaskID(
         task.id,
         pendingInteractionCounts([task.id]),

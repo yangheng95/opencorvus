@@ -247,9 +247,10 @@ function runtimeProjectRouter(routes: Hono) {
         allowRegistration &&
         upperMethod === "POST" &&
         (normalizedPath === "/experimental/worktree" || /^\/experimental\/workspace\/[^/]+$/.test(normalizedPath))
+      const selfManagedRegistration = upperMethod === "POST" && normalizedPath === "/project/current/init-git"
       const runRoute = async () => {
         await next()
-        if (allowRegistration && !persistRegistration && c.res.status < 400) {
+        if (allowRegistration && !persistRegistration && !selfManagedRegistration && c.res.status < 400) {
           await Instance.ensureRegistered()
         }
       }

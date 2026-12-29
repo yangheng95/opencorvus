@@ -3,7 +3,7 @@ import { EOL } from "node:os"
 import { VERSION } from "../installation/version"
 import { formatCliFailure } from "./error"
 import { ExitCode } from "./exit"
-import { commandHelp, registerCommands } from "./registry"
+import { commandHelp, registerCommands, registeredCommandNames } from "./registry"
 import { renderLogo } from "./logo"
 import { localized, local, language } from "./interactive/i18n"
 
@@ -83,6 +83,21 @@ export async function runCli(args = process.argv.slice(2)) {
     .usage(usage())
     .fail((message, error) => {
       throw error ?? new Error(message)
+    })
+    .check((argv) => {
+      const passthrough = argv["--"]
+      if (Array.isArray(passthrough) && passthrough.length > 0) {
+        const command = typeof argv._[0] === "string" ? argv._[0] : undefined
+        if (command && command !== "run" && command !== "exec" && registeredCommandNames().includes(command)) {
+          throw new Error(
+            local(
+              `Unexpected trailing argument after '--': ${String(passthrough[0])}`,
+              `参数分隔符 '--' 后存在多余参数：${String(passthrough[0])}`,
+            ),
+          )
+        }
+      }
+      return true
     })
     .strict()
 

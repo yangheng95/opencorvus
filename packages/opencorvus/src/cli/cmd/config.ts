@@ -84,7 +84,9 @@ export const ConfigCommand = cmd({
         const [exe, ...params] = splitCommandArgs(editor)
         await mkdir(dirname(file), { recursive: true })
         await new Promise<void>((done, fail) => {
-          const child = spawn(exe!, [...params, file], { stdio: "inherit" })
+          const child = spawn(exe!, [...params, file], {
+            stdio: args.json ? ["inherit", 2, "inherit"] : "inherit",
+          })
           child.once("error", fail)
           child.once("exit", (code) =>
             code === 0 ? done() : fail(new Error(local("Editor exited with code ", "编辑器退出码 ") + code)),

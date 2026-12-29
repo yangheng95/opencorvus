@@ -196,6 +196,9 @@ export function updatePolicy(db: Database.TxOrDb, input: RsiPolicyUpdateRequest)
     cooldownHours: beforeTrigger.cooldownHours,
   }
   if (!beforeAllowedModules) delete beforeNormalized.allowedModules
+  for (const field of ["operationLimitMicro", "planLimitMicro", "gatewayDailyLimitMicro"] as const) {
+    if (beforeNormalized[field] == null) delete beforeNormalized[field]
+  }
   const candidate: OperatorPolicy = { ...beforeNormalized }
   if (input.allowedModules) candidate.allowedModules = canonicalAllowedModules(input.allowedModules)
   if (input.minEvidence !== undefined) candidate.minEvidence = input.minEvidence
@@ -227,7 +230,8 @@ export function updatePolicy(db: Database.TxOrDb, input: RsiPolicyUpdateRequest)
     ["planLimitMicro", input.planLimitUsd],
     ["gatewayDailyLimitMicro", input.gatewayDailyLimitUsd],
   ] as const) {
-    if (value !== undefined) candidate[field] = value === null ? null : toExactMicroUsdLimit(value)
+    if (value === null) delete candidate[field]
+    else if (value !== undefined) candidate[field] = toExactMicroUsdLimit(value)
   }
   const daily_micro = input.dailyBudgetUsd === undefined ? row.daily_micro : toExactMicroUsdLimit(input.dailyBudgetUsd)
   const { revision: _beforeRev, ...beforeComparable } = beforeNormalized
