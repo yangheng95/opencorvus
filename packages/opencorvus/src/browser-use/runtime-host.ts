@@ -167,7 +167,7 @@ export class BrowserRuntimeHost {
 
       const onExit = () => {
         if (this.child && this.child !== handle) return
-        if (!this.disposed) this.child = null
+        this.child = null
         for (const id of this.ownership.keys()) this.unregisterSessionOwnership(id)
         this.clearLate()
         this.stdoutBuffer = ""
@@ -631,7 +631,8 @@ export class BrowserRuntimeHost {
     await this.starting?.catch(() => undefined)
     const current = this.child
     if (!current) return
-    const deadlineAt = processSettlementDeadline()
+    const cooperativeTimeoutMs = 1_500
+    let cooperativeTimedOut = false
     const failures: unknown[] = []
     try {
       // Closing input lets the worker close its browsers. Disposing a live Windows job
@@ -639,16 +640,23 @@ export class BrowserRuntimeHost {
       if (current.stdin?.writable) current.stdin.end()
       await ProcessSupervisor.awaitWithTimeout(
         current.exited,
-        Math.max(0, deadlineAt - Date.now() - WORKER_SUPERVISOR_RESERVE_MS),
+        cooperativeTimeoutMs,
         "Browser worker did not exit cooperatively before the cleanup deadline",
       )
-    } catch (error) {
-      failures.push(error)
+    } catch {
+      cooperativeTimedOut = true
     }
     try {
-      const code = await ProcessSupervisor.disposeAndWaitForExit(current, "browser runtime host worker", { deadlineAt })
+      // Give ProcessSupervisor a full settlement budget strictly exceeding
+      // gracefulTerminationMs (3_000ms) so forced cleanup converges reliably on Windows.
+      const supervisorDeadlineAt = processSettlementDeadline(6_000)
+      const code = await ProcessSupervisor.disposeAndWaitForExit(current, "browser runtime host worker", {
+        deadlineAt: supervisorDeadlineAt,
+      })
       if (this.child === current) this.child = null
-      if (code !== 0) failures.push(new Error(`Browser worker exited with code ${code} during cleanup`))
+      if (code !== 0 && !cooperativeTimedOut) {
+        failures.push(new Error(`Browser worker exited with code ${code} during cleanup`))
+      }
     } catch (error) {
       failures.push(error)
     }

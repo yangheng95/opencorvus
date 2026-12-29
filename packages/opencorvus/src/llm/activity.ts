@@ -154,7 +154,7 @@ export async function withLLMActivity<T>(
       type: "started",
       id,
       ts: startedAt,
-      sessionID: ctx.sessionID,
+      sessionID: ctx.sessionID ?? "",
       provider: ctx.provider,
       model: ctx.model,
     })

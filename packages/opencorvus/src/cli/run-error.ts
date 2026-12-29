@@ -49,6 +49,15 @@ const SESSION_DELETE_NAMES = commandNames([sessionDeleteCommand])
 const SESSION_DELETE_BOOLEANS = booleanAliases({
   [sessionDeleteCommand.confirmation.name]: sessionDeleteCommand.confirmation.option,
 })
+const UNINSTALL_BOOLEANS = booleanAliases({
+  "keep-config": { type: "boolean", alias: "c" },
+  "keep-data": { type: "boolean", alias: "d" },
+  "dry-run": { type: "boolean" },
+  force: { type: "boolean", alias: "f" },
+})
+const FORCE_BOOLEANS = booleanAliases({
+  force: { type: "boolean", alias: "f" },
+})
 const GLOBAL_BOOLEAN_FLAGS = new Set(["print-logs", "help", "version"])
 const STRICT_BOOLEAN_FLAGS = new Set([
   ...GLOBAL_BOOLEAN_FLAGS,
@@ -75,6 +84,14 @@ const STRICT_BOOLEAN_FLAGS = new Set([
   "uncommitted",
   "staged",
   "unstaged",
+  "dry-run",
+  "keep-config",
+  "keep-data",
+  "force",
+  "apply",
+  "rebuild-fts",
+  "import-all",
+  "mdns",
 ])
 
 const NON_BOOLEAN_FLAGS_BY_COMMAND: Record<string, ReadonlySet<string>> = {
@@ -174,10 +191,11 @@ function scanCliArgs(args: string[]): ScannedCliInvocation {
       if (json) sawJsonFlag = true
       continue
     }
-    if (arg.startsWith("--json=")) {
+    if (arg.startsWith("--json=") || arg.startsWith("--no-json=")) {
+      const negated = arg.startsWith("--no-json=")
       const value = arg.slice(arg.indexOf("=") + 1)
       if (value === "true" || value === "false") {
-        json = value === "true"
+        json = negated ? value !== "true" : value === "true"
         jsonCount++
         if (json) sawJsonFlag = true
       }
@@ -300,12 +318,20 @@ function isSessionDelete({ command, subcommand }: ScannedCliInvocation) {
   return command === commands.session.command && subcommand !== undefined && SESSION_DELETE_NAMES.has(subcommand)
 }
 
+function shortBooleanAliasesFor(scanned: ScannedCliInvocation): ReadonlyMap<string, string> | undefined {
+  if (isSessionDelete(scanned)) return SESSION_DELETE_BOOLEANS
+  if (scanned.command === "uninstall") return UNINSTALL_BOOLEANS
+  if (scanned.command === "db" || scanned.command === "pr") return FORCE_BOOLEANS
+  if (scanned.isRun) return EXECUTION_BOOLEANS
+  return undefined
+}
+
 /** Reject invalid --flag=value boolean spellings and contradictory boolean pairs before yargs lossily coerces them. */
 export function assertValidCliBooleanFlags(args: string[]): void {
   const scanned = scanCliArgs(args)
   const nonBoolean = scanned.command ? NON_BOOLEAN_FLAGS_BY_COMMAND[scanned.command] : undefined
   const isStrictBoolean = (name: string) => STRICT_BOOLEAN_FLAGS.has(name) && !nonBoolean?.has(name)
-  const aliases = isSessionDelete(scanned) ? SESSION_DELETE_BOOLEANS : scanned.isRun ? EXECUTION_BOOLEANS : undefined
+  const aliases = shortBooleanAliasesFor(scanned)
   const seen = new Map<string, boolean>()
   const record = (key: string, value: boolean) => {
     const previous = seen.get(key)
@@ -423,20 +449,23 @@ export function executionInvocation(args: string[]) {
           : printMode === "disabled" && !isExplicitCommand && printSpans.length > 0
             ? ["--no-print", ...stripSpans(args, printSpans)]
             : args
-  // yargs treats --no-flag=value as a separately named option. Pass it the
-  // same effective confirmation that was checked against the original argv.
-  if (isSessionDelete(scanned)) {
-    const end = rewrittenArgs.indexOf("--")
-    const normalized = rewrittenArgs.map((arg, index) => {
-      if (end !== -1 && index >= end) return arg
-      const flag = parseInlineBooleanFlag(arg)
-      if (!flag?.negated || flag.value === undefined) return arg
-      const name = SESSION_DELETE_BOOLEANS.get(flag.canonical)
-      return name ? `--${name}=${flag.value === "false"}` : arg
-    })
-    return { args: normalized, json: effectiveJson }
-  }
-  return { args: rewrittenArgs, json: effectiveJson }
+  // yargs treats --no-flag=value as a separately named option and rejects it under
+  // .strict(). Normalize valid negated inline strict booleans uniformly to their
+  // effective positive form across every command.
+  const nonBoolean = command ? NON_BOOLEAN_FLAGS_BY_COMMAND[command] : undefined
+  const isStrictBoolean = (name: string) => STRICT_BOOLEAN_FLAGS.has(name) && !nonBoolean?.has(name)
+  const aliases = shortBooleanAliasesFor(scanned)
+  const end = rewrittenArgs.indexOf("--")
+  const normalized = rewrittenArgs.map((arg, index) => {
+    if (end !== -1 && index >= end) return arg
+    const flag = parseInlineBooleanFlag(arg)
+    if (!flag?.negated || flag.value === undefined) return arg
+    if (flag.value !== "true" && flag.value !== "false") return arg
+    const canonical = aliases?.get(flag.canonical) ?? flag.canonical
+    if (!isStrictBoolean(canonical)) return arg
+    return `--${canonical}=${flag.value === "false"}`
+  })
+  return { args: normalized, json: effectiveJson }
 }
 
 export function isJsonRun(args: string[]) {

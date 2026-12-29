@@ -167,9 +167,12 @@ export async function status() {
 
 export async function list(dir?: string) {
   const exclude = [".git", ".DS_Store"]
-  const resolved = dir ? path.join(Instance.directory, dir) : Instance.directory
+  const normalizedDir = dir && !path.isAbsolute(dir) ? dir.replace(/[\\/]+$/, "") : dir
+  const resolved = normalizedDir ? path.join(Instance.directory, normalizedDir) : Instance.directory
 
-  if (dir) {
+  if (normalizedDir) {
+    await assertAllowedFilePath({ file: normalizedDir, fullPath: resolved })
+  } else if (dir && path.isAbsolute(dir)) {
     await assertAllowedFilePath({ file: dir, fullPath: resolved })
   } else if (!(await isPathAllowed(resolved))) {
     throw fileInvalidPath({ path: dir ?? "", message: `Access denied: path escapes project directory` })

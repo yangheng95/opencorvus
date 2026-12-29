@@ -437,6 +437,9 @@ async function convergeLoadedPeerStates(): Promise<void> {
   }
 }
 
+let lastMonitorFailureMessage: string | undefined
+let lastMonitorFailureLoggedAt = 0
+
 function ensurePeerConvergenceMonitor(): void {
   if (peerConvergenceMonitor) return
   peerConvergenceMonitor = setInterval(() => {
@@ -450,6 +453,8 @@ function ensurePeerConvergenceMonitor(): void {
     ) {
       clearInterval(peerConvergenceMonitor)
       peerConvergenceMonitor = undefined
+      lastMonitorFailureMessage = undefined
+      lastMonitorFailureLoggedAt = 0
       return
     }
     void Promise.all([import("@/project/instance"), import("@/storage/db")])
@@ -458,10 +463,20 @@ function ensurePeerConvergenceMonitor(): void {
           Database.runOutsideContext(() => runOutsideInstanceContext(() => convergeLoadedPeerStates())),
         ),
       )
+      .then(() => {
+        lastMonitorFailureMessage = undefined
+        lastMonitorFailureLoggedAt = 0
+      })
       .catch((error) => {
-        log.warn("peer configuration monitor failed", {
-          error: error instanceof Error ? error.message : String(error),
-        })
+        const message = error instanceof Error ? error.message : String(error)
+        const now = Date.now()
+        if (message !== lastMonitorFailureMessage || now - lastMonitorFailureLoggedAt >= 30_000) {
+          lastMonitorFailureMessage = message
+          lastMonitorFailureLoggedAt = now
+          log.warn("peer configuration monitor failed", {
+            error: message,
+          })
+        }
       })
   }, 250)
   peerConvergenceMonitor.unref()

@@ -6,6 +6,7 @@ import { Global } from "@/global"
 import { Database, eq } from "@/storage/db"
 import { SessionTable } from "@/session/session.sql"
 import { Filesystem } from "@/util/filesystem"
+import { isWellFormedUnicode, LONE_SURROGATE_MESSAGE } from "@/util/unicode-schema"
 import { PromotionDatabaseSnapshot, PromotionJournal } from "./promotion-journal"
 import { Project } from "./project"
 import { ProjectTable } from "./project.sql"
@@ -42,8 +43,8 @@ export class PromotionRollbackError extends AggregateError {
 }
 
 export const PromotionInput = z.object({
-  destinationParent: z.string().trim().min(1),
-  name: z.string().trim().min(1),
+  destinationParent: z.string().trim().min(1).refine(isWellFormedUnicode, LONE_SURROGATE_MESSAGE),
+  name: z.string().trim().min(1).refine(isWellFormedUnicode, LONE_SURROGATE_MESSAGE),
 })
 
 export const PromotionResult = z

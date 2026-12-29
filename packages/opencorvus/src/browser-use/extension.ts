@@ -20,6 +20,5 @@ export const BrowserUseExtension: ExtensionDescriptor = Object.freeze({
         resolveTools: () => BrowserUseTools,
       }),
     )
-    ctx.onDispose(getBrowserUseService.reset)
   },
 })

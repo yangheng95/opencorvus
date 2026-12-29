@@ -568,7 +568,9 @@ export namespace SessionLoop {
           await lifecycle.runOutside(async () => outcome.waitForWake)
           if (SessionPromptState.leaveStandby(sessionID, abort)) break
           if (abort.aborted) {
-            await runInActiveInstance(finalizePrompt)
+            if (SessionStatus.isActive(sessionID)) {
+              await runInActiveInstance(finalizePrompt)
+            }
             break
           }
         }

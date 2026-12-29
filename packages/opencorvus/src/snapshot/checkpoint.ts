@@ -550,6 +550,11 @@ export type RewindFile = FileCheckpointEntry & {
     beforeHash?: string
     beforeMode?: number
   }
+  restoredAfter?: {
+    existedBefore: boolean
+    beforeHash?: string
+    beforeMode?: number
+  }
   snapshot?: {
     known: boolean
     executableAfter?: boolean
@@ -582,6 +587,7 @@ async function revertFiles(
   const changes = new Map<string, {
     first: RewindFile
     resumed?: RewindFile
+    resumedAfter?: NonNullable<RewindFile["restoredAfter"]>
     after?: string
     afterFilePath?: string
     continuous: boolean
@@ -598,6 +604,7 @@ async function revertFiles(
     if (!prior) {
       changes.set(key, {
         first: file,
+        resumedAfter: file.restoredAfter,
         after: file.afterHash,
         afterFilePath: file.snapshot?.afterFilePath,
         continuous,
@@ -615,6 +622,7 @@ async function revertFiles(
       // A subsequent edit advances the chain past any earlier rewind boundary.
       prior.resumed = undefined
     }
+    prior.resumedAfter = file.restoredAfter
     if (file.restoredFrom) {
       const restoredHash = file.restoredFrom.existedBefore ? file.restoredFrom.beforeHash : undefined
       prior.continuous &&=
@@ -650,13 +658,17 @@ async function revertFiles(
     try {
       // Stage verified bytes one file at a time before changing any Git or checkpoint target.
       for (const chain of changes.values()) {
-        const { first, resumed, continuous } = chain
-        const after = resumed ? resumed.beforeHash : chain.after
-        const afterMode = resumed ? resumed.beforeMode : chain.afterMode
-        const executableAfter = resumed ? undefined : chain.executableAfter
+        const { first, resumed, resumedAfter, continuous } = chain
+        const after = resumedAfter
+          ? (resumedAfter.existedBefore ? resumedAfter.beforeHash : undefined)
+          : resumed
+            ? resumed.beforeHash
+            : chain.after
+        const afterMode = resumedAfter ? resumedAfter.beforeMode : resumed ? resumed.beforeMode : chain.afterMode
+        const executableAfter = resumedAfter || resumed ? undefined : chain.executableAfter
         const filePath = path.resolve(first.filePath)
         const expectedBeforeBaseName = path.basename(filePath)
-        const afterFilePath = resumed ? resumed.filePath : chain.afterFilePath
+        const afterFilePath = resumedAfter ? undefined : resumed ? resumed.filePath : chain.afterFilePath
         const afterBaseName = afterFilePath ? path.basename(afterFilePath) : undefined
         const caseRename = process.platform === "win32" && Boolean(afterBaseName && afterBaseName !== expectedBeforeBaseName)
         if (!continuous || (first.existedBefore && !first.beforeHash)) {

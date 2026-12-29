@@ -245,7 +245,7 @@ export function acquireControlLeaseInTransaction(
 }
 
 export function acquireControlLease(input: AcquireControlLeaseInput): ControlLeaseAcquisition {
-  return Database.immediateTransaction((db) => acquireControlLeaseInTransaction(db, { ...input, now: Date.now() }))
+  return Database.immediateTransaction((db) => acquireControlLeaseInTransaction(db, input))
 }
 
 export function currentControlLease(target: EngineControlActivationTarget, targetID: string): ControlLease | undefined {

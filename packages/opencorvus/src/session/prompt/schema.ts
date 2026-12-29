@@ -1,6 +1,7 @@
 import z from "zod"
 import { Identifier } from "../../id/id"
 import { Message } from "../message"
+import { isWellFormedUnicode, LONE_SURROGATE_MESSAGE } from "@/util/unicode-schema"
 
 export const PromptInput = z
   .object({
@@ -44,7 +45,27 @@ export const PromptInput = z
             ref: "FilePartInput",
           }),
       ]),
-    ).superRefine(Message.checkPartIdentities),
+    ).superRefine((parts, ctx) => {
+      Message.checkPartIdentities(parts, ctx)
+      for (let i = 0; i < parts.length; i += 1) {
+        const part = parts[i]!
+        if (part.type === "text") {
+          if (!isWellFormedUnicode(part.text)) {
+            ctx.addIssue({ code: "custom", path: [i, "text"], message: LONE_SURROGATE_MESSAGE })
+          }
+          continue
+        }
+        if (!isWellFormedUnicode(part.url)) {
+          ctx.addIssue({ code: "custom", path: [i, "url"], message: LONE_SURROGATE_MESSAGE })
+        }
+        if (part.filename !== undefined && !isWellFormedUnicode(part.filename)) {
+          ctx.addIssue({ code: "custom", path: [i, "filename"], message: LONE_SURROGATE_MESSAGE })
+        }
+        if (!isWellFormedUnicode(part.mime)) {
+          ctx.addIssue({ code: "custom", path: [i, "mime"], message: LONE_SURROGATE_MESSAGE })
+        }
+      }
+    }),
   })
   .strict()
 export type PromptInput = z.infer<typeof PromptInput>

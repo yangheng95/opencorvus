@@ -106,9 +106,6 @@ export function PanelRoutes() {
         async (c) => {
           const input = c.req.valid("json")
           const requestID = resolveIdempotentRequestID(c, input.request_id)
-          if (!input.sessionID && !input.taskID && input.allow_create !== false) {
-            await Instance.ensureRegistered()
-          }
           return c.json(
             await ControlMessage.handle({
               ...input,
@@ -138,9 +135,6 @@ export function PanelRoutes() {
         async (c) => {
           const rawInput = c.req.valid("json")
           const requestID = resolveIdempotentRequestID(c, rawInput.request_id)
-          if (!rawInput.sessionID && !rawInput.taskID && rawInput.allow_create !== false) {
-            await Instance.ensureRegistered()
-          }
           const input = {
             ...rawInput,
             ...(requestID !== undefined ? { request_id: requestID } : {}),

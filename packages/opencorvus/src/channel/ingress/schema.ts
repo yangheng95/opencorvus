@@ -5,6 +5,7 @@ import { isModelReference } from "@/provider/model-ref"
 import { ChannelIngressAcceptedTable } from "../channel.sql"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { nonBlankUntrimmedUnicodeString, wellFormedUnicodeString } from "@/util/unicode-schema"
+import { decimalCursor, httpQueryLimit } from "@/server/query-schema"
 import z from "zod"
 
 export const ChannelIngressValidationError = NamedError.create(
@@ -64,13 +65,15 @@ export const ChannelDirectResult = z
 
 export const ChannelIngressResult = z.union([ControlMessageResult, ChannelDirectResult])
 
+const channelIngressLimit = httpQueryLimit(32)
+
 export const ChannelIngressInspectionQuery = z
   .object({
     projectID: z.string().min(1).optional(),
     field: z.enum(["input", "effect", "outcome"]).default("input"),
-    byteOffset: z.coerce.number().int().min(0).default(0),
+    byteOffset: z.pipe(decimalCursor(z.number().int().min(0)).optional(), z.number().int().min(0).default(0)),
     afterSource: z.string().optional(),
-    limit: z.coerce.number().int().min(1).max(32).default(16),
+    limit: z.pipe(channelIngressLimit.in, channelIngressLimit.out.default(16)),
   })
   .strict()
 

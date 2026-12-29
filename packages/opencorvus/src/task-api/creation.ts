@@ -730,6 +730,7 @@ async function createTaskInner(
             : { imports: [], authorities: [] }
         // Task row, target-owned imports, and initial Engine facts commit together
         // only after every imported resource snapshot is durable.
+        await Instance.ensureRegistered()
         await beforeTaskPersistForTest?.({ taskID, creator })
         return persistTaskWithCreatorAuthority(creator, {
           taskID,

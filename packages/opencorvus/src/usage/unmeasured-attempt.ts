@@ -1,7 +1,8 @@
-import { Database, eq, like, or, sql } from "@/storage/db"
+import { Database, and, eq, like, or, sql } from "@/storage/db"
 import { SessionTable } from "@/session/session.sql"
 import {
   ProviderUnmeasuredAttemptTable,
+  ProviderUsageEventTable,
   type UnmeasuredProviderAttemptOutcome,
 } from "./usage.sql"
 
@@ -67,6 +68,20 @@ export function recordUnmeasuredAttemptInTransaction(
 export function recordStandaloneUnmeasuredAttempt(input: UnmeasuredAttemptRecordInput): void {
   if (!Database.hasOpenConnection() || Database.unavailable()) return
   Database.immediateTransaction((db) => {
+    const measuredRow = db
+      .select({
+        count: sql<number>`count(*)`,
+      })
+      .from(ProviderUsageEventTable)
+      .where(
+        and(
+          eq(ProviderUsageEventTable.provider_activity_id, input.activityID),
+          sql`(${ProviderUsageEventTable.billing_status} != 'unknown' OR ${ProviderUsageEventTable.total_tokens} > 0)`,
+        ),
+      )
+      .get()
+    const measuredCount = Number(measuredRow?.count ?? 0)
+    if (Math.max(1, Math.floor(input.attemptOrdinal)) <= measuredCount) return
     let resolvedSessionID: string | null = null
     let resolvedProjectID: string | null = input.projectID ?? null
     const candidateSessionID = input.sessionID?.trim()

@@ -279,7 +279,13 @@ export const AttachmentRoutes = lazy(() =>
         const filename = c.req.valid("query").filename
         const rawMime = c.req.header("content-type")?.trim() ?? ""
         if (!rawMime) return c.json(badRequestBody("Attachment upload requires Content-Type"), 400)
-        if (!AttachmentStore.parseValidMimeType(rawMime)) {
+        // The upload contract's wildcard (*/* with optional valid MIME parameters)
+        // denotes opaque bytes. Persist a concrete media type so subsequent explicit
+        // binary uploads have the same identity, while rejecting partial wildcards (e.g. image/*).
+        const isOpaqueWildcard = /^\s*\*\/\*\s*(?:;|$)/.test(rawMime)
+        const wildcardTail = isOpaqueWildcard ? rawMime.slice(rawMime.indexOf("*/*") + 3) : ""
+        const candidateMime = isOpaqueWildcard ? `${binaryMediaType}${wildcardTail}` : rawMime
+        if (!AttachmentStore.parseValidMimeType(candidateMime)) {
           return c.json(badRequestBody(`Invalid Content-Type media type: ${rawMime}`), 400)
         }
         const sizeLimitResponse = () =>
@@ -297,9 +303,7 @@ export const AttachmentRoutes = lazy(() =>
         if (bytes.byteLength > AttachmentStore.MAX_LOCAL_FILE_ATTACHMENT_BYTES) {
           return sizeLimitResponse()
         }
-        // The upload contract's wildcard denotes opaque bytes. Persist a concrete
-        // media type so a subsequent explicit binary upload has the same identity.
-        const mime = rawMime === "*/*" ? binaryMediaType : rawMime
+        const mime = isOpaqueWildcard ? binaryMediaType : rawMime
         await Instance.ensureRegistered()
         const reference = await AttachmentStore.writeUserUpload(Instance.project.id, bytes, mime, filename, c.req.raw.signal)
         return c.json(AttachmentUploadReceipt.parse(reference))

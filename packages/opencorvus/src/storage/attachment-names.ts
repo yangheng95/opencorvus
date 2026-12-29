@@ -55,6 +55,7 @@ export function parseValidMimeType(raw: string): string | undefined {
   if (slash <= 0 || slash !== essenceRaw.lastIndexOf("/")) return undefined
   const type = essenceRaw.slice(0, slash)
   const subtype = essenceRaw.slice(slash + 1)
+  if (type === "*" || subtype === "*") return undefined
   if (!MIME_TOKEN_RE.test(type) || !MIME_TOKEN_RE.test(subtype)) return undefined
   const essence = `${type.toLowerCase()}/${subtype.toLowerCase()}`
   if (semicolon === -1) return essence

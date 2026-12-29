@@ -700,15 +700,19 @@ export function SessionMessageRoutes() {
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
         const body = c.req.valid("json")
-        const result = await SessionRewind.rewindAndFork({
-          sessionID,
-          targetMessageID: body.targetMessageID,
-          expectedPreviewToken: body.expectedPreviewToken,
-          applyFiles: body.applyFiles === true,
-          forkConversation: body.forkConversation === true,
-        })
-        // Coverage details belong to internal callers until the wire contract includes them.
-        return c.json(SessionRewind.ResultSchema.parse(result))
+        try {
+          const result = await SessionRewind.rewindAndFork({
+            sessionID,
+            targetMessageID: body.targetMessageID,
+            expectedPreviewToken: body.expectedPreviewToken,
+            applyFiles: body.applyFiles === true,
+            forkConversation: body.forkConversation === true,
+          })
+          // Coverage details belong to internal callers until the wire contract includes them.
+          return c.json(SessionRewind.ResultSchema.parse(result))
+        } catch (error) {
+          return mutationError(c, error)
+        }
       },
     )
 }

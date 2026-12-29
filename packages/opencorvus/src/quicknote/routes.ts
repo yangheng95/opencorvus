@@ -7,7 +7,6 @@ import { lazy } from "@opencorvus-ai/util/lazy"
 import z from "zod"
 import { errors, namedErrorResponse } from "@/server/error"
 import { decimalCursor, HttpOptionalDirectoryQuery } from "@/server/query-schema"
-import { Instance } from "@/project/instance"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
 
 const CreateQuickNoteRequest = z
@@ -138,11 +137,11 @@ export const QuickNoteRoutes = lazy(() =>
               },
             },
           },
-          ...errors(400),
+          ...errors(400, 404),
         },
       }),
       validator("query", ListQuickNotesQuery),
-      (c) => c.json({ code: 200, data: listNotes({ projectID: Instance.project.id, query: c.req.valid("query").query }) }),
+      (c) => c.json({ code: 200, data: listNotes({ projectID: PersistedProjectContext.currentProject().id, query: c.req.valid("query").query }) }),
     )
     .post(
       "/notes",
@@ -159,7 +158,7 @@ export const QuickNoteRoutes = lazy(() =>
               },
             },
           },
-          ...errors(400),
+          ...errors(400, 404),
         },
       }),
       validator("query", QuickNoteItemQuery),
@@ -191,7 +190,7 @@ export const QuickNoteRoutes = lazy(() =>
       }),
       validator("param", NoteParam),
       validator("query", QuickNoteItemQuery),
-      (c) => c.json({ code: 200, data: getNote({ projectID: Instance.project.id, noteID: c.req.valid("param").noteID }) }),
+      (c) => c.json({ code: 200, data: getNote({ projectID: PersistedProjectContext.currentProject().id, noteID: c.req.valid("param").noteID }) }),
     )
     .patch(
       "/notes/:noteID",

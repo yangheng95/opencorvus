@@ -345,6 +345,9 @@ function assertEntryBasename(input: { name: string; label: string; error: "uploa
   if (name.length > MAX_FILE_COMPONENT_LENGTH) {
     throw createError(`${label} name exceeds maximum length (${MAX_FILE_COMPONENT_LENGTH}): ${name}`)
   }
+  if (!name.isWellFormed()) {
+    throw createError(`${label} name contains invalid lone UTF-16 surrogates: ${name}`)
+  }
   switch (classifyEntryBasename(name, process.platform === "win32")) {
     case "empty":
       throw createError(`Invalid ${label} name: ${name || "(empty)"}`)
@@ -461,6 +464,9 @@ export async function assertAllowedFilePath(input: { file: string; fullPath: str
   }
   if (input.file.includes("\0")) {
     throw fileInvalidPath({ path: input.file, message: `File path contains a null byte: ${input.file}` })
+  }
+  if (/[\\/]$/.test(input.file)) {
+    throw fileInvalidPath({ path: input.file, message: `File path must not end with a path separator: ${input.file}` })
   }
   assertValidRelativePathComponents(input.file)
   if (!(await isPathAllowed(input.fullPath))) {

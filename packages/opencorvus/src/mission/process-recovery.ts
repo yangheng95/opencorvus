@@ -1,10 +1,13 @@
 import { Identifier } from "@/id/id"
 import {
-  acquireControlLease,
   assertControlLeaseInTransaction,
   releaseControlLeaseOnErrorPath,
   renewControlLease,
 } from "@/engine/control-lease"
+import {
+  acquireProcessBoundLifecycleLease,
+  createProcessBoundLeaseOwnerOccurrenceID,
+} from "@/engine/process-liveness"
 import { SessionLoop } from "@/session/loop"
 import { MessageStore } from "@/session/message-store"
 import { SessionPrompt } from "@/session/prompt/execution"
@@ -180,10 +183,9 @@ export async function recoverMissionProcessSession(
     throw new Error(`Mission Session ${sessionID} recovery requires a future admission deadline`)
   }
   const mission = await requireMissionSession(sessionID)
-  const ownerOccurrenceID = Identifier.ascending("call")
+  const ownerOccurrenceID = createProcessBoundLeaseOwnerOccurrenceID()
   const targetID = `mission:${sessionID}`
-  const acquired = acquireControlLease({
-    target: "lifecycle",
+  const acquired = acquireProcessBoundLifecycleLease({
     targetID,
     ownerOccurrenceID,
     now: Date.now(),
@@ -197,7 +199,12 @@ export async function recoverMissionProcessSession(
     ownerAbort.signal,
     ...(input.signal ? [input.signal] : []),
   )
-  const releaseLease = () =>
+  let leaseReleased = false
+  const releaseLease = () => {
+    if (leaseReleased) return
+    leaseReleased = true
+    clearInterval(renewal)
+    deadline.signal.removeEventListener("abort", releaseLeaseOnAbort)
     releaseControlLeaseOnErrorPath({
       target: "lifecycle",
       targetID,
@@ -205,10 +212,11 @@ export async function recoverMissionProcessSession(
       ownerOccurrenceID,
       now: Date.now(),
     })
+  }
   const releaseLeaseOnAbort = () => releaseLease()
   deadline.signal.addEventListener("abort", releaseLeaseOnAbort, { once: true })
   const renewal = setInterval(() => {
-    if (deadline.signal.aborted) {
+    if (leaseReleased || deadline.signal.aborted) {
       clearInterval(renewal)
       return
     }
@@ -489,9 +497,10 @@ export async function recoverMissionProcessSession(
       }
       try {
         await receipt.activation
-        // Recovery bounds the handoff to a physical Prompt owner. Once admitted,
-        // ordinary execution activity governs the reply's lifetime; caller and
-        // lease cancellation remain connected through this same signal.
+        // Recovery bounds the handoff to a physical Prompt owner. Release the
+        // exclusive lifecycle handoff lease immediately once admitted so live
+        // abort/archive/delete operations do not contend with turn execution.
+        releaseLease()
         deadline.signal.throwIfAborted()
         deadline.clearTimeout()
         const completion = await receipt.completion

@@ -235,7 +235,10 @@ function cancelMatch(
   options: { origin: ExecutionCancellationOrigin; settlementRequired?: boolean },
 ): CancellationReceipt {
   log.info("cancel", { sessionID })
+  const standbyWait = match.standby?.wait
+  const wasIdleStandby = Boolean(match.standby && !match.terminating && !SessionStatus.isActive(sessionID))
   match.standby = undefined
+  if (wasIdleStandby) match.terminating = "closing"
   if (match.cancellation) {
     const receipt = cancellationReceipts.get(sessionID)
     if (receipt?.owner === match.abort.signal) {
@@ -336,6 +339,7 @@ function cancelMatch(
     SessionStatus.abortActivityMonitor(sessionID, error)
   } finally {
     match.abort.abort(error)
+    standbyWait?.finish()
   }
   // Keep the busy slot until the owning prompt loop observes the abort and
   // calls finish(sessionID, sameAbortSignal). Deleting here lets a retry

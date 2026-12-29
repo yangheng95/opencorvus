@@ -136,6 +136,7 @@ const options = {
     alias: ["attach"],
     coerce: serverAddress,
     type: "string" as const,
+    requiresArg: true,
     describe: local(
       "base URL of a running opencorvus server (default: OPENCORVUS_URL or the configured local address)",
       "运行中服务的地址（默认 OPENCORVUS_URL 或配置的本地地址）",
@@ -143,6 +144,7 @@ const options = {
   },
   dir: {
     type: "string" as const,
+    requiresArg: true,
     coerce: coerceSingleString("--dir"),
     describe: local(
       "project directory on the server for project-scoped routes (default: current directory)",
@@ -151,6 +153,7 @@ const options = {
   },
   format: {
     type: "string" as const,
+    requiresArg: true,
     choices: ["table", "json"] as const,
     default: "table" as const,
     coerce: coerceSingleChoice(["table", "json"] as const, "--format"),

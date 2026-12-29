@@ -111,7 +111,7 @@ export namespace Filesystem {
     "InvalidDirectoryError",
     z.object({
       value: z.string(),
-      reason: z.enum(["windows-path-on-posix", "posix-path-on-windows"]),
+      reason: z.enum(["windows-path-on-posix", "posix-path-on-windows", "invalid-null-byte"]),
       message: z.string(),
     }),
   )
@@ -499,6 +499,13 @@ export namespace Filesystem {
   }
 
   export function resolve(p: string): string {
+    if (p.includes("\0")) {
+      throw new InvalidDirectoryError({
+        value: p,
+        reason: "invalid-null-byte",
+        message: "Directory path must not contain null bytes.",
+      })
+    }
     p = expandHomePrefix(p)
     if (process.platform !== "win32" && /^[A-Za-z]:[\\/]/.test(p)) {
       throw new InvalidDirectoryError({

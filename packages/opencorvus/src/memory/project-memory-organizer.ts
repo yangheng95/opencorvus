@@ -679,7 +679,7 @@ export namespace ProjectMemoryOrganizer {
         return disabled()
       }
       const candidateText = await collectLLMText({
-        context: { sessionID: sessionID ?? requestID, provider: model.providerID, model: model.id },
+        context: { projectID, agentID: "memory", provider: model.providerID, model: model.id },
         external,
         start: (run) =>
           LLM.stream({

@@ -270,6 +270,13 @@ const McpAddCommand = cmd({
   command: "add",
   describe: local("add an MCP server", "添加 MCP 服务器"),
   async handler() {
+    const { requireInteractiveTerminal } = await import("../execution/session")
+    requireInteractiveTerminal(
+      local(
+        "Interactive terminal required to run `opencorvus mcp add`.",
+        "运行 `opencorvus mcp add` 需要交互式终端。",
+      ),
+    )
     const prompts = await import("@clack/prompts")
     const { Config } = await import("../../config/config")
     const { Instance } = await import("../../project/instance")
@@ -277,6 +284,7 @@ const McpAddCommand = cmd({
     const { Global } = await import("../../global")
     await Instance.provide({
       directory: process.cwd(),
+      persistRegistration: false,
       async fn() {
         UI.empty()
         prompts.intro(local("Add MCP server", "添加 MCP 服务器"))

@@ -19,6 +19,10 @@ import {
 import { requireTimelineEntityOrderKey } from "@/timeline/order"
 import { Filesystem } from "@/util/filesystem"
 import { Session } from "./index"
+import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
+import { ArchivedSessionMutationError } from "./archive-target"
+import { SessionPromptState } from "./prompt/state"
+import { SessionPromptOwner } from "./prompt/owner"
 import { RewindPreviewStaleError, SessionRewindApplyError } from "./fork-errors"
 import {
   CHECKPOINT_OWNED_MUTATING_TOOLS,
@@ -63,6 +67,7 @@ interface SessionRewindPlan {
   evictedCount: number
   previewToken: string
   sessionID: string
+  archivedAt?: number
   targetMessageID: string
   messagesAfterTarget: number
   patchCount: number
@@ -180,6 +185,7 @@ function extractCheckpointOwnedToolPaths(
 async function planRewind(sessionID: string, targetMessageID: string, inspectPending: boolean): Promise<SessionRewindPlan> {
   const { project, directory, worktree } = ProjectInstanceContext.use()
   const session = await Session.assertLineageInProject({ sessionID, projectID: project.id })
+  assertPublicSessionOperationAuthority(session, "session.rewind")
   // Linked worktrees share the project and Git objects, but not the files or their locks.
   if (!Project.samePath(session.directory, directory)) {
     throw new NotFoundError({ message: `Session not found in this directory: ${sessionID}` })
@@ -325,6 +331,7 @@ async function planRewind(sessionID: string, targetMessageID: string, inspectPen
         : "complete",
     evictedCount: eviction?.evictedCount ?? 0,
     sessionID,
+    ...(session.time.archived !== undefined ? { archivedAt: session.time.archived } : {}),
     targetMessageID,
     messagesAfterTarget: after.length,
     patchCount,
@@ -452,14 +459,31 @@ async function applyRewindPlan(plan: SessionRewindPlan, expected: string, fork?:
         ...(matched.beforeMode !== undefined ? { beforeMode: matched.beforeMode } : {}),
       }
     }
+    const terminalRestore = (file: string): RewindFile["restoredAfter"] => {
+      const key = Filesystem.normalizeForCompare(path.resolve(worktree, file))
+      const transitions = plan.priorRestores.get(key)
+      if (!transitions?.length) return undefined
+      let matched: PriorRewindTransition | undefined
+      for (const candidate of transitions) {
+        if (candidate.afterStepIndex === index) matched = candidate
+      }
+      if (!matched) return undefined
+      return {
+        existedBefore: matched.existedBefore,
+        ...(matched.beforeHash ? { beforeHash: matched.beforeHash } : {}),
+        ...(matched.beforeMode !== undefined ? { beforeMode: matched.beforeMode } : {}),
+      }
+    }
     if ("messageID" in step) {
       for (const file of step.files) {
         const restoredFrom = restoreTransition(file.filePath)
+        const restoredAfter = terminalRestore(file.filePath)
         files.push({
           ...file,
           checkpointID: step.id,
           ...(resumeBefore(file.filePath) ? { resumeBefore: true } : {}),
           ...(restoredFrom ? { restoredFrom } : {}),
+          ...(restoredAfter ? { restoredAfter } : {}),
         })
       }
       continue
@@ -472,6 +496,7 @@ async function applyRewindPlan(plan: SessionRewindPlan, expected: string, fork?:
     const resolved = plan.resolvedGitSteps.get(step.partID) ?? await Snapshot.checkpointFiles(step)
     for (const file of resolved) {
       const restoredFrom = restoreTransition(file.filePath)
+      const restoredAfter = terminalRestore(file.filePath)
       const isResumed = resumedKeys.has(Filesystem.normalizeForCompare(path.resolve(file.filePath)))
       files.push({
         ...file,
@@ -479,8 +504,22 @@ async function applyRewindPlan(plan: SessionRewindPlan, expected: string, fork?:
         patchHash: step.hash,
         patchPartID: step.partID,
         ...(restoredFrom ? { restoredFrom } : {}),
+        ...(restoredAfter ? { restoredAfter } : {}),
       })
     }
+  }
+  if (plan.archivedAt !== undefined) {
+    throw new ArchivedSessionMutationError({
+      sessionID: plan.sessionID,
+      archivedAt: plan.archivedAt,
+      message: `Session ${plan.sessionID} is archived and cannot rewind workspace files until restored`,
+    })
+  }
+  await SessionPromptState.retireIdleStandbyPrompts([plan.sessionID])
+  Session.assertExternalMutationAllowed(plan.sessionID)
+  const durableOwner = SessionPromptOwner.current(plan.sessionID)
+  if (durableOwner && SessionPromptOwner.observation(durableOwner) !== "dead_or_reused") {
+    throw new Session.BusyError(plan.sessionID)
   }
   let forkedSession: Session.Info | undefined
   try {

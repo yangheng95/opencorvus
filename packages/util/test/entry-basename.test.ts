@@ -21,10 +21,13 @@ test.each(["", ".", ".."])("classifies an empty or dot component: %s", (name) =>
   expect(classifyEntryBasename(name, false)).toBe("empty")
 })
 
-test.each(["nested/file", "nested\\file", "file\0name"])("classifies a path component boundary: %s", (name) => {
-  expect(classifyEntryBasename(name, true)).toBe("path")
-  expect(classifyEntryBasename(name, false)).toBe("path")
-})
+test.each(["nested/file", "nested\\file", "file\0name", "bad\uD800name", "bad\uDFFFname"])(
+  "classifies a path component boundary or lone UTF-16 surrogate: %s",
+  (name) => {
+    expect(classifyEntryBasename(name, true)).toBe("path")
+    expect(classifyEntryBasename(name, false)).toBe("path")
+  },
+)
 
 test.each(["named?project", "name:stream", "name|part", "name\u001fpart"])(
   "classifies an invalid Windows component: %s",

@@ -164,7 +164,7 @@ export type LLMActivityEvent =
 export interface LLMActivityContext {
   transport?: ProviderTransportOptions
   protocol?: LanguageProtocol
-  sessionID: string
+  sessionID?: string
   projectID?: string
   agentID?: string
   provider: string

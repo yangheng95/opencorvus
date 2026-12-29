@@ -74,8 +74,8 @@ export namespace Recurrence {
         if (normalizedValue !== "DATE" && normalizedValue !== "DATE-TIME") {
           invalid(rule, `Unsupported ${property} VALUE parameter: ${paramValue}`)
         }
-        if (property === "DTSTART" && normalizedValue === "DATE") {
-          invalid(rule, "DTSTART requires an anchored date-time value, not VALUE=DATE")
+        if (normalizedValue === "DATE") {
+          invalid(rule, `${property} requires an anchored date-time value, not VALUE=DATE`)
         }
         valueType = normalizedValue
         // DATE-TIME is the implicit DTSTART type and rrule expects the implicit spelling.

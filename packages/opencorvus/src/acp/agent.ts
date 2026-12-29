@@ -221,6 +221,7 @@ export namespace ACP {
       const directory = parseAcpAbsoluteCwd(params.cwd)
       const sourceSessionId = parseAcpSessionID(params.sessionId)
       const mcpServers = params.mcpServers ?? []
+      parseAcpMcpServersRecord(mcpServers)
       let sessionId: string | undefined
 
       try {
@@ -290,6 +291,7 @@ export namespace ACP {
       const directory = parseAcpAbsoluteCwd(params.cwd)
       const sessionId = parseAcpSessionID(params.sessionId)
       const mcpServers = params.mcpServers ?? []
+      parseAcpMcpServersRecord(mcpServers)
 
       try {
         const messages = await this.loadSessionHistory(directory, sessionId)
@@ -329,6 +331,7 @@ export namespace ACP {
     ): Promise<AcpPrimarySurface> {
       return Instance.provide({
         directory,
+        persistRegistration: false,
         fn: async () => {
           const config = await Config.get()
           const primaries = await PrimaryAssistantRegistry.list({ config })
@@ -508,74 +511,83 @@ export namespace ACP {
       }
       const sessionID = parseAcpSessionID(params.sessionId)
       return withKeyedLock(this.selectionLocks, sessionID, async () => {
-        const session = this.sessionManager.get(sessionID)
-        const persisted = await this.sdk.session.get(
-          { sessionID: session.id, directory: session.cwd },
-          { throwOnError: false },
-        )
-        if (persisted.error !== undefined || !persisted.data) {
-          this.sessionManager.restore(session.id, undefined)
-          mapAcpSessionLookupError(
-            session.id,
-            "session.get",
-            persisted.error ?? new Error(`Session not found: ${session.id}`),
+        try {
+          const session = this.sessionManager.get(sessionID)
+          const persisted = await this.sdk.session.get(
+            { sessionID: session.id, directory: session.cwd },
+            { throwOnError: false },
           )
-        }
-        assertAcpMutableSession(persisted.data, "session.set_config_option")
-        const providers = await this.sdk.config
-          .providers({ directory: session.cwd }, { throwOnError: true })
-          .then((x) => x.data!.providers)
-
-        const availableModels = buildAvailableModels(providers)
-        const selection = availableModels.get(params.value)
-        if (!selection) {
-          const slash = params.value.indexOf("/")
-          if (slash > 0 && slash < params.value.length - 1) {
-            const lastSlash = params.value.lastIndexOf("/")
-            const basePrefix = lastSlash > slash ? params.value.slice(0, lastSlash) : undefined
-            if (!basePrefix || !availableModels.has(basePrefix)) {
-              const parsed = Provider.parseModel(params.value)
-              const provider = providers.find((entry) => entry.id === parsed.providerID)
-              const candidates = provider
-                ? Object.keys(provider.models)
-                : providers.map((entry) => entry.id)
-              const suggestions = fuzzysort
-                .go(provider ? parsed.modelID : parsed.providerID, candidates, { limit: 3, threshold: -10000 })
-                .map((match) => match.target)
-              const mapped = mapAcpInvalidParamsError(
-                new Provider.ModelNotFoundError({
-                  providerID: parsed.providerID,
-                  modelID: parsed.modelID,
-                  suggestions,
-                }),
-                {
-                  configId: params.configId,
-                  value: params.value,
-                },
-              )
-              if (mapped) throw mapped
-            }
+          if (persisted.error !== undefined || !persisted.data) {
+            this.sessionManager.restore(session.id, undefined)
+            mapAcpSessionLookupError(
+              session.id,
+              "session.get",
+              persisted.error ?? new Error(`Session not found: ${session.id}`),
+            )
           }
-          throw RequestError.invalidParams({ configId: params.configId, value: params.value })
-        }
-        const explicitVariant = selection.variant ?? null
-        this.sessionManager.setModel(session.id, selection.model)
-        this.sessionManager.setVariant(session.id, explicitVariant)
-        const committed = this.sessionManager.get(session.id)
-        const effective = await effectiveAcpSelection(committed)
-        const availableVariants = modelVariants(availableModels, effective.model)
-        const effectiveVariant =
-          effective.variant && availableVariants.includes(effective.variant) ? effective.variant : undefined
-        const baseModelId = `${effective.model.providerID}/${effective.model.modelID}`
-        const currentModelId = effectiveVariant ? `${baseModelId}/${effectiveVariant}` : baseModelId
+          assertAcpMutableSession(persisted.data, "session.set_config_option")
+          const providersRes = await this.sdk.config.providers({ directory: session.cwd }, { throwOnError: false })
+          if (providersRes.error !== undefined || !providersRes.data) {
+            throw providersRes.error ?? new Error("Failed to load providers for ACP session")
+          }
+          const providers = providersRes.data.providers
 
-        return {
-          configOptions: modelConfigOptions(currentModelId, availableModels),
-          _meta: buildVariantMeta({
-            model: effective.model,
-            variant: effectiveVariant,
-            availableVariants,
-          }),
+          const availableModels = buildAvailableModels(providers)
+          const selection = availableModels.get(params.value)
+          if (!selection) {
+            const slash = params.value.indexOf("/")
+            if (slash > 0 && slash < params.value.length - 1) {
+              const lastSlash = params.value.lastIndexOf("/")
+              const basePrefix = lastSlash > slash ? params.value.slice(0, lastSlash) : undefined
+              if (!basePrefix || !availableModels.has(basePrefix)) {
+                const parsed = Provider.parseModel(params.value)
+                const provider = providers.find((entry) => entry.id === parsed.providerID)
+                const candidates = provider
+                  ? Object.keys(provider.models)
+                  : providers.map((entry) => entry.id)
+                const suggestions = fuzzysort
+                  .go(provider ? parsed.modelID : parsed.providerID, candidates, { limit: 3, threshold: -10000 })
+                  .map((match) => match.target)
+                const mapped = mapAcpInvalidParamsError(
+                  new Provider.ModelNotFoundError({
+                    providerID: parsed.providerID,
+                    modelID: parsed.modelID,
+                    suggestions,
+                  }),
+                  {
+                    configId: params.configId,
+                    value: params.value,
+                  },
+                )
+                if (mapped) throw mapped
+              }
+            }
+            throw RequestError.invalidParams({ configId: params.configId, value: params.value })
+          }
+          const explicitVariant = selection.variant ?? null
+          const effective = await effectiveAcpSelection({
+            ...session,
+            model: selection.model,
+            variant: explicitVariant,
+          })
+          this.sessionManager.setModel(session.id, selection.model)
+          this.sessionManager.setVariant(session.id, explicitVariant)
+          const availableVariants = modelVariants(availableModels, effective.model)
+          const effectiveVariant =
+            effective.variant && availableVariants.includes(effective.variant) ? effective.variant : undefined
+          const baseModelId = `${effective.model.providerID}/${effective.model.modelID}`
+          const currentModelId = effectiveVariant ? `${baseModelId}/${effectiveVariant}` : baseModelId
+
+          return {
+            configOptions: modelConfigOptions(currentModelId, availableModels),
+            _meta: buildVariantMeta({
+              model: effective.model,
+              variant: effectiveVariant,
+              availableVariants,
+            }),
+          }
+        } catch (error) {
+          this.throwACPRequestError(error)
         }
       })
     }
@@ -583,34 +595,43 @@ export namespace ACP {
     async setSessionMode(params: SetSessionModeRequest): Promise<SetSessionModeResponse | void> {
       const sessionID = parseAcpSessionID(params.sessionId)
       return withKeyedLock(this.selectionLocks, sessionID, async () => {
-        const session = this.sessionManager.get(sessionID)
-        const primarySurface = await this.loadPrimarySurface(session.cwd, session.id, undefined, {
-          mutableOperation: "session.set_mode",
-        })
-        const availableModes = selectableAcpModes(primarySurface, session.modeId)
-        if (!availableModes.some((mode) => mode.id === params.modeId)) {
-          throw RequestError.invalidParams({
-            sessionId: session.id,
-            modeId: params.modeId,
-            availableModeIds: availableModes.map((mode) => mode.id),
-          }, "Requested primary assistant is not selectable for this session")
+        try {
+          const session = this.sessionManager.get(sessionID)
+          const primarySurface = await this.loadPrimarySurface(session.cwd, session.id, undefined, {
+            mutableOperation: "session.set_mode",
+          })
+          const availableModes = selectableAcpModes(primarySurface, session.modeId)
+          if (!availableModes.some((mode) => mode.id === params.modeId)) {
+            throw RequestError.invalidParams({
+              sessionId: session.id,
+              modeId: params.modeId,
+              availableModeIds: availableModes.map((mode) => mode.id),
+            }, "Requested primary assistant is not selectable for this session")
+          }
+          const modeId = resolveAcpPrimaryMode({
+            availableModes,
+            currentModeID: params.modeId,
+            defaultModeID: primarySurface.defaultModeID,
+          })
+          const providersRes = await this.sdk.config.providers({ directory: session.cwd }, { throwOnError: false })
+          if (providersRes.error !== undefined || !providersRes.data) {
+            throw providersRes.error ?? new Error("Failed to load providers for ACP session")
+          }
+          const models = buildAvailableModels(providersRes.data.providers)
+          const { model, variant } = await effectiveAcpSelection({
+            ...session,
+            modeId,
+          })
+          this.sessionManager.setMode(session.id, modeId)
+          const options = modelVariants(models, model)
+          const base = `${model.providerID}/${model.modelID}`
+          await this.connection.sessionUpdate({ sessionId: session.id, update: {
+            sessionUpdate: "config_option_update",
+            configOptions: modelConfigOptions(variant && options.includes(variant) ? `${base}/${variant}` : base, models),
+          } })
+        } catch (error) {
+          this.throwACPRequestError(error)
         }
-        const modeId = resolveAcpPrimaryMode({
-          availableModes,
-          currentModeID: params.modeId,
-          defaultModeID: primarySurface.defaultModeID,
-        })
-        const providers = await this.sdk.config.providers({ directory: session.cwd }, { throwOnError: true })
-        const models = buildAvailableModels(providers.data.providers)
-        this.sessionManager.setMode(session.id, modeId)
-        const committed = this.sessionManager.get(session.id)
-        const { model, variant } = await effectiveAcpSelection(committed)
-        const options = modelVariants(models, model)
-        const base = `${model.providerID}/${model.modelID}`
-        await this.connection.sessionUpdate({ sessionId: session.id, update: {
-          sessionUpdate: "config_option_update",
-          configOptions: modelConfigOptions(variant && options.includes(variant) ? `${base}/${variant}` : base, models),
-        } })
       })
     }
 

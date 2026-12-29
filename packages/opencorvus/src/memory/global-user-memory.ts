@@ -356,8 +356,8 @@ export namespace GlobalUserMemory {
         prompt: GLOBAL_CONSOLIDATION_PROMPT,
         messages,
         abort: input?.abort,
-        usagePurpose: hasEvidenceOwner ? "session" : "global-memory",
-        omitSessionAttribution: !hasEvidenceOwner,
+        usagePurpose: "global-memory",
+        omitSessionAttribution: true,
       })
       input?.abort?.throwIfAborted()
 

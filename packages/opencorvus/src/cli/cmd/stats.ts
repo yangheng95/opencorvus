@@ -72,6 +72,7 @@ export const StatsCommand = cmd({
           '按已注册项目 ID 或目录路径筛选（默认全部；"" 表示当前项目）',
         ),
         type: "string",
+        requiresArg: true,
         coerce: (raw: unknown) => {
           if (raw === undefined) return undefined
           if (Array.isArray(raw)) {

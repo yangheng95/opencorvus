@@ -131,6 +131,7 @@ export async function effectiveAcpSelection(state: Pick<ACPSessionState, "id" | 
   const { EffectiveConfig } = await import("@/config/effective")
   return Instance.provide({
     directory: state.cwd,
+    persistRegistration: false,
     fn: async () => {
       const layers = await EffectiveConfig.layers({ sessionID: state.id })
       const model = await resolveAgentModelRef(state.modeId, { layers, explicitModel: state.model })

@@ -64,7 +64,8 @@ function resolveContextualProjectID(input?: { directory?: string; projectID?: st
   }
   if (input?.directory?.trim()) {
     const found = Project.findByRegisteredDirectory(input.directory.trim())
-    return found ? found.project.id : null
+    if (found) return found.project.id
+    throw new NotFoundError({ message: `Registered project not found for directory ${JSON.stringify(input.directory.trim())}` })
   }
   return Instance.current()?.project?.id ?? null
 }
@@ -75,7 +76,7 @@ function resolveRsiReadScope(query: {
   projectID?: string
 }): { scope: "project" | "global"; projectID: string | null } {
   if (query.scope === "global") {
-    if (query.projectID !== undefined) throw new RsiDomainError("invalid_request")
+    if (query.projectID !== undefined || query.directory !== undefined) throw new RsiDomainError("invalid_request")
     return { scope: "global", projectID: null }
   }
   const effectiveScope: "project" | "global" =

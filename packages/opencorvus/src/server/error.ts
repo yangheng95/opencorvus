@@ -1,10 +1,14 @@
 import { Info as ConfigInfo } from "@/config/schema"
-import { ArchiveTargetChangedError } from "@/session/archive-target"
+import { ArchiveTargetChangedError, ArchivedSessionMutationError } from "@/session/archive-target"
 import { resolver } from "hono-openapi"
 import z from "zod"
 import { RUNTIME_EXECUTION_KINDS } from "../runtime/execution-settlement"
 import { SkillMarket } from "../skill/market"
-import { MissionSessionAuthorityError } from "../mission/public-session-authority"
+import {
+  MissionSessionAuthorityError,
+  PublicSessionKindAuthorityError,
+  RootSessionExecutionAuthorityError,
+} from "../mission/public-session-authority"
 import { TaskGlobalProjectBindingError } from "@/engine/task-project-error"
 import {
   IncompleteSessionForkError,
@@ -333,9 +337,19 @@ const forkConflicts = [
 ] as const
 
 export const SessionRewindConflict = {
-  description: "The preview changed or the requested fork conflicts with the session state",
+  description: "The preview changed or the requested rewind/fork conflicts with the session state",
   content: {
-    "application/json": { schema: resolver(z.union([...forkConflicts, RewindPreviewStaleError.Schema])) },
+    "application/json": {
+      schema: resolver(
+        z.union([
+          ...forkConflicts,
+          RewindPreviewStaleError.Schema,
+          ArchivedSessionMutationError.Schema,
+          RootSessionExecutionAuthorityError.Schema,
+          PublicSessionKindAuthorityError.Schema,
+        ]),
+      ),
+    },
   },
 }
 

@@ -41,6 +41,18 @@ function validateBlocks({ sessionId: sessionID, prompt }: PromptRequest) {
         parts.push({ type: "text", text: part.text })
         break
       case "image": {
+        if (typeof part.uri === "string" && !isWellFormedUnicode(part.uri)) {
+          throw RequestError.invalidParams(
+            { sessionID, index, type: part.type, field: "uri" },
+            `Invalid ACP image URI at prompt index ${index}: ${LONE_SURROGATE_MESSAGE}`,
+          )
+        }
+        if (!isWellFormedUnicode(part.mimeType)) {
+          throw RequestError.invalidParams(
+            { sessionID, index, type: part.type, field: "mimeType" },
+            `Invalid ACP image mimeType at prompt index ${index}: ${LONE_SURROGATE_MESSAGE}`,
+          )
+        }
         const parsed = parseUri(part.uri ?? "")
         const filename = parsed.type === "file" ? parsed.filename : "image"
         if (part.data) {
@@ -73,7 +85,25 @@ function validateBlocks({ sessionId: sessionID, prompt }: PromptRequest) {
         break
       }
 
-      case "resource_link":
+      case "resource_link": {
+        if (!isWellFormedUnicode(part.uri)) {
+          throw RequestError.invalidParams(
+            { sessionID, index, type: part.type, field: "uri" },
+            `Invalid ACP resource_link URI at prompt index ${index}: ${LONE_SURROGATE_MESSAGE}`,
+          )
+        }
+        if (typeof part.name === "string" && !isWellFormedUnicode(part.name)) {
+          throw RequestError.invalidParams(
+            { sessionID, index, type: part.type, field: "name" },
+            `Invalid ACP resource_link name at prompt index ${index}: ${LONE_SURROGATE_MESSAGE}`,
+          )
+        }
+        if (typeof part.mimeType === "string" && !isWellFormedUnicode(part.mimeType)) {
+          throw RequestError.invalidParams(
+            { sessionID, index, type: part.type, field: "mimeType" },
+            `Invalid ACP resource_link mimeType at prompt index ${index}: ${LONE_SURROGATE_MESSAGE}`,
+          )
+        }
         const parsed = parseUri(part.uri)
         if (parsed.type === "file") {
           if (part.name) parsed.filename = part.name
@@ -82,6 +112,7 @@ function validateBlocks({ sessionId: sessionID, prompt }: PromptRequest) {
         parts.push(parsed)
 
         break
+      }
 
       case "resource": {
         const resource = part.resource
@@ -161,6 +192,8 @@ export abstract class AcpPromptAgent extends AcpEvents {
       return await this.runPrompt(params, occurrence, signal)
     } catch (error) {
       if (!occurrence.directory && signal.aborted) return { stopReason: "cancelled" as const, _meta: {} }
+      const invalidParams = mapAcpInvalidParamsError(error)
+      if (invalidParams) throw invalidParams
       throw error
     } finally {
       occurrence.done.abort()

@@ -9,8 +9,36 @@ import { SELECTABLE_DEFAULT_AGENT_IDS, SelectableDefaultAgentID } from "./assist
 import { validateConfigModelReferences, validateProjectAuthoredModelReferences } from "./model-reference-validation"
 import { SkillReadDiagnostics } from "@/skill/read-diagnostics"
 import { runInReadOnlyConfigValidation } from "./generation"
+import { isWellFormedUnicode, LONE_SURROGATE_MESSAGE } from "@/util/unicode-schema"
 
 export { ConfigCandidateValidationError }
+
+function assertWellFormedConfigValue(value: unknown, path: string): void {
+  if (typeof value === "string") {
+    if (!isWellFormedUnicode(value)) {
+      throw new ConfigCandidateValidationError({
+        message: `${path}: ${LONE_SURROGATE_MESSAGE}`,
+      })
+    }
+    return
+  }
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i += 1) {
+      assertWellFormedConfigValue(value[i], `${path}[${i}]`)
+    }
+    return
+  }
+  if (value && typeof value === "object") {
+    for (const [key, entry] of Object.entries(value)) {
+      if (!isWellFormedUnicode(key)) {
+        throw new ConfigCandidateValidationError({
+          message: `${path}: config key contains invalid Unicode (${LONE_SURROGATE_MESSAGE})`,
+        })
+      }
+      assertWellFormedConfigValue(entry, `${path}.${key}`)
+    }
+  }
+}
 
 export async function validateConfigCandidate(input: {
   config: Config.Info
@@ -26,6 +54,7 @@ export async function validateConfigCandidate(input: {
   explicitVariant?: boolean
 }) {
   return runInReadOnlyConfigValidation(async () => {
+  assertWellFormedConfigValue(input.config, input.root)
   if (
     input.config.default_agent !== undefined &&
     !SelectableDefaultAgentID.safeParse(input.config.default_agent).success

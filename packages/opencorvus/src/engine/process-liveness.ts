@@ -7,11 +7,18 @@ import z from "zod"
 import { Identifier } from "@/id/id"
 import { Database } from "@/storage/db"
 import {
+  currentRuntimeOccurrenceID,
   currentRuntimeProcessOccurrence,
   observeRuntimeProcessOccurrence,
   type RuntimeProcessOccurrenceObserver,
 } from "@/runtime/process-occurrence"
-import { acquireControlLeaseInTransaction, currentControlLeaseInTransaction } from "./control-lease"
+import {
+  acquireControlLease,
+  acquireControlLeaseInTransaction,
+  currentControlLeaseInTransaction,
+  type AcquireControlLeaseInput,
+  type ControlLeaseAcquisition,
+} from "./control-lease"
 
 const ProcessIdentity = z
   .object({
@@ -149,4 +156,48 @@ export function observeProcessLiveness(
     )
   }
   return observe(identity)
+}
+
+/**
+ * Mint a unique owner occurrence ID bound to the current physical OS process
+ * occurrence (`runtime_process` receipt), so a cold-restarted process can
+ * immediately supersede a lifecycle lease whose owning OS process is proven dead
+ * instead of waiting for wall-clock TTL expiry.
+ */
+export function createProcessBoundLeaseOwnerOccurrenceID(): string {
+  const processOccurrenceID = currentRuntimeOccurrenceID()
+  const ref = joinProcessLiveness(processOccurrenceID)
+  ref.release()
+  return `${processOccurrenceID}:${Identifier.ascending("call")}`
+}
+
+function isLeaseOwnerProcessDead(ownerOccurrenceID: string): boolean {
+  const sep = ownerOccurrenceID.indexOf(":")
+  const processOccurrenceID = sep > 0 ? ownerOccurrenceID.slice(0, sep) : ownerOccurrenceID
+  if (!processOccurrenceID || processOccurrenceID === currentRuntimeOccurrenceID()) return false
+  try {
+    return observeProcessLiveness(processOccurrenceID, observeRuntimeProcessOccurrence) === "dead_or_reused"
+  } catch (error) {
+    if (error instanceof ProcessLivenessOwnerUnavailableError) return false
+    throw error
+  }
+}
+
+/**
+ * Acquire an exclusive `lifecycle` control lease, immediately superseding an
+ * un-expired lease when OS process inspection outside the transaction proves
+ * the prior lease's owning process is dead or reused.
+ */
+export function acquireProcessBoundLifecycleLease(
+  input: Omit<AcquireControlLeaseInput, "target" | "supersedeLeaseID">,
+): ControlLeaseAcquisition {
+  const first = acquireControlLease({ ...input, target: "lifecycle" })
+  if (first.acquired) return first
+  if (!isLeaseOwnerProcessDead(first.lease.owner_occurrence_id)) return first
+  return acquireControlLease({
+    ...input,
+    target: "lifecycle",
+    now: Math.max(input.now, Date.now()),
+    supersedeLeaseID: first.lease.id,
+  })
 }

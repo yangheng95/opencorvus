@@ -7,6 +7,7 @@ import type { Session } from "@/session"
 export const MissionPublicSessionOperation = z.enum([
   "session.create",
   "session.fork",
+  "session.rewind",
   "session.prompt",
   "session.prompt_async",
   "session.init",
@@ -44,7 +45,7 @@ export const MissionSessionAuthorityError = NamedError.create(
     .strict(),
 )
 
-const RootSessionExecutionAuthorityError = NamedError.create(
+export const RootSessionExecutionAuthorityError = NamedError.create(
   "RootSessionExecutionAuthorityError",
   z
     .object({
@@ -67,6 +68,7 @@ export const PublicSessionKindAuthorityError = NamedError.create(
 )
 
 const ROOT_SESSION_EXECUTION_OPERATIONS: ReadonlySet<MissionPublicSessionOperation> = new Set([
+  "session.rewind",
   "session.prompt",
   "session.prompt_async",
   "session.init",
@@ -83,6 +85,7 @@ const ROOT_SESSION_EXECUTION_OPERATIONS: ReadonlySet<MissionPublicSessionOperati
 const canonicalOperation: Record<MissionPublicSessionOperation, z.infer<typeof MissionCanonicalOperation>> = {
   "session.create": "mission.createDraft",
   "session.fork": "mission.wake",
+  "session.rewind": "mission.wake",
   "session.prompt": "mission.wake",
   "session.prompt_async": "mission.wake",
   "session.init": "mission.wake",

@@ -222,6 +222,7 @@ export async function refresh(input?: {
           messages: [{ role: "user", content: evidence.renderedEvidence }],
           policy: { ...NonReplayableLLMActivityPolicy, totalMs: 25_000 },
           abort: input?.abort,
+          ...(resolved.scope === "project" && resolved.projectID ? { projectID: resolved.projectID } : {}),
           usagePurpose: resolved.scope === "global" ? "global-memory" : "project_memory",
           omitSessionAttribution: true,
         })

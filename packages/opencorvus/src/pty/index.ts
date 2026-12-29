@@ -9,6 +9,7 @@ import { Database } from "@/storage/db"
 import { TerminalProfile } from "@/system-terminal/profile"
 import { ProviderError } from "@/provider/error"
 import { Filesystem } from "@/util/filesystem"
+import { isWellFormedUnicode, LONE_SURROGATE_MESSAGE } from "@/util/unicode-schema"
 import { redactCommandArgs } from "@/util/inline-credential"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { isWithinPtyInputLimit, PTY_INPUT_MAX_CODE_UNITS } from "@opencorvus-ai/transport-protocol"
@@ -36,7 +37,7 @@ export namespace Pty {
 
   export type Info = z.infer<typeof Info>
 
-  export const Title = z.string().min(1).regex(/\S/, "Must contain non-whitespace text")
+  export const Title = z.string().min(1).regex(/\S/, "Must contain non-whitespace text").refine(isWellFormedUnicode, LONE_SURROGATE_MESSAGE)
 
   export const CreateInput = z
     .object({

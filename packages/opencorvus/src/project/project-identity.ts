@@ -142,7 +142,7 @@ export async function assertDirectoryIntegrity(directory: string): Promise<void>
   }
   let info
   try {
-    info = await stat(directory)
+    info = await stat(resolved)
   } catch (error) {
     if (!isMissingPathError(error)) throw error
     throw new DirectoryIntegrityError({

@@ -576,13 +576,18 @@ export namespace ExtensionHost {
       isDisposed = true
       // Publish the drain before revocation can re-enter dispose via an abort listener.
       const completion = Promise.withResolvers<void>()
-      disposal = completion.promise
-      void drain().then(completion.resolve, completion.reject)
-      return disposal
+      const pending = completion.promise
+      disposal = pending
+      void drain().then(completion.resolve, (error) => {
+        if (disposal === pending) disposal = undefined
+        completion.reject(error)
+      })
+      return pending
     }
 
     async function drain() {
       const errors: unknown[] = []
+      const failedRecords: ActiveExtensionRecord[] = []
       await lifetime.retire()
       const collectRejection = (reason: unknown, ignoreDisposed = false) => {
         // Only registration rollback may combine an expected disposal signal
@@ -604,6 +609,7 @@ export namespace ExtensionHost {
           try {
             await retireRecord(record)
           } catch (error) {
+            failedRecords.push(record)
             collectRejection(error)
           }
         }
@@ -613,12 +619,17 @@ export namespace ExtensionHost {
           }
         }
       }
+      if (failedRecords.length > 0) {
+        extensions.push(...failedRecords.reverse())
+      }
       const plugins = options?.plugins?.()
       if (plugins) await plugins.host.dispose().catch(collectRejection)
-      skipped.clear()
-      hooksByEvent.clear()
-      services.clear()
-      toolProviders.clear()
+      if (errors.length === 0) {
+        skipped.clear()
+        hooksByEvent.clear()
+        services.clear()
+        toolProviders.clear()
+      }
       if (errors.length === 1) throw errors[0]
       if (errors.length > 1) {
         throw new AggregateError(errors, "Multiple extension disposers failed during ExtensionHost.dispose()")

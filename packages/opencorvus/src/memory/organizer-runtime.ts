@@ -228,13 +228,15 @@ export async function memoryOrganizer(
       messages: ModelMessage[]
       abort?: AbortSignal
       policy?: LLMActivityPolicy
+      projectID?: string
       usagePurpose?: import("@/usage/usage.sql").UsagePurpose
       omitSessionAttribution?: boolean
     }) {
       return collectLLMText({
         policy: input.policy,
         context: {
-          sessionID: input.sessionID,
+          ...(input.projectID ? { projectID: input.projectID } : {}),
+          ...(input.omitSessionAttribution ? {} : { sessionID: input.sessionID }),
           agentID: "memory",
           provider: model.providerID,
           model: model.id,
@@ -246,6 +248,7 @@ export async function memoryOrganizer(
             agentID: "memory",
             agent: sessionRuntimeFromNativeAgent({ ...helper, prompt: input.prompt }),
             requestID: input.requestID,
+            ...(input.projectID ? { projectID: input.projectID } : {}),
             system: [],
             small: true,
             tools: {},

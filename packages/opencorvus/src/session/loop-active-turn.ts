@@ -113,7 +113,7 @@ export async function executeActiveTurn(context: ActiveTurnContext): Promise<Act
           ) {
             try {
               const { Snapshot } = await import("@/snapshot")
-              const tree = await Snapshot.track()
+              const tree = await Snapshot.track(stepInput.abort)
               if (tree) {
                 const { freezeTree } = await import("@/snapshot/materialize")
                 const workspace = await freezeTree(

@@ -74,21 +74,30 @@ export function streamText<
             usage: event.usage,
             metadata: event.providerMetadata,
           })
-          UsageLedger.record({
-            providerID: trackedModel.providerID,
-            modelID: trackedModel.id,
-            purpose: usagePurpose,
-            tokens: normalized.tokens,
-            costUSD: normalized.cost,
-            billing: normalized.billing,
-            projectID: usageAttribution?.projectID,
-            sessionID: usageAttribution?.sessionID,
-            agentID: usageAttribution?.agentID,
-            providerActivityID: usageAttribution?.providerActivityID,
-            stepOrdinal: event.stepNumber,
-            onRecorded: onUsageRecorded,
-            callID: reservationForStep?.(event.stepNumber),
-          })
+          // Do not record a synthetic 0-token unknown usage row when the step
+          // terminated on a stream/parse error or abort without delivering usage;
+          // provider_unmeasured_attempt is the single source of truth for failed/aborted attempts.
+          const isUnmeasuredErrorOrAbort =
+            normalized.tokens.total === 0 &&
+            !normalized.billing &&
+            (event.finishReason === "error" || abortSignal.aborted)
+          if (!isUnmeasuredErrorOrAbort) {
+            UsageLedger.record({
+              providerID: trackedModel.providerID,
+              modelID: trackedModel.id,
+              purpose: usagePurpose,
+              tokens: normalized.tokens,
+              costUSD: normalized.cost,
+              billing: normalized.billing,
+              projectID: usageAttribution?.projectID,
+              sessionID: usageAttribution?.sessionID,
+              agentID: usageAttribution?.agentID,
+              providerActivityID: usageAttribution?.providerActivityID,
+              stepOrdinal: event.stepNumber,
+              onRecorded: onUsageRecorded,
+              callID: reservationForStep?.(event.stepNumber),
+            })
+          }
         } catch (error) {
           failures.push(error)
         }

@@ -43,20 +43,38 @@ export const PermissionRoutes = lazy(() =>
           structured: { decision: input.decision },
         }
         const target = PermissionAuthority.requireRequest(requestID)
-        const port = await Plugin.openHarnessPort(target.sessionID)
-        const receipt = await port.submit({
-          type: "permission_reply",
-          requestID,
-          decision: input.decision,
-          ...(input.actorID ? { actorID: input.actorID } : {}),
-          ...(input.message ? { message: input.message } : {}),
-          userInput,
-        })
-        const resolution = receipt.detail?.resolution as PermissionAuthority.Resolution
-        const disposition =
-          typeof receipt.detail?.disposition === "string"
-            ? receipt.detail.disposition
-            : classifyPermissionReplyDisposition(input.decision, resolution)
+        let resolution: PermissionAuthority.Resolution
+        let disposition: string
+        try {
+          const port = await Plugin.openHarnessPort(target.sessionID)
+          const receipt = await port.submit({
+            type: "permission_reply",
+            requestID,
+            decision: input.decision,
+            ...(input.actorID ? { actorID: input.actorID } : {}),
+            ...(input.message ? { message: input.message } : {}),
+            userInput,
+          })
+          resolution = receipt.detail?.resolution as PermissionAuthority.Resolution
+          disposition =
+            typeof receipt.detail?.disposition === "string"
+              ? receipt.detail.disposition
+              : classifyPermissionReplyDisposition(input.decision, resolution)
+        } catch (error) {
+          // Physical session deletion retains permission audit rows (`authorizationAuditRetained: true`).
+          // Preserve the idempotent winner-resolution contract when the ledger already holds a terminal outcome.
+          const { NotFoundError } = await import("@/storage/db")
+          if (!NotFoundError.isInstance(error)) throw error
+          const settled = await PermissionAuthority.replyUserWithOutcome({
+            requestID,
+            decision: input.decision,
+            ...(input.actorID ? { actorID: input.actorID } : {}),
+            ...(input.message ? { message: input.message } : {}),
+            userInput,
+          })
+          resolution = settled.resolution
+          disposition = classifyPermissionReplyDisposition(input.decision, resolution, settled.won)
+        }
         c.header("x-opencorvus-permission-disposition", disposition)
         return c.json(resolution)
       },

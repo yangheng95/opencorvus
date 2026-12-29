@@ -42,15 +42,18 @@ const MissionSquadsCommand = cmd({
     withAttachOptions(yargs)
       .option("pillar", {
         type: "string",
+        requiresArg: true,
         choices: ["code", "work"] as const,
         describe: local("restrict to squads declared for this product pillar", "按产品类型筛选专家团"),
       })
       .option("query", {
         type: "string",
+        requiresArg: true,
         describe: local("free-text search over squad declarations", "搜索专家团声明"),
       })
       .option("cursor", {
         type: "string",
+        requiresArg: true,
         describe: local("continue a previous page (search returns at most 20 entries)", "继续上一页（每页最多 20 条）"),
       }),
   handler: async (args) => {

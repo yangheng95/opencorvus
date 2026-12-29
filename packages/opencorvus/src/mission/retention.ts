@@ -6,12 +6,15 @@ import { NamedError } from "@opencorvus-ai/util/error"
 import { Bus } from "@/bus"
 import type { TaskCancellationOrigin } from "@/engine/cancellation-origin"
 import {
-  acquireControlLease,
   assertControlLeaseInTransaction,
   releaseControlLeaseInTransaction,
   releaseControlLeaseOnErrorPath,
   renewControlLease,
 } from "@/engine/control-lease"
+import {
+  acquireProcessBoundLifecycleLease,
+  createProcessBoundLeaseOwnerOccurrenceID,
+} from "@/engine/process-liveness"
 import { Identifier } from "@/id/id"
 import { Session } from "@/session"
 import { ArchivedSessionMutationError, assertSessionArchiveTarget } from "@/session/archive-target"
@@ -299,10 +302,9 @@ export async function resumeMissionDeleteRetention(input: {
   const previous = completedCleanup()
   if (previous) return { status: "completed", intent, cleanup: previous }
   await afterDeleteCompletionObservedPendingForTest?.(intent)
-  const ownerOccurrenceID = Identifier.ascending("call")
+  const ownerOccurrenceID = createProcessBoundLeaseOwnerOccurrenceID()
   const targetID = `mission:${input.sessionID}`
-  const acquired = acquireControlLease({
-    target: "lifecycle",
+  const acquired = acquireProcessBoundLifecycleLease({
     targetID,
     ownerOccurrenceID,
     now: Date.now(),

@@ -46,6 +46,7 @@ export const AcpCommand = cmd({
     return withNetworkOptions(yargs).option("cwd", {
       describe: "working directory",
       type: "string",
+      requiresArg: true,
       coerce: coerceSingleString("--cwd"),
       default: process.cwd(),
     })

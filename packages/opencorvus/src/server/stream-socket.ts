@@ -130,10 +130,17 @@ export function createStreamSocketTransport(dispatch: (request: Request) => Prom
     } catch {
       return failure(400, "invalid-target", "The stream target must belong to this server")
     }
+    let decodedPathname: string
+    try {
+      decodedPathname = decodeURIComponent(target.pathname)
+    } catch {
+      return failure(400, "invalid-target", "The stream target must belong to this server")
+    }
+    const canonicalPathname = decodedPathname.replace(/\/+/g, "/").replace(/\/+$/, "") || "/"
     if (
       target.origin !== base.origin ||
       target.hash ||
-      target.pathname.replace(/\/+$/, "") === STREAM_SOCKET_PATH
+      canonicalPathname === STREAM_SOCKET_PATH
     )
       return failure(400, "invalid-target", "The stream target must belong to this server")
     const length = request.headers.get("content-length")

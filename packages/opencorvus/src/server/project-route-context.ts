@@ -76,7 +76,6 @@ const PROJECT_IDENTITY_ROUTE_KEYS = new Set([
   "POST /provider/refresh",
   "POST /provider/models/refresh",
   "POST /provider/discover-models",
-  "GET /api/v1/notes",
 ])
 
 const PROJECT_PERSISTED_ROUTE_PATTERNS = [
@@ -91,7 +90,7 @@ const PROJECT_PERSISTED_ROUTE_PATTERNS = [
   /^GET \/export\/session\/[^/]+$/,
   /^PATCH \/space\/artifacts\/[^/]+\/pin$/,
   /^(?:GET|POST|DELETE) \/panel\/knowledge\/memory(?:\/.*)?$/,
-  /^(?:POST|PATCH|DELETE) \/api\/v1\/notes(?:\/[^/]+)?$/,
+  /^(?:GET|POST|PATCH|DELETE) \/api\/v1\/notes(?:\/[^/]+)?$/,
 ]
 
 const PROJECT_IDENTITY_PROVIDER_ROUTE_KEYS = [
@@ -137,7 +136,6 @@ const PROJECT_IDENTITY_CONVERSATION_ROUTE_PATTERNS = [
   /^(?:GET|PUT|DELETE) \/pty\/[^/]+$/,
   /^GET \/pty\/[^/]+\/output$/,
   /^POST \/pty\/[^/]+\/input$/,
-  /^GET \/api\/v1\/notes\/[^/]+$/,
 ]
 
 /**
@@ -150,7 +148,6 @@ const PROJECT_IDENTITY_CONVERSATION_ROUTE_PATTERNS = [
 const PROJECT_REGISTRATION_ROUTE_KEYS = new Set([
   "GET /project/current",
   "POST /project/current/init-git",
-  "POST /project/current/promote-anonymous",
   "POST /task",
   "POST /mission/draft",
   "POST /mission/wake",

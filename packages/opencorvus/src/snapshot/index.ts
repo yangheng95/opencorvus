@@ -63,22 +63,25 @@ export namespace Snapshot {
     | { status: "tracked"; hash: string }
     | { status: "skipped"; reason: "not_git_repo" | "acp_client" | "snapshot_disabled" }
 
-  export async function trackResult(): Promise<TrackResult> {
+  export async function trackResult(signal?: AbortSignal): Promise<TrackResult> {
+    signal?.throwIfAborted()
     const project = currentProject().project
     if (!Project.isGitRepo(project.worktree)) return { status: "skipped", reason: "not_git_repo" }
     if (Flag.OPENCORVUS_CLIENT === "acp") return { status: "skipped", reason: "acp_client" }
     const cfg = await Config.get()
+    signal?.throwIfAborted()
     if (cfg.snapshot !== true) return { status: "skipped", reason: "snapshot_disabled" }
-    return { status: "tracked", hash: await trackRequired() }
+    return { status: "tracked", hash: await trackRequired(signal) }
   }
 
-  export async function track() {
-    const result = await trackResult()
+  export async function track(signal?: AbortSignal) {
+    const result = await trackResult(signal)
     return result.status === "tracked" ? result.hash : undefined
   }
 
   /** Capture a tree for an execution contract that requires exact worktree attribution. */
-  export async function trackRequired() {
+  export async function trackRequired(signal?: AbortSignal) {
+    signal?.throwIfAborted()
     const project = currentProject().project
     if (!Project.isGitRepo(project.worktree)) {
       throw new SnapshotIntegrityError({
@@ -90,12 +93,14 @@ export namespace Snapshot {
       })
     }
     return withSnapshotIndex(async (git, indexFile) => {
+      signal?.throwIfAborted()
       const hash = (
         await gitText(
           runGit([...snapshotArgs(git), "write-tree"], {
             cwd: currentProject().directory,
             env: { GIT_INDEX_FILE: indexFile },
             timeoutProfile: "default",
+            abort: signal,
           }),
           "snapshot write-tree",
         )
@@ -111,7 +116,7 @@ export namespace Snapshot {
       }
       log.info("tracking", { hash, cwd: currentProject().directory, git })
       return hash
-    })
+    }, signal)
   }
 
   // Re-exported from ./types so schema-only consumers (engine/store, engine/model)
@@ -318,11 +323,13 @@ export namespace Snapshot {
   }
 
   // Each capture or live comparison stages into its own temporary index.
-  async function withSnapshotIndex<T>(read: (git: string, indexFile: string) => Promise<T>) {
+  async function withSnapshotIndex<T>(read: (git: string, indexFile: string) => Promise<T>, signal?: AbortSignal) {
+    signal?.throwIfAborted()
     const git = gitdir()
     await ensureGitDir(git)
     await syncAttributes(git)
     await syncExclude(git)
+    signal?.throwIfAborted()
     return withTemporaryIndex(git, async (indexFile) => {
       await stageGitSourceEntries({
         cwd: currentProject().directory,
@@ -330,7 +337,9 @@ export namespace Snapshot {
         env: { GIT_INDEX_FILE: indexFile },
         trackedIndexCwd: currentProject().directory,
         timeoutProfile: "default",
+        abort: signal,
       })
+      signal?.throwIfAborted()
       return read(git, indexFile)
     })
   }
