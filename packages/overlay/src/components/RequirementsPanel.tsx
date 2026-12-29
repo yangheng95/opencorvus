@@ -3,7 +3,7 @@
  *
  * Structured requirements or a neutral empty projection.
  */
-import { Show } from "solid-js"
+import { createMemo, Show } from "solid-js"
 import type { TaskBoard } from "../store/board"
 import { cardExpanded, setCardExpanded } from "../store/conversation-ui"
 import {
@@ -24,10 +24,11 @@ function requirementTypeLabel(type: Requirement["type"]): string {
   return t(`task_scope.requirement_type.${type}`)
 }
 
-function RequirementItem(props: { requirement: Requirement; originalIndex: number }) {
+function RequirementItem(props: { requirement: Requirement; originalIndex: number; disambiguateSet: boolean }) {
   const cardKey = () => `req:${props.requirement.id}`
   const expanded = () => cardExpanded(cardKey(), false)
-  const code = () => requirementDisplayCode(props.requirement.id, props.originalIndex)
+  const code = () =>
+    requirementDisplayCode(props.requirement.id, props.originalIndex, { disambiguateSet: props.disambiguateSet })
   const sliceCount = () => props.requirement.claimingDeliverySliceRevisionIDs.length
 
   return (
@@ -75,6 +76,7 @@ function RequirementItem(props: { requirement: Requirement; originalIndex: numbe
                   index: props.originalIndex,
                   id: props.requirement.id,
                   description: props.requirement.description,
+                  disambiguateSet: props.disambiguateSet,
                 })
                 if (formatted) sendContextToChat(formatted)
               }}
@@ -90,6 +92,14 @@ function RequirementItem(props: { requirement: Requirement; originalIndex: numbe
 }
 
 export function RequirementsPanel(props: { requirements: Requirement[] }) {
+  const disambiguateSet = createMemo(() => {
+    const sets = new Set<string>()
+    for (const item of props.requirements) {
+      const sep = item.id.lastIndexOf(":")
+      if (sep > 0) sets.add(item.id.slice(0, sep))
+    }
+    return sets.size > 1
+  })
   return (
     <Show
       when={props.requirements.length > 0}
@@ -104,7 +114,13 @@ export function RequirementsPanel(props: { requirements: Requirement[] }) {
         class="task-scope-disclosure-list"
         dataUi="requirements-progressive-list"
       >
-        {(requirement, index) => <RequirementItem requirement={requirement} originalIndex={index() + 1} />}
+        {(requirement, index) => (
+          <RequirementItem
+            requirement={requirement}
+            originalIndex={index() + 1}
+            disambiguateSet={disambiguateSet()}
+          />
+        )}
       </ProgressiveList>
     </Show>
   )

@@ -227,6 +227,23 @@
   transition: background-color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
+.right-dock-split-resizer::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: calc(36px * var(--ui-scale));
+  height: calc(4px * var(--ui-scale));
+  transform: translate(-50%, -50%);
+  border-radius: var(--oc-radius-pill);
+  background: var(--text-muted);
+  opacity: 0.72;
+  pointer-events: none;
+  transition:
+    background-color var(--ui-duration-fast) var(--ui-timing-standard),
+    opacity var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
 .right-dock-split-resizer::after {
   content: "";
   position: absolute;
@@ -238,6 +255,11 @@
 .right-dock-split-resizer:focus-visible,
 .right-dock-split-resizer[data-active="true"] {
   background: var(--accent);
+}
+
+.right-dock-split-resizer:is(:hover, :focus-visible, [data-active="true"])::before {
+  background: var(--accent);
+  opacity: 1;
 }
 
 .right-dock-split-header {
@@ -358,6 +380,11 @@
   .right-dock-split-resizer {
     --right-dock-split-axis: x;
     cursor: col-resize;
+  }
+
+  .right-dock-split-resizer::before {
+    width: calc(4px * var(--ui-scale));
+    height: calc(36px * var(--ui-scale));
   }
 
   .right-dock-split-resizer::after {

@@ -367,6 +367,8 @@ export function createProviderConnections() {
     const options = providerLoadOptions(directory)
     const ownsForm = () => occurrence === formOccurrence && options.isCurrentDirectory(directory)
     const hadFormFocus = refs.providerForm?.contains(document.activeElement)
+    let saveFailed = false
+    let handledSpecificFocus = false
     invalidateDiscovery()
     setSaving(true)
     const issues: ProviderSaveIssue[] = []
@@ -428,6 +430,7 @@ export function createProviderConnections() {
         setFormError(feedback("provider.form.saved_with_issues", issues.map(describeProviderIssue).join("\n")))
       }
     } catch (e) {
+      saveFailed = true
       console.error("[providers] save failed", formatErrorDetails(e))
       if (!ownsForm()) return
       if (e instanceof ProviderModelLimitError) {
@@ -438,6 +441,7 @@ export function createProviderConnections() {
         return
       }
       if (e instanceof ProviderFormConflictError && e.code === "PROVIDER_ALREADY_EXISTS") {
+        handledSpecificFocus = true
         setFormError(feedback("mcp.duplicate_name_error", e.message, { name: id }))
         requestAnimationFrame(() => {
           if (isDisposed() || !ownsForm() || !refs.providerForm?.isConnected) return
@@ -466,7 +470,28 @@ export function createProviderConnections() {
           : feedback("provider.form.error.save_failed", formatErrorDetails(e)),
       )
     } finally {
-      if (ownsForm()) setSaving(false)
+      if (ownsForm()) {
+        setSaving(false)
+        if (saveFailed && !handledSpecificFocus && hadFormFocus) {
+          requestAnimationFrame(() => {
+            if (isDisposed() || !ownsForm() || !refs.providerForm?.isConnected) return
+            const active = document.activeElement
+            const lostFocus =
+              !active ||
+              active === document.body ||
+              active === document.documentElement ||
+              !active.isConnected
+            if (!lostFocus) return
+            const submit = refs.providerForm.querySelector<HTMLButtonElement>(
+              '[data-ui="provider-form-submit"]:not(:disabled)',
+            )
+            if (submit?.isConnected) {
+              submit.scrollIntoView({ block: "nearest" })
+              submit.focus({ preventScroll: true })
+            }
+          })
+        }
+      }
     }
   }
 

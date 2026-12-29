@@ -502,8 +502,9 @@ export function createSelectionState() {
     }
     if (!sessionID) return
     const source = boardStore.selectedSource
-    const activeInput = runningConversationInputs(conversationAgentRecordsForSource(source)).get(sessionID)
-    const target = foregroundStop(sessionID, source?.directory || activeDirectory(), execution ?? undefined, request, activeInput)
+    const chatLedger = execution?.kind === "chat" ? execution : undefined
+    const activeInput = runningConversationInputs(conversationAgentRecordsForSource(source), chatLedger).get(sessionID)
+    const target = foregroundStop(sessionID, source?.directory || activeDirectory(), chatLedger, request, activeInput)
     if (!target) return
     return composerStop("conversation", async (owns) => {
       try {

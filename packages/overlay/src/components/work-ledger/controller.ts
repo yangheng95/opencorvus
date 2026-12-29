@@ -27,7 +27,7 @@ import {
   type WorkLedgerGroup, type RenderWorkLedgerTopLevelItemRow, type WorkLedgerProps, type WorkLedgerController,
   ledgerRowKey, projectDisplayName, isPinnedProjectGroup, groupLedgerRows,
 } from "./model"
-import { ledgerActions } from "./row-actions"
+import { ledgerActions, type PendingArchiveFocus } from "./row-actions"
 
 const WORK_LEDGER_PAGE_SIZE = 80
 const PROJECTION_REFRESH_DELAY_MS = 120
@@ -142,6 +142,64 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
       }),
   })
 
+  let pendingArchiveFocus: PendingArchiveFocus | undefined
+
+  function focusArchiveTargetIfUsable(el: HTMLElement | null | undefined): boolean {
+    if (
+      el?.isConnected &&
+      el.getClientRects().length > 0 &&
+      !el.closest('[hidden], [inert], [aria-hidden="true"]')
+    ) {
+      el.focus({ preventScroll: true })
+      return el.ownerDocument.activeElement === el
+    }
+    return false
+  }
+
+  function flushPendingArchiveFocus(): void {
+    const pending = pendingArchiveFocus
+    if (!pending) return
+    if (disposed || !isApiAuthorityCurrent(pending.authority)) {
+      pendingArchiveFocus = undefined
+      return
+    }
+    queueMicrotask(() => {
+      if (disposed || pendingArchiveFocus !== pending || !isApiAuthorityCurrent(pending.authority)) return
+      const container = refs.projectsScrollRef ?? document.getElementById("workLedgerProjectsScroll")
+      const stillPresent = Boolean(
+        container?.querySelector(`[data-ui="work-ledger-row"][data-row-key="${CSS.escape(pending.archivedKey)}"]`),
+      )
+      if (stillPresent) return
+      pendingArchiveFocus = undefined
+      const active = document.activeElement
+      const lostFocus =
+        !active ||
+        active === document.body ||
+        active === document.documentElement ||
+        !active.isConnected ||
+        (pending.rowEl != null && pending.rowEl.contains(active))
+      if (!lostFocus) return
+      if (container) {
+        for (const key of pending.preferredKeys) {
+          const candidate = container.querySelector<HTMLButtonElement>(
+            `[data-ui="work-ledger-row"][data-row-key="${CSS.escape(key)}"] .work-row-main`,
+          )
+          if (focusArchiveTargetIfUsable(candidate)) return
+        }
+        const anyRow = Array.from(
+          container.querySelectorAll<HTMLButtonElement>('[data-ui="work-ledger-row"] .work-row-main'),
+        ).find((btn) => {
+          const key = btn.closest<HTMLElement>('[data-ui="work-ledger-row"]')?.dataset.rowKey
+          return key !== pending.archivedKey
+        })
+        if (focusArchiveTargetIfUsable(anyRow)) return
+      }
+      if (focusArchiveTargetIfUsable(pending.projectHeading)) return
+      const fallback = document.querySelector<HTMLElement>('[data-ui="work-ledger-new-chat"]')
+      focusArchiveTargetIfUsable(fallback)
+    })
+  }
+
   function renderGroups(): void {
     const sort = settingsStore.workLedgerSort
     const active = refs.projectsScrollRef?.ownerDocument.activeElement
@@ -152,13 +210,21 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
     const { nextGroups, oneListGroups } = groupLedgerRows(loadedRows, sort)
     batch(() => {
       setGroups(reconcile(nextGroups, { key: "renderKey", merge: true }))
-    setOneListGroups(reconcile(oneListGroups, { key: "renderKey", merge: true }))
+      setOneListGroups(reconcile(oneListGroups, { key: "renderKey", merge: true }))
     })
+    if (pendingArchiveFocus) {
+      flushPendingArchiveFocus()
+    }
     if (focusedControl) queueMicrotask(() => {
       const { element, authority } = focusedControl
       const owner = element.ownerDocument
       if (!disposed && isApiAuthorityCurrent(authority) && owner.activeElement === owner.body) {
-        focusLedgerControl(element)
+        if (element.isConnected) {
+          focusLedgerControl(element)
+        } else {
+          const firstRow = refs.projectsScrollRef?.querySelector<HTMLButtonElement>('[data-ui="work-ledger-row"] .work-row-main')
+          focusArchiveTargetIfUsable(firstRow ?? document.querySelector<HTMLElement>('[data-ui="work-ledger-new-chat"]'))
+        }
       }
     })
   }
@@ -620,7 +686,10 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
   function focusExpandedRow(row: WorkLedgerItemRow, list: HTMLElement): void {
     focusLedgerControl(workLedgerRowControl(list, ledgerRowKey(row)))
   }
-  const createRowActions = ledgerActions(props, reload)
+  const createRowActions = ledgerActions(props, reload, (pending) => {
+    pendingArchiveFocus = pending
+    flushPendingArchiveFocus()
+  })
 
   return {
     refs, missionCounts, busyMissionLanes, oneListGroups, loading, error, directoryCollapse, reload,

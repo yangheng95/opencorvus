@@ -377,6 +377,13 @@
   padding: 0;
   text-align: left;
   white-space: normal;
+  /* Prevent stacking a second ghost hover wash on top of .mailbox-item:hover (WCAG AA contrast). */
+  --oc-button-hover-bg: transparent;
+  --oc-button-active-bg: transparent;
+}
+
+.mailbox-item__main:is(:hover, :active) {
+  background: transparent;
 }
 
 .mailbox-item__topline {

@@ -67,9 +67,13 @@ function paletteLedgerRows(rows: readonly WorkLedgerRow[], query: string): Palet
   for (const row of rows) {
     if (row.kind === "project" && !query.trim()) continue
     // Mission results include descendants whose individual relevance is selected here.
+    // The server already matched the Mission (including persisted message text) or one
+    // of its tasks; preserve the Mission row whenever it matches directly OR when no
+    // child task matched locally (indicating a server-side message-body match on the Mission).
     if (row.kind === "mission") {
-      if (rowMatches(row, query)) entries.push(row)
-      entries.push(...row.tasks.filter((task) => rowMatches(task, query)))
+      const matchingTasks = row.tasks.filter((task) => rowMatches(task, query))
+      if (rowMatches(row, query) || matchingTasks.length === 0) entries.push(row)
+      entries.push(...matchingTasks)
     } else {
       entries.push(row)
     }

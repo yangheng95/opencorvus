@@ -2,6 +2,36 @@ import { createMemo, createSignal, onCleanup } from "solid-js"
 import { currentUIScale } from "../../utils/layout-tokens"
 import type { RightDockProps } from "./model"
 
+export function feasibleSplitRatioBounds(
+  bodyEl: HTMLDivElement | undefined,
+  sideBySide: boolean,
+): { min: number; max: number } {
+  if (!bodyEl) return { min: 0.25, max: 0.75 }
+  const rect = bodyEl.getBoundingClientRect()
+  const scale = currentUIScale()
+  if (sideBySide) {
+    const resizerWidth =
+      bodyEl.querySelector<HTMLElement>('[data-ui="right-dock-split-resizer"]')?.getBoundingClientRect().width ?? 1
+    const available = rect.width - resizerWidth
+    if (!Number.isFinite(available) || available <= 0) return { min: 0.25, max: 0.75 }
+    const minTrack = 220 * scale
+    const bound = Math.min(0.45, Math.max(0.25, minTrack / available))
+    return { min: bound, max: Math.max(bound, 1 - bound) }
+  }
+  const resizerHeight =
+    bodyEl.querySelector<HTMLElement>('[data-ui="right-dock-split-resizer"]')?.getBoundingClientRect().height ?? 1
+  const splitHeaderHeight =
+    bodyEl.querySelector<HTMLElement>('[data-ui="right-dock-split-header"]')?.getBoundingClientRect().height ?? 0
+  const available = rect.height - resizerHeight - splitHeaderHeight
+  if (!Number.isFinite(available) || available <= 0) return { min: 0.25, max: 0.75 }
+  const cssMinTrack = Math.min(available * 0.42, 220 * scale)
+  const primaryMin = Math.max(cssMinTrack, measureStackedPaneMinHeight(bodyEl, "primary"))
+  const secondaryMin = Math.max(cssMinTrack, measureStackedPaneMinHeight(bodyEl, "secondary") - splitHeaderHeight)
+  const lower = Math.min(0.45, Math.max(0.25, primaryMin / available))
+  const upper = Math.max(lower, Math.min(0.75, 1 - Math.min(0.45, Math.max(0.25, secondaryMin / available))))
+  return { min: lower, max: upper }
+}
+
 export function clampStackedSplitRatio(
   rawRatio: number,
   containerHeight: number,
@@ -62,11 +92,22 @@ export function createSplitInteractions(
 
   // The container query is the single source for the grid and separator axis.
   const [sideBySide, setSideBySide] = createSignal(false)
+  const [splitBounds, setSplitBounds] = createSignal<{ min: number; max: number }>({ min: 0.25, max: 0.75 })
+  const effectiveSplitRatio = createMemo(() => {
+    const raw = props.splitRatio?.() ?? 0.5
+    const bounds = splitBounds()
+    return Math.min(bounds.max, Math.max(bounds.min, raw))
+  })
   const observeSeparator = (element: HTMLDivElement) => {
-    const measure = () =>
-      setSideBySide(getComputedStyle(element).getPropertyValue("--right-dock-split-axis").trim() === "x")
+    const measure = () => {
+      const nextAxis = getComputedStyle(element).getPropertyValue("--right-dock-split-axis").trim() === "x"
+      setSideBySide(nextAxis)
+      setSplitBounds(feasibleSplitRatioBounds(bodyAccessor(), nextAxis))
+    }
     const observer = new ResizeObserver(measure)
     observer.observe(element)
+    const bodyEl = bodyAccessor()
+    if (bodyEl) observer.observe(bodyEl)
     measure()
     onCleanup(() => observer.disconnect())
   }
@@ -86,14 +127,9 @@ export function createSplitInteractions(
       const rect = bodyEl.getBoundingClientRect()
       if (rect.width <= 0 || rect.height <= 0) return
       const raw = sideBySide() ? (clientX - rect.left) / rect.width : (clientY - rect.top) / rect.height
-      const next = sideBySide()
-        ? raw
-        : clampStackedSplitRatio(
-            raw,
-            rect.height,
-            measureStackedPaneMinHeight(bodyEl, "primary"),
-            measureStackedPaneMinHeight(bodyEl, "secondary"),
-          )
+      const bounds = feasibleSplitRatioBounds(bodyEl, sideBySide())
+      setSplitBounds(bounds)
+      const next = Math.min(bounds.max, Math.max(bounds.min, raw))
       props.onSplitRatioChange?.(next)
     }
     const controller = new AbortController()
@@ -191,7 +227,7 @@ export function createSplitInteractions(
 
   return {
     draggingTabID, dropIndicator, setDropIndicator, splitDropHover, setSplitDropHover, splitDragging,
-    canDropToSplit, splitTab, sideBySide, observeSeparator, handleSplitResizerPointerDown,
+    canDropToSplit, splitTab, sideBySide, splitBounds, effectiveSplitRatio, observeSeparator, handleSplitResizerPointerDown,
     handleTabDragStart, handleTabDragOver, handleTabDrop, clearTabDrag, handleSplitDropZoneDrop,
   }
 }

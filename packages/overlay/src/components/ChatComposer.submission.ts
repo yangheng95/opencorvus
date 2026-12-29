@@ -5,6 +5,7 @@ import { publishedCardTreeVersion } from "../store/card-tree"
 import { hasSettledSessionReply } from "../services/tree-writer"
 import { createComposerPrediction } from "../services/composer-prediction"
 import { boardStore } from "../store/board"
+import { refreshWorkLedgerViews } from "../app/composer-runtime"
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { fileEditorReserved } from "../services/file-workbench"
 import {
@@ -443,6 +444,9 @@ export function createComposerSubmission(
       if (error instanceof DOMException && error.name === "AbortError") return
       if (!(error instanceof ComposerMentionDirectiveError) && !(error instanceof ComposerCommandError)) {
         console.error("[ChatComposer] submit failed", error)
+      }
+      if (accepted || dispatched) {
+        refreshWorkLedgerViews()
       }
       setSubmissionError({
         cause: error,

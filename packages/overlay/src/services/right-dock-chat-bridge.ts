@@ -460,24 +460,49 @@ export function formatScreenshotContextForChat(input: ScreenshotChatContextInput
   return meta.length > 0 ? `${t("quote.screenshot")} \`${title}\` (${meta.join(" · ")})` : `${t("quote.screenshot")} \`${title}\``
 }
 
-export function requirementDisplayCode(id: string | undefined, originalIndex: number): string {
-  const match = /^\s*req(?:uirement)?[\s_-]*0*(\d+)\s*$/i.exec(id ?? "")
-  const num = match ? Math.max(1, Number(match[1])) : Math.max(1, originalIndex)
-  return `REQ ${String(num).padStart(2, "0")}`
+function parseQualifiedRequirementID(id: string | undefined): { setID?: string; localID: string } {
+  const raw = (id ?? "").trim()
+  if (!raw) return { localID: "" }
+  const sep = raw.lastIndexOf(":")
+  if (sep > 0 && sep < raw.length - 1) {
+    return { setID: raw.slice(0, sep).trim(), localID: raw.slice(sep + 1).trim() }
+  }
+  return { localID: raw }
 }
 
-export function formatRequirementContextForChat(input: RequirementChatContextInput): string {
+export function requirementDisplayCode(
+  id: string | undefined,
+  originalIndex: number,
+  options?: { disambiguateSet?: boolean },
+): string {
+  const { setID, localID } = parseQualifiedRequirementID(id)
+  const match = /^req(?:uirement)?[\s_-]*0*(\d+)$/i.exec(localID)
+  const base = match
+    ? `REQ ${String(Math.max(1, Number(match[1]))).padStart(2, "0")}`
+    : localID || `REQ ${String(Math.max(1, originalIndex)).padStart(2, "0")}`
+  if (options?.disambiguateSet && setID) {
+    return `${base} · #${setID.slice(-4)}`
+  }
+  return base
+}
+
+export function formatRequirementContextForChat(
+  input: RequirementChatContextInput & { disambiguateSet?: boolean },
+): string {
   const desc = input.description.trim()
   if (!desc) return ""
-  const code = requirementDisplayCode(input.id, input.index)
+  const code = requirementDisplayCode(input.id, input.index, { disambiguateSet: input.disambiguateSet })
   return `${t("quote.requirement")} [${code}]: ${desc}`
 }
 
 export function formatGoalContextForChat(input: GoalChatContextInput): string {
   const title = input.title.trim()
   if (!title) return ""
-  const prefix = input.label?.trim() ? `[${input.label.trim()}] ` : ""
-  const lines = [`${t("quote.goal")} ${prefix}${title}`]
+  const label = input.label?.trim()
+  const heading = label
+    ? t("progress.goal.title", { label: `[${label}]`, title })
+    : `${t("task_scope.goals")}: ${title}`
+  const lines = [heading]
   if (input.objective?.trim()) lines.push(`${t("quote.objective")}: ${input.objective.trim()}`)
   if (input.acceptanceSummary?.trim()) lines.push(`${t("quote.acceptance")}: ${input.acceptanceSummary.trim()}`)
   return lines.join("\n")

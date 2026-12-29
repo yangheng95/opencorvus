@@ -347,6 +347,7 @@ export function PresentationArtifact(props: {
       display: "grid !important",
       hash: false,
       controls: true,
+      controlsBackArrows: "visible",
       controlsTutorial: false,
       progress: true,
       slideNumber: "c/t",

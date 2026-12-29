@@ -249,6 +249,16 @@
   right: auto;
 }
 
+.reveal.msg-artifact-presentation > .controls button.enabled,
+.reveal.msg-artifact-presentation > .controls[data-controls-back-arrows="faded"] button.enabled {
+  opacity: 0.92;
+  color: var(--text);
+}
+
+.reveal.msg-artifact-presentation > .controls button:not(.enabled) {
+  opacity: 0.25;
+}
+
 .reveal.msg-artifact-presentation > .controls button.enabled:is(:hover, :focus-visible) {
   background: var(--surface-inset);
   opacity: 1;

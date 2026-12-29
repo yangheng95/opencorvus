@@ -430,8 +430,8 @@
   }
   .side-chat-composer .quotation-chip blockquote {
     margin-top: 0;
-    max-height: calc(28px * var(--ui-scale));
     line-height: 1.3;
+    max-height: calc(2 * 1.3em);
   }
   .side-chat-composer textarea {
     min-height: calc(32px * var(--ui-scale));

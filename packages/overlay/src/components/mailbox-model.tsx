@@ -96,10 +96,51 @@ export function createMailboxModel(props: MailboxPanelProps) {
   type MailboxActionIssue = {
     titleKey: "mailbox.action_failed" | "mailbox.delete_failed" | "mailbox.open_failed"
     cause: unknown
+    focusMessageID?: string
+    fallbackOrigin?: HTMLButtonElement
     retry?: () => void
   }
   const [actionIssue, setActionIssue] = createSignal<MailboxActionIssue | null>(null)
-  const clearActionIssue = () => setActionIssue(null)
+
+  function restoreFocusAfterIssueExit(issue: MailboxActionIssue | null, hadIssueFocus: boolean): void {
+    if (!hadIssueFocus) return
+    const restore = () => {
+      if (disposed) return
+      const active = document.activeElement
+      if (active && active !== document.body && active !== document.documentElement && active.isConnected) return
+      if (issue?.focusMessageID) {
+        const target = items().find((entry) => entry.id === issue.focusMessageID)
+        if (target) {
+          focusMailboxItem(target)
+          return
+        }
+      }
+      if (issue?.fallbackOrigin?.isConnected && !issue.fallbackOrigin.disabled) {
+        issue.fallbackOrigin.focus({ preventScroll: true })
+        return
+      }
+      const firstItem = items()[0]
+      if (firstItem) {
+        focusMailboxItem(firstItem)
+        return
+      }
+      if (refs.searchInput?.isConnected && !refs.searchInput.disabled) {
+        refs.searchInput.focus({ preventScroll: true })
+      } else if (refs.searchToggle?.isConnected && !refs.searchToggle.disabled) {
+        refs.searchToggle.focus({ preventScroll: true })
+      }
+    }
+    queueMicrotask(restore)
+    window.requestAnimationFrame(restore)
+  }
+
+  function clearActionIssue(): void {
+    const current = actionIssue()
+    const active = document.activeElement
+    const hadIssueFocus = Boolean(active instanceof Element && active.closest('[data-ui="mailbox-action-error"]'))
+    setActionIssue(null)
+    restoreFocusAfterIssueExit(current, hadIssueFocus)
+  }
 
   function setMessageExpanded(item: MailboxItem, expanded: boolean): void {
     const current = expandedMessageIDs()
@@ -274,15 +315,22 @@ export function createMailboxModel(props: MailboxPanelProps) {
     if (existing) return existing
 
     const operation = (async () => {
+      const prevIssue = actionIssue()
+      const active = document.activeElement
+      const hadIssueFocus = Boolean(active instanceof Element && active.closest('[data-ui="mailbox-action-error"]'))
       try {
         setActionIssue(null)
         await acknowledgeMailboxItem(item.id, action, mutation.authority, mutation.signal)
-        if (ownsMutation(mutation)) await refresh()
+        if (ownsMutation(mutation)) {
+          await refresh()
+          restoreFocusAfterIssueExit(prevIssue ?? { titleKey: "mailbox.action_failed", cause: null, focusMessageID: item.id }, hadIssueFocus)
+        }
       } catch (error) {
         if (!ownsMutation(mutation)) return
         setActionIssue({
           titleKey: "mailbox.action_failed",
           cause: error,
+          focusMessageID: item.id,
           retry: () => {
             void applyAction(item, action)
           },
@@ -349,6 +397,7 @@ export function createMailboxModel(props: MailboxPanelProps) {
       setActionIssue({
         titleKey: "mailbox.action_failed",
         cause: error,
+        fallbackOrigin: button,
         retry: () => {
           void markAllAsRead(button)
         },
@@ -428,6 +477,7 @@ export function createMailboxModel(props: MailboxPanelProps) {
       setActionIssue({
         titleKey: "mailbox.delete_failed",
         cause: error,
+        focusMessageID: item?.id,
         retry: () => {
           void confirmDeleteMessages(deleteItems, bulkOrigin)
         },
@@ -498,6 +548,7 @@ export function createMailboxModel(props: MailboxPanelProps) {
         setActionIssue({
           titleKey: "mailbox.open_failed",
           cause: error,
+          focusMessageID: item.id,
           retry: missing ? undefined : () => runOpenTask(item),
         })
         reportError({

@@ -123,7 +123,7 @@ export async function startWorkLedgerMulticaImport(directory: string): Promise<v
     const result = await wakeMission({
       authority,
       directory: projectDirectory,
-      text: t("multica_import.mission_request"),
+      text: `${t("multica_import.sidebar_action")}\n\n${t("multica_import.mission_request")}`,
       model: resolved.model,
       variant: resolved.variant,
       productPillar: "code",
