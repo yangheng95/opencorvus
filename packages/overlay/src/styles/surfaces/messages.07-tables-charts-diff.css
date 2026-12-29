@@ -187,7 +187,7 @@
   border: 2px solid var(--accent);
   border-radius: var(--oc-radius-xs);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--surface) 80%, transparent);
-  z-index: 2;
+  z-index: var(--ui-z-raised);
 }
 
 .msg-artifact-vega__kbd-status {
@@ -286,11 +286,11 @@
 .artifact-space-badge--modified {
   display: inline-flex;
   align-items: center;
-  padding: 2px var(--ui-gap-sm);
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
   border-radius: var(--oc-radius-pill);
   font-size: var(--ui-font-caption);
-  font-weight: 500;
-  line-height: 1.3;
+  font-weight: var(--ui-font-weight-medium);
+  line-height: var(--ui-line-height-tight);
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   white-space: nowrap;

@@ -345,18 +345,18 @@
 
   .work-row:has(.work-row-content[data-has-project-badge="true"]) {
     height: auto;
-    padding-block: calc(3px * var(--ui-scale));
+    padding-block: var(--ui-gap-3xs);
     align-items: flex-start;
   }
 
   .work-row:has(.work-row-content[data-has-project-badge="true"]) .work-row-kind-mark {
-    margin-top: calc(1px * var(--ui-scale));
+    margin-top: var(--ui-gap-3xs);
   }
 
   .work-row-content[data-has-project-badge="true"] {
     flex-direction: column;
     align-items: flex-start;
-    gap: calc(2px * var(--ui-scale));
+    gap: var(--ui-gap-3xs);
   }
 
   .work-row-content[data-has-project-badge="true"] > .work-row-head {

@@ -418,7 +418,7 @@
   }
 
   .file-editor-body[data-md-split="true"] > .file-editor-markdown-preview {
-    padding: var(--ui-gap-2xs) var(--ui-gap-sm);
+    padding: var(--ui-gap-3xs) var(--ui-gap-sm);
   }
 
   .file-editor-body[data-md-split="true"] > .file-editor-markdown-preview > .msg-text > :first-child {

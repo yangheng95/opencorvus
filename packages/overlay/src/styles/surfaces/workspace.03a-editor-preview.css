@@ -166,8 +166,8 @@
 
 @container file-editor-body (max-height: 420px) {
   .file-editor-table-preview .msg-artifact-table__toolbar {
-    gap: var(--ui-gap-2xs);
-    padding: var(--ui-gap-2xs) var(--ui-gap-sm);
+    gap: var(--ui-gap-3xs);
+    padding: var(--ui-gap-3xs) var(--ui-gap-sm);
   }
 
   .file-editor-table-preview .msg-artifact-table__footer-notes {
@@ -181,15 +181,15 @@
 
 @container file-editor-body (max-height: 340px) {
   .file-editor-table-preview .msg-artifact-table__toolbar {
-    padding: calc(2px * var(--ui-scale)) var(--ui-gap-xs);
+    padding: var(--ui-gap-3xs) var(--ui-gap-xs);
     --oc-input-height: calc(24px * var(--ui-scale));
     --oc-button-height: calc(24px * var(--ui-scale));
   }
 
   .file-editor-table-preview .msg-artifact-table__footer-notes {
-    padding: calc(2px * var(--ui-scale)) var(--ui-gap-xs);
+    padding: var(--ui-gap-3xs) var(--ui-gap-xs);
     font-size: var(--ui-font-caption);
-    line-height: 1.25;
+    line-height: var(--ui-line-height-tight);
   }
 
   .file-editor-table-preview .msg-artifact-table__footer-notes > * {
@@ -199,7 +199,7 @@
   }
 
   .file-editor-table-preview .msg-artifact-table__pagination {
-    padding: calc(2px * var(--ui-scale)) var(--ui-gap-xs);
+    padding: var(--ui-gap-3xs) var(--ui-gap-xs);
     --oc-button-height: calc(22px * var(--ui-scale));
   }
 
