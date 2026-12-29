@@ -12,6 +12,7 @@ import {
   type ResolvedWorkerCapability,
 } from "./contract"
 import { defaultToolNameFromRef } from "./digest"
+import { SkillMountReferenceError } from "./package"
 
 export function selectorSkillName(id: string): string {
   return `${id}-expert-squad`
@@ -180,15 +181,23 @@ export function effectiveProductionSkillGrants(
     const name = defaultSkillNameFromRef(ref)
     const skill = context.defaultSkillsByName.get(name)
     if (!skill) {
-      throw new Error(
-        `Active expert squad ${context.active.profileID} agent ${agentID} skill_mounts references missing default skill ${ref}.`,
-      )
+      throw new SkillMountReferenceError({
+        expertSquadID: context.active.profileID,
+        agentID,
+        defaultSkillRef: ref,
+        reason: "missing_default_skill",
+        message: `Active expert squad ${context.active.profileID} agent ${agentID} skill_mounts references missing default skill ${ref}.`,
+      })
     }
     const priorRef = refByName.get(name)
     if (priorRef) {
-      throw new Error(
-        `Active expert squad ${context.active.profileID} agent ${agentID} projects skill name ${JSON.stringify(name)} from both ${priorRef} and ${ref}.`,
-      )
+      throw new SkillMountReferenceError({
+        expertSquadID: context.active.profileID,
+        agentID,
+        defaultSkillRef: ref,
+        reason: "builtin_collision",
+        message: `Active expert squad ${context.active.profileID} agent ${agentID} projects skill name ${JSON.stringify(name)} from both ${priorRef} and ${ref}.`,
+      })
     }
     refByName.set(name, ref)
     operator.push({

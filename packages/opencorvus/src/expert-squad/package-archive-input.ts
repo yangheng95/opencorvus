@@ -1,5 +1,5 @@
 import { ExpertSquadArchive } from "./archive"
-import { archiveBudget } from "@/util/bounded-zip"
+import { archiveBudget, assertSafeZipEntryMode } from "@/util/bounded-zip"
 import { Uint8ArrayReader, ZipReader } from "@zip.js/zip.js"
 import { parse as parseJsonc, printParseErrorCode, type ParseError } from "jsonc-parser"
 import path from "path"
@@ -114,13 +114,7 @@ export async function readArchiveFiles(input: ExpertSquadPackageManager.ImportAr
     const seen = new Set<string>()
     const readEntry = archiveBudget("Expert squad archive", EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS)
     for (const entry of entries) {
-      const unixFileType = (entry.externalFileAttribute >>> 16) & 0o170000
-      if (unixFileType === 0o120000) {
-        throw new Error(`Expert squad archive entry must not be a symbolic link: ${entry.filename}`)
-      }
-      if (unixFileType !== 0 && unixFileType !== 0o100000 && unixFileType !== 0o040000) {
-        throw new Error(`Expert squad archive entry has unsupported Unix file mode: ${entry.filename}`)
-      }
+      assertSafeZipEntryMode(entry, "Expert squad archive")
       const relativePath = ExpertSquadArchive.canonicalEntryPath(entry.filename, seen, entry.directory)
       if (entry.directory) continue
       const data = await readEntry(entry, relativePath)

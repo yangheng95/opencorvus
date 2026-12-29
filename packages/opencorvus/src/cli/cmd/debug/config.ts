@@ -15,7 +15,7 @@ export const ConfigCommand = cmd({
         const config = await Config.get()
         process.stdout.write(JSON.stringify(configForDisplay(config), null, 2) + EOL)
       },
-      "runtime",
+      "identity",
       { persistRegistration: false },
     )
   },

@@ -9,6 +9,7 @@ import { assertSessionPromptSubtreeFinished, cancelSessionPromptInScope } from "
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { assertSessionDeletionPromptOwnersSettledInTransaction } from "@/session/deletion-cleanup"
 import { ProtocolStore } from "@/protocol/store"
+import { ChannelDeliveryRejectionTable, ChannelDeliveryTable } from "@/channel/channel.sql"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { expireProjectPermissionGrantsInTransaction } from "@/permission/project-authority"
 import { deleteProjectNotes } from "@/quicknote/service"
@@ -435,6 +436,8 @@ function deleteProjectRows(
     retireProjectAutomationsInTransaction(db, projectID, retiredAt)
     retireProjectEventsInTransaction(db, projectID, retiredAt)
     db.run(sql`DELETE FROM memory_fts WHERE project_id = ${projectID}`)
+    db.delete(ChannelDeliveryTable).where(eq(ChannelDeliveryTable.project_id, projectID)).run()
+    db.delete(ChannelDeliveryRejectionTable).where(eq(ChannelDeliveryRejectionTable.project_id, projectID)).run()
     db.delete(EngineTaskTable).where(eq(EngineTaskTable.project_id, projectID)).run()
     db.delete(SessionTable).where(eq(SessionTable.project_id, projectID)).run()
     db.delete(ProjectTable).where(eq(ProjectTable.id, admission.projectID)).run()

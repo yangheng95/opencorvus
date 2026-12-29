@@ -81,10 +81,25 @@ export function isTaskRecordReadRoute(routePath: string, method?: string): boole
   return routeMethod === "GET" && TASK_RECORD_READ_ROUTE.test(pathOnly)
 }
 
+const OPTIONAL_DIRECTORY_GLOBAL_GET_ROUTES = [
+  /^\/gateway\/rsi\/(?:asset|conversations|generation\/diff|generations|overview|skills)$/,
+  /^\/global\/rsi\/(?:asset|conversations|generation\/diff|generations|overview|skills)$/,
+  /^\/global\/(?:composer-expert-squads|tasks|welcome-suggestions)$/,
+  /^\/mission$/,
+  /^\/session\/global$/,
+  /^\/space\/artifacts(?:\/[^/]+)?$/,
+  /^\/work-ledger(?:\/archive)?$/,
+] as const
+
 export function routeAcceptsOptionalProjectDirectory(routePath: string, method?: string): boolean {
   const pathOnly = normalizedServerRoutePath(routePath)
   const routeMethod = normalizedServerRouteMethod(method)
-  return routeMethod === "GET" && (TASK_RECORD_READ_ROUTE.test(pathOnly) || ATTACHMENT_READ_ROUTE.test(pathOnly))
+  if (routeMethod !== "GET") return false
+  return (
+    TASK_RECORD_READ_ROUTE.test(pathOnly) ||
+    ATTACHMENT_READ_ROUTE.test(pathOnly) ||
+    OPTIONAL_DIRECTORY_GLOBAL_GET_ROUTES.some((pattern) => pattern.test(pathOnly))
+  )
 }
 
 export function routeRequiresProjectDirectory(routePath: string, method?: string): boolean {

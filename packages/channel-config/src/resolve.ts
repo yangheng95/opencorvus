@@ -172,6 +172,11 @@ const HTTP_ENDPOINT_FIELDS: Partial<Record<ChannelName, readonly string[]>> = {
   dingtalk: ["defaultWebhook"],
 }
 
+function isLinkLocalMetadataHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "")
+  return host === "169.254.169.254" || host.startsWith("169.254.") || host.startsWith("fe80:")
+}
+
 function httpEndpoint(raw: string): URL | undefined {
   try {
     const url = new URL(raw)
@@ -194,8 +199,12 @@ function httpEndpointDiagnostic(id: ChannelName, values: Record<string, string |
   for (const key of fields) {
     const raw = values[key]?.trim()
     if (!raw) continue
-    if (id === "dingtalk" ? !httpEndpoint(raw) : !channelServiceBase(raw)) {
+    const parsed = id === "dingtalk" ? httpEndpoint(raw) : channelServiceBase(raw) ? httpEndpoint(raw) : undefined
+    if (!parsed || (id === "dingtalk" && (parsed.username || parsed.password || parsed.hash))) {
       return `Channel ${id} ${key} must be a valid http:// or https:// URL.`
+    }
+    if (isLinkLocalMetadataHost(parsed.hostname)) {
+      return `Channel ${id} ${key} host ${parsed.hostname} is not allowed.`
     }
   }
   return undefined

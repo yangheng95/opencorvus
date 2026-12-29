@@ -38,7 +38,8 @@ export function generationMetadata(input: {
 }
 
 function defaultConfigPath(): string {
-  return path.join(os.homedir(), ".multica", "config.json")
+  const home = process.env.OPENCORVUS_HOME?.trim() || os.homedir()
+  return path.join(home, ".multica", "config.json")
 }
 
 async function loadConfig(configPath = defaultConfigPath()): Promise<MulticaConfig> {

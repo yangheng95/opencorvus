@@ -204,7 +204,7 @@ const PanelCapabilityRegistry = list(
         .describe(
           "Absolute execution directory for the new Task. Must belong to the caller project (its primary worktree or a worktree/directory not registered to another project); directories already owned by a different project are rejected. Sessions, tools, artifacts, and git operations use this directory while Task storage remains in the caller project.",
         ),
-      request_id: z.string().optional().describe("External request ID used for idempotent task creation."),
+      request_id: z.string().trim().min(1).max(200).optional().describe("External request ID used for idempotent task creation."),
       artifact_sources: CrossTaskArtifactSourceListSchema.optional().describe(
         "Mission-only cross-Task delivery authorities. Provide {authority:'task_artifact',source_task_id,locator} for each explicit Artifact to import from an owned source Task.",
       ),

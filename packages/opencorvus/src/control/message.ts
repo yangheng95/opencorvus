@@ -80,6 +80,15 @@ export const ControlExecutionInterruptedError = NamedError.create(
     .strict(),
 )
 
+const ControlSessionBusyError = NamedError.create(
+  "PublicSessionExecutionBusyError",
+  z.object({
+    sessionID: z.string(),
+    messageID: z.string(),
+    message: z.string(),
+  }),
+)
+
 type StreamCallback = (event: z.output<typeof PanelMessageStreamEvent>) => void
 type RunResult = { type: "completed"; result: z.infer<typeof ControlMessageResult> } | { type: "aborted" }
 type SessionInfo = Awaited<ReturnType<typeof Session.create>>
@@ -212,7 +221,18 @@ export namespace ControlMessage {
           if (reusable) {
             Database.use((db) => assertSessionExecutionNotArchivedInTransaction(db, session.id, inputID))
           }
-          SessionPromptState.assertLocalPromptIdle(session.id)
+          try {
+            SessionPromptState.assertLocalPromptIdle(session.id)
+          } catch (error) {
+            if (error instanceof Session.BusyError) {
+              throw new ControlSessionBusyError({
+                sessionID: session.id,
+                messageID: inputID,
+                message: error.message,
+              })
+            }
+            throw error
+          }
           const prompt = SessionPrompt.PromptInput.parse({
             sessionID: session.id, messageID: inputID, agent: "control", author: "user",
             model: requestedModel, byteMaterializationProjectID: session.projectID,

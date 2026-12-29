@@ -254,7 +254,6 @@ async function blockingActiveAutomationsForProviderRemoval(input: {
       .where(
         and(
           eq(AutomationTable.model_provider_id, input.providerID),
-          eq(AutomationTable.status, "active"),
           sql`${AutomationTable.revision} = (
             SELECT MAX(a2.revision) FROM automation a2 WHERE a2.definition_id = ${AutomationTable.definition_id}
           )`,

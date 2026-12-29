@@ -12,6 +12,7 @@ import {
 } from "../channel.sql"
 import { MessageStore } from "@/session/message-store"
 import { SessionTable, MessageTable } from "@/session/session.sql"
+import { sessionNotDeletedSql } from "@/session/retention-read"
 import { polishText, validateChannelDestination } from "@opencorvus-ai/channel-config"
 import { enqueueParts } from "./outbound"
 import { ChannelId } from "../catalog"
@@ -141,6 +142,7 @@ export function operateDelivery({
             eq(ProjectTable.id, Instance.project.id),
             eq(ProjectTable.generation, Instance.projectGeneration),
             eq(SessionTable.id, command.sessionID),
+            sessionNotDeletedSql(SessionTable.id),
             eq(MessageTable.id, command.messageID),
           ),
         )

@@ -281,7 +281,7 @@ export async function payloadMarketPage(input: {
   }
   snapshot.ranked.set(queryFingerprint, ranked)
   if (snapshot.ranked.size > 128) snapshot.ranked.delete(snapshot.ranked.keys().next().value!)
-  const offset = input.cursor ? decodeCatalogCursor(input.cursor, snapshot.revision, queryFingerprint) : 0
+  const offset = input.cursor ? decodeCatalogCursor(input.cursor, snapshot.revision, queryFingerprint, ranked.length) : 0
   const limit = z
     .number()
     .int()

@@ -503,7 +503,17 @@ export async function assertFileMutationPaths(input: {
     })
   if (!input.source.file.trim()) throw rootError()
   if (input.target) basenameForEntry(input.target.file)
-  await assertAllowedFilePath(input.source)
+  if (input.action === "delete") {
+    if (input.source.file.includes("\0")) {
+      throw fileInvalidPath({ path: input.source.file, message: "Invalid path: NUL byte is not allowed" })
+    }
+    const parentAllowed = await isPathAllowed(path.dirname(input.source.fullPath))
+    if (!parentAllowed) {
+      throw fileInvalidPath({ path: input.source.file, message: "Access denied: path escapes project directory" })
+    }
+  } else {
+    await assertAllowedFilePath(input.source)
+  }
   if (input.target) {
     await assertAllowedFilePath(input.target)
     await assertExistingParent(input.target)
@@ -517,6 +527,9 @@ export async function assertFileMutationPaths(input: {
   })
   // Use the actual operation path: a terminal link is an entry, while an ancestor link can re-enter a root.
   if (entry.isSymbolicLink()) return entry
+  if (input.action === "delete") {
+    await assertAllowedFilePath(input.source)
+  }
   const [source, ...physicalRoots] = await Promise.all([
     canonicalPath(input.source.fullPath),
     ...roots.map((root) => canonicalPath(root)),
@@ -754,9 +767,8 @@ const gitExcludePath = createInstanceState(
 )
 
 export async function createIgnoreMatcher(parentPath: string): Promise<(fullPath: string, directory: boolean) => boolean> {
-  if (!Project.isGitRepo(Instance.directory)) return () => false
-
-  const worktree = Filesystem.normalizeWindowsPath(Instance.worktree)
+  const isGitRepo = Project.isGitRepo(Instance.directory)
+  const worktree = Filesystem.normalizeWindowsPath(isGitRepo ? Instance.worktree : Instance.directory)
   const parent = Filesystem.normalizeWindowsPath(parentPath)
   let root: { origin: string; offset: string } | null = { origin: worktree, offset: "" }
   if (!Filesystem.contains(worktree, parent)) {
@@ -808,10 +820,11 @@ export async function createIgnoreMatcher(parentPath: string): Promise<(fullPath
 
   // ripgrep chooses the family first, then the nearest matching file in that family.
   dirPrefixes.reverse()
-  for (const name of IGNORE_FILE_NAMES) {
+  const ignoreNames = isGitRepo ? IGNORE_FILE_NAMES : ([".rgignore", ".ignore"] as const)
+  for (const name of ignoreNames) {
     for (const prefix of dirPrefixes) await loadRules(prefix, path.join(worktree, prefix, name))
   }
-  await loadRules("", await gitExcludePath())
+  if (isGitRepo) await loadRules("", await gitExcludePath())
 
   if (layers.length === 0) return () => false
 

@@ -1,4 +1,4 @@
-import { archiveBudget, normalizeArchiveEntry, validateArchiveInventory } from "@/util/bounded-zip"
+import { archiveBudget, assertSafeZipEntryMode, normalizeArchiveEntry, validateArchiveInventory } from "@/util/bounded-zip"
 import { EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS } from "@opencorvus-ai/sdk/expert-squad-package-contract"
 import { NamedError } from "@opencorvus-ai/util/error"
 import path from "path"
@@ -270,6 +270,17 @@ async function readZipSkillFiles(filename: string, archiveBase64: string): Promi
     }
     const files: SkillImportFileInput[] = []
     for (const entry of entries) {
+      try {
+        assertSafeZipEntryMode(entry, "Skill archive")
+      } catch (error) {
+        throw new ImportError(
+          {
+            reason: "invalid_archive",
+            message: error instanceof Error ? error.message : `Invalid archive entry ${entry.filename}`,
+          },
+          { cause: error },
+        )
+      }
       if (entry.directory) continue
       let data: Buffer
       try {

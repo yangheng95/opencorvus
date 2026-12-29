@@ -41,6 +41,13 @@ export function parseTelegramReplyMessageId(
   return id
 }
 
+export function parseDiscordChannelId(channel: string): string {
+  if (typeof channel !== "string" || !DISCORD_SNOWFLAKE_RE.test(channel) || BigInt(channel) > DISCORD_SNOWFLAKE_MAX) {
+    throw new ChannelAddressError("discord", "channel", `Invalid Discord channel id: ${channel}`)
+  }
+  return channel
+}
+
 export function parseDiscordReplyMessageId(
   replyTo: string,
   field: "thread" | "reply_to" = "reply_to",
@@ -81,19 +88,21 @@ export function validateChannelDestination(input: {
   thread: string
   reply_to?: string
 }): { field: "channel" | "thread" | "reply_to"; message: string } | undefined {
-  const effectiveReply = input.reply_to ?? input.thread
-  const replyField: "thread" | "reply_to" = input.reply_to !== undefined ? "reply_to" : "thread"
   try {
     switch (input.platform) {
       case "telegram":
         parseTelegramChatId(input.channel)
-        parseTelegramReplyMessageId(effectiveReply, replyField)
+        parseTelegramReplyMessageId(input.thread, "thread")
+        if (input.reply_to !== undefined) parseTelegramReplyMessageId(input.reply_to, "reply_to")
         return undefined
       case "discord":
-        parseDiscordReplyMessageId(effectiveReply, replyField)
+        parseDiscordChannelId(input.channel)
+        parseDiscordReplyMessageId(input.thread, "thread")
+        if (input.reply_to !== undefined) parseDiscordReplyMessageId(input.reply_to, "reply_to")
         return undefined
       case "googlechat":
-        classifyGoogleChatReplyTarget(input.channel, effectiveReply, replyField)
+        classifyGoogleChatReplyTarget(input.channel, input.thread, "thread")
+        if (input.reply_to !== undefined) classifyGoogleChatReplyTarget(input.channel, input.reply_to, "reply_to")
         return undefined
       default:
         return undefined

@@ -285,21 +285,24 @@ export function GatewayRoutes() {
       }),
       validator("query", HttpEmptyQuery),
       async (c, next) => {
-        const body = await c.req.raw.clone().json().catch(() => undefined)
-        const actionName =
-          body &&
-          typeof body === "object" &&
-          !Array.isArray(body) &&
-          typeof (body as { action?: unknown }).action === "string"
-            ? (body as { action: string }).action
-            : undefined
-        if (actionName && KNOWN_PANEL_ACTIONS.has(actionName)) {
-          const allowed = new Set(panelCapabilities("gateway").actions.map((item) => item.action))
-          if (!allowed.has(actionName)) {
-            throw new GatewayActionForbiddenError({
-              action: actionName,
-              message: `Gateway action is not allowed: ${actionName}`,
-            })
+        const contentType = c.req.header("content-type")?.split(";", 1)[0]?.trim().toLowerCase() ?? ""
+        if (contentType === "application/json" || /^application\/[a-z0-9.+-]+\+json$/.test(contentType)) {
+          const body = await c.req.raw.clone().json().catch(() => undefined)
+          const actionName =
+            body &&
+            typeof body === "object" &&
+            !Array.isArray(body) &&
+            typeof (body as { action?: unknown }).action === "string"
+              ? (body as { action: string }).action
+              : undefined
+          if (actionName && KNOWN_PANEL_ACTIONS.has(actionName)) {
+            const allowed = new Set(panelCapabilities("gateway").actions.map((item) => item.action))
+            if (!allowed.has(actionName)) {
+              throw new GatewayActionForbiddenError({
+                action: actionName,
+                message: `Gateway action is not allowed: ${actionName}`,
+              })
+            }
           }
         }
         await next()
@@ -364,6 +367,7 @@ export function GatewayRoutes() {
       async (c) => {
         const { platform } = c.req.valid("param")
         const input = c.req.valid("json")
+        resolveIdempotentRequestID(c, input.request_id)
         return c.json(
           await ChannelIngress.message(
             {

@@ -29,6 +29,7 @@ import {
   StoredConfigConflictResponse,
 } from "../error"
 import { HttpEmptyQuery } from "../query-schema"
+import { resolveIdempotentRequestID } from "../error-handler"
 import { formatContentDisposition } from "../content-disposition"
 import z from "zod"
 import { NotFoundError } from "../../storage/db"
@@ -233,7 +234,9 @@ export const ChannelRoutes = lazy(() =>
       validator("query", HttpEmptyQuery),
       validator("json", ChannelIngressInput),
       async (c) => {
-        return c.json(await ChannelIngress.message(c.req.valid("json")))
+        const input = c.req.valid("json")
+        resolveIdempotentRequestID(c, input.request_id)
+        return c.json(await ChannelIngress.message(input))
       },
     )
     .post(

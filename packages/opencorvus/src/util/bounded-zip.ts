@@ -1,6 +1,17 @@
 import type { Entry } from "@zip.js/zip.js"
+import { classifyEntryBasename } from "@opencorvus-ai/util/entry-basename"
 
 type ReadableZipEntry = Pick<Entry, "getData">
+
+export function assertSafeZipEntryMode(entry: Pick<Entry, "externalFileAttribute" | "filename">, label: string): void {
+  const unixFileType = (entry.externalFileAttribute >>> 16) & 0o170000
+  if (unixFileType === 0o120000) {
+    throw new Error(`${label} entry must not be a symbolic link: ${entry.filename}`)
+  }
+  if (unixFileType !== 0 && unixFileType !== 0o100000 && unixFileType !== 0o040000) {
+    throw new Error(`${label} entry has unsupported Unix file mode: ${entry.filename}`)
+  }
+}
 
 export async function readZipEntryBounded(input: {
   entry: ReadableZipEntry
@@ -50,6 +61,9 @@ export function archiveBudget(label: string, limits: { fileBytes: number; totalU
 }
 
 export function normalizeArchiveEntry(value: string, source: string) {
+  if (/[\u0000-\u001f\u007f]/.test(value)) {
+    throw new Error(`Refusing control characters in ${source} path: ${JSON.stringify(value)}`)
+  }
   const slashNormalized = value.replace(/\\/g, "/")
   if (slashNormalized.startsWith("/") || /^[a-zA-Z]:/.test(slashNormalized)) {
     throw new Error(`Refusing absolute ${source} path: ${value}`)
@@ -58,8 +72,14 @@ export function normalizeArchiveEntry(value: string, source: string) {
   const normalized = slashNormalized.replace(/^\.\//, "")
   const segments = normalized.split("/").filter(Boolean)
   if (segments.length === 0) throw new Error(`Invalid empty ${source} path: ${value}`)
-  if (segments.some((segment) => segment === "." || segment === "..")) {
-    throw new Error(`Refusing unsafe ${source} path: ${value}`)
+  for (const segment of segments) {
+    if (segment === "." || segment === "..") {
+      throw new Error(`Refusing unsafe ${source} path: ${value}`)
+    }
+    const basenameStatus = classifyEntryBasename(segment, true)
+    if (basenameStatus !== "valid") {
+      throw new Error(`Refusing ${basenameStatus} ${source} path segment ${JSON.stringify(segment)}`)
+    }
   }
   return segments.join("/")
 }

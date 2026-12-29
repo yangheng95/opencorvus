@@ -96,7 +96,12 @@ export namespace ChannelAttachment {
 
   export const Input = z
     .object({
-      filename: z.string().min(1).regex(/\S/, "Channel attachment filename must contain non-whitespace text").trim(),
+      filename: z
+        .string()
+        .min(1)
+        .regex(/\S/, "Channel attachment filename must contain non-whitespace text")
+        .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), "Channel attachment filename must not contain control characters")
+        .trim(),
       mime: AttachmentMediaType,
       data: RawBase64,
     })
@@ -377,9 +382,12 @@ function sign(id: string, expires: number) {
   return createHmac("sha256", key).update(`${id}:${expires}`).digest("hex")
 }
 
+const SAFE_ATTACHMENT_EXT_RE = /^\.[A-Za-z0-9]{1,16}$/
+
 function suffix(filename: string, mime: string) {
-  const ext = path.extname(filename).trim()
-  if (ext) return ext
+  const base = filename.split(/[\\/]/).pop() ?? ""
+  const ext = path.extname(base).trim()
+  if (SAFE_ATTACHMENT_EXT_RE.test(ext)) return ext.toLowerCase()
   if (mime === "image/png") return ".png"
   if (mime === "image/jpeg") return ".jpg"
   if (mime === "image/webp") return ".webp"

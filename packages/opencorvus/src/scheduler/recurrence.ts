@@ -135,7 +135,7 @@ export namespace Recurrence {
               invalid(rule, `${property} requires an anchored date-time with TZID or UTC Z suffix: ${date}`)
             }
           }
-          assertCalendarDate(rule, upperDate, property, property === "DTSTART" ? tzid : undefined)
+          assertCalendarDate(rule, upperDate, property, tzid)
           canonicalDates.push(upperDate)
         }
         canonicalLines.push(`${canonicalPrefix}:${canonicalDates.join(",")}`)
@@ -149,6 +149,8 @@ export namespace Recurrence {
         const canonicalFields: string[] = []
         let ordinal = false
         let frequency = ""
+        let byMonthValues: number[] | undefined
+        let byMonthDayValues: number[] | undefined
         for (const field of value.toUpperCase().split(";")) {
           const [name, raw, extra] = field.split("=")
           if (!name || !raw || extra !== undefined || fields.has(name)) invalid(rule, "Invalid or duplicate rule part " + field)
@@ -193,6 +195,8 @@ export namespace Recurrence {
             // ascending so rrule expands day candidates chronologically without
             // skipping earlier clock instants or double-counting COUNT/BYSETPOS.
             const uniqueSorted = [...new Set(parsedValues)].sort((a, b) => a - b)
+            if (name === "BYMONTH") byMonthValues = uniqueSorted
+            if (name === "BYMONTHDAY") byMonthDayValues = uniqueSorted
             canonicalFields.push(`${name}=${uniqueSorted.join(",")}`)
             continue
           }
@@ -211,6 +215,16 @@ export namespace Recurrence {
           invalid(rule, "BYYEARDAY conflicts with recurrence frequency")
         if (fields.has("BYSETPOS") && ![...fields].some(key => key.startsWith("BY") && key !== "BYSETPOS"))
           invalid(rule, "BYSETPOS requires a selector")
+        if (byMonthValues && byMonthDayValues) {
+          const maxMonthDays = [0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+          const hasValidCalendarDay = byMonthValues.some((month) => {
+            const limit = maxMonthDays[month] ?? 0
+            return byMonthDayValues!.some((day) => Math.abs(day) <= limit)
+          })
+          if (!hasValidCalendarDay) {
+            invalid(rule, "BYMONTH and BYMONTHDAY cannot match any calendar date")
+          }
+        }
         if (!fields.has("FREQ")) invalid(rule, "A recurrence rule requires one FREQ")
         if (fields.has("COUNT") && fields.has("UNTIL")) invalid(rule, "COUNT and UNTIL are mutually exclusive")
         canonicalLines.push(`${property}:${canonicalFields.join(";")}`)
@@ -454,7 +468,10 @@ export namespace Recurrence {
         }
       }
     }
-    while (period.getUTCFullYear() < 10000 && period.getTime() <= until + DAY) {
+    let scannedPeriods = 0
+    const maxPeriods = 20_000
+    while (period.getUTCFullYear() < 10000 && period.getTime() <= until + DAY && scannedPeriods < maxPeriods) {
+      scannedPeriods++
       const first = period.getTime()
       const end = new Date(first)
       end.setUTCMonth(end.getUTCMonth() + (monthly ? 1 : 12))
@@ -514,8 +531,12 @@ export namespace Recurrence {
     const cursor = wall(after)
     const cursorDay = Math.floor(cursor / DAY) * DAY
     let remaining = o.count ?? Infinity
-    const limit = Math.min(Date.UTC(10000, 0, 1), until + 2 * DAY)
-    for (let day = o.count ? firstDay : Math.max(firstDay, cursorDay); day < limit; day += DAY) {
+    const maxHorizonMs = Math.min(Date.UTC(10000, 0, 1), Math.max(firstDay, cursorDay) + 400 * 366 * DAY)
+    const limit = Math.min(maxHorizonMs, until + 2 * DAY)
+    let scannedDays = 0
+    const maxDays = 150_000
+    for (let day = o.count ? firstDay : Math.max(firstDay, cursorDay); day < limit && scannedDays < maxDays; day += DAY) {
+      scannedDays++
       const ticks = phases.get(((anchor - day) % step + step) % step)
       if (!ticks || !calendarMatches(day, o)) continue
       const start = zone ? localInstant(day, zone) : day
@@ -608,6 +629,7 @@ export namespace Recurrence {
     const match = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})Z?)?$/i.exec(value)
     if (!match) invalid(rule, `Invalid ${property} value: ${value}`)
     const [, year, month, day, hour = 0, minute = 0, second = 0] = match.map(Number)
+    if (year! < 100) invalid(rule, `Invalid ${property} year (must be >= 0100): ${value}`)
     const date = new Date(0)
     date.setUTCFullYear(year!, month! - 1, day)
     if (date.getUTCFullYear() !== year || date.getUTCMonth() + 1 !== month || date.getUTCDate() !== day ||

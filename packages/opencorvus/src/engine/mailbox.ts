@@ -638,8 +638,8 @@ export function acknowledgeMailboxItem(input: { messageID: string; action: Mailb
     const source = mailboxSourceEvent(input.messageID)
     if (!source || !protocolEventTaskID(source)) throw new MailboxItemNotFoundError(input.messageID)
     const state = mailboxState().get(input.messageID)
+    if (state?.deletedAt !== undefined) throw new MailboxItemNotFoundError(input.messageID)
     const alreadyApplied =
-      state?.deletedAt !== undefined ||
       (input.action === "read" && state?.readAt !== undefined) ||
       (input.action === "archive" && state?.archivedAt !== undefined) ||
       (input.action === "restore" && state?.archivedAt === undefined)

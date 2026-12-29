@@ -70641,6 +70641,8 @@
                       },
                       "request_id": {
                         "description": "External request ID used for idempotent task creation.",
+                        "maxLength": 200,
+                        "minLength": 1,
                         "type": "string"
                       },
                       "source": {

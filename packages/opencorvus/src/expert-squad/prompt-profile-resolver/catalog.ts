@@ -217,7 +217,7 @@ export async function searchCatalog(input: {
     .min(1)
     .max(20)
     .parse(input.limit ?? 20)
-  const offset = input.cursor ? decodeCatalogCursor(input.cursor, inventory.revision, queryFingerprint) : 0
+  const offset = input.cursor ? decodeCatalogCursor(input.cursor, inventory.revision, queryFingerprint, ranked.length) : 0
   const pageRows = ranked.slice(offset, offset + limit)
   const nextOffset = offset + pageRows.length
   const activeEffective =
@@ -366,7 +366,7 @@ export async function catalogInspection(input: {
       identity: catalogRowKey(row.index),
     })
     const offset = input.workflowCursor
-      ? decodeCatalogCursor(input.workflowCursor, inventory.revision, queryFingerprint)
+      ? decodeCatalogCursor(input.workflowCursor, inventory.revision, queryFingerprint, workflowCount)
       : 0
     const workflowCacheKey = `${inventory.revision}:${catalogRowKey(row.index)}`
     let workflows = catalogWorkflowSummaries.get(workflowCacheKey)
@@ -386,7 +386,7 @@ export async function catalogInspection(input: {
     const agentIDs = Object.keys(row.pkg.manifest.capability_projection.agents).sort(compareCanonicalStrings)
     const agentFingerprint = catalogQueryFingerprint({ kind: "agent_inspection", identity: catalogRowKey(row.index) })
     const agentOffset = input.agentCursor
-      ? decodeCatalogCursor(input.agentCursor, inventory.revision, agentFingerprint)
+      ? decodeCatalogCursor(input.agentCursor, inventory.revision, agentFingerprint, agentIDs.length)
       : 0
     const nextAgentOffset = Math.min(agentOffset + 10, agentIDs.length)
     const agents = agentIDs.slice(agentOffset, nextAgentOffset).map((agentID) => {
@@ -483,7 +483,7 @@ export async function catalogDiagnostics(input: {
     }
   }
   const queryFingerprint = catalogQueryFingerprint({ kind: "catalog_diagnostics" })
-  const offset = input.cursor ? decodeCatalogCursor(input.cursor, inventory.revision, queryFingerprint) : 0
+  const offset = input.cursor ? decodeCatalogCursor(input.cursor, inventory.revision, queryFingerprint, entries.length) : 0
   const limit = z
     .number()
     .int()

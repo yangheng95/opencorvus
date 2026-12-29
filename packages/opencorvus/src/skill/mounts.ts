@@ -722,10 +722,8 @@ export namespace SkillMount {
     }
     if (input.scope === "project") {
       const currentProjectPatch = await Config.getProject()
-      const currentCatalog = await EffectiveConfig.catalog()
       hadExistingOverride =
         booleanLeaf(currentProjectPatch.skill_mounts, [input.expertSquadID, input.agentID, input.defaultSkillRef]) !== undefined
-      await validate(currentCatalog.projectConfig, currentCatalog.effectiveConfig)
       await Config.updateProjectPatch(patch, validate)
     } else {
       await Instance.provide({
@@ -734,7 +732,6 @@ export namespace SkillMount {
           const currentCatalog = await EffectiveConfig.catalog(input.sessionID)
           hadExistingOverride =
             booleanLeaf(currentCatalog.sessionOverlay?.skill_mounts, [input.expertSquadID, input.agentID, input.defaultSkillRef]) !== undefined
-          await validate(currentCatalog.projectConfig, currentCatalog.effectiveConfig, currentCatalog.sessionOverlay)
           await Session.mergeConfigOverlayInProject(
             { sessionID: input.sessionID, projectID: Instance.project.id, patch: Config.Overlay.parse(patch) },
             validate,
@@ -747,6 +744,32 @@ export namespace SkillMount {
 
   export async function mountDefaultSkillToSquad(raw: z.input<typeof BatchMountInput>): Promise<Matrix> {
     const input = BatchMountInput.parse(raw)
+    if (input.override === null) {
+      const currentProjectPatch = await Config.getProject()
+      const currentCatalog = await EffectiveConfig.catalog()
+      const targetSquadID = input.expertSquadID ?? PromptProfile.activeID(currentCatalog.effectiveConfig)
+      const squadMounts = currentProjectPatch.skill_mounts?.[targetSquadID] ?? {}
+      const agentPatches: Record<string, Record<string, boolean | null>> = {}
+      for (const [agentID, mounts] of Object.entries(squadMounts)) {
+        if (mounts && input.defaultSkillRef in mounts) {
+          agentPatches[agentID] = { [input.defaultSkillRef]: null }
+        }
+      }
+      if (Object.keys(agentPatches).length === 0) {
+        return matrix({ expertSquadID: targetSquadID })
+      }
+      let validated!: Matrix
+      await Config.updateProjectPatch(
+        { skill_mounts: { [targetSquadID]: agentPatches } },
+        async (projectConfig, effectiveConfig = projectConfig) => {
+          validated = await projectMatrix(
+            { projectConfig, effectiveConfig, sessionOverlay: undefined, projectDirectory: Instance.project.worktree },
+            { expertSquadID: targetSquadID },
+          )
+        },
+      )
+      return validated
+    }
     const current = await matrix({ expertSquadID: input.expertSquadID })
     const targetSquadID = input.expertSquadID ?? current.active_profile
     const targetSkill = current.skills.find(

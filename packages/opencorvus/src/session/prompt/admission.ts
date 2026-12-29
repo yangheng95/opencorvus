@@ -17,16 +17,11 @@ import { WorktreeOwnershipCriticalSection } from "@/worktree/ownership-critical-
 import { awaitWithAbort } from "@/util/abort"
 import { SessionPromptOwner } from "./owner"
 import { Database } from "@/storage/db"
+import { BusyError } from "../message-mutations"
 
 export const IDLE_CHAT_LIMITS = { prompts: 8, messageReceipts: 128 } as const
 export type ResultMode = DirectoryResultMode
-
-export class BusyError extends Error {
-  constructor(public readonly sessionID: string) {
-    super(`Session ${sessionID} is busy`)
-    this.name = "BusyError"
-  }
-}
+export { BusyError }
 
 let processSettlementGate: symbol | undefined
 const promptStartReservations = new Map<string, symbol>()

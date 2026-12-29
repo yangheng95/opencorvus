@@ -96,7 +96,7 @@ const PROJECT_PERSISTED_ROUTE_PATTERNS = [
 const PROJECT_IDENTITY_PROVIDER_ROUTE_KEYS = [
   /^GET \/provider\/[^/]+\/account-usage$/,
   /^DELETE \/provider\/[^/]+$/,
-  /^POST \/provider\/[^/]+\/(?:test|auth\/prompts|auth\/execute|oauth\/authorize|oauth\/callback)$/,
+  /^POST \/provider\/[^/]+\/(?:test|auth\/prompts|auth\/execute|oauth\/authorize|oauth\/callback|oauth\/cancel)$/,
 ]
 
 const PROJECT_IDENTITY_CONVERSATION_ROUTE_PATTERNS = [
@@ -173,11 +173,11 @@ const PROJECT_REGISTRATION_ROUTE_KEYS = new Set([
   "POST /expert-squad/import-file",
   "POST /expert-squad/import-exact-file",
   "POST /expert-squad/install-payload",
+  "POST /expert-squad/release-payload",
   "POST /expert-squad/repair-bundled",
   "POST /expert-squad/update",
   "POST /skill/install",
   "POST /skill/import-file",
-  "POST /skill/import-folder",
   "POST /mission-skill/directory",
 ])
 

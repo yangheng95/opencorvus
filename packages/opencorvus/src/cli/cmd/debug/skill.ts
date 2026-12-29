@@ -14,7 +14,7 @@ export const SkillCommand = cmd({
         const skills = await Skill.all()
         process.stdout.write(JSON.stringify(skills, null, 2) + EOL)
       },
-      "runtime",
+      "identity",
       { persistRegistration: false },
     )
   },

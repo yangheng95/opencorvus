@@ -14,13 +14,17 @@ export function inspect(
   const { platform, requestID: rawRequestID, ...queryInput } = input
   const requestID = rawRequestID.trim()
   const query = ChannelIngressInspectionQuery.parse(queryInput)
+  const currentProjectID = Instance.project.id
+  if (query.projectID !== undefined && query.projectID !== currentProjectID) {
+    throw new NotFoundError({ message: `Channel ingress request not found: ${requestID}` })
+  }
   const accepted = Database.use((db) =>
     db
       .select()
       .from(ChannelIngressAcceptedTable)
       .where(
         and(
-          eq(ChannelIngressAcceptedTable.project_id, query.projectID ?? Instance.project.id),
+          eq(ChannelIngressAcceptedTable.project_id, currentProjectID),
           eq(ChannelIngressAcceptedTable.platform, platform),
           eq(ChannelIngressAcceptedTable.request_id, requestID),
         ),

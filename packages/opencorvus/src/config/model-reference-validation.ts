@@ -4,7 +4,6 @@ import {
   channelState,
   findChannelWebhookListenerConflict,
   resolveChannelWebhookListener,
-  type ChannelField,
   type ChannelName,
   type ChannelWebhookListener,
 } from "@opencorvus-ai/channel-config"
@@ -43,11 +42,6 @@ function assertHttpEndpointUrl(raw: unknown, fieldPath: string): void {
   }
 }
 
-function isLinkLocalMetadataHost(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "")
-  return host === "169.254.169.254" || host.startsWith("169.254.") || host.startsWith("fe80:")
-}
-
 function assertPositiveIntegerLimit(value: unknown, fieldPath: string): number | undefined {
   if (value === undefined) return undefined
   if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
@@ -56,29 +50,6 @@ function assertPositiveIntegerLimit(value: unknown, fieldPath: string): number |
     })
   }
   return value
-}
-
-const CHANNEL_FIELD_INDEX = new Map<string, ReadonlyMap<string, ChannelField>>(
-  ChannelCatalog.map((item) => [item.id, new Map(item.fields.map((field) => [field.key, field]))]),
-)
-
-function isChannelHttpEndpointField(fieldKey: string, field?: ChannelField): boolean {
-  const lower = fieldKey.toLowerCase()
-  if (
-    lower === "homeserver" ||
-    lower === "url" ||
-    lower === "baseurl" ||
-    lower === "incomingurl" ||
-    lower === "defaultwebhook" ||
-    lower === "webhookurl" ||
-    (lower.includes("webhook") && lower.includes("url"))
-  ) {
-    return true
-  }
-  if (field?.type === "text" && field.placeholder?.kind === "example") {
-    return /^https?:\/\//i.test(field.placeholder.value.trim())
-  }
-  return false
 }
 
 function validateProviderAndChannelDeclarations(input: Config.Info, root: string): void {
@@ -154,29 +125,6 @@ function validateProviderAndChannelDeclarations(input: Config.Info, root: string
   for (const [channelID, channelConfig] of Object.entries(input.channel ?? {})) {
     if (!channelConfig || typeof channelConfig !== "object") continue
     const raw = channelConfig as Record<string, unknown>
-    const catalogFields = CHANNEL_FIELD_INDEX.get(channelID)
-    for (const [fieldKey, fieldValue] of Object.entries(raw)) {
-      if (typeof fieldValue !== "string") continue
-      const trimmed = fieldValue.trim()
-      if (!trimmed) continue
-      const lower = fieldKey.toLowerCase()
-      const isWebhookUrlField =
-        lower === "defaultwebhook" ||
-        lower === "webhookurl" ||
-        (lower.includes("webhook") && lower.includes("url"))
-      if (!isWebhookUrlField && !isChannelHttpEndpointField(fieldKey, catalogFields?.get(fieldKey))) continue
-      const fieldPath = `${root}.channel.${channelID}.${fieldKey}`
-      assertHttpEndpointUrl(trimmed, fieldPath)
-      if (isWebhookUrlField) {
-        const parsed = new URL(trimmed)
-        if (isLinkLocalMetadataHost(parsed.hostname)) {
-          throw new ConfigCandidateValidationError({
-            message: `${fieldPath}: Webhook URL host ${parsed.hostname} is not allowed.`,
-          })
-        }
-      }
-    }
-
     const catalogEntry = ChannelCatalog.find((entry) => entry.id === channelID)
     if (!catalogEntry) continue
     const resolved = channelState(catalogEntry.id as ChannelName, raw, process.env)

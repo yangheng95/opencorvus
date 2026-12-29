@@ -88,7 +88,7 @@ const TreeCommand = cmd({
       async () => {
         process.stdout.write((await readProjectDirectoryTree({ cwd: Instance.directory, limit })) + EOL)
       },
-      "runtime",
+      "identity",
       { persistRegistration: false },
     )
   },
@@ -140,7 +140,7 @@ const FilesCommand = cmd({
         }
         if (files.length > 0) process.stdout.write(files.join(EOL) + EOL)
       },
-      "runtime",
+      "identity",
       { persistRegistration: false },
     )
   },
