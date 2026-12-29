@@ -154,21 +154,27 @@ export async function validateOptionalJsonRequestBody<S extends z.ZodType>(
   return parsed.data
 }
 
-const EmptyOptionalJsonBody = z.object({}).strict()
+export const jsonBodyRequired = Symbol.for("opencorvus.jsonBodyRequired")
 
-export const jsonBodyRequired = Symbol("jsonBodyRequired")
+const EmptyOptionalJsonBody = z.object({}).strict()
 
 export const validateEmptyOptionalJsonBody: MiddlewareHandler = async (c, next) => {
   await validateOptionalJsonRequestBody(c.req.raw, EmptyOptionalJsonBody)
   return next()
 }
+;(validateEmptyOptionalJsonBody as unknown as Record<symbol, unknown>)[jsonBodyRequired] = () => false
 
 function parseOptionalEmptySchema(schema: unknown): { ok: true; data: unknown } | { ok: false } {
   if (!schema || typeof schema !== "object") return { ok: false }
   const candidate = schema as { safeParse?: (input: unknown) => { success: boolean; data?: unknown } }
   if (typeof candidate.safeParse !== "function") return { ok: false }
-  const result = candidate.safeParse(undefined)
-  return result.success ? { ok: true, data: result.data } : { ok: false }
+  const asUndefined = candidate.safeParse(undefined)
+  if (asUndefined.success) return { ok: true, data: asUndefined.data }
+  // Align with server/openapi.ts (`markRequiredJsonRequestBodies`): a JSON object
+  // schema whose every property is optional advertises an optional requestBody, so
+  // 0-byte `application/json` bodies from SDK/ACP clients validate identically to `{}`.
+  const asEmptyObject = candidate.safeParse({})
+  return asEmptyObject.success ? { ok: true, data: asEmptyObject.data } : { ok: false }
 }
 
 export function validator<
@@ -179,13 +185,10 @@ export function validator<
     if (!result.success) return c.json(badRequestBody("Request validation failed", result.error), 400)
   })
   if (target === "json") {
-    // Probe the same input for documentation and zero-byte requests. Evaluate
-    // defaults per request so handlers never share a mutable parsed object.
-    const parseEmpty = () => parseOptionalEmptySchema(schema)
     const wrapped: MiddlewareHandler = async (c, next) => {
       const { byteLength } = await decodeValidatedJsonText(c.req.raw.clone())
       if (byteLength === 0) {
-        const empty = parseEmpty()
+        const empty = parseOptionalEmptySchema(schema)
         if (empty.ok) {
           ;(c.req as unknown as { addValidatedData(target: "json", data: unknown): void }).addValidatedData(
             "json",
@@ -197,7 +200,11 @@ export function validator<
       }
       return inner(c, next)
     }
-    return Object.assign(wrapped, inner, { [jsonBodyRequired]: () => !parseEmpty().ok }) as typeof inner
+    for (const symbol of Object.getOwnPropertySymbols(inner)) {
+      ;(wrapped as unknown as Record<symbol, unknown>)[symbol] = (inner as unknown as Record<symbol, unknown>)[symbol]
+    }
+    ;(wrapped as unknown as Record<symbol, unknown>)[jsonBodyRequired] = () => !parseOptionalEmptySchema(schema).ok
+    return wrapped as typeof inner
   }
   if (target !== "query") {
     return inner

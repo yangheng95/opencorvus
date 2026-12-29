@@ -648,6 +648,16 @@ export function createTaskCancellationService(claimLifecycleLease: ClaimLifecycl
             sessionID,
             convergenceOwner.signal,
             unfinishedIDs.map((messageID) => ({ messageID, completedAt })),
+            undefined,
+            {
+              cancelled: {
+                reason: cancellationOrigin.reason,
+                cancellation: createExecutionCancellationOrigin({
+                  ...executionCancellationOrigin,
+                  targetSessionID: sessionID,
+                }),
+              },
+            },
           )
         }
         if (observed?.observation === "dead_or_reused") {

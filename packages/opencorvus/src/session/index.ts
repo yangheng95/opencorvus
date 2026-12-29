@@ -440,6 +440,8 @@ export namespace Session {
   export const mergeConfigOverlayInProject = config.mergeConfigOverlayInProject
   export const replaceRootPromptProfile = config.replaceRootPromptProfile
   export const mergeConfigOverlay = config.mergeConfigOverlay
+  export const listLiveRootSessionSkillMounts = config.listLiveRootSessionSkillMounts
+  export const reconcileSessionSkillMountsInProject = config.reconcileSessionSkillMountsInProject
 
   export const statusInProject = queries.statusInProject
   export const rootSessionsByID = queries.rootSessionsByID

@@ -117,9 +117,16 @@ export function createInstanceAdmission(
       return `${base}:${pointer.trim()}`
     }
     if (info.isDirectory()) {
-      const markerInfo = await stat(path.join(dotGitPath, "opencorvus"), { bigint: true }).catch(() => undefined)
-      const headInfo = await stat(path.join(dotGitPath, "HEAD"), { bigint: true }).catch(() => undefined)
-      return `${base}:m=${markerInfo ? `${markerInfo.dev}:${markerInfo.ino}:${markerInfo.birthtimeNs}` : "none"}:h=${headInfo ? `${headInfo.dev}:${headInfo.ino}:${headInfo.birthtimeNs}` : "none"}`
+      // Track canonical repository identity (`.git` directory + OpenCorvus marker +
+      // common-dir pointer) rather than mutable `.git/HEAD`, which ordinary
+      // operations like `git branch -m` or `git checkout` replace atomically.
+      const markerPath = path.join(dotGitPath, "opencorvus")
+      const [markerInfo, markerContent, commonDir] = await Promise.all([
+        stat(markerPath, { bigint: true }).catch(() => undefined),
+        readFile(markerPath, "utf8").catch(() => ""),
+        readFile(path.join(dotGitPath, "commondir"), "utf8").catch(() => ""),
+      ])
+      return `${base}:m=${markerInfo ? `${markerInfo.dev}:${markerInfo.ino}:${markerInfo.birthtimeNs}:${markerContent.trim()}` : "none"}:c=${commonDir.trim()}`
     }
     return base
   }

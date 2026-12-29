@@ -47,6 +47,7 @@ export const ExportCommand = cmd({
       ...targetOptions,
       format: {
         type: "string",
+        requiresArg: true,
         choices: EXPORT_FORMATS,
         default: "json" as const,
         coerce: coerceExportFormat,

@@ -4,7 +4,7 @@ import { createHash } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
 import path from "path"
 import z from "zod"
-import { configEffects } from "@/application/execution"
+import { configEffects, sessionExecution } from "@/application/execution"
 import { canonicalWireSha256 } from "@/util/canonical-digest"
 import { assertGlobalConfigFile } from "@/config/global"
 import { resolveGlobalCandidate } from "@/config/read"
@@ -700,6 +700,13 @@ export async function convergeSkillReplacement(entry: SkillReplacementPublicatio
 // Removal shares the catalog owner, journal and recovery entry point with
 // replacements. Only the affected configuration leaves enter the journal.
 const removalPatch = z.record(z.string(), z.json())
+const removalSessionEffect = z.strictObject({
+  directory: z.string(),
+  projectID: z.string(),
+  sessionID: z.string(),
+  before: removalPatch,
+  after: removalPatch,
+})
 const removalIntent = z.strictObject({
   kind: z.literal("skill_removal"),
   effects: z.array(z.strictObject({
@@ -707,6 +714,7 @@ const removalIntent = z.strictObject({
     before: removalPatch,
     after: removalPatch,
   })),
+  sessionEffects: z.array(removalSessionEffect).optional(),
   installation: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("market"), id: z.string() }),
     z.strictObject({ kind: z.literal("project"), directory: z.string() }),
@@ -715,6 +723,7 @@ const removalIntent = z.strictObject({
 })
 type RemovalIntent = z.infer<typeof removalIntent>
 type RemovalPatch = z.infer<typeof removalPatch>
+type RemovalSessionEffect = z.infer<typeof removalSessionEffect>
 
 function selectLeaves(source: unknown, patch: RemovalPatch): RemovalPatch {
   const fields = source && typeof source === "object" ? source as Record<string, unknown> : {}
@@ -744,6 +753,7 @@ export async function prepareSkillRemoval(input: {
   assertCatalogOwner()
   const operationID = crypto.randomUUID()
   const effects: RemovalIntent["effects"] = []
+  const sessionEffects: RemovalSessionEffect[] = []
   const targets: SkillReplacementPublication.Target[] = []
   const append = (target: string, source: Config.Source, patch: unknown, directory?: string) => {
     const after = removalPatch.parse(patch)
@@ -752,6 +762,19 @@ export async function prepareSkillRemoval(input: {
     targets.push(removalTarget(target, operationID, effects.length,
       canonicalWireSha256("skill-removal", before), canonicalWireSha256("skill-removal", after)))
     effects.push({ ...(directory && { directory }), before, after })
+  }
+  const appendSession = (
+    directory: string,
+    projectID: string,
+    sessionID: string,
+    skillMounts: NonNullable<Config.Overlay["skill_mounts"]>,
+    patch: Record<string, unknown>,
+  ) => {
+    if (!patch.skill_mounts) return
+    const after = removalPatch.parse({ skill_mounts: patch.skill_mounts })
+    const before = selectLeaves({ skill_mounts: skillMounts }, after)
+    if (isDeepStrictEqual(before, after)) return
+    sessionEffects.push({ directory, projectID, sessionID, before, after })
   }
   const file = await assertGlobalConfigFile()
   const writable: Config.Source = (await loadSourceSnapshot(await readSourceSnapshot(file), { persistMigrations: false })).config
@@ -780,7 +803,13 @@ export async function prepareSkillRemoval(input: {
       const prospective = await Config.snapshotForProject(directory, candidate)
       const config = Config.Info.parse(Config.mergePatch(prospective, patch as Config.ProjectMergePatch))
       await validate({ config, projectDirectory: directory, projectOwnedCapabilities: true, root: "config" })
-      if (names) append(Config.projectConfigFile(), source, patch, directory)
+      if (names) {
+        append(Config.projectConfigFile(), source, patch, directory)
+        for (const liveSession of await sessionExecution.get().listLiveRootSessionSkillMounts(Instance.project.id)) {
+          const sessionPatch = input.grantPatch({ skill_mounts: liveSession.skillMounts } as Config.Source, names)
+          appendSession(directory, liveSession.projectID, liveSession.sessionID, liveSession.skillMounts, sessionPatch)
+        }
+      }
     } })
   }
   if (input.global) append(file, writable, { skills: next })
@@ -790,10 +819,34 @@ export async function prepareSkillRemoval(input: {
     targets.push(removalTarget(input.source, operationID, targets.length, digest, digest))
   }
   const intent = removalIntent.parse({
-    kind: "skill_removal", effects,
+    kind: "skill_removal",
+    effects,
+    ...(sessionEffects.length > 0 ? { sessionEffects } : {}),
     ...(input.installation && { installation: input.installation }),
   })
   return { operationID, targets, intent }
+}
+
+async function applySessionRemovalEffect(effect: RemovalSessionEffect, forward: boolean) {
+  const { projectID, sessionID, before, after } = effect
+  if (Object.keys(after).some((key) => key !== "skill_mounts")) {
+    throw new SkillOwnershipError(`session:${projectID}:${sessionID}`)
+  }
+  await sessionExecution.get().reconcileSessionSkillMountsInProject({
+    projectID,
+    sessionID,
+    computePatch(currentOverlay) {
+      const current = selectLeaves({ skill_mounts: currentOverlay.skill_mounts }, after)
+      const desired = forward ? after : before
+      if (isDeepStrictEqual(current, desired)) return undefined
+      if (!isDeepStrictEqual(current, forward ? before : after)) {
+        // On rollback, respect newer operator edits rather than clobbering them;
+        // on forward removal, only clear leaves that still match the planned stale refs.
+        if (!forward) return undefined
+      }
+      return desired as Config.Overlay
+    },
+  })
 }
 
 async function applyRemovalEffect(entry: SkillReplacementPublication.Entry, effect: RemovalIntent["effects"][number],
@@ -831,6 +884,8 @@ async function settleRemoval(entry: SkillReplacementPublication.Entry, intent: R
   }
   if (!entry.published) {
     // A crash or write failure before publication restores only touched leaves.
+    const sessionEffects = intent.sessionEffects ?? []
+    for (let i = sessionEffects.length - 1; i >= 0; i--) await applySessionRemovalEffect(sessionEffects[i]!, false)
     for (let i = intent.effects.length - 1; i >= 0; i--) await applyRemovalEffect(entry, intent.effects[i]!, i, false)
     await SkillReplacementPublication.settle(entry.operationID, "rolled_back")
     return "backward" as const
@@ -883,6 +938,9 @@ export async function publishSkillRemoval(plan: Awaited<ReturnType<typeof prepar
     for (const [index, effect] of intent.effects.entries()) {
       await applyRemovalEffect(entry, effect, index, true)
       await replacementCut("configuration-published", index)
+    }
+    for (const sessionEffect of intent.sessionEffects ?? []) {
+      await applySessionRemovalEffect(sessionEffect, true)
     }
     await SkillReplacementPublication.markPublished(operationID, targets.length)
     await replacementCut("catalog-published")

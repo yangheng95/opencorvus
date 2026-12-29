@@ -18,6 +18,7 @@ import { toolResultControl, toolResultDisposition, type ToolResultDisposition } 
 import { SessionPromptOwner } from "./prompt/owner"
 import { settleAbandonedProviderActivity } from "./provider-activity-facts"
 import { Log } from "@/util/log"
+import type { ExecutionCancellationOrigin } from "./prompt/cancellation"
 
 const log = Log.create({ service: "session" })
 
@@ -27,7 +28,7 @@ export const updateMessage = fn(Message.Info, async (msg) => {
 
 type RecoveryTarget = { sessionID: string; messageID: string }
 type InterruptedTurn = { completedAt: number; interruption: Error }
-type CancelledTurn = { completedAt: number; reason: string }
+type CancelledTurn = { completedAt: number; reason: string; cancellation?: ExecutionCancellationOrigin }
 
 /** Close a recovered assistant from its current complete invocation facts.
  * The caller holds the existing physical Prompt owner through model handoff. */
@@ -45,7 +46,11 @@ export function completeRecoveredToolMessage(
 
 /** The previous physical owner has exited and all recoverable tool requests have been settled. */
 export function completeInterruptedAssistant<T extends InterruptedTurn>(
-  input: RecoveryTarget & { recoveryGeneration?: string; assertOwner?: (db: Database.TxOrDb) => void },
+  input: RecoveryTarget & {
+    recoveryGeneration?: string
+    assertOwner?: (db: Database.TxOrDb) => void
+    cancelled?: CancelledTurn
+  },
   turn: T,
 ): { status: "settled" | "completed"; info: Message.Assistant; disposition: ToolResultDisposition } {
   return Database.immediateTransaction((db) => {
@@ -53,7 +58,7 @@ export function completeInterruptedAssistant<T extends InterruptedTurn>(
       SessionPromptOwner.requireGenerationInTransaction(db, input.sessionID, input.recoveryGeneration)
     }
     input.assertOwner?.(db)
-    const result = settleRecoveredAssistant(db, input, turn)
+    const result = settleRecoveredAssistant(db, input, turn, input.cancelled)
     if (result.status === "waiting") throw new HostProcessingFaultError(`Assistant ${input.messageID} still owns unfinished tools`)
     return { status: result.status, info: result.info, disposition: result.disposition }
   })
@@ -131,14 +136,24 @@ function settleRecoveredAssistant(
     .where(eq(ProviderActivityRequestTable.assistant_message_id, info.id))
     .all()
   const providerFailure = providerOutcomes.find(({ data }) => data.outcome !== "done")
+  // When settling under an accepted operator cancellation, retain the abandoned
+  // provider activity diagnostic row without letting synthetic crash interruption
+  // override the accepted abort verdict. Genuine prior non-interruption provider
+  // failures still stand.
+  const effectiveProviderFailure = cancelled
+    ? providerOutcomes.find(
+        ({ data }) => data.outcome !== "done" && data.error?.name !== "ProcessExecutionInterruptedError",
+      )
+    : providerFailure
   const allProviderActivitiesDone =
     abandoned.length === 0 && providerOutcomes.length > 0 && providerFailure === undefined
   const interruptionPhase = allProviderActivitiesDone
     ? ("post_provider_finalization" as const)
     : ("provider_stream" as const)
-  if (providerFailure && !info.error) {
-    const failureName = providerFailure.data.error?.name ?? "ProcessExecutionInterruptedError"
-    const failureMessage = providerFailure.data.error?.message ?? `Provider activity ${providerFailure.data.outcome}`
+  if (effectiveProviderFailure && !info.error) {
+    const failureName = effectiveProviderFailure.data.error?.name ?? "ProcessExecutionInterruptedError"
+    const failureMessage =
+      effectiveProviderFailure.data.error?.message ?? `Provider activity ${effectiveProviderFailure.data.outcome}`
     if (failureName === "ProcessExecutionInterruptedError") {
       info.error = new Message.ProcessExecutionInterruptedError({
         message: failureMessage,
@@ -162,7 +177,10 @@ function settleRecoveredAssistant(
   )
   if (cancelled) {
     if (!info.error) {
-      info.error = new Message.AbortedError({ message: cancelled.reason }).toObject()
+      info.error = new Message.AbortedError({
+        message: cancelled.reason,
+        ...(cancelled.cancellation ? { cancellation: cancelled.cancellation } : {}),
+      }).toObject()
     }
     disposition = "park"
   }

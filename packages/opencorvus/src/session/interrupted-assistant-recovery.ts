@@ -154,6 +154,12 @@ export async function terminalizeRecoveredIncompleteAssistant(
   signal?: AbortSignal,
   exactMessages?: readonly { messageID: string; completedAt: number }[],
   assertOwner?: (db: Database.TxOrDb) => void,
+  options?: {
+    cancelled?: {
+      reason: string
+      cancellation?: import("./prompt/cancellation").ExecutionCancellationOrigin
+    }
+  },
 ): Promise<boolean> {
   signal?.throwIfAborted()
   if (assertOwner && !exactMessages) throw new Error("Owned recovery requires an exact message frontier")
@@ -393,7 +399,20 @@ export async function terminalizeRecoveredIncompleteAssistant(
     }
     if (waiting) continue
     const completed = Session.completeInterruptedAssistant(
-      { sessionID, messageID: candidate.info.id, assertOwner },
+      {
+        sessionID,
+        messageID: candidate.info.id,
+        assertOwner,
+        ...(options?.cancelled
+          ? {
+              cancelled: {
+                completedAt: now,
+                reason: options.cancelled.reason,
+                ...(options.cancelled.cancellation ? { cancellation: options.cancelled.cancellation } : {}),
+              },
+            }
+          : {}),
+      },
       { completedAt: now, interruption },
     )
     if (completed.status === "completed" && completed.info.error && candidate.info.parentID) {
@@ -403,14 +422,21 @@ export async function terminalizeRecoveredIncompleteAssistant(
         candidate.info.parentID,
       )
       if (existingLifecycle && !readSessionTerminalReceipt(sessionID, candidate.info.parentID, taskID)) {
+        const aborted = completed.info.error.name === "MessageAbortedError"
+        const errorMessage =
+          typeof completed.info.error.data?.message === "string" && completed.info.error.data.message.trim().length > 0
+            ? completed.info.error.data.message
+            : aborted
+              ? (options?.cancelled?.reason ?? interruption.message)
+              : interruption.message
         await publishSettledSessionTerminalStatusInCurrentProject({
           session,
           ...(taskID ? { taskID } : {}),
           inputMessageID: candidate.info.parentID,
           status: {
             type: "terminal",
-            reason: "error",
-            error: interruption.message,
+            reason: aborted ? "aborted" : "error",
+            error: errorMessage,
             final_message_id: candidate.info.id,
           },
           signal,

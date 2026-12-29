@@ -658,7 +658,11 @@ export namespace SkillMount {
     })
   }
 
-  function assertOverrideTarget(candidate: Matrix, input: z.infer<typeof SetOverrideInput>): void {
+  function assertOverrideTarget(
+    candidate: Matrix,
+    input: z.infer<typeof SetOverrideInput>,
+    options?: { allowUninstalledClear?: boolean },
+  ): void {
     const agent = candidate.agents.find((entry) => entry.agent_id === input.agentID)
     if (!agent) {
       throw new SkillManager.SelectionError({
@@ -675,6 +679,7 @@ export namespace SkillMount {
       })
     }
     if (
+      !options?.allowUninstalledClear &&
       !candidate.skills.some((skill) => skill.ref === input.defaultSkillRef && skill.projection_source === "default")
     ) {
       throw new SkillManager.SelectionError({
@@ -697,6 +702,7 @@ export namespace SkillMount {
       },
     }
     let validated!: Matrix
+    let hadExistingOverride = false
     const validate = async (projectConfig: Config.Info, effectiveConfig = projectConfig, sessionOverlay?: Config.Overlay) => {
       const active = PromptProfile.activeID(effectiveConfig)
       if (input.scope === "session" && input.expertSquadID !== active) {
@@ -710,17 +716,31 @@ export namespace SkillMount {
         { projectConfig, effectiveConfig, sessionOverlay, projectDirectory: Instance.project.worktree },
         input,
       )
-      assertOverrideTarget(validated, input)
+      assertOverrideTarget(validated, input, {
+        allowUninstalledClear: input.override === null && hadExistingOverride,
+      })
     }
     if (input.scope === "project") {
+      const currentProject = await Config.getProject()
+      hadExistingOverride =
+        booleanLeaf(currentProject.skill_mounts, [input.expertSquadID, input.agentID, input.defaultSkillRef]) !== undefined
       await Config.updateProjectPatch(patch, validate)
     } else {
       await Instance.provide({
         directory: await EffectiveConfig.capabilityProjectDirectory({ sessionID: input.sessionID }),
-        fn: () => Session.mergeConfigOverlayInProject(
-          { sessionID: input.sessionID, projectID: Instance.project.id, patch: Config.Overlay.parse(patch) },
-          validate,
-        ),
+        fn: async () => {
+          const currentSession = await Session.getInProject({
+            sessionID: input.sessionID,
+            projectID: Instance.project.id,
+          })
+          const currentOverlay = Config.parseStoredOverlay(currentSession.metadata?.configOverlay)
+          hadExistingOverride =
+            booleanLeaf(currentOverlay.skill_mounts, [input.expertSquadID, input.agentID, input.defaultSkillRef]) !== undefined
+          await Session.mergeConfigOverlayInProject(
+            { sessionID: input.sessionID, projectID: Instance.project.id, patch: Config.Overlay.parse(patch) },
+            validate,
+          )
+        },
       })
     }
     return validated

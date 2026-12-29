@@ -1099,6 +1099,7 @@ export class App extends HeyApiClient {
       url: "/agent",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -1168,6 +1169,7 @@ export class App extends HeyApiClient {
       url: "/skill",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -1202,6 +1204,7 @@ export class Quicknote extends HeyApiClient {
       url: "/api/v1/notes",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -1269,6 +1272,7 @@ export class Quicknote extends HeyApiClient {
       url: "/api/v1/notes/{noteID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -1301,6 +1305,7 @@ export class Quicknote extends HeyApiClient {
       url: "/api/v1/notes/{noteID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -1445,6 +1450,7 @@ export class Attachment extends HeyApiClient {
       url: "/attachment/{projectID}/{name}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -1487,6 +1493,7 @@ export class Attachment extends HeyApiClient {
       allowNotModified: true,
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -1526,6 +1533,7 @@ export class Attachment extends HeyApiClient {
       allowNotModified: true,
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -1547,6 +1555,7 @@ export class Auth extends HeyApiClient {
       url: "/auth/{providerID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -1612,6 +1621,7 @@ export class Browser extends HeyApiClient {
       url: "/browser/sessions",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -1690,6 +1700,7 @@ export class Browser extends HeyApiClient {
       url: "/browser/{browserSessionID}/close",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -1724,6 +1735,7 @@ export class Browser extends HeyApiClient {
       url: "/browser/{browserSessionID}/devtools",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -1971,6 +1983,7 @@ export class Browser extends HeyApiClient {
       url: "/browser/{browserSessionID}/return",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -2040,6 +2053,7 @@ export class Browser extends HeyApiClient {
       url: "/browser/{browserSessionID}/stream",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -2072,6 +2086,7 @@ export class Browser extends HeyApiClient {
       url: "/browser/{browserSessionID}/tabs",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -2176,6 +2191,7 @@ export class Browser extends HeyApiClient {
       url: "/browser/{browserSessionID}/tabs/{tabId}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -2210,6 +2226,7 @@ export class Browser extends HeyApiClient {
       url: "/browser/{browserSessionID}/tabs/{tabId}/select",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -2242,6 +2259,7 @@ export class Browser extends HeyApiClient {
       url: "/browser/{browserSessionID}/takeover",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -2366,6 +2384,7 @@ export class Attachment2 extends HeyApiClient {
       parseAs: "blob",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -2402,6 +2421,7 @@ export class Runtime extends HeyApiClient {
       url: "/channel/runtime/restart",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -2434,6 +2454,7 @@ export class Channel extends HeyApiClient {
       url: "/channel",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -2695,6 +2716,7 @@ export class Channel extends HeyApiClient {
       url: "/channel/message/{platform}/{requestID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -2725,6 +2747,7 @@ export class Channel extends HeyApiClient {
       url: "/channel/runtime",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -2767,6 +2790,7 @@ export class Capability extends HeyApiClient {
       url: "/chat/capability",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -2941,6 +2965,7 @@ export class Session extends HeyApiClient {
       url: "/coding/chat/session/{sessionID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -2977,6 +3002,7 @@ export class Session extends HeyApiClient {
       url: "/coding/chat/session/{sessionID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -3147,6 +3173,7 @@ export class Sessions extends HeyApiClient {
       url: "/coding/chat/sessions",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -3228,6 +3255,7 @@ export class Cli extends HeyApiClient {
       url: "/coding/cli/profiles",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -3358,6 +3386,7 @@ export class Session2 extends HeyApiClient {
       url: "/coding/work/session/{sessionID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -3394,6 +3423,7 @@ export class Session2 extends HeyApiClient {
       url: "/coding/work/session/{sessionID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -3564,6 +3594,7 @@ export class Sessions2 extends HeyApiClient {
       url: "/coding/work/sessions",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -3627,6 +3658,7 @@ export class Command extends HeyApiClient {
       url: "/command",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -3657,6 +3689,7 @@ export class Computer extends HeyApiClient {
       url: "/computer/health",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -3829,6 +3862,7 @@ export class Config extends HeyApiClient {
       url: "/config",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -3896,6 +3930,7 @@ export class Config extends HeyApiClient {
       url: "/config/prompt",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -3926,6 +3961,7 @@ export class Config extends HeyApiClient {
       url: "/config/providers",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -3967,6 +4003,7 @@ export class ContinuousGoal extends HeyApiClient {
       url: "/continuous-goal/{kind}/{ownerID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -4099,6 +4136,7 @@ export class Event_ extends HeyApiClient {
       url: "/event",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -4133,6 +4171,7 @@ export class Eventschedule extends HeyApiClient {
       url: "/experimental/event-schedule",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -4220,6 +4259,7 @@ export class Eventschedule extends HeyApiClient {
       url: "/experimental/event-schedule/{id}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -4295,6 +4335,7 @@ export class Memory extends HeyApiClient {
       url: "/experimental/memory",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -4331,6 +4372,7 @@ export class ProjectMemory extends HeyApiClient {
       url: "/experimental/project-memory",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -4398,6 +4440,7 @@ export class ProjectMemory extends HeyApiClient {
       url: "/experimental/project-memory/organize",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -4434,6 +4477,7 @@ export class ProjectMemory extends HeyApiClient {
       url: "/experimental/project-memory/rollouts",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -4468,6 +4512,7 @@ export class ProjectMemory extends HeyApiClient {
       url: "/experimental/project-memory/rollouts/{sessionID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -4506,6 +4551,7 @@ export class ProjectMemory extends HeyApiClient {
       url: "/experimental/project-memory/rollouts/{sessionID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -4544,6 +4590,7 @@ export class Resource extends HeyApiClient {
       url: "/experimental/resource",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -4580,6 +4627,7 @@ export class Taskplan extends HeyApiClient {
       url: "/experimental/task-plan",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -4616,6 +4664,7 @@ export class Workspace extends HeyApiClient {
       url: "/experimental/workspace",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -4652,6 +4701,7 @@ export class Workspace extends HeyApiClient {
       url: "/experimental/workspace/{id}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -4757,6 +4807,7 @@ export class Tool extends HeyApiClient {
       url: "/experimental/tool",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -4787,6 +4838,7 @@ export class Tool extends HeyApiClient {
       url: "/experimental/tool/ids",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -4852,6 +4904,7 @@ export class Worktree extends HeyApiClient {
       url: "/experimental/worktree",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -4958,6 +5011,7 @@ export class Configuration extends HeyApiClient {
       url: "/expert-squad/configuration",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -5043,6 +5097,7 @@ export class ExpertSquad extends HeyApiClient {
       url: "/expert-squad/capabilities",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -5075,6 +5130,7 @@ export class ExpertSquad extends HeyApiClient {
       url: "/expert-squad/catalog",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -5113,6 +5169,7 @@ export class ExpertSquad extends HeyApiClient {
       url: "/expert-squad/diagnostics",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -5323,6 +5380,7 @@ export class ExpertSquad extends HeyApiClient {
       url: "/expert-squad/inspect",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -5396,6 +5454,7 @@ export class ExpertSquad extends HeyApiClient {
       url: "/expert-squad/inventory-status",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -5436,6 +5495,7 @@ export class ExpertSquad extends HeyApiClient {
       url: "/expert-squad/market",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -5472,6 +5532,7 @@ export class ExpertSquad extends HeyApiClient {
       url: "/expert-squad/market/detail",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -5591,6 +5652,7 @@ export class ExpertSquad extends HeyApiClient {
       url: "/expert-squad/multica/squads",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -5635,6 +5697,7 @@ export class ExpertSquad extends HeyApiClient {
       url: "/expert-squad/mutation-recovery",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -5669,6 +5732,7 @@ export class ExpertSquad extends HeyApiClient {
       url: "/expert-squad/release-payload",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -5703,6 +5767,7 @@ export class ExpertSquad extends HeyApiClient {
       url: "/expert-squad/repair-bundled",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -5743,6 +5808,7 @@ export class ExpertSquad extends HeyApiClient {
       url: "/expert-squad/search",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -5783,6 +5849,7 @@ export class ExpertSquad extends HeyApiClient {
       url: "/expert-squad/settings/detail",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -5937,6 +6004,7 @@ export class Export extends HeyApiClient {
       url: "/export/session/{sessionID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -5971,6 +6039,7 @@ export class File_ extends HeyApiClient {
       url: "/file",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -6005,6 +6074,7 @@ export class File_ extends HeyApiClient {
       url: "/file/content",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -6079,6 +6149,7 @@ export class File_ extends HeyApiClient {
       parseAs: "blob",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -6115,6 +6186,7 @@ export class File_ extends HeyApiClient {
       url: "/file/item",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -6296,6 +6368,7 @@ export class File_ extends HeyApiClient {
       url: "/file/source-content",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -6359,6 +6432,7 @@ export class File_ extends HeyApiClient {
       url: "/file/status",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -6444,6 +6518,7 @@ export class Find extends HeyApiClient {
       url: "/find",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -6482,6 +6557,7 @@ export class Find extends HeyApiClient {
       url: "/find/file",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -6514,6 +6590,7 @@ export class Formatter extends HeyApiClient {
       url: "/formatter",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -7482,6 +7559,7 @@ export class Rsi extends HeyApiClient {
       url: "/gateway/rsi/asset",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -7610,6 +7688,7 @@ export class Rsi extends HeyApiClient {
       url: "/gateway/rsi/conversations",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -7631,6 +7710,7 @@ export class Rsi extends HeyApiClient {
       url: "/gateway/rsi/conversations/{correlationID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -7652,6 +7732,7 @@ export class Rsi extends HeyApiClient {
       url: "/gateway/rsi/conversations/{correlationID}/stream",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -7686,6 +7767,7 @@ export class Rsi extends HeyApiClient {
       url: "/gateway/rsi/events",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -7888,6 +7970,7 @@ export class Rsi extends HeyApiClient {
       url: "/gateway/rsi/generation/diff",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -7926,6 +8009,7 @@ export class Rsi extends HeyApiClient {
       url: "/gateway/rsi/generations",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -7979,6 +8063,7 @@ export class Rsi extends HeyApiClient {
       url: "/gateway/rsi/logs",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -7996,6 +8081,7 @@ export class Rsi extends HeyApiClient {
       url: "/gateway/rsi/operations/{id}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -8073,6 +8159,7 @@ export class Rsi extends HeyApiClient {
       url: "/gateway/rsi/overview",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -8265,6 +8352,7 @@ export class Rsi extends HeyApiClient {
       url: "/gateway/rsi/skills",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -8337,6 +8425,7 @@ export class Gateway extends HeyApiClient {
       url: "/gateway/capabilities",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -8369,6 +8458,7 @@ export class Gateway extends HeyApiClient {
       url: "/gateway/stats",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -8550,6 +8640,7 @@ export class Automations extends HeyApiClient {
       url: "/global/automations/{id}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -8649,6 +8740,7 @@ export class Automations extends HeyApiClient {
       url: "/global/automations/{id}/fires",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -8720,6 +8812,7 @@ export class Automations extends HeyApiClient {
       url: "/global/automations/{id}/runs",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -8995,6 +9088,7 @@ export class Discovery extends HeyApiClient {
       url: "/global/mcp/discovery",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -9088,6 +9182,7 @@ export class Projects extends HeyApiClient {
       url: "/global/projects/check-directory",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -9178,6 +9273,7 @@ export class Discovery2 extends HeyApiClient {
       url: "/global/providers/discovery",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -9288,6 +9384,7 @@ export class Account extends HeyApiClient {
       url: "/global/providers/{providerID}/account-usage",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -9547,6 +9644,7 @@ export class Providers extends HeyApiClient {
       url: "/global/providers/{providerID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -9661,6 +9759,7 @@ export class Publication extends HeyApiClient {
       url: "/global/publication",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -9705,6 +9804,7 @@ export class Publication extends HeyApiClient {
       url: "/global/publication/source",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -9741,6 +9841,7 @@ export class Rsi2 extends HeyApiClient {
       url: "/global/rsi/asset",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -9867,6 +9968,7 @@ export class Rsi2 extends HeyApiClient {
       url: "/global/rsi/conversations",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -9888,6 +9990,7 @@ export class Rsi2 extends HeyApiClient {
       url: "/global/rsi/conversations/{correlationID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -9909,6 +10012,7 @@ export class Rsi2 extends HeyApiClient {
       url: "/global/rsi/conversations/{correlationID}/stream",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -9943,6 +10047,7 @@ export class Rsi2 extends HeyApiClient {
       url: "/global/rsi/events",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -10145,6 +10250,7 @@ export class Rsi2 extends HeyApiClient {
       url: "/global/rsi/generation/diff",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -10183,6 +10289,7 @@ export class Rsi2 extends HeyApiClient {
       url: "/global/rsi/generations",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -10236,6 +10343,7 @@ export class Rsi2 extends HeyApiClient {
       url: "/global/rsi/logs",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -10253,6 +10361,7 @@ export class Rsi2 extends HeyApiClient {
       url: "/global/rsi/operations/{id}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -10330,6 +10439,7 @@ export class Rsi2 extends HeyApiClient {
       url: "/global/rsi/overview",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -10522,6 +10632,7 @@ export class Rsi2 extends HeyApiClient {
       url: "/global/rsi/skills",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -10587,6 +10698,7 @@ export class Market extends HeyApiClient {
       url: "/global/skill/market/detail",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -10658,6 +10770,7 @@ export class Market extends HeyApiClient {
       url: "/global/skill/market/search",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -10744,6 +10857,7 @@ export class UserMemory extends HeyApiClient {
       url: "/global/user-memory",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -10820,6 +10934,7 @@ export class UserMemory extends HeyApiClient {
       url: "/global/user-memory/notes/{noteID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -10867,6 +10982,7 @@ export class WelcomeSuggestions extends HeyApiClient {
       url: "/global/welcome-suggestions",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -10983,6 +11099,7 @@ export class Global extends HeyApiClient {
       url: "/global/composer-expert-squads",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -11097,6 +11214,7 @@ export class Global extends HeyApiClient {
       url: "/global/usage",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -11127,6 +11245,7 @@ export class Global extends HeyApiClient {
       url: "/global/web-embed-probe",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -11237,6 +11356,7 @@ export class Global2 extends HeyApiClient {
       url: "/global/tasks",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -11476,6 +11596,7 @@ export class Conversation extends HeyApiClient {
       allowNotModified: true,
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -11518,6 +11639,7 @@ export class Conversation extends HeyApiClient {
       url: "/task/{taskID}/conversation/events",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -11560,6 +11682,7 @@ export class Conversation extends HeyApiClient {
       url: "/task/{taskID}/conversation/history",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -11608,6 +11731,7 @@ export class Conversation extends HeyApiClient {
       url: "/task/{taskID}/conversation/session/{sessionID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -11644,6 +11768,7 @@ export class Debug extends HeyApiClient {
       url: "/task/{taskID}/debug/task-root-ingresses",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -11680,6 +11805,7 @@ export class Session3 extends HeyApiClient {
       url: "/task/{taskID}/session/{sessionID}/cancel",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -12025,6 +12151,7 @@ export class Task extends HeyApiClient {
       url: "/task/{taskID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -12169,6 +12296,7 @@ export class Task extends HeyApiClient {
       url: "/task/{taskID}/bindings",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -12188,6 +12316,7 @@ export class Task extends HeyApiClient {
         allowNotModified: true,
         ...options,
         ...params,
+        headers: mergeHeaders(options?.headers, params.headers),
       },
     )
   }
@@ -12206,6 +12335,7 @@ export class Task extends HeyApiClient {
       url: "/task/{taskID}/brief",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -12287,6 +12417,7 @@ export class Task extends HeyApiClient {
       url: "/task/{taskID}/build-observation/{artifactID}/content",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -12359,6 +12490,7 @@ export class Task extends HeyApiClient {
       url: "/task/{taskID}/conversation",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -12391,6 +12523,7 @@ export class Task extends HeyApiClient {
       url: "/task/{taskID}/events",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -12408,6 +12541,7 @@ export class Task extends HeyApiClient {
       url: "/task/{taskID}/interactions",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -12499,6 +12633,7 @@ export class Task extends HeyApiClient {
       url: "/task/{taskID}/operator-model-context",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -12516,6 +12651,7 @@ export class Task extends HeyApiClient {
       url: "/task/{taskID}/progress",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -12548,6 +12684,7 @@ export class Task extends HeyApiClient {
       url: "/task/{taskID}/project-archive",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -12627,6 +12764,7 @@ export class Task extends HeyApiClient {
       url: "/task/{taskID}/rewind/clear",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -12646,6 +12784,7 @@ export class Task extends HeyApiClient {
       url: "/task/{taskID}/status",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -12709,6 +12848,7 @@ export class Task extends HeyApiClient {
       url: "/task/{taskID}/trace",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -12743,6 +12883,7 @@ export class Task extends HeyApiClient {
       url: "/task/{taskID}/transcript",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -12773,6 +12914,7 @@ export class Task extends HeyApiClient {
       url: "/task/{taskID}/turn-artifacts",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -12811,6 +12953,7 @@ export class Task extends HeyApiClient {
       url: "/task/{taskID}/turn-artifacts/detail",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -12845,6 +12988,7 @@ export class Task extends HeyApiClient {
       url: "/tasks",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -12899,6 +13043,7 @@ export class Goal extends HeyApiClient {
       url: "/goal/{goalID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -12966,6 +13111,7 @@ export class Instance extends HeyApiClient {
       url: "/instance/dispose",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -13059,6 +13205,7 @@ export class Server extends HeyApiClient {
       url: "/lifecycle/{occurrenceID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -13115,6 +13262,7 @@ export class Log extends HeyApiClient {
       url: "/log",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -13158,6 +13306,7 @@ export class Log extends HeyApiClient {
       url: "/log/tail",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -13366,6 +13515,7 @@ export class Mailbox extends HeyApiClient {
       url: "/mailbox",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -13397,6 +13547,7 @@ export class Mailbox extends HeyApiClient {
       url: "/mailbox/{messageID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -13602,6 +13753,7 @@ export class Discovery3 extends HeyApiClient {
       url: "/mcp/discovery",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -13702,6 +13854,7 @@ export class Project extends HeyApiClient {
       url: "/mcp/project",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -13767,6 +13920,7 @@ export class Mcp2 extends HeyApiClient {
       url: "/mcp",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -13904,6 +14058,7 @@ export class Mcp2 extends HeyApiClient {
       url: "/mcp/tools",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -13959,6 +14114,7 @@ export class Mission extends HeyApiClient {
       url: "/mission",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -14196,6 +14352,7 @@ export class Mission extends HeyApiClient {
       url: "/mission/{missionID}/activity-cursor",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -14358,6 +14515,7 @@ export class Mission extends HeyApiClient {
       url: "/mission/{missionID}/project-archive",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -14390,6 +14548,7 @@ export class Mission extends HeyApiClient {
       url: "/mission/{missionID}/status",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -14459,6 +14618,7 @@ export class MissionSkill extends HeyApiClient {
       url: "/mission-skill/catalog",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -14534,6 +14694,7 @@ export class MissionSkill extends HeyApiClient {
       url: "/mission-skill/settings",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -14568,6 +14729,7 @@ export class Memory2 extends HeyApiClient {
       url: "/panel/knowledge/memory",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -14643,6 +14805,7 @@ export class Memory2 extends HeyApiClient {
       url: "/panel/knowledge/memory/{id}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -14677,6 +14840,7 @@ export class Memory2 extends HeyApiClient {
       url: "/panel/knowledge/memory/{id}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -14840,6 +15004,7 @@ export class Panel extends HeyApiClient {
       url: "/panel/capabilities",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -14968,6 +15133,7 @@ export class Path extends HeyApiClient {
       url: "/path",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -14998,6 +15164,7 @@ export class Permission extends HeyApiClient {
       url: "/permission",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -15026,6 +15193,7 @@ export class Permission extends HeyApiClient {
       url: "/permission/grants",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -15056,6 +15224,7 @@ export class Permission extends HeyApiClient {
       url: "/permission/grants/{grantID}/revoke",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -15084,6 +15253,7 @@ export class Permission extends HeyApiClient {
       url: "/permission/history",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -15244,6 +15414,7 @@ export class Current extends HeyApiClient {
       url: "/project/current/cleanup-candidates",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -15278,6 +15449,7 @@ export class Current extends HeyApiClient {
       url: "/project/current/init-git",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -15351,6 +15523,7 @@ export class Current extends HeyApiClient {
       url: "/project/current/worktrees",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -15422,6 +15595,7 @@ export class Project2 extends HeyApiClient {
       url: "/project",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -15452,6 +15626,7 @@ export class Project2 extends HeyApiClient {
       url: "/project/current",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -15649,6 +15824,7 @@ export class Discovery4 extends HeyApiClient {
       url: "/provider/discovery",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -15763,6 +15939,7 @@ export class Models2 extends HeyApiClient {
       url: "/provider/models/refresh",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -15801,6 +15978,7 @@ export class Account2 extends HeyApiClient {
       url: "/provider/{providerID}/account-usage",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -16044,6 +16222,7 @@ export class Provider extends HeyApiClient {
       url: "/provider",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -16074,6 +16253,7 @@ export class Provider extends HeyApiClient {
       url: "/provider/auth",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -16104,6 +16284,7 @@ export class Provider extends HeyApiClient {
       url: "/provider/refresh",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -16136,6 +16317,7 @@ export class Provider extends HeyApiClient {
       url: "/provider/{providerID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -16246,6 +16428,7 @@ export class Pty extends HeyApiClient {
       url: "/pty",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -16320,6 +16503,7 @@ export class Pty extends HeyApiClient {
       url: "/pty/{ptyID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -16352,6 +16536,7 @@ export class Pty extends HeyApiClient {
       url: "/pty/{ptyID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -16462,6 +16647,7 @@ export class Pty extends HeyApiClient {
       url: "/pty/{ptyID}/output",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -16494,6 +16680,7 @@ export class Question extends HeyApiClient {
       url: "/question",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -16526,6 +16713,7 @@ export class Question extends HeyApiClient {
       url: "/question/{requestID}/reject",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -16595,6 +16783,7 @@ export class Config3 extends HeyApiClient {
       url: "/session/{sessionID}/config",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -16809,6 +16998,7 @@ export class Conversation2 extends HeyApiClient {
       url: "/session/{sessionID}/conversation/history",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -16843,6 +17033,7 @@ export class Inbox extends HeyApiClient {
       url: "/session/{sessionID}/inbox",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -16875,6 +17066,7 @@ export class Inbox extends HeyApiClient {
       url: "/session/{sessionID}/inbox",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -16959,6 +17151,7 @@ export class Inbox extends HeyApiClient {
       url: "/session/{sessionID}/inbox/resume",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -16994,6 +17187,7 @@ export class Inbox extends HeyApiClient {
         url: "/session/{sessionID}/inbox/{itemID}",
         ...options,
         ...params,
+        headers: mergeHeaders(options?.headers, params.headers),
       },
     )
   }
@@ -17090,6 +17284,7 @@ export class Session4 extends HeyApiClient {
       url: "/session",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -17202,6 +17397,7 @@ export class Session4 extends HeyApiClient {
       url: "/session/global",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -17273,6 +17469,7 @@ export class Session4 extends HeyApiClient {
       url: "/session/status",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -17309,6 +17506,7 @@ export class Session4 extends HeyApiClient {
       url: "/session/{sessionID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -17341,6 +17539,7 @@ export class Session4 extends HeyApiClient {
       url: "/session/{sessionID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -17454,6 +17653,7 @@ export class Session4 extends HeyApiClient {
       url: "/session/{sessionID}/children",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -17578,6 +17778,7 @@ export class Session4 extends HeyApiClient {
       url: "/session/{sessionID}/context",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -17612,6 +17813,7 @@ export class Session4 extends HeyApiClient {
       url: "/session/{sessionID}/conversation",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -17646,6 +17848,7 @@ export class Session4 extends HeyApiClient {
       url: "/session/{sessionID}/diff",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -17676,6 +17879,7 @@ export class Session4 extends HeyApiClient {
       url: "/session/{sessionID}/events",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -17754,6 +17958,7 @@ export class Session4 extends HeyApiClient {
       url: "/session/{sessionID}/forks",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -17796,6 +18001,7 @@ export class Session4 extends HeyApiClient {
       url: "/session/{sessionID}/harness/stream",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -17867,6 +18073,7 @@ export class Session4 extends HeyApiClient {
       url: "/session/{sessionID}/instructions",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -17901,6 +18108,7 @@ export class Session4 extends HeyApiClient {
       url: "/session/{sessionID}/message",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -17991,6 +18199,7 @@ export class Session4 extends HeyApiClient {
       url: "/session/{sessionID}/message/{messageID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -18025,6 +18234,7 @@ export class Session4 extends HeyApiClient {
       url: "/session/{sessionID}/message/{messageID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -18061,6 +18271,7 @@ export class Session4 extends HeyApiClient {
       url: "/session/{sessionID}/message/{messageID}/part/{partID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -18095,6 +18306,7 @@ export class Session4 extends HeyApiClient {
       url: "/session/{sessionID}/native-control-events",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -18210,6 +18422,7 @@ export class Session4 extends HeyApiClient {
       url: "/session/{sessionID}/side-chat",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -18322,6 +18535,7 @@ export class Session4 extends HeyApiClient {
       url: "/session/{sessionID}/todo",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -18354,6 +18568,7 @@ export class Session4 extends HeyApiClient {
       url: "/session/{sessionID}/trace",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -18388,6 +18603,7 @@ export class Session4 extends HeyApiClient {
       url: "/session/{sessionID}/turn-artifacts",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -18420,6 +18636,7 @@ export class Session4 extends HeyApiClient {
       url: "/session/{sessionID}/usage",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -18475,6 +18692,7 @@ export class InteractiveArtifact extends HeyApiClient {
       url: "/session/{sessionID}/interactive-artifact/{artifactID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -18513,6 +18731,7 @@ export class InteractiveArtifact extends HeyApiClient {
       url: "/session/{sessionID}/interactive-artifact/{artifactID}/mcp-app/events",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -18590,6 +18809,7 @@ export class Part extends HeyApiClient {
       url: "/session/{sessionID}/message/{messageID}/part/{partID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -18661,6 +18881,7 @@ export class Market2 extends HeyApiClient {
       url: "/skill/market/detail",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -18732,6 +18953,7 @@ export class Market2 extends HeyApiClient {
       url: "/skill/market/search",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -18764,6 +18986,7 @@ export class Skill2 extends HeyApiClient {
       url: "/skill/directories",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -18891,6 +19114,7 @@ export class Skill2 extends HeyApiClient {
       url: "/skill/installed",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -18921,6 +19145,7 @@ export class Skill2 extends HeyApiClient {
       url: "/skill/issues",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -18951,6 +19176,7 @@ export class Skill2 extends HeyApiClient {
       url: "/skill/market",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -19076,6 +19302,7 @@ export class Skill2 extends HeyApiClient {
       url: "/skill/mounts",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -19255,6 +19482,7 @@ export class Space extends HeyApiClient {
       url: "/space/artifacts",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -19287,6 +19515,7 @@ export class Space extends HeyApiClient {
       url: "/space/artifacts/{entryID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -19364,6 +19593,7 @@ export class BrowserPreview extends HeyApiClient {
       url: "/task/{taskID}/browser-preview",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -19537,6 +19767,7 @@ export class BrowserPreview extends HeyApiClient {
       url: "/task/{taskID}/browser-preview/evidence/{evidenceID}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -19578,6 +19809,7 @@ export class BrowserPreview extends HeyApiClient {
       parseAs: "blob",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -19617,6 +19849,7 @@ export class BrowserPreview extends HeyApiClient {
       parseAs: "blob",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -19741,6 +19974,7 @@ export class Terminal extends HeyApiClient {
       url: "/terminal/profiles",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -19851,6 +20085,7 @@ export class Vcs extends HeyApiClient {
       url: "/vcs",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -19947,6 +20182,7 @@ export class Vcs extends HeyApiClient {
       url: "/vcs/branches",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -20018,6 +20254,7 @@ export class Vcs extends HeyApiClient {
       url: "/vcs/diff",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -20085,6 +20322,7 @@ export class Vcs extends HeyApiClient {
       url: "/vcs/log",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -20150,6 +20388,7 @@ export class Vcs extends HeyApiClient {
       url: "/vcs/review",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -20215,6 +20454,7 @@ export class Vcs extends HeyApiClient {
       url: "/vcs/stash",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -20344,6 +20584,7 @@ export class Vcs extends HeyApiClient {
       url: "/vcs/status",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -20431,6 +20672,7 @@ export class WorkLedger extends HeyApiClient {
       url: "/work-ledger",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -20473,6 +20715,7 @@ export class WorkLedger extends HeyApiClient {
       url: "/work-ledger/archive",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 
@@ -20597,6 +20840,7 @@ export class WorkLedger extends HeyApiClient {
       url: "/work-ledger/selection/{kind}/{id}",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 }
@@ -20629,6 +20873,7 @@ export class Capability2 extends HeyApiClient {
       url: "/work/capability",
       ...options,
       ...params,
+      headers: mergeHeaders(options?.headers, params.headers),
     })
   }
 

@@ -64,6 +64,13 @@ export class BrowserUseService {
     }
   }
 
+  private mergedTrustedOrigins(sessionId?: string, extra?: ReadonlySet<string>): ReadonlySet<string> | undefined {
+    const persisted = sessionId ? this.host.getTrustedLoopbackOrigins?.(sessionId) : undefined
+    if (!persisted?.size) return extra
+    if (!extra?.size) return persisted
+    return new Set([...persisted, ...extra])
+  }
+
   private policy(config: BrowserUseConfig, trusted?: ReadonlySet<string>) {
     return {
       _networkGeneration: ++this.generation,
@@ -152,11 +159,19 @@ export class BrowserUseService {
         await this.host.request(ownerKey, "session", { action: "close", session_id: result.session_id })
         signal.throwIfAborted()
       }
-      this.host.registerSessionOwnership(result.session_id, ownerSessionID, ownerKey, {
-        mode: resolvedMode,
-        url: typeof result.url === "string" ? result.url : undefined,
-        title: typeof result.title === "string" ? result.title : undefined,
-      }, options?.ownership, ticket?.updatePolicy)
+      this.host.registerSessionOwnership(
+        result.session_id,
+        ownerSessionID,
+        ownerKey,
+        {
+          mode: resolvedMode,
+          url: typeof result.url === "string" ? result.url : undefined,
+          title: typeof result.title === "string" ? result.title : undefined,
+        },
+        options?.ownership,
+        ticket?.updatePolicy,
+        policy._networkPolicy.trusted_loopback_origins,
+      )
       return { result, resolvedMode }
     } finally {
       this.opening.delete(controller)
@@ -176,11 +191,15 @@ export class BrowserUseService {
     const config = await resolveBrowserConfig(options?.config)
     this.assertEnabled(config)
 
-    const policy = this.policy(config, options?.trustedLoopbackOrigins)
+    const trusted = this.mergedTrustedOrigins(params.session_id, options?.trustedLoopbackOrigins)
+    const policy = this.policy(config, trusted)
     const effective = { ...config, ...policy._networkPolicy }
     if (params.action === "attach_tab") this.assertAttach(params.session_id!, params.browser_tab_id, effective)
     if (params.action === "new_tab" && params.url) {
       assertBrowserUrlAllowed(params.url, effective)
+      if (params.session_id && options?.trustedLoopbackOrigins?.size) {
+        this.host.recordTrustedLoopbackOrigins?.(params.session_id, policy._networkPolicy.trusted_loopback_origins)
+      }
     }
 
     const ownerKey = ownerKeyForSession(ownerSessionID)
@@ -294,7 +313,8 @@ export class BrowserUseService {
     const { ownerKey: key, state } = this.host.operatorSession(id, owner)
     this.assertEnabled(config)
     if (params.action === "attach_tab") this.assertAttach(id, params.browser_tab_id, config)
-    const trustedOrigins = operatorOrigins(url)
+    const requestOrigins = operatorOrigins(url)
+    const trustedOrigins = this.mergedTrustedOrigins(id, requestOrigins)
     const effectiveNetworkPolicy = this.networkPolicyData(config, trustedOrigins)
     if (url) assertBrowserUrlAllowed(url, { ...config, ...effectiveNetworkPolicy })
     const write = method === "operator_input" || method === "set_viewport" || method === "operator_eval" ||
@@ -320,6 +340,14 @@ export class BrowserUseService {
       }
     }
     if (write && state.ownership === "agent") await this.takeover(id, owner)
+    // Persist newly authorized operator loopback origins for this browser session
+    // only after URL policy validation and tab existence checks have succeeded,
+    // so history commands (back/forward/reload) and in-session actions retain
+    // verified local access while still re-checking blocked/allowed/control-plane
+    // policy on every request.
+    if (requestOrigins?.size) {
+      this.host.recordTrustedLoopbackOrigins?.(id, effectiveNetworkPolicy.trusted_loopback_origins)
+    }
     // Bind to the human control period after takeover. Agent write checks
     // remain exclusive to the agent tool entry points.
     // Allocate a fresh monotonic network policy generation at dispatch time so
@@ -426,7 +454,8 @@ export class BrowserUseService {
     this.assertEnabled(config)
 
     const ownerKey = ownerKeyForSession(ownerSessionID)
-    const raw = await this.host.request(ownerKey, "observe", { ...params, ...this.policy(config, options?.trustedLoopbackOrigins) }, signal)
+    const trusted = this.mergedTrustedOrigins(params.session_id, options?.trustedLoopbackOrigins)
+    const raw = await this.host.request(ownerKey, "observe", { ...params, ...this.policy(config, trusted) }, signal)
     signal.throwIfAborted()
 
     const url = typeof raw.url === "string" ? raw.url : "about:blank"
@@ -602,9 +631,13 @@ export class BrowserUseService {
       }
       validatedActions.push(action)
     }
-    const policy = this.policy(config, options?.trustedLoopbackOrigins)
+    const trusted = this.mergedTrustedOrigins(params.session_id, options?.trustedLoopbackOrigins)
+    const policy = this.policy(config, trusted)
     for (const action of validatedActions) {
       if (action.kind === "navigate") assertBrowserUrlAllowed(action.url, { ...config, ...policy._networkPolicy })
+    }
+    if (options?.trustedLoopbackOrigins?.size) {
+      this.host.recordTrustedLoopbackOrigins?.(params.session_id, policy._networkPolicy.trusted_loopback_origins)
     }
 
     const ownerKey = ownerKeyForSession(ownerSessionID)
@@ -755,7 +788,8 @@ export class BrowserUseService {
     this.assertEnabled(config)
 
     const ownerKey = ownerKeyForSession(ownerSessionID)
-    const raw = await this.host.request(ownerKey, "eval", { ...params, ...this.policy(config, options?.trustedLoopbackOrigins) }, signal)
+    const trusted = this.mergedTrustedOrigins(params.session_id, options?.trustedLoopbackOrigins)
+    const raw = await this.host.request(ownerKey, "eval", { ...params, ...this.policy(config, trusted) }, signal)
     signal.throwIfAborted()
     const url = typeof raw.url === "string" ? raw.url : "about:blank"
     const origin = typeof raw.origin === "string" ? raw.origin : normalizeOrigin(url)

@@ -110,6 +110,7 @@ export class BrowserRuntimeHost {
     {
       state: BrowserOwnershipState
       updatePolicy?: (policy: OriginPolicy) => void
+      trustedLoopbackOrigins: Set<string>
       revision?: number
       ownerKey: string
       control: AbortController
@@ -344,12 +345,37 @@ export class BrowserRuntimeHost {
     meta?: { mode?: string; url?: string; title?: string },
     initialOwnership: BrowserOwnershipState["ownership"] = "agent",
     updatePolicy?: (policy: OriginPolicy) => void,
+    trustedLoopbackOrigins?: Iterable<string>,
   ): void {
+    const trusted = new Set<string>()
+    if (trustedLoopbackOrigins) {
+      for (const origin of trustedLoopbackOrigins) {
+        const normalized = origin.trim().toLowerCase()
+        if (normalized) trusted.add(normalized)
+      }
+    }
     this.ownership.set(browserSessionId, {
-      ownerKey, updatePolicy,
+      ownerKey,
+      updatePolicy,
+      trustedLoopbackOrigins: trusted,
       control: new AbortController(),
       state: { sessionId: browserSessionId, ownerSessionID, ownership: initialOwnership, ...meta },
     })
+  }
+
+  getTrustedLoopbackOrigins(browserSessionId: string): ReadonlySet<string> {
+    const entry = this.ownership.get(browserSessionId)
+    return entry ? new Set(entry.trustedLoopbackOrigins) : new Set()
+  }
+
+  recordTrustedLoopbackOrigins(browserSessionId: string, origins?: Iterable<string>): void {
+    if (!origins) return
+    const entry = this.ownership.get(browserSessionId)
+    if (!entry) return
+    for (const origin of origins) {
+      const normalized = origin.trim().toLowerCase()
+      if (normalized) entry.trustedLoopbackOrigins.add(normalized)
+    }
   }
 
   updateSessionMetadata(

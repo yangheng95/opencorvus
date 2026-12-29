@@ -513,6 +513,7 @@ const SessionListCommand = cmd({
         alias: "n",
         describe: local("limit to N most recent sessions", "最近会话的最大数量"),
         type: "string",
+        requiresArg: true,
         coerce(raw: unknown) {
           const limit = HttpQueryLimit.safeParse(raw)
           if (typeof raw !== "string" || !limit.success)
@@ -523,6 +524,7 @@ const SessionListCommand = cmd({
       .option("format", {
         describe: local("output format", "输出格式"),
         type: "string",
+        requiresArg: true,
         choices: ["table", "json"] as const,
         default: "table" as const,
         coerce(raw: unknown) {

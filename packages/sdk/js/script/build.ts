@@ -416,8 +416,16 @@ export function patchGeneratedSdkHeaders(source: string): string {
     headerSpreadPattern,
     'headers: mergeHeaders({ "Content-Type": $1 }, options?.headers, params.headers)',
   )
+  // Operations without a literal Content-Type (such as GET/DELETE with typed
+  // header params like `x-opencorvus-directory`) previously spread `...params`
+  // after `...options`, clobbering `options.headers` (e.g. `If-None-Match`).
+  const bareParamsPattern = /(\.\.\.options,\s*\.\.\.params,)(?!\s*headers:)/g
+  patched = patched.replace(bareParamsPattern, "$1\n      headers: mergeHeaders(options?.headers, params.headers),")
   if (/\.\.\.options\?\.headers/.test(patched)) {
     throw new Error("Unexpected remaining ...options?.headers spread in generated sdk.gen.ts")
+  }
+  if (/(\.\.\.options,\s*\.\.\.params,)(?!\s*headers:)/.test(patched)) {
+    throw new Error("Unexpected unmerged ...options/...params call site in generated sdk.gen.ts")
   }
   return patched
 }
