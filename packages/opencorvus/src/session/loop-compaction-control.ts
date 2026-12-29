@@ -265,7 +265,7 @@ export async function executeCompactionControl(
     }
   }, 30_000)
   heartbeat.unref?.()
-  let result: SessionCompaction.ProcessSuccess | { status: "failed"; error: unknown }
+  let result: SessionCompaction.ProcessResult | { status: "failed"; error: unknown }
   try {
     const unfinished = await MessageStore.byIDs({
       sessionID: input.sessionID,
