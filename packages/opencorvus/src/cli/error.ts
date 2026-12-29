@@ -18,6 +18,7 @@ import type {
 import type { InvalidNetworkOptionError } from "./network"
 import { BusyError } from "@/session/message-mutations"
 import { SessionDeletionFenceError } from "@/session/deletion-authority"
+import { Identifier } from "../id/id"
 
 export const CliInputError = NamedError.create(
   "CliInputError",
@@ -33,6 +34,15 @@ export const CliInputError = NamedError.create(
  */
 export class CliValidationTypeError extends TypeError {
   override readonly name = "TypeError"
+}
+
+export function assertCanonicalCliSessionID(value: string, label = "sessionID"): string {
+  if (!Identifier.schema("session").safeParse(value).success) {
+    throw new CliValidationTypeError(
+      local(`Invalid ${label}: Invalid canonical session identifier`, `无效的 ${label}：会话标识格式无效`),
+    )
+  }
+  return value
 }
 
 type CliError = InstanceType<

@@ -130,14 +130,26 @@ function validator<T extends "json" | "query" | "param", S extends z.ZodType>(ta
   const inner = validate(target, schema, (result, c) => {
     if (result.success) return
     const data = result.data as Record<string, unknown> | undefined
-    const firstIssue = Array.isArray(result.error) ? result.error[0] : undefined
+    const issues = Array.isArray(result.error) ? result.error : []
+    const firstIssue = issues[0]
     const issueMessage = firstIssue?.message
-    const code =
-      target === "json" && !data?.expected
-        ? "deployment_precondition_required"
-        : target === "json" && data?.scope === "project" && !data.projectID
-          ? "project_identity_required"
-          : "invalid_request"
+    const isObjectBody = Boolean(data && typeof data === "object" && !Array.isArray(data))
+    const missingExpected =
+      target === "json" &&
+      isObjectBody &&
+      !Object.hasOwn(data!, "expected") &&
+      issues.some((issue) => Array.isArray(issue?.path) && issue.path.length === 1 && issue.path[0] === "expected")
+    const missingProjectID =
+      target === "json" &&
+      isObjectBody &&
+      data!.scope === "project" &&
+      (!Object.hasOwn(data!, "projectID") ||
+        (typeof data!.projectID === "string" && !data!.projectID.trim()))
+    const code = missingExpected
+      ? "deployment_precondition_required"
+      : missingProjectID
+        ? "project_identity_required"
+        : "invalid_request"
     return handleRsiDomainError(c, new RsiDomainError(code, {}, issueMessage))
   })
   if (target !== "json") return inner
@@ -797,7 +809,13 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       ),
       (c) => {
         try {
-          return c.json(RsiEventFeed.page(c.req.valid("query"), surface))
+          const query = c.req.valid("query")
+          if (query.scope === "global" && query.projectID !== undefined) {
+            throw new RsiDomainError("invalid_request")
+          }
+          const projectID =
+            query.projectID !== undefined ? resolveContextualProjectID({ projectID: query.projectID }) : undefined
+          return c.json(RsiEventFeed.page({ ...query, ...(projectID !== undefined ? { projectID } : {}) }, surface))
         } catch (error) {
           return handleRsiDomainError(c, error)
         }
@@ -848,7 +866,12 @@ export function createRsiRoutes(surface: "global" | "gateway") {
       async (c) => {
         const query = c.req.valid("query")
         try {
-          const logs = RsiEventFeed.logs(query)
+          if (query.scope === "global" && query.projectID !== undefined) {
+            throw new RsiDomainError("invalid_request")
+          }
+          const projectID =
+            query.projectID !== undefined ? resolveContextualProjectID({ projectID: query.projectID }) : undefined
+          const logs = RsiEventFeed.logs({ ...query, ...(projectID !== undefined ? { projectID } : {}) })
           return c.json(logs)
         } catch (err) {
           return handleRsiDomainError(c, err)

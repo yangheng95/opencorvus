@@ -20,7 +20,7 @@ import {
 import { ProviderAuth } from "../../provider/auth"
 import { ProviderOAuthFlowStore } from "../../provider/oauth-flow-store"
 import { ProviderRemovalReceipt, removeProvider } from "../../provider/removal"
-import { AuthReadUnavailableResponse, BAD_REQUEST_SCHEMA, badRequestOrNamedErrorResponse, errors } from "../error"
+import { AuthReadUnavailableResponse, BAD_REQUEST_SCHEMA, badRequestOrNamedErrorResponse, errors, namedErrorResponse } from "../error"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import {
   providerRefreshResponse,
@@ -203,6 +203,10 @@ export const ProviderRoutes = lazy(() =>
             content: { "application/json": { schema: resolver(ProviderRemovalReceipt) } },
           },
           ...errors(400),
+          409: namedErrorResponse(
+            "Provider is still referenced by active scheduled automations",
+            "ProviderInUseByAutomationError",
+          ),
           503: AuthReadUnavailableResponse,
         },
       }),

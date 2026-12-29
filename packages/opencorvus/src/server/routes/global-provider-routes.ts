@@ -23,7 +23,7 @@ import {
   testProviderConnection,
 } from "../../provider/operations"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
-import { AuthReadUnavailableResponse, BAD_REQUEST_SCHEMA, badRequestOrNamedErrorResponse, errors } from "../error"
+import { AuthReadUnavailableResponse, BAD_REQUEST_SCHEMA, badRequestOrNamedErrorResponse, errors, namedErrorResponse } from "../error"
 import {
   providerRefreshResponse,
   ProviderAuthMutationResponse,
@@ -591,6 +591,10 @@ export const GlobalProviderRoutes = lazy(() =>
             content: { "application/json": { schema: resolver(ProviderRemovalReceipt) } },
           },
           ...errors(400),
+          409: namedErrorResponse(
+            "Provider is still referenced by active scheduled automations",
+            "ProviderInUseByAutomationError",
+          ),
           503: AuthReadUnavailableResponse,
         },
       }),

@@ -16,6 +16,7 @@ export {
   setStatusInTransaction,
   beginOrganizerAttemptInTransaction,
   releaseOrganizerAttemptInTransaction,
+  reclaimDeadOrganizerLeases,
   invalidateOrganizerAvailabilityInTransaction,
   acknowledgeNotice,
   acknowledgeNoticeInTransaction,

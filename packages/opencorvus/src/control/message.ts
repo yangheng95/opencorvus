@@ -823,15 +823,19 @@ function assertTaskBindingAuthority(input: z.infer<typeof ControlMessageInput>):
 }
 
 async function resolveReusableSession(input: z.infer<typeof ControlMessageInput>): Promise<ControlSession | undefined> {
-  const reusable = input.surface === "panel" && !input.taskID
-  if (reusable && input.sessionID) {
-    const info = await Session.getInProject({ sessionID: input.sessionID, projectID: Instance.project.id })
-    assertPublicSessionOperationAuthority(info, "session.prompt")
-    return {
-      info,
-      created: false,
-    } satisfies ControlSession
+  if (!input.sessionID) return undefined
+  const reusable = (input.surface === "panel" || input.surface === "gateway") && !input.taskID
+  if (!reusable) {
+    throw new Error(
+      `Explicit sessionID is not supported for control surface "${input.surface}"${input.taskID ? " with taskID" : ""}.`,
+    )
   }
+  const info = await Session.getInProject({ sessionID: input.sessionID, projectID: Instance.project.id })
+  assertPublicSessionOperationAuthority(info, "session.prompt")
+  return {
+    info,
+    created: false,
+  } satisfies ControlSession
 }
 
 const PanelToolObservation = z

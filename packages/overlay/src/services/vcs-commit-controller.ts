@@ -58,6 +58,7 @@ export function createVcsCommitController(options: {
   blocked: () => boolean
   // The review drawer has a more specific staged/unstaged inventory.
   reviewScope?: () => "staged" | "all" | undefined
+  reviewLoading?: () => boolean
   onActionStart?: () => void
   onCommitted?: () => void
 }) {
@@ -91,6 +92,7 @@ export function createVcsCommitController(options: {
     if (!vcs?.dirty || !Number.isSafeInteger(vcs.staged) || vcs.staged < 0) return
     return vcs.staged > 0 ? "staged" : "all"
   }
+  const scopeLoading = () => boardStore.vcsLoading || Boolean(options.reviewLoading?.())
   const scopeChanged = () => !!scope() && confirmation()?.stageAll !== (scope() === "all")
   const staticCanCommit = () => staticReady() && !!scope() && !scopeChanged() && !!message().trim()
   const canCommit = () => ready() && !!scope() && !scopeChanged() && !generating() && !!message().trim()
@@ -247,5 +249,5 @@ export function createVcsCommitController(options: {
     }
   }
   return { info, observedInfo, confirmation, branchChanged, confirm, open, show, close, clearFeedback, message, draft, edit,
-    generating, generate, stop, generationError, result, pushResult, staticReady, ready, staticCanCommit, canCommit, scope, scopeChanged, busy, pendingAction, run }
+    generating, generate, stop, generationError, result, pushResult, staticReady, ready, staticCanCommit, canCommit, scope, scopeLoading, scopeChanged, busy, pendingAction, run }
 }

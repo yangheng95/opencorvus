@@ -1,10 +1,14 @@
 import z from "zod"
 import { ChannelId, ChannelSurface } from "@/channel/catalog"
 import { isModelReference } from "@/provider/model-ref"
+import { isWellFormedUnicode, LONE_SURROGATE_MESSAGE, wellFormedUnicodeString } from "@/util/unicode-schema"
 import { panelMessageStreamEventSchema } from "@opencorvus-ai/transport-protocol"
 
 const STORED_ATTACHMENT_URL = /^\/attachment\/[^/\\?#]+\/[^/\\?#]+$/
 const NON_BLANK_PATTERN = /\S/
+
+const nonBlankWellFormedString = (message: string) =>
+  z.string().min(1, message).regex(NON_BLANK_PATTERN, message).refine(isWellFormedUnicode, LONE_SURROGATE_MESSAGE)
 
 export const ControlLocalAction = z.discriminatedUnion("type", [
   z
@@ -28,9 +32,9 @@ export const ControlLocalAction = z.discriminatedUnion("type", [
 ])
 
 const ControlAttachment = z.object({
-  mime: z.string().regex(NON_BLANK_PATTERN),
-  url: z.string().regex(NON_BLANK_PATTERN),
-  filename: z.string().optional(),
+  mime: nonBlankWellFormedString("mime must not be blank"),
+  url: nonBlankWellFormedString("url must not be blank"),
+  filename: wellFormedUnicodeString().optional(),
 })
 
 const ControlStoredAttachment = ControlAttachment.extend({
@@ -98,27 +102,27 @@ export function authoredInputOpenApiBranches(textField: "text" | "request") {
   ] as const
 }
 
-const nonBlankChannelField = (label: string) =>
-  z.string().min(1, `${label} must not be blank`).regex(NON_BLANK_PATTERN, `${label} must not be blank`)
+const nonBlankChannelField = (label: string) => nonBlankWellFormedString(`${label} must not be blank`)
 
 const controlCommonFields = {
-  text: z.string(),
-  taskID: z.string().optional(),
-  sessionID: z.string().optional(),
+  text: wellFormedUnicodeString(),
+  taskID: nonBlankWellFormedString("taskID must not be blank").optional(),
+  sessionID: nonBlankWellFormedString("sessionID must not be blank").optional(),
   model: z
     .string()
     .refine(isModelReference, {
       message: 'Model must be in the format "provider/model".',
     })
     .optional(),
-  user_id: z.string().optional(),
+  user_id: wellFormedUnicodeString().optional(),
   request_id: z
     .string()
     .min(1)
     .max(200)
     .regex(NON_BLANK_PATTERN, "request_id must contain non-whitespace characters")
+    .refine(isWellFormedUnicode, LONE_SURROGATE_MESSAGE)
     .optional(),
-  source: z.string().optional(),
+  source: wellFormedUnicodeString().optional(),
   allow_create: z.boolean().default(true),
   attachments: ControlAttachment.array().optional(),
 }
@@ -127,8 +131,8 @@ const controlFields = z
   .object({
     surface: ChannelSurface,
     ...controlCommonFields,
-    channel: z.string().optional(),
-    thread: z.string().optional(),
+    channel: wellFormedUnicodeString().optional(),
+    thread: wellFormedUnicodeString().optional(),
   })
   .strict()
 
@@ -136,8 +140,8 @@ const localSurfaceFields = z
   .object({
     surface: z.enum(["panel", "gateway"]),
     ...controlCommonFields,
-    channel: z.string().optional(),
-    thread: z.string().optional(),
+    channel: wellFormedUnicodeString().optional(),
+    thread: wellFormedUnicodeString().optional(),
   })
   .strict()
 
@@ -158,11 +162,30 @@ function toOpenApiObjectBranch(schema: z.ZodType): Record<string, unknown> {
   return rest
 }
 
-function authoredControl<T extends z.ZodType<{ text: string; attachments?: readonly unknown[] }>>(schema: T) {
+function authoredControl<
+  T extends z.ZodType<{
+    text: string
+    attachments?: readonly unknown[]
+    taskID?: string
+    sessionID?: string
+  }>,
+>(schema: T) {
   return schema
-    .refine((input) => hasAuthoredInput(input.text, input.attachments), {
-      path: ["text"],
-      message: "Control message requires text or an attachment",
+    .superRefine((input, ctx) => {
+      if (!hasAuthoredInput(input.text, input.attachments)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["text"],
+          message: "Control message requires text or an attachment",
+        })
+      }
+      if (input.taskID && input.sessionID) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["sessionID"],
+          message: "Control message cannot specify both taskID and sessionID",
+        })
+      }
     })
     .meta({
       anyOf: authoredInputOpenApiBranches("text"),
@@ -178,7 +201,21 @@ const validatedControlMessageInput = controlFields
         message: "Control message requires text or an attachment",
       })
     }
+    if (input.taskID && input.sessionID) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["sessionID"],
+        message: "Control message cannot specify both taskID and sessionID",
+      })
+    }
     if (ChannelId.safeParse(input.surface).success) {
+      if (input.sessionID) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["sessionID"],
+          message: `Control channel surface "${input.surface}" cannot target an explicit sessionID`,
+        })
+      }
       if (!input.channel || !NON_BLANK_PATTERN.test(input.channel)) {
         ctx.addIssue({
           code: "custom",

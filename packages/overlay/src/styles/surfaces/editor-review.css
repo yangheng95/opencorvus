@@ -64,6 +64,11 @@
   transition: border-color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
+.dock-input::placeholder {
+  color: var(--text-muted);
+  opacity: var(--ui-opacity-full);
+}
+
 .dock-input:hover:not(:disabled) {
   border-color: var(--border-hover);
 }

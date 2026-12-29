@@ -79,8 +79,12 @@ export function FileChangesView(props: FileChangesViewProps) {
           <span data-ui="changes-summary-count">
             {distinctFileCount() !== allRows().length
               ? t("files.recorded_files_and_records", {
-                  files: distinctFileCount().toLocaleString(localeTag()),
-                  records: allRows().length.toLocaleString(localeTag()),
+                  files: tc("files.file_count", distinctFileCount(), {
+                    count: distinctFileCount().toLocaleString(localeTag()),
+                  }),
+                  records: tc("files.record_count", allRows().length, {
+                    count: allRows().length.toLocaleString(localeTag()),
+                  }),
                 })
               : tc("files.recorded_count", allRows().length, { count: allRows().length.toLocaleString(localeTag()) })}
           </span>

@@ -1,6 +1,7 @@
 import type { Argv } from "yargs"
 import { local } from "../interactive/i18n"
 import { commands } from "../command-info"
+import { assertCanonicalCliSessionID } from "../error"
 import { cmd } from "./cmd"
 import { sessionOptions } from "./run"
 
@@ -12,6 +13,12 @@ export function continuationOptions(parser: Argv) {
     .option("json", {
       type: "boolean",
       describe: local("emit JSON instead of opening the terminal", "输出 JSON 并退出"),
+    })
+    .check((args) => {
+      if (args.sessionID !== undefined && !args.last) {
+        assertCanonicalCliSessionID(args.sessionID, "sessionID")
+      }
+      return true
     })
 }
 export const ResumeCommand = cmd({

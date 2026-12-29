@@ -18,6 +18,8 @@ import { RunScriptTool } from "@/tool/run-script"
 import { builtInGlobalTools } from "@/tool/global-tools"
 import { Log } from "@/util/log"
 import { Workspace } from "@/workspace/workspace"
+import { GlobalUserMemory } from "@/memory/global-user-memory"
+import { ProjectMemory } from "@/memory/project-memory"
 
 const log = Log.create({ service: "startup-recovery" })
 
@@ -60,7 +62,7 @@ function reportUnreconciledFailures(subject: string, failures: ReadonlyArray<unk
 export async function prepareServerRuntimeForListener(input: {
   disposeInstances(): Promise<void>
   onStartupProgress?: (progress: ServerStartupProgress) => void
-}): Promise<{ occurrence: RuntimeProcessOccurrenceInfo }> {
+}): Promise<{ occurrence: RuntimeProcessOccurrenceInfo; organizeGlobalMemoryOnStart: boolean }> {
   const occurrence = currentRuntimeProcessOccurrence()
   // Resolve the shared definitions alongside their protocol imports. Loading
   // them on the first turn can mix source revisions in a long-lived dev server
@@ -125,8 +127,18 @@ export async function prepareServerRuntimeForListener(input: {
       log.info("Workspace lifecycle recovery completed", { recovered: workspaceLifecycles.recovered })
     }
     reportUnreconciledFailures("Workspace lifecycle", workspaceLifecycles.failures)
+    const reclaimedGlobalMemory = GlobalUserMemory.reclaimDeadLease(observeProcessOccurrence)
+    if (reclaimedGlobalMemory.reclaimed) {
+      log.info("reclaimed dead global memory organizer lease on startup", reclaimedGlobalMemory)
+    }
+    const reclaimedProjectMemory = ProjectMemory.reclaimDeadOrganizerLeases(observeProcessOccurrence)
+    if (reclaimedProjectMemory.reclaimed.length > 0) {
+      log.info("reclaimed dead project memory organizer leases on startup", {
+        projects: reclaimedProjectMemory.reclaimed,
+      })
+    }
     Server.initializeGlobalAutomation()
-    return { occurrence }
+    return { occurrence, organizeGlobalMemoryOnStart: reclaimedGlobalMemory.reclaimed && reclaimedGlobalMemory.hasChanges }
   } catch (preparationError) {
     try {
       const terminated = await Server.settleCurrentProcessExecution("Runtime preparation failed before listener bind", {
@@ -169,6 +181,13 @@ export async function listenWithRecoveredServerRuntime(input: {
     // global retry owner before any Project can hold that pass in a model Turn.
     SchedulerMessageDeliveryService.initGlobal()
     recovery = Promise.resolve().then(async () => {
+      if (prepared.organizeGlobalMemoryOnStart) {
+        void GlobalUserMemory.organize().catch((error) => {
+          log.warn("startup global memory organizer retry deferred", {
+            error: error instanceof Error ? error.message : String(error),
+          })
+        })
+      }
       await input.recover()
     })
   } catch (initializationError) {

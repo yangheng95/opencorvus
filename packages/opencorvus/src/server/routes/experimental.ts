@@ -1,6 +1,6 @@
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
-import { validator } from "@/server/validator"
+import { validateEmptyOptionalJsonBody, validator } from "@/server/validator"
 import z from "zod"
 import { ToolRegistry } from "../../tool/registry"
 import { builtInToolProviderState } from "@/tool/global-tools"
@@ -20,7 +20,7 @@ import { EventJobCreateInput, EventJobUpdateInput, EventJobView } from "../../sc
 import { EventService } from "../../scheduler/event-service"
 import { canonicalToolInputSchema } from "@/provider/tool-execution-input"
 import { badRequestOrNamedErrorResponse, errors, namedErrorResponse, WorktreeNotGitResponse } from "../error"
-import { decimalCursor, httpQueryLimit } from "../query-schema"
+import { decimalCursor, HttpEmptyQuery, httpQueryLimit } from "../query-schema"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { NotFoundError } from "../../storage/db"
 import { assertActiveProjectSession } from "../active-project-session"
@@ -484,7 +484,10 @@ export const ExperimentalRoutes = lazy(() =>
           ...errors(400),
         },
       }),
-      validator("query", z.object({ unresolvedOffset: decimalCursor(z.number().int().nonnegative()).optional() })),
+      validator(
+        "query",
+        z.object({ unresolvedOffset: decimalCursor(z.number().int().nonnegative()).optional() }).strict(),
+      ),
       async (c) =>
         c.json({
           ...ProjectMemory.read(Instance.project.id, c.req.valid("query")),
@@ -511,8 +514,11 @@ export const ExperimentalRoutes = lazy(() =>
               },
             },
           },
+          ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
+      validateEmptyOptionalJsonBody,
       async (c) => {
         const sync = await CrossSessionMemoryCoordinator.syncProject({
           projectID: Instance.project.id,
@@ -574,10 +580,12 @@ export const ExperimentalRoutes = lazy(() =>
       }),
       validator(
         "query",
-        z.object({
-          query: z.string().optional(),
-          limit: httpQueryLimit(200).optional(),
-        }),
+        z
+          .object({
+            query: z.string().optional(),
+            limit: httpQueryLimit(200).optional(),
+          })
+          .strict(),
       ),
       async (c) => {
         const { query, limit } = c.req.valid("query")
@@ -635,10 +643,12 @@ export const ExperimentalRoutes = lazy(() =>
       validator("param", z.object({ sessionID: z.string().min(1) })),
       validator(
         "query",
-        z.object({
-          offset: decimalCursor(z.number().int().nonnegative()).optional(),
-          limit: decimalCursor(z.number().int().min(200).max(20000)).optional(),
-        }),
+        z
+          .object({
+            offset: decimalCursor(z.number().int().nonnegative()).optional(),
+            limit: decimalCursor(z.number().int().min(200).max(20000)).optional(),
+          })
+          .strict(),
       ),
       async (c) => {
         const { sessionID } = c.req.valid("param")
@@ -674,9 +684,12 @@ export const ExperimentalRoutes = lazy(() =>
               },
             },
           },
+          ...errors(400),
         },
       }),
       validator("param", z.object({ sessionID: z.string().min(1) })),
+      validator("query", HttpEmptyQuery),
+      validateEmptyOptionalJsonBody,
       async (c) => {
         const { sessionID } = c.req.valid("param")
         const removed = SessionRolloutMemory.remove(Instance.project.id, sessionID)
@@ -706,7 +719,8 @@ export const ExperimentalRoutes = lazy(() =>
           ...errors(400),
         },
       }),
-      validator("json", z.object({ generation: z.string().min(1) })),
+      validator("query", HttpEmptyQuery),
+      validator("json", z.object({ generation: z.string().min(1) }).strict()),
       async (c) => {
         const { generation } = c.req.valid("json")
         const acknowledged = ProjectMemory.acknowledgeNotice({ projectID: Instance.project.id, generation })

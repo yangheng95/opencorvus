@@ -320,6 +320,20 @@ export async function recommendationCatalog(input: {
   return [...(await recommendationCatalogSnapshot(input)).entries]
 }
 
+export const ExpertSquadCatalogConflictError = NamedError.create(
+  "ExpertSquadCatalogConflictError",
+  z
+    .object({
+      message: z.string(),
+      id: z.string().optional(),
+      installationScope: z.string().optional(),
+      namespace: z.string().optional(),
+    })
+    .strict(),
+)
+
+const MAX_CATALOG_COHERENT_ATTEMPTS = 4
+
 export async function catalogInspection(input: {
   projectDirectory?: string
   id: string
@@ -331,85 +345,111 @@ export async function catalogInspection(input: {
   if (input.installationScope && input.installationScope !== "built_in" && !input.namespace) {
     throw new Error("Installed expert squad inspection requires namespace.")
   }
-  const inventory = await catalogInventory(input.projectDirectory)
-  const rows = input.installationScope ? inventory.installationRows : inventory.effectiveRows
-  const row = rows.find((row) => {
-    if (row.index.id !== input.id) return false
-    if (!input.installationScope) return true
-    if (input.installationScope === "built_in") return row.index.source.kind === "built_in"
-    return (
-      row.index.source.kind === "installed_package" &&
-      row.index.source.installation_scope === input.installationScope &&
-      (!input.namespace || row.index.source.namespace === input.namespace)
-    )
-  })
-  if (!row) return undefined
-  const workflowCount = Object.keys(row.pkg.manifest.capability_projection.virtual_workflows ?? {}).length
-  const queryFingerprint = catalogQueryFingerprint({
-    kind: "workflow_inspection",
-    identity: catalogRowKey(row.index),
-  })
-  const offset = input.workflowCursor
-    ? decodeCatalogCursor(input.workflowCursor, inventory.revision, queryFingerprint)
-    : 0
-  const workflowCacheKey = `${inventory.revision}:${catalogRowKey(row.index)}`
-  let workflows = catalogWorkflowSummaries.get(workflowCacheKey)
-  if (!workflows) {
-    workflows = Object.entries(row.pkg.manifest.capability_projection.virtual_workflows ?? {})
-      .sort(([left], [right]) => compareCanonicalStrings(left, right))
-      .map(([id, workflow]) => ({
-        id,
-        label: workflow.label.slice(0, 240),
-        description: workflow.description.slice(0, 500),
-        node_count: Object.keys(workflow.nodes).length,
-      }))
-    catalogWorkflowSummaries.set(workflowCacheKey, workflows)
-    if (catalogWorkflowSummaries.size > 64)
-      catalogWorkflowSummaries.delete(catalogWorkflowSummaries.keys().next().value!)
-  }
-  const agentIDs = Object.keys(row.pkg.manifest.capability_projection.agents).sort(compareCanonicalStrings)
-  const agentFingerprint = catalogQueryFingerprint({ kind: "agent_inspection", identity: catalogRowKey(row.index) })
-  const agentOffset = input.agentCursor
-    ? decodeCatalogCursor(input.agentCursor, inventory.revision, agentFingerprint)
-    : 0
-  const nextAgentOffset = Math.min(agentOffset + 10, agentIDs.length)
-  const agents = agentIDs.slice(agentOffset, nextAgentOffset).map((agentID) => {
-    const projection = row.pkg.manifest.capability_projection.agents[agentID]
-    const capabilities = materializeExpertSquadCapabilities({
-      manifest: row.pkg.manifest,
-      projection,
-      runtime: { kind: "worker", baseRole: projection.base_role as RuntimeTemplateID },
-      context: `Expert Squad inspection ${row.index.id}/${agentID}`,
+  const hasPinnedCursor = Boolean(input.workflowCursor || input.agentCursor)
+  for (let attempt = 1; attempt <= MAX_CATALOG_COHERENT_ATTEMPTS; attempt += 1) {
+    const inventory = await catalogInventory(input.projectDirectory)
+    const rows = input.installationScope ? inventory.installationRows : inventory.effectiveRows
+    const row = rows.find((row) => {
+      if (row.index.id !== input.id) return false
+      if (!input.installationScope) return true
+      if (input.installationScope === "built_in") return row.index.source.kind === "built_in"
+      return (
+        row.index.source.kind === "installed_package" &&
+        row.index.source.installation_scope === input.installationScope &&
+        (!input.namespace || row.index.source.namespace === input.namespace)
+      )
     })
-    return {
-      agent_id: agentID,
-      label: projection.label,
-      description: projection.description ?? "",
-      base_role: projection.base_role,
-      capability_refs: capabilities.expandedRefs.map(CapabilityRefCodec.encode),
+    if (!row) return undefined
+    const workflowCount = Object.keys(row.pkg.manifest.capability_projection.virtual_workflows ?? {}).length
+    const queryFingerprint = catalogQueryFingerprint({
+      kind: "workflow_inspection",
+      identity: catalogRowKey(row.index),
+    })
+    const offset = input.workflowCursor
+      ? decodeCatalogCursor(input.workflowCursor, inventory.revision, queryFingerprint)
+      : 0
+    const workflowCacheKey = `${inventory.revision}:${catalogRowKey(row.index)}`
+    let workflows = catalogWorkflowSummaries.get(workflowCacheKey)
+    if (!workflows) {
+      workflows = Object.entries(row.pkg.manifest.capability_projection.virtual_workflows ?? {})
+        .sort(([left], [right]) => compareCanonicalStrings(left, right))
+        .map(([id, workflow]) => ({
+          id,
+          label: workflow.label.slice(0, 240),
+          description: workflow.description.slice(0, 500),
+          node_count: Object.keys(workflow.nodes).length,
+        }))
+      catalogWorkflowSummaries.set(workflowCacheKey, workflows)
+      if (catalogWorkflowSummaries.size > 64)
+        catalogWorkflowSummaries.delete(catalogWorkflowSummaries.keys().next().value!)
     }
-  })
-  const selected = await settingsDetail({
-    projectDirectory: input.projectDirectory ?? Instance.directory,
-    id: row.index.id,
-    installationScope: row.index.source.kind === "built_in" ? "built_in" : row.index.source.installation_scope,
-    ...(row.index.source.kind === "installed_package" ? { namespace: row.index.source.namespace } : {}),
-  })
-  if (!selected) return undefined
-  const nextOffset = Math.min(offset + 20, workflowCount)
-  return catalogInspectionFromPackage({
-    pkg: { ...row.pkg, packageDigest: selected.selected.package_digest },
-    builtIn: row.builtIn,
-    workflows: workflows.slice(offset, offset + 20),
-    workflowCount,
-    agents,
-    agentCount: agentIDs.length,
-    nextAgentCursor:
-      nextAgentOffset < agentIDs.length
-        ? encodeCatalogCursor(inventory.revision, agentFingerprint, nextAgentOffset)
-        : null,
-    nextWorkflowCursor:
-      nextOffset < workflowCount ? encodeCatalogCursor(inventory.revision, queryFingerprint, nextOffset) : null,
+    const agentIDs = Object.keys(row.pkg.manifest.capability_projection.agents).sort(compareCanonicalStrings)
+    const agentFingerprint = catalogQueryFingerprint({ kind: "agent_inspection", identity: catalogRowKey(row.index) })
+    const agentOffset = input.agentCursor
+      ? decodeCatalogCursor(input.agentCursor, inventory.revision, agentFingerprint)
+      : 0
+    const nextAgentOffset = Math.min(agentOffset + 10, agentIDs.length)
+    const agents = agentIDs.slice(agentOffset, nextAgentOffset).map((agentID) => {
+      const projection = row.pkg.manifest.capability_projection.agents[agentID]
+      const capabilities = materializeExpertSquadCapabilities({
+        manifest: row.pkg.manifest,
+        projection,
+        runtime: { kind: "worker", baseRole: projection.base_role as RuntimeTemplateID },
+        context: `Expert Squad inspection ${row.index.id}/${agentID}`,
+      })
+      return {
+        agent_id: agentID,
+        label: projection.label,
+        description: projection.description ?? "",
+        base_role: projection.base_role,
+        capability_refs: capabilities.expandedRefs.map(CapabilityRefCodec.encode),
+      }
+    })
+    let selected: z.output<typeof ExpertSquadSettingsDetailSchema> | undefined
+    try {
+      selected = await settingsDetail({
+        projectDirectory: input.projectDirectory ?? Instance.directory,
+        id: row.index.id,
+        installationScope: row.index.source.kind === "built_in" ? "built_in" : row.index.source.installation_scope,
+        ...(row.index.source.kind === "installed_package" ? { namespace: row.index.source.namespace } : {}),
+      })
+    } catch (error) {
+      if (ExpertSquadCatalogConflictError.isInstance(error) && !hasPinnedCursor && attempt < MAX_CATALOG_COHERENT_ATTEMPTS) {
+        continue
+      }
+      throw error
+    }
+    if (!selected) return undefined
+    if (selected.selection.catalog_revision !== inventory.revision) {
+      if (!hasPinnedCursor && attempt < MAX_CATALOG_COHERENT_ATTEMPTS) continue
+      throw new ExpertSquadCatalogConflictError({
+        id: input.id,
+        ...(input.installationScope ? { installationScope: input.installationScope } : {}),
+        ...(input.namespace ? { namespace: input.namespace } : {}),
+        message: "Expert squad catalog changed concurrently while loading inspection detail; retry the request.",
+      })
+    }
+    const nextOffset = Math.min(offset + 20, workflowCount)
+    return catalogInspectionFromPackage({
+      pkg: { ...row.pkg, packageDigest: selected.selected.package_digest },
+      builtIn: row.builtIn,
+      workflows: workflows.slice(offset, offset + 20),
+      workflowCount,
+      agents,
+      agentCount: agentIDs.length,
+      nextAgentCursor:
+        nextAgentOffset < agentIDs.length
+          ? encodeCatalogCursor(inventory.revision, agentFingerprint, nextAgentOffset)
+          : null,
+      nextWorkflowCursor:
+        nextOffset < workflowCount ? encodeCatalogCursor(inventory.revision, queryFingerprint, nextOffset) : null,
+    })
+  }
+  throw new ExpertSquadCatalogConflictError({
+    id: input.id,
+    ...(input.installationScope ? { installationScope: input.installationScope } : {}),
+    ...(input.namespace ? { namespace: input.namespace } : {}),
+    message: "Expert squad catalog changed concurrently while loading inspection detail; retry the request.",
   })
 }
 
@@ -467,63 +507,85 @@ export async function settingsDetail(input: {
   installationScope: "built_in" | "project" | "global"
   namespace?: string
 }): Promise<z.output<typeof ExpertSquadSettingsDetailSchema> | undefined> {
-  const generation = await ExpertSquadRegistry.catalogInventoryGeneration()
-  const inventory = await catalogInventory(input.projectDirectory)
-  const declaration = inventory.installationRows.find((row) => {
-    if (row.index.id !== input.id) return false
-    const source = row.index.source
-    return input.installationScope === "built_in"
-      ? source.kind === "built_in"
-      : source.kind === "installed_package" &&
-          source.installation_scope === input.installationScope &&
-          source.namespace === input.namespace
-  })
-  let selected: ExpertSquadCatalogSummary | undefined
-  if (input.installationScope === "built_in") {
-    if (declaration?.builtIn) selected = catalogSummaryFromPackage(declaration)
-  } else {
-    if (!input.namespace) throw new Error("Installed expert squad settings detail requires namespace.")
-    let loaded: ExpertSquadRegistry.CatalogPackage | undefined
-    try {
-      loaded = await ExpertSquadRegistry.loadInstalledCatalogPackage({
-        projectDirectory: input.projectDirectory,
-        installationScope: input.installationScope,
-        namespace: input.namespace,
-        id: input.id,
-      })
-    } catch {
-      await ExpertSquadRegistry.clearInventoryProjections()
-      return undefined
-    }
-    if (loaded) {
-      if (
-        !declaration ||
-        loaded.id !== declaration.pkg.id ||
-        loaded.namespace !== declaration.pkg.namespace ||
-        loaded.version !== declaration.pkg.version ||
-        !isDeepStrictEqual(loaded.manifest, declaration.pkg.manifest)
-      ) {
-        throw new Error("Expert squad settings declaration changed while loading selected package.")
+  if (input.installationScope !== "built_in" && !input.namespace) {
+    throw new Error("Installed expert squad settings detail requires namespace.")
+  }
+  for (let attempt = 1; attempt <= MAX_CATALOG_COHERENT_ATTEMPTS; attempt += 1) {
+    const generation = await ExpertSquadRegistry.catalogInventoryGeneration()
+    const inventory = await catalogInventory(input.projectDirectory)
+    const declaration = inventory.installationRows.find((row) => {
+      if (row.index.id !== input.id) return false
+      const source = row.index.source
+      return input.installationScope === "built_in"
+        ? source.kind === "built_in"
+        : source.kind === "installed_package" &&
+            source.installation_scope === input.installationScope &&
+            source.namespace === input.namespace
+    })
+    let selected: ExpertSquadCatalogSummary | undefined
+    let drifted = false
+    if (input.installationScope === "built_in") {
+      if (declaration?.builtIn) selected = catalogSummaryFromPackage(declaration)
+    } else {
+      let loaded: ExpertSquadRegistry.CatalogPackage | undefined
+      try {
+        loaded = await ExpertSquadRegistry.loadInstalledCatalogPackage({
+          projectDirectory: input.projectDirectory,
+          installationScope: input.installationScope,
+          namespace: input.namespace!,
+          id: input.id,
+        })
+      } catch {
+        await ExpertSquadRegistry.clearInventoryProjections()
+        if ((await ExpertSquadRegistry.catalogInventoryGeneration()) !== generation && attempt < MAX_CATALOG_COHERENT_ATTEMPTS) {
+          continue
+        }
+        return undefined
       }
-      selected = catalogSummaryFromPackage({
-        pkg: { ...loaded, installationScope: input.installationScope },
-        builtIn: false,
+      if (loaded) {
+        if (
+          !declaration ||
+          loaded.id !== declaration.pkg.id ||
+          loaded.namespace !== declaration.pkg.namespace ||
+          loaded.version !== declaration.pkg.version ||
+          !isDeepStrictEqual(loaded.manifest, declaration.pkg.manifest)
+        ) {
+          drifted = true
+        } else {
+          selected = catalogSummaryFromPackage({
+            pkg: { ...loaded, installationScope: input.installationScope },
+            builtIn: false,
+          })
+        }
+      }
+    }
+    if (drifted || (await ExpertSquadRegistry.catalogInventoryGeneration()) !== generation) {
+      await ExpertSquadRegistry.clearInventoryProjections()
+      if (attempt < MAX_CATALOG_COHERENT_ATTEMPTS) continue
+      throw new ExpertSquadCatalogConflictError({
+        id: input.id,
+        installationScope: input.installationScope,
+        ...(input.namespace ? { namespace: input.namespace } : {}),
+        message: "Expert squad catalog changed concurrently while loading settings detail; retry the request.",
       })
     }
+    if (!selected) return undefined
+    const winner = inventory.effectiveRows.find((row) => row.index.id === input.id)
+    const collision = input.installationScope === "built_in" && inventory.issues.some((issue) => issue.id === input.id)
+    return ExpertSquadSettingsDetailSchema.parse({
+      scope: { kind: "project", directory: input.projectDirectory },
+      selected,
+      selection: {
+        catalog_revision: inventory.revision,
+        effective_identity: winner && !collision ? { id: winner.index.id, source: winner.index.source } : null,
+      },
+    })
   }
-  if ((await ExpertSquadRegistry.catalogInventoryGeneration()) !== generation) {
-    throw new Error("Expert squad catalog generation changed while loading settings detail.")
-  }
-  if (!selected) return undefined
-  const winner = inventory.effectiveRows.find((row) => row.index.id === input.id)
-  const collision = input.installationScope === "built_in" && inventory.issues.some((issue) => issue.id === input.id)
-  return ExpertSquadSettingsDetailSchema.parse({
-    scope: { kind: "project", directory: input.projectDirectory },
-    selected,
-    selection: {
-      catalog_revision: inventory.revision,
-      effective_identity: winner && !collision ? { id: winner.index.id, source: winner.index.source } : null,
-    },
+  throw new ExpertSquadCatalogConflictError({
+    id: input.id,
+    installationScope: input.installationScope,
+    ...(input.namespace ? { namespace: input.namespace } : {}),
+    message: "Expert squad catalog changed concurrently while loading settings detail; retry the request.",
   })
 }
 

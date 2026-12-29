@@ -258,12 +258,12 @@ export function ChangesPanel(props: ChangesPanelProps) {
                 controller.commitToggleButton = element
               }}
               type="button"
-              variant={git.open() ? "solid" : "outline"}
+              variant="outline"
               size="sm"
-              tone={git.open() ? "accent" : "neutral"}
+              tone="neutral"
               data-ui="changes-commit-toggle"
               aria-expanded={git.open()}
-              title={t("diff.commit.toggle_hint")}
+              title={t(git.open() ? "diff.commit.close_hint" : "diff.commit.toggle_hint")}
               disabled={!git.open() && (!git.info() || busy() || !git.scope())}
               onClick={() => {
                 if (git.open()) {
@@ -302,8 +302,8 @@ export function ChangesPanel(props: ChangesPanelProps) {
                 })
               }}
             >
-              <Icon name="check" size="compact" />
-              <span>{t("diff.commit.button")}</span>
+              <Icon name={git.open() ? "close" : "check"} size="compact" />
+              <span>{t(git.open() ? "diff.commit.close" : "diff.commit.button")}</span>
             </Button>
           </Show>
           <Show when={!historyRevision() && scopeMode() !== "session" && projectDirectory()}>

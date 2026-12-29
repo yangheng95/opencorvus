@@ -2,7 +2,9 @@ import { ContextBudget } from "@/session/context-budget"
 import { RequestBudget } from "@/session/request-budget"
 import { memoryDeadline } from "./deadline"
 import * as GlobalFacts from "./global-user-memory-facts"
+import { currentOrganizerOwnerOccurrenceID, isOrganizerLeaseOwnerDead } from "./organizer-lease"
 import { globalMemoryPolicy } from "./policy"
+import type { RuntimeProcessOccurrenceObserver } from "@/runtime/process-occurrence"
 import { randomUUID } from "node:crypto"
 import z from "zod"
 import type { ModelMessage } from "ai"
@@ -102,6 +104,39 @@ export namespace GlobalUserMemory {
   export const addNote = GlobalFacts.addNote
   export const removeNote = GlobalFacts.removeNote
 
+  export function reclaimDeadLease(observe?: RuntimeProcessOccurrenceObserver): {
+    reclaimed: boolean
+    hasChanges: boolean
+    status: z.infer<typeof GlobalUserMemoryStatusSchema>
+  } {
+    const stored = Database.use((db) => readStoredEnvelope(db))
+    const lease = stored?.organizerLease
+    if (!stored || !lease) {
+      return { reclaimed: false, hasChanges: false, status: stored?.status ?? "idle" }
+    }
+    const now = Date.now()
+    const deadOwner = lease.expiresAt <= now || isOrganizerLeaseOwnerDead(lease.ownerOccurrenceID, observe)
+    if (!deadOwner) {
+      return { reclaimed: false, hasChanges: false, status: stored.status }
+    }
+    return Database.immediateTransaction((db) => {
+      const current = readStoredEnvelope(db)
+      if (!current?.organizerLease || current.organizerLease.id !== lease.id) {
+        return { reclaimed: false, hasChanges: false, status: current?.status ?? "idle" }
+      }
+      const latest = collectActiveGlobalSources(db)
+      const changes = diffGlobalSources(current.consolidatedSources, latest)
+      const nextStatus: GlobalEnvelope["status"] = changes.hasChanges ? "retry_wait" : "idle"
+      writeGlobalEnvelope(db, {
+        ...current,
+        status: nextStatus,
+        organizerLease: undefined,
+        timeUpdated: Date.now(),
+      })
+      return { reclaimed: true, hasChanges: changes.hasChanges, status: nextStatus }
+    })
+  }
+
   export async function organize(input?: {
     sessionID?: string
     taskID?: string
@@ -153,11 +188,22 @@ export namespace GlobalUserMemory {
 
     let admitted = sources
     let removed = diff.removed
+    const reclaimableLeaseID =
+      snapshot.organizerLease &&
+      snapshot.organizerLease.expiresAt > Date.now() &&
+      isOrganizerLeaseOwnerDead(snapshot.organizerLease.ownerOccurrenceID)
+        ? snapshot.organizerLease.id
+        : undefined
+    const ownerOccurrenceID = currentOrganizerOwnerOccurrenceID()
     const leaseID = randomUUID()
     const occupied = Database.immediateTransaction(db => {
       const current = ensureEnvelopeInTransaction(db)
       const now = Date.now()
-      if (current.revision !== snapshot.revision || (current.organizerLease && current.organizerLease.expiresAt > now)) {
+      const activeLease =
+        current.organizerLease &&
+        current.organizerLease.expiresAt > now &&
+        current.organizerLease.id !== reclaimableLeaseID
+      if (current.revision !== snapshot.revision || activeLease) {
         wake(current.organizerLease?.expiresAt ?? now)
         return { status: current.status, revision: current.revision }
       }
@@ -169,7 +215,12 @@ export namespace GlobalUserMemory {
       writeGlobalEnvelope(db, {
         ...current,
         status: "organizing",
-        organizerLease: { id: leaseID, revision: current.revision, expiresAt: now + GLOBAL_LEASE_TTL_MS },
+        organizerLease: {
+          id: leaseID,
+          revision: current.revision,
+          expiresAt: now + GLOBAL_LEASE_TTL_MS,
+          ownerOccurrenceID,
+        },
         timeUpdated: now,
       })
     })

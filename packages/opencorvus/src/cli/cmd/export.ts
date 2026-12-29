@@ -5,6 +5,7 @@ import type { Argv } from "yargs"
 import { ZodError } from "zod"
 import { targetOptions } from "./run"
 import { coerceOutputPath } from "../output/result"
+import { assertCanonicalCliSessionID } from "../error"
 import { cmd } from "./cmd"
 import { UI } from "../ui"
 import { EOL } from "os"
@@ -60,6 +61,12 @@ export const ExportCommand = cmd({
         coerce: coerceOutputPath,
         describe: local("destination file", "目标文件"),
       },
+    })
+    .check((args) => {
+      if (args.sessionID !== undefined) {
+        assertCanonicalCliSessionID(args.sessionID, "sessionID")
+      }
+      return true
     }),
   handler: async (args) => {
     const { withTarget } = await import("../execution/target")

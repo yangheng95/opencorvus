@@ -161,6 +161,11 @@ export function squadReads() {
           ...ExpertSquadCatalogCursorErrorResponses,
           ...errors(500),
           404: namedErrorResponse("Expert Squad not found", "NotFoundError"),
+          409: namedErrorResponse(
+            "Expert Squad catalog revision or concurrent inventory conflict",
+            "ExpertSquadCatalogRevisionConflictError",
+            "ExpertSquadCatalogConflictError",
+          ),
         },
       }),
       validator("query", ExpertSquadCatalogInspectionQuerySchema),
@@ -222,6 +227,10 @@ export function squadReads() {
           },
           ...errors(400, 500),
           404: namedErrorResponse("Expert Squad not found", "NotFoundError"),
+          409: namedErrorResponse(
+            "Expert Squad catalog changed concurrently while loading settings detail",
+            "ExpertSquadCatalogConflictError",
+          ),
         },
       }),
       validator("query", ExpertSquadSettingsDetailQuerySchema),

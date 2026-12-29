@@ -79,11 +79,13 @@ export async function executeRecurring(
         })
       }
       const ownerDisposition =
-        target.disposition ??
-        schedulerProjectDisposition(db, {
-          projectID: target.projectID,
-          generation: target.generation ?? null,
-        })
+        target.preflightError !== undefined
+          ? undefined
+          : (target.disposition ??
+            schedulerProjectDisposition(db, {
+              projectID: target.projectID,
+              generation: target.generation ?? null,
+            }))
       const inserted = db
         .insert(AutomationRunTable)
         .values({
@@ -108,6 +110,19 @@ export async function executeRecurring(
           targetID: inserted.id,
           acceptedAt: now,
         })
+      if (inserted && target.preflightError !== undefined) {
+        terminalReceipts.push({
+          id: Identifier.ascending("automation"),
+          run_id: inserted.id,
+          outcome: "failed",
+          disposition: null,
+          closure_event_id: null,
+          retry_at: null,
+          error:
+            target.preflightError instanceof Error ? target.preflightError.message : String(target.preflightError),
+          time_created: now,
+        })
+      }
       if (inserted && reservation.kind === "mission_closed") {
         terminalReceipts.push({
           id: Identifier.ascending("automation"),

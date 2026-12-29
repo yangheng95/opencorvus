@@ -243,7 +243,14 @@ const overlayEditorTheme = EditorView.theme({
     boxShadow: "var(--oc-control-focus-shadow)",
   },
   ".cm-panel.cm-search": {
+    position: "relative",
+    boxSizing: "border-box",
+    maxWidth: "100%",
     padding: "var(--ui-gap-md) calc(var(--oc-density-icon-button) + var(--ui-gap-lg)) var(--ui-gap-md) var(--ui-gap-lg)",
+  },
+  ".cm-panel.cm-search .cm-textfield": {
+    minWidth: "0",
+    maxWidth: "calc(100% - var(--ui-gap-xs))",
   },
   ".cm-panel.cm-search br": {
     display: "block",

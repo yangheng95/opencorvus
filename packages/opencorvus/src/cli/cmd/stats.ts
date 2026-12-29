@@ -183,7 +183,12 @@ export function rankedToolUsage(tools: ReturnType<typeof readSessionStats>["tool
 
 export function rankedModelUsage(models: ReturnType<typeof readSessionStats>["models"], modelLimit?: number) {
   if (modelLimit === undefined) return []
-  const sortedModels = models.toSorted((a, b) => b.summary.calls - a.summary.calls)
+  const sortedModels = models.toSorted(
+    (a, b) =>
+      b.summary.calls +
+      (b.summary.unmeasuredInterruptedAttempts ?? 0) -
+      (a.summary.calls + (a.summary.unmeasuredInterruptedAttempts ?? 0)),
+  )
   return modelLimit === Infinity ? sortedModels : sortedModels.slice(0, modelLimit)
 }
 
@@ -208,6 +213,14 @@ function displayStats(stats: ReturnType<typeof readSessionStats>, toolLimit?: nu
   console.log(renderRow(local("Sessions", "会话"), stats.totalSessions.toLocaleString(language())))
   console.log(renderRow(local("Messages", "消息"), stats.totalMessages.toLocaleString(language())))
   console.log(renderRow(local("Provider calls", "服务商调用"), stats.summary.calls.toLocaleString(language())))
+  if ((stats.summary.unmeasuredInterruptedAttempts ?? 0) > 0) {
+    console.log(
+      renderRow(
+        local("Unmeasured attempts", "未计量尝试"),
+        stats.summary.unmeasuredInterruptedAttempts!.toLocaleString(language()),
+      ),
+    )
+  }
   console.log(renderRow(local("Days", "天数"), stats.days.toString()))
   console.log("└────────────────────────────────────────────────────────┘")
   console.log()
@@ -242,6 +255,14 @@ function displayStats(stats: ReturnType<typeof readSessionStats>, toolLimit?: nu
       const model = `${providerID}/${modelID}`
       console.log(`│ ${padCells(truncateCells(model, 54), 54)} │`)
       console.log(renderRow(local("  Provider calls", "  服务商调用"), summary.calls.toLocaleString(language())))
+      if ((summary.unmeasuredInterruptedAttempts ?? 0) > 0) {
+        console.log(
+          renderRow(
+            local("  Unmeasured attempts", "  未计量尝试"),
+            summary.unmeasuredInterruptedAttempts!.toLocaleString(language()),
+          ),
+        )
+      }
       printTokens(summary.tokens, "  ")
       console.log(renderRow(local("  Cost", "  费用"), formatCost(summary, 4)))
     }

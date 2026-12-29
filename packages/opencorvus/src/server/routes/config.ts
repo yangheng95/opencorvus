@@ -135,10 +135,11 @@ export const ConfigRoutes = lazy(() =>
             "ProviderModelNotFoundError",
           ),
           409: namedErrorResponse(
-            "Configuration location, syntax, environment baseline or post-write reconciliation conflict",
+            "Configuration location, syntax, schema, environment baseline or post-write reconciliation conflict",
             ProjectEnvironmentConflict.Schema,
             "NonCanonicalConfigFileError",
             z.object(Config.JsonError.Schema.shape),
+            "ConfigInvalidError",
             committedConfigReceiptSchema("ProjectConfigCommittedReconcileError"),
           ),
           503: ConfigOrAuthReadUnavailableResponse,
@@ -170,14 +171,6 @@ export const ConfigRoutes = lazy(() =>
           }
           if (ConfigCandidateValidationError.isInstance(error)) {
             return c.json(badRequestBody(error.data.message), 400)
-          }
-          if (Config.InvalidError.isInstance(error)) {
-            const issues = error.data.issues ?? []
-            const detail =
-              issues.length > 0
-                ? issues.map((issue) => `${issue.path.join(".") || "<root>"}: ${issue.message}`).join("; ")
-                : error.data.message?.trim() || "invalid configuration"
-            return c.json(badRequestBody(`config: ${detail}`), 400)
           }
           throw error
         }

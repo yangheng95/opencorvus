@@ -5971,6 +5971,8 @@
   "diff.open_line_in_editor": "Open line {{line}} in editor",
   "diff.commit.button": "Commit",
   "diff.commit.toggle_hint": "Commit Git working tree changes",
+  "diff.commit.close": "Close",
+  "diff.commit.close_hint": "Close commit form",
   "diff.commit.generate": "AI generate",
   "diff.commit.failed": "Commit failed",
   "diff.commit.push_failed": "Committed locally, but push failed",
@@ -6130,7 +6132,15 @@
   "files.mark_all_reviewed_hint": "Mark all changed files as reviewed",
   "files.mark_visible_reviewed": "Mark visible reviewed ({{count}})",
   "files.mark_visible_reviewed_hint": "Mark the {{count}} currently visible filtered records as reviewed",
-  "files.recorded_files_and_records": "{{files}} files · {{records}} records",
+  "files.file_count": {
+    "one": "{{count}} file",
+    "other": "{{count}} files"
+  },
+  "files.record_count": {
+    "one": "{{count}} record",
+    "other": "{{count}} records"
+  },
+  "files.recorded_files_and_records": "{{files}} · {{records}}",
   "files.reset_reviewed": "Reset",
   "files.reset_reviewed_hint": "Clear reviewed status for all files",
   "files.sort.label": "Sort changed files",

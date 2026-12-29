@@ -30,6 +30,7 @@ import {
 import { parseProcessRecoveryFactContext } from "@/engine/process-recovery-fact"
 import { projectTaskTeamSnapshot } from "@/engine/team-collaboration"
 import { StreamRequestIdentity } from "@/session/stream-request"
+import { SessionPromptOwner } from "@/session/prompt/owner"
 import { buildGoalFields } from "./board-goals"
 
 const log = Log.create({ service: "workbench.board" })
@@ -566,27 +567,55 @@ function boardOverview(input: {
 }) {
   const running = input.task.activity_status === "running"
   const stopping = input.task.stopping
+  const openOccurrences = input.executionProjection.occurrences.filter(
+    (occurrence) => occurrence.latest?.status.type === "streaming" || occurrence.latest?.status.type === "retry",
+  )
+  let deadOwnerCount = 0
+  let liveExecutionCount = 0
+  const observedSessions = new Map<string, ReturnType<typeof SessionPromptOwner.observeCurrent>>()
+  const observeSession = (sessionID: string) => {
+    if (!observedSessions.has(sessionID)) {
+      observedSessions.set(sessionID, SessionPromptOwner.observeCurrent(sessionID))
+    }
+    return observedSessions.get(sessionID)
+  }
+  for (const occurrence of openOccurrences) {
+    const observed = observeSession(occurrence.sessionID)
+    if (observed?.observation === "dead_or_reused") {
+      deadOwnerCount += 1
+    } else {
+      liveExecutionCount += 1
+    }
+  }
+  if (running && input.task.session_id) {
+    const rootObserved = observeSession(input.task.session_id)
+    if (rootObserved?.observation === "dead_or_reused") {
+      deadOwnerCount += 1
+    }
+  }
+  const recoveryPending = running && !stopping && deadOwnerCount > 0 && liveExecutionCount === 0
   const headline =
     input.pendingInteractions.length > 0
       ? "Waiting on human input"
       : stopping
         ? "Stopping active work"
-        : running
-          ? "Task is actively progressing"
-          : "Ready for follow-up"
-  const activeExecutionCount = input.executionProjection.occurrences.filter(
-    (occurrence) => occurrence.latest?.status.type === "streaming" || occurrence.latest?.status.type === "retry",
-  ).length
+        : recoveryPending
+          ? "Recovery pending"
+          : running
+            ? "Task is actively progressing"
+            : "Ready for follow-up"
   const summary =
     input.pendingInteractions.length > 0
       ? `${input.pendingInteractions.length} interaction${input.pendingInteractions.length > 1 ? "s" : ""} need attention before the task can continue.`
       : stopping
         ? "Stopping the current execution wave."
-        : activeExecutionCount > 0
-          ? `${activeExecutionCount} execution occurrence${activeExecutionCount > 1 ? "s are" : " is"} currently active.`
-          : running
-            ? "Task is processing the current instruction."
-            : "Task is idle and ready for your next message."
+        : recoveryPending
+          ? "Previous execution process exited; waiting for recovery to reconcile this task."
+          : liveExecutionCount > 0
+            ? `${liveExecutionCount} execution occurrence${liveExecutionCount > 1 ? "s are" : " is"} currently active.`
+            : running
+              ? "Task is processing the current instruction."
+              : "Task is idle and ready for your next message."
   const nextStep =
     input.pendingInteractions.length > 0
       ? {
@@ -594,17 +623,23 @@ function boardOverview(input: {
           title: "Resolve the pending interaction",
           detail: "Reply to the permission or question request to unblock the task.",
         }
-      : running || stopping
+      : recoveryPending
         ? {
             kind: "observe" as const,
-            title: "Monitor active execution",
-            detail: "Watch progress, handle blockers quickly, and keep follow-up instructions concise.",
+            title: "Wait for recovery",
+            detail: "The runtime is reconciling the interrupted process owner before resuming execution.",
           }
-        : {
-            kind: "message" as const,
-            title: "Add the next instruction",
-            detail: "Send a follow-up message to continue working in this task.",
-          }
+        : running || stopping
+          ? {
+              kind: "observe" as const,
+              title: "Monitor active execution",
+              detail: "Watch progress, handle blockers quickly, and keep follow-up instructions concise.",
+            }
+          : {
+              kind: "message" as const,
+              title: "Add the next instruction",
+              detail: "Send a follow-up message to continue working in this task.",
+            }
 
   return {
     headline,

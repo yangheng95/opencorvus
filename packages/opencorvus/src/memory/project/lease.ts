@@ -1,6 +1,9 @@
-import { Database } from "@/storage/db"
+import { Database, sql } from "@/storage/db"
 import { pendingRows } from "./inbox"
 import { storedEnvelope, envelopeInTransaction, writeEnvelope } from "./document-store"
+import { isOrganizerLeaseOwnerDead } from "../organizer-lease"
+import { MemoryChunkTable } from "../memory.sql"
+import type { RuntimeProcessOccurrenceObserver } from "@/runtime/process-occurrence"
 import * as SessionRolloutMemory from "../rollout-summary-facts"
 import { Bus } from "@/bus"
 import {
@@ -123,6 +126,8 @@ export function beginOrganizerAttemptInTransaction(
     expectedRevision: number
     leaseTtlMs?: number
     timeUpdated?: number
+    ownerOccurrenceID?: string
+    reclaimLeaseID?: string
   },
 ) {
   const envelope = envelopeInTransaction(db, input.projectID)
@@ -130,12 +135,19 @@ export function beginOrganizerAttemptInTransaction(
   const now = input.timeUpdated ?? Date.now()
   const current = currentOrganizerLease(envelope, { leaseID: input.leaseID, expectedRevision: envelope.revision })
   if (current) return current
-  if (envelope.organizerLease && envelope.organizerLease.expiresAt > now) return undefined
+  if (
+    envelope.organizerLease &&
+    envelope.organizerLease.expiresAt > now &&
+    envelope.organizerLease.id !== input.reclaimLeaseID
+  ) {
+    return undefined
+  }
   const lease = {
     id: input.leaseID,
     availabilityGeneration: envelope.availabilityGeneration,
     revision: envelope.revision,
     expiresAt: now + (input.leaseTtlMs ?? ORGANIZER_LEASE_TTL_MS),
+    ...(input.ownerOccurrenceID ? { ownerOccurrenceID: input.ownerOccurrenceID } : {}),
   }
   writeEnvelope(
     db,
@@ -147,6 +159,36 @@ export function beginOrganizerAttemptInTransaction(
     }),
   )
   return lease
+}
+
+export function reclaimDeadOrganizerLeases(observe?: RuntimeProcessOccurrenceObserver): { reclaimed: string[] } {
+  const rows = Database.use((db) =>
+    db
+      .select({ projectID: MemoryChunkTable.project_id, content: MemoryChunkTable.content })
+      .from(MemoryChunkTable)
+      .where(sql`json_extract(${MemoryChunkTable.content}, '$.organizerLease.id') IS NOT NULL`)
+      .all(),
+  )
+  const now = Date.now()
+  const candidates: Array<{ projectID: string; leaseID: string }> = []
+  for (const row of rows) {
+    const parsed = DocumentEnvelope.safeParse(JSON.parse(row.content))
+    if (!parsed.success || !parsed.data.organizerLease) continue
+    const lease = parsed.data.organizerLease
+    if (lease.expiresAt <= now || isOrganizerLeaseOwnerDead(lease.ownerOccurrenceID, observe)) {
+      candidates.push({ projectID: row.projectID, leaseID: lease.id })
+    }
+  }
+  if (!candidates.length) return { reclaimed: [] }
+  const reclaimed: string[] = []
+  Database.immediateTransaction((db) => {
+    for (const candidate of candidates) {
+      if (releaseOrganizerAttemptInTransaction(db, candidate)) {
+        reclaimed.push(candidate.projectID)
+      }
+    }
+  })
+  return { reclaimed }
 }
 
 export function releaseOrganizerAttemptInTransaction(

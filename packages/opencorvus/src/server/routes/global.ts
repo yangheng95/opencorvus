@@ -74,6 +74,19 @@ const globalRoutes = lazy(() =>
                         byteOffset: z.number().optional(),
                       })
                       .optional(),
+                    startupRecovery: z
+                      .object({
+                        status: z.enum(["recovering", "degraded"]),
+                        attempted: z.number().int().nonnegative(),
+                        initialized: z.number().int().nonnegative(),
+                        failures: z.array(
+                          z.object({
+                            directory: z.string(),
+                            error: z.string(),
+                          }),
+                        ),
+                      })
+                      .optional(),
                   }),
                 ),
               },
@@ -346,9 +359,10 @@ const globalRoutes = lazy(() =>
             "ProviderModelNotFoundError",
           ),
           409: namedErrorResponse(
-            "Non-canonical or syntactically invalid configuration file, or committed configuration with pending reconciliation",
+            "Non-canonical, syntactically invalid, or schema-invalid stored configuration file, or committed configuration with pending reconciliation",
             "NonCanonicalConfigFileError",
             "ConfigJsonError",
+            "ConfigInvalidError",
             committedConfigReceiptSchema("GlobalConfigCommittedReconcileError"),
           ),
           503: ConfigOrAuthReadUnavailableResponse,
@@ -373,14 +387,6 @@ const globalRoutes = lazy(() =>
           }
           if (ConfigCandidateValidationError.isInstance(error)) {
             return c.json(badRequestBody(error.data.message), 400)
-          }
-          if (Config.InvalidError.isInstance(error)) {
-            const issues = error.data.issues ?? []
-            const detail =
-              issues.length > 0
-                ? issues.map((issue) => `${issue.path.join(".") || "<root>"}: ${issue.message}`).join("; ")
-                : error.data.message?.trim() || "invalid configuration"
-            return c.json(badRequestBody(`global config: ${detail}`), 400)
           }
           throw error
         }

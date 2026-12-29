@@ -14,12 +14,30 @@ import { Global } from "@/global"
 import { Filesystem } from "@/util/filesystem"
 import { withKeyedLock } from "@/util/lock"
 import { Instance } from "@/project/instance"
-import { Database, and, eq, sql } from "@/storage/db"
+import { NamedError } from "@opencorvus-ai/util/error"
+import { Database, and, eq, inArray, sql } from "@/storage/db"
 import { registeredDirectories } from "@/project/project-registry"
 import { samePath } from "@/project/project-identity"
 import { SessionTable } from "@/session/session.sql"
-import { AutomationDefinitionTombstoneTable, AutomationTable } from "@/scheduler/automation.sql"
+import { ProjectTable } from "@/project/project.sql"
+import {
+  AutomationDefinitionTombstoneTable,
+  AutomationProjectTargetTable,
+  AutomationTable,
+} from "@/scheduler/automation.sql"
 import { sessionNotDeletedSql } from "@/session/retention-predicate"
+
+export const ProviderInUseByAutomationError = NamedError.create(
+  "ProviderInUseByAutomationError",
+  z
+    .object({
+      providerID: z.string(),
+      scope: z.enum(["project", "global"]),
+      automationIDs: z.array(z.string()),
+      message: z.string(),
+    })
+    .strict(),
+)
 
 const removalLocks = new Map<string, Promise<unknown>>()
 function ownerPath() {
@@ -199,6 +217,139 @@ export function removalPatch(current: Config.Source, providerID: string) {
   return { patch, dependencies: detachedPaths }
 }
 
+async function blockingActiveAutomationsForProviderRemoval(input: {
+  providerID: string
+  scope: "project" | "global"
+  currentProjectID?: string
+}): Promise<string[]> {
+  const candidates = Database.use((db) => {
+    const active = db
+      .select({
+        id: AutomationTable.id,
+        definitionID: AutomationTable.definition_id,
+        scope: AutomationTable.scope,
+        projectID: AutomationTable.project_id,
+        sessionID: AutomationTable.session_id,
+      })
+      .from(AutomationTable)
+      .where(
+        and(
+          eq(AutomationTable.model_provider_id, input.providerID),
+          eq(AutomationTable.status, "active"),
+          sql`${AutomationTable.revision} = (
+            SELECT MAX(a2.revision) FROM automation a2 WHERE a2.definition_id = ${AutomationTable.definition_id}
+          )`,
+          sql`NOT EXISTS (
+            SELECT 1 FROM ${AutomationDefinitionTombstoneTable} t
+            WHERE t.definition_id = ${AutomationTable.definition_id}
+              AND t.revision > ${AutomationTable.revision}
+          )`,
+        ),
+      )
+      .all()
+    if (!active.length) return []
+    const revisionIDs = active.map((row) => row.id)
+    const projectTargets = db
+      .select({
+        revisionID: AutomationProjectTargetTable.automation_revision_id,
+        projectID: AutomationProjectTargetTable.project_id,
+      })
+      .from(AutomationProjectTargetTable)
+      .where(inArray(AutomationProjectTargetTable.automation_revision_id, revisionIDs))
+      .all()
+    const sessionIDs = active.map((row) => row.sessionID).filter((id): id is string => Boolean(id))
+    const sessionProjects = new Map(
+      sessionIDs.length
+        ? db
+            .select({ id: SessionTable.id, projectID: SessionTable.project_id })
+            .from(SessionTable)
+            .where(inArray(SessionTable.id, sessionIDs))
+            .all()
+            .map((row) => [row.id, row.projectID] as const)
+        : [],
+    )
+    const projectIDs = new Set<string>()
+    for (const target of projectTargets) projectIDs.add(target.projectID)
+    for (const row of active) {
+      if (row.projectID) projectIDs.add(row.projectID)
+      const sessionProjectID = row.sessionID ? sessionProjects.get(row.sessionID) : undefined
+      if (sessionProjectID) projectIDs.add(sessionProjectID)
+    }
+    const worktrees = new Map(
+      projectIDs.size
+        ? db
+            .select({ id: ProjectTable.id, worktree: ProjectTable.worktree })
+            .from(ProjectTable)
+            .where(inArray(ProjectTable.id, [...projectIDs]))
+            .all()
+            .map((row) => [row.id, row.worktree] as const)
+        : [],
+    )
+    return active.map((row) => {
+      const ids =
+        row.scope === "project"
+          ? projectTargets.filter((target) => target.revisionID === row.id).map((target) => target.projectID)
+          : row.scope === "session"
+            ? [row.projectID ?? (row.sessionID ? sessionProjects.get(row.sessionID) : undefined)].filter(
+                (id): id is string => Boolean(id),
+              )
+            : []
+      return {
+        definitionID: row.definitionID,
+        scope: row.scope,
+        projects: ids.map((id) => ({ id, worktree: worktrees.get(id) })),
+      }
+    })
+  })
+  if (!candidates.length) return []
+
+  if (input.scope === "global") {
+    const projectOverrides = new Map<string, boolean>()
+    const projectIndependentlyDeclaresProvider = async (worktree?: string) => {
+      if (!worktree) return false
+      if (projectOverrides.has(worktree)) return projectOverrides.get(worktree)!
+      try {
+        const cfg = await Config.snapshotForProject(worktree)
+        const declared = Boolean(cfg.provider && Object.hasOwn(cfg.provider, input.providerID))
+        projectOverrides.set(worktree, declared)
+        return declared
+      } catch {
+        projectOverrides.set(worktree, false)
+        return false
+      }
+    }
+    const blocked: string[] = []
+    for (const candidate of candidates) {
+      if (candidate.scope === "global" || candidate.projects.length === 0) {
+        blocked.push(candidate.definitionID)
+        continue
+      }
+      let allIndependent = true
+      for (const project of candidate.projects) {
+        if (!(await projectIndependentlyDeclaresProvider(project.worktree))) {
+          allIndependent = false
+          break
+        }
+      }
+      if (!allIndependent) blocked.push(candidate.definitionID)
+    }
+    return blocked
+  }
+
+  if (!input.currentProjectID) return []
+  let globalDeclaresProvider = false
+  try {
+    const globalConfig = await Config.getGlobal()
+    globalDeclaresProvider = Boolean(globalConfig.provider && Object.hasOwn(globalConfig.provider, input.providerID))
+  } catch {
+    globalDeclaresProvider = false
+  }
+  if (globalDeclaresProvider) return []
+  return candidates
+    .filter((candidate) => candidate.projects.some((project) => project.id === input.currentProjectID))
+    .map((candidate) => candidate.definitionID)
+}
+
 export async function removeProvider(input: {
   providerID: string
   scope: "project" | "global"
@@ -216,6 +367,20 @@ export async function removeProvider(input: {
   return withKeyedLock(removalLocks, lockPath, async () => {
     const release = await acquireProcessLock(lockPath, { realpath: false })
     try {
+      const currentProjectID = input.scope === "project" ? Instance.current()?.project.id : undefined
+      const blockingAutomations = await blockingActiveAutomationsForProviderRemoval({
+        providerID: input.providerID,
+        scope: input.scope,
+        currentProjectID,
+      })
+      if (blockingAutomations.length > 0) {
+        throw new ProviderInUseByAutomationError({
+          providerID: input.providerID,
+          scope: input.scope,
+          automationIDs: blockingAutomations,
+          message: `Cannot remove provider "${input.providerID}" from ${input.scope} scope while active scheduled automation(s) bind it: ${blockingAutomations.join(", ")}. Pause, update, or delete those automations first.`,
+        })
+      }
       let removedReferences: string[][] = []
       let ownedInScope = false
       const resolve = (current: Config.Source) => {
@@ -240,7 +405,6 @@ export async function removeProvider(input: {
         }
       }
 
-      const currentProjectID = input.scope === "project" ? Instance.current()?.project.id : undefined
       if (currentProjectID) {
         removedReferences.push(...clearRemovedProviderSessionOverlays(currentProjectID, Instance.directory, input.providerID))
       } else if (input.scope === "global") {

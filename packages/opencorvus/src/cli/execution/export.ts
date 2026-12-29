@@ -10,7 +10,7 @@ import {
   type SessionSnapshotAttachment,
 } from "../../session/snapshot-transfer"
 import { runRequest } from "../cmd/run-client"
-import { Identifier } from "../../id/id"
+import { assertCanonicalCliSessionID } from "../error"
 import { local, participantLabel } from "../interactive/i18n"
 import { saveResult } from "../output/result"
 import type { Target } from "./target"
@@ -107,8 +107,7 @@ export async function exportSession(
   if (format !== "json" && format !== "md" && format !== "text") {
     throw new TypeError(local("Invalid export format: must be json, text, or md", "导出格式无效：必须为 json、text 或 md"))
   }
-  if (!Identifier.schema("session").safeParse(sessionID).success)
-    throw new Error(local("Invalid canonical session identifier", "会话标识格式无效"))
+  assertCanonicalCliSessionID(sessionID, "sessionID")
   const { session } = target.sdk
   const [info, messages] = await Promise.all([
     runRequest("session.get", session.get({ sessionID }, { signal })),

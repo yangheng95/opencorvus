@@ -1,4 +1,6 @@
 import { type AutomationTarget } from "./contracts"
+import { Config } from "@/config/config"
+import { GlobalConversationService } from "@/chat/global-chat-service"
 import { GlobalCreationAllocation } from "@/project/global-creation-allocation"
 import { latestAutomationDefinitionInTransaction, type AutomationRow } from "../automation-projection"
 import { Database, NotFoundError, eq } from "@/storage/db"
@@ -16,6 +18,7 @@ export type ExecutionTarget = {
   allocation?: ReturnType<typeof GlobalCreationAllocation.reserve>
   sessionID?: string
   disposition?: "target_deleted" | "target_archived"
+  preflightError?: unknown
 }
 
 export function classifySessionTarget(session: {
@@ -67,6 +70,17 @@ export async function executionTargets(job: AutomationRow, fireID: string): Prom
     )
     if (reserved && !reserved.target_project_generation)
       return [{ scope: "global", projectID: reserved.target_project_id }]
+    if (!reserved) {
+      try {
+        await GlobalConversationService.preflight({
+          model: job.model_provider_id && job.model_id ? `${job.model_provider_id}/${job.model_id}` : undefined,
+          variant: job.reasoning_effort ?? undefined,
+          configSnapshot: await Config.getGlobal(),
+        })
+      } catch (preflightError) {
+        return [{ scope: "global", projectID: null, preflightError }]
+      }
+    }
     const requestContract = { protocol: "automation-run-project-v1", revisionID: job.revision_id, fireID, runID }
     const allocation = reserved
       ? GlobalCreationAllocation.find({ kind: "automation_run", requestID: runID, requestContract })

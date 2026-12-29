@@ -51,6 +51,7 @@ const GlobalEnvelopeSchema = z.object({
       id: z.string().min(1),
       revision: z.number().int().nonnegative(),
       expiresAt: z.number().int().nonnegative(),
+      ownerOccurrenceID: z.string().min(1).optional(),
     })
     .optional(),
   timeCreated: z.number().int().nonnegative(),

@@ -503,24 +503,73 @@ export namespace Ripgrep {
       if (glob.includes("\0")) {
         throw new InvalidQueryError({ kind: "glob", message: "Search glob must not contain null bytes" })
       }
+      if (hasUnclosedGlobBracket(glob)) {
+        throw new InvalidQueryError({ kind: "glob", message: `Error parsing glob '${glob}': unclosed character class` })
+      }
     }
     if (replacement !== undefined && replacement.includes("\0")) {
       throw new InvalidQueryError({ kind: "regex", message: "Replacement text must not contain null bytes" })
     }
   }
 
-  function hostArgs(input: HostQuery) {
+  function hasUnclosedGlobBracket(glob: string): boolean {
+    let escaped = false
+    let inBracket = false
+    for (let i = 0; i < glob.length; i += 1) {
+      const ch = glob[i]!
+      if (escaped) {
+        escaped = false
+        continue
+      }
+      if (ch === "\\") {
+        escaped = true
+        continue
+      }
+      if (ch === "[" && !inBracket) {
+        inBracket = true
+        continue
+      }
+      if (ch === "]" && inBracket) {
+        inBracket = false
+      }
+    }
+    return inBracket
+  }
+
+  function hostBaseArgs(input: HostQuery) {
     validateHostQuery(input)
     const args = ["--no-config", "--hidden", "--glob=!.git/*", "--crlf"]
     if (input.follow) args.push("--follow")
     if (input.caseSensitive === false) args.push("--ignore-case")
     if (input.fixedStrings === true) args.push("--fixed-strings")
     if (input.wholeWord === true) args.push("--word-regexp")
-    for (const glob of input.glob ?? []) args.push(`--glob=${glob}`)
-    if (FileIgnore.shouldExcludeInternalRuntimePaths(path.resolve(input.cwd, input.path ?? "."), input.glob)) {
+    return args
+  }
+
+  function hostWalkArgs(input: HostQuery) {
+    const args = hostBaseArgs(input)
+    const ambient = FileIgnore.shouldExcludeInternalRuntimePaths(path.resolve(input.cwd, input.path ?? "."), input.glob)
+    const patterns = input.glob ?? []
+    // Share the ignore-aware filter used by Ripgrep.files(): positive includes narrow
+    // the ignore-aware walk via --type-add or post-filtering rather than overriding .gitignore.
+    const split = ambient ? patterns.findLastIndex((pattern) => !pattern.startsWith("!")) + 1 : 0
+    let filter: ReturnType<typeof FileIgnore.searchFilter> | undefined
+    if (split > 0) {
+      try {
+        filter = FileIgnore.searchFilter(patterns.slice(0, split))
+      } catch (error) {
+        throw new InvalidQueryError({
+          kind: "glob",
+          message: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+    if (filter?.typeArgs) args.push(...filter.typeArgs)
+    for (const pattern of patterns.slice(split)) args.push(`--glob=${pattern}`)
+    if (ambient) {
       for (const glob of FileIgnore.INTERNAL_RUNTIME_RIPGREP_GLOBS) args.push(`--glob=${glob}`)
     }
-    return args
+    return { args, filter }
   }
 
   function normalizeCandidateKey(rawPath: string): string {
@@ -549,8 +598,10 @@ export namespace Ripgrep {
     const targetKey = normalizeCandidateKey(relFromCwd)
     const parentRaw = path.dirname(relFromCwd)
     const parentArg = !parentRaw || parentRaw === "." ? "." : parentRaw
-    const args = ["--files", "--null", "--max-depth", "1", ...hostArgs(input), "--", parentArg]
+    const { args: walkArgs, filter } = hostWalkArgs(input)
+    const args = ["--files", "--null", "--max-depth", "1", ...walkArgs, "--", parentArg]
     for await (const candidate of frames({ ...input, owner: "host" }, args, "files")) {
+      if (filter && !filter.typeArgs && !filter.match(toProjectWirePath(candidate))) continue
       if (normalizeCandidateKey(candidate) === targetKey) {
         return { isExplicitFile: true, matchedFile: candidate }
       }
@@ -566,15 +617,18 @@ export namespace Ripgrep {
       if (explicit.matchedFile) yield explicit.matchedFile
       return
     }
-    const args = ["--files", "--null", ...hostArgs(input)]
+    const { args: walkArgs, filter } = hostWalkArgs(input)
+    const args = ["--files", "--null", ...walkArgs]
     if (input.path) args.push("--", input.path)
-    yield* frames({ ...input, owner: "host" }, args, "files")
+    for await (const candidate of frames({ ...input, owner: "host" }, args, "files")) {
+      if (!filter || filter.typeArgs || filter.match(toProjectWirePath(candidate))) yield candidate
+    }
   }
 
   export async function* expandHost(input: HostQuery, source: string, replacement: string) {
     validateHostQuery(input, replacement)
     const request = { ...input, owner: "host" as const }
-    const baseArgs = hostArgs(input)
+    const baseArgs = hostBaseArgs(input)
     const records: ParsedSearchRecord[] = []
     let totalMatches = 0
     for await (const record of search(request, [...baseArgs, "--", input.pattern, "-"], source)) {
@@ -628,7 +682,7 @@ export namespace Ripgrep {
     }
     const explicit = await matchExplicitFileAgainstGlobs(input)
     if (explicit.isExplicitFile && !explicit.matchedFile) return []
-    const args = hostArgs(input)
+    const { args, filter } = hostWalkArgs(input)
     if (input.limit !== undefined) args.push("--sort=path")
     args.push("--", input.pattern)
     if (input.path) args.push(input.path)
@@ -637,6 +691,7 @@ export namespace Ripgrep {
     const matches: Match["data"][] = []
     try {
       for await (const record of search({ ...input, owner: "host" }, args)) {
+        if (filter && !filter.typeArgs && !filter.match(record.data.path.text)) continue
         matches.push(record.data)
         if (matches.length === input.limit) break
       }

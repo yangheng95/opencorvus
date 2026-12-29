@@ -15,7 +15,8 @@ import {
 import { configEffects } from "@/application/execution"
 import { modelOnlyVariantClearCandidates } from "./model-references"
 import { assertNoRedactedSecretsInPatch, log, LiteralPatchProjectionError } from "./core"
-import { type Source, Info, ReadError, CONFIG_SCHEMA_URL } from "./schema"
+import { ConfigCandidateValidationError } from "./candidate-error"
+import { type Source, Info, InvalidError, ReadError, CONFIG_SCHEMA_URL } from "./schema"
 
 // Serializes read-modify-write of each config file. Two concurrent
 // PATCH /config requests (e.g. user picks build=A then integrity=B in the
@@ -129,20 +130,38 @@ export async function writeConfigFile<T>(
           }
     const prepare = async (text: string) => {
       // The projected source drives both the text migration and runtime settlement.
-      const candidate = await migrateCanonicalConfigText(text, filepath).catch((cause) => {
-        if (literalField !== undefined) throw new LiteralPatchProjectionError({ cause })
-        throw cause
-      })
-      const source = candidate.source as Source
-      const merged = parseSourceLayer(source, filepath, await hooks.resolve(source))
-      const updated = canonicalBuiltinText(candidate.text, source, merged)
-      if (
-        literalField !== undefined &&
-        (updated !== candidate.text || !isDeepStrictEqual(source[literalField], expectedLiteral))
-      ) {
-        throw new LiteralPatchProjectionError()
+      // Schema errors produced after applying the caller's patch belong to the
+      // incoming candidate (HTTP 400), whereas errors while loading the prior
+      // stored file remain Config.InvalidError (HTTP 409).
+      try {
+        const candidate = await migrateCanonicalConfigText(text, filepath).catch((cause) => {
+          if (literalField !== undefined) throw new LiteralPatchProjectionError({ cause })
+          throw cause
+        })
+        const source = candidate.source as Source
+        const merged = parseSourceLayer(source, filepath, await hooks.resolve(source))
+        const updated = canonicalBuiltinText(candidate.text, source, merged)
+        if (
+          literalField !== undefined &&
+          (updated !== candidate.text || !isDeepStrictEqual(source[literalField], expectedLiteral))
+        ) {
+          throw new LiteralPatchProjectionError()
+        }
+        return { text: updated, merged }
+      } catch (error) {
+        if (InvalidError.isInstance(error) && error.data.path === filepath) {
+          const issues = error.data.issues ?? []
+          const detail =
+            issues.length > 0
+              ? issues.map((issue) => `${issue.path.join(".") || "<root>"}: ${issue.message}`).join("; ")
+              : error.data.message?.trim() || "invalid configuration"
+          const root = hooks.scope === "global" ? "global config" : "config"
+          throw new ConfigCandidateValidationError({
+            message: `${root}: ${detail}`,
+          })
+        }
+        throw error
       }
-      return { text: updated, merged }
     }
 
     let candidate = await prepare(patchJsonc(canonical, appliedPatch, [], literalField))

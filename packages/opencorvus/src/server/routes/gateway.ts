@@ -7,7 +7,8 @@ import { ChannelId } from "@/channel/catalog"
 import { ChannelIngress, ChannelIngressInput, ChannelIngressResult } from "@/channel/ingress"
 import { ChannelSupervisor } from "@/channel/supervisor"
 import { ChannelIngressErrorResponses } from "./channel"
-import { ControlMessage, ControlProviderError } from "@/control/message"
+import { ControlMessageErrorResponses } from "./panel"
+import { ControlMessage } from "@/control/message"
 import { authoredInputOpenApiBranches, ControlMessageInput, ControlMessageResult } from "@/control/message-schema"
 import { EngineService } from "@/task-api"
 import { Instance } from "@/project/instance"
@@ -36,13 +37,6 @@ const GatewayControlMessageInput = ControlMessageInput.omit({ surface: true })
 
 const KNOWN_PANEL_ACTIONS = new Set<string>(PANEL_ACTIONS.map((item) => item.action))
 
-const GatewayControlMessageBadRequest = badRequestOrNamedErrorResponse(
-  "Invalid gateway control message request, model configuration, or unavailable provider model",
-  "ProviderModelNotFoundError",
-  "ConfigCandidateValidationError",
-  "MissingModelConfigError",
-)
-
 const GatewayActionBadRequest = badRequestOrNamedErrorResponse(
   "Invalid gateway action request or domain validation failure",
   "PromptProfileNotFoundError",
@@ -65,6 +59,7 @@ const GatewayActionBadRequest = badRequestOrNamedErrorResponse(
 const GatewayActionConflict = namedErrorResponse(
   "Gateway action state, authority, or request identity conflict",
   "MissionSessionAuthorityError",
+  "SessionCreateReplayConflictError",
   "TaskBoundSessionForkError",
   "IncompleteSessionForkError",
   "SessionForkReplayConflictError",
@@ -236,20 +231,11 @@ export function GatewayRoutes() {
           "The response returns control_session_id, message_id and tool_result_refs. Read assistant text from canonical Session messages. The response omits inline assistant prose.",
         operationId: "gateway.control.message",
         responses: {
+          ...ControlMessageErrorResponses,
           200: {
             description: "Control message handled",
             content: { "application/json": { schema: resolver(ControlMessageResult) } },
           },
-          400: GatewayControlMessageBadRequest,
-          404: namedErrorResponse("Task not found in the current project", "NotFoundError"),
-          409: namedErrorResponse(
-            "Control message request_id conflict with different payload",
-            "ControlMessageRequestConflictError",
-          ),
-          502: namedErrorResponse(
-            "Upstream provider failed while handling gateway control message",
-            ControlProviderError.Schema,
-          ),
         },
       }),
       validator("query", HttpEmptyQuery),
@@ -257,6 +243,9 @@ export function GatewayRoutes() {
       async (c) => {
         const input = c.req.valid("json")
         const requestID = resolveIdempotentRequestID(c, input.request_id)
+        if (!input.sessionID && !input.taskID && input.allow_create !== false) {
+          await Instance.ensureRegistered()
+        }
         return c.json(
           await ControlMessage.handle({
             ...input,
@@ -283,11 +272,12 @@ export function GatewayRoutes() {
           404: namedErrorResponse("Task, Session, Artifact, Goal, or Expert Squad not found in the current project", "NotFoundError"),
           409: GatewayActionConflict,
           410: namedErrorResponse(
-            "Accepted task creation target or draft is no longer available",
+            "Accepted task creation target, session, or draft is no longer available",
             "TaskCreationAcceptedTargetUnavailableError",
             "GlobalCreationAcceptedTargetUnavailableError",
             "GlobalCreationAllocatedProjectUnavailableError",
             "MissionDraftCreationUnavailableError",
+            "ProjectConversationCreationUnavailableError",
           ),
         },
       }),

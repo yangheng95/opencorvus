@@ -3,6 +3,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { Global } from "@/global"
 import { Instance } from "@/project/instance"
+import { Project } from "@/project/project"
 import { Filesystem } from "@/util/filesystem"
 import { hostGit } from "@/util/git"
 
@@ -30,12 +31,16 @@ export function ownedSubagentWorktree(session: { id: string; directory: string; 
 
 const removals = new Map<string, Promise<void>>()
 
-export async function removeSubagentWorktree(baseWorktree: string, worktreeDir: string) {
+export async function removeSubagentWorktree(
+  baseWorktree: string,
+  worktreeDir: string,
+  options?: { projectID?: string },
+) {
   assertSubagentWorktreePath(worktreeDir)
   const key = Filesystem.normalizeForCompare(worktreeDir)
   const running = removals.get(key)
   if (running) return running
-  const removal = removeOwnedWorktree(baseWorktree, worktreeDir).finally(() => removals.delete(key))
+  const removal = removeOwnedWorktree(baseWorktree, worktreeDir, options).finally(() => removals.delete(key))
   removals.set(key, removal)
   return removal
 }
@@ -52,14 +57,27 @@ async function unlinkSharedDependencyDirs(worktreeDir: string): Promise<void> {
   }
 }
 
-async function removeOwnedWorktree(baseWorktree: string, worktreeDir: string): Promise<void> {
+async function removeOwnedWorktree(
+  baseWorktree: string,
+  worktreeDir: string,
+  options?: { projectID?: string },
+): Promise<void> {
+  const ownerProjectID =
+    options?.projectID ??
+    Project.findByRegisteredDirectory(worktreeDir)?.project.id ??
+    Project.findByRegisteredDirectory(baseWorktree)?.project.id
   for (const dir of [path.dirname(worktreeDir), worktreeDir]) {
     const info = await fs.lstat(dir).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== "ENOENT") throw error
     })
     if (info && !info.isDirectory()) throw new Error(`Unsafe subagent worktree directory: ${dir}`)
   }
-  if (!fsSync.existsSync(path.dirname(worktreeDir))) return
+  if (!fsSync.existsSync(path.dirname(worktreeDir))) {
+    if (ownerProjectID) {
+      await Project.removeSandbox(ownerProjectID, worktreeDir).catch(() => undefined)
+    }
+    return
+  }
   if (fsSync.existsSync(worktreeDir)) {
     await Instance.tryProvideActive({
       directory: worktreeDir,
@@ -101,5 +119,8 @@ async function removeOwnedWorktree(baseWorktree: string, worktreeDir: string): P
     throw new Error(
       `Failed to remove subagent worktree '${worktreeDir}'${detail ? `: ${detail}` : " (directory still present on disk)"}`,
     )
+  }
+  if (ownerProjectID) {
+    await Project.removeSandbox(ownerProjectID, worktreeDir).catch(() => undefined)
   }
 }

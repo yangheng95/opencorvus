@@ -1,5 +1,8 @@
 import { currentProjectDirectory } from "@/project/instance-context"
 import { Database, and, asc, eq } from "@/storage/db"
+import { NamedError } from "@opencorvus-ai/util/error"
+import { canonicalJSONValue } from "@/util/canonical-digest"
+import z from "zod"
 import { EngineGitProcess } from "./git-process"
 import { type TaskRow } from "./store"
 import { taskRootIngressDispositionInTransaction } from "./task-root-ingress-disposition"
@@ -80,6 +83,19 @@ function baselineTaskCancelledInTransaction(db: Database.TxOrDb, taskID: string)
   return false
 }
 
+export const GitCheckpointInputConflictError = NamedError.create(
+  "GitCheckpointInputConflictError",
+  z
+    .object({
+      requestID: z.string(),
+      taskID: z.string(),
+      stage: z.string(),
+      operationKey: z.string(),
+      message: z.string(),
+    })
+    .strict(),
+)
+
 function beginCheckpointRequest(input: {
   taskID: string
   stage: "baseline" | "result" | "acceptance_round"
@@ -96,22 +112,26 @@ function beginCheckpointRequest(input: {
       .where(eq(EngineGitCheckpointRequestTable.id, id))
       .get()
     if (existing) {
+      if (
+        existing.task_id !== input.taskID ||
+        existing.stage !== input.stage ||
+        existing.operation_key !== input.operationKey ||
+        JSON.stringify(canonicalJSONValue(existing.input)) !== JSON.stringify(canonicalJSONValue(input.effectInput))
+      ) {
+        throw new GitCheckpointInputConflictError({
+          requestID: id,
+          taskID: input.taskID,
+          stage: input.stage,
+          operationKey: input.operationKey,
+          message: `Git checkpoint request ${id} (${input.operationKey}) replay changed its exact input`,
+        })
+      }
       const outcome = db
         .select()
         .from(EngineGitCheckpointOutcomeTable)
         .where(eq(EngineGitCheckpointOutcomeTable.request_id, id))
         .get()
-      // A completed operation key is absorbing. Historical cutover can prove
-      // its outcome even when the pre-cutover writer did not retain its exact
-      // write-ahead input; replay must return that receipt, never repeat Git.
       if (outcome) return { request: existing, outcome: outcome.result, cancelled: false as const }
-      if (
-        existing.task_id !== input.taskID ||
-        existing.stage !== input.stage ||
-        existing.operation_key !== input.operationKey ||
-        JSON.stringify(existing.input) !== JSON.stringify(input.effectInput)
-      )
-        throw new Error(`Git checkpoint request ${id} replay changed its exact input`)
       throw new GitCheckpointOutcomeUnknownError(existing)
     }
     if (input.shouldCancel?.(db)) {

@@ -46,13 +46,24 @@ export namespace Ownership {
         throw observationError({ operation, code: errno(error), diagnosticPath: requested, cause: error })
       }
     }
-    const parent = path.dirname(requested)
-    try {
-      const realParent = path.normalize(await fs.realpath(parent))
-      const key = path.join(realParent, path.basename(requested))
-      return { status: "missing", key: process.platform === "win32" ? key.toLowerCase() : key, requested }
-    } catch (error) {
-      throw observationError({ operation, code: errno(error), diagnosticPath: requested, cause: error })
+    const missingSegments: string[] = [path.basename(requested)]
+    let cursor = path.dirname(requested)
+    while (true) {
+      try {
+        const realAncestor = path.normalize(await fs.realpath(cursor))
+        const key = path.join(realAncestor, ...missingSegments)
+        return { status: "missing", key: process.platform === "win32" ? key.toLowerCase() : key, requested }
+      } catch (error) {
+        if (errno(error) === "ENOENT") {
+          const parent = path.dirname(cursor)
+          if (parent !== cursor) {
+            missingSegments.unshift(path.basename(cursor))
+            cursor = parent
+            continue
+          }
+        }
+        throw observationError({ operation, code: errno(error), diagnosticPath: requested, cause: error })
+      }
     }
   }
 

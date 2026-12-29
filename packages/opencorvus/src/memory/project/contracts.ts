@@ -70,6 +70,7 @@ export const DocumentEnvelope = z.object({
       availabilityGeneration: z.number().int().nonnegative(),
       revision: z.number().int().nonnegative(),
       expiresAt: z.number().int().nonnegative(),
+      ownerOccurrenceID: z.string().min(1).optional(),
     })
     .optional(),
   notice: z

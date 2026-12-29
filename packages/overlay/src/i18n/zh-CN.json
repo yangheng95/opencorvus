@@ -5971,6 +5971,8 @@
   "diff.open_line_in_editor": "在编辑器中跳转到第 {{line}} 行",
   "diff.commit.button": "提交",
   "diff.commit.toggle_hint": "提交 Git 工作区变更",
+  "diff.commit.close": "收起",
+  "diff.commit.close_hint": "收起提交表单",
   "diff.commit.generate": "AI 生成说明",
   "diff.commit.failed": "提交失败",
   "diff.commit.push_failed": "本地已提交，但推送失败",
@@ -6130,7 +6132,15 @@
   "files.mark_all_reviewed_hint": "将全部变更文件标记为已审阅",
   "files.mark_visible_reviewed": "标记可见项已审（{{count}}）",
   "files.mark_visible_reviewed_hint": "将当前筛选可见的 {{count}} 条变更记录标记为已审阅",
-  "files.recorded_files_and_records": "{{files}} 个文件 · {{records}} 条变更记录",
+  "files.file_count": {
+    "one": "{{count}} 个文件",
+    "other": "{{count}} 个文件"
+  },
+  "files.record_count": {
+    "one": "{{count}} 条变更记录",
+    "other": "{{count}} 条变更记录"
+  },
+  "files.recorded_files_and_records": "{{files}} · {{records}}",
   "files.reset_reviewed": "重置",
   "files.reset_reviewed_hint": "清空全部文件的已审阅标记",
   "files.sort.label": "变更文件排序方式",

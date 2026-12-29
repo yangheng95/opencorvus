@@ -120,6 +120,7 @@ export function createChangesController(props: ChangesPanelProps) {
   const git = createVcsCommitController({
     directory: projectDirectory,
     blocked: () => Boolean(mutation()),
+    reviewLoading: () => resolvedVcsGroups.loading,
     reviewScope: () => {
       const data = resolvedVcsGroups.error || resolvedVcsGroups.loading ? undefined : resolvedVcsGroups()
       if (!data || data.key !== vcsRequestKey() || !data.status.length || data.status.some(item => item.conflicted)) return

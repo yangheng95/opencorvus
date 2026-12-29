@@ -6,7 +6,7 @@ export { targetOptions, turnOptions } from "../run-options"
 import { commands } from "../command-info"
 import type { Argv } from "yargs"
 import { cmd } from "./cmd"
-import { Identifier } from "../../id/id"
+import { assertCanonicalCliSessionID } from "../error"
 
 export { resolveRunAgent } from "../execution/agent"
 
@@ -53,14 +53,12 @@ export function executionOptions(yargs: Argv) {
       if (args.resume !== undefined) {
         if (args.continue || args.session !== undefined || typeof args.resume !== "string")
           throw new Error(local("Choose one session selector", "请选择一种会话选择方式"))
-        if (args.resume && !Identifier.schema("session").safeParse(args.resume).success)
-          throw new Error(local("--resume requires a valid session ID", "--resume 需要有效的会话标识"))
+        if (args.resume) assertCanonicalCliSessionID(args.resume, "--resume")
       }
       if (args.session !== undefined) {
         if (args.continue)
           throw new Error(local("Cannot combine --continue and --session", "--continue 和 --session 不能同时使用"))
-        if (!Identifier.schema("session").safeParse(args.session).success)
-          throw new Error(local("--session requires a valid session ID", "--session 需要有效的会话标识"))
+        assertCanonicalCliSessionID(args.session, "--session")
       }
       if (args.fork && !args.continue && !args.session && args.resume === undefined)
         throw new Error(local("--fork requires --continue or --session", "--fork 需要选择原会话"))

@@ -8,6 +8,7 @@ import {
 } from "./organizer-document"
 import { memoryPolicy } from "./policy"
 import { GlobalUserMemory } from "./global-user-memory"
+import { currentOrganizerOwnerOccurrenceID, isOrganizerLeaseOwnerDead } from "./organizer-lease"
 import { storedEnvelope } from "./project/document-store"
 import { Token } from "@/util/token"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
@@ -390,6 +391,14 @@ export namespace ProjectMemoryOrganizer {
       return { status: snapshot.status, revision: snapshot.revision }
     }
 
+    const incumbentLease = snapshot.organizerLease
+    const reclaimLeaseID =
+      incumbentLease &&
+      incumbentLease.expiresAt > Date.now() &&
+      isOrganizerLeaseOwnerDead(incumbentLease.ownerOccurrenceID)
+        ? incumbentLease.id
+        : undefined
+    const ownerOccurrenceID = currentOrganizerOwnerOccurrenceID()
     const leaseID = randomUUID()
     checkpoint()
     const claim = Database.immediateTransaction((db) => {
@@ -397,6 +406,8 @@ export namespace ProjectMemoryOrganizer {
         projectID,
         leaseID,
         expectedRevision: snapshot.revision,
+        ownerOccurrenceID,
+        reclaimLeaseID,
       })
       if (lease) return { lease }
       return { incumbent: ProjectMemory.organizerLeaseInTransaction(db, projectID) }

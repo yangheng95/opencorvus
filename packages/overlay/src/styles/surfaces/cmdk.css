@@ -312,6 +312,11 @@
   color: var(--text-strong);
 }
 
+.cmdk-item[data-highlighted] :is(.cmdk-item-hint, .cmdk-item-project-path, .cmdk-item-shortcut, .cmdk-item-draft),
+.cmdk-item[data-selected] :is(.cmdk-item-hint, .cmdk-item-project-path, .cmdk-item-shortcut, .cmdk-item-draft) {
+  color: var(--text-soft);
+}
+
 .cmdk-item[data-group-start][data-highlighted],
 .cmdk-item[data-group-start][data-selected] {
   background: transparent;

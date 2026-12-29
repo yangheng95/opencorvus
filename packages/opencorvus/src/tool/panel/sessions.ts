@@ -4,6 +4,7 @@ import { PanelSurface, type PanelActor } from "@/panel/capability"
 import z from "zod"
 import { captureWindowScreenshot, ManagedWindowUnavailable } from "@/computer-use/managed-window-screenshot"
 import { localOnly } from "./access"
+import { panelUIRequestContext } from "./context"
 import { Session } from "@/session"
 import { Instance } from "@/project/instance"
 import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
@@ -80,7 +81,11 @@ export async function handleSessions(
       }
     }
     case "create_session": {
-      const session = await Session.createNext({ kind: "assistant", directory: Instance.directory, signal: ctx.abort })
+      await Instance.ensureRegistered()
+      const requestID = panelUIRequestContext(ctx)?.requestID
+      const session = requestID
+        ? await Session.createWithRequestID({ kind: "assistant", requestID })
+        : await Session.createNext({ kind: "assistant", directory: Instance.directory, signal: ctx.abort })
       return {
         title: "Session created",
         output: JSON.stringify({

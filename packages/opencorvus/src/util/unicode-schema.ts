@@ -6,6 +6,10 @@ export function isWellFormedUnicode(value: string): boolean {
   return value.isWellFormed()
 }
 
+export function wellFormedUnicodeString(surrogateMessage = LONE_SURROGATE_MESSAGE) {
+  return z.string().refine(isWellFormedUnicode, surrogateMessage)
+}
+
 /**
  * Wire-visible nonblank well-formed Unicode string schema.
  *

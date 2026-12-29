@@ -9,6 +9,23 @@ import type {
 } from "@opencorvus-ai/transport-protocol"
 import { sanitizeConversationSearchText } from "@/memory/sanitize-text"
 import { rightSidebarConversationExperience } from "@/chat/identity"
+import { sliceUtf16 } from "@/util/utf8"
+
+export function truncateDocumentSummary(text: string, maxChars = 140): string {
+  const trimmed = text.trim()
+  if (trimmed.length <= maxChars) return trimmed
+  const budget = Math.max(1, maxChars - 1)
+  let cut = sliceUtf16(trimmed, 0, budget)
+  const nextChar = trimmed.slice(cut.length, cut.length + 1)
+  if (/[A-Za-z0-9]/.test(cut.slice(-1)) && /[A-Za-z0-9]/.test(nextChar)) {
+    const lastBoundary = cut.search(/\s[^\s]*$/)
+    if (lastBoundary >= Math.floor(budget * 0.55)) {
+      cut = cut.slice(0, lastBoundary)
+    }
+  }
+  cut = cut.replace(/[\s\-·,;:]+$/u, "").trimEnd()
+  return `${cut || sliceUtf16(trimmed, 0, budget).trimEnd()}…`
+}
 
 const MAX_SEARCH_TEXT_CHARS = 4_000
 const SCREENSHOT_TOOL_PREFIXES = ["browser_", "computer_", "desktop_", "cua_"] as const
@@ -257,7 +274,7 @@ export function extractInteractivePreviewMeta(payload: Record<string, unknown>):
       const markdown = typeof payload.markdown === "string" ? payload.markdown : ""
       if (markdown) {
         byteSize = Buffer.byteLength(markdown, "utf8")
-        const snippet = markdown
+        const cleaned = markdown
           .replace(/```[\s\S]*?```/g, " ")
           .replace(/^\|?\s*:?-{3,}:?(?:\s*\|\s*:?-{3,}:?)+\s*\|?\s*$/gm, " ")
           .replace(/^\s*\|/gm, "")
@@ -270,8 +287,7 @@ export function extractInteractivePreviewMeta(payload: Record<string, unknown>):
           .replace(/[*_`~]+/g, "")
           .replace(/\s+/g, " ")
           .trim()
-          .slice(0, 140)
-        subtitle = snippet || null
+        subtitle = cleaned ? truncateDocumentSummary(cleaned, 140) : null
         extraSearch.push(markdown.slice(0, 1_500))
       }
       break

@@ -176,7 +176,7 @@ export function VcsCommitForm(props: {
           </Button>
         </Show>
       </div>
-      <Show when={git.info() && !git.scope() && (git.info()?.ahead ?? 0) === 0 && !git.result() && !git.pushResult()}>
+      <Show when={git.info() && !git.scope() && !git.scopeLoading() && (git.info()?.ahead ?? 0) === 0 && !git.result() && !git.pushResult()}>
         <div class="project-runtime-git-empty">
           {t(git.info()?.hasRemote ? "project_runtime.nothing_to_commit_or_push" : "project_runtime.nothing_to_commit")}
         </div>

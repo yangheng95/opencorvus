@@ -354,8 +354,8 @@ export async function discardManagedSubagent(input: {
   const baseWorktree =
     typeof delegation.baseWorktree === "string" ? delegation.baseWorktree : Filesystem.resolve(Instance.worktree)
   const preDiscard = await inspectSubagentWorktree(delegation)
-  if (worktreeDir && fsSync.existsSync(worktreeDir)) {
-    await removeSubagentWorktree(baseWorktree, worktreeDir)
+  if (worktreeDir) {
+    await removeSubagentWorktree(baseWorktree, worktreeDir, { projectID: child.projectID })
   }
   updateWorktree(child.id, () => ({
     worktreeState: "discarded" satisfies SubagentWorktreeState,
@@ -551,7 +551,7 @@ export async function applyManagedSubagent(input: {
   }
 
   if (shouldCleanup) {
-    await removeSubagentWorktree(baseWorktree, worktreeDir)
+    await removeSubagentWorktree(baseWorktree, worktreeDir, { projectID: child.projectID })
     updateWorktree(child.id, () => ({
       worktreeState: "applied" satisfies SubagentWorktreeState,
       appliedAt: Date.now(),
@@ -595,7 +595,9 @@ const worktreeDeletionCleanupState = createInstanceState(
         }
         throw error
       }
-      const cleanupPromise = removeSubagentWorktree(target.base, target.directory).catch(error => {
+      const cleanupPromise = removeSubagentWorktree(target.base, target.directory, {
+        projectID: deleted.projectID,
+      }).catch(error => {
         log.warn("committed manifest retains failed worktree cleanup", { sessionID: deleted.id, error: String(error) })
       }).finally(() => {
         pendingCleanups.delete(cleanupPromise)

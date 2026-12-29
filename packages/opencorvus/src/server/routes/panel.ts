@@ -26,9 +26,9 @@ const MissionSessionAuthorityConflict = namedErrorResponse(
   "Mission execution is owned by the canonical Mission API",
   "MissionSessionAuthorityError",
 )
-const PanelMessagePreAdmissionErrors = {
+export const ControlMessageErrorResponses = {
   400: badRequestOrNamedErrorResponse(
-    "Invalid panel message request, archived session, missing execution directory, or unavailable provider model",
+    "Invalid control message request, archived session, missing execution directory, or unavailable provider model",
     "ProviderModelNotFoundError",
     "ConfigCandidateValidationError",
     "MissingModelConfigError",
@@ -93,7 +93,7 @@ export function PanelRoutes() {
           description: `Route a desktop panel chat or button intent through the control message service. ${panelResultReferences}`,
           operationId: "panel.message",
           responses: {
-            ...PanelMessagePreAdmissionErrors,
+            ...ControlMessageErrorResponses,
             200: {
               description: "Panel message handled",
               content: { "application/json": { schema: resolver(ControlMessageResult) } },
@@ -125,7 +125,7 @@ export function PanelRoutes() {
           operationId: "panel.message.stream",
           responses: {
             ...sseEncodingResponses,
-            ...PanelMessagePreAdmissionErrors,
+            ...ControlMessageErrorResponses,
             200: {
               description: panelStreamLifecycle,
               content: { "text/event-stream": { schema: resolver(PanelMessageStreamEvent) } },

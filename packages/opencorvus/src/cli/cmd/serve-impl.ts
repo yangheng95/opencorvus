@@ -2,6 +2,8 @@ import { local } from "../interactive/i18n"
 import { CliValidationTypeError } from "../error"
 import { coerceSingleString, parseCliPositiveInt } from "./attach-options"
 import { ExitCode } from "../exit"
+import { setStartupRecoveryHealth } from "../../server/health"
+import { Scheduler } from "../../scheduler"
 import { Server } from "../../server/server"
 import * as fsp from "node:fs/promises"
 import { renameSync, rmSync, writeFileSync, writeSync } from "node:fs"
@@ -498,6 +500,7 @@ async function handleServeCommandInner(args: ArgumentsCamelCase<ServeOptions>, d
       })
       .finally(() => {
         clearTimeout(timer)
+        setStartupRecoveryHealth(undefined)
         disposeDiagnostics()
       })
     shutdownPromise = shutdown
@@ -619,6 +622,27 @@ async function handleServeCommandInner(args: ArgumentsCamelCase<ServeOptions>, d
   }
 
   function recoverStartedTasks() {
+    setStartupRecoveryHealth({ status: "recovering", attempted: 0, initialized: 0, failures: [] })
+    const scheduleRecoveryRetry = () => {
+      Scheduler.register({
+        id: "startup-project-recovery-retry",
+        interval: 5_000,
+        runAtStart: false,
+        async run() {
+          const retryResult = await recoverStartedTaskExecutions()
+          if (retryResult.failures.length === 0) {
+            setStartupRecoveryHealth(undefined)
+            return
+          }
+          setStartupRecoveryHealth({
+            status: "degraded",
+            attempted: retryResult.attempted,
+            initialized: retryResult.initialized,
+            failures: retryResult.failures,
+          })
+        },
+      })
+    }
     return recoverStartedTaskExecutions()
       .then((result) => {
         console.log(
@@ -629,8 +653,31 @@ async function handleServeCommandInner(args: ArgumentsCamelCase<ServeOptions>, d
             `[serve] runtime project recovery failed directory=${failure.directory || "<unresolved>"}: ${failure.error}`,
           )
         }
+        if (result.failures.length > 0) {
+          setStartupRecoveryHealth({
+            status: "degraded",
+            attempted: result.attempted,
+            initialized: result.initialized,
+            failures: result.failures,
+          })
+          scheduleRecoveryRetry()
+        } else {
+          setStartupRecoveryHealth(undefined)
+        }
         assertStartedTaskProjectRecoverySucceeded(result)
         return Instance.converge({ maximumRetained: Flag.OPENCORVUS_PROJECT_RUNTIME_CACHE_LIMIT })
+      })
+      .catch((error) => {
+        if (!Array.isArray((error as AggregateError)?.errors)) {
+          setStartupRecoveryHealth({
+            status: "degraded",
+            attempted: 0,
+            initialized: 0,
+            failures: [{ directory: "", error: error instanceof Error ? error.message : String(error) }],
+          })
+          scheduleRecoveryRetry()
+        }
+        throw error
       })
       .then((result) => {
         if (result.disposed.length > 0) {
