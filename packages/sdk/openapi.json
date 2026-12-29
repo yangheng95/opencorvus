@@ -5129,6 +5129,68 @@
         ],
         "type": "object"
       },
+      "ConfigInvalidError": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "properties": {
+              "issues": {
+                "items": {},
+                "type": "array"
+              },
+              "message": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "ConfigInvalidError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
+      "ConfigJsonError": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "ConfigJsonError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "ConfigReadError": {
         "properties": {
           "data": {
@@ -18868,6 +18930,34 @@
         },
         "type": "object"
       },
+      "McpPromptTemplateError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "command": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message",
+              "command"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "McpPromptTemplateError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "McpRemoteConfig": {
         "additionalProperties": false,
         "properties": {
@@ -20152,6 +20242,44 @@
         },
         "type": "object"
       },
+      "NonCanonicalConfigFileError": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "properties": {
+              "canonical": {
+                "type": "string"
+              },
+              "conflicts": {
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "canonical",
+              "conflicts",
+              "message"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "NonCanonicalConfigFileError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "NostrChannelConfig": {
         "additionalProperties": false,
         "properties": {
@@ -20171,10 +20299,8 @@
         "type": "object"
       },
       "NotFoundError": {
-        "additionalProperties": false,
         "properties": {
           "data": {
-            "additionalProperties": false,
             "properties": {
               "message": {
                 "type": "string"
@@ -36212,6 +36338,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -37526,6 +37672,15 @@
                     },
                     {
                       "$ref": "#/components/schemas/ProjectDurableAdmissionClosedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -38325,6 +38480,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -38628,7 +38803,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ArchivedSessionMutationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ArchivedSessionMutationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
                 }
               }
             },
@@ -38777,6 +38965,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "500": {
             "content": {
@@ -39114,6 +39322,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -39289,6 +39517,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "500": {
             "content": {
@@ -39513,6 +39761,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "500": {
             "content": {
@@ -39991,6 +40259,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -40307,6 +40595,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -40469,6 +40777,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "500": {
             "content": {
@@ -40678,6 +41006,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "500": {
             "content": {
@@ -40929,6 +41277,26 @@
             },
             "description": "No acceptable gzip or identity encoding for Server-Sent Events"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -41147,6 +41515,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "500": {
             "content": {
@@ -41380,6 +41768,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "500": {
             "content": {
@@ -41620,6 +42028,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "500": {
             "content": {
@@ -41920,6 +42348,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -42148,6 +42596,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -42310,6 +42778,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "500": {
             "content": {
@@ -42544,6 +43032,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "500": {
             "content": {
@@ -43015,6 +43523,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -43579,6 +44107,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -44115,6 +44663,15 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -44570,6 +45127,26 @@
             },
             "description": "Not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -44670,6 +45247,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -45348,7 +45945,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProjectConversationCreationConflictError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProjectConversationCreationConflictError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
                 }
               }
             },
@@ -46461,7 +47071,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
                 }
               }
             },
@@ -46760,6 +47383,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -46860,6 +47503,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -47076,7 +47739,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProjectConversationCreationConflictError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProjectConversationCreationConflictError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
                 }
               }
             },
@@ -48189,7 +48865,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
                 }
               }
             },
@@ -48569,24 +49258,37 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "CommandProjectionChangedError",
+                          "type": "string"
+                        }
                       },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
                       "type": "object"
                     },
-                    "name": {
-                      "const": "CommandProjectionChangedError",
-                      "type": "string"
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -48721,6 +49423,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "500": {
             "content": {
@@ -48932,6 +49654,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -49142,6 +49884,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -49351,6 +50113,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "500": {
             "content": {
@@ -49948,6 +50730,26 @@
             },
             "description": "Not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -50197,6 +50999,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -51312,6 +52134,26 @@
             },
             "description": "No acceptable gzip or identity encoding for Server-Sent Events"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -51412,6 +52254,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -51594,6 +52456,26 @@
             },
             "description": "Not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -51734,6 +52616,26 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -51888,6 +52790,26 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -52057,6 +52979,26 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -52411,6 +53353,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -52519,6 +53481,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -53264,6 +54246,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -53429,6 +54431,26 @@
             },
             "description": "Not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -53529,6 +54551,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -53631,6 +54673,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -53732,6 +54794,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -53935,6 +55017,15 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -54133,6 +55224,15 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -54486,6 +55586,15 @@
                     },
                     {
                       "$ref": "#/components/schemas/WorktreeUnmergedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -54626,6 +55735,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -54802,6 +55931,15 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -54981,7 +56119,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WorktreeStartupOutcomeUnknownError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/WorktreeStartupOutcomeUnknownError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
                 }
               }
             },
@@ -55513,6 +56664,26 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "500": {
             "content": {
@@ -56057,6 +57228,26 @@
             },
             "description": "Expert Squad not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -56533,6 +57724,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -56865,6 +58076,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -57498,6 +58729,15 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -60888,6 +62128,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -61135,6 +62395,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -61423,6 +62703,26 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -63557,6 +64857,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -67398,6 +68718,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -67679,6 +69019,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -68220,6 +69580,15 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -71322,6 +72691,15 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -72001,6 +73379,15 @@
                     },
                     {
                       "$ref": "#/components/schemas/ControlExecutionInterruptedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -79605,6 +80992,26 @@
               }
             },
             "description": "Project not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -100244,6 +101651,15 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -100644,6 +102060,15 @@
                     },
                     {
                       "$ref": "#/components/schemas/QuestionAlreadyResolvedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -100938,6 +102363,15 @@
                     },
                     {
                       "$ref": "#/components/schemas/QuestionAlreadyResolvedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -103381,6 +104815,26 @@
             },
             "description": "Not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -103495,6 +104949,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -103696,6 +105170,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -103854,6 +105348,26 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "500": {
             "content": {
@@ -104026,7 +105540,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MCPConnectionConfigurationChangedError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MCPConnectionConfigurationChangedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
                 }
               }
             },
@@ -104213,7 +105740,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MCPConnectionConfigurationChangedError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MCPConnectionConfigurationChangedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
                 }
               }
             },
@@ -104426,6 +105966,26 @@
             },
             "description": "Not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -104613,6 +106173,15 @@
                     },
                     {
                       "$ref": "#/components/schemas/MCPConnectionConfigurationChangedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -104783,7 +106352,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MCPConnectionConfigurationChangedError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MCPConnectionConfigurationChangedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
                 }
               }
             },
@@ -104900,6 +106482,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -105010,6 +106612,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -105146,24 +106768,37 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "McpDiscoveryTargetChangedError",
+                          "type": "string"
+                        }
                       },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
                       "type": "object"
                     },
-                    "name": {
-                      "const": "McpDiscoveryTargetChangedError",
-                      "type": "string"
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -105275,6 +106910,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -105430,6 +107085,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -106218,6 +107893,26 @@
             },
             "description": "Not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -106468,6 +108163,26 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "500": {
             "content": {
@@ -107386,6 +109101,15 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -108994,6 +110718,15 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -111379,6 +113112,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -112876,6 +114629,15 @@
                     },
                     {
                       "$ref": "#/components/schemas/ControlExecutionInterruptedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -113744,6 +115506,15 @@
                     },
                     {
                       "$ref": "#/components/schemas/ControlExecutionInterruptedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -113974,6 +115745,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -114288,6 +116079,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -114422,6 +116233,26 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -114736,6 +116567,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -114971,6 +116822,26 @@
             },
             "description": "Permission request or harness service not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -115074,6 +116945,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -115255,6 +117146,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/ProjectDurableAdmissionClosedError"
+                    },
+                    {
                       "properties": {
                         "data": {
                           "additionalProperties": {},
@@ -115338,7 +117232,7 @@
                 }
               }
             },
-            "description": "Cancellation incomplete, deletion pending settlement, or worktree changes require confirmation"
+            "description": "Project deletion already in progress, cancellation incomplete, deletion pending settlement, or worktree changes require confirmation"
           },
           "503": {
             "content": {
@@ -115844,6 +117738,26 @@
             },
             "description": "Not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -116174,6 +118088,15 @@
                     },
                     {
                       "$ref": "#/components/schemas/ProjectDurableAdmissionClosedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -116729,6 +118652,15 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -116958,6 +118890,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/ProjectDurableAdmissionClosedError"
+                    },
+                    {
                       "properties": {
                         "data": {
                           "additionalProperties": {},
@@ -117041,7 +118976,7 @@
                 }
               }
             },
-            "description": "Cancellation incomplete, deletion pending settlement, or worktree changes require confirmation"
+            "description": "Project deletion already in progress, cancellation incomplete, deletion pending settlement, or worktree changes require confirmation"
           },
           "503": {
             "content": {
@@ -117248,6 +119183,26 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -117797,6 +119752,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -117953,7 +119928,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProviderDiscoveryStaleSelectionError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProviderDiscoveryStaleSelectionError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
                 }
               }
             },
@@ -118093,6 +120081,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -119891,6 +121899,15 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -121381,6 +123398,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -121524,7 +123561,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/QuestionAlreadyResolvedError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/QuestionAlreadyResolvedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
                 }
               }
             },
@@ -121706,7 +123756,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/QuestionAlreadyResolvedError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/QuestionAlreadyResolvedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
                 }
               }
             },
@@ -122276,6 +124339,15 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -122608,24 +124680,37 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "SessionProvisionReplayConflictError",
+                          "type": "string"
+                        }
                       },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
                       "type": "object"
                     },
-                    "name": {
-                      "const": "SessionProvisionReplayConflictError",
-                      "type": "string"
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -123507,6 +125592,15 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -124492,13 +126586,16 @@
                       "type": "object"
                     },
                     {
+                      "$ref": "#/components/schemas/AttachmentProjectBoundaryError"
+                    },
+                    {
                       "$ref": "#/components/schemas/RequestOriginForbiddenError"
                     }
                   ]
                 }
               }
             },
-            "description": "A declarative hook blocked the requested operation"
+            "description": "A declarative hook blocked execution or an attachment belongs to another project"
           },
           "404": {
             "content": {
@@ -124695,12 +126792,31 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
               }
             },
             "description": "Mission authority conflict, public Session execution conflict, or the command changed during template lookup"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpPromptTemplateError"
+                }
+              }
+            },
+            "description": "MCP prompt template could not be read as text"
           },
           "503": {
             "content": {
@@ -124877,16 +126993,29 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "code": {
-                      "const": "PredictionSourceChanged",
-                      "type": "string"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "code": {
+                          "const": "PredictionSourceChanged",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
-                  },
-                  "required": [
-                    "code"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -127269,6 +129398,26 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -132443,6 +134592,26 @@
             },
             "description": "Session or message not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -133187,6 +135356,26 @@
             },
             "description": "Not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -133384,6 +135573,26 @@
               }
             },
             "description": "No acceptable gzip or identity encoding for Server-Sent Events"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -133699,7 +135908,7 @@
         ]
       },
       "post": {
-        "description": "Persist an interactive follow-up (next_turn) or mid-turn steering (next_step) message into the session's durable inbox and wake the driver without blocking on turn completion. Use requestID for idempotent inbox acceptance. The direct /message and /shell endpoints use messageID to identify a message.",
+        "description": "Persist an interactive follow-up (next_turn) or mid-turn steering (next_step) message into the session's durable inbox and wake the driver without blocking on turn completion. For idempotent acceptance, supply requestID in the body or one of the supported headers (x-opencorvus-request-id, Idempotency-Key, X-Request-Id). All supplied headers and body.requestID must agree. The direct /message and /shell endpoints use messageID to identify a message.",
         "operationId": "session.inbox.enqueue",
         "parameters": [
           {
@@ -133717,6 +135926,42 @@
             "name": "x-opencorvus-directory",
             "required": false,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Stable request identifier for retries. All supplied request identifiers must agree.",
+            "in": "header",
+            "name": "x-opencorvus-request-id",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[^,]*[^,\\s][^,]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Stable request identifier for retries. All supplied request identifiers must agree.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[^,]*[^,\\s][^,]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Stable request identifier for retries. All supplied request identifiers must agree.",
+            "in": "header",
+            "name": "X-Request-Id",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[^,]*[^,\\s][^,]*$",
               "type": "string"
             }
           },
@@ -133968,44 +136213,37 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RequestOriginForbiddenError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AttachmentProjectBoundaryError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestOriginForbiddenError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Forbidden when the request Origin header is not allowed"
+            "description": "The attachment belongs to another project"
           },
           "404": {
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "type": "object"
-                    },
-                    "name": {
-                      "const": "NotFoundError",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/NotFoundError"
                 }
               }
             },
-            "description": "Not found"
+            "description": "Session or stored attachment not found"
           },
           "409": {
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AttachmentMediaTypeConflictError"
+                    },
                     {
                       "properties": {
                         "data": {
@@ -134065,12 +136303,21 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
               }
             },
-            "description": "Inbox request identity, Mission authority or selected task project conflict"
+            "description": "Inbox request identity, attachment media type, Mission authority or selected task project conflict"
           },
           "503": {
             "content": {
@@ -134252,6 +136499,26 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -135251,12 +137518,31 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
               }
             },
             "description": "Mission authority conflict, public Session execution conflict, or the command changed during template lookup"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpPromptTemplateError"
+                }
+              }
+            },
+            "description": "MCP prompt template could not be read as text"
           },
           "503": {
             "content": {
@@ -135397,6 +137683,26 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -135744,6 +138050,26 @@
             },
             "description": "No acceptable gzip or identity encoding for Server-Sent Events"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -135959,24 +138285,37 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ImmutableContentError",
+                          "type": "string"
+                        }
                       },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
                       "type": "object"
                     },
-                    "name": {
-                      "const": "ImmutableContentError",
-                      "type": "string"
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -136828,13 +139167,16 @@
                       "type": "object"
                     },
                     {
+                      "$ref": "#/components/schemas/AttachmentProjectBoundaryError"
+                    },
+                    {
                       "$ref": "#/components/schemas/RequestOriginForbiddenError"
                     }
                   ]
                 }
               }
             },
-            "description": "A declarative hook blocked the requested operation"
+            "description": "A declarative hook blocked execution or an attachment belongs to another project"
           },
           "404": {
             "content": {
@@ -136987,6 +139329,15 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -137805,6 +140156,26 @@
             },
             "description": "Not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -138272,6 +140643,15 @@
                     },
                     {
                       "$ref": "#/components/schemas/PublicSessionKindAuthorityError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -138684,6 +141064,15 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -139287,6 +141676,15 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -139654,7 +142052,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
                 }
               }
             },
@@ -140000,6 +142411,26 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -140389,6 +142820,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -140505,6 +142956,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -140798,7 +143269,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SkillOwnershipError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SkillOwnershipError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
                 }
               }
             },
@@ -140966,6 +143450,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -141356,6 +143860,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -141759,6 +144283,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -142004,6 +144548,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "502": {
             "content": {
               "application/json": {
@@ -142198,6 +144762,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "502": {
             "content": {
@@ -142426,6 +145010,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "502": {
             "content": {
@@ -143501,6 +146105,26 @@
             },
             "description": "Not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -144433,6 +147057,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -145514,6 +148158,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -145651,7 +148315,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SkillOwnershipError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SkillOwnershipError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
                 }
               }
             },
@@ -145821,6 +148498,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "503": {
             "content": {
@@ -148925,6 +151622,15 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -154473,6 +157179,26 @@
             },
             "description": "Not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -155029,6 +157755,26 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "500": {
             "content": {
@@ -156153,6 +158899,26 @@
             },
             "description": "Not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -156409,6 +159175,26 @@
             },
             "description": "Not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -156597,6 +159383,26 @@
             },
             "description": "Not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -156770,6 +159576,26 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "500": {
             "content": {
@@ -157198,6 +160024,26 @@
             },
             "description": "Not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -157443,6 +160289,15 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -171688,7 +174543,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
                 }
               }
             },
@@ -172617,6 +175485,15 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -174669,6 +177546,15 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -174856,6 +177742,15 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -175362,6 +178257,15 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }
@@ -176468,7 +179372,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
                 }
               }
             },
@@ -178561,6 +181478,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -179104,6 +182041,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "412": {
             "content": {
               "application/json": {
@@ -179264,6 +182221,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "412": {
             "content": {
@@ -179429,6 +182406,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "412": {
             "content": {
@@ -179759,6 +182756,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "412": {
             "content": {
               "application/json": {
@@ -180005,6 +183022,26 @@
               }
             },
             "description": "No acceptable gzip or identity encoding for Server-Sent Events"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "500": {
             "content": {
@@ -180345,7 +183382,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VcsReviewConflictError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/VcsReviewConflictError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
                 }
               }
             },
@@ -180662,6 +183712,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "412": {
             "content": {
@@ -181038,6 +184108,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "412": {
             "content": {
               "application/json": {
@@ -181332,6 +184422,26 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "412": {
             "content": {
               "application/json": {
@@ -181501,7 +184611,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VcsReviewConflictError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/VcsReviewConflictError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
                 }
               }
             },
@@ -181673,7 +184796,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VcsReviewConflictError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/VcsReviewConflictError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
                 }
               }
             },
@@ -181997,6 +185133,26 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigJsonError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigInvalidError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
           },
           "412": {
             "content": {

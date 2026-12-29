@@ -17294,11 +17294,14 @@ export class Inbox extends HeyApiClient {
   /**
    * Enqueue session inbox message
    *
-   * Persist an interactive follow-up (next_turn) or mid-turn steering (next_step) message into the session's durable inbox and wake the driver without blocking on turn completion. Use requestID for idempotent inbox acceptance. The direct /message and /shell endpoints use messageID to identify a message.
+   * Persist an interactive follow-up (next_turn) or mid-turn steering (next_step) message into the session's durable inbox and wake the driver without blocking on turn completion. For idempotent acceptance, supply requestID in the body or one of the supported headers (x-opencorvus-request-id, Idempotency-Key, X-Request-Id). All supplied headers and body.requestID must agree. The direct /message and /shell endpoints use messageID to identify a message.
    */
   public enqueue<ThrowOnError extends boolean = false>(
     parameters: {
       "x-opencorvus-directory"?: string
+      "x-opencorvus-request-id"?: string
+      "Idempotency-Key"?: string
+      "X-Request-Id"?: string
       sessionID: string
       directory?: string
       agent?: string
@@ -17320,6 +17323,9 @@ export class Inbox extends HeyApiClient {
         {
           args: [
             { in: "headers", key: "x-opencorvus-directory" },
+            { in: "headers", key: "x-opencorvus-request-id" },
+            { in: "headers", key: "Idempotency-Key" },
+            { in: "headers", key: "X-Request-Id" },
             { in: "path", key: "sessionID" },
             { in: "query", key: "directory" },
             { in: "body", key: "agent" },

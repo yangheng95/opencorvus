@@ -1504,6 +1504,23 @@ export type ConfigCandidateValidationError = {
   name: "ConfigCandidateValidationError"
 }
 
+export type ConfigInvalidError = {
+  data: {
+    issues?: Array<unknown>
+    message?: string
+    path: string
+  }
+  name: "ConfigInvalidError"
+}
+
+export type ConfigJsonError = {
+  data: {
+    message?: string
+    path: string
+  }
+  name: "ConfigJsonError"
+}
+
 export type ConfigReadError = {
   data: {
     message?: string
@@ -5121,6 +5138,14 @@ export type McpOAuthConfig = {
   scope?: string
 }
 
+export type McpPromptTemplateError = {
+  data: {
+    command: string
+    message: string
+  }
+  name: "McpPromptTemplateError"
+}
+
 export type McpRemoteConfig = {
   /**
    * Static credential placement. The secret is stored in the user-owned MCP auth store, never in project config.
@@ -5604,6 +5629,15 @@ export type NextcloudTalkChannelConfig = {
    * Optional externally reachable webhook URL
    */
   webhookPublicUrl?: string
+}
+
+export type NonCanonicalConfigFileError = {
+  data: {
+    canonical: string
+    conflicts: Array<string>
+    message: string
+  }
+  name: "NonCanonicalConfigFileError"
 }
 
 export type NostrChannelConfig = {
@@ -10094,6 +10128,10 @@ export type AppAgentsErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -10646,7 +10684,12 @@ export type AttachmentDeleteErrors = {
   /**
    * A durable reference, concurrent binding or project deletion prevents removal
    */
-  409: AttachmentReferencedError | ProjectDurableAdmissionClosedError
+  409:
+    | AttachmentReferencedError
+    | ProjectDurableAdmissionClosedError
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Attachment storage failure
    */
@@ -10945,6 +10988,10 @@ export type BrowserSessionsErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -11038,7 +11085,7 @@ export type BrowserOpenErrors = {
   /**
    * Session or bound task is archived
    */
-  409: ArchivedSessionMutationError
+  409: ArchivedSessionMutationError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -11118,6 +11165,10 @@ export type BrowserCloseErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -11182,6 +11233,10 @@ export type BrowserDevtoolsErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -11289,6 +11344,10 @@ export type BrowserDevtoolsClearErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -11356,6 +11415,10 @@ export type BrowserEvalErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -11496,6 +11559,10 @@ export type BrowserInputErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -11570,6 +11637,10 @@ export type BrowserInspectErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -11671,6 +11742,10 @@ export type BrowserReturnErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -11742,6 +11817,10 @@ export type BrowserScreenshotErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -11826,6 +11905,10 @@ export type BrowserStreamErrors = {
     name: "UnknownError"
   }
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -11908,6 +11991,10 @@ export type BrowserTabsErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -11987,6 +12074,10 @@ export type BrowserNewTabErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -12068,6 +12159,10 @@ export type BrowserAttachTabErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -12146,6 +12241,10 @@ export type BrowserCloseTabErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -12241,6 +12340,10 @@ export type BrowserSelectTabErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -12319,6 +12422,10 @@ export type BrowserTakeoverErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -12396,6 +12503,10 @@ export type BrowserViewportErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -12580,6 +12691,10 @@ export type ChannelAttachmentCreateErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -12760,6 +12875,10 @@ export type ChannelDeliveryErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -12937,6 +13056,9 @@ export type ChannelMessageErrors = {
         }
         name: "ControlExecutionInterruptedError"
       }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Bound task or accepted control conversation is no longer available
    */
@@ -13094,6 +13216,10 @@ export type ChannelMessageInspectErrors = {
     name: "NotFoundError"
   }
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -13178,6 +13304,10 @@ export type ChannelRuntimeErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -13467,7 +13597,7 @@ export type CodingChatSessionCreateErrors = {
   /**
    * Creation input conflicts with the accepted identity or the accepted session is being deleted
    */
-  409: ProjectConversationCreationConflictError
+  409: ProjectConversationCreationConflictError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * The accepted session was deleted
    */
@@ -13921,7 +14051,7 @@ export type CodingChatSessionSelectionUpdateErrors = {
   /**
    * The historical task has no concrete project binding
    */
-  409: TaskGlobalProjectBindingError
+  409: TaskGlobalProjectBindingError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -14056,6 +14186,10 @@ export type CodingCliOpenErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -14108,6 +14242,10 @@ export type CodingCliProfilesErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -14193,7 +14331,7 @@ export type CodingWorkSessionCreateErrors = {
   /**
    * Creation input conflicts with the accepted identity or the accepted session is being deleted
    */
-  409: ProjectConversationCreationConflictError
+  409: ProjectConversationCreationConflictError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * The accepted session was deleted
    */
@@ -14647,7 +14785,7 @@ export type CodingWorkSessionSelectionUpdateErrors = {
   /**
    * The historical task has no concrete project binding
    */
-  409: TaskGlobalProjectBindingError
+  409: TaskGlobalProjectBindingError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -14798,12 +14936,16 @@ export type CommandListErrors = {
   /**
    * Command changed while its template was being read
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "CommandProjectionChangedError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "CommandProjectionChangedError"
+      }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Command list failed
    */
@@ -14880,6 +15022,10 @@ export type ComputerHealthErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -14940,6 +15086,10 @@ export type ComputerReturnErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -15020,6 +15170,10 @@ export type ComputerStatusErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -15098,6 +15252,10 @@ export type ComputerTakeoverErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -15359,6 +15517,10 @@ export type ConfigPromptErrors = {
     name: "NotFoundError"
   }
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Saved Provider credentials could not be observed safely
    */
   503: AuthReadError | PluginInitializationUnavailableError
@@ -15470,6 +15632,10 @@ export type ConfigProxyTestErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -15843,6 +16009,10 @@ export type EventSubscribeErrors = {
     name: "UnknownError"
   }
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -15892,6 +16062,10 @@ export type ExperimentalEventscheduleListErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -15966,6 +16140,10 @@ export type ExperimentalEventscheduleCreateErrors = {
     name: "NotFoundError"
   }
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -16028,6 +16206,10 @@ export type ExperimentalEventscheduleDeleteErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -16097,6 +16279,10 @@ export type ExperimentalEventscheduleUpdateErrors = {
     name: "NotFoundError"
   }
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -16161,6 +16347,10 @@ export type ExperimentalMemoryGetErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -16303,6 +16493,10 @@ export type ExperimentalProjectMemoryAcknowledgeNoticeErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -16359,6 +16553,10 @@ export type ExperimentalProjectMemoryOrganizeErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -16648,6 +16846,10 @@ export type ExperimentalResourceListErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * MCP resources failed
    */
   500: {
@@ -16723,6 +16925,10 @@ export type ExperimentalTaskplanListErrors = {
     name: "NotFoundError"
   }
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -16777,6 +16983,10 @@ export type ToolListErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -16830,6 +17040,10 @@ export type ToolIdsErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -16879,6 +17093,10 @@ export type ExperimentalWorkspaceListErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -16966,6 +17184,9 @@ export type ExperimentalWorkspaceRemoveErrors = {
         }
         name: "WorkspaceLifecyclePendingError"
       }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Required ownership authority could not be observed safely
    */
@@ -17047,6 +17268,9 @@ export type ExperimentalWorkspaceCreateErrors = {
         }
         name: "WorkspaceLifecyclePendingError"
       }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Worktrees require a Git project
    */
@@ -17155,6 +17379,9 @@ export type WorktreeRemoveErrors = {
         name: "WorkspaceLifecyclePendingError"
       }
     | WorktreeUnmergedError
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Worktrees require a Git project
    */
@@ -17228,6 +17455,10 @@ export type WorktreeListErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -17304,6 +17535,9 @@ export type WorktreeCreateErrors = {
         }
         name: "WorkspaceLifecyclePendingError"
       }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Worktrees require a Git project
    */
@@ -17379,7 +17613,7 @@ export type WorktreeResetErrors = {
   /**
    * Worktree startup outcome is unknown; existing files are preserved
    */
-  409: WorktreeStartupOutcomeUnknownError
+  409: WorktreeStartupOutcomeUnknownError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Worktrees require a Git project
    */
@@ -17466,6 +17700,10 @@ export type ExpertSquadCapabilitiesErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -17610,6 +17848,10 @@ export type ExpertSquadCatalogErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -17835,6 +18077,10 @@ export type ExpertSquadConfigurationUpdateErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -17977,6 +18223,10 @@ export type ExpertSquadExportErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -18069,6 +18319,9 @@ export type ExpertSquadImportExactFileErrors = {
         }
         name: "ExpertSquadReplacementSkillMountConflictError"
       }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -19203,6 +19456,10 @@ export type ExpertSquadMulticaPreviewErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -19320,6 +19577,10 @@ export type ExpertSquadMulticaSquadsErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -19416,6 +19677,10 @@ export type ExpertSquadMutationRecoveryErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -20141,6 +20406,10 @@ export type ExpertSquadUninstallErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -21637,6 +21906,10 @@ export type FormatterStatusErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -21689,6 +21962,10 @@ export type GatewayCapabilitiesErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -21940,6 +22217,9 @@ export type GatewayChannelMessageErrors = {
         }
         name: "ControlExecutionInterruptedError"
       }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Bound task or accepted control conversation is no longer available
    */
@@ -23056,6 +23336,9 @@ export type GatewayControlActionErrors = {
         }
         name: "PublicSessionPromptIdentityConflictError"
       }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Accepted task creation target, session, or draft is no longer available
    */
@@ -23240,6 +23523,9 @@ export type GatewayControlMessageErrors = {
         name: "ControlMessageRequestConflictError"
       }
     | ControlExecutionInterruptedError
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Accepted control conversation for this request_id was deleted
    */
@@ -25354,6 +25640,10 @@ export type GatewayStatsErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -31933,6 +32223,9 @@ export type GoalUpdateTitleErrors = {
         }
         name: "GoalRevisionConflictError"
       }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -32075,7 +32368,12 @@ export type InteractionRejectErrors = {
   /**
    * Task project binding or prior question decision conflicts with this request
    */
-  409: TaskGlobalProjectBindingError | QuestionAlreadyResolvedError
+  409:
+    | TaskGlobalProjectBindingError
+    | QuestionAlreadyResolvedError
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Question abandoned by infrastructure
    */
@@ -32176,7 +32474,12 @@ export type InteractionReplyErrors = {
   /**
    * Task project binding or prior question decision conflicts with this request
    */
-  409: TaskGlobalProjectBindingError | QuestionAlreadyResolvedError
+  409:
+    | TaskGlobalProjectBindingError
+    | QuestionAlreadyResolvedError
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Question abandoned by infrastructure
    */
@@ -33143,6 +33446,10 @@ export type McpRemoveErrors = {
     name: "NotFoundError"
   }
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -33199,6 +33506,10 @@ export type McpStatusErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -33279,6 +33590,10 @@ export type McpAddErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -33347,6 +33662,10 @@ export type McpAuthRemoveErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -33423,7 +33742,7 @@ export type McpAuthStartErrors = {
   /**
    * MCP configuration changed during the operation
    */
-  409: McpConnectionConfigurationChangedError
+  409: McpConnectionConfigurationChangedError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * MCP OAuth start failed
    */
@@ -33508,7 +33827,7 @@ export type McpAuthAuthenticateErrors = {
   /**
    * MCP configuration changed during the operation
    */
-  409: McpConnectionConfigurationChangedError
+  409: McpConnectionConfigurationChangedError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * MCP OAuth completion failed
    */
@@ -33600,6 +33919,10 @@ export type McpAuthCallbackErrors = {
     name: "NotFoundError"
   }
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * MCP OAuth completion failed
    */
   500: {
@@ -33678,7 +34001,12 @@ export type McpConnectErrors = {
   /**
    * MCP configuration changed or authorization is required
    */
-  409: McpAuthorizationRequiredError | McpConnectionConfigurationChangedError
+  409:
+    | McpAuthorizationRequiredError
+    | McpConnectionConfigurationChangedError
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * MCP server failed to connect
    */
@@ -33753,7 +34081,7 @@ export type McpDisconnectErrors = {
   /**
    * MCP configuration changed
    */
-  409: McpConnectionConfigurationChangedError
+  409: McpConnectionConfigurationChangedError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -33809,6 +34137,10 @@ export type McpDiscoveryScanErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -33861,6 +34193,10 @@ export type McpDiscoveryDismissErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -33923,12 +34259,16 @@ export type McpDiscoveryImportErrors = {
   /**
    * External MCP discovery target changed since scan
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "McpDiscoveryTargetChangedError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "McpDiscoveryTargetChangedError"
+      }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -33982,6 +34322,10 @@ export type McpProjectStatusErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -34037,6 +34381,10 @@ export type McpToolsErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -34320,6 +34668,10 @@ export type MissionSkillDirectoryErrors = {
     name: "NotFoundError"
   }
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -34391,6 +34743,10 @@ export type MissionSkillSettingsErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -34680,6 +35036,9 @@ export type MissionWakeErrors = {
         }
         name: "AttachmentMediaTypeConflictError"
       }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * The Mission created for this first-launch request ID was deleted
    */
@@ -35228,6 +35587,9 @@ export type MissionDispatchErrors = {
         }
         name: "MissionDispatchDraftConflictError"
       }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -35921,6 +36283,10 @@ export type PanelCapabilitiesErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -36500,6 +36866,9 @@ export type PanelMessageErrors = {
         name: "ControlMessageRequestConflictError"
       }
     | ControlExecutionInterruptedError
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Accepted control conversation for this request_id was deleted
    */
@@ -36710,6 +37079,9 @@ export type PanelMessageStreamErrors = {
         name: "ControlMessageRequestConflictError"
       }
     | ControlExecutionInterruptedError
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Accepted control conversation for this request_id was deleted
    */
@@ -36872,6 +37244,10 @@ export type PermissionListErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -36924,6 +37300,10 @@ export type PermissionGrantsErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -37020,6 +37400,10 @@ export type PermissionRevokeErrors = {
     name: "NotFoundError"
   }
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -37072,6 +37456,10 @@ export type PermissionHistoryErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -37185,6 +37573,10 @@ export type PermissionReplyErrors = {
         name: "PluginServiceNotFoundError"
       }
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -37243,6 +37635,10 @@ export type ProjectListErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -37319,9 +37715,10 @@ export type ProjectCurrentDeleteErrors = {
     name: "NotFoundError"
   }
   /**
-   * Cancellation incomplete, deletion pending settlement, or worktree changes require confirmation
+   * Project deletion already in progress, cancellation incomplete, deletion pending settlement, or worktree changes require confirmation
    */
   409:
+    | ProjectDurableAdmissionClosedError
     | {
         data: {
           [key: string]: unknown
@@ -37535,6 +37932,10 @@ export type ProjectCurrentCleanupCandidatesErrors = {
     name: "NotFoundError"
   }
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Required ownership authority could not be observed safely
    */
   503: WorktreeOwnershipObservationError | PluginInitializationUnavailableError
@@ -37701,7 +38102,13 @@ export type ProjectCurrentPromoteAnonymousErrors = {
   /**
    * Project conversion conflicts with current ownership or admission
    */
-  409: OwnedPromptControllersError | ProjectRegisteredDirectoryConflictError | ProjectDurableAdmissionClosedError
+  409:
+    | OwnedPromptControllersError
+    | ProjectRegisteredDirectoryConflictError
+    | ProjectDurableAdmissionClosedError
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Project conversion failed
    */
@@ -37895,6 +38302,9 @@ export type ProjectWorktreeRemoveErrors = {
         }
         name: "WorkspaceLifecycleIdentityConflictError"
       }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Worktrees require a Git project
    */
@@ -37996,9 +38406,10 @@ export type ProjectDeleteErrors = {
     name: "NotFoundError"
   }
   /**
-   * Cancellation incomplete, deletion pending settlement, or worktree changes require confirmation
+   * Project deletion already in progress, cancellation incomplete, deletion pending settlement, or worktree changes require confirmation
    */
   409:
+    | ProjectDurableAdmissionClosedError
     | {
         data: {
           [key: string]: unknown
@@ -38099,6 +38510,10 @@ export type ProjectUpdateErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -38361,6 +38776,10 @@ export type ProviderDiscoveryScanErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Saved Provider credentials could not be observed safely
    */
   503: AuthReadError | PluginInitializationUnavailableError
@@ -38425,7 +38844,7 @@ export type ProviderDiscoveryActivateErrors = {
   /**
    * Inspected provider candidate changed
    */
-  409: ProviderDiscoveryStaleSelectionError
+  409: ProviderDiscoveryStaleSelectionError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -38483,6 +38902,10 @@ export type ProviderDiscoveryDismissErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -39229,6 +39652,9 @@ export type ProviderOauthCancelErrors = {
         }
         name: "ProviderAuthOAuthExchangeActiveError"
       }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -39853,6 +40279,10 @@ export type QuestionListErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -39920,7 +40350,7 @@ export type QuestionRejectErrors = {
   /**
    * Question request was already resolved with a conflicting decision
    */
-  409: QuestionAlreadyResolvedError
+  409: QuestionAlreadyResolvedError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Question request was abandoned by infrastructure and can no longer be rejected
    */
@@ -39998,7 +40428,7 @@ export type QuestionReplyErrors = {
   /**
    * Question request was already resolved with a conflicting decision
    */
-  409: QuestionAlreadyResolvedError
+  409: QuestionAlreadyResolvedError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Question request was abandoned by infrastructure and can no longer be answered
    */
@@ -40249,6 +40679,9 @@ export type SessionCreateErrors = {
         }
         name: "PublicSessionPromptIdentityConflictError"
       }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Previously created session for this request ID was deleted
    */
@@ -40391,12 +40824,16 @@ export type SessionProvisionErrors = {
   /**
    * Provision requestID was already used with different creation input
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "SessionProvisionReplayConflictError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SessionProvisionReplayConflictError"
+      }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Provisioned session was deleted
    */
@@ -40746,6 +41183,9 @@ export type SessionUpdateErrors = {
         }
         name: "TaskCancellationIncompleteError"
       }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -40989,7 +41429,7 @@ export type SessionCommandErrors = {
    */
   401: UnauthorizedError
   /**
-   * A declarative hook blocked the requested operation
+   * A declarative hook blocked execution or an attachment belongs to another project
    */
   403:
     | {
@@ -40998,6 +41438,7 @@ export type SessionCommandErrors = {
         }
         name: "DeclarativeHookBlockedError"
       }
+    | AttachmentProjectBoundaryError
     | RequestOriginForbiddenError
   /**
    * Session, task or referenced file not found
@@ -41061,6 +41502,13 @@ export type SessionCommandErrors = {
         }
         name: "AttachmentMediaTypeConflictError"
       }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
+  /**
+   * MCP prompt template could not be read as text
+   */
+  502: McpPromptTemplateError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -41220,9 +41668,13 @@ export type SessionComposerPredictionErrors = {
   /**
    * The selected reply is no longer eligible
    */
-  409: {
-    code: "PredictionSourceChanged"
-  }
+  409:
+    | {
+        code: "PredictionSourceChanged"
+      }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * The prediction could not be completed
    */
@@ -41580,6 +42032,10 @@ export type SessionContextErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -43013,6 +43469,10 @@ export type SessionDiffErrors = {
     name: "NotFoundError"
   }
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Recorded snapshot comparison failed
    */
   500: SnapshotIntegrityError | UnknownError
@@ -43285,6 +43745,10 @@ export type SessionForksErrors = {
     name: "NotFoundError"
   }
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -43363,6 +43827,10 @@ export type SessionHarnessStreamErrors = {
     }
     name: "UnknownError"
   }
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -43533,6 +44001,18 @@ export type SessionInboxEnqueueData = {
      * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
+    /**
+     * Stable request identifier for retries. All supplied request identifiers must agree.
+     */
+    "x-opencorvus-request-id"?: string
+    /**
+     * Stable request identifier for retries. All supplied request identifiers must agree.
+     */
+    "Idempotency-Key"?: string
+    /**
+     * Stable request identifier for retries. All supplied request identifiers must agree.
+     */
+    "X-Request-Id"?: string
   }
   path: {
     sessionID: string
@@ -43585,22 +44065,18 @@ export type SessionInboxEnqueueErrors = {
    */
   401: UnauthorizedError
   /**
-   * Forbidden when the request Origin header is not allowed
+   * The attachment belongs to another project
    */
-  403: RequestOriginForbiddenError
+  403: AttachmentProjectBoundaryError | RequestOriginForbiddenError
   /**
-   * Not found
+   * Session or stored attachment not found
    */
-  404: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "NotFoundError"
-  }
+  404: NotFoundError
   /**
-   * Inbox request identity, Mission authority or selected task project conflict
+   * Inbox request identity, attachment media type, Mission authority or selected task project conflict
    */
   409:
+    | AttachmentMediaTypeConflictError
     | {
         data: {
           [key: string]: unknown
@@ -43619,6 +44095,9 @@ export type SessionInboxEnqueueErrors = {
         }
         name: "MissionSessionAuthorityError"
       }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * The runtime is temporarily closed to new executions
    */
@@ -43695,6 +44174,10 @@ export type SessionInboxResumeErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * The runtime is temporarily closed to new executions
    */
@@ -44051,6 +44534,13 @@ export type SessionInitErrors = {
         }
         name: "AttachmentMediaTypeConflictError"
       }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
+  /**
+   * MCP prompt template could not be read as text
+   */
+  502: McpPromptTemplateError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -44115,6 +44605,10 @@ export type SessionInstructionsErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -44266,6 +44760,10 @@ export type InteractiveArtifactEventsMcpAppErrors = {
     name: "UnknownError"
   }
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Interactive artifact payload is corrupt
    */
   500: {
@@ -44351,12 +44849,16 @@ export type InteractiveArtifactRequestMcpAppErrors = {
   /**
    * Interactive artifact context is immutable after assistant completion
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "ImmutableContentError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ImmutableContentError"
+      }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Interactive artifact payload is corrupt or MCP App request failed
    */
@@ -44539,7 +45041,7 @@ export type SessionPromptErrors = {
    */
   401: UnauthorizedError
   /**
-   * A declarative hook blocked the requested operation
+   * A declarative hook blocked execution or an attachment belongs to another project
    */
   403:
     | {
@@ -44548,6 +45050,7 @@ export type SessionPromptErrors = {
         }
         name: "DeclarativeHookBlockedError"
       }
+    | AttachmentProjectBoundaryError
     | RequestOriginForbiddenError
   /**
    * Not found
@@ -44598,6 +45101,9 @@ export type SessionPromptErrors = {
         }
         name: "AttachmentMediaTypeConflictError"
       }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Upstream provider failure or invalid compaction summary during turn preparation
    */
@@ -45064,6 +45570,10 @@ export type PartUpdateErrors = {
     name: "NotFoundError"
   }
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -45224,6 +45734,9 @@ export type SessionRewindErrors = {
     | ArchivedSessionMutationError
     | RootSessionExecutionAuthorityError
     | PublicSessionKindAuthorityError
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * File rewind failed
    */
@@ -45383,6 +45896,9 @@ export type SessionShellErrors = {
         }
         name: "PublicSessionPromptIdentityConflictError"
       }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -45632,6 +46148,9 @@ export type SessionSummarizeErrors = {
         }
         name: "CompactionCancelledError"
       }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Upstream provider failure or incomplete compaction summary
    */
@@ -45770,7 +46289,7 @@ export type SessionTraceErrors = {
   /**
    * The historical task has no concrete project binding
    */
-  409: TaskGlobalProjectBindingError
+  409: TaskGlobalProjectBindingError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -45931,6 +46450,10 @@ export type SessionUsageErrors = {
     name: "NotFoundError"
   }
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -46028,6 +46551,10 @@ export type AppSkillsErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -46137,6 +46664,10 @@ export type SkillDirectoriesErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -46231,7 +46762,7 @@ export type SkillImportFileErrors = {
   /**
    * Skill installation target ownership conflict
    */
-  409: SkillOwnershipError
+  409: SkillOwnershipError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -46298,6 +46829,10 @@ export type SkillInstallErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -46354,6 +46889,10 @@ export type SkillInstalledErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -46583,6 +47122,10 @@ export type SkillMarketErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -46648,6 +47191,10 @@ export type SkillMarketDetailErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Upstream service failure
    */
@@ -46735,6 +47282,10 @@ export type SkillMarketInstallErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Upstream service failure
    */
   502: SkillMarketUpstreamError
@@ -46801,6 +47352,10 @@ export type SkillMarketSearchErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Upstream service failure
    */
@@ -46930,6 +47485,10 @@ export type SkillSetMountOverrideErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -47187,6 +47746,10 @@ export type SkillBatchMountOverrideErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -47689,6 +48252,10 @@ export type SkillPolicyErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -47748,7 +48315,7 @@ export type SkillRemoveErrors = {
   /**
    * Skill installation target ownership conflict
    */
-  409: SkillOwnershipError
+  409: SkillOwnershipError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -47808,6 +48375,10 @@ export type SkillUpdateErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -48652,6 +49223,9 @@ export type TaskCreateErrors = {
         }
         name: "ExecutionCapsuleTreeInspectionConflictError"
       }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Previously accepted Task target is no longer retained
    */
@@ -50339,6 +50913,10 @@ export type BrowserPreviewTaskTargetErrors = {
     name: "NotFoundError"
   }
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Browser preview target or evidence is corrupt
    */
   500:
@@ -50460,6 +51038,10 @@ export type BrowserPreviewCaptureTaskTargetErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Browser preview target is corrupt
    */
@@ -50666,6 +51248,10 @@ export type BrowserPreviewCompareTaskTargetRegionsErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Browser preview target is corrupt
    */
@@ -50887,6 +51473,10 @@ export type BrowserPreviewReadTaskEvidenceErrors = {
     name: "NotFoundError"
   }
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Browser preview evidence capture is corrupt
    */
   500: {
@@ -50980,6 +51570,10 @@ export type BrowserPreviewReadTaskEvidenceArtifactErrors = {
     name: "NotFoundError"
   }
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Browser preview evidence is corrupt
    */
   500: {
@@ -51055,6 +51649,10 @@ export type BrowserPreviewReadTaskEvidenceCaptureErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Browser preview evidence artifact is corrupt
    */
@@ -51148,6 +51746,10 @@ export type BrowserPreviewSelectTaskTargetErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Browser preview target is corrupt
    */
@@ -51281,6 +51883,9 @@ export type TaskUpdateBudgetErrors = {
         }
         name: "TaskExecutionIneligibleError"
       }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -54944,7 +55549,7 @@ export type TaskDebugTaskRootIngressesErrors = {
   /**
    * The historical task has no concrete project binding
    */
-  409: TaskGlobalProjectBindingError
+  409: TaskGlobalProjectBindingError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -55337,6 +55942,9 @@ export type TaskMessageErrors = {
         }
         name: "AttachmentMediaTypeConflictError"
       }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -56043,6 +56651,9 @@ export type TaskRewindErrors = {
         }
         name: "TaskExecutionIneligibleError"
       }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -56128,6 +56739,9 @@ export type TaskClearRewindCursorErrors = {
         }
         name: "TaskExecutionIneligibleError"
       }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -56318,6 +56932,9 @@ export type TaskSessionOperatorSteerErrors = {
         }
         name: "OperatorSteerRequestConflictError"
       }
+    | NonCanonicalConfigFileError
+    | ConfigJsonError
+    | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -56672,7 +57289,7 @@ export type TaskTraceErrors = {
   /**
    * The historical task has no concrete project binding
    */
-  409: TaskGlobalProjectBindingError
+  409: TaskGlobalProjectBindingError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -57158,6 +57775,10 @@ export type TaskListErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -57480,6 +58101,10 @@ export type VcsSwitchBranchErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * VCS branch prerequisite is not satisfied
    */
   412: {
@@ -57549,6 +58174,10 @@ export type VcsCreateBranchErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Git prerequisite is not satisfied
    */
   412: {
@@ -57617,6 +58246,10 @@ export type VcsBranchDeleteErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Local branch deletion prerequisite is not satisfied
    */
@@ -57758,6 +58391,10 @@ export type VcsCommitErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * VCS commit prerequisite is not satisfied
    */
   412: {
@@ -57835,6 +58472,10 @@ export type VcsCommitMessageStreamErrors = {
     }
     name: "UnknownError"
   }
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -57985,7 +58626,7 @@ export type VcsDiscardErrors = {
   /**
    * Reviewed Git object changed
    */
-  409: VcsReviewConflictError
+  409: VcsReviewConflictError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Git prerequisite is not satisfied
    */
@@ -58118,6 +58759,10 @@ export type VcsPushErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * VCS push prerequisite is not satisfied
    */
@@ -58267,6 +58912,10 @@ export type VcsStageErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Git prerequisite is not satisfied
    */
   412: {
@@ -58402,6 +59051,10 @@ export type VcsStashPushErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  /**
    * Git prerequisite is not satisfied
    */
   412: {
@@ -58474,7 +59127,7 @@ export type VcsStashApplyErrors = {
   /**
    * Reviewed Git object changed
    */
-  409: VcsReviewConflictError
+  409: VcsReviewConflictError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Git prerequisite is not satisfied
    */
@@ -58547,7 +59200,7 @@ export type VcsStashDropErrors = {
   /**
    * Reviewed Git object changed
    */
-  409: VcsReviewConflictError
+  409: VcsReviewConflictError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Git prerequisite is not satisfied
    */
@@ -58686,6 +59339,10 @@ export type VcsUnstageErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Git prerequisite is not satisfied
    */
