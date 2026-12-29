@@ -119,6 +119,7 @@
 
 .composer-reference-search,
 .model-selector-search {
+  flex: 0 0 auto;
   display: grid;
   gap: var(--ui-gap-sm);
   padding: var(--ui-gap-md) var(--ui-gap-lg);
@@ -522,15 +523,21 @@ div:has(> .composer-model-selector-popover) {
   padding: 0;
 }
 
+.model-selector-popover-scroll {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
 .model-selector-popover-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  flex: 1 1 auto;
-  min-height: 0;
   gap: var(--ui-gap-md);
-  overflow-y: auto;
   padding: var(--ui-gap-md);
-  scrollbar-gutter: stable;
 }
 
 .model-selector-popover-empty {
@@ -542,9 +549,10 @@ div:has(> .composer-model-selector-popover) {
 
 .model-selector-catalog-feedback {
   display: grid;
-  flex-shrink: 0;
+  flex: 0 0 auto;
   gap: var(--ui-gap-sm);
   padding: var(--ui-gap-md) var(--ui-gap-lg);
+  border-bottom: var(--oc-border-width) solid var(--border);
 }
 
 .model-selector-catalog-feedback > .oc-button {
@@ -565,7 +573,7 @@ div:has(> .composer-model-selector-popover) {
 
 .model-selector-popover-group-header {
   position: sticky;
-  top: calc(-1 * var(--ui-gap-md));
+  top: 0;
   z-index: var(--ui-z-decoration);
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -643,7 +651,8 @@ div:has(> .composer-model-selector-popover) {
   gap: var(--ui-gap-md);
   min-height: calc(34px * var(--ui-scale));
   padding-block: var(--ui-gap-xs);
-  scroll-margin-top: calc(44px * var(--ui-scale));
+  scroll-margin-top: calc(48px * var(--ui-scale));
+  scroll-margin-bottom: calc(12px * var(--ui-scale));
   justify-content: flex-start;
   font-size: var(--ui-font-body);
 }

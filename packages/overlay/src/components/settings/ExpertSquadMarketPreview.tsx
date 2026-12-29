@@ -15,6 +15,7 @@ import {
   expertSquadSelectorSummary,
 } from "../../utils/expert-squad-description"
 import { type createMarketModel, isMarketEntryInstalledInScope } from "./market-model"
+import { marketInstallActionKey, marketInstalledBadgeKey } from "./market-presentation"
 
 export function ExpertSquadMarketPreview(props: { model: ReturnType<typeof createMarketModel> }) {
   const {
@@ -105,11 +106,13 @@ export function ExpertSquadMarketPreview(props: { model: ReturnType<typeof creat
                       if (busyAction() === null) void installMarketEntry(entry)
                     }}
                   >
-                    {busy()
-                      ? t("expert_squad.installing")
-                      : installedInTargetScope()
-                        ? t("expert_squad.market_installed")
-                        : t("expert_squad.market_install")}
+                    {t(
+                      marketInstallActionKey({
+                        scopes: entry.installation_scopes,
+                        targetScope: installationScope(),
+                        busy: busy(),
+                      }),
+                    )}
                   </Button>
                 </div>
               </div>
@@ -120,7 +123,7 @@ export function ExpertSquadMarketPreview(props: { model: ReturnType<typeof creat
     >
       <Show when={previewEntry()} keyed>
         {(entry) => {
-          const installed = () => entry.installation_scopes.length > 0
+          const installedBadgeKey = () => marketInstalledBadgeKey(entry.installation_scopes)
           const detailState = () => currentPreviewDetail()
           return (
             <div
@@ -151,8 +154,8 @@ export function ExpertSquadMarketPreview(props: { model: ReturnType<typeof creat
                     </Badge>
                   )}
                 </For>
-                <Show when={installed()}>
-                  <Badge tone="ok">{t("expert_squad.market_installed")}</Badge>
+                <Show when={installedBadgeKey()}>
+                  {(badgeKey) => <Badge tone="ok">{t(badgeKey())}</Badge>}
                 </Show>
               </div>
               <Show when={expertSquadDescription(entry)}>

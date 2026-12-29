@@ -25,6 +25,7 @@ export function createCatalogState() {
     installedLayout?: HTMLDivElement
     installedBackButton?: HTMLButtonElement
     installedDetailHeading?: HTMLHeadingElement
+    packageActionsTrigger?: HTMLButtonElement
     installationsMoreButton?: HTMLButtonElement
     installationsFooter?: HTMLDivElement
     diagnosticDisclosure?: HTMLDetailsElement

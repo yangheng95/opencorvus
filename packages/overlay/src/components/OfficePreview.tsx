@@ -46,6 +46,7 @@ export function OfficePreview(
   const {
     fit, notes, presentation, word, outline, setOutline, layout, linkError, setLinkError, overview,
     setOverview, cell, deck, retry, ready, error, partial, pageErrorID, pageDraft, setPageDraft, index, total,
+    activeHeadingIndex, setOutlineHeadings, selectOutlineHeading,
     finding, compactFind, query, setQuery, result, findFailed, percent, move, zoom, openSearch, closeSearch, nextMatch,
   } = state
   createEffect(() => {
@@ -289,7 +290,9 @@ export function OfficePreview(
               layout={layout()}
               pages={total()}
               current={index()}
-              onSelect={move}
+              activeHeadingIndex={activeHeadingIndex()}
+              onHeadingsChange={setOutlineHeadings}
+              onSelectHeading={selectOutlineHeading}
               onClose={() => {
                 setOutline(false)
                 state.outlineButton?.focus({ preventScroll: true })

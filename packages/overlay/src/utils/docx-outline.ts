@@ -6,14 +6,56 @@ type Paragraph = {
   outlineLevel?: number
   runs?: readonly { type: string; text?: string; fallbackText?: string; revision?: { kind: string } }[]
 }
-type Run = Pick<DocxTextRunInfo, "source" | "paragraphId" | "text">
+type Run = Pick<DocxTextRunInfo, "source" | "paragraphId" | "text" | "y">
 
 export interface DocxHeading {
   index: number
+  paragraphId?: string
   level: number
   title: string
   page?: number
+  y?: number
   ambiguous?: boolean
+}
+
+export function selectActiveDocxHeadingIndex(input: {
+  headings: readonly Pick<DocxHeading, "index" | "page" | "y" | "ambiguous">[]
+  currentPage: number
+  visibleHeadings?: ReadonlyArray<{ index: number; topOffsetPx: number }>
+  thresholdPx?: number
+}): number | undefined {
+  const mapped = input.headings.filter(
+    (heading): heading is Pick<DocxHeading, "index" | "page" | "y" | "ambiguous"> & { page: number } =>
+      !heading.ambiguous && heading.page !== undefined,
+  )
+  if (mapped.length === 0) return undefined
+  const orderByIndex = new Map<number, number>()
+  mapped.forEach((heading, order) => orderByIndex.set(heading.index, order))
+
+  if (input.visibleHeadings && input.visibleHeadings.length > 0) {
+    const threshold = input.thresholdPx ?? 48
+    const orderedVisible = [...input.visibleHeadings]
+      .filter((entry) => orderByIndex.has(entry.index))
+      .sort((left, right) => (orderByIndex.get(left.index) ?? 0) - (orderByIndex.get(right.index) ?? 0))
+    if (orderedVisible.length > 0) {
+      let active: number | undefined
+      for (const entry of orderedVisible) {
+        if (entry.topOffsetPx <= threshold) active = entry.index
+      }
+      if (active !== undefined) return active
+      const firstVisibleOrder = orderByIndex.get(orderedVisible[0]!.index) ?? 0
+      if (firstVisibleOrder > 0) return mapped[firstVisibleOrder - 1]!.index
+      return orderedVisible[0]!.index
+    }
+  }
+
+  const onPage = mapped.find((heading) => heading.page === input.currentPage)
+  if (onPage) return onPage.index
+  let prior: (typeof mapped)[number] | undefined
+  for (const heading of mapped) {
+    if (heading.page <= input.currentPage) prior = heading
+  }
+  return prior?.index ?? mapped[0]!.index
 }
 
 /** Paths refer to the original body, including non-paragraph elements. */
@@ -40,7 +82,7 @@ export async function docxOutline(
       if (run.type === "field") return run.fallbackText
       return " "
     }).join("").replace(/\s+/g, " ").trim() ?? ""
-    headings.set(index, { index, title, level: level + 1 })
+    headings.set(index, { index, ...(item.paragraphId ? { paragraphId: item.paragraphId } : {}), title, level: level + 1 })
   })
   function checkLayout() {
     if (!current()) throw new Error("stale-layout")
@@ -54,7 +96,7 @@ export async function docxOutline(
     checkLayout()
     const runs = await collect(page)
     checkLayout()
-    for (const { source, paragraphId, text } of runs) {
+    for (const { source, paragraphId, text, y } of runs) {
       if (!text.trim() || source?.story !== "body" || source.storyInstance !== "body") continue
       const path = source.path
       if (path.length > 1) continue
@@ -70,7 +112,14 @@ export async function docxOutline(
         matches?.forEach(ambiguous)
         continue
       }
-      if (item && item.title) item.page ??= page
+      if (item && item.title) {
+        if (item.page === undefined) {
+          item.page = page
+          item.y = y
+        } else if (item.page === page && item.y !== undefined && y < item.y) {
+          item.y = y
+        }
+      }
     }
   }
   checkLayout()
