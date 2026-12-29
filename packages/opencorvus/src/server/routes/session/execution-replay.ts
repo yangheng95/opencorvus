@@ -568,11 +568,12 @@ export async function executePublicSessionPrompt(
             author: prompt.author ?? "user",
             agent: prompt.agent,
             ...(prompt.model ? { model: prompt.model } : {}),
-            ...(prompt.variant ? { variant: prompt.variant } : {}),
+            ...(typeof prompt.variant === "string" ? { variant: prompt.variant } : {}),
             parts: prompt.parts,
             metadata: {
               ...(prompt.extra ?? {}),
               sessionInboxMessageID: messageID,
+              ...(prompt.variant === null ? { sessionInboxExplicitBaseVariant: true } : {}),
               ...(prompt.tools ? { sessionInboxTools: prompt.tools } : {}),
               ...(prompt.includeMcpTools !== undefined ? { sessionInboxIncludeMcpTools: prompt.includeMcpTools } : {}),
               ...(prompt.format ? { sessionInboxFormat: prompt.format } : {}),
@@ -584,7 +585,7 @@ export async function executePublicSessionPrompt(
           }
           return await awaitQueuedPublicPromptReply(sessionID, messageID, enqueued.item.id)
         }
-      } else if (prompt.variant && prompt.agent) {
+      } else if (typeof prompt.variant === "string" && prompt.agent) {
         const model = await resolveAgentModel(prompt.agent, { sessionID, explicitModel: prompt.model })
         resolveModelVariant(model, prompt.variant, "prompt")
       }
@@ -598,7 +599,7 @@ export async function executePublicSessionPrompt(
         author: prompt.author,
         ...(prompt.agent ? { agent: prompt.agent } : {}),
         ...(prompt.model ? { model: prompt.model } : {}),
-        ...(prompt.variant ? { variant: prompt.variant } : {}),
+        ...(prompt.variant !== undefined ? { variant: prompt.variant } : {}),
         ...(prompt.tools ? { tools: prompt.tools } : {}),
         ...(prompt.includeMcpTools !== undefined ? { includeMcpTools: prompt.includeMcpTools } : {}),
         ...(prompt.format ? { format: prompt.format as Record<string, unknown> } : {}),

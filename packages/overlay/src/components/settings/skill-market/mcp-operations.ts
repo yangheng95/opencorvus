@@ -279,13 +279,14 @@ export function createMcpOperations(
     setPanelError(error, configurationChanged ? "mcp.connection_configuration_changed" : undefined)
   }
 
-  async function handleMcpConnection(name: string, disconnect: boolean) {
+  async function handleMcpConnection(name: string, disconnect: boolean, trigger?: HTMLButtonElement) {
     if (loading() || mcpActionRequest) return
     const directory = currentDirectory()
     if (!directory) return
     const owner = { directory, authority: captureApiAuthority() }
     mcpActionRequest = owner
     const current = () => mcpActionRequest === owner && ownsMcpScope(owner)
+    const hadTriggerFocus = Boolean(trigger && document.activeElement === trigger)
     setLoading(true)
     setNotice(undefined)
     try {
@@ -322,7 +323,35 @@ export function createMcpOperations(
     } catch (error) {
       await reportMcpConnectionError(error, name, owner, current)
     } finally {
-      if (current()) finishAction()
+      if (current()) {
+        finishAction()
+        if (hadTriggerFocus) {
+          requestAnimationFrame(() => {
+            if (!ownsMcpScope(owner) || loading()) return
+            const active = document.activeElement
+            const lostFocus =
+              !active ||
+              active === document.body ||
+              active === document.documentElement ||
+              !active.isConnected ||
+              active === trigger
+            if (!lostFocus) return
+            const rowSelector = `[data-ui="mcp-connection-entry"][data-mcp-name="${CSS.escape(name)}"]`
+            const actionButton = refs.mcpList?.querySelector<HTMLButtonElement>(
+              `${rowSelector} [data-ui="mcp-connection-action"]:not(:disabled)`,
+            )
+            const editButton = refs.mcpList?.querySelector<HTMLButtonElement>(
+              `${rowSelector} [data-ui="mcp-connection-edit"]:not(:disabled)`,
+            )
+            const target = actionButton?.isConnected
+              ? actionButton
+              : editButton?.isConnected
+                ? editButton
+                : refs.mcpStatusHeading
+            if (target?.isConnected && target !== active) target.focus({ preventScroll: true })
+          })
+        }
+      }
     }
   }
 

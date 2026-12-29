@@ -23,7 +23,7 @@ import { Scheduler } from "@/scheduler"
 import { EventService } from "@/scheduler/event-service"
 import { unresolvedEventProjectIDs } from "@/scheduler/event-projection"
 import { joinAll, mapBounded, settledWork } from "@/util/queue"
-import { Database, and, asc, desc, eq, gt, isNull, ne } from "@/storage/db"
+import { Database, and, asc, desc, eq, gt, isNotNull, isNull, ne } from "@/storage/db"
 import {
   MessageTable,
   SessionInboxEventTable,
@@ -32,7 +32,7 @@ import {
   unfinishedLocalAssistantSql,
 } from "@/session/session.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
-import { findStrandedAdmittedInputInTransaction } from "@/session/inbox-replay"
+import { findStrandedAdmittedInputInTransaction, isStrandedDirectInputInTransaction } from "@/session/inbox-replay"
 import { SessionInboxRunner } from "@/session/inbox-runner"
 import { operatorInputStop } from "@/session/completed-reply"
 import { SessionPromptOwner } from "@/session/prompt/owner"
@@ -547,6 +547,7 @@ type InterruptedSession = {
   messages: { messageID: string; completedAt: number }[]
   questions: Question.Request[]
   strandedInboxMessageID?: string
+  strandedDirectInputMessageID?: string
 }
 
 function projectInRecoveryScope(projectID: string, worktree?: string) {
@@ -601,6 +602,33 @@ function discoverInterruptedStandaloneSessions(scopeProjectWorktree?: string) {
       const entry = include(row)
       if (entry) entry.strandedInboxMessageID = stranded.messageID
     }
+    const ownedDirectInputs = db
+      .select({
+        projectID: SessionTable.project_id,
+        sessionID: SessionTable.id,
+        directory: SessionTable.directory,
+        activeInputMessageID: SessionPromptOwnerTable.active_input_message_id,
+      })
+      .from(SessionPromptOwnerTable)
+      .innerJoin(SessionTable, eq(SessionTable.id, SessionPromptOwnerTable.session_id))
+      .where(
+        and(
+          isNotNull(SessionPromptOwnerTable.active_input_message_id),
+          sessionNotDeletedSql(SessionTable.id),
+          isNull(SessionTable.time_archived),
+          ne(SessionTable.kind, "mission"),
+        ),
+      )
+      .all()
+    for (const row of ownedDirectInputs) {
+      const messageID = row.activeInputMessageID
+      if (!messageID) continue
+      if (!isStrandedDirectInputInTransaction(db, row.sessionID, messageID)) continue
+      const entry = include(row)
+      if (entry && !entry.strandedInboxMessageID) {
+        entry.strandedDirectInputMessageID = messageID
+      }
+    }
     return [...sessions.values()]
   })
 }
@@ -644,7 +672,7 @@ function reclaimDeadStandbyPromptOwners(scopeProjectWorktree?: string): void {
 }
 
 async function reconcileInterruptedStandaloneSessions(sessions: InterruptedSession[], failures: StartedTaskProjectRecoveryFailure[]) {
-  for (const { sessionID, directory, messages, questions, strandedInboxMessageID } of sessions) {
+  for (const { sessionID, directory, messages, questions, strandedInboxMessageID, strandedDirectInputMessageID } of sessions) {
     const changed = new Error(`Session ${sessionID} recovery frontier changed`)
     try {
       const observed = SessionPromptOwner.observeCurrent(sessionID)
@@ -685,6 +713,17 @@ async function reconcileInterruptedStandaloneSessions(sessions: InterruptedSessi
           sessionID,
           directory,
           messageID: strandedInboxMessageID,
+        })
+      } else if (
+        strandedDirectInputMessageID &&
+        observed?.observation === "dead_or_reused" &&
+        !operatorInputStop(sessionID, strandedDirectInputMessageID)
+      ) {
+        SessionInboxRunner.recoverStrandedDirectInput({
+          sessionID,
+          directory,
+          messageID: strandedDirectInputMessageID,
+          expectedAuthority: observed.authority,
         })
       }
     } catch (error) {

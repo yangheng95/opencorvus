@@ -172,7 +172,7 @@ export const EnqueueInput = z.object({
   author: z.string().trim().min(1).default("user"),
   agent: z.string().trim().min(1).default("chat"),
   model: Entry.shape.model,
-  variant: Entry.shape.variant,
+  variant: z.string().trim().min(1).nullable().optional(),
   parts: PromptInput.shape.parts.min(1),
   metadata: z.record(z.string(), z.unknown()).optional(),
 })
@@ -549,4 +549,63 @@ export function findStrandedAdmittedInputInTransaction(
   if (stopped) return undefined
 
   return { messageID, claimID }
+}
+
+/**
+ * Check whether a persisted direct user input still lacks any assistant reply
+ * and has not been superseded by a newer user turn or operator stop.
+ */
+export function isStrandedDirectInputInTransaction(
+  db: Database.TxOrDb,
+  sessionID: string,
+  messageID: string,
+): boolean {
+  const userRow = db
+    .select({ id: MessageTable.id, time_created: MessageTable.time_created })
+    .from(MessageTable)
+    .where(
+      and(
+        eq(MessageTable.session_id, sessionID),
+        eq(MessageTable.id, messageID),
+        sql`json_extract(${MessageTable.data}, '$.role') = 'user'`,
+      ),
+    )
+    .get()
+  if (!userRow) return false
+
+  const newerUser = db
+    .select({ id: MessageTable.id })
+    .from(MessageTable)
+    .where(
+      and(
+        eq(MessageTable.session_id, sessionID),
+        sql`json_extract(${MessageTable.data}, '$.role') = 'user'`,
+        sql`(${MessageTable.time_created} > ${userRow.time_created} OR (${MessageTable.time_created} = ${userRow.time_created} AND ${MessageTable.id} > ${userRow.id}))`,
+      ),
+    )
+    .limit(1)
+    .get()
+  if (newerUser) return false
+
+  const hasAssistant = db
+    .select({ id: MessageTable.id })
+    .from(MessageTable)
+    .where(
+      and(
+        eq(MessageTable.session_id, sessionID),
+        sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
+        assistantAcceptsInputSql({ data: sql`${MessageTable.data}`, userMessageID: sql`${messageID}` }),
+      ),
+    )
+    .limit(1)
+    .get()
+  if (hasAssistant) return false
+
+  const stopped = db
+    .select({ id: MessageTable.id })
+    .from(MessageTable)
+    .where(and(eq(MessageTable.id, messageID), operatorInputStoppedSql(sql`${sessionID}`, sql`${messageID}`)))
+    .limit(1)
+    .get()
+  return !stopped
 }

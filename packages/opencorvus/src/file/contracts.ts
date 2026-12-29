@@ -14,7 +14,7 @@ export const Info = z
     path: z.string(),
     added: z.number().int(),
     removed: z.number().int(),
-    status: z.enum(["added", "deleted", "modified"]),
+    status: z.enum(["added", "deleted", "modified", "conflicted"]),
   })
   .meta({
     ref: "File",

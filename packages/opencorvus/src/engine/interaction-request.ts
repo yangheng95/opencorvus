@@ -77,12 +77,17 @@ export function insertEngineInteractionRequest(
     })
     .run()
   enqueueTaskNotice(db,input.taskID,id,input.externalID,()=>interactionNotice(input))
+  const toolName =
+    input.requestType === "permission" && typeof input.payload.toolName === "string" && input.payload.toolName.trim()
+      ? input.payload.toolName.trim()
+      : undefined
   EngineProtocol.emitInTransaction(
     Event.InteractionRequested,
     {
       taskID: input.taskID,
       interactionID: id,
       requestType: input.requestType,
+      ...(toolName ? { toolName } : {}),
       summary: input.eventSummary,
     },
     { source: input.eventSource },

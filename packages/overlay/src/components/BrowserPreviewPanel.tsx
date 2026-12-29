@@ -103,6 +103,33 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
     })
   }
 
+  const removeBookmarkWithFocusRecovery = (url: string, index: number, trigger: HTMLButtonElement) => {
+    const hadFocus = document.activeElement === trigger
+    updateBookmarks(url, true)
+    if (!hadFocus) return
+    queueMicrotask(() => {
+      const active = document.activeElement
+      const lostFocus =
+        !active ||
+        active === document.body ||
+        active === document.documentElement ||
+        !active.isConnected
+      if (!lostFocus) return
+      const remaining = refs.panelElement?.querySelectorAll<HTMLButtonElement>(
+        '[data-ui="browser-preview-bookmarks-bar"] .browser-live-tab > button:first-child:not(:disabled)',
+      )
+      if (remaining && remaining.length > 0) {
+        const nextIndex = Math.min(index, remaining.length - 1)
+        const target = remaining[nextIndex]
+        if (target?.isConnected) {
+          target.focus({ preventScroll: true })
+          return
+        }
+      }
+      recoverAddressFocus()
+    })
+  }
+
   const focusSiblingWebZoomControl = (trigger: HTMLButtonElement) => {
     const container = trigger.closest<HTMLElement>('[data-ui="browser-preview-web-zoom"]')
     queueMicrotask(() => {
@@ -456,10 +483,10 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
         <Show when={bookmarks().length > 0 && (stageKind() === "empty" || stageKind() === "web-iframe")}>
           <div class="browser-live-row browser-bookmarks" data-ui="browser-preview-bookmarks-bar">
             <For each={bookmarks()}>
-              {(item) => <div class="browser-live-tab">
+              {(item, index) => <div class="browser-live-tab">
                 <button type="button" title={item.url} disabled={!addressNavigationAvailable()} onClick={() => requestAddressNavigation(item.url)}>{item.title}</button>
                 <button type="button" aria-label={t("browser_preview.bookmark.delete", { title: item.title })}
-                  onClick={() => updateBookmarks(item.url, true)}><Icon name="close" size="compact" /></button>
+                  onClick={(event) => removeBookmarkWithFocusRecovery(item.url, index(), event.currentTarget)}><Icon name="close" size="compact" /></button>
               </div>}
             </For>
           </div>

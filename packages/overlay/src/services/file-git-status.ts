@@ -2,7 +2,7 @@ import { apiJson, captureApiAuthority, type ApiAuthority } from "./api"
 import { projectScopedPath } from "./project-directory"
 import { isWindowsPath, normalizeProjectFilePath, parentProjectPath } from "../utils/server-path"
 
-export type FileGitStatus = "added" | "modified" | "deleted"
+export type FileGitStatus = "added" | "modified" | "deleted" | "conflicted"
 
 export interface FileGitStatusEntry {
   path: string
@@ -34,10 +34,11 @@ const STATUS_PRIORITY: Record<FileGitStatus, number> = {
   deleted: 1,
   added: 2,
   modified: 3,
+  conflicted: 4,
 }
 
 function isFileGitStatus(value: unknown): value is FileGitStatus {
-  return value === "added" || value === "modified" || value === "deleted"
+  return value === "added" || value === "modified" || value === "deleted" || value === "conflicted"
 }
 
 function higherPriorityStatus(current: FileGitStatus | undefined, candidate: FileGitStatus): FileGitStatus {
@@ -50,13 +51,15 @@ function statusLookupKey(relativePath: string, directory: string): string {
   return isWindowsPath(directory) ? normalized.toLowerCase() : normalized
 }
 
-export function fileGitStatusLetter(status: FileGitStatus): "A" | "M" | "D" {
+export function fileGitStatusLetter(status: FileGitStatus): "A" | "M" | "D" | "U" {
+  if (status === "conflicted") return "U"
   if (status === "added") return "A"
   if (status === "deleted") return "D"
   return "M"
 }
 
 export function fileGitStatusLabelKey(status: FileGitStatus): string {
+  if (status === "conflicted") return "rsi.operation.conflict"
   if (status === "added") return "files.status.added"
   if (status === "deleted") return "files.status.deleted"
   return "files.status.modified"

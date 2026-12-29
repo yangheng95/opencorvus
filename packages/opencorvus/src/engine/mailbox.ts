@@ -8,7 +8,8 @@ import { ProjectTable } from "@/project/project.sql"
 import { PartTable, SessionTable } from "@/session/session.sql"
 import { unicodeSimpleCaseFold } from "@opencorvus-ai/util/unicode-search"
 import { Database, and, asc, desc, eq, inArray, or, sql } from "@/storage/db"
-import { EngineTaskTable } from "./engine.sql"
+import { EngineInteractionRequestTable, EngineTaskTable } from "./engine.sql"
+import { projectInteractionRowInTransaction } from "./store"
 import {
   MailboxAgentMessagePayload,
   MailboxAction,
@@ -38,6 +39,7 @@ const MailboxItem = z.object({
   evidenceLocators: EvidenceLocatorListSchema,
   progress: MailboxProgress.optional(),
   sourceAgentID: z.string().min(1),
+  toolName: z.string().min(1).optional(),
   expertSquadID: z.string().optional(),
   sessionID: z.string().optional(),
   taskID: z.string().min(1),
@@ -327,10 +329,39 @@ function systemMailboxSourceAgentID(
   return textField(payload, "agent") ?? event.source
 }
 
+function interactionPermissionToolNames(rows: readonly MailboxSourceRow[]): Map<string, string> {
+  const missingInteractionIDs: string[] = []
+  for (const row of rows) {
+    if (row.event.type !== "interaction.requested") continue
+    const payload = payloadRecord(row.event.payload)
+    if (textField(payload, "toolName")) continue
+    if (textField(payload, "requestType") !== "permission" && row.event.source !== "interaction.permission") continue
+    const interactionID = row.event.interaction_id ?? textField(payload, "interactionID")
+    if (interactionID) missingInteractionIDs.push(interactionID)
+  }
+  const uniqueIDs = [...new Set(missingInteractionIDs)]
+  if (uniqueIDs.length === 0) return new Map()
+  return Database.use((db) => {
+    const resolved = new Map<string, string>()
+    const stored = db
+      .select()
+      .from(EngineInteractionRequestTable)
+      .where(inArray(EngineInteractionRequestTable.id, uniqueIDs))
+      .all()
+    for (const entry of stored) {
+      const projected = projectInteractionRowInTransaction(db, entry)
+      const toolName = textField(payloadRecord(projected.payload), "toolName")
+      if (toolName) resolved.set(entry.id, toolName)
+    }
+    return resolved
+  })
+}
+
 function mailboxItemFromRow(input: {
   row: MailboxSourceRow
   state?: MailboxState
   settledOutcomes?: ReadonlyMap<string, string>
+  permissionToolNames?: ReadonlyMap<string, string>
 }): MailboxItem {
   const { event, taskTitle } = input.row
   const payload = payloadRecord(event.payload)
@@ -361,6 +392,12 @@ function mailboxItemFromRow(input: {
   const presentation = mailboxPresentation(event.type, payload)
   if (!presentation) throw new Error(`Unsupported mailbox source event ${event.type}`)
   const agent = systemMailboxSourceAgentID(event, payload)
+  const interactionID =
+    event.type === "interaction.requested" ? (event.interaction_id ?? textField(payload, "interactionID")) : undefined
+  const toolName =
+    event.type === "interaction.requested"
+      ? (textField(payload, "toolName") ?? (interactionID ? input.permissionToolNames?.get(interactionID) : undefined))
+      : undefined
   return MailboxItem.parse({
     id: event.id,
     eventType: event.type,
@@ -370,6 +407,7 @@ function mailboxItemFromRow(input: {
     body: systemMailboxBody(event.type, payload, input.settledOutcomes),
     evidenceLocators: evidenceLocatorList(payload, "evidenceLocators"),
     sourceAgentID: agent,
+    ...(toolName ? { toolName } : {}),
     sessionID: event.session_id ?? textField(payload, "sessionID") ?? textField(payload, "session_id"),
     taskID: protocolEventTaskID(event),
     taskTitle,
@@ -447,10 +485,11 @@ export function listMailbox(input: { view?: MailboxView; cursor?: MailboxCursor;
   for (let offset = 0; offset < pageRows.length; offset += batchSize) {
     const batch = pageRows.slice(offset, offset + batchSize)
     const settledOutcomes = settledAssistantOutcomes(batch)
+    const permissionToolNames = interactionPermissionToolNames(batch)
     for (const row of batch) {
-      const item = mailboxItemFromRow({ row, state: state.get(row.event.id), settledOutcomes })
+      const item = mailboxItemFromRow({ row, state: state.get(row.event.id), settledOutcomes, permissionToolNames })
       if (search) {
-        const fields = [item.subject, item.body, item.sourceAgentID, item.expertSquadID, item.taskTitle,
+        const fields = [item.subject, item.body, item.sourceAgentID, item.toolName, item.expertSquadID, item.taskTitle,
           item.taskDirectory, item.taskDirectory.replaceAll("\\", "/"), row.projectName]
         if (!fields.some((value) => typeof value === "string" && unicodeSimpleCaseFold(value).includes(search))) continue
       }

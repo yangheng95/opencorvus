@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js"
+import { formatNumber } from "../utils/i18n"
 import { createClipboardCopy } from "../components/ui/clipboard-copy"
 import type { createOverlayState } from "./overlay-state"
 import { RightDock, type RightDockTabBadge } from "../components/RightDock"
@@ -280,11 +281,11 @@ export function WorkspacePanels(props: { state: ReturnType<typeof createOverlayS
         }
         if (tab.panel === "goals") {
           const goals = boardStore.board?.goals
-          return goals && goals.length > 0 ? { text: String(goals.length) } : undefined
+          return goals && goals.length > 0 ? { text: formatNumber(goals.length) } : undefined
         }
         if (tab.panel === "requirements") {
           const reqs = boardStore.board?.requirements
-          return reqs && reqs.length > 0 ? { text: String(reqs.length) } : undefined
+          return reqs && reqs.length > 0 ? { text: formatNumber(reqs.length) } : undefined
         }
         return undefined
       }}

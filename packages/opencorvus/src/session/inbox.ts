@@ -139,6 +139,10 @@ export namespace SessionInbox {
       })
     }
     // Compare the same immutable fields we insert. Edits and moves only change the projection.
+    const metadata =
+      input.variant === null
+        ? { ...(input.metadata ?? {}), sessionInboxExplicitBaseVariant: true }
+        : input.metadata ?? null
     const content = {
       session_id: input.sessionID,
       request_id: input.requestID ?? null,
@@ -148,7 +152,7 @@ export namespace SessionInbox {
       model: input.model ?? null,
       variant: input.variant ?? null,
       parts: input.parts as unknown as Record<string, unknown>[],
-      metadata: input.metadata ?? null,
+      metadata,
     }
     const result = (() => {
       while (true) {

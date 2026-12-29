@@ -146,12 +146,18 @@ export async function status() {
   const paths = new Map<string, Info>()
   for (const row of rows) {
     const diff = stats.get(row.path)
-    const status = row.worktreeStatus === "D" || row.indexStatus === "D" ? "deleted"
-      : row.untracked || row.indexStatus === "A" || row.worktreeStatus === "A" ? "added" : "modified"
+    const status: Info["status"] = row.conflicted
+      ? "conflicted"
+      : row.worktreeStatus === "D" || row.indexStatus === "D"
+        ? "deleted"
+        : row.untracked || row.indexStatus === "A" || row.worktreeStatus === "A"
+          ? "added"
+          : "modified"
+    const existing = paths.get(row.path)
     paths.set(row.path, {
       path: row.path,
-      // A staged deletion and an untracked replacement share one physical path.
-      status: paths.has(row.path) ? "modified" : status,
+      // Unmerged conflict always dominates; otherwise a staged deletion and an untracked replacement share one physical path.
+      status: existing?.status === "conflicted" || status === "conflicted" ? "conflicted" : existing ? "modified" : status,
       added: diff?.additions ?? 0,
       removed: diff?.deletions ?? 0,
     })

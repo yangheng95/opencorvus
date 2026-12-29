@@ -2032,6 +2032,7 @@ export type EventInteractionRequested = {
     requestType: "permission" | "question"
     summary: string
     taskID: string
+    toolName?: string
   }
   type: "interaction.requested"
 }
@@ -3481,7 +3482,7 @@ export type File = {
   added: number
   path: string
   removed: number
-  status: "added" | "deleted" | "modified"
+  status: "added" | "deleted" | "modified" | "conflicted"
 }
 
 export type FileConflictError = {
@@ -32736,6 +32737,7 @@ export type MailboxListResponses = {
       taskDirectory: string
       taskID: string
       taskTitle: string
+      toolName?: string
     }>
     nextCursor: {
       createdAt: number
@@ -40721,7 +40723,7 @@ export type SessionCommandData = {
     messageID: string
     model?: string
     parts?: Array<TextPartInput | FilePartInput>
-    variant?: string
+    variant?: string | null
   }
   headers?: {
     /**
@@ -43315,7 +43317,7 @@ export type SessionInboxEnqueueData = {
      * Idempotency key for inbox acceptance. Reuse it when retrying the same submission. It is distinct from messageID on direct /message and /shell requests.
      */
     requestID?: string
-    variant?: string
+    variant?: string | null
     wakeup?: boolean
   }
   headers?: {
@@ -44267,7 +44269,7 @@ export type SessionPromptData = {
       providerID: string
     }
     parts: Array<TextPartInput | FilePartInput>
-    variant?: string
+    variant?: string | null
   }
   headers?: {
     /**

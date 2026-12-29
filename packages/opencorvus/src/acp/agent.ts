@@ -16,6 +16,7 @@ import { effectiveAcpSelection, resolveAcpPrimaryMode, resolvePersistedAcpPrimar
 import { mapAcpInvalidParamsError, mapAcpSessionLookupError, assertAcpInteractiveSession, assertAcpMutableSession, type AcpInteractiveOperation, type AcpMutableOperation } from "./session"
 import { parseAcpMcpServersRecord } from "./mcp-servers"
 import { isInteractivePublicSessionKind } from "@/mission/public-session-authority"
+import { withKeyedLock } from "@/util/lock"
 
 import { AcpPromptAgent } from "./agent-prompt"
 export { ACP_SUPPORTED_PROMPT_BLOCK_TYPES } from "./agent-prompt"
@@ -31,6 +32,7 @@ export namespace ACP {
   }
 
   export class Agent extends AcpPromptAgent implements ACPAgent {
+    private readonly selectionLocks = new Map<string, Promise<unknown>>()
 
     async initialize(params: InitializeRequest): Promise<InitializeResponse> {
       log.info("initialize", { protocolVersion: params.protocolVersion })
@@ -502,81 +504,85 @@ export namespace ACP {
       if (params.configId !== "model" || typeof params.value !== "string") {
         throw RequestError.invalidParams({ configId: params.configId, value: params.value })
       }
-      const session = this.sessionManager.get(parseAcpSessionID(params.sessionId))
-      const persisted = await this.sdk.session.get(
-        { sessionID: session.id, directory: session.cwd },
-        { throwOnError: false },
-      )
-      if (persisted.error !== undefined || !persisted.data) {
-        this.sessionManager.restore(session.id, undefined)
-        mapAcpSessionLookupError(
-          session.id,
-          "session.get",
-          persisted.error ?? new Error(`Session not found: ${session.id}`),
+      const sessionID = parseAcpSessionID(params.sessionId)
+      return withKeyedLock(this.selectionLocks, sessionID, async () => {
+        const session = this.sessionManager.get(sessionID)
+        const persisted = await this.sdk.session.get(
+          { sessionID: session.id, directory: session.cwd },
+          { throwOnError: false },
         )
-      }
-      assertAcpMutableSession(persisted.data, "session.set_config_option")
-      const providers = await this.sdk.config
-        .providers({ directory: session.cwd }, { throwOnError: true })
-        .then((x) => x.data!.providers)
+        if (persisted.error !== undefined || !persisted.data) {
+          this.sessionManager.restore(session.id, undefined)
+          mapAcpSessionLookupError(
+            session.id,
+            "session.get",
+            persisted.error ?? new Error(`Session not found: ${session.id}`),
+          )
+        }
+        assertAcpMutableSession(persisted.data, "session.set_config_option")
+        const providers = await this.sdk.config
+          .providers({ directory: session.cwd }, { throwOnError: true })
+          .then((x) => x.data!.providers)
 
-      const availableModels = buildAvailableModels(providers)
-      const selection = availableModels.get(params.value)
-      if (!selection) {
-        throw RequestError.invalidParams({ configId: params.configId, value: params.value })
-      }
-      const explicitVariant = selection.variant ?? null
-      this.sessionManager.setModel(session.id, selection.model)
-      this.sessionManager.setVariant(session.id, explicitVariant)
-      const effective = await effectiveAcpSelection({
-        ...session,
-        model: selection.model,
-        variant: explicitVariant,
+        const availableModels = buildAvailableModels(providers)
+        const selection = availableModels.get(params.value)
+        if (!selection) {
+          throw RequestError.invalidParams({ configId: params.configId, value: params.value })
+        }
+        const explicitVariant = selection.variant ?? null
+        this.sessionManager.setModel(session.id, selection.model)
+        this.sessionManager.setVariant(session.id, explicitVariant)
+        const committed = this.sessionManager.get(session.id)
+        const effective = await effectiveAcpSelection(committed)
+        const availableVariants = modelVariants(availableModels, effective.model)
+        const effectiveVariant =
+          effective.variant && availableVariants.includes(effective.variant) ? effective.variant : undefined
+        const baseModelId = `${effective.model.providerID}/${effective.model.modelID}`
+        const currentModelId = effectiveVariant ? `${baseModelId}/${effectiveVariant}` : baseModelId
+
+        return {
+          configOptions: modelConfigOptions(currentModelId, availableModels),
+          _meta: buildVariantMeta({
+            model: effective.model,
+            variant: effectiveVariant,
+            availableVariants,
+          }),
+        }
       })
-      const availableVariants = modelVariants(availableModels, effective.model)
-      const effectiveVariant =
-        effective.variant && availableVariants.includes(effective.variant) ? effective.variant : undefined
-      const baseModelId = `${effective.model.providerID}/${effective.model.modelID}`
-      const currentModelId = effectiveVariant ? `${baseModelId}/${effectiveVariant}` : baseModelId
-
-      return {
-        configOptions: modelConfigOptions(currentModelId, availableModels),
-        _meta: buildVariantMeta({
-          model: effective.model,
-          variant: effectiveVariant,
-          availableVariants,
-        }),
-      }
     }
 
     async setSessionMode(params: SetSessionModeRequest): Promise<SetSessionModeResponse | void> {
-      const session = this.sessionManager.get(parseAcpSessionID(params.sessionId))
-      const primarySurface = await this.loadPrimarySurface(session.cwd, session.id, undefined, {
-        mutableOperation: "session.set_mode",
+      const sessionID = parseAcpSessionID(params.sessionId)
+      return withKeyedLock(this.selectionLocks, sessionID, async () => {
+        const session = this.sessionManager.get(sessionID)
+        const primarySurface = await this.loadPrimarySurface(session.cwd, session.id, undefined, {
+          mutableOperation: "session.set_mode",
+        })
+        const availableModes = selectableAcpModes(primarySurface, session.modeId)
+        if (!availableModes.some((mode) => mode.id === params.modeId)) {
+          throw RequestError.invalidParams({
+            sessionId: session.id,
+            modeId: params.modeId,
+            availableModeIds: availableModes.map((mode) => mode.id),
+          }, "Requested primary assistant is not selectable for this session")
+        }
+        const modeId = resolveAcpPrimaryMode({
+          availableModes,
+          currentModeID: params.modeId,
+          defaultModeID: primarySurface.defaultModeID,
+        })
+        const providers = await this.sdk.config.providers({ directory: session.cwd }, { throwOnError: true })
+        const models = buildAvailableModels(providers.data.providers)
+        this.sessionManager.setMode(session.id, modeId)
+        const committed = this.sessionManager.get(session.id)
+        const { model, variant } = await effectiveAcpSelection(committed)
+        const options = modelVariants(models, model)
+        const base = `${model.providerID}/${model.modelID}`
+        await this.connection.sessionUpdate({ sessionId: session.id, update: {
+          sessionUpdate: "config_option_update",
+          configOptions: modelConfigOptions(variant && options.includes(variant) ? `${base}/${variant}` : base, models),
+        } })
       })
-      const availableModes = selectableAcpModes(primarySurface, session.modeId)
-      if (!availableModes.some((mode) => mode.id === params.modeId)) {
-        throw RequestError.invalidParams({
-          sessionId: session.id,
-          modeId: params.modeId,
-          availableModeIds: availableModes.map((mode) => mode.id),
-        }, "Requested primary assistant is not selectable for this session")
-      }
-      const modeId = resolveAcpPrimaryMode({
-        availableModes,
-        currentModeID: params.modeId,
-        defaultModeID: primarySurface.defaultModeID,
-      })
-      const { model, variant } = await effectiveAcpSelection({ ...session, modeId })
-      const providers = await this.sdk.config.providers({ directory: session.cwd }, { throwOnError: true })
-      const models = buildAvailableModels(providers.data.providers)
-      const options = modelVariants(models, model)
-      const base = `${model.providerID}/${model.modelID}`
-      this.sessionManager.setMode(session.id, modeId)
-      await this.connection.sessionUpdate({ sessionId: session.id, update: {
-        sessionUpdate: "config_option_update",
-        configOptions: modelConfigOptions(variant && options.includes(variant) ? `${base}/${variant}` : base, models),
-      } })
     }
 
   }

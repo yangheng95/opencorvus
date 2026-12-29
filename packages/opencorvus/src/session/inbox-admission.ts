@@ -31,7 +31,7 @@ import { SessionPromptState } from "./prompt/state"
 // when the original selection has since disappeared from the catalog.
 export async function preflightInboxSelection(
   session: Session.Info,
-  input: { requestID?: string; agent?: string; variant?: string; model?: SessionInbox.ModelSelection; wakeup?: boolean },
+  input: { requestID?: string; agent?: string; variant?: string | null; model?: SessionInbox.ModelSelection; wakeup?: boolean },
 ) {
   const layers = await EffectiveConfig.layers({ sessionID: session.id, expectedProjectID: session.projectID })
   const config = await layers.effective()
@@ -60,7 +60,11 @@ function entryToPromptInput(session: Session.Info, entry: SessionInbox.Entry): P
     author: entry.author,
     agent: entry.agent,
     ...(entry.model ? { model: entry.model } : {}),
-    ...(entry.variant ? { variant: entry.variant } : {}),
+    ...(entry.variant
+      ? { variant: entry.variant }
+      : entry.metadata?.sessionInboxExplicitBaseVariant === true
+        ? { variant: null }
+        : {}),
     ...(entry.metadata?.sessionInboxTools ? { tools: entry.metadata.sessionInboxTools as Record<string, boolean> } : {}),
     ...(entry.metadata?.sessionInboxIncludeMcpTools !== undefined
       ? { includeMcpTools: Boolean(entry.metadata.sessionInboxIncludeMcpTools) }

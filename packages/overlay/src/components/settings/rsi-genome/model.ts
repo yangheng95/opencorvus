@@ -38,6 +38,8 @@ export interface TriggerPolicyDraftValues {
   readonly cooldownHours: number
 }
 
+export const MAX_RSI_DAILY_BUDGET_USD = 100_000
+
 export function isBudgetDraftDirty(parsed: number | undefined, saved: number | undefined): boolean {
   return parsed !== undefined && saved !== undefined && parsed !== saved
 }

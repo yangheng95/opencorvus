@@ -464,7 +464,12 @@ export function createComposerSubmission(
         }
       }
       if (error instanceof DOMException && error.name === "AbortError") return
-      if (!(error instanceof ComposerMentionDirectiveError) && !(error instanceof ComposerCommandError)) {
+      const expectedSubmissionFailure =
+        error instanceof ComposerMentionDirectiveError ||
+        error instanceof ComposerCommandError ||
+        (error instanceof ApiError && error.status >= 400 && error.status < 500) ||
+        (error instanceof TypeError && !navigator.onLine)
+      if (!expectedSubmissionFailure) {
         console.error("[ChatComposer] submit failed", error)
       }
       if (accepted || dispatched) {

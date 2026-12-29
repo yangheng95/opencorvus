@@ -114,7 +114,7 @@ export namespace SessionCommand {
     model: z.string().optional(),
     arguments: z.string(),
     command: z.string(),
-    variant: z.string().trim().min(1).optional(),
+    variant: z.string().trim().min(1).nullable().optional(),
     /** Caller-owned durable facts merged onto the input Message (never part
      *  of the public route schema). */
     extra: z.record(z.string(), z.any()).optional(),

@@ -6,11 +6,10 @@ import { type JSX, createMemo, For, Match, Show, Switch } from "solid-js"
 import { activeSessionID, activeTaskID, boardStore } from "../store/board"
 import { retrySelectedTaskSelection, selectTask } from "../services/task"
 import { workLedgerSessionExecution } from "../services/work-ledger"
-import { formatNumber, t } from "../utils/i18n"
+import { t } from "../utils/i18n"
 import { restoreRightDockFocus } from "../utils/right-dock-focus"
 import { GoalList } from "./GoalGroup"
 import { RequirementsPanel } from "./RequirementsPanel"
-import { SurfaceHeader } from "./ui/SurfaceHeader"
 import { Feedback } from "./ui/Feedback"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
@@ -30,8 +29,6 @@ type TaskScopePanelID = "requirements" | "goals"
 
 interface TaskScopePanelShellProps {
   panelID: TaskScopePanelID
-  badgeId: string
-  badgeText: string
   children: JSX.Element
 }
 
@@ -115,17 +112,9 @@ function activeMissionContext() {
 
 function TaskScopePanelShell(props: TaskScopePanelShellProps) {
   const missionContext = createMemo(() => activeMissionContext())
-  const badge = () => (
-    <span id={props.badgeId} class="task-scope-panel__badge">
-      {props.badgeText}
-    </span>
-  )
 
   return (
     <div class="task-scope-panel" data-task-scope-panel={props.panelID}>
-      <Show when={activeTaskID() && props.badgeText}>
-        <SurfaceHeader variant="panel" data-ui="task-scope-toolbar" title={badge()} />
-      </Show>
       <div
         class="task-scope-panel__body right-dock-panel-body"
         data-right-dock-panel={props.panelID}
@@ -199,13 +188,9 @@ function TaskScopePanelShell(props: TaskScopePanelShellProps) {
 
 export function RequirementsBoardPanel() {
   const requirements = () => selectedTaskScopeBoard()?.requirements ?? []
-  const badgeText = createMemo(() => {
-    const rs = requirements()
-    return rs.length > 0 ? formatNumber(rs.length) : ""
-  })
 
   return (
-    <TaskScopePanelShell panelID="requirements" badgeId="requirementsBadge" badgeText={badgeText()}>
+    <TaskScopePanelShell panelID="requirements">
       <div id="requirementsSection" class="task-scope-panel__content" data-task-scope-content="requirements">
         <RequirementsPanel requirements={requirements()} />
       </div>
@@ -215,13 +200,9 @@ export function RequirementsBoardPanel() {
 
 export function GoalsBoardPanel() {
   const slices = () => selectedTaskScopeBoard()?.goals ?? []
-  const badgeText = createMemo(() => {
-    const goals = slices()
-    return goals.length > 0 ? formatNumber(goals.length) : ""
-  })
 
   return (
-    <TaskScopePanelShell panelID="goals" badgeId="goalsBadge" badgeText={badgeText()}>
+    <TaskScopePanelShell panelID="goals">
       <div
         id="goalsSection"
         class="task-scope-panel__content task-scope-panel__content--goals"

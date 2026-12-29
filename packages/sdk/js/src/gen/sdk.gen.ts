@@ -17229,7 +17229,7 @@ export class Inbox extends HeyApiClient {
       }
       parts: Array<TextPartInput | FilePartInput>
       requestID?: string
-      variant?: string
+      variant?: string | null
       wakeup?: boolean
     },
     options?: Options<never, ThrowOnError>,
@@ -17816,7 +17816,7 @@ export class Session4 extends HeyApiClient {
       messageID: string
       model?: string
       parts?: Array<TextPartInput | FilePartInput>
-      variant?: string
+      variant?: string | null
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -18273,7 +18273,7 @@ export class Session4 extends HeyApiClient {
         providerID: string
       }
       parts: Array<TextPartInput | FilePartInput>
-      variant?: string
+      variant?: string | null
     },
     options?: Options<never, ThrowOnError>,
   ) {

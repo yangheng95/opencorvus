@@ -6803,6 +6803,10 @@
               "taskID": {
                 "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                 "type": "string"
+              },
+              "toolName": {
+                "minLength": 1,
+                "type": "string"
               }
             },
             "required": [
@@ -12689,7 +12693,8 @@
             "enum": [
               "added",
               "deleted",
-              "modified"
+              "modified",
+              "conflicted"
             ],
             "type": "string"
           }
@@ -102127,6 +102132,10 @@
                           "taskTitle": {
                             "minLength": 1,
                             "type": "string"
+                          },
+                          "toolName": {
+                            "minLength": 1,
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -123282,8 +123291,15 @@
                     "type": "array"
                   },
                   "variant": {
-                    "minLength": 1,
-                    "type": "string"
+                    "anyOf": [
+                      {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -133062,8 +133078,15 @@
                     "type": "string"
                   },
                   "variant": {
-                    "minLength": 1,
-                    "type": "string"
+                    "anyOf": [
+                      {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "wakeup": {
                     "default": true,
@@ -135559,8 +135582,15 @@
                     "type": "array"
                   },
                   "variant": {
-                    "minLength": 1,
-                    "type": "string"
+                    "anyOf": [
+                      {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [

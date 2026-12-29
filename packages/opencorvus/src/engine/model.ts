@@ -186,6 +186,7 @@ export const Event = {
       taskID: Identifier.schema("task"),
       interactionID: Identifier.schema("interaction"),
       requestType: Interaction.shape.type,
+      toolName: z.string().min(1).optional(),
       summary: z.string(),
     }),
     { tier: 1, badge: true },

@@ -639,6 +639,8 @@ export function updatePartRow(
           const repeatGuard = parseRepeatCallGuardTelemetry(outcome.metadata?.[REPEAT_CALL_GUARD_METADATA_KEY])
           const capabilityRevealTools =
             part.tool === "capability_search" && outcome.outcome === "completed" ? options.addedProviderTools ?? 0 : 0
+          const toolEventTime =
+            typeof endMs === "number" && Number.isFinite(endMs) ? Math.max(message.timeCreated, endMs) : time
           SessionEventLog.appendInTransaction(db, {
             sessionID,
             kind: "tool_result",
@@ -655,7 +657,7 @@ export function updatePartRow(
               ...(capabilityRevealTools > 0 ? { capability_reveal_tools: capabilityRevealTools } : {}),
               ...(toolDurationMs !== undefined ? { duration_ms: toolDurationMs } : {}),
             },
-            timeCreated: time,
+            timeCreated: toolEventTime,
           })
           wrotePart = true
         }

@@ -2,7 +2,7 @@ import { Show, createUniqueId } from "solid-js"
 import { rsiProactiveBubblesEnabled, setRsiProactiveBubblesEnabled } from "../../../store/rsi-dock"
 import { rollbackRsiGenome, updateRsiPolicy } from "../../../services/rsi-genome"
 import { RsiInfoIcon } from "../RsiInfoIcon"
-import { localeTag, t } from "../../../utils/i18n"
+import { formatNumber, localeTag, t } from "../../../utils/i18n"
 import { isFormSubmitShortcut, isPlainEscapeKey } from "../../../utils/keyboard"
 import { Button } from "../../ui/Button"
 import { Icon } from "../../ui/Icon"
@@ -10,6 +10,7 @@ import { Switch } from "../../ui/Switch"
 import { TextField } from "../../ui/TextField"
 import { SettingsRow, SettingsSurface } from "../layout"
 import { type GenomeModel } from "./controller"
+import { MAX_RSI_DAILY_BUDGET_USD } from "./model"
 
 export function Preferences(input: { model: GenomeModel }) {
   const budgetErrorID = `${createUniqueId()}-budget-error`
@@ -236,7 +237,7 @@ export function Preferences(input: { model: GenomeModel }) {
               </div>
               <Show when={budgetValue() === undefined}>
                 <span id={budgetErrorID} class="rsi-qualify-error" role="alert">
-                  {t("rsi.policy.invalid_budget")}
+                  {t("rsi.policy.invalid_budget")} ({formatNumber(0)}–{formatNumber(MAX_RSI_DAILY_BUDGET_USD)})
                 </span>
               </Show>
             </div>

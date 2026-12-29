@@ -184,13 +184,17 @@ export async function preflightUserMessageModel(input: {
   const prior = input.carryVariantFrom
   const carried = prior?.model.providerID === model.providerID && prior.model.modelID === model.modelID
     ? prior.variant : undefined
-  const variant = prompt.variant ?? (runtime?.identityKind === "projected-worker"
-    ? configuredProjectedWorkerVariant(config, runtime)
-    : await configuredAgentVariant(identity.baseRole, input.layers)) ?? carried
+  const explicitBaseVariant = prompt.variant === null
+  const explicitNamedVariant = typeof prompt.variant === "string"
+  const variant = explicitBaseVariant
+    ? undefined
+    : (prompt.variant ?? (runtime?.identityKind === "projected-worker"
+        ? configuredProjectedWorkerVariant(config, runtime)
+        : await configuredAgentVariant(identity.baseRole, input.layers)) ?? carried)
   const full =
     input.requireAvailableModel || variant !== undefined
       ? await Provider.getModel(model.providerID, model.modelID, { config }).catch((error) => {
-          if (input.requireAvailableModel || prompt.variant !== undefined) throw error
+          if (input.requireAvailableModel || explicitNamedVariant) throw error
           log.warn("optional agent variant lookup failed", {
             sessionID: prompt.sessionID,
             agent: identity.agentID,
@@ -204,7 +208,7 @@ export async function preflightUserMessageModel(input: {
       : undefined
   return {
     model,
-    variant: full && resolveModelVariant(full, variant, prompt.variant !== undefined ? "prompt" : undefined),
+    variant: full && resolveModelVariant(full, variant, explicitNamedVariant ? "prompt" : undefined),
   }
 }
 
@@ -402,7 +406,7 @@ export async function materializeUserMessage(
       agent: input.agent,
       model: input.model && { ...input.model },
       messageID: input.messageID,
-      variant: input.variant,
+      variant,
     },
     {
       message: info,

@@ -141,6 +141,10 @@
   color: var(--diff-del-fg);
 }
 
+.oc-file-row__git-status[data-status="conflicted"] {
+  color: var(--bad);
+}
+
 .oc-file-row__git-dot {
   display: inline-block;
   width: calc(6px * var(--ui-scale));
@@ -159,5 +163,9 @@
 }
 
 .oc-file-row__git-dot[data-status="deleted"] {
+  background: var(--bad);
+}
+
+.oc-file-row__git-dot[data-status="conflicted"] {
   background: var(--bad);
 }

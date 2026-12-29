@@ -11,8 +11,8 @@ import {
 import { createRsiControl } from "../rsi-control"
 import { localeTag, t } from "../../../utils/i18n"
 import {
-  type DiffLoadState, type AssetSubmission, type AssetEditorState, ALL_MODULES, type TriggerKey, isBudgetDraftDirty,
-  isTriggerPolicyDirty,
+  type DiffLoadState, type AssetSubmission, type AssetEditorState, ALL_MODULES, type TriggerKey,
+  MAX_RSI_DAILY_BUDGET_USD, isBudgetDraftDirty, isTriggerPolicyDirty,
 } from "./model"
 
 export function createGenomeState() {
@@ -180,12 +180,13 @@ export function createGenomeState() {
     setAssetState({ status: "idle" })
   })
 
-  const MAX_RSI_DAILY_BUDGET_USD = 100_000
   const budgetValue = createMemo(() => {
     const pointer = activePointer()
     if (!pointer) return
     const raw = (budgets[budgetKey()] ?? String(pointer.dailyBudgetUsd)).trim()
-    if (!/^(?:\d+(?:\.\d{0,6})?|\.\d{1,6})$/.test(raw)) return
+    if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw)) return
+    const frac = raw.includes(".") ? raw.slice(raw.indexOf(".") + 1).replace(/0+$/, "") : ""
+    if (frac.length > 6) return
     const amount = Number(raw)
     if (!Number.isFinite(amount) || amount < 0 || amount > MAX_RSI_DAILY_BUDGET_USD) return
     if (Math.abs(amount * 1_000_000 - Math.round(amount * 1_000_000)) > 1e-6) return

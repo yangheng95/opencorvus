@@ -14,7 +14,10 @@ const sourceKeys = new Map([
   ["session.bridge", "mailbox.source.session_bridge"],
 ])
 
-type MailboxContent = Pick<MailboxItem, "sourceAgentID" | "body" | "taskTitle"> & { eventType?: string }
+type MailboxContent = Pick<MailboxItem, "sourceAgentID" | "body" | "taskTitle"> & {
+  eventType?: string
+  toolName?: string
+}
 
 type MailboxPresentation =
   | { kind: "authored"; body: string }
@@ -33,10 +36,11 @@ function systemSummary(item: MailboxContent): LocalizedFeedback | undefined {
     case "task.infrastructure.failed":
       return { key: "common.error" }
     case "interaction.requested":
-      // The mailbox projection carries the source, but no separate tool name.
       switch (item.sourceAgentID) {
         case "interaction.permission":
-          return { key: "interaction.icon.permission" }
+          return item.toolName
+            ? { key: "mailbox.permission_requested_summary", vars: { tool: item.toolName } }
+            : { key: "interaction.icon.permission" }
         case "interaction.question":
           return { key: "interaction.icon.question" }
         case "task-control.activity-reconciliation":
@@ -60,6 +64,14 @@ function systemDetail(item: MailboxContent, summary: LocalizedFeedback | undefin
   // Machine-generated English settlement strings duplicate the localized summary
   // with internal task/ingress IDs and should not be dumped verbatim in expanded view.
   if (item.eventType === "task.settled" && isMachineTaskSettlementBody(trimmed)) {
+    return undefined
+  }
+  if (
+    item.eventType === "interaction.requested" &&
+    item.sourceAgentID === "interaction.permission" &&
+    item.toolName &&
+    trimmed === `Permission requested: ${item.toolName}`
+  ) {
     return undefined
   }
   return formatMailboxDetailPreview(trimmed)
@@ -87,7 +99,15 @@ export interface MailboxSearchContext {
 export function matchesMailboxSearch(
   item: Pick<
     MailboxItem,
-    "subject" | "body" | "sourceAgentID" | "expertSquadID" | "taskTitle" | "taskDirectory" | "category" | "eventType"
+    | "subject"
+    | "body"
+    | "sourceAgentID"
+    | "expertSquadID"
+    | "taskTitle"
+    | "taskDirectory"
+    | "category"
+    | "eventType"
+    | "toolName"
   >,
   query: string,
   context: MailboxSearchContext,

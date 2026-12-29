@@ -67,7 +67,7 @@ export const HarnessOpSchema = z
         parts: z.array(z.record(z.string(), z.unknown())).min(1).optional(),
         agent: z.string().min(1).optional(),
         model: HarnessModelRefSchema.optional(),
-        variant: z.string().min(1).optional(),
+        variant: z.string().min(1).nullable().optional(),
         tools: z.record(z.string(), z.boolean()).optional(),
         includeMcpTools: z.boolean().optional(),
         format: z.record(z.string(), z.unknown()).optional(),
@@ -89,7 +89,7 @@ export const HarnessOpSchema = z
         author: z.string().min(1).optional(),
         agent: z.string().min(1).optional(),
         model: HarnessModelRefSchema.optional(),
-        variant: z.string().min(1).optional(),
+        variant: z.string().min(1).nullable().optional(),
         metadata: z.record(z.string(), z.unknown()).optional(),
         wakeup: z.boolean().optional(),
       })

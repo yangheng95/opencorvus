@@ -139,6 +139,7 @@ export function createDeliverySliceContractTools(input: { taskID: string; agentS
           },
         })
         createDecisionLog(taskID).append({
+          goalID: mutation.goalID,
           phase: "orchestrator",
           key: `added_goal_${mutation.goalID}`,
           value: `Added goal ${mutation.goalID}: ${goal.title}\n\nReason: ${reason}\n\nObjective: ${goal.objective}`,
@@ -188,6 +189,7 @@ export function createDeliverySliceContractTools(input: { taskID: string; agentS
           throw new Error(`Goal ${goalID} revision produced no Goal identity`)
         }
         createDecisionLog(taskID).append({
+          goalID: revision.goalID,
           phase: "orchestrator",
           key: `revised_goal_${revision.goalID}`,
           value: `Revised Goal ${goalID} as ${revision.goalID}. Fields: ${changed.join(", ")}.\n\nReason: ${toolInput.reason}`,
@@ -217,6 +219,7 @@ export function createDeliverySliceContractTools(input: { taskID: string; agentS
           }),
         })
         createDecisionLog(taskID).append({
+          goalID,
           phase: "orchestrator",
           key: `retracted_goal_${goalID}`,
           value: `Removed Goal ${goalID} from current GoalGraph: ${goal.title}\n\nReason: ${reason}\n\nProjection: ${JSON.stringify(removal.goalGraphProjectionArtifactLocator)}`,

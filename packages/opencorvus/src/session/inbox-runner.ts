@@ -6,6 +6,7 @@ import { RuntimeExecutionSettlement, type RuntimeExecutionReservation } from "@/
 import { Log } from "@/util/log"
 import { Session } from "./index"
 import { SessionInbox } from "./inbox"
+import { isStrandedDirectInputInTransaction } from "./inbox-replay"
 import { MessageStore } from "./message-store"
 import { SessionPrompt } from "./prompt/execution"
 import {
@@ -275,6 +276,90 @@ export namespace SessionInboxRunner {
       kind: "user_turn",
       directory,
       messageID: stranded.messageID,
+      reservation,
+      done,
+    })
+    return true
+  }
+
+  /**
+   * Re-drive a direct public user input stranded under a proven-dead prompt
+   * owner before its first assistant row existed. Re-verifies the exact dead
+   * owner authority inside the takeover transaction so concurrent same-identity
+   * client retries and startup recovery settle the input at most once.
+   */
+  export function recoverStrandedDirectInput(input: {
+    sessionID: string
+    directory: string
+    messageID: string
+    expectedAuthority: SessionPromptOwner.Authority
+  }): boolean {
+    const { sessionID, directory, messageID, expectedAuthority } = input
+    if (SessionInbox.isSessionArchived(sessionID)) return false
+    if (SessionPromptState.hasOwnedPromptInAnyDirectory(sessionID) || SessionPromptOwner.livePeer(sessionID)) {
+      return false
+    }
+    if (hasUndecidedStandalonePermissionWait({ sessionID })) return false
+    if (hasLocalTurnForInput(sessionID, directory, messageID)) return true
+    if (currentDrain(sessionID)) return true
+
+    const reservation = RuntimeExecutionSettlement.reserve(
+      "session_wake_loop",
+      `session-direct-stranded:${sessionID}:${messageID}`,
+    )
+    const cancellationBridge = SessionPromptState.bindWakeCancellation({
+      reservation,
+      sessionID,
+      directory,
+      surface: "session-direct-stranded-recovery",
+    })
+    const superseded = new Error(`Direct input ${messageID} recovery superseded before takeover`)
+
+    const run = async () => {
+      try {
+        await runWithInitializedIndependentProject({
+          directory,
+          signal: reservation.signal,
+          fn: async () => {
+            await SessionPrompt.withPromptOwnerCapture(
+              sessionID,
+              (owner, started) => {
+                if (started) cancellationBridge.captureOwner(owner)
+              },
+              () => SessionPrompt.loop({ sessionID, reply_to_message_id: messageID }),
+              (db) => {
+                reservation.signal.throwIfAborted()
+                const current = SessionPromptOwner.currentInTransaction(db, sessionID)
+                if (!SessionPromptOwner.sameAuthority(current, expectedAuthority)) throw superseded
+                if (SessionInbox.isSessionArchived(sessionID)) throw superseded
+                if (!isStrandedDirectInputInTransaction(db, sessionID, messageID)) throw superseded
+              },
+            )
+          },
+        })
+      } catch (error) {
+        if (error === superseded) return
+        if (isExecutionCancellationError(error) || isExecutionCancellationError(reservation.signal.reason)) {
+          log.info("stranded direct input recovery cancelled", { sessionID, messageID })
+          return
+        }
+        log.error("stranded direct input recovery failed", {
+          sessionID,
+          messageID,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+
+    const done = Promise.resolve()
+      .then(() => {
+        if (!reservation.signal.aborted) return run()
+      })
+      .finally(cancellationBridge.finish)
+    trackTurn(sessionID, {
+      kind: "user_turn",
+      directory,
+      messageID,
       reservation,
       done,
     })

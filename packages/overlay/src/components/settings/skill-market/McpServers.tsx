@@ -425,7 +425,7 @@ export function McpServers(input: { model: McpModel }) {
                                       if (action() === "mcp.authorize") {
                                         void handleMcpAuthorization(name(), displayName(), event.currentTarget)
                                       } else {
-                                        void handleMcpConnection(name(), action() === "mcp.disconnect")
+                                        void handleMcpConnection(name(), action() === "mcp.disconnect", event.currentTarget)
                                       }
                                     }}
                                   >
