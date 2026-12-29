@@ -442,7 +442,7 @@ function prepareRolloutMessages(
     return copiedMessage(id)
   }
   function rebindUser(source: Message.User, id: string): Message.User {
-    const { orderKey: _orderKey, ...rest } = source
+    const { orderKey: _orderKey, pendingDelivery: _pendingDelivery, ...rest } = source
     const user = { ...rest, id, sessionID: targetSessionID }
     if (user.extra) {
       const { controlRequest: _controlRequest, ...history } = user.extra
@@ -488,6 +488,10 @@ function prepareRolloutMessages(
         if (!local.has(entry.partID)) invalidRollout(`Copied Part ${entry.partID} is outside Message ${msg.id}`)
         return { ...entry, partID: partIdMap.get(entry.partID)! }
       })
+    } else if (info.role === "assistant") {
+      // Imported rollout assistant messages are historical evidence from their source bundle,
+      // never unfinished local executions owned by the target session (session.sql.ts:localAssistantSql).
+      info.copySources = []
     }
     const artifacts = prepareInteractiveArtifactCopies(msg.parts.flatMap(({ data }) =>
       data.type === "interactive-artifact" ? [data.artifactID] : [],
@@ -632,6 +636,25 @@ export function insertRolloutMessages(db: Database.TxOrDb, prepared: ReturnType<
     syncMessageInTransaction(db, id)
   }
   if (prepared.ordered.length > 0) {
+    const targetSessionID = prepared.ordered[0]!.info.sessionID
+    const existingSession = db
+      .select({ metadata: SessionTable.metadata })
+      .from(SessionTable)
+      .where(eq(SessionTable.id, targetSessionID))
+      .get()
+    const priorIDs = Array.isArray(existingSession?.metadata?.rolloutImportedMessageIDs)
+      ? existingSession.metadata.rolloutImportedMessageIDs.filter((id): id is string => typeof id === "string")
+      : []
+    const rolloutImportedMessageIDs = [...new Set([...priorIDs, ...prepared.ordered.map(({ info }) => info.id)])]
+    db.update(SessionTable)
+      .set({
+        metadata: {
+          ...(existingSession?.metadata ?? {}),
+          rolloutImportedMessageIDs,
+        },
+      })
+      .where(eq(SessionTable.id, targetSessionID))
+      .run()
     const chronological = [...prepared.ordered].sort(
       (left, right) => left.msg.time_created - right.msg.time_created || compareCanonicalStrings(left.info.id, right.info.id),
     )
@@ -639,7 +662,6 @@ export function insertRolloutMessages(db: Database.TxOrDb, prepared: ReturnType<
       chronological.map(({ info, parts, requests }) => rolloutEvidence(info, parts, requests)),
     )
     if (historical.found) {
-      const targetSessionID = chronological[0]!.info.sessionID
       const revision = chronological.reduce((max, entry) => Math.max(max, entry.msg.time_updated), Date.now())
       TodoStore.persistProjectionInTransaction(db, {
         sessionID: targetSessionID,

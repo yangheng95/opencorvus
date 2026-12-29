@@ -83,7 +83,28 @@ export function registerCommands(
   completing: boolean,
   activate: (options: Record<string, unknown>, command: string) => Promise<void>,
 ) {
-  cli.completion(completion.command, completing && completion.describe)
+  if (completing) {
+    cli.completion(completion.command, completion.describe)
+  } else {
+    cli.command({
+      command: completion.command,
+      describe: false,
+      builder(parser) {
+        return parser
+          .usage("$0 " + completion.command + "\n\n" + localized("completion", completion.describe))
+          .strict()
+          .check((argv) => {
+            if (argv._.length > 1) {
+              throw new Error(`Unknown argument: ${String(argv._[1])}`)
+            }
+            return true
+          })
+      },
+      handler() {
+        cli.showCompletionScript()
+      },
+    })
+  }
   cli.command({
     command: commands.interactive.command,
     describe: false,

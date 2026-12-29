@@ -2,17 +2,26 @@ import z from "zod"
 import { SkillNameSchema } from "./name"
 
 const PREFIX = "default/skill/"
+// Mirrors SkillNameSchema (non-empty, no path separators or line breaks, no leading/trailing whitespace)
+// using a portable JSON Schema 2020-12 regex without lookahead/lookbehind.
+const DEFAULT_SKILL_REF_PATTERN = /^default\/skill\/(?:[^\s/\\](?:[^/\\\r\n]*[^\s/\\])?)$/
 
-export const DefaultSkillRefSchema = z.string().superRefine((ref, context) => {
-  if (!ref.startsWith(PREFIX)) {
-    context.addIssue({ code: "custom", message: "Default skill ref must match default/skill/<name>" })
-    return
-  }
-  const parsed = SkillNameSchema.safeParse(ref.slice(PREFIX.length))
-  for (const issue of parsed.success ? [] : parsed.error.issues) {
-    context.addIssue({ code: "custom", message: `Default skill ref has invalid name: ${issue.message}` })
-  }
-})
+export const DefaultSkillRefSchema = z
+  .string()
+  .regex(DEFAULT_SKILL_REF_PATTERN, {
+    error: ({ input }) => {
+      if (typeof input !== "string" || !input.startsWith(PREFIX)) {
+        return "Default skill ref must match default/skill/<name>"
+      }
+      const parsed = SkillNameSchema.safeParse(input.slice(PREFIX.length))
+      const detail = parsed.success ? undefined : parsed.error.issues[0]?.message
+      return detail ? `Default skill ref has invalid name: ${detail}` : "Default skill ref must match default/skill/<name>"
+    },
+  })
+  .meta({
+    description: "Qualified default Skill reference in the form default/skill/<name>.",
+    examples: ["default/skill/code-review"],
+  })
 
 export type DefaultSkillRef = z.infer<typeof DefaultSkillRefSchema>
 

@@ -390,7 +390,7 @@ export const pendingReleases = new Map<string, PendingRelease>()
 // millisecond. Keep the original file occurrence across every release attempt.
 function worktreeRelease(authority: PromptState[string]["worktreeOwnerAuthority"]) {
   let captured: Map<string, string> | undefined
-  const release = () => ProjectGitLock.withLease(authority, async lease => {
+  const inspectMarkers = async () => {
     const snapshot = await Ownership.Worktree.snapshot(authority.primaryWorktreeDir)
     Ownership.Worktree.requireCompleteRelease({ released: [], integrity: snapshot.integrity })
     const markers = new Map<string, string>()
@@ -400,11 +400,25 @@ function worktreeRelease(authority: PromptState[string]["worktreeOwnerAuthority"
       if (!stat.isFile()) throw new Error(`Invalid Session marker ${entry.markerPath}`)
       markers.set(entry.markerPath, `${stat.dev}:${stat.ino}:${stat.birthtimeNs}:${readFileSync(entry.markerPath, "utf8")}`)
     }
-    lease.assertOwned()
-    captured ??= markers
-    if ([...markers].some(([path, occurrence]) => captured!.get(path) !== occurrence)) return
-    await releaseManagedWorktreeSessionOwner(authority)
-  })
+    return markers
+  }
+  const release = async () => {
+    // Fast-path sessions with no owned worktree markers without contending on ProjectGitLock,
+    // mirroring Ownership.Worktree.captureTaskRelease while preserving fail-closed observation.
+    const preflight = await inspectMarkers()
+    if (preflight.size === 0) {
+      captured ??= preflight
+      return
+    }
+    await ProjectGitLock.withLease(authority, async (lease) => {
+      const markers = await inspectMarkers()
+      lease.assertOwned()
+      captured ??= markers
+      if (markers.size === 0) return
+      if ([...markers].some(([path, occurrence]) => captured!.get(path) !== occurrence)) return
+      await releaseManagedWorktreeSessionOwner(authority)
+    })
+  }
   return { release, captured: () => captured !== undefined }
 }
 

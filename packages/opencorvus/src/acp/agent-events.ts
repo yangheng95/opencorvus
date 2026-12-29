@@ -526,6 +526,7 @@ export class AcpEvents {
     }
 
     if (part.state.status === "pending") return
+    const locations = toLocations(part.tool, part.state.input)
     if (part.state.status === "running") {
       const output = part.state.metadata?.output
       const content: ToolCallContent[] = []
@@ -542,7 +543,7 @@ export class AcpEvents {
             status: "in_progress",
             kind,
             title: part.tool,
-            locations: toLocations(part.tool, part.state.input),
+            locations,
             rawInput: part.state.input,
             ...(content.length > 0 && { content }),
           },
@@ -612,6 +613,7 @@ export class AcpEvents {
             toolCallId,
             status: "completed",
             kind,
+            locations,
             content,
             title: part.state.title,
             rawInput: part.state.input,
@@ -633,6 +635,7 @@ export class AcpEvents {
               toolCallId,
               status: "failed",
               kind,
+              locations,
               title: part.tool,
               rawInput: part.state.input,
               content: [{ type: "content", content: { type: "text", text: cause } }, ...committedEditDiffs(part)],

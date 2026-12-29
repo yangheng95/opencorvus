@@ -721,21 +721,20 @@ export namespace SkillMount {
       })
     }
     if (input.scope === "project") {
-      const currentProject = await Config.getProject()
+      const currentProjectPatch = await Config.getProject()
+      const currentCatalog = await EffectiveConfig.catalog()
       hadExistingOverride =
-        booleanLeaf(currentProject.skill_mounts, [input.expertSquadID, input.agentID, input.defaultSkillRef]) !== undefined
+        booleanLeaf(currentProjectPatch.skill_mounts, [input.expertSquadID, input.agentID, input.defaultSkillRef]) !== undefined
+      await validate(currentCatalog.projectConfig, currentCatalog.effectiveConfig)
       await Config.updateProjectPatch(patch, validate)
     } else {
       await Instance.provide({
         directory: await EffectiveConfig.capabilityProjectDirectory({ sessionID: input.sessionID }),
         fn: async () => {
-          const currentSession = await Session.getInProject({
-            sessionID: input.sessionID,
-            projectID: Instance.project.id,
-          })
-          const currentOverlay = Config.parseStoredOverlay(currentSession.metadata?.configOverlay)
+          const currentCatalog = await EffectiveConfig.catalog(input.sessionID)
           hadExistingOverride =
-            booleanLeaf(currentOverlay.skill_mounts, [input.expertSquadID, input.agentID, input.defaultSkillRef]) !== undefined
+            booleanLeaf(currentCatalog.sessionOverlay?.skill_mounts, [input.expertSquadID, input.agentID, input.defaultSkillRef]) !== undefined
+          await validate(currentCatalog.projectConfig, currentCatalog.effectiveConfig, currentCatalog.sessionOverlay)
           await Session.mergeConfigOverlayInProject(
             { sessionID: input.sessionID, projectID: Instance.project.id, patch: Config.Overlay.parse(patch) },
             validate,

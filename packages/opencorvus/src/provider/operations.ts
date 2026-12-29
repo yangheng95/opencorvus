@@ -1,3 +1,4 @@
+import { APICallError } from "ai"
 import { resolveLanguageRoute } from "./provider-language"
 import { globalStateFor } from "./provider-state"
 import { collectLLMText, NonReplayableLLMActivityPolicy } from "../llm/activity"
@@ -128,6 +129,11 @@ export const ProviderConnectionTestResult = z
     modelID: z.string(),
     message: z.string(),
     output: z.string().meta({ description: "Actual generated text, including text received before a failed test." }),
+    statusCode: z.number().int().min(100).max(599).optional(),
+    isRetryable: z.boolean().optional(),
+    errorKind: z
+      .enum(["quota_exceeded", "rate_limited", "auth_failed", "context_overflow", "api_error"])
+      .optional(),
   })
   .meta({ ref: "ProviderConnectionTestResult" })
 
@@ -571,6 +577,53 @@ export async function testProviderConnection(
     const authError = Auth.findReadError(error)
     if (authError) throw authError
     const cause = error instanceof Error && error.cause instanceof Error ? error.cause : undefined
+    const apiError = APICallError.isInstance(error)
+      ? error
+      : cause && APICallError.isInstance(cause)
+        ? cause
+        : undefined
+    if (apiError) {
+      const parsed = ProviderError.parseAPICallError({ providerID, error: apiError })
+      const quota = ProviderError.quotaExhaustedSignal({
+        statusCode: apiError.statusCode,
+        responseHeaders: apiError.responseHeaders,
+        responseBody: apiError.responseBody,
+        message: parsed.message,
+      })
+      const statusCode =
+        typeof apiError.statusCode === "number" &&
+        Number.isInteger(apiError.statusCode) &&
+        apiError.statusCode >= 100 &&
+        apiError.statusCode <= 599
+          ? apiError.statusCode
+          : undefined
+      const isRetryable = parsed.type === "context_overflow" ? false : parsed.isRetryable
+      const errorKind: NonNullable<ProviderConnectionTestResult["errorKind"]> =
+        parsed.type === "context_overflow"
+          ? "context_overflow"
+          : quota
+            ? "quota_exceeded"
+            : statusCode === 429
+              ? "rate_limited"
+              : statusCode === 401 || statusCode === 403
+                ? "auth_failed"
+                : "api_error"
+      return {
+        status: 200,
+        body: {
+          ok: false,
+          status: "error",
+          code: "request_failed",
+          providerID,
+          modelID: selectedModelID,
+          message: parsed.message,
+          output,
+          ...(statusCode !== undefined ? { statusCode } : {}),
+          isRetryable,
+          errorKind,
+        },
+      }
+    }
     const message = ProviderError.redactSensitiveProviderText(
       cause?.message || (error instanceof Error ? error.message : String(error)),
     )

@@ -192,8 +192,13 @@ async function planRewind(sessionID: string, targetMessageID: string, inspectPen
   }
 
   const after = messages.slice(targetIndex + 1)
-  // Copied transcripts retain evidence, not the source's file ownership.
-  const local = after.filter(msg => msg.info.copySources === undefined)
+  const importedMessageIDs = new Set(
+    Array.isArray(session.metadata?.rolloutImportedMessageIDs)
+      ? session.metadata.rolloutImportedMessageIDs.filter((id): id is string => typeof id === "string")
+      : [],
+  )
+  // Copied or rollout-imported transcripts retain evidence, not the source's file ownership.
+  const local = after.filter((msg) => msg.info.copySources === undefined && !importedMessageIDs.has(msg.info.id))
   await FileCheckpoints.recoverRewind(sessionID, publishRewind)
   const { records, eviction } = await FileCheckpoints.coverage(sessionID)
   const relevant = new Set(local.map(msg => msg.info.id))
