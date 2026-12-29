@@ -7,10 +7,14 @@ import { Database, NotFoundError, and, eq, sql } from "@/storage/db"
 import { AutomationRunTable, AutomationTable } from "../automation.sql"
 import { runtimeState, requireGlobalConversationCreator } from "./runtime-state"
 import { requireMissionSession } from "@/mission/session"
+import { isInteractivePublicSessionKind } from "@/mission/public-session-authority"
 import { assertMissionSchedulerOccurrenceAdmission } from "@/protocol/delivery"
 import type { SchedulerExecutionInactivityFence } from "../execution-inactivity"
 import { projectAutomationRunInTransaction, type AutomationRunRow, type AutomationRow } from "../automation-projection"
 import { SessionWake } from "@/session/wake"
+import { SessionRuntimeContractStore } from "@/session/runtime-contract"
+import { SessionRuntimeContractMissingError } from "@/session/runtime-contract-error"
+import { sessionKindRequiresRuntimeContract } from "@/session/runtime-contract-validation"
 import {
   ExecutionCancellationError,
   isExecutionCancellationError,
@@ -97,7 +101,7 @@ export async function resumeAutomationWake(
   )
   await receipt.activation
   const completion = await inactivityFence.runDelegated("Session owner reply completion", () => receipt.completion)
-  assertWakeCompleted(completion)
+  assertWakeCompleted(completion, session)
   return existing.sessionID
 }
 
@@ -105,20 +109,34 @@ export function operatorStoppedTarget(error: unknown, sessionID: string | null):
   return !!sessionID && isExecutionCancellationError(error) && isOperatorSessionStop(error.origin, sessionID)
 }
 
+export function automationSessionRequiresRuntimeContract(kind: Session.Info["kind"]): boolean {
+  // Public Session authority covers worker adapters and fixed roles such as the orchestrator.
+  // Root containers and Mission occurrences have separate admission rules.
+  if (kind === "root" || kind === "mission") return false
+  return sessionKindRequiresRuntimeContract(kind) || !isInteractivePublicSessionKind(kind)
+}
+
 class AutomationWakeFailure extends Error {
-  constructor(readonly completion: Extract<SessionWake.WakeCompletion, { ok: false }>) {
+  readonly permanent: boolean
+
+  constructor(completion: Extract<SessionWake.WakeCompletion, { ok: false }>, session: Session.Info) {
     super(`Scheduled Automation Session wake failed: ${completion.error}`)
+    // After activation SessionWake retains only the diagnostic and optional retryability.
+    // Check the actual binding for an undecided failure, preserving explicit provider decisions.
+    this.permanent =
+      completion.retryable === false ||
+      (completion.retryable === undefined &&
+        automationSessionRequiresRuntimeContract(session.kind) &&
+        !SessionRuntimeContractStore.get(session.id))
   }
 }
 
 export function isPermanentWakeFailure(error: unknown): boolean {
-  if (Worktree.NotGitError.isInstance(error)) return true
-  return error instanceof AutomationWakeFailure
-    ? error.completion.retryable === false
-    : SessionWake.failureRetryability(error) === false
+  if (Worktree.NotGitError.isInstance(error) || SessionRuntimeContractMissingError.isInstance(error)) return true
+  return error instanceof AutomationWakeFailure ? error.permanent : SessionWake.failureRetryability(error) === false
 }
 
-function assertWakeCompleted(completion: SessionWake.WakeCompletion): void {
+function assertWakeCompleted(completion: SessionWake.WakeCompletion, session: Session.Info): void {
   if (completion.ok) return
   if (completion.cancellation) {
     throw new ExecutionCancellationError({
@@ -128,7 +146,7 @@ function assertWakeCompleted(completion: SessionWake.WakeCompletion): void {
       origin: completion.cancellation,
     })
   }
-  throw new AutomationWakeFailure(completion)
+  throw new AutomationWakeFailure(completion, session)
 }
 
 function findExactAutomationWake(input: {
@@ -311,7 +329,7 @@ async function wakeSession(
   )
   await receipt.activation
   const completion = await inactivityFence.runDelegated("Session owner reply completion", () => receipt.completion)
-  assertWakeCompleted(completion)
+  assertWakeCompleted(completion, session)
   return receipt.sessionID
 }
 

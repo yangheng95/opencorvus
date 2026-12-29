@@ -12,6 +12,7 @@ import {
 import { ControlMessageInput, ControlMessageResult, PanelMessageStreamEvent } from "@/control/message-schema"
 import { PanelCapabilityQuery, PanelCapabilityResponse, panelCapabilities } from "@/panel/capability"
 import { Memory } from "@/memory"
+import { ProtectedProjectMemoryError } from "@/memory/project-memory"
 import { MemoryFileSchema, MemorySearchResultSchema } from "@/memory/types"
 import { Instance } from "@/project/instance"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
@@ -293,6 +294,10 @@ export function PanelRoutes() {
               description: "Deleted",
               content: { "application/json": { schema: resolver(z.object({ ok: z.boolean() })) } },
             },
+            403: namedErrorResponse(
+              "Protected project memory document cannot be deleted",
+              ProtectedProjectMemoryError.Schema,
+            ),
             ...errors(400, 404),
           },
         }),

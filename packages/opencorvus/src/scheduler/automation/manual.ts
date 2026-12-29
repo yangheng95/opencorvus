@@ -34,17 +34,24 @@ import { executeDueFire } from "./poll"
  * definition revision. The original frontier owns any remaining recovery. */
 function manualApiRunReceipt(id: string, fireID: string): AutomationRunView[] | undefined {
   const fire = Database.transaction((db) => {
-    const current = latestAutomationDefinitionInTransaction(db, id)
-    if (!current || current.kind === "delay") throw new NotFoundError({ message: `Automation not found: ${id}` })
     const stored = db.select().from(AutomationFireTable).where(eq(AutomationFireTable.id, fireID)).get()
-    if (!stored) return undefined
+    if (!stored) {
+      const current = latestAutomationDefinitionInTransaction(db, id)
+      if (!current || current.kind === "delay") throw new NotFoundError({ message: `Automation not found: ${id}` })
+      return undefined
+    }
     const owner = db
-      .select({ id: AutomationTable.definition_id })
+      .select({ id: AutomationTable.definition_id, kind: AutomationTable.kind })
       .from(AutomationTable)
       .where(eq(AutomationTable.id, stored.automation_revision_id))
       .get()
-    if (owner?.id !== id || stored.origin !== "manual_api") {
-      throw new Error(`Automation ${id} has conflicting ownership for manual Fire ${fireID}`)
+    if (owner?.kind === "delay") throw new NotFoundError({ message: `Automation not found: ${id}` })
+    if (owner?.id !== id || owner.kind !== "recurring" || stored.origin !== "manual_api") {
+      throw new AutomationRunningConflictError({
+        message: `Automation ${id} has conflicting ownership for manual Fire ${fireID}`,
+        automationID: id,
+        fireID,
+      })
     }
     return projectAutomationFireInTransaction(db, stored)
   })

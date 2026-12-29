@@ -1,9 +1,23 @@
 import z from "zod"
+import { NamedError } from "@opencorvus-ai/util/error"
 import { Identifier } from "@/id/id"
 import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import { canonicalDigestSource, canonicalJSONValue } from "@/util/canonical-digest"
 import { PersistedWakeReplay } from "@/session/persisted-wake-replay"
 import { MissionOperatorWakeReason } from "./operator-wake-reason"
+
+export const MissionExecutionOccurrenceConflictError = NamedError.create(
+  "MissionExecutionOccurrenceConflictError",
+  z
+    .object({
+      message: z.string(),
+      missionID: z.string().min(1),
+      sessionID: z.string().min(1),
+      requestID: z.string().min(1),
+      winningEventID: z.string().min(1).optional(),
+    })
+    .strict(),
+)
 
 export interface WakeAdmissionTypes {}
 type MissionExecutionClosure = WakeAdmissionTypes["closure"]
@@ -303,7 +317,13 @@ export function wakeAdmission(ops: WakeAdmissionTypes["operations"]) {
                 reason: pending ? "changed" : "missing",
               })
             }
-            throw new Error(`Mission ${input.missionID} execution occurrence changed before operator wake commit`)
+            throw new MissionExecutionOccurrenceConflictError({
+              message: `Mission ${input.missionID} execution occurrence changed before operator wake commit`,
+              missionID: input.missionID,
+              sessionID: input.sessionID,
+              requestID: input.requestID,
+              winningEventID: before?.eventID,
+            })
           }
           if (before) {
             if (before.state !== "closed") {

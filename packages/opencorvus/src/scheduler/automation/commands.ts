@@ -40,7 +40,7 @@ import { ProjectTable } from "@/project/project.sql"
 import { Worktree } from "@/worktree"
 import { Config } from "@/config/config"
 import { Provider } from "@/provider/provider"
-import { runInTargetProject } from "./wake"
+import { automationSessionRequiresRuntimeContract, runInTargetProject } from "./wake"
 import { currentControlLeaseInTransaction } from "@/engine/control-lease"
 import { assertSchedulerProjectOwner } from "../project-owner"
 import { appendAutomationTombstoneInTransaction } from "./tombstone"
@@ -553,6 +553,15 @@ async function assertPublicInput(
           code: "custom",
           path: ["target", "sessionId"],
           message: "Root container sessions cannot be targeted by an automation",
+        },
+      ])
+    }
+    if (!allowMissingTarget && automationSessionRequiresRuntimeContract(session.kind)) {
+      throw new z.ZodError([
+        {
+          code: "custom",
+          path: ["target", "sessionId"],
+          message: "Scheduled automations cannot target Task sessions that require an external runtime contract",
         },
       ])
     }

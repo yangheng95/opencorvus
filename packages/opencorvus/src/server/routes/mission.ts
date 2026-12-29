@@ -1,4 +1,5 @@
 import { dispatchMissionDraft, missionWakePatch } from "@/mission/dispatch"
+import { MissionExecutionOccurrenceConflictError } from "@/mission/execution-wake-admission"
 import { hasAuthoredInput } from "@/control/message-schema"
 import { MissionSessionAuthorityError } from "@/mission/public-session-authority"
 import { type Context } from "hono"
@@ -469,10 +470,11 @@ export function MissionRoutes() {
           ),
           ...errors(404),
           409: namedErrorResponse(
-            "Mission execution is still completing its durable close operation",
+            "Mission wake conflicts with the current execution occurrence or an accepted input",
             "MissionExecutionClosingError",
             "MissionExecutionWakeClosedError",
             "MissionExecutionWakeInputConflictError",
+            MissionExecutionOccurrenceConflictError.Schema,
             "AttachmentMediaTypeConflictError",
           ),
           410: {

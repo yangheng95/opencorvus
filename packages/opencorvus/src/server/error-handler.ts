@@ -244,6 +244,7 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["MissionExecutionClosingError", 409],
   ["MissionExecutionWakeClosedError", 409],
   ["MissionExecutionWakeInputConflictError", 409],
+  ["MissionExecutionOccurrenceConflictError", 409],
   ["MissionDispatchDraftConflictError", 409],
   ["MissionDraftEditConflictError", 409],
   ["MissionDraftCreationConflictError", 409],

@@ -1,8 +1,9 @@
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
+import { nonBlankUnicodeString } from "@/util/unicode-schema"
 
 const nonBlankToken = (name: string, max = 200) =>
-  z.string().regex(/\S/, `${name} must contain non-whitespace characters`).trim().min(1).max(max)
+  nonBlankUnicodeString({ maxLength: max, blankMessage: `${name} must contain non-whitespace characters` })
 
 export const ContinuousGoalOwnerID = nonBlankToken("ownerID")
 
@@ -20,14 +21,14 @@ const ContinuousGoalLimits = z
   .strict()
 export const ContinuousGoalCreate = ContinuousGoalLimits.extend({
   requestID: nonBlankToken("requestID"),
-  objective: z.string().regex(/\S/, "objective must contain non-whitespace characters").trim().min(1).max(16_000),
+  objective: nonBlankToken("objective", 16_000),
 }).strict()
 export const ContinuousGoalUpdate = ContinuousGoalLimits.extend({
   requestID: nonBlankToken("requestID"),
   goalID: nonBlankToken("goalID"),
   expectedRevision: nonBlankToken("expectedRevision"),
   status: z.enum(["active", "paused", "blocked", "complete"]),
-  reason: z.string().regex(/\S/, "reason must contain non-whitespace characters").trim().min(1).max(4_000),
+  reason: nonBlankToken("reason", 4_000),
 }).strict()
 export const ContinuousGoalView = z
   .object({

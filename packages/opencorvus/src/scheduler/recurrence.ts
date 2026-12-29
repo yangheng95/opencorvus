@@ -17,7 +17,6 @@ export const InvalidAutomationRecurrenceError = NamedError.create(
  * representation used by Codex Scheduled Automations and this service.
  */
 export namespace Recurrence {
-  const DTSTART_PATTERN = /^DTSTART(?:(?:;TZID=([^:]+)):(\d{8}T\d{6})|:(\d{8}T\d{6}Z))$/im
   const RRULE_PATTERN = /^RRULE:/im
   const ALLOWED_RULE_PARTS = new Set([
     "FREQ",
@@ -79,7 +78,8 @@ export namespace Recurrence {
           invalid(rule, "DTSTART requires an anchored date-time value, not VALUE=DATE")
         }
         valueType = normalizedValue
-        canonicalParams.push(`VALUE=${normalizedValue}`)
+        // DATE-TIME is the implicit DTSTART type and rrule expects the implicit spelling.
+        if (property !== "DTSTART") canonicalParams.push(`VALUE=${normalizedValue}`)
       } else {
         invalid(rule, `Unsupported ${property} parameter: ${key}`)
       }
@@ -87,20 +87,15 @@ export namespace Recurrence {
     if (hasTimeZone && valueType === "DATE") {
       invalid(rule, `${property} cannot combine TZID with VALUE=DATE`)
     }
-    return { prefix: `${property};${canonicalParams.join(";")}`, hasTimeZone, tzid, valueType }
+    return { prefix: [property, ...canonicalParams].join(";"), hasTimeZone, tzid, valueType }
   }
 
   function parseRaw(rule: string) {
     const normalized = rule.replace(/\r\n?/g, "\n").trim()
     if (!normalized) invalid(rule, "Recurrence rule is required")
-    const start = normalized.match(DTSTART_PATTERN)
-    if (normalized.split("\n").filter(line => /^DTSTART[:;]/i.test(line)).length !== 1)
-      invalid(rule, "Recurrence requires exactly one DTSTART")
-    if (!start) {
-      invalid(rule, "RFC 5545 recurrence requires an anchored DTSTART with TZID or UTC Z suffix")
-    }
     if (!RRULE_PATTERN.test(normalized)) invalid(rule, "RFC 5545 recurrence requires an RRULE")
     const canonicalLines: string[] = []
+    let hasStart = false
     for (const line of normalized.split("\n")) {
       const separator = line.indexOf(":")
       if (separator === -1) invalid(rule, "Invalid RFC 5545 property line: " + line)
@@ -113,8 +108,14 @@ export namespace Recurrence {
           property,
           prefix,
         )
+        const dates = value.split(",")
+        if (property === "DTSTART") {
+          if (hasStart) invalid(rule, "Recurrence requires exactly one DTSTART")
+          if (dates.length !== 1) invalid(rule, "DTSTART requires exactly one date-time value")
+          hasStart = true
+        }
         const canonicalDates: string[] = []
-        for (const date of value.split(",")) {
+        for (const date of dates) {
           const upperDate = date.toUpperCase()
           if (hasTimeZone && upperDate.endsWith("Z")) {
             invalid(rule, `${property} cannot combine TZID with UTC Z suffix: ${date}`)
@@ -217,8 +218,7 @@ export namespace Recurrence {
       }
       canonicalLines.push(line)
     }
-    const timeZone = start[1]
-    if (timeZone) assertTimeZone(rule, timeZone)
+    if (!hasStart) invalid(rule, "Recurrence requires exactly one DTSTART")
     try {
       return rrulestr(canonicalLines.join("\n"))
     } catch (error) {
@@ -600,8 +600,8 @@ export namespace Recurrence {
           ? line.replace(/\bUNTIL=(\d{8}T\d{6})(?!Z)\b/gi, "UNTIL=$1Z")
           : line,
       )
-    const first = lines.findIndex(line => DTSTART_PATTERN.test(line))
-    return lines.filter((line, index) => index === first || !DTSTART_PATTERN.test(line)).join("\n")
+    const first = lines.findIndex(line => /^DTSTART[:;]/i.test(line))
+    return lines.filter((line, index) => index === first || line !== lines[first]).join("\n")
   }
 
   function assertCalendarDate(rule: string, value: string, property = "calendar date", timeZone?: string) {
