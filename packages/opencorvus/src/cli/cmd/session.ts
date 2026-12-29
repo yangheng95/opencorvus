@@ -220,7 +220,19 @@ const SessionRewindCommand = cmd({
         describe: t("rewindJSON"),
         default: false,
       })
-      .option("dir", targetOptions.dir),
+      .option("dir", targetOptions.dir)
+      .check((args) => {
+        const parsedSession = Identifier.schema("session").safeParse(args.sessionID)
+        if (!parsedSession.success) {
+          throw new CliValidationTypeError(
+            `Invalid sessionID: ${parsedSession.error.issues[0]?.message ?? "Invalid canonical session identifier"}`,
+          )
+        }
+        if (!Identifier.isCanonical("message", args.to)) {
+          throw new CliValidationTypeError("Invalid --to message ID: Invalid canonical message identifier")
+        }
+        return true
+      }),
   handler: async (args) => {
     const { SessionRewind } = await import("../../session/rewind")
     const { bootstrap } = await import("../bootstrap")

@@ -2,7 +2,7 @@ import { etag } from "hono/etag"
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
-import { HttpTaskHistoryQuery, HttpTaskTranscriptQuery, HttpTaskSessionQuery } from "../query-schema"
+import { HttpEmptyQuery, HttpTaskHistoryQuery, HttpTaskTranscriptQuery, HttpTaskSessionQuery } from "../query-schema"
 import z from "zod"
 import {
   conversationLiveWatermark,
@@ -99,6 +99,7 @@ export function TaskConversationRoutes() {
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
+      validator("query", HttpEmptyQuery),
       etag({ weak: true }),
       async (c) => {
         const { taskID } = c.req.valid("param")

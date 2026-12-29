@@ -168,6 +168,7 @@ export const GlobalProviderRoutes = lazy(() =>
           503: AuthReadUnavailableResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", ProviderDiscovery.ActivationInput),
       async (c) => {
         try {
@@ -205,6 +206,7 @@ export const GlobalProviderRoutes = lazy(() =>
           ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "json",
         z
@@ -266,6 +268,7 @@ export const GlobalProviderRoutes = lazy(() =>
           ),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", McpDiscovery.ImportInput),
       async (c) => {
         try {
@@ -297,6 +300,7 @@ export const GlobalProviderRoutes = lazy(() =>
           ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", McpDiscovery.DismissInput),
       async (c) => {
         return c.json(await McpDiscovery.dismiss(c.req.valid("json")))
@@ -320,6 +324,7 @@ export const GlobalProviderRoutes = lazy(() =>
           ),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("param", z.object({ providerID: z.string() })),
       validator("json", ProviderAuthMethodInput),
       async (c) => {
@@ -349,6 +354,7 @@ export const GlobalProviderRoutes = lazy(() =>
           503: AuthReadUnavailableResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("param", z.object({ providerID: z.string() })),
       validator("json", ProviderAuthMethodInput),
       async (c) => {
@@ -386,6 +392,7 @@ export const GlobalProviderRoutes = lazy(() =>
           503: AuthReadUnavailableResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("param", z.object({ providerID: z.string() })),
       validator("json", ProviderAuthMethodInput),
       async (c) => {
@@ -413,6 +420,7 @@ export const GlobalProviderRoutes = lazy(() =>
           503: AuthReadUnavailableResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("param", z.object({ providerID: z.string() })),
       validator("json", z.object({ method: ProviderAuthMethodIndex, flowID: ProviderOAuthFlowStore.FlowID }).strict()),
       async (c) => {
@@ -443,6 +451,7 @@ export const GlobalProviderRoutes = lazy(() =>
           503: AuthReadUnavailableResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("param", z.object({ providerID: z.string() })),
       validator(
         "json",

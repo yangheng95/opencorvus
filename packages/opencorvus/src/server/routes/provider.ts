@@ -137,6 +137,7 @@ export const ProviderRoutes = lazy(() =>
           503: AuthReadUnavailableResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", ProviderDiscovery.ActivationInput),
       async (c) => {
         try {
@@ -174,6 +175,7 @@ export const ProviderRoutes = lazy(() =>
           ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "json",
         z
@@ -325,6 +327,7 @@ export const ProviderRoutes = lazy(() =>
           503: AuthReadUnavailableResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", DiscoverProviderModelsInput),
       async (c) => {
         const result = await discoverProviderModels(c.req.valid("json"), {
@@ -402,6 +405,7 @@ export const ProviderRoutes = lazy(() =>
           ),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "param",
         z.object({
@@ -441,6 +445,7 @@ export const ProviderRoutes = lazy(() =>
           503: AuthReadUnavailableResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "param",
         z.object({
@@ -484,6 +489,7 @@ export const ProviderRoutes = lazy(() =>
           503: AuthReadUnavailableResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "param",
         z.object({
@@ -521,6 +527,7 @@ export const ProviderRoutes = lazy(() =>
           503: AuthReadUnavailableResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("param", z.object({ providerID: z.string() })),
       validator("json", z.object({ method: ProviderAuthMethodIndex, flowID: ProviderOAuthFlowStore.FlowID }).strict()),
       async (c) => {
@@ -555,6 +562,7 @@ export const ProviderRoutes = lazy(() =>
           503: AuthReadUnavailableResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "param",
         z.object({

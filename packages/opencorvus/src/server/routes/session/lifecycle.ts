@@ -99,6 +99,7 @@ export function SessionLifecycleRoutes() {
           ...errors(400, 404),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "param",
         z.object({
@@ -127,6 +128,7 @@ export function SessionLifecycleRoutes() {
           ...errors(400, 404),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "param",
         z.object({
@@ -155,6 +157,7 @@ export function SessionLifecycleRoutes() {
           ...errors(400, 404),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "param",
         z.object({
@@ -181,6 +184,7 @@ export function SessionLifecycleRoutes() {
           ...errors(400, 404),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "param",
         z.object({
@@ -297,6 +301,7 @@ export function SessionLifecycleRoutes() {
           },
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", Session.create.schema.strict()),
       async (c) => {
         const input = c.req.valid("json")
@@ -558,11 +563,12 @@ export function SessionLifecycleRoutes() {
                 },
               },
             ],
-          }),
+          })
+          .optional(),
       ),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
-        const body = c.req.valid("json")
+        const body = c.req.valid("json") ?? {}
         const requestID = resolveIdempotentRequestID(c, body.requestID)
         const session = await assertActiveProjectSession(sessionID)
         if (body.purpose !== "side-chat") {

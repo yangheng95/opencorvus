@@ -11,6 +11,7 @@ import {
 } from "@/browser-use/protocol"
 import { getBrowserUseService } from "@/browser-use/service"
 import { BAD_REQUEST_SCHEMA, errors } from "../error"
+import { HttpEmptyQuery } from "../query-schema"
 import { assertActiveProjectSession } from "../active-project-session"
 import { validator } from "../validator"
 
@@ -136,6 +137,7 @@ export function BrowserRoutes() {
           ...browserErrors(),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", OpenRequest),
       async (c) => {
         const { sessionID, ...body } = c.req.valid("json")
@@ -191,10 +193,10 @@ export function BrowserRoutes() {
       }),
       validator("param", BrowserSessionPath),
       validator("query", OperatorScope),
-      validator("json", BrowserOperatorNewTab),
+      validator("json", BrowserOperatorNewTab.optional()),
       (c) => {
         return operate(c, c.req.valid("query").sessionID, {
-          action: "newTab", ...c.req.valid("param"), body: c.req.valid("json"),
+          action: "newTab", ...c.req.valid("param"), body: c.req.valid("json") ?? {},
         })
       },
     )
@@ -318,10 +320,10 @@ export function BrowserRoutes() {
       }),
       validator("param", BrowserSessionPath),
       validator("query", OperatorScope),
-      validator("json", BrowserDevToolsClearInput),
+      validator("json", BrowserDevToolsClearInput.optional()),
       (c) => {
         return operate(c, c.req.valid("query").sessionID, {
-          action: "devtoolsClear", ...c.req.valid("param"), body: c.req.valid("json"),
+          action: "devtoolsClear", ...c.req.valid("param"), body: c.req.valid("json") ?? {},
         })
       },
     )
@@ -375,10 +377,10 @@ export function BrowserRoutes() {
       }),
       validator("param", BrowserSessionPath),
       validator("query", OperatorScope),
-      validator("json", BrowserOperatorScreenshot),
+      validator("json", BrowserOperatorScreenshot.optional()),
       (c) => {
         return operate(c, c.req.valid("query").sessionID, {
-          action: "screenshot", ...c.req.valid("param"), body: c.req.valid("json"),
+          action: "screenshot", ...c.req.valid("param"), body: c.req.valid("json") ?? {},
         })
       },
     )

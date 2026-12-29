@@ -20,7 +20,7 @@ import { ExpertSquadCatalogPageSchema, ExpertSquadCatalogSearchQuerySchema } fro
 import { MissionSkillCatalog } from "@/mission-skill/catalog"
 import { Skill } from "@/skill"
 import { UsageStats } from "@/usage"
-import { decimalCursor, httpQueryLimitWithDefault } from "../query-schema"
+import { decimalCursor, HttpEmptyQuery, httpQueryLimitWithDefault } from "../query-schema"
 import { GlobalAutomationRoutes } from "./global-automations"
 
 // Only the outer Basic auth verifier grants this request-local capability.
@@ -66,21 +66,25 @@ const GlobalConversationCreateRequest = z
   })
   .strict()
 
-const HttpPublicationListQuery = z.object({
-  projectID: z.string().min(1),
-  after: z.string().optional(),
-  limit: httpQueryLimitWithDefault(64, 32),
-})
+const HttpPublicationListQuery = z
+  .object({
+    projectID: z.string().min(1),
+    after: z.string().optional(),
+    limit: httpQueryLimitWithDefault(64, 32),
+  })
+  .strict()
 
-const HttpPublicationReadQuery = z.object({
-  projectID: z.string().min(1),
-  occurrenceID: z.string().min(1),
-  field: z.enum(["properties", "causation"]).default("properties"),
-  byteOffset: decimalCursor(z.number().int().min(0).default(0)),
-  section: z.enum(["deliveries", "receipts", "attempts", "phases", "leases", "grants"]).default("receipts"),
-  offset: decimalCursor(z.number().int().min(0).default(0)),
-  limit: httpQueryLimitWithDefault(64, 32),
-})
+const HttpPublicationReadQuery = z
+  .object({
+    projectID: z.string().min(1),
+    occurrenceID: z.string().min(1),
+    field: z.enum(["properties", "causation"]).default("properties"),
+    byteOffset: decimalCursor(z.number().int().min(0).default(0)),
+    section: z.enum(["deliveries", "receipts", "attempts", "phases", "leases", "grants"]).default("receipts"),
+    offset: decimalCursor(z.number().int().min(0).default(0)),
+    limit: httpQueryLimitWithDefault(64, 32),
+  })
+  .strict()
 
 const GlobalComposerReferencesResponse = z
   .object({
@@ -177,6 +181,7 @@ export function globalConversationRoutes() {
           410: namedErrorResponse("The accepted Chat or its carrying project is unavailable", "GlobalCreationAcceptedTargetUnavailableError", "GlobalCreationAllocatedProjectUnavailableError"),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", GlobalConversationCreateRequest.optional()),
       async (c) => {
         const body = c.req.valid("json")
@@ -216,6 +221,7 @@ export function globalConversationRoutes() {
           503: AuthReadUnavailableResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", GlobalChatStartInput),
       async (c) => {
         const body = c.req.valid("json")
@@ -240,6 +246,7 @@ export function globalConversationRoutes() {
           410: namedErrorResponse("The accepted Work or its carrying project is unavailable", "GlobalCreationAcceptedTargetUnavailableError", "GlobalCreationAllocatedProjectUnavailableError"),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", GlobalConversationCreateRequest.optional()),
       async (c) => {
         const body = c.req.valid("json")

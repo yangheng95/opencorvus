@@ -2,6 +2,7 @@ import { local } from "../interactive/i18n"
 import type { Argv } from "yargs"
 import { Identifier } from "../../id/id"
 import { commands } from "../command-info"
+import { CliValidationTypeError } from "../error"
 import { cmd } from "./cmd"
 import { continuationOptions } from "./resume"
 
@@ -18,12 +19,17 @@ export const ForkCommand = cmd({
         },
         "settled-only": { type: "boolean", describe: local("include settled turns only", "仅包含已结束的轮次") },
       })
-      .conflicts("through", "before"),
+      .conflicts("through", "before")
+      .check((args) => {
+        if (args.through !== undefined && !Identifier.isCanonical("message", args.through)) {
+          throw new CliValidationTypeError(`Invalid --through message ID: ${args.through}`)
+        }
+        if (args.before !== undefined && !Identifier.isCanonical("message", args.before)) {
+          throw new CliValidationTypeError(`Invalid --before message ID: ${args.before}`)
+        }
+        return true
+      }),
   handler: async (args) => {
-    const boundary = args.through ?? args.before
-    if (boundary !== undefined && !Identifier.isCanonical("message", boundary)) {
-      throw new Error(`Invalid canonical message identifier: ${boundary}`)
-    }
     const { interactive } = await import("./interactive")
     await interactive({ ...args, fork: true }, true)
   },

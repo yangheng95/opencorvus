@@ -176,10 +176,10 @@ export function LspRoutes() {
         },
       }),
       validator("query", HttpEmptyQuery),
-      validator("json", Scan),
+      validator("json", Scan.optional()),
       async (c) =>
         c.json(
-          await LspManager.workspaceProblems({ ...(await context(c.req.raw.signal)), ...c.req.valid("json") }).catch(
+          await LspManager.workspaceProblems({ ...(await context(c.req.raw.signal)), ...(c.req.valid("json") ?? {}) }).catch(
             editorError,
           ),
         ),

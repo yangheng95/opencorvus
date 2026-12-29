@@ -80,6 +80,7 @@ export function orchestratorReads() {
           ),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", PublicCreateTaskInput),
       async (c) => {
         const input = c.req.valid("json")

@@ -9,7 +9,17 @@ import { EOL } from "os"
 import path from "path"
 import { targetOptions } from "../run-options"
 import { coerceOutputPath } from "../output/result"
-import { CliInputError } from "../error"
+import { CliInputError, CliValidationTypeError } from "../error"
+import { Identifier } from "../../id/id"
+
+export function assertCanonicalSessionID(sessionID: string): void {
+  const parsed = Identifier.schema("session").safeParse(sessionID)
+  if (!parsed.success) {
+    throw new CliValidationTypeError(
+      `Invalid sessionID: ${parsed.error.issues[0]?.message ?? "Invalid canonical session identifier"}`,
+    )
+  }
+}
 
 export function targetDirectory(dir?: string): string {
   const raw: unknown = dir
@@ -83,6 +93,7 @@ export const SessionRolloutCommand = cmd({
       })
       .option("dir", targetOptions.dir)
       .check((args) => {
+        assertCanonicalSessionID(args.sessionID)
         validateRolloutViewSelection(args)
         return true
       }),
@@ -201,7 +212,11 @@ export const SessionImportRolloutCommand = cmd({
         describe: local("output import summary as JSON", "以 JSON 输出导入摘要"),
         default: false,
       })
-      .option("dir", targetOptions.dir),
+      .option("dir", targetOptions.dir)
+      .check((args) => {
+        assertCanonicalSessionID(args.sessionID)
+        return true
+      }),
   handler: async (args) => {
     const filePath = path.resolve(args.file)
     let raw: string
@@ -317,7 +332,11 @@ export const SessionEventsCommand = cmd({
           "最多输出的事件数（非负整数，0 立即退出）",
         ),
       })
-      .option("dir", targetOptions.dir),
+      .option("dir", targetOptions.dir)
+      .check((args) => {
+        assertCanonicalSessionID(args.sessionID)
+        return true
+      }),
   handler: async (args) => {
     const { Plugin } = await import("@/plugin")
     const { bootstrap } = await import("../bootstrap")
@@ -364,7 +383,11 @@ export const SessionSubmitCommand = cmd({
         describe: local("JSON-encoded HarnessOp payload", "JSON 格式的 HarnessOp 操作内容"),
         demandOption: true,
       })
-      .option("dir", targetOptions.dir),
+      .option("dir", targetOptions.dir)
+      .check((args) => {
+        assertCanonicalSessionID(args.sessionID)
+        return true
+      }),
   handler: async (args) => {
     let rawParsed: unknown
     try {
@@ -427,7 +450,11 @@ export const SessionContextCommand = cmd({
         describe: local("output diagnostics as JSON", "以 JSON 输出诊断"),
         default: false,
       })
-      .option("dir", targetOptions.dir),
+      .option("dir", targetOptions.dir)
+      .check((args) => {
+        assertCanonicalSessionID(args.sessionID)
+        return true
+      }),
   handler: async (args) => {
     const { assertActiveProjectSession } = await import("../../server/active-project-session")
     const { SessionContextDiagnostics } = await import("../../session/context-diagnostics")
