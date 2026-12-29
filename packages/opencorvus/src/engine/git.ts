@@ -1,17 +1,23 @@
 import { currentProjectDirectory } from "@/project/instance-context"
-import { Database, and, asc, eq } from "@/storage/db"
+import { Database, and, asc, eq, lt, not } from "@/storage/db"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { canonicalJSONValue } from "@/util/canonical-digest"
 import z from "zod"
 import { EngineGitProcess } from "./git-process"
 import { type TaskRow } from "./store"
 import { taskRootIngressDispositionInTransaction } from "./task-root-ingress-disposition"
-import { EngineGitCheckpointOutcomeTable, EngineGitCheckpointRequestTable, EngineTaskTable } from "./engine.sql"
+import {
+  EngineGitCheckpointOutcomeTable,
+  EngineGitCheckpointRequestTable,
+  EngineTaskRootIngressTable,
+  EngineTaskTable,
+} from "./engine.sql"
 import { Identifier } from "@/id/id"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import {
   isTaskStoppingInTransaction,
   latestTaskIngressInTransaction,
+  taskIngressWithoutDisposition,
   taskStopBoundaryInTransaction,
   taskStopCoversIngress,
 } from "./task-stop-fence"
@@ -54,6 +60,28 @@ function currentDecision(task: TaskRow) {
 
 function checkpointRequestID(taskID: string, operationKey: string) {
   return Identifier.deterministic("artifact", `git-checkpoint\0${taskID}\0${operationKey}`)
+}
+
+// Follow-ups retain their epoch. Only a strictly earlier settled ingress can
+// release the creation check for this input, even if later inputs are queued.
+function isFirstExecution(taskID: string, ingressID?: string) {
+  if (ingressID === undefined) return executionEpoch(taskID) <= 1
+  return Database.readSnapshot((db) => {
+    const ingress = EngineTaskRootIngressTable
+    const current = latestTaskIngressInTransaction(db, taskID, eq(ingress.id, ingressID))
+    if (!current) return true
+    if (current.epoch > 1) return false
+    const settled = latestTaskIngressInTransaction(
+      db,
+      taskID,
+      and(
+        eq(ingress.execution_epoch, current.epoch),
+        lt(ingress.sequence, current.sequence),
+        not(taskIngressWithoutDisposition()),
+      ),
+    )
+    return !settled
+  })
 }
 
 function baselineTaskCancelledInTransaction(db: Database.TxOrDb, taskID: string): boolean {
@@ -580,7 +608,7 @@ export namespace EngineGit {
   export async function prepare(
     task: TaskRow,
     admission?: Readonly<{ executionEpoch: number; effect: (db: Database.TxOrDb) => void }>,
-    options?: Readonly<{ signal?: AbortSignal }>,
+    options?: Readonly<{ signal?: AbortSignal; ingressID?: string }>,
   ) {
     const signal = options?.signal
     if (signal?.aborted) {
@@ -621,15 +649,11 @@ export namespace EngineGit {
       return { task: projectGitTask(task), cancelled: true as const }
     }
     if (typeof executionBaselineTreeSHA256 !== "string") throw new Error(`Invalid baseline request for ${task.id}`)
-    // The guard is what its message says: the workspace must not be swapped
-    // between task creation and the task's *first* execution. Checkpoints are
-    // keyed per epoch, so a reopened Task finds no baseline for its new epoch
-    // and reaches this comparison — where its own prior output is guaranteed
-    // to differ from the creation digest. Enforcing it there would terminally
-    // fail every reopen of a Task that produced anything, which is precisely
-    // the recovery path an operator reaches for after a failure.
-    const firstExecution = !persistedBaseline && executionEpoch(task.id) <= 1
-    if (firstExecution && executionBaselineTreeSHA256 !== initialTreeSHA256) {
+    if (
+      !request &&
+      executionBaselineTreeSHA256 !== initialTreeSHA256 &&
+      isFirstExecution(task.id, options?.ingressID)
+    ) {
       const summary = `Task ${task.id} workspace changed between creation and first execution`
       return {
         task,

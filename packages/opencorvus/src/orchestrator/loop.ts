@@ -53,7 +53,7 @@ async function runTaskLoopInner(input: {
   // visible infrastructure fact, never a terminal lock on the Task.
   {
     const { EngineGit } = await import("@/engine/git")
-    const result = await EngineGit.prepare(task, undefined, { signal })
+    const result = await EngineGit.prepare(task, undefined, { signal, ingressID: wakeID })
     if (signal?.aborted || result.cancelled) return
     if (result.error) {
       log.error("EngineGit.prepare failed", { taskID, error: result.error })

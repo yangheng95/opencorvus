@@ -1,14 +1,31 @@
 import { afterEach, expect, test } from "bun:test"
+import path from "node:path"
 import { Hono } from "hono"
 import { createOpenCorvusClient } from "@opencorvus-ai/sdk"
 import { sendUsageUpdate } from "@/acp/agent-usage"
 import { Bus } from "@/bus"
 import { Config } from "@/config/config"
+import { reconcileContinuousGoal } from "@/continuous-goal/controller"
+import { createContinuousGoal, resolveGoalOwner } from "@/continuous-goal/store"
 import { createDispatchLineageOrigin } from "@/engine/dispatch-lineage"
-import { requireTask } from "@/engine/store"
+import { EngineGit } from "@/engine/git"
+import { baseline, executionEpoch } from "@/engine/git-repository-checkpoint"
+import { listTaskInfrastructureErrorArtifacts, requireTask } from "@/engine/store"
+import {
+  acceptTaskRootIngressInTransaction,
+  DEFAULT_TASK_ROOT_INGRESS_POLICY,
+  listTaskRootIngresses,
+} from "@/engine/task-root-fact-store"
+import {
+  requireTaskCreationIngressID,
+  TestHooks as TaskIngressHooks,
+  waitForIngressDeliveryHooksForTest,
+} from "@/engine/task-root-ingress-delivery"
+import { taskRootIngressDispositionInTransaction } from "@/engine/task-root-ingress-disposition"
 import { selectedWorkflowBinding } from "@/engine/workflow-binding"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { Identifier } from "@/id/id"
+import { runTaskLoop } from "@/orchestrator/loop"
 import { ensureTaskMessageProtocolBridge } from "@/orchestrator/protocol/message-bridge"
 import { Instance } from "@/project/instance"
 import { ProtocolStore, type ProtocolEventView } from "@/protocol/store"
@@ -28,9 +45,16 @@ import { SessionInboxRunner } from "@/session/inbox-runner"
 import { Message } from "@/session/message"
 import { SessionStatus, sessionLifecycleOrderKey } from "@/session/status"
 import { Database } from "@/storage/db"
+import { EngineService } from "@/task-api"
 import { UsageLedger } from "@/usage"
 import { withTimeout } from "@/util/await-with-timeout"
-import { controlledMemoryReply, controlledProviderRequestKind, writeControlledProject } from "./fixture/controlled-streaming-provider"
+import { hostGit } from "@/util/git"
+import {
+  controlledMemoryReply,
+  controlledProviderRequestKind,
+  startControlledStreamingProvider,
+  writeControlledProject,
+} from "./fixture/controlled-streaming-provider"
 import { commitAcceptedDispatchDescriptor, recordTestDispatchLineage } from "./fixture/dispatch-lineage"
 import { createEngineGitCheckpointTask, prepareDirectoryTaskBinding } from "./fixture/engine-git"
 import { persistEstablishedTask } from "./fixture/engine-task"
@@ -478,4 +502,104 @@ test("EF-06 EF-07 a delegated worker retains its input, parent and actor in live
   await Instance.disposeAll()
   Database.close()
   await verify()
+}, 180_000)
+
+test("EF-01 a goal continuation checkpoints after a first workspace mismatch and retains both anchors on reopen", async () => {
+  await using project = await memoryProject()
+  const directory = project.path
+  const edit = { filePath: "peer.txt", content: "Independent session edit" }
+  const file = path.join(directory, edit.filePath)
+  const continuationText = "Workspace at goal admission"
+  const provider = startControlledStreamingProvider({
+    autoRelease: true, promptToolCalls: [{ name: "write", arguments: edit }],
+  })
+  await using server = provider.server
+  await writeControlledProject(directory, model, provider.apiURL, { permission_mode: "full_access" })
+  const saved = await Instance.provide({ directory, fn: async () => {
+    ensureTaskMessageProtocolBridge()
+    // Hold the real loop until the independent writer and the same-input retry finish.
+    const start = Promise.withResolvers<void>()
+    using runner = TaskIngressHooks.replaceTaskIngressRunner({ runner: async input => {
+      await start.promise
+      return runTaskLoop(input)
+    } })
+    const taskID = await EngineService.createTask({
+      requestID: Identifier.ascending("artifact"), title: "Checkpoint recovery", request: "Report progress.",
+      productPillar: "code", promptProfile: "base", model: `${model.providerID}/${model.modelID}`,
+    }, { actor: "user" })
+    const firstID = requireTaskCreationIngressID(taskID)
+    const disposition = (ingressID: string) => Database.use(db =>
+      taskRootIngressDispositionInTransaction(db, { taskID, ingressID }))
+    const prepare = () => EngineGit.prepare(requireTask(taskID), undefined, { ingressID: firstID })
+    let first: Awaited<ReturnType<typeof prepare>>
+    try {
+      const peer = await Session.create({ kind: "assistant", title: "Independent edit" })
+      const response = await routes().post(peer.id, prompt())
+      expect(response.status).toBe(200)
+      expect(await Bun.file(file).text()).toBe(edit.content)
+      first = await prepare()
+      expect(first.terminalFailure?.code).toBe("IMMUTABLE_CREATION_WORKSPACE_MISMATCH")
+      expect((await prepare()).terminalFailure).toEqual(first.terminalFailure)
+    } finally {
+      start.resolve()
+    }
+    await waitForIngressDeliveryHooksForTest()
+    expect(disposition(firstID)).toMatchObject({ disposition: "resolved", execution_epoch: 1 })
+    const mismatch = first.terminalFailure!
+    const errors = listTaskInfrastructureErrorArtifacts(taskID, 0, 10)
+    expect(errors).toMatchObject([{ payload: {
+      component: "engine-git", operation: "prepare-baseline",
+      context: {
+        code: mismatch.code, initial_tree_sha256: mismatch.initialTreeSHA256,
+        execution_tree_sha256: mismatch.executionTreeSHA256,
+      },
+    } }])
+
+    await Bun.write(file, continuationText)
+    const owner = resolveGoalOwner({ kind: "task", id: taskID })
+    createContinuousGoal(owner, { requestID: "continue", objective: "Finish the progress report.", turnBudget: 1 }, "user")
+    expect(await reconcileContinuousGoal(owner)).toBe("accepted")
+    await waitForIngressDeliveryHooksForTest()
+    expect(executionEpoch(taskID)).toBe(1)
+    const ingresses = listTaskRootIngresses(taskID, 1)
+    expect(ingresses).toMatchObject([{ id: firstID, sequence: 1 }, { source: "message", sequence: 2 }])
+    const followUp = disposition(ingresses[1]!.id)
+    if (followUp?.disposition !== "resolved") throw new Error("Expected a settled goal decision")
+    const finalMessageID = followUp.decision_occurrence.assistant_message_id
+    const task = requireTask(taskID)
+    expect(EngineGit.hasBaseline(taskID)).toBe(true)
+    const initial = baseline(task)
+    const result = EngineGit.resultCheckpoint(task, finalMessageID)
+    expect(initial).toMatchObject({
+      workspace_tree_sha256: expect.any(String), checkpoint_receipt: { outcome: "success", checkpoint_stage: "baseline" },
+    })
+    expect(result).toMatchObject({ checkpoint_receipt: { outcome: "success", checkpoint_stage: "result" } })
+    return { taskID, finalMessageID, initial, result, errors }
+  } })
+  await Instance.disposeAll()
+  await Database.awaitEffectIdle(30_000)
+  Database.close()
+  const task = requireTask(saved.taskID)
+  expect(baseline(task)).toEqual(saved.initial)
+  expect(EngineGit.resultCheckpoint(task, saved.finalMessageID)).toEqual(saved.result)
+  expect(EngineGit.resultCheckpoint(task)).toEqual(saved.result)
+  expect(listTaskInfrastructureErrorArtifacts(task.id, 0, 10)).toEqual(saved.errors)
+  for (const checkpoint of [saved.initial, saved.result]) {
+    const blob = await hostGit(["show", `${checkpoint?.checkpoint_ref}:${edit.filePath}`], { cwd: directory })
+    expect(blob.text()).toBe(continuationText)
+  }
+
+  // A higher sequence alone is insufficient while this project's first input is still open.
+  await using other = await memoryProject("EF-01 control")
+  await Instance.provide({ directory: other.path, fn: async () => {
+    const taskID = await createEngineGitCheckpointTask({ projectPath: other.path, title: "Queued input" })
+    const queued = Database.immediateTransaction(db => acceptTaskRootIngressInTransaction(db, {
+      taskID, executionEpoch: "current", source: "inline", sourceID: "queued", inlinePayload: { note: "Queued" },
+      ...DEFAULT_TASK_ROOT_INGRESS_POLICY, now: Date.now(),
+    }))
+    expect(queued).toMatchObject({ execution_epoch: 1, sequence: 2 })
+    await Bun.write(path.join(other.path, edit.filePath), edit.content)
+    const prepared = await EngineGit.prepare(requireTask(taskID), undefined, { ingressID: queued.id })
+    expect(prepared.terminalFailure?.code).toBe("IMMUTABLE_CREATION_WORKSPACE_MISMATCH")
+  } })
 }, 180_000)
