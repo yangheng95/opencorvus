@@ -1,6 +1,6 @@
 import { gotoLine } from "@codemirror/search"
 import { createEffect, onCleanup, Show, type JSX } from "solid-js"
-import { localeTag, t } from "../../utils/i18n"
+import { localeTag, t, tc } from "../../utils/i18n"
 import { formatDocumentFindCount } from "../../utils/document-find"
 import { Icon } from "./Icon"
 import { setDiagnostics } from "@codemirror/lint"
@@ -104,9 +104,11 @@ export function CodeEditor(props: CodeEditorProps): JSX.Element {
         <Show when={searchFeedback.matchCount()}>
           {(count) => (
             <span class="file-editor-search-feedback" role="status" aria-atomic="true">
-              {count().total
-                ? formatDocumentFindCount(count().current, count().total)
-                : t("artifact.file.find_empty")}
+              {count().total === 0
+                ? t("artifact.file.find_empty")
+                : count().current === 0
+                  ? tc("workspace_search.match_count", count().total, { count: count().total.toLocaleString(localeTag()) })
+                  : formatDocumentFindCount(count().current, count().total)}
             </span>
           )}
         </Show>

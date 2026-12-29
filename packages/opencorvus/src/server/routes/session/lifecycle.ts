@@ -24,6 +24,7 @@ import { PersistedProjectContext } from "@/server/persisted-project-context"
 import {
   assertPublicSessionCreateAuthority,
   assertPublicSessionOperationAuthority,
+  MissionSessionAuthorityError,
   PublicSessionKindAuthorityError,
 } from "@/mission/public-session-authority"
 import { ProjectConversationCreationUnavailableError } from "@/session/deletion-cleanup"
@@ -298,7 +299,7 @@ export function SessionLifecycleRoutes() {
           ...errors(404),
           409: namedErrorResponse(
             "Session creation conflicts with managed ownership or an existing request ID",
-            "PublicSessionOperationAuthorityError",
+            MissionSessionAuthorityError.Schema,
             "SessionCreateReplayConflictError",
             "PublicSessionPromptIdentityConflictError",
           ),

@@ -283,9 +283,7 @@ const generate = async (input: string, output: string, defaultBaseUrl: string) =
 
 // The pinned parameter template mistakes opaque bodies for empty placeholder
 // objects. Only its own unpopulated body can be removed after binding.
-async function preserveGeneratedBodyArguments(output: string) {
-  const file = path.join(output, "core", "params.gen.ts")
-  const source = await fs.readFile(file, "utf8")
+export function patchGeneratedParams(source: string) {
   const cleanup =
     /const stripEmptySlots = \(params: Params\) => \{\s*for \(const \[slot, value\] of Object\.entries\(params\)\) \{/
   const initialization = /const map = buildKeyMap\(fields\);?/
@@ -295,28 +293,38 @@ async function preserveGeneratedBodyArguments(output: string) {
       (pattern) => [...source.matchAll(new RegExp(pattern, "g"))].length === 1,
     )
   ) {
-    throw new Error("SDK parameter template changed; review explicit request body ownership before generating")
+    throw new Error("SDK parameter template changed; review request body and directory binding before generating")
   }
-  await fs.writeFile(
-    file,
-    source
-      .replace(
-        cleanup,
-        `const stripEmptySlots = (params: Params, initialBody: unknown) => {
+  return source
+    .replace(
+      cleanup,
+      `const stripEmptySlots = (params: Params, initialBody: unknown) => {
   for (const [slot, value] of Object.entries(params)) {
     if (slot === "body" && value !== initialBody) continue`,
-      )
-      .replace(
-        initialization,
-        `const initialBody = params.body
+    )
+    .replace(
+      initialization,
+      `const initialBody = params.body
   const map = buildKeyMap(fields)`,
-      )
-      .replace(invocation, "stripEmptySlots(params, initialBody)"),
-  )
+    )
+    .replace(
+      invocation,
+      String.raw`// Fetch headers require ByteString values. Resolve the selector before
+  // constructing Headers, with an explicit query taking precedence.
+  for (const [key, value] of Object.entries(params.headers)) {
+    if (key.toLowerCase() !== "x-opencorvus-directory" || typeof value !== "string") continue
+    if (params.query.directory === undefined && !/[^\x00-\xff]/.test(value)) continue
+    params.query.directory ??= value
+    delete params.headers[key]
+  }
+  stripEmptySlots(params, initialBody)`,
+    )
 }
 
 // Apply transport fixes to the pinned fetch template before compiling and publishing it.
 async function patchGeneratedTransport(output: string, openapiPath: string) {
+  const params = path.join(output, "core", "params.gen.ts")
+  await fs.writeFile(params, patchGeneratedParams(await fs.readFile(params, "utf8")))
   const file = path.join(output, "core", "serverSentEvents.gen.ts")
   await fs.writeFile(file, patchTransportTemplate("events", await fs.readFile(file, "utf8")))
   const fetchClient = path.join(output, "client", "client.gen.ts")
@@ -731,7 +739,6 @@ if (import.meta.main) {
         await writeFileWithRetry(transactionOpenapi, generatedOpenapi)
         await generate(transactionOpenapi, transactionGen, `http://${serverDefaults.host}:${serverDefaults.port}`)
         await waitForGeneratedClient(transactionGen)
-        await preserveGeneratedBodyArguments(transactionGen)
         await patchGeneratedTransport(transactionGen, transactionOpenapi)
 
         const prettierBin = await Bun.resolve("prettier/bin/prettier.cjs", dir)

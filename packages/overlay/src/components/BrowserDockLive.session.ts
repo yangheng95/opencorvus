@@ -1,5 +1,5 @@
 import { batch, createEffect, createMemo, createSignal, on, onCleanup, untrack } from "solid-js"
-import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
+import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { ProjectDirectoryRequiredError } from "../services/api-state"
 import { createConversationSession } from "../services/conversation-session"
 import { requestWorkspaceSelection } from "../services/workspace"
@@ -28,6 +28,13 @@ type LiveFailure = {
 
 type OpenRequest = { mode: BrowserTargetMode; url?: string; viewport?: Viewport; browserTabId?: number }
 type OpenScope = Parameters<typeof browserDockScopeTransition>[0]
+
+function browserFailureDetail(cause: unknown): string {
+  if (cause instanceof ApiError) {
+    return cause.requestID ? `${cause.summary}\nx-opencorvus-request-id: ${cause.requestID}` : cause.summary
+  }
+  return cause instanceof Error ? cause.message : String(cause)
+}
 
 export function admitBrowserOpen(request: OpenRequest, origin: OpenScope, generation: number) {
   const snapshot = { ...request, viewport: request.viewport && { ...request.viewport } }
@@ -135,7 +142,7 @@ export function createDockBrowser(props: {
       setFailure({ kind, url, summary: { key: "browser_preview.live.project_required" } })
       return
     }
-    const detail = cause instanceof Error ? cause.message : String(cause)
+    const detail = browserFailureDetail(cause)
     setFailure({ kind, url, summary: { key: "browser_preview.live.error" }, detail })
   }
 
@@ -359,7 +366,7 @@ export function createDockBrowser(props: {
           complete("valuePreview" in result ? result.valuePreview : result.error, result.ok)
         } catch (cause) {
           if (valid()) {
-            complete(cause instanceof Error ? cause.message : String(cause), false)
+            complete(browserFailureDetail(cause), false)
             void tabs()
           }
         }

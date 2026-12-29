@@ -453,11 +453,17 @@ export function createBrowserCore(
     const url = readAddressInput(input)
     if (!url) return
     evidence.evidencePicker.selectEvidence()
-    setAddressFeedback(undefined)
     // Protect the submitted address before switching away from an empty
     // page. The live receipt will replace it with the final redirected URL.
     setAddressDirty(isLive())
     setAddressDraft(url)
+    if (isLive() && webEmbedHostMode() && typeof window !== "undefined" &&
+        isSameOriginBrowserEmbedTarget(url, window.location.origin)) {
+      settleNavigation()
+      setAddressFeedback({ key: "use_external" })
+      return
+    }
+    setAddressFeedback(undefined)
     if (isLive() && !liveEnabled()) {
       settleNavigation()
       return

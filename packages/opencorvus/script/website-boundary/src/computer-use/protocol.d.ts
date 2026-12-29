@@ -22,7 +22,7 @@ export declare const ComputerUseConfigSchema: z.ZodObject<{
 }, z.core.$strict>;
 export type ComputerUseConfig = z.infer<typeof ComputerUseConfigSchema>;
 export declare const DEFAULT_COMPUTER_USE_CONFIG: Readonly<ComputerUseConfig>;
-declare const ComputerErrorCodeSchema: z.ZodEnum<{
+export declare const ComputerErrorCodeSchema: z.ZodEnum<{
     COMPUTER_DISABLED: "COMPUTER_DISABLED";
     COMPUTER_SESSION_NOT_FOUND: "COMPUTER_SESSION_NOT_FOUND";
     COMPUTER_SESSION_IDENTITY_MISMATCH: "COMPUTER_SESSION_IDENTITY_MISMATCH";

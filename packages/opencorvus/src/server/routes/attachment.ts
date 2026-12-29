@@ -40,7 +40,7 @@ const AttachmentUploadQuery = z
   })
   .strict()
 
-const DirectoryReferenceInput = z.object({
+const DirectoryReferenceInput = z.strictObject({
   path: z.string().trim().min(1).max(32_768),
 })
 
@@ -121,7 +121,9 @@ async function assertExplicitAttachmentProjectBoundary(
   if (!rawDirectory) return
   const directory = Filesystem.resolve(rawDirectory)
   const active = Instance.current()
-  const expectedProjectID = active ? active.project.id : (await Project.fromDirectory(directory)).project.id
+  const expectedProjectID = active
+    ? active.project.id
+    : (await Project.fromDirectory(directory, { persistRegistration: false })).project.id
   if (projectID !== expectedProjectID) {
     throw new AttachmentStore.ProjectBoundaryError({
       url: `/attachment/${projectID}/${name}`,
@@ -141,7 +143,7 @@ async function assertExplicitAttachmentProjectBoundary(
  * download. Other sources, including active SVG, are download-only octet-streams.
  * 404 when the project or file is unknown — no fallback lookups.
  */
-const AttachmentProjectDirectoryQuery = z.object({
+const AttachmentProjectDirectoryQuery = z.strictObject({
   directory: z
     .string()
     .optional()
@@ -321,6 +323,7 @@ export const AttachmentRoutes = lazy(() =>
         },
       }),
       operatorAccess.require,
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const { projectID, name } = c.req.param()
         const active = Instance.current()

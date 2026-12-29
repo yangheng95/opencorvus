@@ -156,6 +156,8 @@ export async function validateOptionalJsonRequestBody<S extends z.ZodType>(
 
 const EmptyOptionalJsonBody = z.object({}).strict()
 
+export const jsonBodyRequired = Symbol("jsonBodyRequired")
+
 export const validateEmptyOptionalJsonBody: MiddlewareHandler = async (c, next) => {
   await validateOptionalJsonRequestBody(c.req.raw, EmptyOptionalJsonBody)
   return next()
@@ -177,10 +179,13 @@ export function validator<
     if (!result.success) return c.json(badRequestBody("Request validation failed", result.error), 400)
   })
   if (target === "json") {
+    // Probe the same input for documentation and zero-byte requests. Evaluate
+    // defaults per request so handlers never share a mutable parsed object.
+    const parseEmpty = () => parseOptionalEmptySchema(schema)
     const wrapped: MiddlewareHandler = async (c, next) => {
       const { byteLength } = await decodeValidatedJsonText(c.req.raw.clone())
       if (byteLength === 0) {
-        const empty = parseOptionalEmptySchema(schema)
+        const empty = parseEmpty()
         if (empty.ok) {
           ;(c.req as unknown as { addValidatedData(target: "json", data: unknown): void }).addValidatedData(
             "json",
@@ -192,10 +197,7 @@ export function validator<
       }
       return inner(c, next)
     }
-    for (const symbol of Object.getOwnPropertySymbols(inner)) {
-      ;(wrapped as unknown as Record<symbol, unknown>)[symbol] = (inner as unknown as Record<symbol, unknown>)[symbol]
-    }
-    return wrapped as typeof inner
+    return Object.assign(wrapped, inner, { [jsonBodyRequired]: () => !parseEmpty().ok }) as typeof inner
   }
   if (target !== "query") {
     return inner
