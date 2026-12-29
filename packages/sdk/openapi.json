@@ -77352,6 +77352,7 @@
       "get": {
         "description": "Resolve primary assistants from global configuration without requiring an active project.",
         "operationId": "global.agents.list",
+        "parameters": [],
         "responses": {
           "200": {
             "content": {
@@ -77365,6 +77366,16 @@
               }
             },
             "description": "Global primary assistant list"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -81237,6 +81248,7 @@
       "get": {
         "description": "Return the built-in and user-global Skills, Expert Squads, and Mission Skills available before a project-backed Code or Work conversation exists. This read-only route does not create a Project or Session.",
         "operationId": "global.composerReferences",
+        "parameters": [],
         "responses": {
           "200": {
             "content": {
@@ -81447,6 +81459,16 @@
               }
             },
             "description": "Directory-free Composer reference catalog"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -92584,6 +92606,7 @@
       "get": {
         "description": "List the single current Skill Market provider without requiring an active project.",
         "operationId": "global.skill.market",
+        "parameters": [],
         "responses": {
           "200": {
             "content": {
@@ -92651,6 +92674,16 @@
               }
             },
             "description": "Skill market entries"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -98680,6 +98713,7 @@
       "get": {
         "description": "Download every retained server log as a ZIP containing byte-exact raw files, formatted human-readable copies, and a structured diagnostic manifest.",
         "operationId": "log.export",
+        "parameters": [],
         "responses": {
           "200": {
             "content": {
@@ -98690,6 +98724,16 @@
               }
             },
             "description": "Log support bundle ZIP"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -98725,6 +98769,7 @@
       "get": {
         "description": "List server log files from the unified log directory.",
         "operationId": "log.files",
+        "parameters": [],
         "responses": {
           "200": {
             "content": {
@@ -98778,6 +98823,16 @@
               }
             },
             "description": "Log files"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -110642,6 +110697,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
                       "$ref": "#/components/schemas/InvalidDirectoryError"
                     },
                     {
@@ -110657,7 +110715,7 @@
                 }
               }
             },
-            "description": "Invalid project directory selector"
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -137434,6 +137492,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
                       "$ref": "#/components/schemas/InvalidDirectoryError"
                     },
                     {
@@ -137449,7 +137510,7 @@
                 }
               }
             },
-            "description": "Invalid project directory selector"
+            "description": "Bad request"
           },
           "401": {
             "content": {
