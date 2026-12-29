@@ -40,7 +40,7 @@ import {
 } from "./deletion-cleanup"
 import { sessionDeletionEventIDInTransaction } from "./retention-read"
 import { SessionForkLineage, resolveSessionCacheAffinityKey, sessionForkLineage } from "./fork-lineage"
-import { isWellFormedUnicode, LONE_SURROGATE_MESSAGE, nonBlankUnicodeString } from "@/util/unicode-schema"
+import { nonBlankUnicodeString, nonBlankUntrimmedUnicodeString } from "@/util/unicode-schema"
 import * as model from "./session-model"
 import * as relocation from "./session-relocation"
 import * as queries from "./session-queries"
@@ -217,7 +217,10 @@ export namespace Session {
       kind: Info.shape.kind,
       parentID: Info.shape.parentID,
       // Retain the exact requested title until the keyed receipt is captured.
-      title: z.string().min(1).max(titleLimit).regex(/\S/, "Session title must not be empty or whitespace-only").refine(isWellFormedUnicode, LONE_SURROGATE_MESSAGE).optional(),
+      title: nonBlankUntrimmedUnicodeString({
+        maxLength: titleLimit,
+        blankMessage: "Session title must not be empty or whitespace-only",
+      }).optional(),
       permission: Info.shape.permission,
       metadata: model.CreateMetadata,
     }).superRefine(model.validateKindParent),

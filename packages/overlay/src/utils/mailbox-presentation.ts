@@ -24,9 +24,11 @@ type MailboxPresentation =
   | { kind: "system"; eventType: string; sourceKey?: string; body: string; summary?: LocalizedFeedback; detail?: string }
 
 const MACHINE_TASK_SETTLED_RE = /^Task\s+\S+\s+settled\b/i
+const MACHINE_TASK_SETTLED_EMPTY_RE = /^Task settled without visible text output\.?$/i
 
 export function isMachineTaskSettlementBody(body: string): boolean {
-  return MACHINE_TASK_SETTLED_RE.test(body.trim())
+  const trimmed = body.trim()
+  return MACHINE_TASK_SETTLED_RE.test(trimmed) || MACHINE_TASK_SETTLED_EMPTY_RE.test(trimmed)
 }
 
 function systemSummary(item: MailboxContent): LocalizedFeedback | undefined {
@@ -94,6 +96,60 @@ export function mailboxPresentation(item: MailboxContent): MailboxPresentation {
 export interface MailboxSearchContext {
   translate: (key: string, vars?: Record<string, string | number>) => string
   projectName?: string
+}
+
+const MAILBOX_CATEGORY_KEYS = [
+  "mailbox.category.progress",
+  "mailbox.category.notification",
+  "mailbox.category.status",
+  "mailbox.category.decision",
+] as const
+
+const MAILBOX_SYSTEM_SUMMARY_KEYS = [
+  "mailbox.task_settled_summary",
+  "common.error",
+  "mailbox.permission_requested_summary",
+  "interaction.icon.permission",
+  "interaction.icon.question",
+  "mailbox.activity_reconciliation_summary",
+] as const
+
+function isAsciiTerm(term: string): boolean {
+  return /^[\x20-\x7e]+$/.test(term)
+}
+
+function localizedVocabularyMatchesTerm(term: string, localizedPhrases: readonly string[]): boolean {
+  const normalized = term.toLocaleLowerCase()
+  if (!normalized) return false
+  if (isAsciiTerm(normalized)) {
+    const escaped = normalized.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    const wordRe = new RegExp(`(^|[^a-z0-9_-])${escaped}($|[^a-z0-9_-])`, "i")
+    return localizedPhrases.some((phrase) => wordRe.test(phrase))
+  }
+  return localizedPhrases.some((phrase) => phrase.toLocaleLowerCase().includes(normalized))
+}
+
+/**
+ * Strip terms that match client-localized UI labels (source names, categories,
+ * or system summaries) from the server-side raw substring query so `GET /mailbox`
+ * never excludes rows whose visible localized text matches the user's search.
+ */
+export function resolveMailboxServerSearchQuery(
+  query: string,
+  translate: (key: string, vars?: Record<string, string | number>) => string,
+): string {
+  const trimmed = query.trim()
+  if (!trimmed) return ""
+  const localizedPhrases = [
+    ...[...sourceKeys.values()].map((key) => translate(key)),
+    ...MAILBOX_CATEGORY_KEYS.map((key) => translate(key)),
+    ...MAILBOX_SYSTEM_SUMMARY_KEYS.map((key) => translate(key, { title: "", tool: "" })),
+  ]
+    .map((value) => value.trim())
+    .filter(Boolean)
+  const terms = trimmed.split(/\s+/).filter(Boolean)
+  const serverTerms = terms.filter((term) => !localizedVocabularyMatchesTerm(term, localizedPhrases))
+  return serverTerms.join(" ")
 }
 
 export function matchesMailboxSearch(

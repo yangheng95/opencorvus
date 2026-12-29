@@ -95,8 +95,7 @@ export function ComposerCommandMenu(props: ComposerCommandMenuProps) {
     if (!menuElement?.isConnected || !anchorMarker?.isConnected) return
     const anchor = anchorMarker.parentElement
     const panel = menuElement.querySelector<HTMLElement>(".composer-mention-panel")
-    const listbox = menuElement.querySelector<HTMLElement>(".composer-mention-listbox")
-    if (!anchor || !panel || !listbox) return
+    if (!anchor || !panel) return
 
     const scale = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) || 1
     const anchorRect = anchor.getBoundingClientRect()
@@ -110,6 +109,14 @@ export function ComposerCommandMenu(props: ComposerCommandMenuProps) {
     menuElement.style.zIndex = "var(--ui-z-popover)"
 
     const availableMenuHeight = Math.max(0, Math.floor(anchorRect.top - Math.round(16 * scale)))
+    menuElement.style.setProperty("--composer-mention-menu-available-height", `${availableMenuHeight}px`)
+
+    const listbox = menuElement.querySelector<HTMLElement>(".composer-mention-listbox")
+    if (!listbox) {
+      delete menuElement.dataset.compact
+      menuElement.style.setProperty("--composer-mention-listbox-available-height", `${availableMenuHeight}px`)
+      return
+    }
     const panelRect = panel.getBoundingClientRect()
     const listboxRect = listbox.getBoundingClientRect()
     const menuChromeHeight = Math.max(0, panelRect.height - listboxRect.height)
@@ -117,7 +124,6 @@ export function ComposerCommandMenu(props: ComposerCommandMenuProps) {
     const compact = availableListboxHeight < Math.ceil(72 * scale)
     if (compact) menuElement.dataset.compact = "true"
     else delete menuElement.dataset.compact
-    menuElement.style.setProperty("--composer-mention-menu-available-height", `${availableMenuHeight}px`)
     menuElement.style.setProperty("--composer-mention-listbox-available-height", `${availableListboxHeight}px`)
     if (props.selectedKey) {
       window.requestAnimationFrame(() => {

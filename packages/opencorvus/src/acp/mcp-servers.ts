@@ -23,7 +23,7 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 function validateNameValueList(
   raw: unknown,
   path: string,
-  options?: { validateEnvName?: boolean },
+  options?: { validateEnvName?: boolean; validateHeaderName?: boolean },
 ): AcpMcpValidationFailure | undefined {
   if (!Array.isArray(raw)) {
     return { path, message: `${path} must be an array of { name, value } entries` }
@@ -56,8 +56,37 @@ function validateNameValueList(
       }
       seenNames.set(entry.name, i)
     }
+    if (options?.validateHeaderName) {
+      const parsedHeaderName = McpConfigSchema.McpHeaderName.safeParse(entry.name)
+      if (!parsedHeaderName.success) {
+        return {
+          path: `${path}[${i}].name`,
+          message: parsedHeaderName.error.issues[0]?.message ?? `${path}[${i}].name is not a valid HTTP header name`,
+        }
+      }
+      const normalized = entry.name.toLowerCase()
+      const existing = seenNames.get(normalized)
+      if (existing !== undefined) {
+        return {
+          path: `${path}[${i}].name`,
+          name: entry.name,
+          indices: [existing, i],
+          message: `Duplicate HTTP header "${entry.name}" at ${path}[${existing}] and ${path}[${i}]`,
+        }
+      }
+      seenNames.set(normalized, i)
+    }
     if (typeof entry.value !== "string") {
       return { path: `${path}[${i}].value`, message: `${path}[${i}].value must be a string` }
+    }
+    if (options?.validateHeaderName) {
+      const parsedHeaderValue = McpConfigSchema.McpHeaderValue.safeParse(entry.value)
+      if (!parsedHeaderValue.success) {
+        return {
+          path: `${path}[${i}].value`,
+          message: parsedHeaderValue.error.issues[0]?.message ?? `${path}[${i}].value is not a valid HTTP header value`,
+        }
+      }
     }
   }
   return undefined
@@ -124,7 +153,7 @@ export function validateRawAcpMcpServers(rawServers: unknown): AcpMcpValidationF
       if ((parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") || !parsedUrl.hostname) {
         return { path: `${base}.url`, name, message: `${base}.url must use http or https with a valid host` }
       }
-      const headersError = validateNameValueList(entry.headers, `${base}.headers`)
+      const headersError = validateNameValueList(entry.headers, `${base}.headers`, { validateHeaderName: true })
       if (headersError) return headersError
       continue
     }

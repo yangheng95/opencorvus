@@ -6,7 +6,8 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validateEmptyOptionalJsonBody, validator } from "@/server/validator"
 import { HttpEmptyQuery } from "../query-schema"
 import z from "zod"
-import { AuthReadUnavailableResponse, errors, badRequestOrNamedErrorResponse, namedErrorResponse } from "../error"
+import { BAD_REQUEST_SCHEMA, AuthReadUnavailableResponse, errors, badRequestOrNamedErrorResponse, namedErrorResponse } from "../error"
+import { PackageUpdateClient } from "@/package-update/client"
 import {
   MulticaExpertSquadImport,
   MulticaImportPreviewSchema,
@@ -19,6 +20,7 @@ import {
 } from "@/expert-squad/configuration"
 import { ExpertSquadIDSchema } from "@/expert-squad/id"
 import {
+  ExpertSquadPackageError,
   MulticaPreviewInput,
   InstallPayloadResult,
   InstallPayloadInput,
@@ -255,7 +257,21 @@ export function squadUpdates() {
             description: "Updated expert squad package",
             content: { "application/json": { schema: resolver(UpdateResult) } },
           },
-          400: badRequestOrNamedErrorResponse("Expert squad update rejected", "ExpertSquadPackageError"),
+          400: {
+            description: "Expert squad update rejected",
+            content: {
+              "application/json": {
+                schema: resolver(
+                  z.union([
+                    BAD_REQUEST_SCHEMA,
+                    ExpertSquadPackageError.Schema,
+                    PackageUpdateClient.NotConfiguredError.Schema,
+                    PackageUpdateClient.FetchError.Schema,
+                  ]),
+                ),
+              },
+            },
+          },
           409: namedErrorResponse(
             "Expert squad package changed or conflicts with mounted skills",
             "ExpertSquadPackageMutationConflictError",

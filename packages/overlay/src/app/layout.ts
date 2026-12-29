@@ -1,7 +1,14 @@
 import { REGISTERED_ICONS, LUCIDE_ICON_NAMES, type IconName } from "../components/ui/Icon"
 import { type PaneState, type PaneConfig, PANEL_PANE_CONFIG, renderPaneLayout, bindPaneResize } from "../services/pane"
 import { createSignal } from "solid-js"
-import { createLayoutTokenResolver, currentUIScale, layoutTokenPx, rsiDockGeometry } from "../utils/layout-tokens"
+import {
+  createLayoutTokenResolver,
+  currentUIScale,
+  layoutTokenPx,
+  rsiDockGeometry,
+  rsiDockResizeBounds,
+  type RsiDockResizeBounds,
+} from "../utils/layout-tokens"
 import { rightDockOpen } from "../store/right-dock"
 import { settingsStore, setSettingsStore } from "../store/settings"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
@@ -13,7 +20,6 @@ import {
   rsiDockOpen,
   rsiDockExpanded,
   RSI_DOCK_MIN_WIDTH,
-  RSI_DOCK_MAX_WIDTH,
   setRsiDockWidth,
 } from "../store/rsi-dock"
 import { persistMainSettings } from "./diagnostics"
@@ -107,13 +113,32 @@ function syncScrollbarGutters(): void {
 
 export const syncScrollbarGuttersOnFrame = createAnimationFrameScheduler(syncScrollbarGutters)
 
+function currentRsiDockResizeBounds(scale = currentUIScale()): RsiDockResizeBounds {
+  const workspace = document.getElementById("workspaceMain")
+  return rsiDockResizeBounds({
+    workspaceWidth: workspace?.clientWidth ?? 0,
+    scale,
+    rightDockMaxPx: layoutTokenPx("--ui-right-dock-max-width"),
+    chatMinPx: layoutTokenPx("--ui-chat-min-width"),
+    gapMdPx: layoutTokenPx("--ui-gap-md"),
+  })
+}
+
+function clampReachableRsiDockWidth(raw: number, scale = currentUIScale()): number {
+  const bounds = currentRsiDockResizeBounds(scale)
+  const base = clampRsiDockWidth(raw, scale)
+  return Math.max(bounds.min, Math.min(bounds.max, base))
+}
+
 export function renderRsiDockWidth(): void {
   const dock = document.getElementById("rsiDock")
   if (!dock) return
   const scale = currentUIScale()
   const raw = rsiDockWidth()
   const clamped =
-    Number.isFinite(raw) && raw > 0 ? clampRsiDockWidth(raw, scale) : clampRsiDockWidth(RSI_DOCK_DEFAULT_WIDTH, scale)
+    Number.isFinite(raw) && raw > 0
+      ? clampReachableRsiDockWidth(raw, scale)
+      : clampReachableRsiDockWidth(RSI_DOCK_DEFAULT_WIDTH, scale)
   if (Number.isFinite(raw) && raw > 0) {
     dock.style.setProperty("--rsi-dock-width", `${clamped}px`)
   } else {
@@ -127,17 +152,21 @@ function renderRsiDockHandleSemantics(): void {
   const handle = document.getElementById("rsiDockResizer")
   if (!dock || !handle) return
   const scale = currentUIScale()
-  const geometry = rsiDockGeometry(dock.getBoundingClientRect().width, scale, rsiDockOpen() && !rsiDockExpanded())
+  const bounds = currentRsiDockResizeBounds(scale)
+  const geometry = rsiDockGeometry(dock.getBoundingClientRect().width, scale, rsiDockOpen() && !rsiDockExpanded(), bounds)
   document.documentElement.style.setProperty("--rsi-dock-active-offset", `${geometry.offset}px`)
   if (dock.dataset.open !== "true") {
     handle.removeAttribute("aria-valuemin")
     handle.removeAttribute("aria-valuemax")
     handle.removeAttribute("aria-valuenow")
+    handle.removeAttribute("aria-disabled")
     return
   }
   handle.setAttribute("aria-valuemin", String(geometry.min))
   handle.setAttribute("aria-valuemax", String(geometry.max))
   handle.setAttribute("aria-valuenow", String(geometry.now))
+  if (geometry.resizable) handle.removeAttribute("aria-disabled")
+  else handle.setAttribute("aria-disabled", "true")
 }
 
 export const renderRsiDockHandleSemanticsOnFrame = createAnimationFrameScheduler(renderRsiDockHandleSemantics)
@@ -303,10 +332,12 @@ export function installDockResize() {
         bindPaneResize(rsiResizer, () => {
           const dock = document.getElementById("rsiDock")
           if (!dock || dock.dataset.open !== "true") return
+          const scale = currentUIScale()
+          if (!currentRsiDockResizeBounds(scale).resizable) return
           const startWidth = dock.getBoundingClientRect().width
           return {
             move(delta) {
-              setRsiDockWidth(clampRsiDockWidth(startWidth - delta, currentUIScale()))
+              setRsiDockWidth(clampReachableRsiDockWidth(startWidth - delta, currentUIScale()))
               renderRsiDockWidth()
             },
             finish() {},
@@ -329,15 +360,22 @@ export function installDockResize() {
           const dock = document.getElementById("rsiDock")
           if (!dock || dock.dataset.open !== "true") return
           const scale = currentUIScale()
+          const bounds = currentRsiDockResizeBounds(scale)
+          if (!bounds.resizable) {
+            if (event.key === "ArrowLeft" || event.key === "ArrowRight" || event.key === "Home" || event.key === "End") {
+              event.preventDefault()
+            }
+            return
+          }
           const step = 24 * scale
           let width = dock.getBoundingClientRect().width
           if (event.key === "ArrowLeft") width += step
           else if (event.key === "ArrowRight") width -= step
-          else if (event.key === "Home") width = Math.round(RSI_DOCK_MAX_WIDTH * scale)
-          else if (event.key === "End") width = Math.round(RSI_DOCK_MIN_WIDTH * scale)
+          else if (event.key === "Home") width = bounds.max
+          else if (event.key === "End") width = bounds.min
           else return
           event.preventDefault()
-          setRsiDockWidth(clampRsiDockWidth(width, scale))
+          setRsiDockWidth(clampReachableRsiDockWidth(width, scale))
           renderRsiDockWidth()
         },
         listenerOpts,
@@ -349,11 +387,13 @@ export function installDockResize() {
           const workspace = document.getElementById("workspaceMain")
           if (!dock || dock.dataset.open !== "true" || !workspace) return
           const scale = currentUIScale()
+          const bounds = currentRsiDockResizeBounds(scale)
+          if (!bounds.resizable) return
           const defaultWidth = Math.round(RSI_DOCK_DEFAULT_WIDTH * scale)
           const halfWidth = Math.round(workspace.clientWidth * 0.56)
           const currentWidth = Math.round(dock.getBoundingClientRect().width)
           const targetWidth = Math.abs(currentWidth - defaultWidth) < 28 ? halfWidth : defaultWidth
-          setRsiDockWidth(clampRsiDockWidth(targetWidth, scale))
+          setRsiDockWidth(clampReachableRsiDockWidth(targetWidth, scale))
           renderRsiDockWidth()
         },
         listenerOpts,

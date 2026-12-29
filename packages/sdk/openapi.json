@@ -21906,6 +21906,39 @@
         ],
         "type": "object"
       },
+      "ProjectIndexUnavailableError": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "properties": {
+              "hint": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message",
+              "path"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "ProjectIndexUnavailableError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "ProjectInitGitResult": {
         "properties": {
           "created": {
@@ -65416,24 +65449,13 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
-                      "properties": {
-                        "data": {
-                          "additionalProperties": {},
-                          "propertyNames": {
-                            "type": "string"
-                          },
-                          "type": "object"
-                        },
-                        "name": {
-                          "const": "ExpertSquadPackageError",
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "name",
-                        "data"
-                      ],
-                      "type": "object"
+                      "$ref": "#/components/schemas/ExpertSquadPackageError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PackageUpdateServerNotConfiguredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PackageUpdateFetchError"
                     },
                     {
                       "$ref": "#/components/schemas/InvalidDirectoryError"
@@ -68618,11 +68640,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProjectIndexUnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PluginInitializationUnavailableError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Plugin initialization temporarily unavailable"
+            "description": "Project index runtime unavailable"
           }
         },
         "summary": "Find files",

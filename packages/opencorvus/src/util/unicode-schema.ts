@@ -1,6 +1,7 @@
 import z from "zod"
 
 export const LONE_SURROGATE_MESSAGE = "Must be well-formed Unicode without lone UTF-16 surrogates"
+export const NULL_BYTE_MESSAGE = "Must not contain NUL bytes"
 
 export function isWellFormedUnicode(value: string): boolean {
   return value.isWellFormed()
@@ -19,12 +20,17 @@ export function nonBlankUntrimmedUnicodeString(options?: {
   maxLength?: number
   blankMessage?: string
   surrogateMessage?: string
+  nullByteMessage?: string
 }) {
   const blankMessage = options?.blankMessage ?? "must contain non-whitespace characters"
   const surrogateMessage = options?.surrogateMessage ?? LONE_SURROGATE_MESSAGE
+  const nullByteMessage = options?.nullByteMessage ?? NULL_BYTE_MESSAGE
   const base = z.string().min(1)
   const bounded = options?.maxLength !== undefined ? base.max(options.maxLength) : base
-  return bounded.regex(/\S/, blankMessage).refine(isWellFormedUnicode, surrogateMessage)
+  return bounded
+    .regex(/\S/, blankMessage)
+    .refine(isWellFormedUnicode, surrogateMessage)
+    .refine((value) => !value.includes("\u0000"), nullByteMessage)
 }
 
 /**
@@ -39,10 +45,16 @@ export function nonBlankUnicodeString(options?: {
   maxLength?: number
   blankMessage?: string
   surrogateMessage?: string
+  nullByteMessage?: string
 }) {
   const blankMessage = options?.blankMessage ?? "Must contain non-whitespace characters"
   const surrogateMessage = options?.surrogateMessage ?? LONE_SURROGATE_MESSAGE
+  const nullByteMessage = options?.nullByteMessage ?? NULL_BYTE_MESSAGE
   const base = z.string().min(1)
   const bounded = options?.maxLength !== undefined ? base.max(options.maxLength) : base
-  return bounded.regex(/\S/, blankMessage).refine(isWellFormedUnicode, surrogateMessage).trim()
+  return bounded
+    .regex(/\S/, blankMessage)
+    .refine(isWellFormedUnicode, surrogateMessage)
+    .refine((value) => !value.includes("\u0000"), nullByteMessage)
+    .trim()
 }

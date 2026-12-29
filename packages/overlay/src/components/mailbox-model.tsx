@@ -21,7 +21,7 @@ import { loadTasks } from "../store/board"
 import { appStore } from "../store/app"
 import { localeTag, t } from "../utils/i18n"
 import { detailStamp } from "../utils/time"
-import { matchesMailboxSearch } from "../utils/mailbox-presentation"
+import { matchesMailboxSearch, resolveMailboxServerSearchQuery } from "../utils/mailbox-presentation"
 import { revealRenderedListRow } from "../utils/rendered-list-navigation"
 import type { IconName } from "./ui/Icon"
 import type { BadgeTone } from "./ui/Badge"
@@ -196,11 +196,12 @@ export function createMailboxModel(props: MailboxPanelProps) {
       let page: MailboxPage
       let nextCursor = append ? previousCursor : null
       let refreshed: MailboxItem[] = []
+      const serverSearchQuery = activeSearchQuery ? resolveMailboxServerSearchQuery(activeSearchQuery, t) : ""
       do {
         page = await loadMailbox({
           authority,
           view: requestView,
-          search: activeSearchQuery,
+          search: serverSearchQuery,
           limit: MAILBOX_PAGE_SIZE,
           cursor: nextCursor,
           signal: request.signal,

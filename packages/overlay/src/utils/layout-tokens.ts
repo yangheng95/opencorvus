@@ -101,12 +101,48 @@ export function browserDevToolsHeight(token = layoutTokenPx) {
   return { min, max, clamp: (value: number) => Math.min(max, Math.max(min, value)) }
 }
 
-export function rsiDockGeometry(width: number, scale: number, displaced: boolean) {
+export interface RsiDockResizeBounds {
+  min: number
+  max: number
+  resizable: boolean
+}
+
+export function rsiDockResizeBounds(input: {
+  workspaceWidth: number
+  scale: number
+  rightDockMaxPx: number
+  chatMinPx: number
+  gapMdPx: number
+}): RsiDockResizeBounds {
+  const configuredMin = Math.round(RSI_DOCK_MIN_WIDTH * input.scale)
+  const configuredMax = Math.round(RSI_DOCK_MAX_WIDTH * input.scale)
+  if (!Number.isFinite(input.workspaceWidth) || input.workspaceWidth <= 0) {
+    return { min: configuredMin, max: configuredMax, resizable: configuredMax > configuredMin }
+  }
+  const cssMaxWidth = Math.min(
+    input.workspaceWidth,
+    input.rightDockMaxPx,
+    Math.max(Math.min(input.workspaceWidth * 0.46, 380 * input.scale), input.workspaceWidth - input.chatMinPx - input.gapMdPx),
+  )
+  const max = Math.max(0, Math.floor(Math.min(configuredMax, cssMaxWidth)))
+  const min = Math.min(configuredMin, max)
+  return { min, max, resizable: max > min }
+}
+
+export function rsiDockGeometry(width: number, scale: number, displaced: boolean, bounds?: RsiDockResizeBounds) {
   const rendered = Math.max(0, Math.round(width))
-  return {
-    now: rendered,
+  const effectiveBounds = bounds ?? {
     min: Math.min(rendered, Math.round(RSI_DOCK_MIN_WIDTH * scale)),
     max: Math.max(rendered, Math.round(RSI_DOCK_MAX_WIDTH * scale)),
+    resizable: true,
+  }
+  const min = effectiveBounds.resizable ? Math.min(rendered, effectiveBounds.min) : rendered
+  const max = effectiveBounds.resizable ? Math.max(rendered, effectiveBounds.max) : rendered
+  return {
+    now: rendered,
+    min,
+    max,
+    resizable: max > min,
     offset: displaced ? rendered + Math.round(16 * scale) : 0,
   }
 }

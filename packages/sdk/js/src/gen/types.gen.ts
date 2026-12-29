@@ -6054,6 +6054,15 @@ export type ProjectGitDiscoveryError = {
   name: "ProjectGitDiscoveryError"
 }
 
+export type ProjectIndexUnavailableError = {
+  data: {
+    hint?: string
+    message: string
+    path: string
+  }
+  name: "ProjectIndexUnavailableError"
+}
+
 export type ProjectInitGitResult = {
   created: boolean
   project: Project
@@ -20467,12 +20476,9 @@ export type ExpertSquadUpdateErrors = {
    */
   400:
     | BadRequestError
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "ExpertSquadPackageError"
-      }
+    | ExpertSquadPackageError
+    | PackageUpdateServerNotConfiguredError
+    | PackageUpdateFetchError
     | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
@@ -21853,9 +21859,9 @@ export type FindFilesErrors = {
    */
   500: UnknownError
   /**
-   * Plugin initialization temporarily unavailable
+   * Project index runtime unavailable
    */
-  503: PluginInitializationUnavailableError
+  503: ProjectIndexUnavailableError | PluginInitializationUnavailableError
 }
 
 export type FindFilesError = FindFilesErrors[keyof FindFilesErrors]

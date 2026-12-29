@@ -430,7 +430,9 @@ export function MailboxPanel(props: MailboxPanelProps) {
                                           {categoryLabel(item())}
                                         </Badge>
                                         <span class="mailbox-item__agent">{presentation().source}</span>
-                                        <span class="mailbox-item__task">{item().taskTitle}</span>
+                                        <Show when={item().taskTitle && item().taskTitle !== item().subject}>
+                                          <span class="mailbox-item__task">{item().taskTitle}</span>
+                                        </Show>
                                         <Show when={item().evidenceLocators.length > 0}>
                                           <span class="mailbox-item__evidence">
                                             {t("mailbox.evidence_count", {

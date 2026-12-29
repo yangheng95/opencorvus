@@ -14,6 +14,7 @@ import { Log } from "@/util/log"
 import { sessionBelongsToTask, taskSession } from "@/engine/task-session-lineage"
 import { bridgePeerPart } from "@/orchestrator/protocol/message-bridge"
 import { Project } from "@/project/project"
+import { GlobalBus } from "@/bus/global"
 import { taskRootDirectory } from "@/engine/task-directory"
 import { timelineOrderKey } from "@/timeline/order"
 import { conversationTransportEventDisposition } from "@/conversation/transport"
@@ -171,12 +172,16 @@ export function TaskEventStreamRoutes() {
           let heartbeat: ReturnType<typeof setInterval> | undefined
           let stop = () => {}
           let stopPeer = () => {}
+          let stopProject = () => {}
           let finishStream = () => {}
           let closed = false
+          const isProjectGenerationActive = () =>
+            Project.occurrence(task.project_id)?.generation === occurrence.generation && !isTaskDeleted(taskID)
           const cleanup = (input?: { closeStream?: boolean; error?: unknown }) => {
             if (closed) return
             closed = true
             if (heartbeat) clearInterval(heartbeat)
+            stopProject()
             stopPeer()
             stop()
             if (input?.error) {
@@ -205,6 +210,12 @@ export function TaskEventStreamRoutes() {
                 void writer.idle().finally(() => cleanup({ closeStream: true }))
               })
           }
+          const terminateIfRetired = () => {
+            if (closed || closingAfterTerminal || isProjectGenerationActive()) return false
+            if (ready) catchUp()
+            closeAfterTerminal()
+            return true
+          }
           const replay = taskEventReplay(after, afterLive, writeData, afterLiveEpoch, closeAfterTerminal)
           const expireForPeer = async () => {
             const event = ProtocolStore.expireTaskLiveReplayForPeer(taskID)
@@ -232,13 +243,25 @@ export function TaskEventStreamRoutes() {
               aggregate: "task",
               taskID,
             })
+            const onGlobalEvent = bind((event: import("@/bus/global").GlobalEvent) => {
+              if (event.payload?.type !== Project.Event.Deleted.type) return
+              const props = event.payload.properties as { id?: unknown } | undefined
+              if (props?.id === occurrence.project.id) {
+                terminateIfRetired()
+              }
+            })
+            GlobalBus.on("event", onGlobalEvent)
+            stopProject = () => GlobalBus.off("event", onGlobalEvent)
             const fail = (error: unknown) => cleanup({ closeStream: true, error })
             stopPeer = SessionWakeHub.subscribePeerConversation({
               onPart: bridgePeerPart,
               projectID: occurrence.project.id,
               projectGeneration: occurrence.generation,
               ownsSession: (candidate) => sessionBelongsToTask(candidate, taskID),
-              onExternalCommit: bind(() => catchUp()),
+              onExternalCommit: bind(() => {
+                if (terminateIfRetired()) return
+                catchUp()
+              }),
               onWake: bind(() => {
                 if (closed || peerChanged) return
                 peerChanged = true
@@ -246,7 +269,10 @@ export function TaskEventStreamRoutes() {
               }),
               onError: fail,
             })
-            if (closed) stopPeer()
+            if (closed) {
+              stopProject()
+              stopPeer()
+            }
             stream.onAbort(() => cleanup())
           // Fence the live cursor while subscribing. Durable replay can take
           // long enough for a future cursor to become deceptively current.
@@ -286,7 +312,7 @@ export function TaskEventStreamRoutes() {
           ready = true
           catchUp()
           replay.drain()
-          if (replay.terminated || isTaskDeleted(taskID)) {
+          if (replay.terminated || !isProjectGenerationActive()) {
             catchUp()
             await writer.idle()
             cleanup({ closeStream: true })
@@ -302,12 +328,13 @@ export function TaskEventStreamRoutes() {
             }),
           )
           await writeData(connData)
-          if (closed) {
+          if (closed || terminateIfRetired()) {
             await writer.idle()
             return
           }
             heartbeat = setInterval(
               bind(() => {
+                if (terminateIfRetired()) return
                 const data = JSON.stringify(
                   taskEvent(taskID, {
                     type: "task.heartbeat",

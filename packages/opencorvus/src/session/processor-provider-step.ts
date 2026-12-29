@@ -373,7 +373,7 @@ export async function runProviderStep(
               {
                 type: "retry",
                 attempt: event.attempt,
-                message: `${event.cls}: backoff ${event.backoffMs}ms; last heartbeat ${lastHeartbeat}`,
+                message: `${event.cls}: backoff ${Math.round(event.backoffMs)}ms; last heartbeat ${lastHeartbeat}`,
                 next: event.nextRetryAt,
               },
               statusOwner,

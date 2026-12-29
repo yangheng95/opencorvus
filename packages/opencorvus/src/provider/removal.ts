@@ -7,6 +7,7 @@ import z from "zod"
 import { Auth } from "@/auth"
 import { ProviderAuth } from "./auth"
 import { Provider } from "./provider"
+import { parseModelReference } from "./model-ref"
 import { ProviderProtocolError } from "./protocol-resolver"
 import { resolveModelVariant } from "@/config/model-reference-validation"
 import { mergeWithNullDelete } from "@/config/parse"
@@ -216,6 +217,12 @@ export function removalPatch(current: Config.Source, providerID: string) {
     if (ref.variant !== undefined) {
       node.variant = null
       detachedPaths.push(modelVariantPath(ref.path))
+    }
+  }
+  if (typeof current.small_model === "string" && current.small_model.trim()) {
+    if (parseModelReference(current.small_model).providerID === providerID) {
+      patch.small_model = null
+      detachedPaths.push(["small_model"])
     }
   }
   return { patch, dependencies: detachedPaths }

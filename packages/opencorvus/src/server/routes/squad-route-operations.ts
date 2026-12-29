@@ -21,6 +21,7 @@ import { BASE_EXPERT_SQUAD_ID } from "@/expert-squad/builtin"
 import { ExpertSquadIDSchema } from "@/expert-squad/id"
 import { taskPackageRevisionForSession } from "@/engine/task-package-projection"
 import { NotFoundError } from "@/storage/db"
+import { PackageUpdateClient } from "@/package-update/client"
 import { ExpertSquadPackageError, CatalogQuery } from "./squad-route-contracts"
 
 export async function resolvedCatalog(query: z.output<typeof CatalogQuery>) {
@@ -46,6 +47,8 @@ export async function packageRoute<T>(run: () => Promise<T>): Promise<T> {
     if (Auth.findReadError(error) || error instanceof NotFoundError) throw error
     if (
       error instanceof ExpertSquadPackageError ||
+      error instanceof PackageUpdateClient.NotConfiguredError ||
+      error instanceof PackageUpdateClient.FetchError ||
       error instanceof ExpertSquadCatalogCursorInvalidError ||
       error instanceof ExpertSquadCatalogConflictError ||
       error instanceof ExpertSquadCatalogRevisionConflictError ||

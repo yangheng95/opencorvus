@@ -100,8 +100,7 @@ export function ComposerMentionMenu(props: ComposerMentionMenuProps) {
     if (!menuElement?.isConnected || !anchorMarker?.isConnected) return
     const anchor = anchorMarker.parentElement
     const panel = menuElement.querySelector<HTMLElement>(".composer-mention-panel")
-    const listbox = menuElement.querySelector<HTMLElement>(".composer-mention-listbox")
-    if (!anchor || !panel || !listbox) return
+    if (!anchor || !panel) return
 
     const scale = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) || 1
     const anchorRect = anchor.getBoundingClientRect()
@@ -116,6 +115,14 @@ export function ComposerMentionMenu(props: ComposerMentionMenuProps) {
 
     const topBoundary = 12
     const availableMenuHeight = Math.max(0, Math.floor(anchorRect.top - Math.round(16 * scale)))
+    const listbox = menuElement.querySelector<HTMLElement>(".composer-mention-listbox")
+    if (!listbox) {
+      appliedShiftY = 0
+      menuElement.style.setProperty("--composer-mention-shift-y", "0px")
+      menuElement.style.setProperty("--composer-mention-menu-available-height", `${availableMenuHeight}px`)
+      menuElement.style.setProperty("--composer-mention-listbox-available-height", `${availableMenuHeight}px`)
+      return
+    }
     const panelRect = panel.getBoundingClientRect()
     const listboxRect = listbox.getBoundingClientRect()
     const menuChromeHeight = Math.max(0, panelRect.height - listboxRect.height)

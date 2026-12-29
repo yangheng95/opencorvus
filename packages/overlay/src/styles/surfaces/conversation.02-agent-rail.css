@@ -87,6 +87,7 @@
 }
 
 .conversation-thinking[data-retry="true"] .conversation-thinking__text {
+  color: var(--text-soft);
   max-width: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -106,7 +107,7 @@
     opacity: 0.96;
   }
   50% {
-    opacity: 0.48;
+    opacity: 0.78;
   }
 }
 

@@ -4,6 +4,7 @@ import { isTaskRecordReadRoute, routeRequiresProjectDirectory } from "@opencorvu
 import z from "zod"
 import { DirectoryIntegrityError, GitDiscoveryError } from "@/project/project-contracts"
 import { PluginInitializationUnavailableError } from "@/config/candidate-error"
+import { ProjectIndexUnavailableError } from "@/runtime/project-index"
 import { ConfigPaths } from "@/config/paths"
 import { NotFoundError } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
@@ -223,6 +224,10 @@ const worktreeReset = badRequestBranch(WorktreeResetFailedError, "Worktree reset
 const pluginInitializationUnavailable = badRequestBranch(
   PluginInitializationUnavailableError,
   "Plugin initialization temporarily unavailable",
+)
+const projectIndexUnavailable = badRequestBranch(
+  ProjectIndexUnavailableError,
+  "Project index runtime unavailable",
 )
 const persistedProjectNotFound = badRequestBranch(NotFoundError, "Project not found")
 const storedConfigSchemas = {
@@ -493,6 +498,7 @@ function addProjectContracts<T extends OpenAPISpecWithPaths>(spec: T) {
       }
       if (id === "worktree.remove") mergeResponseSchemaBranch("409", operation, spec, worktreeUnmerged)
       if (id === "worktree.reset") mergeBadRequestSchemaBranch(operation, spec, worktreeReset)
+      if (id === "find.files") mergeResponseSchemaBranch("503", operation, spec, projectIndexUnavailable)
       const required = routeRequiresProjectDirectory(routePath, method)
       const taskRead = isTaskRecordReadRoute(routePath, method)
       const attachmentRead = id === "attachment.reference" || id === "attachment.get"

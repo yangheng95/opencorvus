@@ -3,7 +3,7 @@
  *
  * Structured requirements or a neutral empty projection.
  */
-import { createMemo, Show } from "solid-js"
+import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js"
 import type { TaskBoard } from "../store/board"
 import { cardExpanded, setCardExpanded } from "../store/conversation-ui"
 import {
@@ -30,6 +30,21 @@ function RequirementItem(props: { requirement: Requirement; originalIndex: numbe
   const code = () =>
     requirementDisplayCode(props.requirement.id, props.originalIndex, { disambiguateSet: props.disambiguateSet })
   const sliceCount = () => props.requirement.claimingDeliverySliceRevisionIDs.length
+  const [summaryTruncated, setSummaryTruncated] = createSignal(false)
+  let summaryEl: HTMLSpanElement | undefined
+
+  const syncSummaryTruncation = () => {
+    if (!summaryEl) return
+    setSummaryTruncated(summaryEl.scrollWidth > summaryEl.clientWidth + 1)
+  }
+
+  onMount(() => {
+    syncSummaryTruncation()
+    if (!summaryEl || typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(syncSummaryTruncation)
+    observer.observe(summaryEl)
+    onCleanup(() => observer.disconnect())
+  })
 
   return (
     <Disclosure.Root
@@ -38,7 +53,10 @@ function RequirementItem(props: { requirement: Requirement; originalIndex: numbe
       animated
       size="md"
       defaultOpen={expanded()}
-      onOpenChange={(open) => setCardExpanded(cardKey(), open)}
+      onOpenChange={(open) => {
+        setCardExpanded(cardKey(), open)
+        if (open) syncSummaryTruncation()
+      }}
     >
       <Disclosure.Trigger
         class="task-scope-disclosure-trigger req-item-summary"
@@ -48,11 +66,15 @@ function RequirementItem(props: { requirement: Requirement; originalIndex: numbe
         <span class="req-index" title={props.requirement.id}>
           {code()}
         </span>
-        <span class="req-summary">{props.requirement.description}</span>
+        <span ref={summaryEl} class="req-summary">
+          {props.requirement.description}
+        </span>
       </Disclosure.Trigger>
       <Disclosure.Content class="task-scope-disclosure-content req-item-content">
         <div class="task-scope-disclosure-content-inner req-item-body">
-          <div class="req-desc">{props.requirement.description}</div>
+          <Show when={summaryTruncated()}>
+            <div class="req-desc">{props.requirement.description}</div>
+          </Show>
           <div class="req-item-meta">
             <span class={`req-type req-type--${props.requirement.type}`}>
               {requirementTypeLabel(props.requirement.type)}
