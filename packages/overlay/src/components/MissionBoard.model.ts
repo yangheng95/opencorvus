@@ -1,5 +1,6 @@
 import { createComputed, createEffect, createMemo, createSignal, createUniqueId, on, onCleanup } from "solid-js"
 import { captureMissionDeletion, confirmMissionDeletion, type MissionDeletion } from "../services/mission-deletion"
+import { MissionDispatchOpenError } from "../app/ledger-missions"
 import type { ProductPillar } from "@opencorvus-ai/transport-protocol"
 import type { ExpertSquadMarketIndexItem, ExpertSquadMarketInstallOutcome } from "../services/expert-squad"
 import { MISSION_BOARD_LANES, type MissionBoardLane, type MissionDraftEditInput, type MissionRecord } from "../services/mission"
@@ -61,6 +62,10 @@ export function createMissionBoardModel(props: MissionBoardProps) {
     opener?: HTMLButtonElement
   } | null>(null)
   const [actionError, setActionError] = createSignal("")
+  const [dispatchOpenIssue, setDispatchOpenIssue] = createSignal<{
+    mission: MissionRecord
+    details: string
+  } | null>(null)
   const [retryOwner, setRetryOwner] = createSignal<ApiAuthority>()
   const retryingRead = () => Boolean(retryOwner())
   const [editingDraft, setEditingDraft] = createSignal<MissionDraftEditTarget | null>(null)
@@ -375,6 +380,7 @@ export function createMissionBoardModel(props: MissionBoardProps) {
     const generation = ++actionGeneration
     const owns = () => mounted && generation === actionGeneration && isApiAuthorityCurrent(authority)
     setActionError("")
+    setDispatchOpenIssue(null)
     setPendingAction({ kind: "dispatch", missionID: mission.missionID })
     try {
       await props.onDispatchMission(mission)
@@ -382,7 +388,15 @@ export function createMissionBoardModel(props: MissionBoardProps) {
     } catch (nextError) {
       if (nextError instanceof DOMException && nextError.name === "AbortError") return
       if (owns()) {
-        setActionError(formatErrorDetails(nextError))
+        if (nextError instanceof MissionDispatchOpenError) {
+          if (savedDraftReceipt()?.sessionID === mission.sessionID) setSavedDraftReceipt(null)
+          setDispatchOpenIssue({
+            mission: nextError.mission,
+            details: formatErrorDetails(nextError.openCause),
+          })
+        } else {
+          setActionError(formatErrorDetails(nextError))
+        }
       }
     } finally {
       if (mounted && generation === actionGeneration) setPendingAction(null)
@@ -400,6 +414,7 @@ export function createMissionBoardModel(props: MissionBoardProps) {
     setPendingAction(null)
     setPendingDeleteFocus(null)
     setActionError("")
+    setDispatchOpenIssue(null)
   }, { defer: true }))
 
   createEffect(() => {
@@ -497,7 +512,7 @@ export function createMissionBoardModel(props: MissionBoardProps) {
   }
   return {
     refs, search, setSearch, layout, setSelectedProjectKey, createOpen, setCreateOpen, setSavedDraftReceipt,
-    pendingAction, actionError, setActionError, editingDraft, setEditingDraft, laneHeadings, projectContextID,
+    pendingAction, actionError, setActionError, dispatchOpenIssue, setDispatchOpenIssue, editingDraft, setEditingDraft, laneHeadings, projectContextID,
     searchHintID, currentSavedDraftReceipt, missionDisplayTitle, missionDisplayTitleParts, projectContexts, editingDraftProjectLabel, projectOptions,
     selectedProject, projectDirectory, visibleMissions, hasAcceptedBoard, canBrowseSearchResults,
     searchNavigation, laneMissions, filtersActive, resetFilters, readBusy, showReadIssue, openCreateDialog,

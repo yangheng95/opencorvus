@@ -41,6 +41,23 @@ export function classifySpaceGalleryTransition(
   return "reset"
 }
 
+export function reconcileGallerySelectionAfterReload(input: {
+  selectedID: string | null
+  selectionOrigin: "gallery" | "direct"
+  previousIndex: number
+  nextItems: readonly { id: string }[]
+}): { action: "keep" } | { action: "select"; itemIndex: number } | { action: "close_empty" } {
+  if (!input.selectedID || input.selectionOrigin !== "gallery") return { action: "keep" }
+  if (input.nextItems.some((item) => item.id === input.selectedID)) return { action: "keep" }
+  if (input.nextItems.length > 0) {
+    return {
+      action: "select",
+      itemIndex: Math.min(Math.max(0, input.previousIndex), input.nextItems.length - 1),
+    }
+  }
+  return { action: "close_empty" }
+}
+
 export function createSpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof captureApiAuthority> }) {
   const authority = props.authority
   let canvas: HTMLDivElement | undefined
@@ -80,6 +97,7 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
 
   const [selectedID, setSelectedID] = createSignal<string | null>(null)
   const [directSelectedItem, setDirectSelectedItem] = createSignal<ArtifactSpaceItem | null>(null)
+  let selectionOrigin: "gallery" | "direct" = "direct"
   const [inspectorExpanded, setInspectorExpanded] = createSignal(false)
   const [pinBusy, setPinBusy] = createSignal(false)
   const [downloadBusy, setDownloadBusy] = createSignal(false)
@@ -516,6 +534,36 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
         setDirectSelectedItem((prev) => (prev ? { ...prev, pinned: result.pinned, pinnedAt: result.pinnedAt } : null))
       }
       await reload(true)
+      if (!owns(owner)) return
+      const reconciled = reconcileGallerySelectionAfterReload({
+        selectedID: selectedID(),
+        selectionOrigin,
+        previousIndex,
+        nextItems: items(),
+      })
+      if (reconciled.action === "select") {
+        const replacement = items()[reconciled.itemIndex]
+        if (replacement) {
+          selectionOrigin = "gallery"
+          setSelectedID(replacement.id)
+          setDirectSelectedItem(replacement)
+        }
+      } else if (reconciled.action === "close_empty") {
+        const hadInspectorFocus = Boolean(inspector()?.contains(document.activeElement))
+        selectionOrigin = "direct"
+        setSelectedID(null)
+        setDirectSelectedItem(null)
+        setInspectorExpanded(false)
+        if (hadInspectorFocus) {
+          window.requestAnimationFrame(() => {
+            if (!owns(owner) || selectedID()) return
+            const target =
+              canvas?.querySelector<HTMLElement>('[data-ui="artifact-space-empty"] button:not([disabled])') ??
+              document.getElementById("artifactSpaceTitle")
+            target?.focus({ preventScroll: true })
+          })
+        }
+      }
     } catch (cause) {
       pendingCanvasFocus = null
       if (!owns(owner)) return
@@ -553,6 +601,7 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
   const handleSelectItem = (item: ArtifactSpaceItem) => {
     setMissingLinkEntryID(null)
     incomingEntryID = null
+    selectionOrigin = "gallery"
     opener = triggerFor(item.id)
     focusOrigin = document.activeElement
     setSelectedID(item.id)

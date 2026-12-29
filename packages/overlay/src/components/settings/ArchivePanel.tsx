@@ -455,10 +455,20 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
       return searchInput?.isConnected ? searchInput : null
     }
     const confirmTitle = archiveDisplayTitle(row, rows())
+    const childTaskScope =
+      row.kind === "mission" && row.taskStats.total > 0
+        ? `${t("mission_board.child_tasks")}: ${t(
+            row.taskStats.total === 1 ? "mission_board.task_progress_one" : "mission_board.task_progress",
+            { inactive: row.taskStats.inactive, total: row.taskStats.total },
+          )}`
+        : undefined
     const message = [
-      t("archive.delete_confirm", { title: confirmTitle }),
+      row.kind === "mission"
+        ? t("mission_board.delete.confirm", { title: confirmTitle })
+        : t("archive.delete_confirm", { title: confirmTitle }),
       "",
       `${kindLabel(row)} · ${archiveProjectName(row)}`,
+      ...(childTaskScope ? [childTaskScope] : []),
       row.directory,
     ].join("\n")
     let confirmed = false

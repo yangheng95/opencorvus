@@ -34,6 +34,7 @@ function timelineItemEnd(item: TimelineItem): string | undefined {
 
 export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: string }) {
   let host: HTMLDivElement | undefined
+  let detailElement: HTMLDivElement | undefined
   let timeline: Timeline | undefined
   let resizeObserver: ResizeObserver | undefined
   let scaleObserver: MutationObserver | undefined
@@ -249,6 +250,11 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
     timeline.setSelection([targetID])
     revealItem(targetID, true)
     syncSelection()
+    window.requestAnimationFrame(() => {
+      if (detailElement?.isConnected) {
+        detailElement.scrollIntoView({ block: "nearest", inline: "nearest" })
+      }
+    })
   }
 
   onMount(() => {
@@ -416,7 +422,13 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
       />
       <Show when={selected()}>
         {(item) => (
-          <div class="msg-artifact-timeline__detail" role="status">
+          <div
+            class="msg-artifact-timeline__detail"
+            role="status"
+            ref={(element) => {
+              detailElement = element
+            }}
+          >
             <strong>
               <Show when={selectedGroup()}>{(group) => <>{group().label} · </>}</Show>
               {item().content}

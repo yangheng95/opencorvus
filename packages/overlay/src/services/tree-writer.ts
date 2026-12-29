@@ -34,6 +34,7 @@ import { setBoardProjectionHandler, boardStore } from "../store/board"
 
 export {
   composerReplySource,
+  hasConfirmedSessionInboxRequest,
   hasSettledSessionReply,
   projectedConversationMessageFacts,
   projectedConversationPartSnapshot,

@@ -27,6 +27,25 @@ import { createAutomationFormActions } from "./form-actions"
 
 const DUE_REFRESH_GRACE_MS = 1_500
 
+/**
+ * Status PATCH endpoints return a revision receipt without joining the fire
+ * history table. Merge the confirmed status/definition fields into the
+ * currently displayed automation while preserving its confirmed run summary
+ * until the full definition reload settles.
+ */
+export function mergeAutomationStatusReceipt(
+  previous: AutomationView,
+  confirmed: AutomationView,
+): AutomationView {
+  if (confirmed.lastRun != null || previous.lastRun == null) return confirmed
+  return {
+    ...confirmed,
+    lastRun: previous.lastRun,
+    failureCount: previous.failureCount,
+    lastError: previous.lastError,
+  }
+}
+
 export function createScheduledAutomationsController(
   props: ScheduledAutomationsPanelProps,
 ): ScheduledAutomationsController {
@@ -144,8 +163,11 @@ export function createScheduledAutomationsController(
       if (!owns()) return
       invalidateListNavigation()
       setAutomations((items) => items.map((item) =>
-        item.id === current.id && item.revisionId === current.revisionId ? confirmed : item,
+        item.id === current.id && item.revisionId === current.revisionId
+          ? mergeAutomationStatusReceipt(item, confirmed)
+          : item,
       ))
+      void load(current.id, { authority })
     } catch (cause) {
       if (!owns()) return
       const revisionConflict = cause instanceof ApiError && cause.status === 409 &&

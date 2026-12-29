@@ -53,6 +53,7 @@ export function ComposerMentionMenu(props: ComposerMentionMenuProps) {
   let menuElement!: HTMLDivElement
   let listboxElement: HTMLUListElement | undefined
   let revealSelectedFrame: number | undefined
+  let appliedShiftY = 0
   const groups = createMemo<ComposerMentionGroup[]>(() => {
     const firstAppearance = new Map<ComposerMentionKind, number>()
     props.options.forEach((option, index) => {
@@ -99,14 +100,46 @@ export function ComposerMentionMenu(props: ComposerMentionMenuProps) {
     const listbox = menuElement.querySelector<HTMLElement>(".composer-mention-listbox")
     if (!panel || !listbox) return
 
-    const menuBottom = menuElement.getBoundingClientRect().bottom
-    const availableMenuHeight = Math.max(0, menuBottom - mentionMenuTopBoundary(menuElement))
+    const menuRect = menuElement.getBoundingClientRect()
+    const unshiftedBottom = menuRect.bottom - appliedShiftY
+    const topBoundary = mentionMenuTopBoundary(menuElement)
+    const availableMenuHeight = Math.max(0, unshiftedBottom - topBoundary)
     const panelRect = panel.getBoundingClientRect()
     const listboxRect = listbox.getBoundingClientRect()
     const menuChromeHeight = Math.max(0, panelRect.height - listboxRect.height)
-    const availableListboxHeight = Math.max(0, Math.floor(availableMenuHeight - menuChromeHeight))
-    menuElement.style.setProperty("--composer-mention-menu-available-height", `${Math.floor(availableMenuHeight)}px`)
-    menuElement.style.setProperty("--composer-mention-listbox-available-height", `${availableListboxHeight}px`)
+    const stickyHeaderHeight =
+      listbox.querySelector<HTMLElement>(".composer-mention-group")?.getBoundingClientRect().height ?? 0
+    const firstOptionHeight =
+      listbox.querySelector<HTMLElement>(".composer-mention-option")?.getBoundingClientRect().height ?? 0
+    const minUsableListboxHeight = Math.ceil(
+      stickyHeaderHeight + Math.max(firstOptionHeight, 48) + 8,
+    )
+    const rawListboxHeight = Math.max(0, Math.floor(availableMenuHeight - menuChromeHeight))
+    const viewportHeightBudget = Math.max(
+      minUsableListboxHeight,
+      Math.floor(window.innerHeight - topBoundary - menuChromeHeight - 16),
+    )
+    const targetListboxHeight = Math.min(
+      viewportHeightBudget,
+      Math.max(rawListboxHeight, minUsableListboxHeight),
+    )
+    // When a tall multiline draft leaves less than one legible option above the
+    // textarea, shift the floating menu downward inside the viewport so the
+    // sticky category header and selected option stay completely visible.
+    const extraNeeded = Math.max(0, targetListboxHeight - rawListboxHeight)
+    const maxDownwardShift = Math.max(0, Math.floor(window.innerHeight - unshiftedBottom - 12))
+    const downwardShift = Math.min(extraNeeded, maxDownwardShift)
+    const effectiveListboxHeight = Math.min(targetListboxHeight, rawListboxHeight + downwardShift)
+    appliedShiftY = downwardShift
+    if (stickyHeaderHeight > 0) {
+      menuElement.style.setProperty("--composer-mention-sticky-heading-height", `${Math.ceil(stickyHeaderHeight)}px`)
+    }
+    menuElement.style.setProperty("--composer-mention-shift-y", `${downwardShift}px`)
+    menuElement.style.setProperty(
+      "--composer-mention-menu-available-height",
+      `${Math.floor(availableMenuHeight + downwardShift)}px`,
+    )
+    menuElement.style.setProperty("--composer-mention-listbox-available-height", `${effectiveListboxHeight}px`)
   })
 
   onMount(() => {

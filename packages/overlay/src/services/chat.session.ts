@@ -56,7 +56,7 @@ export async function promptSessionMessage(input: {
   promptProfile?: string
   model?: { providerID: string; modelID: string }
   variant?: string
-  onDispatch?: () => void
+  onDispatch?: (dispatched?: { sessionID: string; requestID: string }) => void
   onAccepted?: (input?: AcceptedSessionInput) => void
   composerDraftKey?: string
   queueLane?: SessionInboxLane
@@ -217,7 +217,7 @@ async function commandSessionMessage(input: SessionCommandContent & {
   promptProfile?: string
   model?: { providerID: string; modelID: string }
   variant?: string
-  onDispatch?: () => void
+  onDispatch?: (dispatched?: { sessionID: string; requestID: string }) => void
   onAccepted?: (input?: AcceptedSessionInput) => void
   composerDraftKey?: string
 }): Promise<SessionPromptResponse | undefined> {
@@ -318,7 +318,7 @@ async function commandSessionMessage(input: SessionCommandContent & {
 export async function panelSlashCommand(input: SessionCommandContent & {
   metadata?: PanelMetadata
   foregroundBusy: boolean
-  onDispatch?: () => void
+  onDispatch?: (dispatched?: { sessionID: string; requestID: string }) => void
   authority?: ApiAuthority
   onAccepted?: (input?: AcceptedSessionInput) => void
   composerDraftKey?: string

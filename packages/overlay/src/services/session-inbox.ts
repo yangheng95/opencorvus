@@ -145,7 +145,7 @@ export async function enqueueSessionInbox(input: InboxPrompt & {
   wakeup?: boolean
   requestID?: string
   authority?: ApiAuthority
-  onDispatch?: () => void
+  onDispatch?: (dispatched?: { sessionID: string; requestID: string }) => void
   onAccepted?: () => void
 }): Promise<{
   accepted: true
@@ -166,7 +166,7 @@ export async function enqueueSessionInbox(input: InboxPrompt & {
     : randomUUID())
   assertApiAuthorityCurrent(authority)
 
-  input.onDispatch?.()
+  input.onDispatch?.({ sessionID: input.sessionID, requestID })
   assertApiAuthorityCurrent(authority)
   const pending = {
     requestID,

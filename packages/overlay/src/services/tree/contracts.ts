@@ -103,6 +103,8 @@ export interface MessageInfo extends ProjectedMessageFacts {
   pendingDelivery?: boolean
   /** Canonical SessionInbox admission lane (`next_turn` or mid-turn `next_step`). */
   deliveryLane?: "next_turn" | "next_step"
+  /** Authoritative SessionInbox client request ID projected onto admitted user messages. */
+  sessionInboxRequestID?: string
   stepParts?: readonly ProjectedStepPartFacts[]
   toolParts?: readonly ProjectedToolPartFacts[]
   /** Actual facts retained without a dedicated message-body row. */

@@ -193,9 +193,8 @@
   }
 
   .file-editor-table-preview .msg-artifact-table__footer-notes > * {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .file-editor-table-preview .msg-artifact-table__pagination {
@@ -205,7 +204,7 @@
 
   .file-editor-table-preview .msg-artifact-table__scroll {
     flex: 1 1 0;
-    min-height: calc(104px * var(--ui-scale));
+    min-height: calc(68px * var(--ui-scale));
     overflow: auto;
   }
 }

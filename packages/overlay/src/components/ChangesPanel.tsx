@@ -5,7 +5,9 @@
 
 import { createEffect, createSignal, For, Show } from "solid-js"
 import { GitCommitReview, GitDrawers } from "./GitDrawers"
-import { createVcsBranch } from "../services/meta"
+import { captureApiAuthority } from "../services/api"
+import { boardStore } from "../store/board"
+import { createVcsBranch, loadMeta } from "../services/meta"
 import { VcsCommitForm } from "./VcsCommitForm"
 import { formatErrorDetails } from "../utils/error-details"
 import { isValidGitBranchName } from "../utils/git"
@@ -36,6 +38,14 @@ export function ChangesPanel(props: ChangesPanelProps) {
     runGit, gitActions, isLoading, currentError, prerequisiteNotice, bodyState, emptyMessage, vcsBranchLabel,
     fetchBranches, handleSwitchBranch, canCommitGitChanges,
   } = controller
+  createEffect(() => {
+    const mode = scopeMode()
+    const dir = projectDirectory()
+    if (!panelActive() || mode === "session" || !dir || boardStore.vcsLoading) return
+    if (boardStore.vcsError || (boardStore.vcsDirectory !== dir) || !boardStore.vcs) {
+      void loadMeta(dir, captureApiAuthority()).catch(() => undefined)
+    }
+  })
   createEffect(() => {
     scopeMode()
     projectDirectory()
@@ -318,7 +328,10 @@ export function ChangesPanel(props: ChangesPanelProps) {
               title={t("common.refresh")}
               aria-label={t("common.refresh")}
               onClick={() => {
-                if (!resolvedVcsGroups.loading) setVcsRefreshToken((value) => value + 1)
+                if (resolvedVcsGroups.loading) return
+                const dir = projectDirectory()
+                if (dir) void loadMeta(dir, captureApiAuthority()).catch(() => undefined)
+                setVcsRefreshToken((value) => value + 1)
               }}
             >
               <Icon name={resolvedVcsGroups.loading ? "loading" : "refresh"} size="compact" />

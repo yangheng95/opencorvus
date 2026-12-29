@@ -265,12 +265,46 @@ function previewBridgeScript(adaptive: boolean, initialScheme: "light" | "dark")
             } catch (_) {}
           }
         })
+        function scrollToLocalFragment(rawFragment) {
+          let decoded = rawFragment
+          try {
+            decoded = decodeURIComponent(rawFragment)
+          } catch (_) {}
+          const byId = decoded
+            ? document.getElementById(decoded) || (decoded !== rawFragment ? document.getElementById(rawFragment) : null)
+            : null
+          const byName =
+            !byId && decoded
+              ? Array.from(document.querySelectorAll("a[name], area[name]")).find(function (node) {
+                  return node.getAttribute("name") === decoded || node.getAttribute("name") === rawFragment
+                })
+              : null
+          const target = byId || byName
+          if (target instanceof HTMLElement) {
+            target.scrollIntoView({ block: "start", inline: "nearest", behavior: "auto" })
+            if (!target.hasAttribute("tabindex") && target.tabIndex < 0) target.setAttribute("tabindex", "-1")
+            if (document.hasFocus()) target.focus({ preventScroll: true })
+            postState()
+            return
+          }
+          if (!decoded || decoded.toLowerCase() === "top") {
+            window.scrollTo({ top: 0, behavior: "auto" })
+            postState()
+          }
+        }
         document.addEventListener("click", function (event) {
           if (event.defaultPrevented || event.button !== 0) return
           const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null
           if (!(anchor instanceof HTMLAnchorElement)) return
           const rawHref = (anchor.getAttribute("href") || "").trim()
-          if (!rawHref || rawHref.startsWith("#")) return
+          if (!rawHref) return
+          // Resolve same-document fragment links inside the srcdoc frame instead
+          // of letting the browser navigate against the parent /ui/ URL.
+          if (rawHref.startsWith("#")) {
+            event.preventDefault()
+            scrollToLocalFragment(rawHref.slice(1))
+            return
+          }
           // Keep the authored srcdoc document mounted inside the sandboxed
           // preview frame so same-frame external navigation cannot strip the
           // Escape dismissal and theme/state bridge.

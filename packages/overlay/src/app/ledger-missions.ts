@@ -43,6 +43,17 @@ import { runPostCommitUiEffect, formatErrorDetails, reportWarning, reportSuccess
 import { formatErrorSummary } from "../utils/error-details"
 import { captureArchiveSelection } from "../services/conversation-session"
 import { boardStore } from "../store/board"
+
+export class MissionDispatchOpenError extends Error {
+  readonly mission: MissionRecord
+  readonly openCause: unknown
+  constructor(mission: MissionRecord, cause: unknown) {
+    super("Mission started, but opening the Mission conversation failed", { cause })
+    this.name = "MissionDispatchOpenError"
+    this.mission = mission
+    this.openCause = cause
+  }
+}
 import { batch } from "solid-js"
 import { setRightDockVisible } from "../store/right-dock"
 import { rsiDockExpanded, setRsiDockExpanded } from "../store/rsi-dock"
@@ -204,7 +215,12 @@ export async function dispatchMissionBoardDraft(mission: MissionRecord): Promise
   refreshWorkLedgerViews()
   assertUserNavigationCurrent(selectionEpoch)
   resetCenterWorkbenchToPrimaryPanel("mission", false, directory)
-  await openMissionSession(result, directory, selectionEpoch, authority)
+  try {
+    await openMissionSession(result, directory, selectionEpoch, authority)
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error
+    throw new MissionDispatchOpenError(mission, error)
+  }
   assertUserNavigationCurrent(selectionEpoch)
   focusReadyComposerForSelection(selectionEpoch, authority, focusOrigin)
 }

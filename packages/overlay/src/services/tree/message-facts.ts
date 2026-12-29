@@ -306,17 +306,29 @@ export function actualMessageQualificationFacts(
 ): Pick<
   MessageInfo,
   "acceptedInputMessageIDs" | "completed" | "finish" | "hasError" | "structuredResponse" | "habitGuard"
-> & { pendingDelivery: boolean; deliveryLane?: "next_turn" | "next_step"; summary: boolean } {
+> & {
+  pendingDelivery: boolean
+  deliveryLane?: "next_turn" | "next_step"
+  sessionInboxRequestID?: string
+  summary: boolean
+} {
   const accepted = info.role === "assistant" ? info.acceptedInputMessageIDs : undefined
   const completed = info.time?.completed
   const deliveryLane =
     info.role === "user" && (info.deliveryLane === "next_step" || info.deliveryLane === "next_turn")
       ? info.deliveryLane
       : undefined
+  const rawInboxRequestID =
+    info.role === "user" && info.extra && typeof info.extra === "object"
+      ? (info.extra as Record<string, unknown>).sessionInboxRequestID
+      : undefined
+  const sessionInboxRequestID =
+    typeof rawInboxRequestID === "string" && rawInboxRequestID.trim() ? rawInboxRequestID.trim() : undefined
   return {
     pendingDelivery: info.role === "user" && info.pendingDelivery === true,
     summary: info.summary === true,
     deliveryLane,
+    sessionInboxRequestID,
     acceptedInputMessageIDs:
       Array.isArray(accepted) && accepted.every((id) => typeof id === "string" && id.length > 0)
         ? [...accepted]
@@ -354,6 +366,19 @@ export function composerReplySource(sessionID: string) {
   if (input?.sessionID !== sessionID || input.role !== "user" || input.author !== "user" || input.pendingDelivery)
     return
   return { inputMessageID: input.id, assistantMessageID: last.id }
+}
+
+export function hasConfirmedSessionInboxRequest(sessionID: string, requestID: string): boolean {
+  const normalizedRequestID = requestID.trim()
+  if (!normalizedRequestID) return false
+  const session = sessions.get(sessionID)
+  if (!session) return false
+  for (const id of session.messageIDs) {
+    const entry = messages.get(id)
+    if (!entry || entry.sessionID !== sessionID) continue
+    if (entry.id === normalizedRequestID || entry.sessionInboxRequestID === normalizedRequestID) return true
+  }
+  return false
 }
 
 export function hasSettledSessionReply({ sessionID, messageID }: AcceptedSessionInput): boolean {

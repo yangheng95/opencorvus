@@ -1,3 +1,10 @@
+.composer-mention-menu {
+  --composer-mention-shift-y: 0px;
+
+  z-index: var(--ui-z-overlay);
+  transform: translateY(var(--composer-mention-shift-y));
+}
+
 .composer-mention-listbox {
   --composer-mention-sticky-heading-height: calc(24px * var(--ui-scale));
 

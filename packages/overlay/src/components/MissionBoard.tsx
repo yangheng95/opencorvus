@@ -23,7 +23,7 @@ export type { MissionBoardProps } from "./MissionBoard.model"
 export function MissionBoard(props: MissionBoardProps) {
   const {
     refs, search, setSearch, layout, setSelectedProjectKey, createOpen, setCreateOpen, setSavedDraftReceipt,
-    pendingAction, actionError, setActionError, editingDraft, setEditingDraft, laneHeadings, projectContextID,
+    pendingAction, actionError, setActionError, dispatchOpenIssue, setDispatchOpenIssue, editingDraft, setEditingDraft, laneHeadings, projectContextID,
     searchHintID, currentSavedDraftReceipt, missionDisplayTitle, missionDisplayTitleParts, projectContexts, editingDraftProjectLabel, projectOptions,
     selectedProject, projectDirectory, visibleMissions, hasAcceptedBoard, canBrowseSearchResults,
     searchNavigation, laneMissions, filtersActive, resetFilters, readBusy, showReadIssue, openCreateDialog,
@@ -183,6 +183,45 @@ export function MissionBoard(props: MissionBoardProps) {
               <span class="mission-board__saved-title" title={receiptTitle()}>
                 {t("mission_board.draft_saved.title", { title: receiptTitle() })}
               </span>
+            </Feedback>
+          )
+        }}
+      </Show>
+      <Show when={dispatchOpenIssue()}>
+        {(issue) => {
+          const current = issue()
+          return (
+            <Feedback
+              class="mission-board__error"
+              tone="warning"
+              details={current.details}
+              actions={
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    tone="neutral"
+                    onClick={() => {
+                      setDispatchOpenIssue(null)
+                      props.onOpenMission(current.mission)
+                    }}
+                  >
+                    {t("mission_board.draft_saved.open")}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    tone="neutral"
+                    onClick={() => setDispatchOpenIssue(null)}
+                  >
+                    {t("common.dismiss")}
+                  </Button>
+                </>
+              }
+            >
+              {t("automations.error.session_open_failed")}
             </Feedback>
           )
         }}

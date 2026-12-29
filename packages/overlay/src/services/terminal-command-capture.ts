@@ -11,6 +11,53 @@ import {
 // first prompt; bound pre-output deferral so promptless shells still capture.
 const MAX_PRE_OUTPUT_BANNER_ROW = 12
 
+/**
+ * Reconcile a snippet/menu command's echoed input line across multi-chunk or
+ * wrapped PowerShell / PSReadLine repaints before emitting visible output.
+ */
+export function reconcileSubmittedCommandEcho(
+  command: string,
+  buffered: string,
+  options: { flush?: boolean } = {},
+):
+  | { status: "waiting" }
+  | { status: "matched"; remainder: string }
+  | { status: "unmatched"; text: string } {
+  const normalizedCommand = command.trim()
+  if (!normalizedCommand) return { status: "unmatched", text: buffered }
+  const normalizedBuffer = buffered.replaceAll("\r\n", "\n").replaceAll("\r", "\n")
+  const newlineIndex = normalizedBuffer.indexOf("\n")
+  if (newlineIndex < 0) {
+    if (!options.flush) {
+      const trimmedBuf = normalizedBuffer.trim()
+      if (
+        !trimmedBuf ||
+        normalizedCommand.startsWith(trimmedBuf) ||
+        normalizedBuffer.length <= normalizedCommand.length + 160
+      ) {
+        return { status: "waiting" }
+      }
+    }
+    const trimmedBuf = normalizedBuffer.trim()
+    if (trimmedBuf === normalizedCommand || trimmedBuf.endsWith(normalizedCommand)) {
+      return { status: "matched", remainder: "" }
+    }
+    return { status: "unmatched", text: buffered }
+  }
+  const firstLine = normalizedBuffer.slice(0, newlineIndex).trim()
+  const remainder = normalizedBuffer.slice(newlineIndex + 1)
+  if (firstLine === normalizedCommand || firstLine.endsWith(normalizedCommand)) {
+    return { status: "matched", remainder }
+  }
+  // PSReadLine can repaint an earlier history line and overwrite its tail with
+  // the submitted command before committing the newline.
+  const tailLength = Math.min(normalizedCommand.length, 16)
+  if (tailLength >= 10 && firstLine.endsWith(normalizedCommand.slice(-tailLength))) {
+    return { status: "matched", remainder }
+  }
+  return { status: "unmatched", text: buffered }
+}
+
 // Use xterm's parser order, including when a single write contains C, output and D.
 // Read echoed buffer cells only. The PTY stream does not advertise echo mode.
 export function captureTerminalCommands(term: Terminal, publish: (blocks: readonly TerminalCommandBlock[]) => void) {
@@ -18,7 +65,7 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
   let input: { marker: IMarker; column: number; prompt: string; preOutput: boolean } | undefined
   let submitted = false
   let hasRenderedOutput = false
-  let menuEcho = ""
+  let pendingMenuEcho: { command: string; buffered: string } | undefined
   let output: { marker: IMarker; column: number } | undefined
   let executing = false
   const sync = () => publish(tracker.listBlocks())
@@ -193,6 +240,18 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
     markOutput()
   }
 
+  function flushPendingMenuEcho() {
+    if (!pendingMenuEcho) return
+    const pending = pendingMenuEcho
+    pendingMenuEcho = undefined
+    const reconciled = reconcileSubmittedCommandEcho(pending.command, pending.buffered, { flush: true })
+    if (reconciled.status === "matched") {
+      if (reconciled.remainder) tracker.appendOutput(reconciled.remainder)
+    } else if (reconciled.status === "unmatched" && reconciled.text) {
+      tracker.appendOutput(reconciled.text)
+    }
+  }
+
   // ConPTY may advance with cursor positioning instead of line feeds. Read the
   // parsed range since the last write, including soft wraps, ConPTY full-width
   // wraps, and partial lines.
@@ -201,7 +260,7 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
     const buffer = term.buffer.active
     const end = buffer.baseY + buffer.cursorY
     const start = output.marker.isDisposed ? 0 : output.marker.line
-    if (start === end && (menuEcho || buffer.cursorX <= output.column)) return
+    if (start === end && (pendingMenuEcho || buffer.cursorX <= output.column)) return
     let text = ""
     for (let row = end; row >= start && text.length < TERMINAL_BLOCK_OUTPUT_LIMIT; row--) {
       const line = buffer.getLine(row)
@@ -211,10 +270,19 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
       const wrapped = row < end && isContinuedRow(row + 1)
       text = line.translateToString(row < end && !wrapped, from, through) + (row < end && !wrapped ? "\n" : "") + text
     }
-    if (menuEcho && text.startsWith(menuEcho + "\n")) {
-      text = text.slice(menuEcho.length + 1)
+    if (pendingMenuEcho) {
+      pendingMenuEcho.buffered += text
+      const reconciled = reconcileSubmittedCommandEcho(pendingMenuEcho.command, pendingMenuEcho.buffered)
+      markOutput()
+      if (reconciled.status === "waiting") return
+      pendingMenuEcho = undefined
+      if (reconciled.status === "matched") {
+        if (reconciled.remainder) tracker.appendOutput(reconciled.remainder)
+      } else if (reconciled.text) {
+        tracker.appendOutput(reconciled.text)
+      }
+      return
     }
-    menuEcho = ""
     tracker.appendOutput(text)
     markOutput()
   }
@@ -228,6 +296,7 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
     if (!marker || !normal()) return false
     if (marker.kind === "finish" || marker.kind === "prompt") {
       appendVisibleOutput()
+      flushPendingMenuEcho()
       output?.marker.dispose()
       output = undefined
       executing = false
@@ -240,7 +309,7 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
       if (input) captureEcho(term.buffer.active.baseY + term.buffer.active.cursorY)
       resetInput()
       executing = true
-      menuEcho = ""
+      pendingMenuEcho = undefined
       markOutput()
     }
     tracker.handleOscMarker(marker)
@@ -252,7 +321,7 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
     output?.marker.dispose()
     output = undefined
     hasRenderedOutput = false
-    menuEcho = ""
+    pendingMenuEcho = undefined
     executing = false
     tracker.clear()
     sync()
@@ -270,7 +339,7 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
     onCommand(command: string) {
       if (!normal()) return
       resetInput()
-      menuEcho = command.trim()
+      pendingMenuEcho = command.trim() ? { command: command.trim(), buffered: "" } : undefined
       markOutput()
       tracker.recordSubmittedCommand(command, Date.now(), currentPrompt())
       sync()
@@ -283,6 +352,7 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
     },
     finish() {
       appendVisibleOutput()
+      flushPendingMenuEcho()
       tracker.handleOscMarker({ kind: "finish", exitCode: null })
       sync()
     },

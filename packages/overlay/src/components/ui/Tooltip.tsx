@@ -47,6 +47,37 @@ function isBlockedByForegroundLayer(trigger: HTMLElement | null): boolean {
   return false
 }
 
+const CLIPPING_OVERFLOW = new Set(["auto", "scroll", "hidden", "clip"])
+
+export function isRectIntersectingBounds(
+  rect: { top: number; bottom: number; left: number; right: number },
+  bounds: { top: number; bottom: number; left: number; right: number },
+): boolean {
+  return rect.bottom > bounds.top && rect.top < bounds.bottom && rect.right > bounds.left && rect.left < bounds.right
+}
+
+function isTriggerVisibleInScrollAncestors(trigger: HTMLElement): boolean {
+  if (!trigger.isConnected) return false
+  const rect = trigger.getBoundingClientRect()
+  if (rect.width <= 0 && rect.height <= 0) return false
+  if (
+    !isRectIntersectingBounds(rect, {
+      top: 0,
+      left: 0,
+      bottom: window.innerHeight,
+      right: window.innerWidth,
+    })
+  ) {
+    return false
+  }
+  for (let ancestor = trigger.parentElement; ancestor; ancestor = ancestor.parentElement) {
+    const style = getComputedStyle(ancestor)
+    if (!CLIPPING_OVERFLOW.has(style.overflowY) && !CLIPPING_OVERFLOW.has(style.overflowX)) continue
+    if (!isRectIntersectingBounds(rect, ancestor.getBoundingClientRect())) return false
+  }
+  return true
+}
+
 function TooltipRoot(props: TooltipRootProps): JSX.Element {
   const [local, rest] = splitProps(props, ["open", "defaultOpen", "onOpenChange", "disabled", "children"])
   const [internalOpen, setInternalOpen] = createSignal(Boolean(local.defaultOpen))
@@ -77,10 +108,19 @@ function TooltipRoot(props: TooltipRootProps): JSX.Element {
         closeNow()
       }
     }
+    const onViewportShift = () => {
+      if (triggerEl && !isTriggerVisibleInScrollAncestors(triggerEl)) {
+        closeNow()
+      }
+    }
     document.addEventListener("focusin", onFocusIn, true)
+    window.addEventListener("scroll", onViewportShift, true)
+    window.addEventListener("resize", onViewportShift)
     onCleanup(() => {
       activeTooltips.delete(registration)
       document.removeEventListener("focusin", onFocusIn, true)
+      window.removeEventListener("scroll", onViewportShift, true)
+      window.removeEventListener("resize", onViewportShift)
     })
   })
 

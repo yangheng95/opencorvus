@@ -120,6 +120,7 @@ export interface ComposerSubmissionError {
   outcome: "preparation_failed" | "receipt_unconfirmed" | "accepted"
   authoredText?: string
   acceptedInput?: AcceptedSessionInput
+  unconfirmedRequest?: { sessionID: string; requestID: string }
 }
 
 /**
@@ -159,9 +160,11 @@ interface ComposerSubmitDirectives {
   slashCommand?: { name: string; arguments: string; quotationText?: string }
 }
 
+export type ComposerDispatchInfo = string | { sessionID: string; requestID: string }
+
 export interface ComposerSubmissionCallbacks {
   onScope: (draftKey: string, selectionEpoch: number) => void
-  onDispatch: () => void
+  onDispatch: (dispatched?: ComposerDispatchInfo) => void
   onAccepted: (input?: AcceptedSessionInput) => void
 }
 

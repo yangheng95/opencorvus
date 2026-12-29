@@ -218,7 +218,7 @@ export async function panelMessage(
   text: string,
   attachmentsOrMeta: PromptAttachment[] | PanelMetadata = [],
   metadata: PanelMetadata = {},
-  onDispatch?: () => void,
+  onDispatch?: (dispatched?: { sessionID: string; requestID: string }) => void,
   options: {
     authority?: ApiAuthority
     onAccepted?: (input?: AcceptedSessionInput) => void

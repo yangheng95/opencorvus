@@ -486,10 +486,22 @@ function gitReviewScope(mode: VcsDiffMode): GitScope | undefined {
   return mode === "staged" || mode === "unstaged" ? mode : undefined
 }
 
+export function resolveVcsDiffOpenPath(
+  entry: { file: string; status?: FileChange["status"] },
+  mode: VcsDiffMode,
+  workingTreePresentPaths?: ReadonlySet<string>,
+): string | undefined {
+  if (entry.status !== "deleted") return entry.file
+  // A staged deletion can still have a recreated untracked/working file on disk.
+  if (mode === "staged" && workingTreePresentPaths?.has(entry.file)) return entry.file
+  return undefined
+}
+
 export function vcsDiffToChangeGroups(
   entries: readonly VcsFileDiffEntry[],
   mode: VcsDiffMode,
   directory: string,
+  workingTreePresentPaths?: ReadonlySet<string>,
 ): ChangeGroup[] {
   const gitScope = gitReviewScope(mode)
   if (!entries.length && !gitScope) return []
@@ -497,10 +509,11 @@ export function vcsDiffToChangeGroups(
   const changes: FileChange[] = entries.map((entry, index) => {
     const receipts: readonly FileChangeReceipt[] = [{ sessionID: `vcs:${mode}:${directory}`, fileIndex: index }]
     const resolvedStatus = entry.status ?? "modified"
+    const openPath = resolveVcsDiffOpenPath({ file: entry.file, status: resolvedStatus }, mode, workingTreePresentPaths)
     if (entry.patchTruncated) {
       return {
         file: entry.file,
-        openPath: entry.file,
+        openPath,
         status: entry.status,
         additions: entry.additions,
         deletions: entry.deletions,
@@ -515,7 +528,7 @@ export function vcsDiffToChangeGroups(
         // Combined patches are readable comparisons, not stageable unified hunks.
         gitPatch: gitScope && entry.patch && !combinedHeader.test(entry.patch) ? entry.patch : undefined,
         vcsDiffMode: mode,
-        openPath: entry.file,
+        openPath,
         status: resolvedStatus,
         isText: true,
         before: sides.before,
@@ -530,7 +543,7 @@ export function vcsDiffToChangeGroups(
       return {
         file: entry.file,
         vcsDiffMode: mode,
-        openPath: entry.file,
+        openPath,
         status: resolvedStatus,
         isText: true,
         before: "",
@@ -542,7 +555,7 @@ export function vcsDiffToChangeGroups(
     }
     return {
       file: entry.file,
-      openPath: entry.file,
+      openPath,
       status: entry.status,
       isText: false,
       additions: null,
@@ -609,8 +622,10 @@ export async function loadHistoricalFileSides(input: VcsDiffRead & { mode: VcsDi
   return null
 }
 
-export async function loadVcsDiffChangeGroups(input: VcsDiffRead): Promise<ChangeGroup[]> {
+export async function loadVcsDiffChangeGroups(
+  input: VcsDiffRead & { workingTreePresentPaths?: ReadonlySet<string> },
+): Promise<ChangeGroup[]> {
   const directory = input.directory.trim()
   if (!directory) return []
-  return vcsDiffToChangeGroups(await readVcsDiff(input), input.mode, directory)
+  return vcsDiffToChangeGroups(await readVcsDiff(input), input.mode, directory, input.workingTreePresentPaths)
 }

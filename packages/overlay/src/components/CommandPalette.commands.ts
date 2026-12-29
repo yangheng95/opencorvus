@@ -27,7 +27,7 @@ import { isConversationForkPendingForSession, pendingConversationFork } from "..
 import { localeOptions, t } from "../utils/i18n"
 import { type IconName } from "./ui/Icon"
 import { buildDisambiguatedTaskTitles } from "../utils/task-display-title"
-import { projectLedgerDisplayName } from "../utils/project-directory"
+import { projectDirectoryHints, projectLedgerDisplayName } from "../utils/project-directory"
 import { presentCommandPaletteEntries } from "./command-palette-grouping"
 
 interface CommandRunContext {
@@ -62,16 +62,25 @@ function rowCommandIcon(row: PaletteLedgerRow): IconName {
   return conversationExperienceIcon(row.experience)
 }
 
-function rowCommandHint(row: PaletteLedgerRow): string {
-  if (row.kind === "project") return `${t("work_ledger.kind.project")} · ${row.directory}`
+export function rowCommandHint(
+  row: PaletteLedgerRow,
+  directoryHints?: ReadonlyMap<string, string>,
+): string {
+  const distinctParent = directoryHints?.get(row.directory)
+  if (row.kind === "project") {
+    return distinctParent
+      ? `${t("work_ledger.kind.project")} · ${distinctParent} · ${row.directory}`
+      : `${t("work_ledger.kind.project")} · ${row.directory}`
+  }
   const directory = projectLedgerDisplayName({
     directory: row.directory,
     customName: workLedgerProject(row.directory)?.title,
     unknownName: t("task.project.unknown"),
     implicitProjectName: t("work_ledger.implicit_project_row"),
   })
+  const projectLabel = distinctParent ? `${directory} · ${distinctParent}` : directory
   const kind = row.kind === "chat" ? conversationExperienceLabel(row.experience) : t(`work_ledger.kind.${row.kind}`)
-  return `${kind} · ${directory} · ${row.directory}`
+  return `${kind} · ${projectLabel} · ${row.directory}`
 }
 
 export type CommandPaletteProps = {
@@ -340,6 +349,22 @@ export function createPaletteCommands(
     }
 
     const ledger = ledgerRows()
+    const distinctProjects = new Map<string, string>()
+    for (const row of ledger) {
+      if (!row.directory.trim() || distinctProjects.has(row.directory)) continue
+      distinctProjects.set(
+        row.directory,
+        projectLedgerDisplayName({
+          directory: row.directory,
+          customName: row.kind === "project" ? row.title : workLedgerProject(row.directory)?.title,
+          unknownName: t("task.project.unknown"),
+          implicitProjectName: t("work_ledger.implicit_project_row"),
+        }),
+      )
+    }
+    const directoryHints = projectDirectoryHints(
+      Array.from(distinctProjects, ([directory, name]) => ({ directory, name })),
+    )
     const conversationOrdinals = workLedgerConversationOrdinals(ledger)
     const taskDisplayTitles = buildDisambiguatedTaskTitles(
       ledger.filter((item): item is Extract<typeof item, { kind: "task" }> => item.kind === "task"),
@@ -365,7 +390,7 @@ export function createPaletteCommands(
             : row.disambiguator
               ? `${row.title || row.id} ${row.disambiguator}`
               : missionDisplayTitles.get(row.id) ?? (row.title || row.id),
-        hint: rowCommandHint(row),
+        hint: rowCommandHint(row, directoryHints),
         pendingMissionRequest: row.kind === "mission" ? row.pendingPromptText : undefined,
         group: t("cmdk.group.work"),
         icon: rowCommandIcon(row),

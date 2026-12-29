@@ -129,14 +129,25 @@ export function createChangesRead(context: {
           failedScopes: new Set<GitScope>() as ReadonlySet<GitScope>,
         }
       }
+      const workingTreePresentPaths = new Set(
+        status
+          .filter((entry) => entry.entryIdentity !== "absent")
+          .map((entry) => entry.path),
+      )
       const scopes = (["staged", "unstaged"] as const).map((scope) => ({
         scope,
         selected: new Map(status.filter((entry) => entry[scope]).map((entry) => [entry.path, entry])),
       }))
       const outcomes = await Promise.allSettled(
         scopes.map(async ({ scope, selected }) => {
-          if (!selected.size) return vcsDiffToChangeGroups([], scope, directory)
-          return loadVcsDiffChangeGroups({ directory, mode: scope, authority, signal: controller.signal })
+          if (!selected.size) return vcsDiffToChangeGroups([], scope, directory, workingTreePresentPaths)
+          return loadVcsDiffChangeGroups({
+            directory,
+            mode: scope,
+            authority,
+            signal: controller.signal,
+            workingTreePresentPaths,
+          })
         }),
       )
       const settled = settleGitDiffScopes({

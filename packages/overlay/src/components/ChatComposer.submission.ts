@@ -2,7 +2,7 @@ import { createSignal, createMemo, createEffect, onCleanup, on } from "solid-js"
 import { t } from "../utils/i18n"
 import { type AcceptedSessionInput } from "../store/messages"
 import { publishedCardTreeVersion } from "../store/card-tree"
-import { hasSettledSessionReply } from "../services/tree-writer"
+import { hasConfirmedSessionInboxRequest, hasSettledSessionReply } from "../services/tree-writer"
 import { createComposerPrediction } from "../services/composer-prediction"
 import { boardStore } from "../store/board"
 import { refreshWorkLedgerViews } from "../app/composer-runtime"
@@ -78,9 +78,24 @@ export function createComposerSubmission(
   const [submissionError, setSubmissionError] = createSignal<ComposerSubmissionError>()
   createEffect(() => {
     const failure = submissionError()
-    if (failure?.outcome !== "accepted" || !failure.acceptedInput) return
-    publishedCardTreeVersion()
-    if (hasSettledSessionReply(failure.acceptedInput)) setSubmissionError(undefined)
+    if (!failure) return
+    if (failure.outcome === "accepted" && failure.acceptedInput) {
+      publishedCardTreeVersion()
+      if (hasSettledSessionReply(failure.acceptedInput)) setSubmissionError(undefined)
+      return
+    }
+    if (failure.outcome === "receipt_unconfirmed" && failure.unconfirmedRequest) {
+      const { sessionID, requestID } = failure.unconfirmedRequest
+      publishedCardTreeVersion()
+      const view = sessionInboxView(sessionID)
+      const inInbox = Boolean(
+        view?.nextTurn.some((entry) => entry.requestID === requestID) ||
+        view?.nextStep.some((entry) => entry.requestID === requestID),
+      )
+      if (inInbox || hasConfirmedSessionInboxRequest(sessionID, requestID)) {
+        setSubmissionError(undefined)
+      }
+    }
   })
   createEffect(
     on(
@@ -246,6 +261,7 @@ export function createComposerSubmission(
     const quotation = quote ? { ...quote } : undefined
     let scope = { key: normalizeComposerDraftKey(submittedDraftKey), epoch: boardStore.selectEpoch }
     let dispatched = false
+    let dispatchedRequest: { sessionID: string; requestID: string } | undefined
     let clearedAtDispatch = false
     let accepted = false
     let acceptedInput: AcceptedSessionInput | undefined
@@ -354,9 +370,15 @@ export function createComposerSubmission(
           scope = { key: normalizeComposerDraftKey(key), epoch }
           syncOwnActiveSubmission()
         },
-        onDispatch: () => {
+        onDispatch: (info) => {
           if (!owns() || normalizeComposerDraftKey(props.draftKey) !== scope.key)
             throw new DOMException("Composer submission source superseded", "AbortError")
+          dispatchedRequest =
+            info && typeof info === "object"
+              ? info
+              : typeof info === "string" && props.sessionInbox
+                ? { sessionID: props.sessionInbox.sessionID, requestID: info }
+                : undefined
           scope.epoch = boardStore.selectEpoch
           syncOwnActiveSubmission()
           // The launcher may have moved to a session and gained a retry identity.
@@ -452,6 +474,7 @@ export function createComposerSubmission(
         cause: error,
         authoredText,
         acceptedInput,
+        unconfirmedRequest: !accepted && dispatched ? dispatchedRequest : undefined,
         outcome: accepted
           ? "accepted"
           : error instanceof ComposerCommandError ||
