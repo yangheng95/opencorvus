@@ -4967,6 +4967,11 @@
                   "type": "boolean"
                 },
                 "propertyNames": {
+                  "description": "Qualified default Skill reference in the form default/skill/<name>.",
+                  "examples": [
+                    "default/skill/code-review"
+                  ],
+                  "pattern": "^default\\/skill\\/(?:[^\\s/\\\\](?:[^/\\\\\\r\\n]*[^\\s/\\\\])?)$",
                   "type": "string"
                 },
                 "type": "object"
@@ -22753,6 +22758,19 @@
             ],
             "type": "string"
           },
+          "errorKind": {
+            "enum": [
+              "quota_exceeded",
+              "rate_limited",
+              "auth_failed",
+              "context_overflow",
+              "api_error"
+            ],
+            "type": "string"
+          },
+          "isRetryable": {
+            "type": "boolean"
+          },
           "message": {
             "type": "string"
           },
@@ -22775,6 +22793,11 @@
               "error"
             ],
             "type": "string"
+          },
+          "statusCode": {
+            "maximum": 599,
+            "minimum": 100,
+            "type": "integer"
           }
         },
         "required": [
@@ -30103,6 +30126,11 @@
         "additionalProperties": false,
         "properties": {
           "defaultSkillRef": {
+            "description": "Qualified default Skill reference in the form default/skill/<name>.",
+            "examples": [
+              "default/skill/code-review"
+            ],
+            "pattern": "^default\\/skill\\/(?:[^\\s/\\\\](?:[^/\\\\\\r\\n]*[^\\s/\\\\])?)$",
             "type": "string"
           },
           "expertSquadID": {
@@ -125311,6 +125339,11 @@
                                       ]
                                     },
                                     "propertyNames": {
+                                      "description": "Qualified default Skill reference in the form default/skill/<name>.",
+                                      "examples": [
+                                        "default/skill/code-review"
+                                      ],
+                                      "pattern": "^default\\/skill\\/(?:[^\\s/\\\\](?:[^/\\\\\\r\\n]*[^\\s/\\\\])?)$",
                                       "type": "string"
                                     },
                                     "type": "object"
@@ -141869,6 +141902,11 @@
                         ]
                       },
                       "defaultSkillRef": {
+                        "description": "Qualified default Skill reference in the form default/skill/<name>.",
+                        "examples": [
+                          "default/skill/code-review"
+                        ],
+                        "pattern": "^default\\/skill\\/(?:[^\\s/\\\\](?:[^/\\\\\\r\\n]*[^\\s/\\\\])?)$",
                         "type": "string"
                       },
                       "expertSquadID": {
@@ -141913,6 +141951,11 @@
                         ]
                       },
                       "defaultSkillRef": {
+                        "description": "Qualified default Skill reference in the form default/skill/<name>.",
+                        "examples": [
+                          "default/skill/code-review"
+                        ],
+                        "pattern": "^default\\/skill\\/(?:[^\\s/\\\\](?:[^/\\\\\\r\\n]*[^\\s/\\\\])?)$",
                         "type": "string"
                       },
                       "expertSquadID": {

@@ -19389,6 +19389,9 @@ export class Skill2 extends HeyApiClient {
       body:
         | {
             agentID: "orchestrator" | string
+            /**
+             * Qualified default Skill reference in the form default/skill/<name>.
+             */
             defaultSkillRef: string
             expertSquadID: string
             override: boolean | null
@@ -19396,6 +19399,9 @@ export class Skill2 extends HeyApiClient {
           }
         | {
             agentID: "orchestrator" | string
+            /**
+             * Qualified default Skill reference in the form default/skill/<name>.
+             */
             defaultSkillRef: string
             expertSquadID: string
             override: boolean | null

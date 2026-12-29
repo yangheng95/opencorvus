@@ -6306,6 +6306,8 @@ export type ProviderConnectionTestResult = {
     | "credentials_missing"
     | "no_models"
     | "request_failed"
+  errorKind?: "quota_exceeded" | "rate_limited" | "auth_failed" | "context_overflow" | "api_error"
+  isRetryable?: boolean
   message: string
   modelID: string
   ok: boolean
@@ -6315,6 +6317,7 @@ export type ProviderConnectionTestResult = {
   output: string
   providerID: string
   status: "connected" | "error"
+  statusCode?: number
 }
 
 export type ProviderDiscoveryAction =
@@ -8284,6 +8287,9 @@ export type SignalChannelConfig = {
 }
 
 export type SkillBatchMountInput = {
+  /**
+   * Qualified default Skill reference in the form default/skill/<name>.
+   */
   defaultSkillRef: string
   expertSquadID?: string
   override: boolean | null
@@ -46682,6 +46688,9 @@ export type SkillSetMountOverrideData = {
   body:
     | {
         agentID: "orchestrator" | string
+        /**
+         * Qualified default Skill reference in the form default/skill/<name>.
+         */
         defaultSkillRef: string
         expertSquadID: string
         override: boolean | null
@@ -46689,6 +46698,9 @@ export type SkillSetMountOverrideData = {
       }
     | {
         agentID: "orchestrator" | string
+        /**
+         * Qualified default Skill reference in the form default/skill/<name>.
+         */
         defaultSkillRef: string
         expertSquadID: string
         override: boolean | null
