@@ -86,6 +86,7 @@
   grid-row: 1;
   align-self: end;
   width: 100%;
+  max-block-size: min(62%, calc(100% - calc(140px * var(--ui-scale))));
   z-index: var(--ui-z-sticky);
   display: grid;
   grid-template-columns:
@@ -93,6 +94,7 @@
     minmax(0, 1fr)
     calc(var(--conversation-message-end-inset) + var(--ui-chat-scrollbar-gutter-x));
   min-width: 0;
+  min-height: 0;
   box-sizing: border-box;
   pointer-events: none;
   background: transparent;
@@ -107,6 +109,8 @@
   position: relative;
   z-index: var(--ui-z-decoration);
   pointer-events: auto;
+  max-block-size: 100%;
+  min-height: 0;
 }
 
 #solidChatComposer > .memory-banner-host {

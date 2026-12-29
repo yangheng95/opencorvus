@@ -23,6 +23,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
     panelContainsFocus,
     ratio,
     wide,
+    panesSize,
     directory,
     ports,
     copyStatus,
@@ -41,12 +42,44 @@ export function TerminalPanel(props: TerminalPanelProps) {
       return index === 0 ? [open, prev[1]] : [prev[0], open]
     })
   }
+  const minTrackPx = (index: 0 | 1) => {
+    if (wide()) return 0
+    const scale =
+      typeof document !== "undefined"
+        ? parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) || 1
+        : 1
+    return (paneSearchOpen()[index] ? 88 : 54) * scale
+  }
   const minTrack = (index: 0 | 1) => {
     if (wide()) return "0"
     if (paneSearchOpen()[index]) {
       return `calc(88px * var(--ui-scale))`
     }
     return `calc(54px * var(--ui-scale))`
+  }
+  const splitBounds = () => {
+    if (wide()) return { min: 25, max: 75 }
+    const total = panesSize().height
+    if (total <= 0) return { min: 25, max: 75 }
+    const dividerPx = 6
+    const available = Math.max(1, total - dividerPx)
+    const min0 = minTrackPx(0)
+    const min1 = minTrackPx(1)
+    if (min0 + min1 >= available) {
+      const equal = Math.round((min0 / Math.max(1, min0 + min1)) * 100)
+      return { min: equal, max: equal }
+    }
+    const min = Math.max(25, Math.min(75, Math.ceil((min0 / available) * 100)))
+    const max = Math.min(75, Math.max(25, Math.floor(100 - (min1 / available) * 100)))
+    if (min >= max) {
+      const mid = Math.round((min + max) / 2)
+      return { min: mid, max: mid }
+    }
+    return { min, max }
+  }
+  const effectiveRatio = () => {
+    const { min, max } = splitBounds()
+    return Math.max(min, Math.min(max, ratio()))
   }
 
   const pane = (index: 0 | 1) => (
@@ -147,7 +180,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
             split()
               ? {
                   [wide() ? "grid-template-columns" : "grid-template-rows"]:
-                    `minmax(${minTrack(0)}, ${ratio()}fr) auto minmax(${minTrack(1)}, ${100 - ratio()}fr)`,
+                    `minmax(${minTrack(0)}, ${effectiveRatio()}fr) auto minmax(${minTrack(1)}, ${100 - effectiveRatio()}fr)`,
                 }
               : {}
           }
@@ -161,9 +194,9 @@ export function TerminalPanel(props: TerminalPanelProps) {
               tabIndex={0}
               aria-label={t("terminal.resize_split")}
               aria-orientation={wide() ? "vertical" : "horizontal"}
-              aria-valuemin={25}
-              aria-valuemax={75}
-              aria-valuenow={Math.round(ratio())}
+              aria-valuemin={splitBounds().min}
+              aria-valuemax={splitBounds().max}
+              aria-valuenow={Math.round(effectiveRatio())}
               onPointerDown={(event) => {
                 if (event.button !== 0) return
                 event.preventDefault()
@@ -172,17 +205,24 @@ export function TerminalPanel(props: TerminalPanelProps) {
               onPointerMove={(event) => {
                 if (!event.currentTarget.hasPointerCapture(event.pointerId)) return
                 const rect = bindings.panes.getBoundingClientRect()
+                const bounds = splitBounds()
                 resize(
                   100 * (wide() ? (event.clientX - rect.left) / rect.width : (event.clientY - rect.top) / rect.height),
+                  bounds.min,
+                  bounds.max,
                 )
               }}
-              onDblClick={() => resize(50)}
+              onDblClick={() => {
+                const bounds = splitBounds()
+                resize(50, bounds.min, bounds.max)
+              }}
               onKeyDown={(event) => {
                 if (event.defaultPrevented || isImeKeyboardEvent(event) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
                 const step = wide() ? ["ArrowLeft", "ArrowRight"] : ["ArrowUp", "ArrowDown"]
                 if (!step.includes(event.key)) return
                 event.preventDefault()
-                resize(ratio() + (event.key === step[0] ? -5 : 5))
+                const bounds = splitBounds()
+                resize(effectiveRatio() + (event.key === step[0] ? -5 : 5), bounds.min, bounds.max)
               }}
             />
             {pane(1)}

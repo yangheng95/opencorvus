@@ -40,7 +40,9 @@
   gap: var(--ui-gap-sm);
   width: 100%;
   min-width: 0;
-  max-block-size: 30dvh;
+  min-height: 0;
+  flex: 0 1 auto;
+  max-block-size: min(20dvh, calc(116px * var(--ui-scale)));
   overflow-y: auto;
   overscroll-behavior: contain;
   box-sizing: border-box;

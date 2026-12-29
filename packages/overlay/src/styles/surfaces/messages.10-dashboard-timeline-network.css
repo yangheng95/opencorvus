@@ -296,6 +296,12 @@
   background: var(--surface);
 }
 
+.file-editor-body .msg-artifact-tree {
+  flex: 1 1 auto;
+  min-height: calc(120px * var(--ui-scale));
+  max-height: none;
+}
+
 .msg-artifact-tree ul {
   margin: 0;
   padding-left: var(--ui-gap-2xl);

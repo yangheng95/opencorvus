@@ -58,15 +58,29 @@ export function clearPendingModalOpener(expected?: HTMLElement | null): void {
   }
 }
 
+function resolveNonModalPopoverTrigger(element: HTMLElement | null | undefined): HTMLElement | null {
+  const popover = element?.closest<HTMLElement>('[role="dialog"]')
+  if (!popover || !popover.id || openModalDialogStack.includes(popover)) return null
+  const escaped = typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(popover.id) : popover.id
+  const trigger = popover.ownerDocument.querySelector<HTMLElement>(`[aria-controls="${escaped}"]`)
+  return isReusableModalOpener(trigger) ? trigger : null
+}
+
 export function captureModalOpener(explicit?: HTMLElement | null): HTMLElement | null {
   if (isReusableModalOpener(explicit)) {
     pendingModalOpenerHandoff = null
     return explicit
   }
-  const active = document.activeElement instanceof HTMLElement ? dialogOpeningFocusTarget(document.activeElement) : null
+  const activeElement = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  const active = activeElement ? dialogOpeningFocusTarget(activeElement) : null
   if (isReusableModalOpener(active)) {
     pendingModalOpenerHandoff = null
     return active
+  }
+  const popoverTrigger = resolveNonModalPopoverTrigger(activeElement)
+  if (popoverTrigger) {
+    pendingModalOpenerHandoff = null
+    return popoverTrigger
   }
   if (isReusableModalOpener(pendingModalOpenerHandoff)) {
     const inherited = pendingModalOpenerHandoff

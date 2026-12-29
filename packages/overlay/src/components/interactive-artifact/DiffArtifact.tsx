@@ -87,25 +87,29 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
   const revealSearchMatch = (editor: EditorView) => {
     const scrollContainer = viewport
     if (!scrollContainer || !scrollContainer.isConnected || !editor.dom.isConnected) return
-    if (scrollContainer.scrollHeight <= scrollContainer.clientHeight) return
     const searchPanel = editor.dom.querySelector<HTMLElement>(".cm-search")
     if (!searchPanel) return
-    const coords = editor.coordsAtPos(editor.state.selection.main.head)
-    if (!coords) return
-    const vpRect = scrollContainer.getBoundingClientRect()
-    const headerRect = editor.dom.querySelector<HTMLElement>(".msg-artifact-diff__side")?.getBoundingClientRect()
-    const searchRect = searchPanel.getBoundingClientRect()
-    const viewportTop = headerRect ? Math.max(vpRect.top, headerRect.bottom) : vpRect.top
-    const delta = computeStackedDiffRevealDelta({
-      matchTop: coords.top,
-      matchBottom: coords.bottom,
-      viewportTop,
-      viewportBottom: vpRect.bottom,
-      obscuringBottomTop: searchRect.top,
-    })
-    if (delta !== 0) {
-      scrollContainer.scrollTop += delta
+    if (scrollContainer.scrollHeight > scrollContainer.clientHeight) {
+      const coords = editor.coordsAtPos(editor.state.selection.main.head)
+      if (coords) {
+        const vpRect = scrollContainer.getBoundingClientRect()
+        const headerRect = editor.dom.querySelector<HTMLElement>(".msg-artifact-diff__side")?.getBoundingClientRect()
+        const searchRect = searchPanel.getBoundingClientRect()
+        const viewportTop = headerRect ? Math.max(vpRect.top, headerRect.bottom) : vpRect.top
+        const delta = computeStackedDiffRevealDelta({
+          matchTop: coords.top,
+          matchBottom: coords.bottom,
+          viewportTop,
+          viewportBottom: vpRect.bottom,
+          obscuringBottomTop: searchRect.top,
+        })
+        if (delta !== 0) {
+          scrollContainer.scrollTop += delta
+        }
+      }
     }
+    const activeInput = searchPanel.querySelector<HTMLElement>("input[name='search'], input") ?? searchPanel
+    activeInput.scrollIntoView({ block: "nearest", inline: "nearest" })
   }
   const scheduleRevealSearchMatch = (editor: EditorView) => {
     requestAnimationFrame(() => {
@@ -204,6 +208,8 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
         modifiedQuery?: SearchQuery
         originalSearchOpen?: boolean
         modifiedSearchOpen?: boolean
+        focusedSide?: "original" | "modified" | "external"
+        externalFocus?: HTMLElement
       },
     ): MountedDiffEditors => {
       const retained = conversationArtifactDisplayState(props.stateKey)?.diffSearch
@@ -310,6 +316,17 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
       if (modifiedQuery) next.b.dispatch({ effects: setSearchQuery.of(modifiedQuery) })
       if (carry?.originalSearchOpen) openSearchPanel(next.a)
       if (carry?.modifiedSearchOpen) openSearchPanel(next.b)
+      if (carry?.focusedSide === "original") {
+        const input = next.a.dom.querySelector<HTMLElement>(".cm-search input")
+        if (carry.originalSearchOpen && input) input.focus({ preventScroll: true })
+        else next.a.focus()
+      } else if (carry?.focusedSide === "modified") {
+        const input = next.b.dom.querySelector<HTMLElement>(".cm-search input")
+        if (carry.modifiedSearchOpen && input) input.focus({ preventScroll: true })
+        else next.b.focus()
+      } else if (carry?.externalFocus?.isConnected) {
+        carry.externalFocus.focus({ preventScroll: true })
+      }
       if (mode === "side-by-side") {
         for (const side of ["original", "modified"] as const) {
           const editor = side === "original" ? next.a : next.b
@@ -349,6 +366,14 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
       const nextMode = resolveDiffArtifactLayoutMode(width)
       if (nextMode === mounted.mode) return
       const previous = mounted
+      const activeEl = document.activeElement
+      const focusedSide: "original" | "modified" | "external" =
+        activeEl && previous.a.dom.contains(activeEl)
+          ? "original"
+          : activeEl && previous.b.dom.contains(activeEl)
+            ? "modified"
+            : "external"
+      const externalFocus = focusedSide === "external" && activeEl instanceof HTMLElement ? activeEl : undefined
       const carry = {
         originalSelection: previous.a.state.selection,
         modifiedSelection: previous.b.state.selection,
@@ -356,6 +381,8 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
         modifiedQuery: getSearchQuery(previous.b.state),
         originalSearchOpen: searchPanelOpen(previous.a.state),
         modifiedSearchOpen: searchPanelOpen(previous.b.state),
+        focusedSide,
+        externalFocus,
       }
       previous.destroy()
       setLayoutMode(nextMode)

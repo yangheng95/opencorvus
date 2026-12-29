@@ -266,12 +266,24 @@ type Selection = { model: string; variants: readonly string[] } | { variant: str
 type SelectionDiff = { model?: string; variant?: string | null }
 interface SelectionQueue {
   tail: Promise<void>
+  pending?: Promise<void>
   confirmed?: SessionConfigResponse
   selectedModel?: boolean
   selectedVariant?: boolean
 }
 
 const selectionQueues = new Map<string, SelectionQueue>()
+
+export async function waitForPendingComposerModelSelection(target: {
+  sessionID: string
+  directory: string
+  authority: ApiAuthority
+}): Promise<void> {
+  const key = JSON.stringify([target.authority.revision, projectDirectoryKey(target.directory), target.sessionID])
+  const queue = selectionQueues.get(key)
+  if (!queue?.pending) return
+  await queue.pending
+}
 
 function modelSelectionDiff(selection: Selection, variant: string): SelectionDiff {
   if ("variant" in selection) return selection
@@ -378,9 +390,11 @@ async function selectComposerSelection(selection: Selection) {
   const result = queue.tail.then(write)
   const tail = result.then(() => {}, () => {})
   queue.tail = tail
+  queue.pending = result
   try {
     await result
   } finally {
+    if (queue.pending === result) queue.pending = undefined
     if (queue.tail === tail) selectionQueues.delete(key)
   }
 }

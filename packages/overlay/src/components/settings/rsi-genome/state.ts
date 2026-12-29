@@ -185,9 +185,11 @@ export function createGenomeState() {
     const pointer = activePointer()
     if (!pointer) return
     const raw = (budgets[budgetKey()] ?? String(pointer.dailyBudgetUsd)).trim()
-    if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw)) return
+    if (!/^(?:\d+(?:\.\d{0,6})?|\.\d{1,6})$/.test(raw)) return
     const amount = Number(raw)
-    if (Number.isFinite(amount) && amount >= 0 && amount <= MAX_RSI_DAILY_BUDGET_USD) return amount
+    if (!Number.isFinite(amount) || amount < 0 || amount > MAX_RSI_DAILY_BUDGET_USD) return
+    if (Math.abs(amount * 1_000_000 - Math.round(amount * 1_000_000)) > 1e-6) return
+    return amount
   })
   const budgetDirty = createMemo(() => isBudgetDraftDirty(budgetValue(), activePointer()?.dailyBudgetUsd))
 

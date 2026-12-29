@@ -318,6 +318,17 @@
   min-height: calc(264px * var(--ui-scale));
 }
 
+.file-editor-body:has(.msg-artifact-tree) {
+  overflow: auto;
+}
+
+.file-editor-body:has(.msg-artifact-tree) > .msg-artifact {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  min-height: 0;
+}
+
 .file-editor-body[data-md-split="true"] {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -434,26 +445,38 @@
   }
 
   .file-editor-body[data-md-split="true"]:has(.cm-search),
-  .right-dock-body[data-split="true"] .file-editor-body[data-md-split="true"]:has(.cm-search) {
+  .right-dock-body[data-split="true"] .file-editor-body[data-md-split="true"]:has(.cm-search),
+  .document-tools--find ~ .file-editor-body[data-md-split="true"] {
     flex: 1 1 0;
     min-height: 0;
     grid-template-rows:
-      minmax(0, 1.75fr)
+      minmax(calc(56px * var(--ui-scale)), 1.75fr)
       minmax(min(calc(44px * var(--ui-scale)), 36%), 1fr);
   }
 }
 
 @container file-editor-pane (max-width: 399.98px) and (max-height: 360px) {
-  .file-editor-header:has(~ .file-editor-body[data-md-split="true"] .cm-search) .file-editor-meta {
+  .file-editor-header:has(~ .file-editor-body[data-md-split="true"] .cm-search) .file-editor-meta,
+  .file-editor-header:has(~ .document-tools--find) .file-editor-meta {
     display: none;
   }
 
-  .file-editor-body[data-md-split="true"]:has(.cm-search) .file-editor-language {
+  .file-editor-body[data-md-split="true"]:has(.cm-search) .file-editor-language,
+  .document-tools--find ~ .file-editor-body[data-md-split="true"] .file-editor-language {
     display: none;
   }
 
-  .file-editor-text-toolbar:has(~ .file-editor-body[data-md-split="true"] .cm-search) {
+  .file-editor-text-toolbar:has(~ .file-editor-body[data-md-split="true"] .cm-search),
+  .file-editor-text-toolbar:has(~ .document-tools--find) {
     padding: 0 var(--ui-gap-sm);
+  }
+
+  .document-tools--find ~ .file-editor-body[data-md-split="true"] {
+    flex: 1 0 auto;
+    min-height: calc(108px * var(--ui-scale));
+    grid-template-rows:
+      minmax(calc(56px * var(--ui-scale)), 1.35fr)
+      minmax(calc(44px * var(--ui-scale)), 1fr);
   }
 }
 

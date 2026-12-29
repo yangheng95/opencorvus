@@ -23,6 +23,7 @@ import { type TaskRow, boardStore, loadBoard, loadTasks, activeTaskID, activeSes
 import { appStore, setConnectionStatus } from "../store/app"
 import { workspaceMode, beginWorkspaceSelection } from "./workspace"
 import { currentOpenCorvusModel, currentOpenCorvusPromptModel, currentOpenCorvusVariant, selectTask, cancelTask } from "./task"
+import { waitForPendingComposerModelSelection } from "./composer-model"
 import { ingestPersistedConversationMessage } from "./tree-writer"
 import { composerSubmission } from "./composer-draft"
 import { conversationSourceDirectory } from "./conversation"
@@ -216,10 +217,13 @@ export async function panelMessage(
   delete requestMetadata.target
   const sessionID = activeSessionID()
   if (sessionID && !explicitTarget) {
+    const directory = conversationSourceDirectory({ kind: "session", id: sessionID })
+    await waitForPendingComposerModelSelection({ sessionID, directory, authority })
+    assertApiAuthorityCurrent(authority)
     return promptSessionMessage({
       authority,
       sessionID,
-      directory: conversationSourceDirectory({ kind: "session", id: sessionID }),
+      directory,
       text,
       attachments,
       metadata: requestMetadata,

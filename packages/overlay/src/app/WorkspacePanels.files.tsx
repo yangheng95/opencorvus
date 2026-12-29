@@ -26,7 +26,7 @@ export function WorkspaceFilePanels() {
       >
         <div id="solidFileExplorerMount" class="center-workbench-activity sidebar-explorer-panel">
           <FileExplorerPanel
-            active={() => isRightDockPanelOpen("explorer")}
+            active={() => isRightDockTabVisible("explorer")}
             folderRevealVisible={() => isRightDockTabVisible("explorer")}
             directory={activeDirectory}
             onOpenSearchInFolder={(folderPath) => {

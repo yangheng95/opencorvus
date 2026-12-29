@@ -119,14 +119,22 @@ export function createTerminalPanelController(props: TerminalPanelProps) {
     }
   }
 
-  function resize(percent: number) {
-    setRatio(Math.max(25, Math.min(75, percent)))
+  const [panesSize, setPanesSize] = createSignal({ width: 0, height: 0 })
+
+  function resize(percent: number, minPct = 25, maxPct = 75) {
+    const low = Math.max(25, Math.min(50, minPct))
+    const high = Math.min(75, Math.max(50, maxPct))
+    const clampedLow = Math.min(low, high)
+    const clampedHigh = Math.max(low, high)
+    setRatio(Math.max(clampedLow, Math.min(clampedHigh, percent)))
   }
 
   function observePanes(element: HTMLDivElement) {
     panes = element
     const observer = new ResizeObserver(([entry]) => {
-      if (entry) setWide(entry.contentRect.width >= 640)
+      if (!entry) return
+      setWide(entry.contentRect.width >= 640)
+      setPanesSize({ width: entry.contentRect.width, height: entry.contentRect.height })
     })
     observer.observe(element)
     onCleanup(() => observer.disconnect())
@@ -179,6 +187,7 @@ export function createTerminalPanelController(props: TerminalPanelProps) {
     panelContainsFocus,
     ratio,
     wide,
+    panesSize,
     directory,
     ports,
     copyStatus,
