@@ -50,6 +50,7 @@ import { preflightInboxSelection } from "./inbox-admission"
 import { MessageStore } from "./message-store"
 import { SessionPrompt } from "./prompt/execution"
 import { SessionPromptState } from "./prompt/state"
+import { sessionDeletionEventID } from "./retention-read"
 import { SessionStatus } from "./status"
 import { createExecutionCancellationOrigin, isExecutionCancellationError } from "./prompt/cancellation"
 import { waitManagedSubagents } from "./subagent-wait"
@@ -99,7 +100,7 @@ export namespace SessionHarnessDriver {
         subscribeWake: (listener) => {
           const stopHub = SessionWakeHub.subscribe({
             sessionID,
-            sources: ["event_log", "status", "inbox"],
+            sources: ["event_log", "status", "inbox", "deleted"],
             onWake: () => listener(),
           })
           const stopCancellation = SessionPromptState.subscribeCancellationSettled(sessionID, () => listener())
@@ -109,6 +110,7 @@ export namespace SessionHarnessDriver {
           }
         },
         subscribeExternalWake: (listener) => SessionWakeHub.subscribeExternalDatabase(listener),
+        isTerminal: () => sessionDeletionEventID(sessionID) !== undefined,
         isBusy: busy,
       }
     }

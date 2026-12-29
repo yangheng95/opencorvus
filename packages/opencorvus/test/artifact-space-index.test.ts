@@ -870,8 +870,9 @@ test("Subagent and side-chat artifacts resolve canonical root owner, obey root l
         },
       })
 
-      const sideChatSession = await Session.create({
+      const sideChatSession = await Session.createNext({
         kind: "assistant",
+        directory: Instance.directory,
         title: "Side Question Thread",
         metadata: {
           sideChat: {
