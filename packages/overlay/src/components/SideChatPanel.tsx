@@ -371,14 +371,8 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
         </Show>
       </div>
       <Show when={selected()}>
-        <form
-          class="side-chat-composer"
-          onSubmit={(event) => {
-            event.preventDefault()
-            void send()
-          }}
-        >
-          <Show when={!tracking() && hasOverflowBelow() && displayedMessages().length}>
+        <Show when={!tracking() && hasOverflowBelow() && displayedMessages().length}>
+          <div class="side-chat-scroll-dock" data-ui="side-chat-scroll-dock">
             <Button
               type="button"
               variant="outline"
@@ -406,7 +400,15 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
             >
               <Icon name="chevron-down" size="medium" />
             </Button>
-          </Show>
+          </div>
+        </Show>
+        <form
+          class="side-chat-composer"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void send()
+          }}
+        >
           <Show when={!submittedDraftAccepted() && composerQuotation(key())}>
             {(value) => (
               <QuotationChip

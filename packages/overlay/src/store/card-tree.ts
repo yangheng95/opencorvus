@@ -240,6 +240,11 @@ export interface CardNode {
     modelID: string
     display: string
   }
+  /** Timestamp (ms) of the latest visible message projected into this card.
+   *  Multi-step assistant turns start at `time` (used for elapsed duration),
+   *  while the reply footer beneath the final response matches this timestamp
+   *  so conversation search hits and landed replies display the same time. */
+  latestMessageTime?: number
   /** Timestamp (ms) when the session this card represents transitioned to
    *  a terminal state (idle / error / done). Stamped by tree-writer's
    *  `handleSessionStatus` on the terminal flip. CardHeader subtracts

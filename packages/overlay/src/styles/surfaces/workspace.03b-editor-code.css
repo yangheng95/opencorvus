@@ -36,11 +36,21 @@
   font-family: var(--font);
   font-size: var(--ui-font-caption);
   overflow-x: auto;
-  scrollbar-width: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
 }
 
 .file-editor-language::-webkit-scrollbar {
-  display: none;
+  height: calc(5px * var(--ui-scale));
+}
+
+.file-editor-language::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.file-editor-language::-webkit-scrollbar-thumb {
+  border-radius: var(--oc-radius-pill);
+  background: var(--border-strong);
 }
 
 .file-editor-language > * {
@@ -261,7 +271,7 @@
   .file-editor-body:is([data-md-split="true"], :has(.cm-search)) .file-editor-language {
     flex-wrap: nowrap;
     overflow-x: auto;
-    scrollbar-width: none;
+    scrollbar-width: thin;
     padding: var(--ui-gap-3xs) var(--ui-gap-sm);
     column-gap: var(--ui-gap-xs);
   }
@@ -314,7 +324,7 @@
   .file-editor-language {
     flex-wrap: nowrap;
     overflow-x: auto;
-    scrollbar-width: none;
+    scrollbar-width: thin;
     padding: var(--ui-gap-3xs) var(--ui-gap-sm);
     column-gap: var(--ui-gap-xs);
   }
