@@ -69,29 +69,63 @@ function closeSettledHelperDependencies(
 }
 
 export function selectSettledHistory(msgs: readonly Message.WithParts[]): Message.WithParts[] {
-  // A live turn may contain unresolved Tool calls. Fork only through a
-  // completed assistant response, keeping whole real turns as context.
+  // A live turn may contain unresolved Tool calls or an interleaved user input
+  // queued while an earlier reply was still streaming. Select only through the
+  // last completed non-helper assistant and keep user inputs that belong to the
+  // settled assistants inside that cut.
   const lastComplete = msgs.findLastIndex(
     (message) =>
       message.info.role === "assistant" &&
       !HelperAgentRegistry.isID(message.info.agent) &&
       isSettledReplyToUserMessage(message, message.info.parentID),
   )
-  return historyThrough(msgs, lastComplete)
+  if (lastComplete < 0) return []
+  return historyThrough(msgs, lastComplete, { settledOnly: true })
 }
 
-export function historyThrough(msgs: readonly Message.WithParts[], end: number) {
+export function historyThrough(
+  msgs: readonly Message.WithParts[],
+  end: number,
+  options?: { settledOnly?: boolean },
+) {
+  if (end < 0) return []
+  const prefix = msgs.slice(0, end + 1)
   const acceptedInputs = new Set(
-    msgs.slice(0, end + 1).flatMap((msg) =>
-      msg.info.role === "assistant" ? Message.acceptedInputMessageIDs(msg.info) : [],
-    ),
+    prefix.flatMap((msg) => {
+      if (msg.info.role !== "assistant") return []
+      return [msg.info.parentID, ...Message.acceptedInputMessageIDs(msg.info)]
+    }),
   )
+  const targetIsAssistant = msgs[end]?.info.role === "assistant"
+  const excludeUnansweredInterleavedUser = options?.settledOnly === true || targetIsAssistant
   // A steering input can be created after the assistant Message starts
   // and still belong to its completed reply. Preserve that exact accepted
   // batch, rather than cutting it off at the assistant's creation order.
-  const completedHistory = msgs.filter(
-    (msg, index) => index <= end || (msg.info.role === "user" && acceptedInputs.has(msg.info.id)),
-  )
+  // Conversely, when cutting at a completed assistant, omit interleaved user
+  // inputs that were persisted earlier in wall-clock order but belong only to
+  // a later, excluded assistant turn.
+  const laterAcceptedInputs = excludeUnansweredInterleavedUser
+    ? new Set(
+        msgs.slice(end + 1).flatMap((msg) => {
+          if (msg.info.role !== "assistant") return []
+          return [msg.info.parentID, ...Message.acceptedInputMessageIDs(msg.info)]
+        }),
+      )
+    : undefined
+  const completedHistory = msgs.filter((msg, index) => {
+    if (index > end) {
+      return msg.info.role === "user" && acceptedInputs.has(msg.info.id)
+    }
+    if (msg.info.role === "user" && excludeUnansweredInterleavedUser) {
+      if (options?.settledOnly === true) {
+        return acceptedInputs.has(msg.info.id)
+      }
+      if (!acceptedInputs.has(msg.info.id) && laterAcceptedInputs?.has(msg.info.id)) {
+        return false
+      }
+    }
+    return true
+  })
   return closeSettledHelperDependencies(
     msgs,
     new Set(completedHistory.map((message) => message.info.id)),

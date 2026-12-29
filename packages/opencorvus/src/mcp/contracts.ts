@@ -280,6 +280,16 @@ export class CatalogBindingStaleError extends Error {
   constructor(public readonly mismatches: readonly string[]) {
     super(`MCP Catalog binding is stale: ${mismatches.join(", ")}.`)
   }
+
+  toObject() {
+    return {
+      name: this.name,
+      data: {
+        mismatches: [...this.mismatches],
+        message: this.message,
+      },
+    }
+  }
 }
 
 export interface ScopedConnectionOwner {

@@ -254,6 +254,20 @@ export function computeKvCacheMetrics(buckets: TokenBucketSnapshot): KvCacheMetr
   }
 }
 
+export type ContextBreakdownUnavailableKey =
+  | "floating_hud.ctx.no_breakdown_yet"
+  | "floating_hud.ctx.breakdown_pending"
+  | "floating_hud.ctx.breakdown_unavailable"
+
+/** Select the context-composition fallback copy from live connectivity and token state. */
+export function resolveContextBreakdownUnavailableKey(input: {
+  connected: boolean
+  usedTokens: number
+}): ContextBreakdownUnavailableKey {
+  if (input.usedTokens <= 0) return "floating_hud.ctx.no_breakdown_yet"
+  return input.connected ? "floating_hud.ctx.breakdown_pending" : "floating_hud.ctx.breakdown_unavailable"
+}
+
 export function computeContextWindowMetrics(input: {
   composition?: SessionContextComposition | null
   prompt?: PromptUsage

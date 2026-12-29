@@ -93,54 +93,55 @@ export function recordProviderActivityEvent(assistantMessageID: string, event: L
       return
     }
     db.insert(ProviderActivityOutcomeTable).values({ id, request_id: event.id, data, time_created: event.ts }).run()
-    if (event.outcome === "aborted" || event.outcome === "failed") {
-      const totalAttempts = Math.max(1, event.attempts ?? 1)
-      const owner = db
-        .select({
-          sessionID: MessageTable.session_id,
-          projectID: SessionTable.project_id,
-          messageData: MessageTable.data,
-          measuredCount: sql<number>`(SELECT count(*) FROM ${ProviderUsageEventTable} WHERE ${ProviderUsageEventTable.provider_activity_id} = ${event.id} AND (${ProviderUsageEventTable.billing_status} != 'unknown' OR ${ProviderUsageEventTable.total_tokens} > 0))`,
+    const totalAttempts = Math.max(1, event.attempts ?? 1)
+    const owner = db
+      .select({
+        sessionID: MessageTable.session_id,
+        projectID: SessionTable.project_id,
+        messageData: MessageTable.data,
+        measuredCount: sql<number>`(SELECT count(*) FROM ${ProviderUsageEventTable} WHERE ${ProviderUsageEventTable.provider_activity_id} = ${event.id} AND (${ProviderUsageEventTable.billing_status} != 'unknown' OR ${ProviderUsageEventTable.total_tokens} > 0))`,
+      })
+      .from(MessageTable)
+      .leftJoin(SessionTable, eq(SessionTable.id, MessageTable.session_id))
+      .where(eq(MessageTable.id, assistantMessageID))
+      .get()
+    const measuredAttempts = Number(owner?.measuredCount ?? 0)
+    const unmeasuredAttempts = Math.max(0, totalAttempts - measuredAttempts)
+    if (unmeasuredAttempts === 0) return
+    // When a later retry succeeded (`done`), every earlier unmeasured attempt
+    // ended as an interrupted/failed stream before the final measured success.
+    const unmeasuredOutcome: "aborted" | "failed" = event.outcome === "aborted" ? "aborted" : "failed"
+    const messageRecord =
+      owner?.messageData && typeof owner.messageData === "object"
+        ? (owner.messageData as { role?: unknown; providerID?: unknown; modelID?: unknown; agent?: unknown })
+        : undefined
+    const assistantProviderID =
+      messageRecord?.role === "assistant" && typeof messageRecord.providerID === "string"
+        ? messageRecord.providerID
+        : null
+    const assistantModelID =
+      messageRecord?.role === "assistant" && typeof messageRecord.modelID === "string"
+        ? messageRecord.modelID
+        : null
+    const assistantAgentID =
+      messageRecord?.role === "assistant" && typeof messageRecord.agent === "string"
+        ? messageRecord.agent
+        : null
+    for (let attemptIndex = 0; attemptIndex < unmeasuredAttempts; attemptIndex += 1) {
+      const unmeasuredRequestID = attemptIndex === 0 ? event.id : `${event.id}#attempt-${attemptIndex + 1}`
+      db.insert(ProviderUnmeasuredAttemptTable)
+        .values({
+          request_id: unmeasuredRequestID,
+          occurred_at: event.ts,
+          project_id: owner?.projectID ?? null,
+          session_id: owner?.sessionID ?? null,
+          outcome: unmeasuredOutcome,
+          provider_id: assistantProviderID,
+          model_id: assistantModelID,
+          agent_id: assistantAgentID,
         })
-        .from(MessageTable)
-        .leftJoin(SessionTable, eq(SessionTable.id, MessageTable.session_id))
-        .where(eq(MessageTable.id, assistantMessageID))
-        .get()
-      const measuredAttempts = Number(owner?.measuredCount ?? 0)
-      const unmeasuredAttempts = Math.max(0, totalAttempts - measuredAttempts)
-      if (unmeasuredAttempts === 0) return
-      const messageRecord =
-        owner?.messageData && typeof owner.messageData === "object"
-          ? (owner.messageData as { role?: unknown; providerID?: unknown; modelID?: unknown; agent?: unknown })
-          : undefined
-      const assistantProviderID =
-        messageRecord?.role === "assistant" && typeof messageRecord.providerID === "string"
-          ? messageRecord.providerID
-          : null
-      const assistantModelID =
-        messageRecord?.role === "assistant" && typeof messageRecord.modelID === "string"
-          ? messageRecord.modelID
-          : null
-      const assistantAgentID =
-        messageRecord?.role === "assistant" && typeof messageRecord.agent === "string"
-          ? messageRecord.agent
-          : null
-      for (let attemptIndex = 0; attemptIndex < unmeasuredAttempts; attemptIndex += 1) {
-        const unmeasuredRequestID = attemptIndex === 0 ? event.id : `${event.id}#attempt-${attemptIndex + 1}`
-        db.insert(ProviderUnmeasuredAttemptTable)
-          .values({
-            request_id: unmeasuredRequestID,
-            occurred_at: event.ts,
-            project_id: owner?.projectID ?? null,
-            session_id: owner?.sessionID ?? null,
-            outcome: event.outcome,
-            provider_id: assistantProviderID,
-            model_id: assistantModelID,
-            agent_id: assistantAgentID,
-          })
-          .onConflictDoNothing()
-          .run()
-      }
+        .onConflictDoNothing()
+        .run()
     }
   })
 }

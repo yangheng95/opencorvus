@@ -1,10 +1,11 @@
 import { createMemo, type JSX } from "solid-js"
+import { appStore } from "../store/app"
 import { openConfigDialog } from "../services/config-dialog-control"
 import { formatErrorDetails, reportError } from "../services/diagnostics"
 import { formatErrorSummary } from "../utils/error-details"
 import { hasOlderConversationHistory } from "../services/conversation"
 import type { ContextCategoryKey } from "../services/session-context"
-import { formatExactTokens, type TelemetryScope } from "../utils/floating-status-telemetry"
+import { formatExactTokens, resolveContextBreakdownUnavailableKey, type TelemetryScope } from "../utils/floating-status-telemetry"
 import { formatTokenRate, formatDurationCompact, formatPercent, localeTag, t, tc } from "../utils/i18n"
 import { formatTokenCountCompact, formatTokenCountExact, formatApproxTokens } from "./FloatingStatusHud.format"
 import { createCategoryRenderer } from "./FloatingStatusHud.categories"
@@ -238,13 +239,21 @@ export function createHudModel(props: FloatingStatusHudProps) {
     })
   }
 
+  const contextUnavailableKey = createMemo(() =>
+    resolveContextBreakdownUnavailableKey({
+      connected: appStore.connected,
+      usedTokens: snapshot().context.usedTokens,
+    }),
+  )
+
   const renderCategoryBreakdown = createCategoryRenderer({ locale, closePill: () => setOpenPill(null), snapshot })
   return {
     openPill, sessionContext, snapshot, locale, liveRunning, runningCountText, activityCountsText,
     showActivityPill, hasUsageTokens, partialUsage, showUsagePill, speedPillText, throughputLatestDetail,
     throughputBasisTitle, throughputAverageRateText, throughputAverageDetail, throughputFirstTokenText,
     showContextMeter, shouldRenderDock, usageScopeLabel, usageTotalCompact, usageTotalExact,
-    cacheHitPillText, cacheHitHealthy, contextReading, contextFiguresTitle, contextProvenance, ringStrokeDasharray, topTools,
+    cacheHitPillText, cacheHitHealthy, contextReading, contextFiguresTitle, contextProvenance,
+    contextUnavailableKey, ringStrokeDasharray, topTools,
     isCategoryOpen, toggleCategory, setPillOpen, handleScopeSwitch, handleOpenFullUsage,
     renderCategoryBreakdown,
   }

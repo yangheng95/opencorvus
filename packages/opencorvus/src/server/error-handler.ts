@@ -128,6 +128,7 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["ChannelIngressProjectContextConflictError", 409],
   ["ChannelAttachmentConfigError", 400],
   ["McpConfigInvalidError", 400],
+  ["McpCatalogBindingStaleError", 409],
   ["SchedulerProjectOwnerError", 409],
   ["WorktreeOccurrenceChangedError", 409],
   ["WorktreeDirtyError", 409],

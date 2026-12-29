@@ -20,6 +20,7 @@ import { Instance } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
 import { Project } from "@/project/project"
 import { RuntimeExecutionAdmissionClosedError, RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
+import type { ExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import { SubagentRuntime, type ManagedSubagentRunSnapshot } from "@/runtime/subagent-runtime"
 import { Sandbox } from "@/sandbox"
 import { Session } from "@/session"
@@ -297,6 +298,7 @@ export async function cancelManagedSubagent(input: {
   readonly parentSessionID: string
   readonly sessionID: string
   readonly reason?: string
+  readonly cancellation?: Partial<ExecutionCancellationOrigin>
 }): Promise<SubagentCancelReceipt> {
   const { delegation } = await assertOwnedChildSession(input.parentSessionID, input.sessionID)
   const { snapshot, cancelled } = await SubagentRuntime.cancelManagedRun(input)
@@ -325,12 +327,14 @@ export async function discardManagedSubagent(input: {
   readonly parentSessionID: string
   readonly sessionID: string
   readonly reason?: string
+  readonly cancellation?: Partial<ExecutionCancellationOrigin>
 }): Promise<SubagentDiscardReceipt> {
   const { child, delegation } = await assertOwnedChildSession(input.parentSessionID, input.sessionID)
   const { snapshot } = await SubagentRuntime.cancelManagedRun({
     parentSessionID: input.parentSessionID,
     sessionID: input.sessionID,
     reason: input.reason ?? `Discarded by parent session ${input.parentSessionID}`,
+    cancellation: input.cancellation,
   })
   if (delegation.worktreeIsolation !== true) {
     consumeActionResult(snapshot, input.delivery)
