@@ -116,7 +116,9 @@ function requiredPackageText(
   let text: string
   if (typeof content === "string") {
     if (!isWellFormedUnicode(content)) {
-      throw new Error(`${context}: required package file must be well-formed Unicode without unpaired UTF-16 surrogates: ${relativePath}`)
+      throw new Error(
+        `${context}: required package file must be well-formed Unicode without unpaired UTF-16 surrogates: ${relativePath}`,
+      )
     }
     text = content
   } else {

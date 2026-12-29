@@ -121930,15 +121930,6 @@
                         "data"
                       ],
                       "type": "object"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ConfigJsonError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ConfigInvalidError"
                     }
                   ]
                 }

@@ -39658,9 +39658,6 @@ export type ProviderOauthCancelErrors = {
         }
         name: "ProviderAuthOAuthExchangeActiveError"
       }
-    | NonCanonicalConfigFileError
-    | ConfigJsonError
-    | ConfigInvalidError
   /**
    * Saved Provider credentials could not be observed safely
    */
