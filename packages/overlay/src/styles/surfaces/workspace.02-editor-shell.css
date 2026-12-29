@@ -466,14 +466,23 @@
       minmax(calc(72px * var(--ui-scale)), 1fr);
   }
 
-  .file-editor-body[data-md-split="true"]:has(.cm-search),
-  .right-dock-body[data-split="true"] .file-editor-body[data-md-split="true"]:has(.cm-search),
-  .document-tools--find ~ .file-editor-body[data-md-split="true"] {
-    flex: 1 1 0;
-    min-height: 0;
+  .file-editor-pane .document-tools--find ~ .file-editor-body[data-md-split="true"],
+  .right-dock-body[data-split="true"] .file-editor-pane .document-tools--find ~ .file-editor-body[data-md-split="true"] {
+    flex: 1 0 auto;
+    min-height: calc(108px * var(--ui-scale));
     grid-template-rows:
-      minmax(calc(56px * var(--ui-scale)), 1.75fr)
-      minmax(min(calc(44px * var(--ui-scale)), 36%), 1fr);
+      minmax(calc(56px * var(--ui-scale)), 1.35fr)
+      minmax(calc(44px * var(--ui-scale)), 1fr);
+  }
+
+  /* Leave room for the wrapped search panel and the editor's minimum scroller. */
+  .file-editor-pane .file-editor-body[data-md-split="true"]:has(.cm-search),
+  .right-dock-body[data-split="true"] .file-editor-pane .file-editor-body[data-md-split="true"]:has(.cm-search) {
+    flex: 1 0 auto;
+    min-height: calc(296px * var(--ui-scale));
+    grid-template-rows:
+      minmax(calc(240px * var(--ui-scale)), 1.75fr)
+      minmax(calc(56px * var(--ui-scale)), 1fr);
   }
 }
 
@@ -491,14 +500,6 @@
   .file-editor-text-toolbar:has(~ .file-editor-body[data-md-split="true"] .cm-search),
   .file-editor-text-toolbar:has(~ .document-tools--find) {
     padding: 0 var(--ui-gap-sm);
-  }
-
-  .document-tools--find ~ .file-editor-body[data-md-split="true"] {
-    flex: 1 0 auto;
-    min-height: calc(108px * var(--ui-scale));
-    grid-template-rows:
-      minmax(calc(56px * var(--ui-scale)), 1.35fr)
-      minmax(calc(44px * var(--ui-scale)), 1fr);
   }
 }
 

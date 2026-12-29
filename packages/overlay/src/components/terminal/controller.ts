@@ -238,15 +238,6 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     })
     resizeObserver = new ResizeObserver(() => fitScheduler.schedule())
     resizeObserver.observe(pane.viewportHost)
-    if (
-      shouldTransferSplitFocus({
-        activeInsidePanel: Boolean(props.claimSplitFocus?.()),
-        targetFocused: props.focused,
-        panelActive: props.active(),
-      })
-    ) {
-      pane.terminal.focus()
-    }
   })
 
   createEffect(
@@ -270,13 +261,21 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
   )
 
   createEffect(() => {
-    if (props.active() && props.focused) {
-      fitScheduler.schedule()
-      const splitTransfer = shouldTransferSplitFocus({
+    if (props.active() && props.focused) fitScheduler.schedule()
+    else setHistoryOpen(false)
+  })
+
+  // Dock visibility can recompute while this pane stays active. Only an internal
+  // split can transfer focus without a change to the active/focused state.
+  const isActiveFocused = createMemo(() => props.active() && props.focused)
+  createEffect(
+    on([isActiveFocused, () => props.split], ([activeFocused, split], previous) => {
+      const splitTransfer = split !== previous?.[1] && shouldTransferSplitFocus({
         activeInsidePanel: Boolean(props.claimSplitFocus?.()),
         targetFocused: props.focused,
         panelActive: props.active(),
       })
+      if (!activeFocused || (previous?.[0] !== false && !splitTransfer)) return
       const owns = captureFocusOwner()
       let cancelled = false
       onCleanup(() => {
@@ -285,10 +284,8 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
       queueMicrotask(() => {
         if (!cancelled) restoreTerminalFocus(owns, splitTransfer ? { explicit: true } : undefined)
       })
-    } else {
-      setHistoryOpen(false)
-    }
-  })
+    }),
+  )
 
   onCleanup(() => {
     disposeSession()

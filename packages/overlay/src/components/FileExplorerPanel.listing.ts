@@ -264,6 +264,22 @@ export function createExplorerListing(props: FileExplorerPanelProps, events: Lis
       void loadGitStatus(scope)
     }, INITIAL_DIRECTORY_LOAD_DELAY_MS)
     onCleanup(() => window.clearTimeout(timer))
+
+    // The active file or a folder reveal may already own the root read. Follow
+    // accepted listings so those reads and retries can unlock expanded siblings.
+    createEffect(() => {
+      const listed = childrenByPath()
+      if (!listed.has("") || !ownsExplorerOperation(scope) || events.refreshBlocked()) return
+      const expanded = expandedPaths()
+      for (const path of expanded) {
+        const loading = loadingPaths()
+        if (loading.size >= DIRECTORY_REFRESH_CONCURRENCY) break
+        if (listed.has(path) || loading.has(path) || directoryErrors().has(path)) continue
+        if (!parentDirectoryPaths(path).every((parent) => expanded.has(parent) && listed.has(parent))) continue
+        // reconcileDirectory prunes missing and replaced branches on each parent read.
+        if (directoryPresentInParent(path)) untrack(() => void loadDirectory(path, { scope }))
+      }
+    })
   })
 
   async function refreshActiveDirectoryListings(
@@ -483,7 +499,7 @@ export function createExplorerListing(props: FileExplorerPanelProps, events: Lis
     const parent = slash > 0 ? dirPath.slice(0, slash) : ""
     const siblings = childrenByPath().get(parent)
     if (!siblings) return true
-    return siblings.some((entry) => entry.type === "directory" && entry.path === dirPath)
+    return siblings.some((entry) => entry.directoryTarget && entry.path === dirPath)
   }
 
   async function refreshFileViews(paths: string[], scope: ExplorerOperationScope): Promise<FileRefreshReceipt[]> {

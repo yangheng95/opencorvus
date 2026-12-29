@@ -1,6 +1,6 @@
 import type { FitAddon } from "@xterm/addon-fit"
-import type { SearchAddon } from "@xterm/addon-search"
-import type { Terminal } from "@xterm/xterm"
+import type { ISearchResultChangeEvent, SearchAddon } from "@xterm/addon-search"
+import type { IBufferRange, Terminal } from "@xterm/xterm"
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
 import { bumpDetectedPortPaneEpoch, clearDetectedPortsForTerminal } from "../../services/detected-ports"
@@ -152,23 +152,17 @@ export function createPaneState(
     pane.terminal?.focus()
   }
 
-  let searchJumping = false
   let searchOwnedSelection = false
 
-  const { setSearchResults, ...search } = createTerminalSearch({
+  const { setSearchResults: publishSearchResults, ...search } = createTerminalSearch({
     viewport: () => pane.viewportHost,
     addon: () => pane.searchAddon,
     input: () => pane.searchInputRef,
     captureFocusOwner,
     restoreTerminalFocus,
     onSearchJump: (run) => {
-      searchJumping = true
-      try {
-        run()
-        searchOwnedSelection = Boolean(pane.terminal?.hasSelection())
-      } finally {
-        searchJumping = false
-      }
+      run()
+      handleSelectionChange(true)
     },
     onClearSearchSelection: () => {
       if (!searchOwnedSelection) return
@@ -179,9 +173,15 @@ export function createPaneState(
   const [hasSelection, setHasSelection] = createSignal(false)
   const [scrolledUp, setScrolledUp] = createSignal(false)
 
-  function handleSelectionChange() {
+  function setSearchResults(event: ISearchResultChangeEvent) {
+    // The add-on also clears and reselects the match on its own after a resize.
+    handleSelectionChange(search.searchOpen() && event.resultIndex >= 0)
+    publishSearchResults(event)
+  }
+
+  function handleSelectionChange(fromSearch = false) {
     const selected = Boolean(pane.terminal?.hasSelection())
-    if (!searchJumping) searchOwnedSelection = false
+    searchOwnedSelection = fromSearch && selected
     setHasSelection(selected)
   }
 
@@ -344,20 +344,77 @@ export function createPaneState(
     }, 100)
   }
 
+  function selectionVisible(terminal: Terminal, range: IBufferRange) {
+    const top = terminal.buffer.active.viewportY
+    return range.start.y < top + terminal.rows && range.end.y >= top
+  }
+
+  function captureVisibleMatch(terminal: Terminal) {
+    const range = terminal.getSelectionPosition()
+    if (!range || !selectionVisible(terminal, range)) return
+    const { start, end } = range
+    const buffer = terminal.buffer.active
+    // Anchor the logical line across scrollback trimming and column reflow.
+    let first = start.y
+    while (first > 0 && buffer.getLine(first)?.isWrapped) first--
+    const offset = (start.y - first) * terminal.cols + start.x
+    const length = (end.y - start.y) * terminal.cols + end.x - start.x
+    const text = terminal.getSelection()
+    const query = search.searchQuery()
+    const generation = sessionGeneration
+    const marker = terminal.registerMarker(first - buffer.baseY - buffer.cursorY)
+    return {
+      marker,
+      reveal() {
+        if (
+          marker.isDisposed || generation !== sessionGeneration || pane.terminal !== terminal ||
+          terminal.buffer.active !== buffer || !search.searchOpen() || search.searchQuery() !== query
+        ) return
+        // xterm clears selection on a row change. Re-select the same cells before
+        // the add-on refreshes, so its incremental search keeps the same ordinal.
+        const row = marker.line + Math.floor(offset / terminal.cols)
+        const column = offset % terminal.cols
+        if (row >= buffer.length) return
+        let current = terminal.getSelectionPosition()
+        if (current && !searchOwnedSelection) return
+        if (!current || current.start.y !== row || current.start.x !== column) {
+          terminal.select(column, row, length)
+          current = terminal.getSelectionPosition()
+        }
+        if (!current || terminal.getSelection() !== text) {
+          terminal.clearSelection()
+          return
+        }
+        handleSelectionChange(true)
+        if (selectionVisible(terminal, current)) return
+        const middle = Math.floor((current.start.y + current.end.y) / 2)
+        terminal.scrollToLine(Math.max(0, middle - Math.floor(terminal.rows / 2)))
+      },
+    }
+  }
+
   const fitScheduler = createAnimationFrameScheduler(() => {
     if (disposed || !pane.terminal || !pane.fitAddon || !pane.viewportHost) return
     if (!props.active()) return
     const rect = pane.viewportHost.getBoundingClientRect()
     if (rect.width < 24 || rect.height < 24) return
-    const prevCols = pane.terminal.cols
-    const prevRows = pane.terminal.rows
+    const terminal = pane.terminal
+    const { cols, rows } = terminal
+    let match: ReturnType<typeof captureVisibleMatch>
     try {
+      if (searchOwnedSelection && search.searchOpen()) {
+        const next = pane.fitAddon.proposeDimensions()
+        if (!next || (next.cols === cols && next.rows === rows)) return
+        match = captureVisibleMatch(terminal)
+      }
       pane.fitAddon.fit()
+      if (terminal.cols === cols && terminal.rows === rows) return
+      scheduleRemoteResize()
+      match?.reveal()
     } catch {
       return
-    }
-    if (pane.terminal.cols !== prevCols || pane.terminal.rows !== prevRows) {
-      scheduleRemoteResize()
+    } finally {
+      match?.marker.dispose()
     }
   })
 

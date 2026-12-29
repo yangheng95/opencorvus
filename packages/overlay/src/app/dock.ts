@@ -13,7 +13,7 @@ import { openTaskArtifactInRightDock, openInteractiveArtifactInRightDock } from 
 import { activeDirectory, ownsWorkspaceSelection } from "../services/workspace"
 import {
   setRightDockVisible, rightDockOpen, rightDockActiveTab, rightDockActiveTabID, rightDockSplitTabID,
-  rightDockTabs, toggleRightDockSplit, selectRightDockTab, openRightDockSplitTab,
+  rightDockTabs, isRightDockTabVisible, toggleRightDockSplit, selectRightDockTab, openRightDockSplitTab,
   openRightDockTab, swapRightDockSplitPanes, setRightDockOverflowMenuOpen, setRightDockAddMenuOpen,
   popClosedRightDockTab, ownsClosedRightDockTab,
 } from "../store/right-dock"
@@ -138,6 +138,16 @@ function focusWorkspaceSearchField(view: HTMLElement, selectQuery = false): bool
   input.focus({ preventScroll: true })
   if (input.ownerDocument.activeElement !== input) return false
   if (selectQuery) input.select()
+  const panel = input.closest<HTMLElement>(".workspace-search-panel")
+  const row = input.closest<HTMLElement>(".workspace-search-panel__query-row")
+  if (panel && row && panel.scrollHeight > panel.clientHeight) {
+    const top = panel.getBoundingClientRect().top + panel.clientTop
+    const bottom = top + panel.clientHeight
+    const bounds = row.getBoundingClientRect()
+    // The query is the first row. Reveal its header padding and focus ring too.
+    if (bounds.top < top) panel.scrollTop = 0
+    else if (bounds.bottom > bottom) panel.scrollTop += Math.ceil(bounds.bottom - bottom)
+  }
   return true
 }
 
@@ -366,10 +376,15 @@ export function openNewTerminalTab(
 }
 
 export function openOrFocusTerminalTab(): void {
-  const existing = untrack(rightDockTabs).find((tab) => tab.panel === "terminal")
+  const terminals = untrack(rightDockTabs).filter((tab) => tab.panel === "terminal")
+  const visible = terminals.filter((tab) => isRightDockTabVisible(tab.id))
+  const target = visible.find((tab) => rightDockViewElement(tab.id)?.contains(document.activeElement))
+    ?? visible.find((tab) => tab.id === rightDockActiveTabID())
+    ?? visible[0]
+  const existing = target ?? terminals[0]
   if (existing) {
     showRightDockForExplicitAction()
-    selectRightDockTab(existing.id)
+    if (!target) selectRightDockTab(existing.id)
     scheduleTerminalFocus(existing.id)
     return
   }

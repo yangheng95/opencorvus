@@ -395,8 +395,9 @@ export function createPaletteCommands(
         group: t("cmdk.group.work"),
         icon: rowCommandIcon(row),
         runAfterClose: true,
-        run: async () => {
+        run: async (context) => {
           if (row.kind === "project") {
+            restoreOriginFocus(context?.returnFocusTarget)
             await props.onSelectProject(row.directory)
             return
           }
