@@ -56,6 +56,8 @@
 .chat-attachments:has(> :nth-child(4)) {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(174px * var(--ui-scale))), 1fr));
+  grid-auto-rows: max-content;
+  align-content: start;
 }
 
 .chat-attachments:has(> :nth-child(4)) > .chat-attachment-item {
@@ -368,7 +370,7 @@
   min-height: 0;
   display: flex;
   align-self: stretch;
-  overflow: hidden;
+  overflow: visible;
   box-sizing: border-box;
 }
 

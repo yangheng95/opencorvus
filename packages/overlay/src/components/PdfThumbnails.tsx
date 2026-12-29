@@ -15,12 +15,35 @@ export function PdfThumbnails(props: {
   select: (page: number) => void
 }) {
   let list: VListHandle | undefined
+  let navEl: HTMLElement | undefined
   createEffect(() => {
     const index = props.current - 1
     const frame = requestAnimationFrame(() => list?.scrollToIndex(index, { align: "nearest" }))
     onCleanup(() => cancelAnimationFrame(frame))
   })
-  return <nav class="pdf-thumbnails" data-ui="pdf-thumbnails" aria-label={t("pdf.thumbnails")}>
+  createEffect(() => {
+    const nav = navEl
+    if (!nav || typeof ResizeObserver === "undefined") return
+    let lastHeight = nav.clientHeight
+    let resizeFrame = 0
+    const observer = new ResizeObserver(() => {
+      if (!nav.isConnected) return
+      const nextHeight = nav.clientHeight
+      if (nextHeight === lastHeight) return
+      lastHeight = nextHeight
+      if (resizeFrame) cancelAnimationFrame(resizeFrame)
+      resizeFrame = requestAnimationFrame(() => {
+        resizeFrame = 0
+        list?.scrollToIndex(props.current - 1, { align: "nearest" })
+      })
+    })
+    observer.observe(nav)
+    onCleanup(() => {
+      observer.disconnect()
+      if (resizeFrame) cancelAnimationFrame(resizeFrame)
+    })
+  })
+  return <nav ref={(el) => { navEl = el }} class="pdf-thumbnails" data-ui="pdf-thumbnails" aria-label={t("pdf.thumbnails")}>
     <VList data={props.pages} itemSize={132} bufferSize={132} ref={handle => { list = handle }}>
       {number => {
         let image!: HTMLSpanElement

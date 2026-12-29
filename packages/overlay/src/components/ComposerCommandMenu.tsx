@@ -1,4 +1,5 @@
 import { createEffect, createMemo, onCleanup, onMount, Show } from "solid-js"
+import { Portal } from "solid-js/web"
 import type { ComposerSlashOption, ComposerSlashOptionSource } from "../services/composer-command"
 import { t } from "../utils/i18n"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
@@ -58,6 +59,7 @@ function sourceBadgeLabel(source: ComposerSlashOptionSource): string {
 }
 
 export function ComposerCommandMenu(props: ComposerCommandMenuProps) {
+  let anchorMarker!: HTMLSpanElement
   let menuElement!: HTMLDivElement
   let listboxElement: HTMLUListElement | undefined
   let revealSelectedFrame: number | undefined
@@ -90,21 +92,32 @@ export function ComposerCommandMenu(props: ComposerCommandMenuProps) {
   })
 
   const availableHeightOnFrame = createAnimationFrameScheduler(() => {
-    if (!menuElement?.isConnected) return
+    if (!menuElement?.isConnected || !anchorMarker?.isConnected) return
+    const anchor = anchorMarker.parentElement
     const panel = menuElement.querySelector<HTMLElement>(".composer-mention-panel")
     const listbox = menuElement.querySelector<HTMLElement>(".composer-mention-listbox")
-    if (!panel || !listbox) return
+    if (!anchor || !panel || !listbox) return
 
-    const menuBottom = menuElement.getBoundingClientRect().bottom
-    const availableMenuHeight = Math.max(0, menuBottom - menuTopBoundary(menuElement))
+    const scale = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) || 1
+    const anchorRect = anchor.getBoundingClientRect()
+    const width = Math.min(420 * scale, Math.max(260 * scale, anchorRect.width), Math.max(200, window.innerWidth - 16))
+    const left = Math.max(8, Math.min(anchorRect.left, window.innerWidth - width - 8))
+    const bottom = Math.max(8, window.innerHeight - anchorRect.top + Math.round(8 * scale))
+    menuElement.style.position = "fixed"
+    menuElement.style.left = `${Math.round(left)}px`
+    menuElement.style.bottom = `${Math.round(bottom)}px`
+    menuElement.style.width = `${Math.round(width)}px`
+    menuElement.style.zIndex = "var(--ui-z-popover)"
+
+    const availableMenuHeight = Math.max(0, Math.floor(anchorRect.top - Math.round(16 * scale)))
     const panelRect = panel.getBoundingClientRect()
     const listboxRect = listbox.getBoundingClientRect()
     const menuChromeHeight = Math.max(0, panelRect.height - listboxRect.height)
     const availableListboxHeight = Math.max(0, Math.floor(availableMenuHeight - menuChromeHeight))
-    const compact = availableListboxHeight < Math.ceil(72 * (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) || 1))
+    const compact = availableListboxHeight < Math.ceil(72 * scale)
     if (compact) menuElement.dataset.compact = "true"
     else delete menuElement.dataset.compact
-    menuElement.style.setProperty("--composer-mention-menu-available-height", `${Math.floor(availableMenuHeight)}px`)
+    menuElement.style.setProperty("--composer-mention-menu-available-height", `${availableMenuHeight}px`)
     menuElement.style.setProperty("--composer-mention-listbox-available-height", `${availableListboxHeight}px`)
     if (props.selectedKey) {
       window.requestAnimationFrame(() => {
@@ -117,8 +130,8 @@ export function ComposerCommandMenu(props: ComposerCommandMenuProps) {
   })
 
   onMount(() => {
-    const panel = menuElement.querySelector<HTMLElement>(".composer-mention-panel")
-    const anchor = menuElement.parentElement
+    const panel = menuElement?.querySelector<HTMLElement>(".composer-mention-panel")
+    const anchor = anchorMarker?.parentElement
     if (!panel || !anchor) return
 
     const observer = new ResizeObserver(availableHeightOnFrame.schedule)
@@ -137,12 +150,15 @@ export function ComposerCommandMenu(props: ComposerCommandMenuProps) {
   })
 
   return (
-    <div
-      ref={menuElement}
-      class="composer-mention-menu composer-slash-menu"
-      data-ui="composer-slash-menu"
-      onPointerDown={(event) => event.preventDefault()}
-    >
+    <>
+      <span ref={anchorMarker} hidden aria-hidden="true" />
+      <Portal>
+        <div
+          ref={menuElement}
+          class="composer-mention-menu composer-slash-menu"
+          data-ui="composer-slash-menu"
+          onPointerDown={(event) => event.preventDefault()}
+        >
       <div class="oc-menu composer-mention-panel">
         <div class="composer-mention-menu-header oc-section-heading">
           <span>{t("chat.command.title")}</span>
@@ -243,5 +259,7 @@ export function ComposerCommandMenu(props: ComposerCommandMenuProps) {
         </Show>
       </div>
     </div>
+      </Portal>
+    </>
   )
 }

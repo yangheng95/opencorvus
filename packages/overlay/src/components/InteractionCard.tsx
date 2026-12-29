@@ -287,7 +287,15 @@ export function InteractionCard(props: InteractionCardProps) {
         const picked = getSelected(idx)
         const custom = customText()[idx] ?? ""
         const base = question.multiple ? picked : picked.slice(0, 1)
-        return custom.trim() && !base.includes(custom) ? [...base, custom] : base
+        const trimmedCustom = custom.trim()
+        if (!trimmedCustom || base.includes(custom)) return base
+        // Avoid silently colliding a custom text answer with a numeric/short option value
+        // when the user explicitly left that option unchecked.
+        const collidesUncheckedOption =
+          !base.includes(trimmedCustom) &&
+          question.options.some((opt) => opt.value === trimmedCustom || opt.value === custom)
+        const safeCustom = collidesUncheckedOption ? `${custom} ` : custom
+        return [...base, safeCustom]
       })
       return replyInteraction(target, "answer", { answers }, endpoint)
     })

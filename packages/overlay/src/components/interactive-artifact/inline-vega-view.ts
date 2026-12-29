@@ -492,15 +492,20 @@ export function createInlineVegaView(input: {
           if (keyboardHighlight) keyboardHighlight.hidden = true
         }
       }
+      const onAncestorScroll = () => {
+        if (keyboardIndex >= 0) hideKeyboardPoint()
+      }
       host.addEventListener("keydown", onChartKeyDown)
       host.addEventListener("focus", onChartFocus)
       host.addEventListener("blur", onChartBlur)
       host.addEventListener("pointermove", onChartPointerMove)
+      window.addEventListener("scroll", onAncestorScroll, true)
       stopKeyboardInspect = () => {
         host.removeEventListener("keydown", onChartKeyDown)
         host.removeEventListener("focus", onChartFocus)
         host.removeEventListener("blur", onChartBlur)
         host.removeEventListener("pointermove", onChartPointerMove)
+        window.removeEventListener("scroll", onAncestorScroll, true)
       }
     }
   })

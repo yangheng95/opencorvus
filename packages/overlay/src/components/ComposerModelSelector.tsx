@@ -531,7 +531,34 @@ function ProviderModelGroup(props: ProviderModelGroupProps) {
         optionDisabled={() => !!props.disabled}
         disallowEmptySelection={options().length > 0}
         allowDuplicateSelectionEvents
-        shouldFocusWrap
+        shouldFocusWrap={false}
+        onKeyDown={(event) => {
+          if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+          if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return
+          const current = event.currentTarget
+          const items = Array.from(current.querySelectorAll<HTMLElement>('[role="option"]:not([aria-disabled="true"])'))
+          const active = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('[role="option"]') : null
+          const idx = active ? items.indexOf(active) : -1
+          const atEnd = event.key === "ArrowDown" && (idx === -1 || idx === items.length - 1)
+          const atStart = event.key === "ArrowUp" && (idx === -1 || idx === 0)
+          if (!atEnd && !atStart) return
+          const root = current.closest(".model-selector-popover-body, .model-selector-popover")
+          if (!root) return
+          const allOptions = Array.from(root.querySelectorAll<HTMLElement>('.model-selector-listbox [role="option"]:not([aria-disabled="true"])'))
+          if (allOptions.length <= 1) return
+          const globalIdx = active ? allOptions.indexOf(active) : -1
+          const nextIdx =
+            event.key === "ArrowDown"
+              ? (globalIdx + 1 + allOptions.length) % allOptions.length
+              : (globalIdx - 1 + allOptions.length) % allOptions.length
+          const nextOption = allOptions[nextIdx]
+          if (nextOption && nextOption !== active) {
+            event.preventDefault()
+            event.stopPropagation()
+            nextOption.focus()
+            nextOption.scrollIntoView({ block: "nearest", inline: "nearest" })
+          }
+        }}
         onChange={(keys) => {
           const modelID = [...keys][0]
           if (modelID) runModelSelectorAction(`pick-model:${props.group.providerID}`, () => props.onPick(modelID))

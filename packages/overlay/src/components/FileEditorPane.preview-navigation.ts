@@ -48,7 +48,17 @@ export function createPreviewNavigation(props: FileEditorPaneProps, state: Retur
   const syncExpanded = () => {
     const open = readerFrame.matches(":popover-open")
     setExpanded(open)
-    if (!open) closeArtifactWorkspace(readerFrame)
+    if (!open) {
+      closeArtifactWorkspace(readerFrame)
+      requestAnimationFrame(() => {
+        if (!readerFrame.isConnected) return
+        const active = readerFrame.ownerDocument.activeElement
+        if (active && readerFrame.contains(active)) {
+          const trigger = readerFrame.querySelector<HTMLElement>('[data-ui="file-editor-expand"]')
+          if (trigger?.isConnected) trigger.focus({ preventScroll: true })
+        }
+      })
+    }
   }
   createEffect(() => {
     if (expanded() && (!props.active() || !(officeSource() || pdfSource()))) closeArtifactWorkspace(readerFrame)

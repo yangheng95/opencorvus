@@ -670,7 +670,16 @@ export function createOfficePreview(props: {
         const changed = width !== mount.clientWidth || (fit() === "page" && height !== mount.clientHeight)
         width = mount.clientWidth
         height = mount.clientHeight
-        if (changed) void fitView(active).catch(fail)
+        if (changed) {
+          const rev = searchRevision
+          void fitView(active)
+            .then(() => {
+              if (rev === searchRevision && result()?.current && "scrollToPage" in active) {
+                revealDocxMatch(index(), rev)
+              }
+            })
+            .catch(fail)
+        }
       })
       observer.observe(mount)
       setScale(active.getScale())

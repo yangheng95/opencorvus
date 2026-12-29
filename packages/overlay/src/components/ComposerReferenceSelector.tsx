@@ -292,6 +292,7 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
           ref={popoverElement}
           class="composer-reference-popover"
           data-editable={props.readOnly ? undefined : "true"}
+          data-focus-return-id={props.returnFocusRef?.()?.id || undefined}
           aria-label={t(props.readOnly ? "chat.references.context_title" : "chat.references.title")}
           onOpenAutoFocus={(event) => {
             if (!props.readOnly && searchInputRef?.isConnected) {

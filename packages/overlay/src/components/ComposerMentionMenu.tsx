@@ -1,4 +1,5 @@
 import { createEffect, createMemo, onCleanup, onMount, Show } from "solid-js"
+import { Portal } from "solid-js/web"
 import {
   resolveComposerReferenceEmptyState,
   type ComposerMentionCategory,
@@ -50,6 +51,7 @@ function mentionMenuTopBoundary(element: HTMLElement): number {
 }
 
 export function ComposerMentionMenu(props: ComposerMentionMenuProps) {
+  let anchorMarker!: HTMLSpanElement
   let menuElement!: HTMLDivElement
   let listboxElement: HTMLUListElement | undefined
   let revealSelectedFrame: number | undefined
@@ -95,15 +97,25 @@ export function ComposerMentionMenu(props: ComposerMentionMenuProps) {
   })
 
   const availableHeightOnFrame = createAnimationFrameScheduler(() => {
-    if (!menuElement?.isConnected) return
+    if (!menuElement?.isConnected || !anchorMarker?.isConnected) return
+    const anchor = anchorMarker.parentElement
     const panel = menuElement.querySelector<HTMLElement>(".composer-mention-panel")
     const listbox = menuElement.querySelector<HTMLElement>(".composer-mention-listbox")
-    if (!panel || !listbox) return
+    if (!anchor || !panel || !listbox) return
 
-    const menuRect = menuElement.getBoundingClientRect()
-    const unshiftedBottom = menuRect.bottom - appliedShiftY
-    const topBoundary = mentionMenuTopBoundary(menuElement)
-    const availableMenuHeight = Math.max(0, unshiftedBottom - topBoundary)
+    const scale = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) || 1
+    const anchorRect = anchor.getBoundingClientRect()
+    const width = Math.min(420 * scale, Math.max(260 * scale, anchorRect.width), Math.max(200, window.innerWidth - 16))
+    const left = Math.max(8, Math.min(anchorRect.left, window.innerWidth - width - 8))
+    const bottom = Math.max(8, window.innerHeight - anchorRect.top + Math.round(8 * scale))
+    menuElement.style.position = "fixed"
+    menuElement.style.left = `${Math.round(left)}px`
+    menuElement.style.bottom = `${Math.round(bottom)}px`
+    menuElement.style.width = `${Math.round(width)}px`
+    menuElement.style.zIndex = "var(--ui-z-popover)"
+
+    const topBoundary = 12
+    const availableMenuHeight = Math.max(0, Math.floor(anchorRect.top - Math.round(16 * scale)))
     const panelRect = panel.getBoundingClientRect()
     const listboxRect = listbox.getBoundingClientRect()
     const menuChromeHeight = Math.max(0, panelRect.height - listboxRect.height)
@@ -123,11 +135,8 @@ export function ComposerMentionMenu(props: ComposerMentionMenuProps) {
       viewportHeightBudget,
       Math.max(rawListboxHeight, minUsableListboxHeight),
     )
-    // When a tall multiline draft leaves less than one legible option above the
-    // textarea, shift the floating menu downward inside the viewport so the
-    // sticky category header and selected option stay completely visible.
     const extraNeeded = Math.max(0, targetListboxHeight - rawListboxHeight)
-    const maxDownwardShift = Math.max(0, Math.floor(window.innerHeight - unshiftedBottom - 12))
+    const maxDownwardShift = Math.max(0, Math.floor(window.innerHeight - anchorRect.top - 12))
     const downwardShift = Math.min(extraNeeded, maxDownwardShift)
     const effectiveListboxHeight = Math.min(targetListboxHeight, rawListboxHeight + downwardShift)
     appliedShiftY = downwardShift
@@ -143,9 +152,9 @@ export function ComposerMentionMenu(props: ComposerMentionMenuProps) {
   })
 
   onMount(() => {
-    const panel = menuElement.querySelector<HTMLElement>(".composer-mention-panel")
-    const anchor = menuElement.parentElement
-    if (!panel || !anchor) throw new Error("Composer mention menu requires its panel and textarea anchor")
+    const panel = menuElement?.querySelector<HTMLElement>(".composer-mention-panel")
+    const anchor = anchorMarker?.parentElement
+    if (!panel || !anchor) return
 
     const observer = new ResizeObserver(availableHeightOnFrame.schedule)
     observer.observe(anchor)
@@ -163,12 +172,15 @@ export function ComposerMentionMenu(props: ComposerMentionMenuProps) {
   })
 
   return (
-    <div
-      ref={menuElement}
-      class="composer-mention-menu"
-      data-ui="composer-mention-menu"
-      onPointerDown={(event) => event.preventDefault()}
-    >
+    <>
+      <span ref={anchorMarker} hidden aria-hidden="true" />
+      <Portal>
+        <div
+          ref={menuElement}
+          class="composer-mention-menu"
+          data-ui="composer-mention-menu"
+          onPointerDown={(event) => event.preventDefault()}
+        >
       <div class="oc-menu composer-mention-panel">
         <div class="composer-mention-menu-header oc-section-heading">
           <span>{t("chat.mention.title")}</span>
@@ -268,5 +280,7 @@ export function ComposerMentionMenu(props: ComposerMentionMenuProps) {
         </Show>
       </div>
     </div>
+      </Portal>
+    </>
   )
 }
