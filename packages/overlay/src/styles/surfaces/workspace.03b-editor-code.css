@@ -454,15 +454,27 @@
   min-height: calc(84px * var(--ui-scale));
 }
 
+.file-editor-body[data-md-split="true"] .file-editor-code .file-editor-view {
+  min-height: calc(64px * var(--ui-scale));
+}
+
+@container file-editor-pane (max-width: 559.98px) and (max-height: 360px) {
+  .file-editor-body[data-md-split="true"] .file-editor-language {
+    display: none;
+  }
+}
+
 /* Keep CSV/table preview inside the pane boundary during split views and save
-   conflicts so the conflict actions and row 1 stay visible without forcing
-   outer pane scrolling below the fold. */
+   conflicts while reserving enough room for the toolbar, header, editable rows,
+   and pagination bar; when resized shorter, .file-editor-pane scrolls cleanly. */
 .right-dock-body[data-split="true"] .file-editor-pane .file-editor-body:has(.file-editor-table-preview) {
-  min-height: calc(112px * var(--ui-scale));
+  flex: 1 0 auto;
+  min-height: calc(224px * var(--ui-scale));
 }
 
 .file-editor-pane:has(.file-editor-error) .file-editor-body:has(.file-editor-table-preview) {
-  min-height: calc(168px * var(--ui-scale));
+  flex: 1 0 auto;
+  min-height: calc(244px * var(--ui-scale));
 }
 
 @container file-editor-pane (max-height: 380px) {
@@ -499,11 +511,22 @@
   }
 
   .file-editor-body:has(.file-editor-table-preview) .file-editor-table-preview .msg-artifact-table__toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
     padding: var(--ui-gap-3xs) var(--ui-gap-xs);
     gap: var(--ui-gap-xs);
   }
 
+  .file-editor-body:has(.file-editor-table-preview) .file-editor-table-preview .msg-artifact-table__toolbar > * {
+    flex-shrink: 0;
+  }
+
+  .file-editor-body:has(.file-editor-table-preview) .file-editor-table-preview .msg-artifact-table__toolbar .search-field {
+    width: calc(156px * var(--ui-scale));
+  }
+
   .file-editor-body:has(.file-editor-table-preview) .file-editor-table-preview .msg-artifact-table__scroll {
-    min-height: calc(104px * var(--ui-scale));
+    min-height: calc(76px * var(--ui-scale));
   }
 }

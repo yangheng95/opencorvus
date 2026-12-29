@@ -349,7 +349,8 @@ export async function renameWorkLedgerMission(
 export async function archiveWorkLedgerMission(
   row: WorkLedgerMissionRow,
   displayTitle?: string,
-): Promise<void> {
+  returnFocusTarget?: () => HTMLElement | null,
+): Promise<boolean> {
   const authority = captureApiAuthority()
   const focusIntent = captureArchiveFocusIntent()
   const latest = workLedgerSessionExecution(row.sessionID)
@@ -357,7 +358,7 @@ export async function archiveWorkLedgerMission(
     workLedgerPresentationStatus(row) === "active" ||
     (latest?.kind === "mission" && workLedgerPresentationStatus(latest) === "active")
   if (isRunning) {
-    const returnTarget =
+    const fallbackTarget =
       focusIntent.headerTrigger?.isConnected
         ? focusIntent.headerTrigger
         : focusIntent.activeBefore instanceof HTMLElement && focusIntent.activeBefore.isConnected
@@ -377,7 +378,7 @@ export async function archiveWorkLedgerMission(
     })
     const projectContext = [projectName, row.directory].filter(Boolean).join("\n")
     const description = t("work_ledger.stop_confirm.message", { title: resolvedTitle })
-    const archiveEffect = t("work_ledger.archived_mission_readonly")
+    const archiveEffect = t("work_ledger.archive_mission_confirm_effect")
     const confirmation = await showAppDialog({
       title: archiveTitle,
       message: [description, archiveEffect, projectContext].filter(Boolean).join("\n\n"),
@@ -385,9 +386,13 @@ export async function archiveWorkLedgerMission(
       okLabel: archiveTitle,
       okTone: "danger",
       openingGuard: () => isApiAuthorityCurrent(authority),
-      returnFocusTarget: () => (returnTarget?.isConnected ? returnTarget : null),
+      returnFocusTarget: () => {
+        const explicit = returnFocusTarget?.()
+        if (explicit?.isConnected) return explicit
+        return fallbackTarget?.isConnected ? fallbackTarget : null
+      },
     })
-    if (!confirmation.confirmed || !isApiAuthorityCurrent(authority)) return
+    if (!confirmation.confirmed || !isApiAuthorityCurrent(authority)) return false
   }
   const selection = captureArchiveSelection({
     kind: "mission", sessionID: row.sessionID, directory: row.directory, authority,
@@ -400,7 +405,7 @@ export async function archiveWorkLedgerMission(
       reason: "Operator archived the Mission from Work Ledger",
     },
   )
-  if (!isApiAuthorityCurrent(authority)) return
+  if (!isApiAuthorityCurrent(authority)) return true
   if (selection.cleanupEpoch() !== undefined) {
     const nextEpoch = beginWorkspaceSelection()
     scheduleArchivedComposerFocus(focusIntent, nextEpoch, authority)
@@ -420,4 +425,5 @@ export async function archiveWorkLedgerMission(
   runPostCommitUiEffect({ id: `mission:archive-refresh:${row.missionID}`, title: t("committed.archive_mission") }, () =>
     refreshWorkLedgerViews(),
   )
+  return true
 }

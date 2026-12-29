@@ -320,7 +320,8 @@ export function createOverlayState() {
             focused === document.documentElement),
       ) &&
       sidebarCollapsedForLayout()
-    const shouldReturnFocus = !open && (consumeRsiDockCloseFocusReturn() || dock?.contains(focused) || focused === resizer)
+    const closeReturn = !open ? consumeRsiDockCloseFocusReturn() : { shouldReturn: false, selectors: [] as readonly string[] }
+    const shouldReturnFocus = !open && (closeReturn.shouldReturn || dock?.contains(focused) || focused === resizer)
     if (shouldReturnFocus && !untrack(() => dialogStore.config.open)) {
       const focusToggle = () => {
         if (rsiDockOpen() || untrack(() => dialogStore.config.open)) return
@@ -335,7 +336,7 @@ export function createOverlayState() {
         ) {
           return
         }
-        for (const selector of ['[data-ui="chat-header-rsi-dock-toggle"]', '[data-ui="work-ledger-rsi"]']) {
+        for (const selector of closeReturn.selectors) {
           const toggle = document.querySelector<HTMLButtonElement>(selector)
           if (toggle?.isConnected && !toggle.disabled && !toggle.closest("[inert]") && toggle.getClientRects().length) {
             toggle.focus({ preventScroll: true })

@@ -198,12 +198,23 @@ export function ledgerActions(
         const projectGroup = rowEl?.closest<HTMLElement>(".work-ledger-project-group")
         const projectHeading = projectGroup?.querySelector<HTMLButtonElement>("button:not(.work-row-main)") ?? null
         const authority = captureApiAuthority()
+        const resolveArchiveReturnTarget = () => {
+          const trigger = rowEl?.querySelector<HTMLElement>('[data-ui="work-row-actions-menu-trigger"]')
+          if (trigger?.isConnected) return trigger
+          const main = getMainButton()
+          return main?.isConnected ? main : null
+        }
         return runAction("archive", async () => {
           const current = row()
-          if (current.kind === "mission") await props.onArchiveMission(current, displayRowTitle(current))
-          else if (current.kind === "chat") await props.onArchiveChat(current)
-          else await props.onArchiveTask(current)
-          if (archivedKey && onArchiveSettled) {
+          let archived = true
+          if (current.kind === "mission") {
+            archived = (await props.onArchiveMission(current, displayRowTitle(current), resolveArchiveReturnTarget)) !== false
+          } else if (current.kind === "chat") {
+            await props.onArchiveChat(current)
+          } else {
+            await props.onArchiveTask(current)
+          }
+          if (archived && archivedKey && onArchiveSettled) {
             onArchiveSettled({ archivedKey, preferredKeys, authority, rowEl: rowEl ?? null, projectHeading })
           }
         })

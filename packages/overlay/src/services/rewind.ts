@@ -34,6 +34,7 @@ export interface SessionRewindResult {
   affectedFiles: string[]
   affectedFileOperations?: SessionRewindFileOperation[]
   skippedFiles?: string[]
+  uncheckpointedFiles?: string[]
   filesReverted: boolean
   forkedSession?: {
     id: string
@@ -214,10 +215,10 @@ export function resolveSessionTurnRewindTarget(
   }
 }
 
-function formatSessionRewindPreviewMessage(
+export function formatSessionRewindPreviewMessage(
   preview: Pick<
     SessionRewindResult,
-    "messagesAfterTarget" | "patchCount" | "checkpointCount" | "affectedFiles" | "affectedFileOperations" | "completeness" | "evictedCount"
+    "messagesAfterTarget" | "patchCount" | "checkpointCount" | "affectedFiles" | "affectedFileOperations" | "completeness" | "evictedCount" | "uncheckpointedFiles"
   >,
   translate: typeof t = t,
 ): string {
@@ -230,14 +231,31 @@ function formatSessionRewindPreviewMessage(
     result = result.replace(/(\d[\d,]*) workspace file\(s\)/g, "$1 workspace files")
     return result
   }
-  const partialWarning =
-    preview.completeness === "partial"
-      ? (preview.evictedCount ?? 0) > 0
+  const partialWarningLines: string[] = []
+  if (preview.completeness === "partial") {
+    partialWarningLines.push(
+      (preview.evictedCount ?? 0) > 0
         ? translate("rewind.turn.partial_warning_evicted", {
             count: formatNumber(preview.evictedCount ?? 0),
           })
-        : translate("rewind.turn.partial_warning")
-      : ""
+        : translate("rewind.turn.partial_warning"),
+    )
+    const uncheckpointed = preview.uncheckpointedFiles ?? []
+    if (uncheckpointed.length > 0) {
+      const visibleUncheckpointed = uncheckpointed.slice(0, 10)
+      const extraUncheckpointed = uncheckpointed.length - visibleUncheckpointed.length
+      partialWarningLines.push(
+        translate("rewind.turn.uncheckpointed_files"),
+        ...visibleUncheckpointed.map((file) => `• ${file}`),
+      )
+      if (extraUncheckpointed > 0) {
+        partialWarningLines.push(
+          translate("rewind.turn.summary_more_files", { count: formatNumber(extraUncheckpointed) }),
+        )
+      }
+    }
+  }
+  const partialWarning = partialWarningLines.join("\n")
   const appendWarning = (base: string) => (partialWarning ? `${base}\n\n${partialWarning}` : base)
   if (preview.affectedFiles.length > 0) {
     const operationByPath = new Map(

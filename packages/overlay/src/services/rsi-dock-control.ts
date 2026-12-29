@@ -17,12 +17,15 @@ import {
 import { captureTextReadingAnchor, resolveTextReadingTop } from "../utils/conversation-reading-anchor"
 import { closeConfigDialog } from "./config-dialog-control"
 
+export type RsiDockOpenOrigin = "sidebar" | "header"
+
 export interface OpenRsiDockOptions {
   scope?: "global" | "project"
   projectID?: string | null
   projectDirectory?: string
   subTab?: RsiDockSubTab
   assetPath?: string
+  origin?: RsiDockOpenOrigin
 }
 
 export class RsiProjectUnavailable extends Error {
@@ -35,7 +38,30 @@ export function rsiProjectDirectory(projectID: string | null | undefined, projec
   return directory
 }
 
+const RSI_DOCK_HEADER_SELECTOR = '[data-ui="chat-header-rsi-dock-toggle"]'
+const RSI_DOCK_SIDEBAR_SELECTOR = '[data-ui="work-ledger-rsi"]'
+
+let lastOpenOrigin: RsiDockOpenOrigin | null = null
+let pendingCloseFocusReturn = false
+
+function inferRsiDockOpenOrigin(explicit?: RsiDockOpenOrigin): RsiDockOpenOrigin | null {
+  if (explicit) return explicit
+  if (typeof document === "undefined") return null
+  const active = document.activeElement
+  if (!(active instanceof HTMLElement)) return null
+  if (active.closest(RSI_DOCK_SIDEBAR_SELECTOR)) return "sidebar"
+  if (active.closest(RSI_DOCK_HEADER_SELECTOR)) return "header"
+  return null
+}
+
+export function rsiDockReturnFocusSelectors(origin: RsiDockOpenOrigin | null = lastOpenOrigin): readonly string[] {
+  return origin === "sidebar"
+    ? [RSI_DOCK_SIDEBAR_SELECTOR, RSI_DOCK_HEADER_SELECTOR]
+    : [RSI_DOCK_HEADER_SELECTOR, RSI_DOCK_SIDEBAR_SELECTOR]
+}
+
 export async function openRsiDock(options?: OpenRsiDockOptions): Promise<void> {
+  const openOrigin = inferRsiDockOpenOrigin(options?.origin)
   const authority = captureApiAuthority()
   if (options?.scope === "project" && options.projectID !== undefined) {
     const directory = rsiProjectDirectory(options.projectID)
@@ -51,6 +77,7 @@ export async function openRsiDock(options?: OpenRsiDockOptions): Promise<void> {
   if (options?.scope === "project" && options.projectID !== undefined &&
       projectDirectoryKey(activeProjectDirectory()) !== projectDirectoryKey(options.projectDirectory!))
     throw new RsiProjectUnavailable(options.projectID ?? "")
+  lastOpenOrigin = openOrigin
   batch(() => {
     setRightDockVisible(false)
     if (options && (options.scope || options.projectDirectory || options.subTab || options.assetPath)) {
@@ -60,12 +87,10 @@ export async function openRsiDock(options?: OpenRsiDockOptions): Promise<void> {
   })
 }
 
-let pendingCloseFocusReturn = false
-
-export function consumeRsiDockCloseFocusReturn(): boolean {
-  const pending = pendingCloseFocusReturn
+export function consumeRsiDockCloseFocusReturn(): { shouldReturn: boolean; selectors: readonly string[] } {
+  const shouldReturn = pendingCloseFocusReturn
   pendingCloseFocusReturn = false
-  return pending
+  return { shouldReturn, selectors: rsiDockReturnFocusSelectors(lastOpenOrigin) }
 }
 
 export function closeRsiDock(): void {

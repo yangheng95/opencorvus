@@ -471,7 +471,10 @@ export async function renameActiveWorkLedgerItem(
 export async function archiveActiveWorkLedgerItem(
   row: WorkLedgerTaskRow | WorkLedgerMissionRow | WorkLedgerChatRow,
 ): Promise<void> {
-  if (row.kind === "mission") return archiveWorkLedgerMission(row)
+  if (row.kind === "mission") {
+    await archiveWorkLedgerMission(row)
+    return
+  }
   if (row.kind === "chat") return archiveWorkLedgerChat(row)
   return archiveWorkLedgerTask(row)
 }

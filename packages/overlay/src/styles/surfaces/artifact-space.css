@@ -146,9 +146,16 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item):not(:
 .artifact-space__search {
   --oc-text-field-border: var(--border);
   --oc-text-field-border-hover: var(--border-hover);
-  flex: 1 1 calc(220px * var(--ui-scale));
-  min-width: calc(180px * var(--ui-scale));
-  max-width: calc(340px * var(--ui-scale));
+  flex: 1 1 calc(280px * var(--ui-scale));
+  min-width: calc(272px * var(--ui-scale));
+  max-width: calc(380px * var(--ui-scale));
+}
+
+@container artifact-space (max-width: 860px) {
+  .artifact-space__search {
+    flex: 1 1 100%;
+    max-width: none;
+  }
 }
 
 .artifact-space__project-filter {

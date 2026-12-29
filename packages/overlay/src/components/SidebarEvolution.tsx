@@ -73,7 +73,7 @@ export function SidebarEvolution() {
       title={description()}
       onClick={() => {
         const dir = activeProjectDirectory().trim()
-        void toggleRsiDock(dir ? { scope: "project", projectDirectory: dir } : { scope: "global" })
+        void toggleRsiDock(dir ? { scope: "project", projectDirectory: dir, origin: "sidebar" } : { scope: "global", origin: "sidebar" })
       }}
     >
       <Icon name="avatar-assistant" size="medium" />

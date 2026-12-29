@@ -41,7 +41,7 @@ export function ChatHeaderRsiDockToggle() {
       aria-label={baseLabel()}
       onClick={() => {
         const dir = activeProjectDirectory().trim()
-        void toggleRsiDock(dir ? { scope: "project", projectDirectory: dir } : { scope: "global" })
+        void toggleRsiDock(dir ? { scope: "project", projectDirectory: dir, origin: "header" } : { scope: "global", origin: "header" })
       }}
     >
       <Icon name="avatar-assistant" size="medium" />

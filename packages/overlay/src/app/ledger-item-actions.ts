@@ -139,19 +139,24 @@ export type ArchiveFocusIntent = {
 
 export function captureArchiveFocusIntent(): ArchiveFocusIntent {
   const activeBefore = document.activeElement
-  const headerTrigger = document.querySelector<HTMLElement>('[data-ui="chat-title-more"]')
+  const originatedInHeader =
+    activeBefore instanceof HTMLElement &&
+    Boolean(
+      activeBefore.closest(
+        '.chat-header, .chat-header-title, [data-ui="chat-title-menu"], [data-ui="chat-title-actions"]',
+      ) ||
+        activeBefore.dataset.ui === "chat-title-archive" ||
+        activeBefore.dataset.ui === "chat-title-more",
+    )
+  const headerTrigger = originatedInHeader
+    ? document.querySelector<HTMLElement>('[data-ui="chat-title-more"]')
+    : null
   const focusMayDrop =
     !activeBefore ||
     activeBefore === document.body ||
     activeBefore === document.documentElement ||
-    (activeBefore instanceof HTMLElement &&
-      Boolean(
-        activeBefore.closest(
-          '.chat-header, .chat-header-title, [data-ui="chat-title-menu"], [data-ui="chat-title-actions"], [role="menu"]',
-        ) ||
-          activeBefore.dataset.ui === "chat-title-archive" ||
-          activeBefore.dataset.ui === "chat-title-more",
-      ))
+    originatedInHeader ||
+    (activeBefore instanceof HTMLElement && Boolean(activeBefore.closest('[role="menu"]')))
   return { activeBefore, headerTrigger, focusMayDrop }
 }
 
