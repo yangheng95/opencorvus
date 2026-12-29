@@ -60,7 +60,12 @@ export const ModelsCommand = cmd({
             .map((issue) => issue.message.trim())
             .filter(Boolean)
             .join("; ")
-          UI.error(`Failed to read model catalog: ${summary || "catalog is unreadable"}`)
+          UI.error(
+            local(
+              `Failed to read model catalog: ${summary || "catalog is unreadable"}`,
+              `读取模型目录失败：${summary || "目录不可读"}`,
+            ),
+          )
           return
         }
         const { publicModel } = await import("../../provider/provider-declarations")
@@ -86,17 +91,20 @@ export const ModelsCommand = cmd({
             const enabled = config.enabled_providers ? new Set(config.enabled_providers) : undefined
             const known = database[args.provider]
             if (disabled.has(args.provider) || (known && enabled && !enabled.has(args.provider))) {
-              UI.error(`Provider is disabled: ${args.provider}`)
+              UI.error(local(`Provider is disabled: ${args.provider}`, `服务商已禁用：${args.provider}`))
               return
             }
             if (known) {
               const count = Object.keys(known.models).length
               UI.error(
-                `Provider is not connected: ${args.provider} (${count} catalog ${count === 1 ? "model" : "models"} available; configure credentials or run \`opencorvus auth login\` to connect)`,
+                local(
+                  `Provider is not connected: ${args.provider} (${count} catalog ${count === 1 ? "model" : "models"} available; configure credentials or run \`opencorvus auth login\` to connect)`,
+                  `服务商未连接：${args.provider}（目录中有 ${count} 个可用模型；请配置凭据或运行 \`opencorvus auth login\` 进行连接）`,
+                ),
               )
               return
             }
-            UI.error(`Provider not found: ${args.provider}`)
+            UI.error(local(`Provider not found: ${args.provider}`, `未找到服务商：${args.provider}`))
             return
           }
 

@@ -1,4 +1,6 @@
 import { EOL } from "os"
+import { CliInputError } from "../../error"
+import { local } from "../../interactive/i18n"
 import { cmd } from "../cmd"
 
 const FileSearchCommand = cmd({
@@ -103,8 +105,23 @@ const FileTreeCommand = cmd({
     }),
   async handler(args) {
     const { readProjectDirectoryTree } = await import("@/file/project-directory-tree")
-    const tree = await readProjectDirectoryTree({ cwd: args.dir, limit: 200 })
-    console.log(JSON.stringify(tree, null, 2))
+    try {
+      const tree = await readProjectDirectoryTree({ cwd: args.dir, limit: 200 })
+      console.log(JSON.stringify(tree, null, 2))
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | undefined)?.code
+      if (code === "ENOENT") {
+        throw new CliInputError({
+          message: local(`Directory not found: ${args.dir}`, `未找到目录：${args.dir}`),
+        })
+      }
+      if (code === "ENOTDIR") {
+        throw new CliInputError({
+          message: local(`Path is not a directory: ${args.dir}`, `路径不是目录：${args.dir}`),
+        })
+      }
+      throw error
+    }
   },
 })
 

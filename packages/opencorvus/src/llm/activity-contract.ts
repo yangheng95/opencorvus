@@ -165,6 +165,8 @@ export interface LLMActivityContext {
   transport?: ProviderTransportOptions
   protocol?: LanguageProtocol
   sessionID: string
+  projectID?: string
+  agentID?: string
   provider: string
   model: string
 }

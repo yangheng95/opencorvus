@@ -366,6 +366,7 @@ async function create(key: string, mcp: Config.Mcp, options: CreateOptions) {
     type: mcp.type,
     client: mcpClient,
     capabilitySnapshot: emptyInventory,
+    toolInventoryVerified: false,
     listChangeGeneration: 0,
     catalogOwnerRef: options.catalogOwnerRef ?? (options.credentialAuthority.kind === "project" ? "mcp-config" : undefined),
     transport: mcpTransport,

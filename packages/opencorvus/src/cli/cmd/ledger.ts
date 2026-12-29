@@ -5,6 +5,7 @@ import type { WorkLedgerRow } from "@opencorvus-ai/transport-protocol"
 import { cmd } from "./cmd"
 import { local, stateLabel, number } from "../interactive/i18n"
 import {
+  coerceSingleString,
   parseCliBooleanLiteral,
   parseCliCursorTimestamp,
   parseCliPageLimit,
@@ -32,6 +33,8 @@ const listOptions = <T>(yargs: Argv<T>) =>
   })
     .option("search", {
       type: "string",
+      requiresArg: true,
+      coerce: coerceSingleString("--search"),
       describe: local(
         "search titles, project context, identifiers, kinds, and Mission draft requests",
         "搜索标题、项目、标识、类型和使命草稿",

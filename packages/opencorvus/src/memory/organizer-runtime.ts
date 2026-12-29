@@ -233,7 +233,12 @@ export async function memoryOrganizer(
     }) {
       return collectLLMText({
         policy: input.policy,
-        context: { sessionID: input.sessionID, provider: model.providerID, model: model.id },
+        context: {
+          sessionID: input.sessionID,
+          agentID: "memory",
+          provider: model.providerID,
+          model: model.id,
+        },
         external: input.abort ?? new AbortController().signal,
         start: (run) =>
           LLM.stream({

@@ -10,11 +10,11 @@ import type { readSessionStats } from "../../usage/session-stats"
 function parseNonNegativeIntOption(raw: unknown, flag: string): number | undefined {
   if (raw === undefined) return undefined
   if (Array.isArray(raw)) {
-    throw new RangeError(`${flag} may only be specified once.`)
+    throw new RangeError(local(`${flag} may only be specified once.`, `${flag} 只能指定一次。`))
   }
   if (typeof raw === "number") {
     if (Number.isInteger(raw) && raw >= 0) return raw
-    throw new RangeError(`${flag} must be a non-negative integer.`)
+    throw new RangeError(local(`${flag} must be a non-negative integer.`, `${flag} 必须是非负整数。`))
   }
   if (typeof raw === "string") {
     const trimmed = raw.trim()
@@ -22,15 +22,15 @@ function parseNonNegativeIntOption(raw: unknown, flag: string): number | undefin
       const parsed = Number(trimmed)
       if (Number.isSafeInteger(parsed)) return parsed
     }
-    throw new RangeError(`${flag} must be a non-negative integer.`)
+    throw new RangeError(local(`${flag} must be a non-negative integer.`, `${flag} 必须是非负整数。`))
   }
-  throw new RangeError(`${flag} must be a non-negative integer.`)
+  throw new RangeError(local(`${flag} must be a non-negative integer.`, `${flag} 必须是非负整数。`))
 }
 
 function parseModelsOption(raw: unknown): number | undefined {
   if (raw === undefined || raw === false) return undefined
   if (Array.isArray(raw)) {
-    throw new RangeError("--models may only be specified once.")
+    throw new RangeError(local("--models may only be specified once.", "--models 只能指定一次。"))
   }
   if (raw === true || raw === "") return Infinity
   if (typeof raw === "string") {

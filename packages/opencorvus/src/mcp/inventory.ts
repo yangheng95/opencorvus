@@ -111,17 +111,21 @@ export function commitConnectionCapabilityInventory(
     promptDefinitions: readonly PromptInfo[]
     resourceDefinitions: readonly ResourceInfo[]
   },
+  options?: { verifiedTools?: boolean },
 ): ScopedCapabilitySnapshot | undefined {
   const snapshot = immutableCapabilitySnapshot(input)
   if (connection.listChangeGeneration !== expected.generation) return undefined
   if (connection.capabilitySnapshot !== expected.snapshot) {
-    return connection.capabilitySnapshot.inventory_revision === snapshot.inventory_revision
-      ? connection.capabilitySnapshot
-      : undefined
+    if (connection.capabilitySnapshot.inventory_revision === snapshot.inventory_revision) {
+      if (options?.verifiedTools !== false) connection.toolInventoryVerified = true
+      return connection.capabilitySnapshot
+    }
+    return undefined
   }
   assertValidServerCapabilityInventory(connection, snapshot)
   connection.validatePublication?.(snapshot)
   connection.capabilitySnapshot = snapshot
+  if (options?.verifiedTools !== false) connection.toolInventoryVerified = true
   log.info("MCP inventory committed", {
     key: connection.key,
     serverID: connection.serverID,
@@ -168,6 +172,7 @@ export async function refreshConnectionCapabilityInventory(
         connection,
         { snapshot: current, generation },
         { toolDefinitions, promptDefinitions, resourceDefinitions },
+        { verifiedTools: kind === "tool" },
       )
     ) {
       return

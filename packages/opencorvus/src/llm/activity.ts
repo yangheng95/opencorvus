@@ -32,6 +32,7 @@ import { awaitWithAbort, sleepAbortable } from "@/util/abort"
 import { withStreamActivity, type StreamActivityMonitor } from "@/util/stream-activity"
 import { APICallError } from "ai"
 import { ProviderError } from "@/provider/error"
+import { recordStandaloneUnmeasuredAttempt } from "@/usage/unmeasured-attempt"
 import {
   type ErrorClass,
   type HeartbeatKind,
@@ -469,6 +470,34 @@ export interface CollectLLMTextInput {
  */
 export async function collectLLMText(input: CollectLLMTextInput): Promise<string> {
   let incompleteFailure: Error | undefined
+  const accountingSink = (event: LLMActivityEvent) => {
+    if (event.type === "retry") {
+      recordStandaloneUnmeasuredAttempt({
+        activityID: event.id,
+        attemptOrdinal: Math.max(1, event.attempt),
+        occurredAt: event.ts,
+        outcome: "failed",
+        projectID: input.context.projectID,
+        sessionID: input.context.sessionID,
+        providerID: input.context.provider,
+        modelID: input.context.model,
+        agentID: input.context.agentID,
+      })
+    } else if (event.type === "terminal" && event.outcome !== "done") {
+      recordStandaloneUnmeasuredAttempt({
+        activityID: event.id,
+        attemptOrdinal: Math.max(1, event.attempts ?? 1),
+        occurredAt: event.ts,
+        outcome: event.outcome === "aborted" ? "aborted" : "failed",
+        projectID: input.context.projectID,
+        sessionID: input.context.sessionID,
+        providerID: input.context.provider,
+        modelID: input.context.model,
+        agentID: input.context.agentID,
+      })
+    }
+    input.sink?.(event)
+  }
   try {
     return await withLLMActivity(
       input.context,
@@ -501,7 +530,7 @@ export async function collectLLMText(input: CollectLLMTextInput): Promise<string
         }
         return text
       },
-      input.sink ?? (() => undefined),
+      accountingSink,
       input.options,
     )
   } catch (error) {

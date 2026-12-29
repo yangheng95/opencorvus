@@ -403,6 +403,7 @@ export type McpConnection = {
   type: Config.Mcp["type"]
   client: MCPClient
   capabilitySnapshot: ScopedCapabilitySnapshot
+  toolInventoryVerified?: boolean
   listChangeGeneration: number
   catalogOwnerRef?: string
   validatePublication?: (snapshot: ScopedCapabilitySnapshot) => void

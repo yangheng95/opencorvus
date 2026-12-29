@@ -70,7 +70,7 @@ describe("LLM semantic activity", () => {
         during: { paused: true, pause_depth: 1, pause_owners: ["live"] },
         after: { paused: false, pause_depth: 0, pause_owners: [] },
       })
-      expect(events.map(event => event.type)).toEqual(["started", "retry", "heartbeat", "paused", "resumed", "terminal"])
+      expect(events.map(event => event.type)).toEqual(["started", "retry", "attempt", "heartbeat", "paused", "resumed", "terminal"])
     } finally {
       SessionStatus.release(sessionID)
     }

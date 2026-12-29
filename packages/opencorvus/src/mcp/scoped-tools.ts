@@ -1,4 +1,5 @@
 import {
+  type McpConnection,
   type ScopedConnectionInput,
   type ScopedCapabilitySnapshot,
   ScopedCapabilityInventory,
@@ -8,7 +9,11 @@ import {
   assertMcpCapability,
 } from "./contracts"
 import { withScopedClient } from "./scoped-connections"
-import { SCOPED_INVENTORY_STABILITY_ATTEMPTS, commitConnectionCapabilityInventory } from "./inventory"
+import {
+  SCOPED_INVENTORY_STABILITY_ATTEMPTS,
+  commitConnectionCapabilityInventory,
+  refreshConnectionCapabilityInventory,
+} from "./inventory"
 import { collectMcpToolPages, collectMcpPromptPages, collectMcpResourcePages } from "./pagination"
 import { type Tool as MCPToolDef, type CallToolResult } from "@modelcontextprotocol/sdk/types.js"
 import { type Tool, dynamicTool } from "ai"
@@ -136,12 +141,26 @@ export async function exactScopedTool(input: ScopedToolInput): Promise<Tool> {
   return exactScopedCatalogTool({ ...input, binding })
 }
 
+async function ensureVerifiedToolInventory(
+  connection: McpConnection,
+  timeout: number,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (connection.toolInventoryVerified) return
+  await refreshConnectionCapabilityInventory(connection, timeout, "tool", signal)
+}
+
 export async function scopedToolInfo(input: ScopedToolInput): Promise<MCPToolDef> {
-  return withScopedClient(input, async (_client, _timeout, connection) => {
-    const mcpTool = connection.capabilitySnapshot.tool_definitions.find((item) => item.name === input.toolName)
-    if (!mcpTool) throw new Error(`Scoped MCP server ${input.key} does not expose tool ${input.toolName}`)
-    return mcpTool
-  })
+  return withScopedClient(
+    input,
+    async (_client, timeout, connection) => {
+      await ensureVerifiedToolInventory(connection, timeout, input.signal)
+      const mcpTool = connection.capabilitySnapshot.tool_definitions.find((item) => item.name === input.toolName)
+      if (!mcpTool) throw new Error(`Scoped MCP server ${input.key} does not expose tool ${input.toolName}`)
+      return mcpTool
+    },
+    { signal: input.signal },
+  )
 }
 
 async function callScopedToolDefinition(
@@ -164,11 +183,12 @@ export async function callScopedTool(
   return withScopedClient(
     input,
     async (client, timeout, connection) => {
+      await ensureVerifiedToolInventory(connection, timeout, input.signal)
       const tool = connection.capabilitySnapshot.tool_definitions.find((item) => item.name === input.toolName)
       if (!tool) throw new Error(`Scoped MCP server ${input.key} does not expose tool ${input.toolName}`)
       assertMcpCapability(`MCP ${input.key}/${tool.name}`, input.mcp.type, input.processAuthority)
       return callToolWithTaskRecovery({ client, tool, args: input.args, timeout, signal: input.signal })
     },
-    { skipToolListVerification: true, signal: input.signal },
+    { signal: input.signal },
   )
 }

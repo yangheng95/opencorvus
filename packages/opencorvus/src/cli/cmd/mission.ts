@@ -4,7 +4,12 @@ import { EOL } from "os"
 import { randomUUID } from "node:crypto"
 import { cmd } from "./cmd"
 import { local, number, stateLabel, language } from "../interactive/i18n"
-import { parseCliCursorTimestamp, parseCliPageLimit, withAttachOptions } from "./attach-options"
+import {
+  coerceSingleString,
+  parseCliCursorTimestamp,
+  parseCliPageLimit,
+  withAttachOptions,
+} from "./attach-options"
 
 /**
  * Mission and Expert Squad orchestration for hosts that drive a running server
@@ -91,6 +96,8 @@ const MissionListCommand = cmd({
     withAttachOptions(yargs)
       .option("search", {
         type: "string",
+        requiresArg: true,
+        coerce: coerceSingleString("--search"),
         describe: local("filter Missions by title, Mission ID, or directory", "按标题、使命标识或目录筛选使命"),
       })
       .option("limit", {

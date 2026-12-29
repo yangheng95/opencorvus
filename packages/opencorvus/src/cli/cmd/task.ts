@@ -4,7 +4,7 @@ import { EOL } from "os"
 import { randomUUID } from "node:crypto"
 import { cmd } from "./cmd"
 import { local, number, stateLabel, language, t } from "../interactive/i18n"
-import { parseCliPageLimit, withAttachOptions } from "./attach-options"
+import { coerceSingleString, parseCliPageLimit, withAttachOptions } from "./attach-options"
 import { TaskActivityStatus } from "@/engine/model"
 
 /**
@@ -36,7 +36,12 @@ const TaskListCommand = cmd({
   describe: local("list Tasks in the project", "列出项目任务"),
   builder: (yargs: Argv) =>
     withAttachOptions(yargs)
-      .option("search", { type: "string", describe: local("filter Tasks by title or request", "按标题或请求过滤任务") })
+      .option("search", {
+        type: "string",
+        requiresArg: true,
+        coerce: coerceSingleString("--search"),
+        describe: local("filter Tasks by title or request", "按标题或请求过滤任务"),
+      })
       .option("status", {
         choices: TaskActivityStatus.options,
         describe: local("filter by activity status (running or inactive)", "按活动状态过滤（running 或 inactive）"),
