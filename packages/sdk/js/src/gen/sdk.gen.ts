@@ -7581,8 +7581,8 @@ export class Rsi extends HeyApiClient {
    * RSI editAsset
    */
   public editAsset<ThrowOnError extends boolean = false>(
-    parameters?: {
-      body?:
+    parameters: {
+      body:
         | {
             content: string | null
             expected: RsiDeploymentRef
@@ -7631,8 +7631,8 @@ export class Rsi extends HeyApiClient {
    * RSI resolveBudget
    */
   public resolveBudget<ThrowOnError extends boolean = false>(
-    parameters?: {
-      body?:
+    parameters: {
+      body:
         | {
             action: "settle_uncertain" | "acknowledge_overrun"
             callID: string
@@ -7789,8 +7789,8 @@ export class Rsi extends HeyApiClient {
    * RSI evolve
    */
   public evolve<ThrowOnError extends boolean = false>(
-    parameters?: {
-      body?:
+    parameters: {
+      body:
         | (unknown & {
             curation?: RsiCurationBrief
             expected: RsiDeploymentRef
@@ -8105,7 +8105,7 @@ export class Rsi extends HeyApiClient {
   public cancelOperation<ThrowOnError extends boolean = false>(
     parameters: {
       id: string
-      body?:
+      body:
         | {
             expected: RsiDeploymentRef
             idempotencyKey: string
@@ -8181,8 +8181,8 @@ export class Rsi extends HeyApiClient {
    * RSI updatePolicy
    */
   public updatePolicy<ThrowOnError extends boolean = false>(
-    parameters?: {
-      body?:
+    parameters: {
+      body:
         | (unknown & {
             allowBuiltinToolEvolution?: boolean
             allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
@@ -8239,8 +8239,8 @@ export class Rsi extends HeyApiClient {
    * RSI promote
    */
   public promote<ThrowOnError extends boolean = false>(
-    parameters?: {
-      body?:
+    parameters: {
+      body:
         | {
             candidateCommit: string
             expected: RsiDeploymentRef
@@ -8273,8 +8273,8 @@ export class Rsi extends HeyApiClient {
    * RSI revert
    */
   public revert<ThrowOnError extends boolean = false>(
-    parameters?: {
-      body?:
+    parameters: {
+      body:
         | {
             expected: RsiDeploymentRef
             idempotencyKey: string
@@ -8309,8 +8309,8 @@ export class Rsi extends HeyApiClient {
    * Roll back the active deployment to a historical activation or the factory baseline. Selecting the exact currently active activation ID settles as noop (no_changes) without advancing revision; restoring via literal 'factory' or a distinct historical activation creates a new activation revision even when bytes match.
    */
   public rollback<ThrowOnError extends boolean = false>(
-    parameters?: {
-      body?:
+    parameters: {
+      body:
         | {
             expected: RsiDeploymentRef
             idempotencyKey: string
@@ -8374,8 +8374,8 @@ export class Rsi extends HeyApiClient {
    * RSI skillAction
    */
   public skillAction<ThrowOnError extends boolean = false>(
-    parameters?: {
-      body?:
+    parameters: {
+      body:
         | {
             action: "promote_global" | "archive"
             expected: RsiDeploymentRef
@@ -9863,8 +9863,8 @@ export class Rsi2 extends HeyApiClient {
    * RSI editAsset
    */
   public editAsset<ThrowOnError extends boolean = false>(
-    parameters?: {
-      body?:
+    parameters: {
+      body:
         | {
             content: string | null
             expected: RsiDeploymentRef
@@ -9911,8 +9911,8 @@ export class Rsi2 extends HeyApiClient {
    * RSI resolveBudget
    */
   public resolveBudget<ThrowOnError extends boolean = false>(
-    parameters?: {
-      body?:
+    parameters: {
+      body:
         | {
             action: "settle_uncertain" | "acknowledge_overrun"
             callID: string
@@ -10069,8 +10069,8 @@ export class Rsi2 extends HeyApiClient {
    * RSI evolve
    */
   public evolve<ThrowOnError extends boolean = false>(
-    parameters?: {
-      body?:
+    parameters: {
+      body:
         | (unknown & {
             curation?: RsiCurationBrief
             expected: RsiDeploymentRef
@@ -10385,7 +10385,7 @@ export class Rsi2 extends HeyApiClient {
   public cancelOperation<ThrowOnError extends boolean = false>(
     parameters: {
       id: string
-      body?:
+      body:
         | {
             expected: RsiDeploymentRef
             idempotencyKey: string
@@ -10461,8 +10461,8 @@ export class Rsi2 extends HeyApiClient {
    * RSI updatePolicy
    */
   public updatePolicy<ThrowOnError extends boolean = false>(
-    parameters?: {
-      body?:
+    parameters: {
+      body:
         | (unknown & {
             allowBuiltinToolEvolution?: boolean
             allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
@@ -10519,8 +10519,8 @@ export class Rsi2 extends HeyApiClient {
    * RSI promote
    */
   public promote<ThrowOnError extends boolean = false>(
-    parameters?: {
-      body?:
+    parameters: {
+      body:
         | {
             candidateCommit: string
             expected: RsiDeploymentRef
@@ -10553,8 +10553,8 @@ export class Rsi2 extends HeyApiClient {
    * RSI revert
    */
   public revert<ThrowOnError extends boolean = false>(
-    parameters?: {
-      body?:
+    parameters: {
+      body:
         | {
             expected: RsiDeploymentRef
             idempotencyKey: string
@@ -10589,8 +10589,8 @@ export class Rsi2 extends HeyApiClient {
    * Roll back the active deployment to a historical activation or the factory baseline. Selecting the exact currently active activation ID settles as noop (no_changes) without advancing revision; restoring via literal 'factory' or a distinct historical activation creates a new activation revision even when bytes match.
    */
   public rollback<ThrowOnError extends boolean = false>(
-    parameters?: {
-      body?:
+    parameters: {
+      body:
         | {
             expected: RsiDeploymentRef
             idempotencyKey: string
@@ -10654,8 +10654,8 @@ export class Rsi2 extends HeyApiClient {
    * RSI skillAction
    */
   public skillAction<ThrowOnError extends boolean = false>(
-    parameters?: {
-      body?:
+    parameters: {
+      body:
         | {
             action: "promote_global" | "archive"
             expected: RsiDeploymentRef

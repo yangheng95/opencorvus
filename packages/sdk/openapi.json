@@ -20070,6 +20070,7 @@
         "type": "object"
       },
       "NetworkProxyTestRequest": {
+        "additionalProperties": false,
         "properties": {
           "proxy": {
             "$ref": "#/components/schemas/NetworkProxyConfig"
@@ -32894,6 +32895,77 @@
         ],
         "type": "object"
       },
+      "UsagePurposeBreakdown": {
+        "additionalProperties": false,
+        "properties": {
+          "compaction": {
+            "additionalProperties": false,
+            "properties": {
+              "calls": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "tokens": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "calls",
+              "tokens"
+            ],
+            "type": "object"
+          },
+          "foreground": {
+            "additionalProperties": false,
+            "properties": {
+              "calls": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "tokens": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "calls",
+              "tokens"
+            ],
+            "type": "object"
+          },
+          "helper": {
+            "additionalProperties": false,
+            "properties": {
+              "calls": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "tokens": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "calls",
+              "tokens"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "foreground",
+          "compaction",
+          "helper"
+        ],
+        "type": "object"
+      },
       "UsageStatistics": {
         "additionalProperties": false,
         "properties": {
@@ -33015,6 +33087,9 @@
           },
           "costUSD": {
             "type": "number"
+          },
+          "purposeBreakdown": {
+            "$ref": "#/components/schemas/UsagePurposeBreakdown"
           },
           "tokens": {
             "$ref": "#/components/schemas/UsageTokenTotals"
@@ -38549,6 +38624,16 @@
             },
             "description": "Not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchivedSessionMutationError"
+                }
+              }
+            },
+            "description": "Session or bound task is archived"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -38821,6 +38906,11 @@
                       },
                       "maxItems": 150,
                       "type": "array"
+                    },
+                    "navigation": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
                     },
                     "network": {
                       "items": {
@@ -39815,6 +39905,11 @@
                     "canGoForward": {
                       "type": "boolean"
                     },
+                    "navigation": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
                     "ownership": {
                       "const": "human",
                       "type": "string"
@@ -40131,6 +40226,11 @@
                     },
                     "found": {
                       "type": "boolean"
+                    },
+                    "navigation": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
                     },
                     "sessionId": {
                       "type": "string"
@@ -40485,6 +40585,11 @@
                       "const": "image/png",
                       "type": "string"
                     },
+                    "navigation": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
                     "sessionId": {
                       "type": "string"
                     },
@@ -40704,6 +40809,11 @@
                             "image/png"
                           ],
                           "type": "string"
+                        },
+                        "navigation": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
                         },
                         "sessionId": {
                           "type": "string"
@@ -42330,6 +42440,11 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "navigation": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
                     "ownership": {
                       "const": "human",
                       "type": "string"
@@ -48383,6 +48498,9 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "$ref": "#/components/schemas/CommandInvalidDefinitionError"
+                    },
+                    {
                       "$ref": "#/components/schemas/InvalidDirectoryError"
                     },
                     {
@@ -48398,7 +48516,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid command query, resolve header, or command definition"
           },
           "401": {
             "content": {
@@ -49738,6 +49856,7 @@
             "in": "query",
             "name": "sessionID",
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -72380,7 +72499,8 @@
                 ]
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "202": {
@@ -72628,7 +72748,8 @@
                 ]
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
@@ -74275,7 +74396,8 @@
                 ]
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "202": {
@@ -75895,7 +76017,8 @@
                 ]
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "202": {
@@ -77894,7 +78017,8 @@
                 ]
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
@@ -78114,7 +78238,8 @@
                 ]
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
@@ -78336,7 +78461,8 @@
                 ]
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "202": {
@@ -78559,7 +78685,8 @@
                 ]
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
@@ -79099,7 +79226,8 @@
                 ]
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "202": {
@@ -87977,7 +88105,8 @@
                 ]
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "202": {
@@ -88225,7 +88354,8 @@
                 ]
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
@@ -89872,7 +90002,8 @@
                 ]
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "202": {
@@ -91492,7 +91623,8 @@
                 ]
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "202": {
@@ -93491,7 +93623,8 @@
                 ]
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
@@ -93711,7 +93844,8 @@
                 ]
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
@@ -93933,7 +94067,8 @@
                 ]
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "202": {
@@ -94156,7 +94291,8 @@
                 ]
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
@@ -94696,7 +94832,8 @@
                 ]
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "202": {
@@ -120300,6 +120437,8 @@
             "name": "ptyID",
             "required": true,
             "schema": {
+              "format": "starts_with",
+              "pattern": "^pty.*",
               "type": "string"
             }
           }
@@ -120434,6 +120573,8 @@
             "name": "ptyID",
             "required": true,
             "schema": {
+              "format": "starts_with",
+              "pattern": "^pty.*",
               "type": "string"
             }
           }
@@ -120568,6 +120709,8 @@
             "name": "ptyID",
             "required": true,
             "schema": {
+              "format": "starts_with",
+              "pattern": "^pty.*",
               "type": "string"
             }
           }
@@ -120754,6 +120897,8 @@
             "name": "ptyID",
             "required": true,
             "schema": {
+              "format": "starts_with",
+              "pattern": "^pty.*",
               "type": "string"
             }
           }
@@ -120910,6 +121055,8 @@
             "name": "ptyID",
             "required": true,
             "schema": {
+              "format": "starts_with",
+              "pattern": "^pty.*",
               "type": "string"
             }
           },

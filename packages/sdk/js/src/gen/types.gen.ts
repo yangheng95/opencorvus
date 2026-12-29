@@ -9153,6 +9153,21 @@ export type UsageProviderRow = {
   summary: UsageSummary
 }
 
+export type UsagePurposeBreakdown = {
+  compaction: {
+    calls: number
+    tokens: number
+  }
+  foreground: {
+    calls: number
+    tokens: number
+  }
+  helper: {
+    calls: number
+    tokens: number
+  }
+}
+
 export type UsageStatistics = {
   buckets: Array<UsageBucket>
   comparison: UsageComparison
@@ -9179,6 +9194,7 @@ export type UsageSummary = {
   billing: UsageBillingCoverage
   calls: number
   costUSD: number
+  purposeBreakdown?: UsagePurposeBreakdown
   tokens: UsageTokenTotals
   unmeasuredInterruptedAttempts?: number
 }
@@ -11020,6 +11036,10 @@ export type BrowserOpenErrors = {
     name: "NotFoundError"
   }
   /**
+   * Session or bound task is archived
+   */
+  409: ArchivedSessionMutationError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -11188,6 +11208,7 @@ export type BrowserDevtoolsResponses = {
       timestamp: number
       url?: string
     }>
+    navigation?: number
     network: Array<{
       durationMs?: number
       failureReason?: string
@@ -11493,6 +11514,7 @@ export type BrowserInputResponses = {
   200: {
     canGoBack: boolean
     canGoForward: boolean
+    navigation?: number
     ownership: "human"
     sessionId: string
     tabId: string
@@ -11598,6 +11620,7 @@ export type BrowserInspectResponses = {
       textPreview?: string
     }
     found: boolean
+    navigation?: number
     sessionId: string
     tabId: string
     title: string
@@ -11741,6 +11764,7 @@ export type BrowserScreenshotResponses = {
     filename: string
     height: number
     mime: "image/png"
+    navigation?: number
     sessionId: string
     sha: string
     tabId: string
@@ -11831,6 +11855,7 @@ export type BrowserStreamResponses = {
         dataBase64: string
         height: number
         mimeType: "image/jpeg" | "image/webp" | "image/png"
+        navigation?: number
         sessionId: string
         tabId: string
         timestamp: number
@@ -12388,6 +12413,7 @@ export type BrowserViewportResponses = {
    * Resize the browser viewport in CSS pixels
    */
   200: {
+    navigation?: number
     ownership: "human"
     sessionId: string
     tabId: string
@@ -14743,10 +14769,11 @@ export type CommandListData = {
 
 export type CommandListErrors = {
   /**
-   * Bad request
+   * Invalid command query, resolve header, or command definition
    */
   400:
     | BadRequestError
+    | CommandInvalidDefinitionError
     | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
@@ -23352,7 +23379,7 @@ export type GatewayRsiAssetResponses = {
 export type GatewayRsiAssetResponse = GatewayRsiAssetResponses[keyof GatewayRsiAssetResponses]
 
 export type GatewayRsiEditAssetData = {
-  body?:
+  body:
     | {
         content: string | null
         expected: RsiDeploymentRef
@@ -23443,7 +23470,7 @@ export type GatewayRsiEditAssetResponses = {
 export type GatewayRsiEditAssetResponse = GatewayRsiEditAssetResponses[keyof GatewayRsiEditAssetResponses]
 
 export type GatewayRsiResolveBudgetData = {
-  body?:
+  body:
     | {
         action: "settle_uncertain" | "acknowledge_overrun"
         callID: string
@@ -23814,7 +23841,7 @@ export type GatewayRsiEventsResponses = {
 export type GatewayRsiEventsResponse = GatewayRsiEventsResponses[keyof GatewayRsiEventsResponses]
 
 export type GatewayRsiEvolveData = {
-  body?:
+  body:
     | (unknown & {
         curation?: RsiCurationBrief
         expected: RsiDeploymentRef
@@ -24401,7 +24428,7 @@ export type GatewayRsiOperationResponses = {
 export type GatewayRsiOperationResponse = GatewayRsiOperationResponses[keyof GatewayRsiOperationResponses]
 
 export type GatewayRsiCancelOperationData = {
-  body?:
+  body:
     | {
         expected: RsiDeploymentRef
         idempotencyKey: string
@@ -24792,7 +24819,7 @@ export type GatewayRsiOverviewResponses = {
 export type GatewayRsiOverviewResponse = GatewayRsiOverviewResponses[keyof GatewayRsiOverviewResponses]
 
 export type GatewayRsiUpdatePolicyData = {
-  body?:
+  body:
     | (unknown & {
         allowBuiltinToolEvolution?: boolean
         allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
@@ -24889,7 +24916,7 @@ export type GatewayRsiUpdatePolicyResponses = {
 export type GatewayRsiUpdatePolicyResponse = GatewayRsiUpdatePolicyResponses[keyof GatewayRsiUpdatePolicyResponses]
 
 export type GatewayRsiPromoteData = {
-  body?:
+  body:
     | {
         candidateCommit: string
         expected: RsiDeploymentRef
@@ -24966,7 +24993,7 @@ export type GatewayRsiPromoteResponses = {
 export type GatewayRsiPromoteResponse = GatewayRsiPromoteResponses[keyof GatewayRsiPromoteResponses]
 
 export type GatewayRsiRevertData = {
-  body?:
+  body:
     | {
         expected: RsiDeploymentRef
         idempotencyKey: string
@@ -25043,7 +25070,7 @@ export type GatewayRsiRevertResponses = {
 export type GatewayRsiRevertResponse = GatewayRsiRevertResponses[keyof GatewayRsiRevertResponses]
 
 export type GatewayRsiRollbackData = {
-  body?:
+  body:
     | {
         expected: RsiDeploymentRef
         idempotencyKey: string
@@ -25206,7 +25233,7 @@ export type GatewayRsiSkillsResponses = {
 export type GatewayRsiSkillsResponse = GatewayRsiSkillsResponses[keyof GatewayRsiSkillsResponses]
 
 export type GatewayRsiSkillActionData = {
-  body?:
+  body:
     | {
         action: "promote_global" | "archive"
         expected: RsiDeploymentRef
@@ -28303,7 +28330,7 @@ export type GlobalRsiAssetResponses = {
 export type GlobalRsiAssetResponse = GlobalRsiAssetResponses[keyof GlobalRsiAssetResponses]
 
 export type GlobalRsiEditAssetData = {
-  body?:
+  body:
     | {
         content: string | null
         expected: RsiDeploymentRef
@@ -28394,7 +28421,7 @@ export type GlobalRsiEditAssetResponses = {
 export type GlobalRsiEditAssetResponse = GlobalRsiEditAssetResponses[keyof GlobalRsiEditAssetResponses]
 
 export type GlobalRsiResolveBudgetData = {
-  body?:
+  body:
     | {
         action: "settle_uncertain" | "acknowledge_overrun"
         callID: string
@@ -28765,7 +28792,7 @@ export type GlobalRsiEventsResponses = {
 export type GlobalRsiEventsResponse = GlobalRsiEventsResponses[keyof GlobalRsiEventsResponses]
 
 export type GlobalRsiEvolveData = {
-  body?:
+  body:
     | (unknown & {
         curation?: RsiCurationBrief
         expected: RsiDeploymentRef
@@ -29351,7 +29378,7 @@ export type GlobalRsiOperationResponses = {
 export type GlobalRsiOperationResponse = GlobalRsiOperationResponses[keyof GlobalRsiOperationResponses]
 
 export type GlobalRsiCancelOperationData = {
-  body?:
+  body:
     | {
         expected: RsiDeploymentRef
         idempotencyKey: string
@@ -29742,7 +29769,7 @@ export type GlobalRsiOverviewResponses = {
 export type GlobalRsiOverviewResponse = GlobalRsiOverviewResponses[keyof GlobalRsiOverviewResponses]
 
 export type GlobalRsiUpdatePolicyData = {
-  body?:
+  body:
     | (unknown & {
         allowBuiltinToolEvolution?: boolean
         allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
@@ -29839,7 +29866,7 @@ export type GlobalRsiUpdatePolicyResponses = {
 export type GlobalRsiUpdatePolicyResponse = GlobalRsiUpdatePolicyResponses[keyof GlobalRsiUpdatePolicyResponses]
 
 export type GlobalRsiPromoteData = {
-  body?:
+  body:
     | {
         candidateCommit: string
         expected: RsiDeploymentRef
@@ -29916,7 +29943,7 @@ export type GlobalRsiPromoteResponses = {
 export type GlobalRsiPromoteResponse = GlobalRsiPromoteResponses[keyof GlobalRsiPromoteResponses]
 
 export type GlobalRsiRevertData = {
-  body?:
+  body:
     | {
         expected: RsiDeploymentRef
         idempotencyKey: string
@@ -29993,7 +30020,7 @@ export type GlobalRsiRevertResponses = {
 export type GlobalRsiRevertResponse = GlobalRsiRevertResponses[keyof GlobalRsiRevertResponses]
 
 export type GlobalRsiRollbackData = {
-  body?:
+  body:
     | {
         expected: RsiDeploymentRef
         idempotencyKey: string
@@ -30156,7 +30183,7 @@ export type GlobalRsiSkillsResponses = {
 export type GlobalRsiSkillsResponse = GlobalRsiSkillsResponses[keyof GlobalRsiSkillsResponses]
 
 export type GlobalRsiSkillActionData = {
-  body?:
+  body:
     | {
         action: "promote_global" | "archive"
         expected: RsiDeploymentRef
