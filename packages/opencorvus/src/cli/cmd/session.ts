@@ -262,32 +262,69 @@ const SessionRewindCommand = cmd({
         process.stdout.write(JSON.stringify(result, null, 2) + EOL)
         return
       }
-      const status = args.apply
-        ? t(result.filesReverted ? "restored" : "unchanged")
-        : args.fork
-          ? t("forkOnly")
-          : t("dryPreview")
-      process.stdout.write(status + " · " + result.sessionID + " → " + result.targetMessageID + EOL)
-      process.stdout.write(
-        t("rewindCounts", {
-          count: result.messagesAfterTarget,
-          patches: result.patchCount,
-          files: result.affectedFiles.length,
-        }) + EOL,
-      )
-      const skipped = new Set(result.skippedFiles)
-      for (const file of result.affectedFiles) {
-        process.stdout.write(`  - ${file}${skipped.has(file) ? " " + t("fileSkipped") : ""}${EOL}`)
-      }
-      if (result.forkedSession) {
-        process.stdout.write(t("forkedID", { id: result.forkedSession.id }) + EOL)
-      }
-      if (!args.apply && !args.fork) {
-        process.stdout.write(t("previewKey", { token: result.previewToken }) + EOL + t("needPreview") + EOL)
-      }
+      const textOutput = formatSessionRewindText(result, { apply: Boolean(args.apply), fork: Boolean(args.fork) })
+      process.stdout.write(textOutput)
     }, "identity", { persistRegistration: false })
   },
 })
+
+export function formatSessionRewindText(
+  result: {
+    sessionID: string
+    targetMessageID: string
+    previewToken: string
+    completeness: "complete" | "partial"
+    evictedCount: number
+    messagesAfterTarget: number
+    patchCount: number
+    affectedFiles: readonly string[]
+    skippedFiles?: readonly string[]
+    uncheckpointedFiles?: readonly string[]
+    filesReverted: boolean
+    forkedSession?: { id: string }
+  },
+  options: { apply?: boolean; fork?: boolean },
+): string {
+  const lines: string[] = []
+  const status = options.apply
+    ? t(result.filesReverted ? "restored" : "unchanged")
+    : options.fork
+      ? t("forkOnly")
+      : t("dryPreview")
+  lines.push(status + " · " + result.sessionID + " → " + result.targetMessageID)
+  lines.push(
+    t("rewindCounts", {
+      count: result.messagesAfterTarget,
+      patches: result.patchCount,
+      files: result.affectedFiles.length,
+    }),
+  )
+  const skipped = new Set(result.skippedFiles)
+  for (const file of result.affectedFiles) {
+    lines.push(`  - ${file}${skipped.has(file) ? " " + t("fileSkipped") : ""}`)
+  }
+  if (result.completeness === "partial") {
+    lines.push(
+      result.evictedCount > 0
+        ? t("rewindPartialWarningEvicted", { count: result.evictedCount })
+        : t("rewindPartialWarning"),
+    )
+    if (result.uncheckpointedFiles?.length) {
+      lines.push(t("rewindUncheckpointedHeader"))
+      for (const file of result.uncheckpointedFiles) {
+        lines.push(`  - ${file}`)
+      }
+    }
+  }
+  if (result.forkedSession) {
+    lines.push(t("forkedID", { id: result.forkedSession.id }))
+  }
+  if (!options.apply && !options.fork) {
+    lines.push(t("previewKey", { token: result.previewToken }))
+    lines.push(t("needPreview"))
+  }
+  return lines.join(EOL) + EOL
+}
 
 export function deletionCandidates(list: typeof Session.listGlobal, projectID: string, directory?: string) {
   const roots: Session.Info[] = []

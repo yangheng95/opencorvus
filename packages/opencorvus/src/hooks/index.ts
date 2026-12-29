@@ -128,6 +128,18 @@ function collectEnabledEntries(
   return out
 }
 
+function formatHookSourceFailure(source: string, cause?: unknown): string {
+  if (Array.isArray(cause)) {
+    const items = cause
+      .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+      .slice(0, 8)
+    if (items.length > 0) {
+      return `${source} (invalid entries: ${items.join(", ")})`
+    }
+  }
+  return source
+}
+
 async function loadHooksForDirectory(
   projectDir?: string,
   event?: DeclarativeHookEvent,
@@ -141,10 +153,14 @@ async function loadHooksForDirectory(
   function resolve(source: HookSource, trusted = true) {
     if (source.status === "valid") return source.config
     if (source.status === "failed") {
-      if (trusted) sourceFailures.push(source.source)
+      if (trusted) sourceFailures.push(formatHookSourceFailure(source.source, source.cause))
       else skippedUntrustedSources.push(source.source)
       log.warn("declarative hook configuration failed", {
-        source: source.source, event, trusted, reason: source.cause instanceof Error ? source.cause.name : "invalid",
+        source: source.source,
+        event,
+        trusted,
+        reason: source.cause instanceof Error ? source.cause.name : "invalid",
+        ...(Array.isArray(source.cause) ? { invalidEntries: source.cause.slice(0, 12) } : {}),
       })
       return source.config
     }
@@ -449,8 +465,14 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
       : {}
 
   const textField = (value: unknown) => typeof value === "string" ? value : undefined
+  const recordField = (value: unknown) =>
+    value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined
   const toolName = textField(meta.tool) ?? textField(meta.toolName)
   const sessionID = textField(meta.sessionID)
+  const startKind = event === "SessionStart" ? textField(meta.startKind) : undefined
+  const startParentSessionID = event === "SessionStart" ? textField(meta.parentSessionID) : undefined
+  const startFork = event === "SessionStart" ? recordField(meta.fork) : undefined
+  const startSideChat = event === "SessionStart" ? recordField(meta.sideChat) : undefined
   const signal = meta.abortSignal instanceof AbortSignal ? meta.abortSignal : undefined
   const callID = textField(meta.callID) ?? textField(meta.toolCallID)
   const userPromptText = event === "UserPromptSubmit" ? promptPreview(out.parts) : undefined
@@ -468,6 +490,33 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
       event,
       project_dir: input.projectDir,
       session_id: sessionID,
+      ...(startKind ? { start_kind: startKind } : {}),
+      ...(startParentSessionID ? { parent_session_id: startParentSessionID } : {}),
+      ...(startFork && textField(startFork.sourceSessionID)
+        ? {
+            fork: {
+              source_session_id: textField(startFork.sourceSessionID),
+              ...(textField(startFork.boundaryMode) ? { boundary_mode: textField(startFork.boundaryMode) } : {}),
+              ...(textField(startFork.forkPointMessageID)
+                ? { fork_point_message_id: textField(startFork.forkPointMessageID) }
+                : {}),
+              ...(textField(startFork.isolation) ? { isolation: textField(startFork.isolation) } : {}),
+            },
+          }
+        : {}),
+      ...(startSideChat && textField(startSideChat.sourceSessionID)
+        ? {
+            side_chat: {
+              source_session_id: textField(startSideChat.sourceSessionID),
+              ...(textField(startSideChat.boundaryMode)
+                ? { boundary_mode: textField(startSideChat.boundaryMode) }
+                : {}),
+              ...(textField(startSideChat.forkPointMessageID)
+                ? { fork_point_message_id: textField(startSideChat.forkPointMessageID) }
+                : {}),
+            },
+          }
+        : {}),
       ...(toolName ? { tool: toolName } : {}),
       ...(callID ? { call_id: callID } : {}),
       ...(event === "PreToolUse" && "args" in out ? { args: out.args } : {}),

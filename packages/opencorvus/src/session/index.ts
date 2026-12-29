@@ -385,12 +385,47 @@ export namespace Session {
     Database.effect(() => {
       log.info("created", result)
       if (origin === "live") {
+        const asRecord = (value: unknown): Record<string, unknown> | undefined =>
+          value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined
+        const asString = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined)
+        const fork = asRecord(result.metadata?.fork)
+        const sideChat = asRecord(result.metadata?.sideChat)
+        const forkSourceID = asString(fork?.sourceSessionID)
+        const sideChatSourceID = asString(sideChat?.sourceSessionID)
+        const startKind = forkSourceID ? "fork" : sideChatSourceID ? "side_chat" : result.parentID ? "subagent" : "fresh"
         void Database.runOutsideContext(() =>
           runInActiveInstanceActivityIfPresent(() =>
             dispatchLifecycleHook({
               name: "session.start",
               projectDir: result.directory,
-              input: { sessionID: result.id },
+              input: {
+                sessionID: result.id,
+                startKind,
+                ...(result.parentID ? { parentSessionID: result.parentID } : {}),
+                ...(forkSourceID
+                  ? {
+                      fork: {
+                        sourceSessionID: forkSourceID,
+                        ...(asString(fork?.boundaryMode) ? { boundaryMode: asString(fork?.boundaryMode) } : {}),
+                        ...(asString(fork?.forkPointMessageID)
+                          ? { forkPointMessageID: asString(fork?.forkPointMessageID) }
+                          : {}),
+                        ...(asString(fork?.isolation) ? { isolation: asString(fork?.isolation) } : {}),
+                      },
+                    }
+                  : {}),
+                ...(sideChatSourceID
+                  ? {
+                      sideChat: {
+                        sourceSessionID: sideChatSourceID,
+                        ...(asString(sideChat?.boundaryMode) ? { boundaryMode: asString(sideChat?.boundaryMode) } : {}),
+                        ...(asString(sideChat?.forkPointMessageID)
+                          ? { forkPointMessageID: asString(sideChat?.forkPointMessageID) }
+                          : {}),
+                      },
+                    }
+                  : {}),
+              },
               output: {},
             }),
           ),

@@ -245,6 +245,18 @@ const labels = {
     "{{count}} later messages · {{patches}} patches · {{files}} files",
     "之后有 {{count}} 条消息 · {{patches}} 个补丁 · {{files}} 个文件",
   ],
+  rewindPartialWarning: [
+    "Warning: partial rewind coverage — shell commands or external edits after the target message may remain.",
+    "警告：回退覆盖不完整——目标消息之后的 Shell 命令或外部修改可能保留在工作区中。",
+  ],
+  rewindPartialWarningEvicted: [
+    "Warning: partial rewind coverage — {{count}} earlier checkpoint(s) were evicted, and shell commands or external edits may remain.",
+    "警告：回退覆盖不完整——有 {{count}} 个早期检查点已淘汰，目标消息之后的 Shell 命令或外部修改可能保留在工作区中。",
+  ],
+  rewindUncheckpointedHeader: [
+    "Observed uncheckpointed paths (not reverted automatically):",
+    "观测到未检查点路径（不会自动回退）：",
+  ],
   fileSkipped: ["(skipped)", "（已跳过）"],
   forkedID: ["Forked session · {{id}}", "已派生会话 · {{id}}"],
   exportingID: ["Exporting session: {{id}}", "正在导出会话 {{id}}"],
