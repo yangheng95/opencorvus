@@ -7490,41 +7490,41 @@ export class Rsi extends HeyApiClient {
    */
   public editAsset<ThrowOnError extends boolean = false>(
     parameters: {
-      content: string | null
-      expected: RsiDeploymentRef
-      extraEdits?: Array<{
-        content: string | null
-        path: string
-      }>
-      hypothesis?: string
-      idempotencyKey: string
-      microToolSource?: string | null
-      path: string
-      projectID: string | null
-      scope: "global" | "project"
-      title: string
+      body:
+        | {
+            content: string | null
+            expected: RsiDeploymentRef
+            extraEdits?: Array<{
+              content: string | null
+              path: string
+            }>
+            hypothesis?: string
+            idempotencyKey: string
+            microToolSource?: string | null
+            path: string
+            projectID: null
+            scope: "global"
+            title: string
+          }
+        | {
+            content: string | null
+            expected: RsiDeploymentRef
+            extraEdits?: Array<{
+              content: string | null
+              path: string
+            }>
+            hypothesis?: string
+            idempotencyKey: string
+            microToolSource?: string | null
+            path: string
+            projectID: string
+            scope: "project"
+            title: string
+          }
     },
     options?: Options<never, ThrowOnError>,
   ) {
-    const params = buildClientParams(
-      [parameters],
-      [
-        {
-          args: [
-            { in: "body", key: "content" },
-            { in: "body", key: "expected" },
-            { in: "body", key: "extraEdits" },
-            { in: "body", key: "hypothesis" },
-            { in: "body", key: "idempotencyKey" },
-            { in: "body", key: "microToolSource" },
-            { in: "body", key: "path" },
-            { in: "body", key: "projectID" },
-            { in: "body", key: "scope" },
-            { in: "body", key: "title" },
-          ],
-        },
-      ],
-    )
+    const params = buildClientParams([parameters], [{ args: [{ key: "body", map: "body" }] }])
     return (options?.client ?? this.client).post<GatewayRsiEditAssetResponses, GatewayRsiEditAssetErrors, ThrowOnError>(
       {
         url: "/gateway/rsi/assets/edit",
@@ -7540,34 +7540,31 @@ export class Rsi extends HeyApiClient {
    */
   public resolveBudget<ThrowOnError extends boolean = false>(
     parameters: {
-      action: "settle_uncertain" | "acknowledge_overrun"
-      callID: string
-      expected: RsiDeploymentRef
-      idempotencyKey: string
-      projectID: string | null
-      reason: string
-      resolvedMicroUsd?: number
-      scope: "global" | "project"
+      body:
+        | {
+            action: "settle_uncertain" | "acknowledge_overrun"
+            callID: string
+            expected: RsiDeploymentRef
+            idempotencyKey: string
+            projectID: null
+            reason: string
+            resolvedMicroUsd?: number
+            scope: "global"
+          }
+        | {
+            action: "settle_uncertain" | "acknowledge_overrun"
+            callID: string
+            expected: RsiDeploymentRef
+            idempotencyKey: string
+            projectID: string
+            reason: string
+            resolvedMicroUsd?: number
+            scope: "project"
+          }
     },
     options?: Options<never, ThrowOnError>,
   ) {
-    const params = buildClientParams(
-      [parameters],
-      [
-        {
-          args: [
-            { in: "body", key: "action" },
-            { in: "body", key: "callID" },
-            { in: "body", key: "expected" },
-            { in: "body", key: "idempotencyKey" },
-            { in: "body", key: "projectID" },
-            { in: "body", key: "reason" },
-            { in: "body", key: "resolvedMicroUsd" },
-            { in: "body", key: "scope" },
-          ],
-        },
-      ],
-    )
+    const params = buildClientParams([parameters], [{ args: [{ key: "body", map: "body" }] }])
     return (options?.client ?? this.client).post<
       GatewayRsiResolveBudgetResponses,
       GatewayRsiResolveBudgetErrors,
@@ -7697,72 +7694,151 @@ export class Rsi extends HeyApiClient {
    */
   public evolve<ThrowOnError extends boolean = false>(
     parameters: {
-      body: unknown & {
-        curation?: RsiCurationBrief
-        expected: RsiDeploymentRef
-        idempotencyKey: string
-        maxTier?: 1 | 2 | 3 | 4
-        mode?: "curate" | "crystallize" | "evolve" | "prune" | "qualify" | "ablate"
-        note?: string
-        occurrenceID?: string
-        projectID: string | null
-        qualification?: {
-          authorized: true
-          bucket: "hot" | "anchor_holdout" | "ood_holdout" | "meta_holdout"
-          domain?: "coding" | "research" | "analysis" | "task_recovery" | "mission_coordination" | "tool_compilation"
-          familyID: string
-          /**
-           * Authorize project workspace replays to reuse the first session prompt's frozen memory, including any injected user preferences.
-           */
-          includeInitialSessionMemory?: true
-          sourceOccurrenceIDs: Array<string>
-          verifier:
-            | {
-                checkerID: "artifact-content"
-                checkerRevision: "1"
-                /**
-                 * Non-empty list of JSON-serialized workspace artifact expectations, e.g. '{"path":"out.txt","format":"text","content":"ok\n"}'. Each entry must fail on `failureRef` and pass on `successRef`.
-                 */
-                expectedArtifactRefs: Array<string>
-                /**
-                 * Pre-change frozen workspace snapshot tree OID from overview `replaySources.initialTree` (the before-state where expected artifacts must not yet pass).
-                 */
-                failureRef: string
-                kind: "workspace"
-                /**
-                 * When set to "snapshot_transition", verifies that `expectedArtifactRefs` fail against the frozen `failureRef` tree (`replaySources.initialTree`) and pass against the `successRef` delivery snapshot (`replaySources.delivery`).
-                 */
-                proof?: "snapshot_transition"
-                /**
-                 * Terminal assistant message ID from overview `replaySources.delivery` identifying the recorded post-change workspace snapshot (must differ from `failureRef`).
-                 */
-                successRef: string
-              }
-            | {
-                cases: Array<{
-                  category: "normal" | "boundary" | "domain_error" | "holdout"
-                  expectedEffects: Array<string>
-                  expectedOutput: unknown
-                  input: {
-                    [key: string]: unknown
+      body:
+        | (unknown & {
+            curation?: RsiCurationBrief
+            expected: RsiDeploymentRef
+            idempotencyKey: string
+            maxTier?: 1 | 2 | 3 | 4
+            mode?: "curate" | "crystallize" | "evolve" | "prune" | "qualify" | "ablate"
+            note?: string
+            occurrenceID?: string
+            projectID: null
+            qualification?: {
+              authorized: true
+              bucket: "hot" | "anchor_holdout" | "ood_holdout" | "meta_holdout"
+              domain?:
+                | "coding"
+                | "research"
+                | "analysis"
+                | "task_recovery"
+                | "mission_coordination"
+                | "tool_compilation"
+              familyID: string
+              /**
+               * Authorize project workspace replays to reuse the first session prompt's frozen memory, including any injected user preferences.
+               */
+              includeInitialSessionMemory?: true
+              sourceOccurrenceIDs: Array<string>
+              verifier:
+                | {
+                    checkerID: "artifact-content"
+                    checkerRevision: "1"
+                    /**
+                     * Non-empty list of JSON-serialized workspace artifact expectations, e.g. '{"path":"out.txt","format":"text","content":"ok\n"}'. Each entry must fail on `failureRef` and pass on `successRef`.
+                     */
+                    expectedArtifactRefs: Array<string>
+                    /**
+                     * Pre-change frozen workspace snapshot tree OID from overview `replaySources.initialTree` (the before-state where expected artifacts must not yet pass).
+                     */
+                    failureRef: string
+                    kind: "workspace"
+                    /**
+                     * When set to "snapshot_transition", verifies that `expectedArtifactRefs` fail against the frozen `failureRef` tree (`replaySources.initialTree`) and pass against the `successRef` delivery snapshot (`replaySources.delivery`).
+                     */
+                    proof?: "snapshot_transition"
+                    /**
+                     * Terminal assistant message ID from overview `replaySources.delivery` identifying the recorded post-change workspace snapshot (must differ from `failureRef`).
+                     */
+                    successRef: string
                   }
-                }>
-                kind: "micro_tool"
-                toolID: string
-              }
-            | {
-                dimensions: Array<string>
-                kind: "multi_turn_rubric"
-                minScore: number
-                requiredEvidence: Array<string>
-                rubricID: string
-              }
-        }
-        scope: "global" | "project"
-        sessionID?: string
-        skillName?: string
-        targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
-      }
+                | {
+                    cases: Array<{
+                      category: "normal" | "boundary" | "domain_error" | "holdout"
+                      expectedEffects: Array<string>
+                      expectedOutput: unknown
+                      input: {
+                        [key: string]: unknown
+                      }
+                    }>
+                    kind: "micro_tool"
+                    toolID: string
+                  }
+                | {
+                    dimensions: Array<string>
+                    kind: "multi_turn_rubric"
+                    minScore: number
+                    requiredEvidence: Array<string>
+                    rubricID: string
+                  }
+            }
+            scope: "global"
+            sessionID?: string
+            skillName?: string
+            targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
+          })
+        | (unknown & {
+            curation?: RsiCurationBrief
+            expected: RsiDeploymentRef
+            idempotencyKey: string
+            maxTier?: 1 | 2 | 3 | 4
+            mode?: "curate" | "crystallize" | "evolve" | "prune" | "qualify" | "ablate"
+            note?: string
+            occurrenceID?: string
+            projectID: string
+            qualification?: {
+              authorized: true
+              bucket: "hot" | "anchor_holdout" | "ood_holdout" | "meta_holdout"
+              domain?:
+                | "coding"
+                | "research"
+                | "analysis"
+                | "task_recovery"
+                | "mission_coordination"
+                | "tool_compilation"
+              familyID: string
+              /**
+               * Authorize project workspace replays to reuse the first session prompt's frozen memory, including any injected user preferences.
+               */
+              includeInitialSessionMemory?: true
+              sourceOccurrenceIDs: Array<string>
+              verifier:
+                | {
+                    checkerID: "artifact-content"
+                    checkerRevision: "1"
+                    /**
+                     * Non-empty list of JSON-serialized workspace artifact expectations, e.g. '{"path":"out.txt","format":"text","content":"ok\n"}'. Each entry must fail on `failureRef` and pass on `successRef`.
+                     */
+                    expectedArtifactRefs: Array<string>
+                    /**
+                     * Pre-change frozen workspace snapshot tree OID from overview `replaySources.initialTree` (the before-state where expected artifacts must not yet pass).
+                     */
+                    failureRef: string
+                    kind: "workspace"
+                    /**
+                     * When set to "snapshot_transition", verifies that `expectedArtifactRefs` fail against the frozen `failureRef` tree (`replaySources.initialTree`) and pass against the `successRef` delivery snapshot (`replaySources.delivery`).
+                     */
+                    proof?: "snapshot_transition"
+                    /**
+                     * Terminal assistant message ID from overview `replaySources.delivery` identifying the recorded post-change workspace snapshot (must differ from `failureRef`).
+                     */
+                    successRef: string
+                  }
+                | {
+                    cases: Array<{
+                      category: "normal" | "boundary" | "domain_error" | "holdout"
+                      expectedEffects: Array<string>
+                      expectedOutput: unknown
+                      input: {
+                        [key: string]: unknown
+                      }
+                    }>
+                    kind: "micro_tool"
+                    toolID: string
+                  }
+                | {
+                    dimensions: Array<string>
+                    kind: "multi_turn_rubric"
+                    minScore: number
+                    requiredEvidence: Array<string>
+                    rubricID: string
+                  }
+            }
+            scope: "project"
+            sessionID?: string
+            skillName?: string
+            targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
+          })
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -7929,10 +8005,19 @@ export class Rsi extends HeyApiClient {
   public cancelOperation<ThrowOnError extends boolean = false>(
     parameters: {
       id: string
-      expected: RsiDeploymentRef
-      idempotencyKey: string
-      projectID: string | null
-      scope: "global" | "project"
+      body:
+        | {
+            expected: RsiDeploymentRef
+            idempotencyKey: string
+            projectID: null
+            scope: "global"
+          }
+        | {
+            expected: RsiDeploymentRef
+            idempotencyKey: string
+            projectID: string
+            scope: "project"
+          }
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -7942,10 +8027,7 @@ export class Rsi extends HeyApiClient {
         {
           args: [
             { in: "path", key: "id" },
-            { in: "body", key: "expected" },
-            { in: "body", key: "idempotencyKey" },
-            { in: "body", key: "projectID" },
-            { in: "body", key: "scope" },
+            { key: "body", map: "body" },
           ],
         },
       ],
@@ -7999,24 +8081,43 @@ export class Rsi extends HeyApiClient {
    */
   public updatePolicy<ThrowOnError extends boolean = false>(
     parameters: {
-      body: unknown & {
-        allowBuiltinToolEvolution?: boolean
-        allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
-        autoEvolveEnabled?: boolean
-        cooldownHours?: number
-        dailyBudgetUsd?: number
-        expected: RsiDeploymentRef
-        gatewayDailyLimitUsd?: number | null
-        idempotencyKey: string
-        minEvidence?: number
-        minTriggerOccurrences?: number
-        minTriggerSignals?: number
-        operationLimitUsd?: number | null
-        planLimitUsd?: number | null
-        projectAutoActivation?: boolean
-        projectID: string | null
-        scope: "global" | "project"
-      }
+      body:
+        | (unknown & {
+            allowBuiltinToolEvolution?: boolean
+            allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
+            autoEvolveEnabled?: boolean
+            cooldownHours?: number
+            dailyBudgetUsd?: number
+            expected: RsiDeploymentRef
+            gatewayDailyLimitUsd?: number | null
+            idempotencyKey: string
+            minEvidence?: number
+            minTriggerOccurrences?: number
+            minTriggerSignals?: number
+            operationLimitUsd?: number | null
+            planLimitUsd?: number | null
+            projectAutoActivation?: boolean
+            projectID: null
+            scope: "global"
+          })
+        | (unknown & {
+            allowBuiltinToolEvolution?: boolean
+            allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
+            autoEvolveEnabled?: boolean
+            cooldownHours?: number
+            dailyBudgetUsd?: number
+            expected: RsiDeploymentRef
+            gatewayDailyLimitUsd?: number | null
+            idempotencyKey: string
+            minEvidence?: number
+            minTriggerOccurrences?: number
+            minTriggerSignals?: number
+            operationLimitUsd?: number | null
+            planLimitUsd?: number | null
+            projectAutoActivation?: boolean
+            projectID: string
+            scope: "project"
+          })
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -8038,30 +8139,27 @@ export class Rsi extends HeyApiClient {
    */
   public promote<ThrowOnError extends boolean = false>(
     parameters: {
-      candidateCommit: string
-      expected: RsiDeploymentRef
-      idempotencyKey: string
-      projectID: string | null
-      scope: "global" | "project"
-      stagedOperationID: string
+      body:
+        | {
+            candidateCommit: string
+            expected: RsiDeploymentRef
+            idempotencyKey: string
+            projectID: null
+            scope: "global"
+            stagedOperationID: string
+          }
+        | {
+            candidateCommit: string
+            expected: RsiDeploymentRef
+            idempotencyKey: string
+            projectID: string
+            scope: "project"
+            stagedOperationID: string
+          }
     },
     options?: Options<never, ThrowOnError>,
   ) {
-    const params = buildClientParams(
-      [parameters],
-      [
-        {
-          args: [
-            { in: "body", key: "candidateCommit" },
-            { in: "body", key: "expected" },
-            { in: "body", key: "idempotencyKey" },
-            { in: "body", key: "projectID" },
-            { in: "body", key: "scope" },
-            { in: "body", key: "stagedOperationID" },
-          ],
-        },
-      ],
-    )
+    const params = buildClientParams([parameters], [{ args: [{ key: "body", map: "body" }] }])
     return (options?.client ?? this.client).post<GatewayRsiPromoteResponses, GatewayRsiPromoteErrors, ThrowOnError>({
       url: "/gateway/rsi/promote",
       ...options,
@@ -8075,30 +8173,27 @@ export class Rsi extends HeyApiClient {
    */
   public revert<ThrowOnError extends boolean = false>(
     parameters: {
-      expected: RsiDeploymentRef
-      idempotencyKey: string
-      projectID: string | null
-      reason: string
-      revertedActivationID: string
-      scope: "global" | "project"
+      body:
+        | {
+            expected: RsiDeploymentRef
+            idempotencyKey: string
+            projectID: null
+            reason: string
+            revertedActivationID: string
+            scope: "global"
+          }
+        | {
+            expected: RsiDeploymentRef
+            idempotencyKey: string
+            projectID: string
+            reason: string
+            revertedActivationID: string
+            scope: "project"
+          }
     },
     options?: Options<never, ThrowOnError>,
   ) {
-    const params = buildClientParams(
-      [parameters],
-      [
-        {
-          args: [
-            { in: "body", key: "expected" },
-            { in: "body", key: "idempotencyKey" },
-            { in: "body", key: "projectID" },
-            { in: "body", key: "reason" },
-            { in: "body", key: "revertedActivationID" },
-            { in: "body", key: "scope" },
-          ],
-        },
-      ],
-    )
+    const params = buildClientParams([parameters], [{ args: [{ key: "body", map: "body" }] }])
     return (options?.client ?? this.client).post<GatewayRsiRevertResponses, GatewayRsiRevertErrors, ThrowOnError>({
       url: "/gateway/rsi/revert",
       ...options,
@@ -8114,30 +8209,27 @@ export class Rsi extends HeyApiClient {
    */
   public rollback<ThrowOnError extends boolean = false>(
     parameters: {
-      expected: RsiDeploymentRef
-      idempotencyKey: string
-      projectID: string | null
-      reason: string
-      scope: "global" | "project"
-      targetActivationID: string
+      body:
+        | {
+            expected: RsiDeploymentRef
+            idempotencyKey: string
+            projectID: null
+            reason: string
+            scope: "global"
+            targetActivationID: string
+          }
+        | {
+            expected: RsiDeploymentRef
+            idempotencyKey: string
+            projectID: string
+            reason: string
+            scope: "project"
+            targetActivationID: string
+          }
     },
     options?: Options<never, ThrowOnError>,
   ) {
-    const params = buildClientParams(
-      [parameters],
-      [
-        {
-          args: [
-            { in: "body", key: "expected" },
-            { in: "body", key: "idempotencyKey" },
-            { in: "body", key: "projectID" },
-            { in: "body", key: "reason" },
-            { in: "body", key: "scope" },
-            { in: "body", key: "targetActivationID" },
-          ],
-        },
-      ],
-    )
+    const params = buildClientParams([parameters], [{ args: [{ key: "body", map: "body" }] }])
     return (options?.client ?? this.client).post<GatewayRsiRollbackResponses, GatewayRsiRollbackErrors, ThrowOnError>({
       url: "/gateway/rsi/rollback",
       ...options,
@@ -8181,32 +8273,29 @@ export class Rsi extends HeyApiClient {
    */
   public skillAction<ThrowOnError extends boolean = false>(
     parameters: {
-      action: "promote_global" | "archive"
-      expected: RsiDeploymentRef
-      idempotencyKey: string
-      projectID: string | null
-      scope: "global" | "project"
-      skillName: string
-      source?: RsiDeploymentRef
+      body:
+        | {
+            action: "promote_global" | "archive"
+            expected: RsiDeploymentRef
+            idempotencyKey: string
+            projectID: null
+            scope: "global"
+            skillName: string
+            source?: RsiDeploymentRef
+          }
+        | {
+            action: "promote_global" | "archive"
+            expected: RsiDeploymentRef
+            idempotencyKey: string
+            projectID: string
+            scope: "project"
+            skillName: string
+            source?: RsiDeploymentRef
+          }
     },
     options?: Options<never, ThrowOnError>,
   ) {
-    const params = buildClientParams(
-      [parameters],
-      [
-        {
-          args: [
-            { in: "body", key: "action" },
-            { in: "body", key: "expected" },
-            { in: "body", key: "idempotencyKey" },
-            { in: "body", key: "projectID" },
-            { in: "body", key: "scope" },
-            { in: "body", key: "skillName" },
-            { in: "body", key: "source" },
-          ],
-        },
-      ],
-    )
+    const params = buildClientParams([parameters], [{ args: [{ key: "body", map: "body" }] }])
     return (options?.client ?? this.client).post<
       GatewayRsiSkillActionResponses,
       GatewayRsiSkillActionErrors,
@@ -8337,13 +8426,8 @@ export class Automations extends HeyApiClient {
       body: (
         | {
             executionMode?: "local" | "worktree"
-            name: string
-            prompt: string
-            /**
-             * RFC 5545 recurrence string containing one anchored DTSTART (TZID or UTC Z) and an RRULE.
-             */
-            recurrence: string
-            requestID?: string
+            model?: unknown
+            reasoningEffort?: unknown
             target: {
               projectIds: Array<string>
               scope: "project"
@@ -8355,14 +8439,7 @@ export class Automations extends HeyApiClient {
               modelID: string
               providerID: string
             }
-            name: string
-            prompt: string
             reasoningEffort?: string
-            /**
-             * RFC 5545 recurrence string containing one anchored DTSTART (TZID or UTC Z) and an RRULE.
-             */
-            recurrence: string
-            requestID?: string
             target: {
               projectIds: Array<string>
               scope: "project"
@@ -8370,13 +8447,8 @@ export class Automations extends HeyApiClient {
           }
         | {
             executionMode?: "local"
-            name: string
-            prompt: string
-            /**
-             * RFC 5545 recurrence string containing one anchored DTSTART (TZID or UTC Z) and an RRULE.
-             */
-            recurrence: string
-            requestID?: string
+            model?: unknown
+            reasoningEffort?: unknown
             target:
               | {
                   scope: "session"
@@ -8392,14 +8464,7 @@ export class Automations extends HeyApiClient {
               modelID: string
               providerID: string
             }
-            name: string
-            prompt: string
             reasoningEffort?: string
-            /**
-             * RFC 5545 recurrence string containing one anchored DTSTART (TZID or UTC Z) and an RRULE.
-             */
-            recurrence: string
-            requestID?: string
             target:
               | {
                   scope: "session"
@@ -8429,11 +8494,11 @@ export class Automations extends HeyApiClient {
               sessionId: string
             }
           | {
-              projectIds: Array<string>
-              scope: "project"
+              scope: "global"
             }
           | {
-              scope: "global"
+              projectIds: Array<string>
+              scope: "project"
             }
       }
     },
@@ -8518,11 +8583,11 @@ export class Automations extends HeyApiClient {
               sessionId: string
             }
           | {
-              projectIds: Array<string>
-              scope: "project"
+              scope: "global"
             }
           | {
-              scope: "global"
+              projectIds: Array<string>
+              scope: "project"
             }
       }
     },
@@ -9684,41 +9749,41 @@ export class Rsi2 extends HeyApiClient {
    */
   public editAsset<ThrowOnError extends boolean = false>(
     parameters: {
-      content: string | null
-      expected: RsiDeploymentRef
-      extraEdits?: Array<{
-        content: string | null
-        path: string
-      }>
-      hypothesis?: string
-      idempotencyKey: string
-      microToolSource?: string | null
-      path: string
-      projectID: string | null
-      scope: "global" | "project"
-      title: string
+      body:
+        | {
+            content: string | null
+            expected: RsiDeploymentRef
+            extraEdits?: Array<{
+              content: string | null
+              path: string
+            }>
+            hypothesis?: string
+            idempotencyKey: string
+            microToolSource?: string | null
+            path: string
+            projectID: null
+            scope: "global"
+            title: string
+          }
+        | {
+            content: string | null
+            expected: RsiDeploymentRef
+            extraEdits?: Array<{
+              content: string | null
+              path: string
+            }>
+            hypothesis?: string
+            idempotencyKey: string
+            microToolSource?: string | null
+            path: string
+            projectID: string
+            scope: "project"
+            title: string
+          }
     },
     options?: Options<never, ThrowOnError>,
   ) {
-    const params = buildClientParams(
-      [parameters],
-      [
-        {
-          args: [
-            { in: "body", key: "content" },
-            { in: "body", key: "expected" },
-            { in: "body", key: "extraEdits" },
-            { in: "body", key: "hypothesis" },
-            { in: "body", key: "idempotencyKey" },
-            { in: "body", key: "microToolSource" },
-            { in: "body", key: "path" },
-            { in: "body", key: "projectID" },
-            { in: "body", key: "scope" },
-            { in: "body", key: "title" },
-          ],
-        },
-      ],
-    )
+    const params = buildClientParams([parameters], [{ args: [{ key: "body", map: "body" }] }])
     return (options?.client ?? this.client).post<GlobalRsiEditAssetResponses, GlobalRsiEditAssetErrors, ThrowOnError>({
       url: "/global/rsi/assets/edit",
       ...options,
@@ -9732,34 +9797,31 @@ export class Rsi2 extends HeyApiClient {
    */
   public resolveBudget<ThrowOnError extends boolean = false>(
     parameters: {
-      action: "settle_uncertain" | "acknowledge_overrun"
-      callID: string
-      expected: RsiDeploymentRef
-      idempotencyKey: string
-      projectID: string | null
-      reason: string
-      resolvedMicroUsd?: number
-      scope: "global" | "project"
+      body:
+        | {
+            action: "settle_uncertain" | "acknowledge_overrun"
+            callID: string
+            expected: RsiDeploymentRef
+            idempotencyKey: string
+            projectID: null
+            reason: string
+            resolvedMicroUsd?: number
+            scope: "global"
+          }
+        | {
+            action: "settle_uncertain" | "acknowledge_overrun"
+            callID: string
+            expected: RsiDeploymentRef
+            idempotencyKey: string
+            projectID: string
+            reason: string
+            resolvedMicroUsd?: number
+            scope: "project"
+          }
     },
     options?: Options<never, ThrowOnError>,
   ) {
-    const params = buildClientParams(
-      [parameters],
-      [
-        {
-          args: [
-            { in: "body", key: "action" },
-            { in: "body", key: "callID" },
-            { in: "body", key: "expected" },
-            { in: "body", key: "idempotencyKey" },
-            { in: "body", key: "projectID" },
-            { in: "body", key: "reason" },
-            { in: "body", key: "resolvedMicroUsd" },
-            { in: "body", key: "scope" },
-          ],
-        },
-      ],
-    )
+    const params = buildClientParams([parameters], [{ args: [{ key: "body", map: "body" }] }])
     return (options?.client ?? this.client).post<
       GlobalRsiResolveBudgetResponses,
       GlobalRsiResolveBudgetErrors,
@@ -9889,72 +9951,151 @@ export class Rsi2 extends HeyApiClient {
    */
   public evolve<ThrowOnError extends boolean = false>(
     parameters: {
-      body: unknown & {
-        curation?: RsiCurationBrief
-        expected: RsiDeploymentRef
-        idempotencyKey: string
-        maxTier?: 1 | 2 | 3 | 4
-        mode?: "curate" | "crystallize" | "evolve" | "prune" | "qualify" | "ablate"
-        note?: string
-        occurrenceID?: string
-        projectID: string | null
-        qualification?: {
-          authorized: true
-          bucket: "hot" | "anchor_holdout" | "ood_holdout" | "meta_holdout"
-          domain?: "coding" | "research" | "analysis" | "task_recovery" | "mission_coordination" | "tool_compilation"
-          familyID: string
-          /**
-           * Authorize project workspace replays to reuse the first session prompt's frozen memory, including any injected user preferences.
-           */
-          includeInitialSessionMemory?: true
-          sourceOccurrenceIDs: Array<string>
-          verifier:
-            | {
-                checkerID: "artifact-content"
-                checkerRevision: "1"
-                /**
-                 * Non-empty list of JSON-serialized workspace artifact expectations, e.g. '{"path":"out.txt","format":"text","content":"ok\n"}'. Each entry must fail on `failureRef` and pass on `successRef`.
-                 */
-                expectedArtifactRefs: Array<string>
-                /**
-                 * Pre-change frozen workspace snapshot tree OID from overview `replaySources.initialTree` (the before-state where expected artifacts must not yet pass).
-                 */
-                failureRef: string
-                kind: "workspace"
-                /**
-                 * When set to "snapshot_transition", verifies that `expectedArtifactRefs` fail against the frozen `failureRef` tree (`replaySources.initialTree`) and pass against the `successRef` delivery snapshot (`replaySources.delivery`).
-                 */
-                proof?: "snapshot_transition"
-                /**
-                 * Terminal assistant message ID from overview `replaySources.delivery` identifying the recorded post-change workspace snapshot (must differ from `failureRef`).
-                 */
-                successRef: string
-              }
-            | {
-                cases: Array<{
-                  category: "normal" | "boundary" | "domain_error" | "holdout"
-                  expectedEffects: Array<string>
-                  expectedOutput: unknown
-                  input: {
-                    [key: string]: unknown
+      body:
+        | (unknown & {
+            curation?: RsiCurationBrief
+            expected: RsiDeploymentRef
+            idempotencyKey: string
+            maxTier?: 1 | 2 | 3 | 4
+            mode?: "curate" | "crystallize" | "evolve" | "prune" | "qualify" | "ablate"
+            note?: string
+            occurrenceID?: string
+            projectID: null
+            qualification?: {
+              authorized: true
+              bucket: "hot" | "anchor_holdout" | "ood_holdout" | "meta_holdout"
+              domain?:
+                | "coding"
+                | "research"
+                | "analysis"
+                | "task_recovery"
+                | "mission_coordination"
+                | "tool_compilation"
+              familyID: string
+              /**
+               * Authorize project workspace replays to reuse the first session prompt's frozen memory, including any injected user preferences.
+               */
+              includeInitialSessionMemory?: true
+              sourceOccurrenceIDs: Array<string>
+              verifier:
+                | {
+                    checkerID: "artifact-content"
+                    checkerRevision: "1"
+                    /**
+                     * Non-empty list of JSON-serialized workspace artifact expectations, e.g. '{"path":"out.txt","format":"text","content":"ok\n"}'. Each entry must fail on `failureRef` and pass on `successRef`.
+                     */
+                    expectedArtifactRefs: Array<string>
+                    /**
+                     * Pre-change frozen workspace snapshot tree OID from overview `replaySources.initialTree` (the before-state where expected artifacts must not yet pass).
+                     */
+                    failureRef: string
+                    kind: "workspace"
+                    /**
+                     * When set to "snapshot_transition", verifies that `expectedArtifactRefs` fail against the frozen `failureRef` tree (`replaySources.initialTree`) and pass against the `successRef` delivery snapshot (`replaySources.delivery`).
+                     */
+                    proof?: "snapshot_transition"
+                    /**
+                     * Terminal assistant message ID from overview `replaySources.delivery` identifying the recorded post-change workspace snapshot (must differ from `failureRef`).
+                     */
+                    successRef: string
                   }
-                }>
-                kind: "micro_tool"
-                toolID: string
-              }
-            | {
-                dimensions: Array<string>
-                kind: "multi_turn_rubric"
-                minScore: number
-                requiredEvidence: Array<string>
-                rubricID: string
-              }
-        }
-        scope: "global" | "project"
-        sessionID?: string
-        skillName?: string
-        targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
-      }
+                | {
+                    cases: Array<{
+                      category: "normal" | "boundary" | "domain_error" | "holdout"
+                      expectedEffects: Array<string>
+                      expectedOutput: unknown
+                      input: {
+                        [key: string]: unknown
+                      }
+                    }>
+                    kind: "micro_tool"
+                    toolID: string
+                  }
+                | {
+                    dimensions: Array<string>
+                    kind: "multi_turn_rubric"
+                    minScore: number
+                    requiredEvidence: Array<string>
+                    rubricID: string
+                  }
+            }
+            scope: "global"
+            sessionID?: string
+            skillName?: string
+            targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
+          })
+        | (unknown & {
+            curation?: RsiCurationBrief
+            expected: RsiDeploymentRef
+            idempotencyKey: string
+            maxTier?: 1 | 2 | 3 | 4
+            mode?: "curate" | "crystallize" | "evolve" | "prune" | "qualify" | "ablate"
+            note?: string
+            occurrenceID?: string
+            projectID: string
+            qualification?: {
+              authorized: true
+              bucket: "hot" | "anchor_holdout" | "ood_holdout" | "meta_holdout"
+              domain?:
+                | "coding"
+                | "research"
+                | "analysis"
+                | "task_recovery"
+                | "mission_coordination"
+                | "tool_compilation"
+              familyID: string
+              /**
+               * Authorize project workspace replays to reuse the first session prompt's frozen memory, including any injected user preferences.
+               */
+              includeInitialSessionMemory?: true
+              sourceOccurrenceIDs: Array<string>
+              verifier:
+                | {
+                    checkerID: "artifact-content"
+                    checkerRevision: "1"
+                    /**
+                     * Non-empty list of JSON-serialized workspace artifact expectations, e.g. '{"path":"out.txt","format":"text","content":"ok\n"}'. Each entry must fail on `failureRef` and pass on `successRef`.
+                     */
+                    expectedArtifactRefs: Array<string>
+                    /**
+                     * Pre-change frozen workspace snapshot tree OID from overview `replaySources.initialTree` (the before-state where expected artifacts must not yet pass).
+                     */
+                    failureRef: string
+                    kind: "workspace"
+                    /**
+                     * When set to "snapshot_transition", verifies that `expectedArtifactRefs` fail against the frozen `failureRef` tree (`replaySources.initialTree`) and pass against the `successRef` delivery snapshot (`replaySources.delivery`).
+                     */
+                    proof?: "snapshot_transition"
+                    /**
+                     * Terminal assistant message ID from overview `replaySources.delivery` identifying the recorded post-change workspace snapshot (must differ from `failureRef`).
+                     */
+                    successRef: string
+                  }
+                | {
+                    cases: Array<{
+                      category: "normal" | "boundary" | "domain_error" | "holdout"
+                      expectedEffects: Array<string>
+                      expectedOutput: unknown
+                      input: {
+                        [key: string]: unknown
+                      }
+                    }>
+                    kind: "micro_tool"
+                    toolID: string
+                  }
+                | {
+                    dimensions: Array<string>
+                    kind: "multi_turn_rubric"
+                    minScore: number
+                    requiredEvidence: Array<string>
+                    rubricID: string
+                  }
+            }
+            scope: "project"
+            sessionID?: string
+            skillName?: string
+            targetModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
+          })
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -10121,10 +10262,19 @@ export class Rsi2 extends HeyApiClient {
   public cancelOperation<ThrowOnError extends boolean = false>(
     parameters: {
       id: string
-      expected: RsiDeploymentRef
-      idempotencyKey: string
-      projectID: string | null
-      scope: "global" | "project"
+      body:
+        | {
+            expected: RsiDeploymentRef
+            idempotencyKey: string
+            projectID: null
+            scope: "global"
+          }
+        | {
+            expected: RsiDeploymentRef
+            idempotencyKey: string
+            projectID: string
+            scope: "project"
+          }
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -10134,10 +10284,7 @@ export class Rsi2 extends HeyApiClient {
         {
           args: [
             { in: "path", key: "id" },
-            { in: "body", key: "expected" },
-            { in: "body", key: "idempotencyKey" },
-            { in: "body", key: "projectID" },
-            { in: "body", key: "scope" },
+            { key: "body", map: "body" },
           ],
         },
       ],
@@ -10191,24 +10338,43 @@ export class Rsi2 extends HeyApiClient {
    */
   public updatePolicy<ThrowOnError extends boolean = false>(
     parameters: {
-      body: unknown & {
-        allowBuiltinToolEvolution?: boolean
-        allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
-        autoEvolveEnabled?: boolean
-        cooldownHours?: number
-        dailyBudgetUsd?: number
-        expected: RsiDeploymentRef
-        gatewayDailyLimitUsd?: number | null
-        idempotencyKey: string
-        minEvidence?: number
-        minTriggerOccurrences?: number
-        minTriggerSignals?: number
-        operationLimitUsd?: number | null
-        planLimitUsd?: number | null
-        projectAutoActivation?: boolean
-        projectID: string | null
-        scope: "global" | "project"
-      }
+      body:
+        | (unknown & {
+            allowBuiltinToolEvolution?: boolean
+            allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
+            autoEvolveEnabled?: boolean
+            cooldownHours?: number
+            dailyBudgetUsd?: number
+            expected: RsiDeploymentRef
+            gatewayDailyLimitUsd?: number | null
+            idempotencyKey: string
+            minEvidence?: number
+            minTriggerOccurrences?: number
+            minTriggerSignals?: number
+            operationLimitUsd?: number | null
+            planLimitUsd?: number | null
+            projectAutoActivation?: boolean
+            projectID: null
+            scope: "global"
+          })
+        | (unknown & {
+            allowBuiltinToolEvolution?: boolean
+            allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
+            autoEvolveEnabled?: boolean
+            cooldownHours?: number
+            dailyBudgetUsd?: number
+            expected: RsiDeploymentRef
+            gatewayDailyLimitUsd?: number | null
+            idempotencyKey: string
+            minEvidence?: number
+            minTriggerOccurrences?: number
+            minTriggerSignals?: number
+            operationLimitUsd?: number | null
+            planLimitUsd?: number | null
+            projectAutoActivation?: boolean
+            projectID: string
+            scope: "project"
+          })
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -10230,30 +10396,27 @@ export class Rsi2 extends HeyApiClient {
    */
   public promote<ThrowOnError extends boolean = false>(
     parameters: {
-      candidateCommit: string
-      expected: RsiDeploymentRef
-      idempotencyKey: string
-      projectID: string | null
-      scope: "global" | "project"
-      stagedOperationID: string
+      body:
+        | {
+            candidateCommit: string
+            expected: RsiDeploymentRef
+            idempotencyKey: string
+            projectID: null
+            scope: "global"
+            stagedOperationID: string
+          }
+        | {
+            candidateCommit: string
+            expected: RsiDeploymentRef
+            idempotencyKey: string
+            projectID: string
+            scope: "project"
+            stagedOperationID: string
+          }
     },
     options?: Options<never, ThrowOnError>,
   ) {
-    const params = buildClientParams(
-      [parameters],
-      [
-        {
-          args: [
-            { in: "body", key: "candidateCommit" },
-            { in: "body", key: "expected" },
-            { in: "body", key: "idempotencyKey" },
-            { in: "body", key: "projectID" },
-            { in: "body", key: "scope" },
-            { in: "body", key: "stagedOperationID" },
-          ],
-        },
-      ],
-    )
+    const params = buildClientParams([parameters], [{ args: [{ key: "body", map: "body" }] }])
     return (options?.client ?? this.client).post<GlobalRsiPromoteResponses, GlobalRsiPromoteErrors, ThrowOnError>({
       url: "/global/rsi/promote",
       ...options,
@@ -10267,30 +10430,27 @@ export class Rsi2 extends HeyApiClient {
    */
   public revert<ThrowOnError extends boolean = false>(
     parameters: {
-      expected: RsiDeploymentRef
-      idempotencyKey: string
-      projectID: string | null
-      reason: string
-      revertedActivationID: string
-      scope: "global" | "project"
+      body:
+        | {
+            expected: RsiDeploymentRef
+            idempotencyKey: string
+            projectID: null
+            reason: string
+            revertedActivationID: string
+            scope: "global"
+          }
+        | {
+            expected: RsiDeploymentRef
+            idempotencyKey: string
+            projectID: string
+            reason: string
+            revertedActivationID: string
+            scope: "project"
+          }
     },
     options?: Options<never, ThrowOnError>,
   ) {
-    const params = buildClientParams(
-      [parameters],
-      [
-        {
-          args: [
-            { in: "body", key: "expected" },
-            { in: "body", key: "idempotencyKey" },
-            { in: "body", key: "projectID" },
-            { in: "body", key: "reason" },
-            { in: "body", key: "revertedActivationID" },
-            { in: "body", key: "scope" },
-          ],
-        },
-      ],
-    )
+    const params = buildClientParams([parameters], [{ args: [{ key: "body", map: "body" }] }])
     return (options?.client ?? this.client).post<GlobalRsiRevertResponses, GlobalRsiRevertErrors, ThrowOnError>({
       url: "/global/rsi/revert",
       ...options,
@@ -10306,30 +10466,27 @@ export class Rsi2 extends HeyApiClient {
    */
   public rollback<ThrowOnError extends boolean = false>(
     parameters: {
-      expected: RsiDeploymentRef
-      idempotencyKey: string
-      projectID: string | null
-      reason: string
-      scope: "global" | "project"
-      targetActivationID: string
+      body:
+        | {
+            expected: RsiDeploymentRef
+            idempotencyKey: string
+            projectID: null
+            reason: string
+            scope: "global"
+            targetActivationID: string
+          }
+        | {
+            expected: RsiDeploymentRef
+            idempotencyKey: string
+            projectID: string
+            reason: string
+            scope: "project"
+            targetActivationID: string
+          }
     },
     options?: Options<never, ThrowOnError>,
   ) {
-    const params = buildClientParams(
-      [parameters],
-      [
-        {
-          args: [
-            { in: "body", key: "expected" },
-            { in: "body", key: "idempotencyKey" },
-            { in: "body", key: "projectID" },
-            { in: "body", key: "reason" },
-            { in: "body", key: "scope" },
-            { in: "body", key: "targetActivationID" },
-          ],
-        },
-      ],
-    )
+    const params = buildClientParams([parameters], [{ args: [{ key: "body", map: "body" }] }])
     return (options?.client ?? this.client).post<GlobalRsiRollbackResponses, GlobalRsiRollbackErrors, ThrowOnError>({
       url: "/global/rsi/rollback",
       ...options,
@@ -10373,32 +10530,29 @@ export class Rsi2 extends HeyApiClient {
    */
   public skillAction<ThrowOnError extends boolean = false>(
     parameters: {
-      action: "promote_global" | "archive"
-      expected: RsiDeploymentRef
-      idempotencyKey: string
-      projectID: string | null
-      scope: "global" | "project"
-      skillName: string
-      source?: RsiDeploymentRef
+      body:
+        | {
+            action: "promote_global" | "archive"
+            expected: RsiDeploymentRef
+            idempotencyKey: string
+            projectID: null
+            scope: "global"
+            skillName: string
+            source?: RsiDeploymentRef
+          }
+        | {
+            action: "promote_global" | "archive"
+            expected: RsiDeploymentRef
+            idempotencyKey: string
+            projectID: string
+            scope: "project"
+            skillName: string
+            source?: RsiDeploymentRef
+          }
     },
     options?: Options<never, ThrowOnError>,
   ) {
-    const params = buildClientParams(
-      [parameters],
-      [
-        {
-          args: [
-            { in: "body", key: "action" },
-            { in: "body", key: "expected" },
-            { in: "body", key: "idempotencyKey" },
-            { in: "body", key: "projectID" },
-            { in: "body", key: "scope" },
-            { in: "body", key: "skillName" },
-            { in: "body", key: "source" },
-          ],
-        },
-      ],
-    )
+    const params = buildClientParams([parameters], [{ args: [{ key: "body", map: "body" }] }])
     return (options?.client ?? this.client).post<
       GlobalRsiSkillActionResponses,
       GlobalRsiSkillActionErrors,
@@ -11089,10 +11243,13 @@ export class Global2 extends HeyApiClient {
   /**
    * Create a task in an implicit project
    *
-   * Create a concrete Git project under the user-scoped OpenCorvus data directory, then create the task in that project.
+   * Create a Git project under the user-scoped OpenCorvus data directory, then create the task in that project. Supply requestID in the body or one of the supported headers (x-opencorvus-request-id, Idempotency-Key, X-Request-Id). Conflicting header or body identifiers return HTTP 400.
    */
   public create<ThrowOnError extends boolean = false>(
     parameters: {
+      "x-opencorvus-request-id"?: string
+      "Idempotency-Key"?: string
+      "X-Request-Id"?: string
       body: (
         | {
             request: string
@@ -11277,7 +11434,19 @@ export class Global2 extends HeyApiClient {
     },
     options?: Options<never, ThrowOnError>,
   ) {
-    const params = buildClientParams([parameters], [{ args: [{ key: "body", map: "body" }] }])
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "headers", key: "x-opencorvus-request-id" },
+            { in: "headers", key: "Idempotency-Key" },
+            { in: "headers", key: "X-Request-Id" },
+            { key: "body", map: "body" },
+          ],
+        },
+      ],
+    )
     return (options?.client ?? this.client).post<TaskGlobalCreateResponses, TaskGlobalCreateErrors, ThrowOnError>({
       url: "/global/tasks",
       ...options,
@@ -16954,6 +17123,9 @@ export class Session4 extends HeyApiClient {
         | "visual-qa"
         | "system"
       metadata?: {
+        delegation?: {
+          [key: string]: unknown
+        }
         [key: string]: unknown
       }
       parentID?: string
