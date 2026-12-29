@@ -170597,6 +170597,15 @@
               "minimum": 0,
               "type": "integer"
             }
+          },
+          {
+            "in": "header",
+            "name": "last-event-id",
+            "schema": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            }
           }
         ],
         "responses": {

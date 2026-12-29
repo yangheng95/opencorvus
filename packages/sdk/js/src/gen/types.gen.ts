@@ -54661,6 +54661,7 @@ export type TaskEventsData = {
      * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
+    "last-event-id"?: number
   }
   path: {
     taskID: string

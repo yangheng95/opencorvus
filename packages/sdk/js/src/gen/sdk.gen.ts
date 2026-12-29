@@ -12579,6 +12579,7 @@ export class Task extends HeyApiClient {
   public events<ThrowOnError extends boolean = false>(
     parameters: {
       "x-opencorvus-directory"?: string
+      "last-event-id"?: number
       taskID: string
       directory?: string
       after?: number
@@ -12593,6 +12594,7 @@ export class Task extends HeyApiClient {
         {
           args: [
             { in: "headers", key: "x-opencorvus-directory" },
+            { in: "headers", key: "last-event-id" },
             { in: "path", key: "taskID" },
             { in: "query", key: "directory" },
             { in: "query", key: "after" },
