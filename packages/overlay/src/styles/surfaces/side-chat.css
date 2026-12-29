@@ -215,12 +215,16 @@
   box-shadow: var(--shadow-composer), var(--surface-highlight-bevel);
   transition: border-color var(--ui-duration-fast) var(--ui-timing-standard);
 }
+.side-chat-scroll-dock {
+  display: flex;
+  justify-content: center;
+  flex: 0 0 auto;
+  padding: var(--ui-gap-xs) var(--ui-gap-lg) 0;
+}
+.side-chat-scroll-dock + .side-chat-composer {
+  margin-block-start: var(--ui-gap-xs);
+}
 .side-chat-scroll-bottom {
-  position: absolute;
-  inset-inline-start: 50%;
-  inset-block-start: calc(-20px * var(--ui-scale));
-  z-index: var(--ui-z-sticky);
-  transform: translateX(-50%);
   background: var(--surface-strong);
 }
 .side-chat-composer textarea {

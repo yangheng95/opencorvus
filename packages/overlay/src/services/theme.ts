@@ -90,7 +90,9 @@ export function applyTheme(theme: string): void {
   if (typeof document === "undefined") return
   const sanitized = sanitizeTheme(theme)
   const effective = resolveThemeValue(sanitized)
-  document.documentElement.dataset.theme = effective
+  if (document.documentElement.dataset.theme !== effective) {
+    document.documentElement.dataset.theme = effective
+  }
 }
 
 /** Binary mode for embedded libraries comes from the active palette itself. */
@@ -104,7 +106,13 @@ export function appliedColorScheme(): "light" | "dark" {
 export function observeAppliedTheme(onchange: (theme: string) => void): () => void {
   if (typeof document === "undefined" || typeof MutationObserver === "undefined") return () => {}
   const root = document.documentElement
-  const notify = () => onchange(root.dataset.theme || "light")
+  let lastTheme: string | undefined
+  const notify = () => {
+    const next = root.dataset.theme || "light"
+    if (next === lastTheme) return
+    lastTheme = next
+    onchange(next)
+  }
   const observer = new MutationObserver(notify)
   observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] })
   notify()

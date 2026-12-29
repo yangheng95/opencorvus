@@ -3,6 +3,7 @@ import type { Config } from "@/config/config"
 import { EffectiveConfig } from "@/config/effective"
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
 import { MCP } from "@/mcp"
+import { CatalogBindingStaleError } from "@/mcp/contracts"
 import { HostSessionMcpRuntime } from "@/mcp/host-session-runtime"
 import { compareCanonicalStrings } from "@/util/canonical-digest"
 import {
@@ -230,8 +231,21 @@ export async function publishMcpCapabilities(
     const ownerDirectory = await readOwner("project-config", () =>
       EffectiveConfig.capabilityProjectDirectory({ sessionID: input.sessionID }),
     )
-    const mcpCatalog = await readOwner("mcp-config", () => MCP.observedCatalogSnapshot(input.config, ownerDirectory))
-    await HostSessionMcpRuntime.prepareCatalog(input.config, input.sessionID, assignedMcpServerRefs, ownerDirectory)
+    let liveConfig = input.config
+    let mcpCatalog: Awaited<ReturnType<typeof MCP.observedCatalogSnapshot>> | undefined
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      mcpCatalog = await readOwner("mcp-config", () => MCP.observedCatalogSnapshot(liveConfig, ownerDirectory))
+      try {
+        await HostSessionMcpRuntime.prepareCatalog(liveConfig, input.sessionID, assignedMcpServerRefs, ownerDirectory)
+        break
+      } catch (error) {
+        if (!(error instanceof CatalogBindingStaleError) || attempt + 1 >= 3) throw error
+        liveConfig = await readOwner("project-config", () =>
+          EffectiveConfig.effective({ sessionID: input.sessionID }),
+        )
+      }
+    }
+    mcpCatalog ??= await readOwner("mcp-config", () => MCP.observedCatalogSnapshot(liveConfig, ownerDirectory))
     const hostSessionCatalogs = await readOwner("host-session-mcp", () =>
       HostSessionMcpRuntime.catalogSnapshots(input.sessionID),
     )

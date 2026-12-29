@@ -99,10 +99,10 @@ export function relativeTime(ts: number, now: number = Date.now()): string {
 // Combined absolute + relative tooltip — useful for any element that
 // already shows a short stamp() and wants to surface the full picture
 // when the operator hovers. Format: "2026-04-29 12:34 — 3m ago".
-export function fullStampWithRelative(ts: number): string {
+export function fullStampWithRelative(ts: number, now: number = Date.now()): string {
   if (!ts || ts <= 0) return ""
   const abs = detailStamp(ts)
-  const rel = relativeTime(ts)
+  const rel = relativeTime(ts, now)
   if (!abs) return rel
   if (!rel || rel === abs) return abs
   return `${abs} — ${rel}`

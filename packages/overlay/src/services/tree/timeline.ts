@@ -493,6 +493,7 @@ export function regroupTimelineSegments(
       title: roleTitleKey(segment.stage),
       orderKey: first.orderKey,
       time: segment.messages[0].time,
+      latestMessageTime: displayMessages.at(-1)?.time ?? latest.time,
       status,
       timeCompleted: settlement?.timeCompleted ?? (clearLiveFailure ? undefined : existing?.timeCompleted),
       terminalReason: settlement?.terminalReason ?? (clearLiveFailure ? undefined : existing?.terminalReason),

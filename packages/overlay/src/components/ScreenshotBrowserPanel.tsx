@@ -18,6 +18,7 @@ import {
   peekResourceObjectUrl,
 } from "../services/api"
 import { fullStampWithRelative, compactDetailStamp, shortStamp } from "../utils/time"
+import { useNowTick } from "../services/clock"
 import { t } from "../utils/i18n"
 import { roleLabel } from "../utils/message"
 import { filterScreenshotItems } from "../utils/deliveries-filter"
@@ -207,12 +208,13 @@ function ScreenshotThumbnail(props: { item: ScreenshotBrowserItem }) {
 }
 
 function ScreenshotBrowserVirtualRow(props: { row: ScreenshotBrowserRow; columns: number }) {
+  const now = useNowTick(15_000)
   if (props.row.kind === "group") {
     const row = props.row
     const ownerLabel = () => (row.label ? `${row.ownerID} · ${row.label}` : row.ownerID)
     const ownerTitle = () =>
       row.label ? `${row.ownerID} · ${row.label} · ${roleLabel(row.role)}` : `${row.ownerID} · ${roleLabel(row.role)}`
-    const labelTitle = () => (row.time > 0 ? `${ownerTitle()} · ${fullStampWithRelative(row.time)}` : ownerTitle())
+    const labelTitle = () => (row.time > 0 ? `${ownerTitle()} · ${fullStampWithRelative(row.time, now())}` : ownerTitle())
     return (
       <section
         class="screenshot-browser-group"
@@ -251,7 +253,7 @@ function ScreenshotBrowserVirtualRow(props: { row: ScreenshotBrowserRow; columns
               <div class="screenshot-browser-card__meta">
                 <strong title={item.title}>{item.title}</strong>
                 <Show when={item.time > 0}>
-                  <time datetime={new Date(item.time).toISOString()} title={fullStampWithRelative(item.time)}>
+                  <time datetime={new Date(item.time).toISOString()} title={fullStampWithRelative(item.time, now())}>
                     {shortStamp(item.time)}
                   </time>
                 </Show>

@@ -5,6 +5,7 @@ import type { CardModelUsage, CardNode, CardUsage } from "../store/card-tree"
 import { formatDetailedCostUSD, formatTokenCount } from "../utils/format-usage"
 import { formatNumber, localeTag, t } from "../utils/i18n"
 import { compactDetailStamp, fullStampWithRelative } from "../utils/time"
+import { useNowTick } from "../services/clock"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { Popover } from "./ui/Popover"
@@ -39,6 +40,8 @@ export interface ConversationTurnControlProps {
  * Structured and Tool cards retain `CardHeaderChrome`; ordinary turns never
  * mount both surfaces. */
 export function ConversationTurnControl(props: ConversationTurnControlProps) {
+  const now = useNowTick(15_000)
+  const displayTime = () => props.node.latestMessageTime ?? props.node.time
   const [copyState, setCopyState] = createSignal<"idle" | "copied">("idle")
   const [copying, setCopying] = createSignal(false)
   const [forking, setForking] = createSignal(false)
@@ -326,10 +329,10 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
 
         <time
           class="conversation-turn-control__time"
-          dateTime={new Date(props.node.time).toISOString()}
-          aria-label={fullStampWithRelative(props.node.time)}
+          dateTime={new Date(displayTime()).toISOString()}
+          aria-label={fullStampWithRelative(displayTime(), now())}
         >
-          {compactDetailStamp(props.node.time)}
+          {compactDetailStamp(displayTime())}
         </time>
       </div>
     </div>

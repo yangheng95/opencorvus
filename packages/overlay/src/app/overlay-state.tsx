@@ -404,6 +404,10 @@ export function createOverlayState() {
   createEffect(() => {
     if (!settingsHydrated()) return
     applyTheme(settingsStore.theme)
+  })
+
+  createEffect(() => {
+    if (!settingsHydrated()) return
     applyZoom(settingsStore.zoom)
     measurePanelInlineSize()
   })

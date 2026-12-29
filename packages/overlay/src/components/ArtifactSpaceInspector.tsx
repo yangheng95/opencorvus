@@ -15,6 +15,7 @@ import { attachmentNameFromUrl, type ArtifactSpaceSort } from "@opencorvus-ai/tr
 import { classifyResource } from "../utils/resource-classification"
 import { ZipPreview } from "./ZipPreview"
 import { fullStampWithRelative } from "../utils/time"
+import { useNowTick } from "../services/clock"
 import { formatLocalizedSessionTitle } from "../utils/session-title"
 import { t } from "../utils/i18n"
 import { artifactByteCount, ConversationArtifactInspector } from "./ConversationArtifactInspector"
@@ -169,6 +170,7 @@ export interface ArtifactSpaceInspectorProps {
 }
 
 export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
+  const now = useNowTick(15_000)
   const canDownload = () =>
     Boolean(props.item.sourceDownload || props.item.locator.kind === "session_file" || props.item.locator.kind === "task_resource")
 
@@ -306,8 +308,8 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
               fallback={
                 <time datetime={new Date(props.item.timeCreated).toISOString()}>
                   {props.sort === "updated"
-                    ? t("memory.updated", { value: fullStampWithRelative(props.item.timeUpdated) })
-                    : fullStampWithRelative(props.item.timeCreated)}
+                    ? t("memory.updated", { value: fullStampWithRelative(props.item.timeUpdated, now()) })
+                    : fullStampWithRelative(props.item.timeCreated, now())}
                 </time>
               }
             >
@@ -316,21 +318,21 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
                 fallback={
                   <>
                     <time datetime={new Date(props.item.timeCreated).toISOString()}>
-                      {t("memory.created", { value: fullStampWithRelative(props.item.timeCreated) })}
+                      {t("memory.created", { value: fullStampWithRelative(props.item.timeCreated, now()) })}
                     </time>
                     <span aria-hidden="true">·</span>
                     <time datetime={new Date(props.item.timeUpdated).toISOString()}>
-                      {t("memory.updated", { value: fullStampWithRelative(props.item.timeUpdated) })}
+                      {t("memory.updated", { value: fullStampWithRelative(props.item.timeUpdated, now()) })}
                     </time>
                   </>
                 }
               >
                 <time datetime={new Date(props.item.timeUpdated).toISOString()}>
-                  {t("memory.updated", { value: fullStampWithRelative(props.item.timeUpdated) })}
+                  {t("memory.updated", { value: fullStampWithRelative(props.item.timeUpdated, now()) })}
                 </time>
                 <span aria-hidden="true">·</span>
                 <time datetime={new Date(props.item.timeCreated).toISOString()}>
-                  {t("memory.created", { value: fullStampWithRelative(props.item.timeCreated) })}
+                  {t("memory.created", { value: fullStampWithRelative(props.item.timeCreated, now()) })}
                 </time>
               </Show>
             </Show>
