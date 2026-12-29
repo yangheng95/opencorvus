@@ -179,22 +179,28 @@ export const persistCompletedToolResult = toolWrites.persistCompletedToolResult
  * only after both Session facts have been accepted by their canonical
  * writers. */
 export function updateMessageAndPartWithCommit<Before, After = void>(
-  input: { info: Message.Info; part: Message.Part },
+  input: { info: Message.Info; part: Message.Part; extraParts?: readonly Message.Part[] },
   beforeWrite: (db: Database.TxOrDb) => SyncResult<Before>,
   afterWrite?: (db: Database.TxOrDb) => SyncResult<After>,
-): { info: Message.VisibleInfo; part: Message.Part } {
+): { info: Message.VisibleInfo; part: Message.Part; extraParts: Message.Part[] } {
   const info = Message.Info.parse(input.info)
   const part = Message.Part.parse(input.part)
+  const extraParts = (input.extraParts ?? []).map((extra) => Message.Part.parse(extra))
   assertPartOwner(info, part)
+  for (const extra of extraParts) assertPartOwner(info, extra)
   let persistedInfo!: Message.VisibleInfo
   let persistedPart!: Message.Part
+  const persistedExtraParts: Message.Part[] = []
   withMutationTransaction((db) => {
     assertSynchronousResult(beforeWrite(db), "Session.beforeWrite")
     persistedPart = writePartInTransaction(db, part, { publish: true }).outputPart
+    for (const extra of extraParts) {
+      persistedExtraParts.push(writePartInTransaction(db, extra, { publish: true }).outputPart)
+    }
     persistedInfo = upsertMessageRow(info, { publishCreated: true, publishUpdated: true })
     assertSynchronousResult(afterWrite?.(db), "Session.afterWrite")
   })
-  return { info: persistedInfo, part: persistedPart }
+  return { info: persistedInfo, part: persistedPart, extraParts: persistedExtraParts }
 }
 
 async function updatePartImpl(part: Message.Part, signal?: AbortSignal, external = false) {

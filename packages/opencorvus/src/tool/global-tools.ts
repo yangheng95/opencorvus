@@ -25,6 +25,7 @@ export function builtInToolProviderState(
     return Plugin.activeRuntimeProfile().features.coreTools ? "available" : "unavailable"
   }
   if (toolID === "question") {
+    if (Flag.OPENCORVUS_CLIENT === "acp") return "unavailable"
     return ["app", "cli", "desktop"].includes(Flag.OPENCORVUS_CLIENT) || Flag.OPENCORVUS_ENABLE_QUESTION_TOOL
       ? "available"
       : "unavailable"

@@ -10,7 +10,10 @@ import {
   CatalogBindingStaleError,
   AuthorizationRequiredError,
   ConfigInvalidError,
+  effectiveTimeout,
+  mcpRequestOptions,
 } from "./contracts"
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js"
 import {
   intentionalConnectionClosures,
   queueConnectionCleanup,
@@ -478,7 +481,7 @@ export async function settledProjectConnection(name: string) {
 
 export async function connect(name: string) {
   return runInOwningProject(async (cwd) => {
-    const { s, mcp, ownerGeneration, ownerIdentity, assertCurrent } = await settledProjectConnection(name)
+    const { cfg, s, mcp, ownerGeneration, ownerIdentity, assertCurrent } = await settledProjectConnection(name)
     return withRuntimeControl(s, name, async () => {
       await assertCurrent("before connection started")
       if (!isMcpConfigured(mcp)) throw mcpNotFound(name)
@@ -514,6 +517,41 @@ export async function connect(name: string) {
       )
       await Promise.all(ownedCleanup.map((connection) => settleConnectionCleanup(s, name, connection)))
       await assertCurrent("while prior cleanup was settling")
+      const existing = s.connections[name]
+      if (
+        existing &&
+        existing.configIdentity === identity &&
+        existing.ownerGeneration === ownerGeneration &&
+        s.status[name]?.status === "connected" &&
+        s.statusIdentity[name] === identity
+      ) {
+        // Explicit connect must verify live transport reachability before confirming success.
+        const livenessTimeout = effectiveTimeout(enabledMcp, cfg.experimental?.mcp_timeout)
+        let alive = true
+        try {
+          await existing.client.ping(mcpRequestOptions(livenessTimeout))
+        } catch (probeError) {
+          // JSON-RPC MethodNotFound proves the remote server responded over the live transport.
+          alive = probeError instanceof McpError && probeError.code === ErrorCode.MethodNotFound
+          if (!alive) {
+            log.warn("MCP explicit connect liveness check failed; retiring connection before reconnect", {
+              name,
+              type: existing.type,
+              error: errorMessage(probeError),
+            })
+          }
+        }
+        await assertCurrent("while verifying the active connection")
+        if (!alive && s.connections[name] === existing && s.durableGeneration[name] === ownerGeneration) {
+          delete s.connections[name]
+          if (s.clients[name] === existing.client) delete s.clients[name]
+          s.status[name] = { status: "disconnected" }
+          s.statusIdentity[name] = identity
+          queueConnectionCleanup(s, name, existing)
+          await settleConnectionCleanup(s, name, existing)
+          await assertCurrent("while retiring an unreachable connection")
+        }
+      }
       s.runtimeConnectionOverrides[name] = {
         ownerIdentity,
         ownerGeneration,

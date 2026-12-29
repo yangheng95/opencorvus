@@ -16,6 +16,7 @@ export const commands = {
   auth: { command: "auth", describe: "manage credentials" },
   models: { command: "models [provider]", describe: "list all available models" },
   agent: { command: "agent", describe: "list primary assistants" },
+  skill: { command: "skill", describe: "list available skills" },
   mcp: { command: "mcp", describe: "manage MCP (Model Context Protocol) servers" },
   doctor: { command: "doctor", describe: "diagnose CLI, server and desktop capabilities" },
   serve: { command: "serve", describe: "starts a headless opencorvus server" },
@@ -66,6 +67,7 @@ export const jsonFlagSubcommands: Record<string, readonly MountedCommand[]> = {
   mcp: [mcpScanCommand],
   auth: [authScanCommand],
   agent: [{ command: "list", aliases: ["ls"] }],
+  skill: [{ command: "list", aliases: ["ls"] }],
   sandbox: [{ command: "check" }],
   db: [{ command: "doctor" }, { command: "repair" }],
 }

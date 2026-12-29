@@ -16,6 +16,7 @@ import {
 } from "./archive-target"
 import { Session } from "."
 import { Instance } from "../project/instance"
+import { Snapshot } from "@/snapshot"
 import { Plugin } from "../plugin"
 import { defer } from "../util/defer"
 import { ulid } from "ulid"
@@ -153,10 +154,15 @@ export namespace SessionShell {
     message: Message.Assistant
     part: Message.ToolPart
     ownership: ProcessOwnership
+    patchPart?: Message.PatchPart
   }): Promise<Message.WithParts> {
     let fencedAt = 0
     const settled = Session.updateMessageAndPartWithCommit(
-      { info: input.message, part: input.part },
+      {
+        info: input.message,
+        part: input.part,
+        ...(input.patchPart ? { extraParts: [input.patchPart] } : {}),
+      },
       (db) => {
         fencedAt = Date.now()
         assertControlLeaseInTransaction(db, {
@@ -179,7 +185,7 @@ export namespace SessionShell {
       },
     )
     await publishTerminal(input.message, input.part.state.status === "error" ? input.part.state.failure : undefined)
-    return { info: settled.info, parts: [settled.part] }
+    return { info: settled.info, parts: [settled.part, ...settled.extraParts] }
   }
 
   async function settleCaughtExecutionFailure(input: {
@@ -188,6 +194,7 @@ export namespace SessionShell {
     ownership: ProcessOwnership
     error: unknown
     timeout?: { reason: DOMException; metadata?: Record<string, unknown> }
+    patchPart?: Message.PatchPart
   }): Promise<Message.WithParts> {
     const now = Date.now()
     const error = Message.fromError(input.timeout?.reason ?? input.error, { providerID: input.message.providerID })
@@ -238,7 +245,12 @@ export namespace SessionShell {
             time: { ...input.message.time, completed: completedAt },
           }
         : input.message
-    return settleOwnedTerminal({ message: failedMessage, part: failedPart, ownership: input.ownership })
+    return settleOwnedTerminal({
+      message: failedMessage,
+      part: failedPart,
+      ownership: input.ownership,
+      patchPart: input.patchPart,
+    })
   }
 
   function interruptedOccurrenceError(sessionID: string, assistantMessageID: string) {
@@ -530,6 +542,33 @@ export namespace SessionShell {
     const executionAbort = AbortSignal.any([abort, leaseAbort.signal])
     let executionDeadline: ReturnType<typeof createToolExecutionDeadline> | undefined
     let outputMetadata: Record<string, unknown> | undefined
+    let snapshotBefore: string | undefined
+    let childSpawned = false
+    const captureShellUncheckpointedPatch = async (): Promise<Message.PatchPart | undefined> => {
+      if (!snapshotBefore || !childSpawned) return undefined
+      try {
+        const after = await Snapshot.trackRequired()
+        const patch = await Snapshot.patch(snapshotBefore, after)
+        Snapshot.assertPatchEvidenceIntegrity(patch)
+        if (patch.files.length === 0) return undefined
+        return {
+          id: Identifier.ascending("part"),
+          messageID: msg.id,
+          sessionID: input.sessionID,
+          type: "patch",
+          hash: patch.hash,
+          files: [],
+          uncheckpointedFiles: patch.files,
+        }
+      } catch (error) {
+        log.warn("session shell uncheckpointed snapshot patch capture failed", {
+          sessionID: input.sessionID,
+          partID: part.id,
+          error: error instanceof Error ? error.message : String(error),
+        })
+        return undefined
+      }
+    }
     try {
       return await (async () => {
         SessionPromptState.beginExecutionOccurrence(input.sessionID, msg.parentID, abort)
@@ -632,8 +671,18 @@ export namespace SessionShell {
                 `Session shell ${part.id} could not publish its exact child before start admission`,
               )
             }
+            childSpawned = true
             deadline.refresh().throwIfAborted()
           }
+          snapshotBefore = await Snapshot.track().catch((error) => {
+            log.warn("session shell snapshot tracking before execution failed", {
+              sessionID: input.sessionID,
+              partID: part.id,
+              error: error instanceof Error ? error.message : String(error),
+            })
+            return undefined
+          })
+          deadline.refresh().throwIfAborted()
           const supervisor =
             executionAuthority.kind === "task"
               ? await ProcessSupervisor.spawnTaskShellGated(
@@ -722,7 +771,8 @@ export namespace SessionShell {
             finish: "stop",
             time: { ...msg.time, completed: time.end },
           }
-          return settleOwnedTerminal({ message: completedMessage, part: completedPart, ownership })
+          const patchPart = await captureShellUncheckpointedPatch()
+          return settleOwnedTerminal({ message: completedMessage, part: completedPart, ownership, patchPart })
         }
         if (!requiresApproval) return execute()
         return PermissionAuthority.authorizeAndExecute({
@@ -738,7 +788,8 @@ export namespace SessionShell {
           const timeout = executionDeadline?.timedOut
             ? { reason: executionDeadline.timeoutReason, metadata: outputMetadata }
             : undefined
-          return await settleCaughtExecutionFailure({ message: msg, part, ownership, error, timeout })
+          const patchPart = await captureShellUncheckpointedPatch()
+          return await settleCaughtExecutionFailure({ message: msg, part, ownership, error, timeout, patchPart })
         } catch (settlementError) {
           if (settlementError instanceof ControlLeaseFenceLostError) {
             return terminalizeInterruptedOccurrence({ sessionID: msg.sessionID, assistantMessageID: msg.id })

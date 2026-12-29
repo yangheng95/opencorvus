@@ -421,6 +421,7 @@ const chinese: Record<string, string> = {
   auth: "管理凭据",
   models: "列出可用模型",
   agent: "列出主助手",
+  skill: "列出可用技能",
   mcp: "管理模型上下文协议服务器",
   doctor: "诊断命令行、服务端与桌面功能",
   sandbox: "检查操作系统沙箱隔离",

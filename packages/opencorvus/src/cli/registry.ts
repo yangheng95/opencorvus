@@ -37,6 +37,7 @@ const groups = {
     lazy(commands.auth, async () => (await import("./cmd/auth")).AuthCommand),
     lazy(commands.models, async () => (await import("./cmd/models")).ModelsCommand),
     lazy(commands.agent, async () => (await import("./cmd/agent")).AgentCommand),
+    lazy(commands.skill, async () => (await import("./cmd/skill")).SkillCommand),
     lazy(commands.mcp, async () => (await import("./cmd/mcp")).McpCommand),
     lazy(commands.doctor, async () => (await import("./cmd/doctor")).DoctorCommand),
     // The external command supplies the complete option and subcommand tree.
