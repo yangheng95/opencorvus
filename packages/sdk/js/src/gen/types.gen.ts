@@ -417,11 +417,29 @@ export type BrowserOperationError = {
       | "BROWSER_ACTION_FAILED"
       | "BROWSER_OPERATION_TIMEOUT"
       | "BROWSER_WORKER_ERROR"
-    details: {
+    details?: {
       [key: string]: unknown
     }
     message: string
   }
+  error: Array<{
+    code:
+      | "BROWSER_DISABLED"
+      | "BROWSER_SESSION_NOT_FOUND"
+      | "BROWSER_TAB_NOT_FOUND"
+      | "STALE_SNAPSHOT"
+      | "BROWSER_ORIGIN_BLOCKED"
+      | "BROWSER_SSRF_BLOCKED"
+      | "BROWSER_HUMAN_TAKEOVER"
+      | "BROWSER_REQUEST_CANCELLED"
+      | "BROWSER_STORAGE_EXPORT_FORBIDDEN"
+      | "BROWSER_ATTACH_FAILED"
+      | "BROWSER_WEBMCP_UNAVAILABLE"
+      | "BROWSER_ACTION_FAILED"
+      | "BROWSER_OPERATION_TIMEOUT"
+      | "BROWSER_WORKER_ERROR"
+    message: string
+  }>
   success: false
 }
 
@@ -943,6 +961,49 @@ export type ComputerHealthReport = {
     discovery: boolean
   }
   schema_version: string
+}
+
+export type ComputerOperationError = {
+  data: {
+    code:
+      | "COMPUTER_DISABLED"
+      | "COMPUTER_SESSION_NOT_FOUND"
+      | "COMPUTER_SESSION_IDENTITY_MISMATCH"
+      | "STALE_OBSERVATION"
+      | "COMPUTER_INPUT_OUT_OF_BOUNDS"
+      | "COMPUTER_RUN_REVOKED"
+      | "COMPUTER_OUTCOME_UNKNOWN"
+      | "COMPUTER_SELF_CONTROL_FORBIDDEN"
+      | "COMPUTER_SENSITIVE_APP_DENIED"
+      | "COMPUTER_TARGET_OCCLUDED"
+      | "COMPUTER_DESKTOP_NOT_ESCALATED"
+      | "COMPUTER_BACKGROUND_UNAVAILABLE"
+      | "COMPUTER_UNSUPPORTED_ACTION"
+      | "COMPUTER_BACKEND_ERROR"
+    details?: {
+      [key: string]: unknown
+    }
+    message: string
+  }
+  error: Array<{
+    code:
+      | "COMPUTER_DISABLED"
+      | "COMPUTER_SESSION_NOT_FOUND"
+      | "COMPUTER_SESSION_IDENTITY_MISMATCH"
+      | "STALE_OBSERVATION"
+      | "COMPUTER_INPUT_OUT_OF_BOUNDS"
+      | "COMPUTER_RUN_REVOKED"
+      | "COMPUTER_OUTCOME_UNKNOWN"
+      | "COMPUTER_SELF_CONTROL_FORBIDDEN"
+      | "COMPUTER_SENSITIVE_APP_DENIED"
+      | "COMPUTER_TARGET_OCCLUDED"
+      | "COMPUTER_DESKTOP_NOT_ESCALATED"
+      | "COMPUTER_BACKGROUND_UNAVAILABLE"
+      | "COMPUTER_UNSUPPORTED_ACTION"
+      | "COMPUTER_BACKEND_ERROR"
+    message: string
+  }>
+  success: false
 }
 
 export type Config = {
@@ -14203,9 +14264,14 @@ export type ComputerHealthData = {
 
 export type ComputerHealthErrors = {
   /**
-   * Bad request
+   * Invalid request or computer operation failure
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | ComputerOperationError
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -14254,9 +14320,14 @@ export type ComputerReturnData = {
 
 export type ComputerReturnErrors = {
   /**
-   * Bad request
+   * Invalid request or computer operation failure
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | ComputerOperationError
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -14323,9 +14394,14 @@ export type ComputerStatusData = {
 
 export type ComputerStatusErrors = {
   /**
-   * Bad request
+   * Invalid request or computer operation failure
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | ComputerOperationError
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -14392,9 +14468,14 @@ export type ComputerTakeoverData = {
 
 export type ComputerTakeoverErrors = {
   /**
-   * Bad request
+   * Invalid request or computer operation failure
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | ComputerOperationError
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -29323,15 +29404,17 @@ export type GlobalPrepareStreamData = {
 
 export type GlobalPrepareStreamErrors = {
   /**
-   * Invalid stream target, method, or GET request body
+   * Invalid stream query, target, method, or GET request body
    */
-  400: {
-    data: {
-      code: "invalid-target" | "invalid-body"
-      message: string
-    }
-    name: "StreamTransportError"
-  }
+  400:
+    | BadRequestError
+    | {
+        data: {
+          code: "invalid-target" | "invalid-body"
+          message: string
+        }
+        name: "StreamTransportError"
+      }
   /**
    * Server authentication required
    */
