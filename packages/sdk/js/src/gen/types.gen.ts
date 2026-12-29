@@ -88,6 +88,15 @@ export type ArchiveTargetChangedError = {
   name: "ArchiveTargetChangedError"
 }
 
+export type ArchivedSessionMutationError = {
+  data: {
+    archivedAt: number
+    message: string
+    sessionID: string
+  }
+  name: "ArchivedSessionMutationError"
+}
+
 export type AssistantMessage = {
   acceptedInputMessageIDs?: Array<string>
   activationID?: string
@@ -4645,7 +4654,7 @@ export type InvalidAutomationRecurrenceError = {
 export type InvalidDirectoryError = {
   data: {
     message: string
-    reason: "windows-path-on-posix" | "posix-path-on-windows"
+    reason: "windows-path-on-posix" | "posix-path-on-windows" | "invalid-null-byte"
     value: string
   }
   name: "InvalidDirectoryError"
@@ -5333,6 +5342,7 @@ export type MissionSessionAuthorityError = {
     operation:
       | "session.create"
       | "session.fork"
+      | "session.rewind"
       | "session.prompt"
       | "session.prompt_async"
       | "session.init"
@@ -6539,6 +6549,7 @@ export type PublicSessionKindAuthorityError = {
     operation:
       | "session.create"
       | "session.fork"
+      | "session.rewind"
       | "session.prompt"
       | "session.prompt_async"
       | "session.init"
@@ -6833,6 +6844,30 @@ export type RipgrepInvalidQueryError = {
     message: string
   }
   name: "RipgrepInvalidQueryError"
+}
+
+export type RootSessionExecutionAuthorityError = {
+  data: {
+    message: string
+    operation:
+      | "session.create"
+      | "session.fork"
+      | "session.rewind"
+      | "session.prompt"
+      | "session.prompt_async"
+      | "session.init"
+      | "session.summarize"
+      | "session.command"
+      | "session.shell"
+      | "session.abort"
+      | "session.delete"
+      | "session.archive"
+      | "session.update"
+      | "task_queue.prompt"
+      | "task_queue.compaction"
+    sessionID: string
+  }
+  name: "RootSessionExecutionAuthorityError"
 }
 
 export type RsiConversationListResponse = {
@@ -10097,6 +10132,15 @@ export type QuicknoteListErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Not found
+   */
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -10147,9 +10191,14 @@ export type QuicknoteCreateErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * Project not found
+   * Not found
    */
-  404: NotFoundError
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -45137,7 +45186,7 @@ export type SessionRewindErrors = {
     name: "NotFoundError"
   }
   /**
-   * The preview changed or the requested fork conflicts with the session state
+   * The preview changed or the requested rewind/fork conflicts with the session state
    */
   409:
     | MissionSessionAuthorityError
@@ -45145,6 +45194,9 @@ export type SessionRewindErrors = {
     | IncompleteSessionForkError
     | SessionForkReplayConflictError
     | RewindPreviewStaleError
+    | ArchivedSessionMutationError
+    | RootSessionExecutionAuthorityError
+    | PublicSessionKindAuthorityError
   /**
    * File rewind failed
    */

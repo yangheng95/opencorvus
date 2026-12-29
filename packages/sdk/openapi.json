@@ -303,6 +303,38 @@
         ],
         "type": "object"
       },
+      "ArchivedSessionMutationError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "archivedAt": {
+                "type": "number"
+              },
+              "message": {
+                "type": "string"
+              },
+              "sessionID": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message",
+              "sessionID",
+              "archivedAt"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "ArchivedSessionMutationError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "AssistantMessage": {
         "properties": {
           "acceptedInputMessageIDs": {
@@ -17529,7 +17561,8 @@
               "reason": {
                 "enum": [
                   "windows-path-on-posix",
-                  "posix-path-on-windows"
+                  "posix-path-on-windows",
+                  "invalid-null-byte"
                 ],
                 "type": "string"
               },
@@ -19415,6 +19448,7 @@
                 "enum": [
                   "session.create",
                   "session.fork",
+                  "session.rewind",
                   "session.prompt",
                   "session.prompt_async",
                   "session.init",
@@ -23664,6 +23698,7 @@
                 "enum": [
                   "session.create",
                   "session.fork",
+                  "session.rewind",
                   "session.prompt",
                   "session.prompt_async",
                   "session.init",
@@ -24386,6 +24421,56 @@
           },
           "name": {
             "const": "RipgrepInvalidQueryError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
+      "RootSessionExecutionAuthorityError": {
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "operation": {
+                "enum": [
+                  "session.create",
+                  "session.fork",
+                  "session.rewind",
+                  "session.prompt",
+                  "session.prompt_async",
+                  "session.init",
+                  "session.summarize",
+                  "session.command",
+                  "session.shell",
+                  "session.abort",
+                  "session.delete",
+                  "session.archive",
+                  "session.update",
+                  "task_queue.prompt",
+                  "task_queue.compaction"
+                ],
+                "type": "string"
+              },
+              "sessionID": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message",
+              "operation",
+              "sessionID"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "RootSessionExecutionAuthorityError",
             "type": "string"
           }
         },
@@ -36161,6 +36246,33 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NotFoundError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not found"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -36272,11 +36384,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotFoundError"
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NotFoundError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
                 }
               }
             },
-            "description": "Project not found"
+            "description": "Not found"
           },
           "503": {
             "content": {
@@ -44047,7 +44176,6 @@
             "in": "query",
             "name": "byteOffset",
             "schema": {
-              "default": 0,
               "maximum": 9007199254740991,
               "minimum": 0,
               "type": "integer"
@@ -137988,12 +138116,21 @@
                     },
                     {
                       "$ref": "#/components/schemas/RewindPreviewStaleError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ArchivedSessionMutationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RootSessionExecutionAuthorityError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PublicSessionKindAuthorityError"
                     }
                   ]
                 }
               }
             },
-            "description": "The preview changed or the requested fork conflicts with the session state"
+            "description": "The preview changed or the requested rewind/fork conflicts with the session state"
           },
           "500": {
             "content": {
