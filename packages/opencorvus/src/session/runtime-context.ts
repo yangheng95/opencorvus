@@ -261,7 +261,7 @@ export namespace SessionRuntimeContext {
   export function formatContinuedUserInputText(): string {
     return [
       "<system-reminder>",
-      "A real user message arrived after the last completed assistant response. Address that message as current input, then continue the active work.",
+      "A real user steering message is now being delivered for the next step. Do not assume the user saw the preceding completed assistant response before sending it; address that message as current input, then continue the active work.",
       "</system-reminder>",
     ].join("\n")
   }

@@ -33,6 +33,7 @@ import {
   acquireControlLeaseInTransaction,
   controlLeaseAuthorityInTransaction,
   isActiveControlLease,
+  releaseControlLeaseInTransaction,
   renewControlLeaseInTransaction,
 } from "./control-lease"
 import { taskRootIngressReconciliationPageInTransaction, type TaskRootIngressFrontierCursor } from "./task-root-ingress-disposition"
@@ -118,8 +119,16 @@ export function acquireTaskRootIngressLease(input: {
       }
     }
     const application = applyMissionAcceptanceExtensionAtLease(db, input.ingressID, acquired.lease.id, now)
-    if (application?.outcome.result.kind === "rejected")
+    if (application?.outcome.result.kind === "rejected") {
+      releaseControlLeaseInTransaction(db, {
+        target: "task_root_ingress",
+        targetID: input.ingressID,
+        leaseID: acquired.lease.id,
+        ownerOccurrenceID: acquired.lease.owner_occurrence_id,
+        now,
+      })
       return { acquired: false, projection: { state: "input_rejected", evidenceIDs: [application.artifactID] } }
+    }
     return {
       acquired: true,
       activationID: acquired.lease.id,

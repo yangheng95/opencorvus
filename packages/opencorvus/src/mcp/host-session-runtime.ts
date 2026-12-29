@@ -13,6 +13,7 @@ import {
   type CatalogToolBinding,
   type CatalogMetadataBinding,
   CatalogBindingStaleError,
+  HostSessionMcpCatalogPreparationError,
   hostProcessAuthority,
   mcpRequestOptions,
 } from "./contracts"
@@ -168,17 +169,8 @@ export namespace HostSessionMcpRuntime {
       .map(({ runtimeName, value }) => [runtimeName, value]))
   }
 
-  export class CatalogPreparationError extends Error {
-    override readonly name = "HostSessionMcpCatalogPreparationError"
-
-    constructor(
-      public readonly serverID: string,
-      public readonly code: "inventory_inspection_failed",
-      options?: ErrorOptions,
-    ) {
-      super(`Host Session MCP Catalog could not inspect ${serverID}.`, options)
-    }
-  }
+  export const CatalogPreparationError = HostSessionMcpCatalogPreparationError
+  export type CatalogPreparationError = HostSessionMcpCatalogPreparationError
 
   export function catalogOwnerRef(ownerID: string): string {
     return `host-session-mcp:${ownerID}`
@@ -322,60 +314,75 @@ export namespace HostSessionMcpRuntime {
   ): Promise<void> {
     const selected = [...new Set(selectedServerRefs)].sort(compareCanonicalStrings)
     const ownerDirectory = owningProjectDirectory(explicitOwnerDirectory)
-    const project = await owningProjectState(ownerDirectory)
-    const bindings = new Map<string, ReturnType<typeof projectCatalogBinding>>()
-    const desiredServers = new Set<string>()
-    for (const serverName of selected) {
-      const configured = config.mcp?.[serverName]
-      if (!configured || !("type" in configured) || configured.enabled === false) continue
-      if (connectionOwners().get(ownerKey(`mcp:${serverName}`, sessionID))?.attachment) continue
-      bindings.set(serverName, projectCatalogBinding(project, serverName, configured, project.projectID))
-      if (isManuallyDisconnected(project, serverName)) continue
-      desiredServers.add(serverName)
-    }
-    const owners = connectionOwners()
-    const stale = [...owners].filter(([, entry]) =>
-      entry.sessionID === sessionID && entry.projectID === project.projectID && entry.serverName !== undefined &&
-      !desiredServers.has(entry.serverName) && (settleUnselected || selected.includes(entry.serverName)))
-    if (stale.length) await retireSessionConnections(owners, stale)
-    for (const serverName of selected) {
-      const runtime = await runtimeScope({
-        config,
-        sessionID,
-        serverName,
-        binding: bindings.get(serverName),
-        ownerDirectory,
-        prepare: true,
-      })
-      if (!runtime) continue
+    const maxAttempts = 3
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      const project = await owningProjectState(ownerDirectory)
       try {
-        await inspectScopedCapabilitySnapshot(runtime.scope)
+        const bindings = new Map<string, ReturnType<typeof projectCatalogBinding>>()
+        const desiredServers = new Set<string>()
+        for (const serverName of selected) {
+          const configured = config.mcp?.[serverName]
+          if (!configured || !("type" in configured) || configured.enabled === false) continue
+          if (connectionOwners().get(ownerKey(`mcp:${serverName}`, sessionID))?.attachment) continue
+          bindings.set(serverName, projectCatalogBinding(project, serverName, configured, project.projectID))
+          if (isManuallyDisconnected(project, serverName)) continue
+          desiredServers.add(serverName)
+        }
+        const owners = connectionOwners()
+        const stale = [...owners].filter(([, entry]) =>
+          entry.sessionID === sessionID && entry.projectID === project.projectID && entry.serverName !== undefined &&
+          !desiredServers.has(entry.serverName) && (settleUnselected || selected.includes(entry.serverName)))
+        if (stale.length) await retireSessionConnections(owners, stale)
+        for (const serverName of selected) {
+          const runtime = await runtimeScope({
+            config,
+            sessionID,
+            serverName,
+            binding: bindings.get(serverName),
+            ownerDirectory,
+            prepare: true,
+          })
+          if (!runtime) continue
+          try {
+            await inspectScopedCapabilitySnapshot(runtime.scope)
+          } catch (error) {
+            runtime.assertCurrent?.()
+            const status = runtime.owner.catalogSnapshot().entries.find((entry) => entry.server_id === serverName)?.status
+            if (
+              status?.status === "failed" ||
+              status?.status === "needs_auth" ||
+              status?.status === "needs_client_registration" ||
+              status?.status === "disabled"
+            ) {
+              continue
+            }
+            throw new CatalogPreparationError(serverName, "inventory_inspection_failed", { cause: error })
+          }
+          runtime.assertCurrent?.()
+          if (connectionOwners().get(ownerKey(`mcp:${serverName}`, sessionID))?.owner !== runtime.owner) {
+            throw new CatalogBindingStaleError([`mcp.${serverName}.generation`])
+          }
+        }
+        projectMcpRuntimeNames({
+          ownerRef: `host-session:${sessionID}`,
+          separator: "_",
+          capabilities: catalogSnapshots(sessionID).flatMap(catalog =>
+            Object.values(catalog.tool_bindings).map(binding => ({
+              serverID: binding.server_id, capabilityName: binding.tool_name, value: binding,
+            }))),
+        })
+        return
       } catch (error) {
-        runtime.assertCurrent?.()
-        const status = runtime.owner.catalogSnapshot().entries.find((entry) => entry.server_id === serverName)?.status
         if (
-          status?.status === "failed" ||
-          status?.status === "needs_auth" ||
-          status?.status === "needs_client_registration" ||
-          status?.status === "disabled"
+          error instanceof CatalogBindingStaleError &&
+          attempt + 1 < maxAttempts &&
+          sessionMayOwnConnections(project.projectID, sessionID)
         ) {
           continue
         }
-        throw new CatalogPreparationError(serverName, "inventory_inspection_failed", { cause: error })
-      }
-      runtime.assertCurrent?.()
-      if (connectionOwners().get(ownerKey(`mcp:${serverName}`, sessionID))?.owner !== runtime.owner) {
-        throw new CatalogBindingStaleError([`mcp.${serverName}.generation`])
+        throw error
       }
     }
-    projectMcpRuntimeNames({
-      ownerRef: `host-session:${sessionID}`,
-      separator: "_",
-      capabilities: catalogSnapshots(sessionID).flatMap(catalog =>
-        Object.values(catalog.tool_bindings).map(binding => ({
-          serverID: binding.server_id, capabilityName: binding.tool_name, value: binding,
-        }))),
-    })
   }
 
   /** Reconcile the complete selected Host Session inventory without constructing Provider Tools. */

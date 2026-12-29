@@ -7,6 +7,11 @@ import { SessionEventLog } from "./event-log"
 import { EffectiveConfig } from "@/config/effective"
 import { ConfigCandidateValidationError } from "@/config/candidate-validation"
 import { MissingModelConfigError } from "@/config/model-resolution-error"
+import {
+  CatalogBindingStaleError,
+  HostSessionMcpCatalogPreparationError,
+  McpRuntimeNameCollisionError,
+} from "@/mcp/contracts"
 import { Provider } from "@/provider/provider"
 import { ConversationCapability } from "@/conversation/capability"
 import { Bus } from "@/bus"
@@ -242,7 +247,10 @@ function isPermanentPreAdmissionSetupError(error: unknown): boolean {
     Provider.InitError.isInstance(error) ||
     MissingModelConfigError.isInstance(error) ||
     ConfigCandidateValidationError.isInstance(error) ||
-    ConversationCapability.InvalidAssignmentError.isInstance(error)
+    ConversationCapability.InvalidAssignmentError.isInstance(error) ||
+    error instanceof CatalogBindingStaleError ||
+    error instanceof HostSessionMcpCatalogPreparationError ||
+    error instanceof McpRuntimeNameCollisionError
   )
 }
 

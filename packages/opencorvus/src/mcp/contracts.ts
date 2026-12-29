@@ -292,6 +292,18 @@ export class CatalogBindingStaleError extends Error {
   }
 }
 
+export class HostSessionMcpCatalogPreparationError extends Error {
+  override readonly name = "HostSessionMcpCatalogPreparationError"
+
+  constructor(
+    public readonly serverID: string,
+    public readonly code: "inventory_inspection_failed",
+    options?: ErrorOptions,
+  ) {
+    super(`Host Session MCP Catalog could not inspect ${serverID}.`, options)
+  }
+}
+
 export interface ScopedConnectionOwner {
   readonly id: string
   catalogSnapshot(): ScopedCatalogSnapshot
