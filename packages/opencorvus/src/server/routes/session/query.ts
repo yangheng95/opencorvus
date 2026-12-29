@@ -290,7 +290,7 @@ export function SessionQueryRoutes() {
         }),
       ),
       rejectDuplicateJsonObjectKeys,
-      validator("json", Config.Overlay),
+      validator("json", Config.Overlay.default({})),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
         const patch = c.req.valid("json")

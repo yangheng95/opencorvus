@@ -1,6 +1,11 @@
 import type { Hono } from "hono"
 import { describeRoute, generateSpecs, uniqueSymbol, type HandlerUniqueProperty } from "hono-openapi"
-import { routeRequiresProjectDirectory } from "@opencorvus-ai/transport-protocol"
+import { isTaskRecordReadRoute, routeRequiresProjectDirectory } from "@opencorvus-ai/transport-protocol"
+import z from "zod"
+import { DirectoryIntegrityError, GitDiscoveryError } from "@/project/project-contracts"
+import { Filesystem } from "@/util/filesystem"
+import { CreateFailedError as WorktreeCreateFailedError } from "@/worktree/contracts"
+import { jsonBodyRequired } from "./validator"
 import { OverlayUI } from "./overlay-ui"
 import { AppDocumentation } from "./routes/documentation"
 import { AuthRoutes } from "./routes/auth"
@@ -34,6 +39,13 @@ export async function routeInventoryApp(routes: ProjectRouteFactories): Promise<
   const routed = documented as unknown as Hono & {
     routes: Array<{ method: string }>
   }
+  // Match middleware on the mounted Hono route, before OpenAPI rewrites path
+  // parameters. hono-openapi merges the validator's content into requestBody.
+  const bodyPresence = new Map<string, boolean>()
+  for (const { method, path, handler } of routed.routes) {
+    const required = (handler as typeof handler & { [jsonBodyRequired]?: () => boolean })[jsonBodyRequired]
+    if (required) bodyPresence.set(`${method} ${path}`, required())
+  }
   routed.routes = routed.routes
     .filter((route) => route.method !== "ALL")
     .map((route) => {
@@ -42,6 +54,8 @@ export async function routeInventoryApp(routes: ProjectRouteFactories): Promise<
       ]
       if (!metadata || !("spec" in metadata)) return route
       const responses = metadata.spec.responses
+      const required = bodyPresence.get(`${route.method} ${route.path}`)
+      const body = metadata.spec.requestBody
       // hono-openapi replaces each media.schema with its resolved JSON schema.
       // Give this inventory its own containers so shared responses keep their
       // resolvers and register components on every independent generation.
@@ -49,6 +63,9 @@ export async function routeInventoryApp(routes: ProjectRouteFactories): Promise<
         ...route,
         handler: describeRoute({
           ...metadata.spec,
+          ...(required !== undefined && (!body || ("content" in body && body.required === undefined))
+            ? { requestBody: { content: {}, ...body, required } }
+            : {}),
           ...(responses
             ? {
                 responses: Object.fromEntries(
@@ -88,13 +105,9 @@ type OpenAPIResponse = {
 }
 
 type OpenAPIOperation = {
+  operationId?: string
   parameters?: OpenAPIParameter[]
   responses?: Record<string, OpenAPIResponse>
-  requestBody?: {
-    required?: boolean
-    content?: Record<string, { schema?: unknown }>
-    [key: string]: unknown
-  }
   [key: string]: unknown
 }
 
@@ -185,53 +198,16 @@ const DIRECTORY_REQUIRED_ERROR_SCHEMA = {
   additionalProperties: false,
 } as const
 
-const PROJECT_DIRECTORY_INTEGRITY_ERROR_NAME = "ProjectDirectoryIntegrityError" as const
-const PROJECT_DIRECTORY_INTEGRITY_ERROR_REF = `#/components/schemas/${PROJECT_DIRECTORY_INTEGRITY_ERROR_NAME}` as const
-const PROJECT_DIRECTORY_INTEGRITY_ERROR_SCHEMA = {
-  type: "object",
-  properties: {
-    name: {
-      type: "string",
-      const: PROJECT_DIRECTORY_INTEGRITY_ERROR_NAME,
-    },
-    data: {
-      type: "object",
-      properties: {
-        directory: { type: "string" },
-        reason: { type: "string", enum: ["missing", "not-directory", "reserved-internal"] },
-        message: { type: "string" },
-      },
-      required: ["directory", "reason", "message"],
-      additionalProperties: false,
-    },
-  },
-  required: ["name", "data"],
-  additionalProperties: false,
-} as const
+function badRequestBranch(error: { name: string; Schema: z.ZodType }, description: string) {
+  // The document owns the schema dialect and the component reference.
+  const { $schema, ref, ...schema } = z.toJSONSchema(error.Schema)
+  return { name: error.name, ref: `#/components/schemas/${error.name}`, schema, description, matchNamed: true }
+}
 
-const PROJECT_GIT_DISCOVERY_ERROR_NAME = "ProjectGitDiscoveryError" as const
-const PROJECT_GIT_DISCOVERY_ERROR_REF = `#/components/schemas/${PROJECT_GIT_DISCOVERY_ERROR_NAME}` as const
-const PROJECT_GIT_DISCOVERY_ERROR_SCHEMA = {
-  type: "object",
-  properties: {
-    name: {
-      type: "string",
-      const: PROJECT_GIT_DISCOVERY_ERROR_NAME,
-    },
-    data: {
-      type: "object",
-      properties: {
-        directory: { type: "string" },
-        reason: { type: "string", enum: ["command-unavailable", "command-failed", "invalid-output"] },
-        message: { type: "string" },
-      },
-      required: ["directory", "reason", "message"],
-      additionalProperties: false,
-    },
-  },
-  required: ["name", "data"],
-  additionalProperties: false,
-} as const
+const invalidDirectory = badRequestBranch(Filesystem.InvalidDirectoryError, "Invalid project directory selector")
+const directoryIntegrity = badRequestBranch(DirectoryIntegrityError, "Invalid or missing project directory")
+const gitDiscovery = badRequestBranch(GitDiscoveryError, "Project Git discovery failed")
+const worktreeCreation = badRequestBranch(WorktreeCreateFailedError, "Worktree creation failed")
 
 const BAD_REQUEST_ERROR_NAME = "BadRequestError" as const
 const BAD_REQUEST_ERROR_REF = `#/components/schemas/${BAD_REQUEST_ERROR_NAME}` as const
@@ -278,12 +254,17 @@ const DIRECTORY_QUERY_PARAMETER = {
     type: "string",
   },
 } as const
+const DIRECTORY_HEADER_ENCODING =
+  "Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically."
+const TASK_DIRECTORY_SCOPE =
+  "Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404."
 const X_OPENCORVUS_DIRECTORY_HEADER_PARAMETER = {
   name: "x-opencorvus-directory",
   in: "header",
   required: false,
   description:
-    "Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.",
+    "Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. " +
+    DIRECTORY_HEADER_ENCODING,
   schema: {
     type: "string",
   },
@@ -439,31 +420,7 @@ function mergeBadRequestSchemaBranch(
   }
 }
 
-function ensureDirectoryRequiredBadRequest(operation: OpenAPIOperation, spec: OpenAPISpecWithPaths) {
-  mergeBadRequestSchemaBranch(operation, spec, {
-    name: DIRECTORY_REQUIRED_ERROR_NAME,
-    ref: DIRECTORY_REQUIRED_ERROR_REF,
-    schema: DIRECTORY_REQUIRED_ERROR_SCHEMA,
-    description: "Bad request or missing project directory",
-    matchNamed: true,
-  })
-  mergeBadRequestSchemaBranch(operation, spec, {
-    name: PROJECT_DIRECTORY_INTEGRITY_ERROR_NAME,
-    ref: PROJECT_DIRECTORY_INTEGRITY_ERROR_REF,
-    schema: PROJECT_DIRECTORY_INTEGRITY_ERROR_SCHEMA,
-    description: "Invalid or missing project directory",
-    matchNamed: true,
-  })
-  mergeBadRequestSchemaBranch(operation, spec, {
-    name: PROJECT_GIT_DISCOVERY_ERROR_NAME,
-    ref: PROJECT_GIT_DISCOVERY_ERROR_REF,
-    schema: PROJECT_GIT_DISCOVERY_ERROR_SCHEMA,
-    description: "Project Git discovery failed",
-    matchNamed: true,
-  })
-}
-
-function addDirectoryQueryParameter<T extends OpenAPISpecWithPaths>(spec: T) {
+function addProjectContracts<T extends OpenAPISpecWithPaths>(spec: T) {
   for (const [routePath, pathItem] of Object.entries(spec.paths ?? {})) {
     if (!pathItem || typeof pathItem !== "object") continue
     const operations = pathItem as Record<string, unknown>
@@ -479,18 +436,58 @@ function addDirectoryQueryParameter<T extends OpenAPISpecWithPaths>(spec: T) {
           description: "Bad request",
         })
       }
-      if (!routeRequiresProjectDirectory(routePath, method.toUpperCase())) continue
+      const id = operation.operationId
+      if (id === "worktree.create" || id === "session.provision" || id === "session.fork") {
+        mergeBadRequestSchemaBranch(operation, spec, worktreeCreation)
+      }
+      const required = routeRequiresProjectDirectory(routePath, method)
+      const taskRead = isTaskRecordReadRoute(routePath, method)
+      const attachmentRead = id === "attachment.reference" || id === "attachment.get"
+      if (!required && !taskRead && !attachmentRead) continue
+      mergeBadRequestSchemaBranch(operation, spec, invalidDirectory)
+      // Task reads resolve only a registered owner. Attachment reads also
+      // discover the physical project when given a directory boundary.
+      if (required || attachmentRead) {
+        mergeBadRequestSchemaBranch(operation, spec, directoryIntegrity)
+        mergeBadRequestSchemaBranch(operation, spec, gitDiscovery)
+      }
+      if (required) {
+        mergeBadRequestSchemaBranch(operation, spec, {
+          name: DIRECTORY_REQUIRED_ERROR_NAME,
+          ref: DIRECTORY_REQUIRED_ERROR_REF,
+          schema: DIRECTORY_REQUIRED_ERROR_SCHEMA,
+          description: "Bad request or missing project directory",
+          matchNamed: true,
+        })
+      }
+      if (taskRead) {
+        // Some event queries already carry a directory field. Give the
+        // transport selectors one definition across the entire read family.
+        operation.parameters = [
+          { ...DIRECTORY_QUERY_PARAMETER, description: TASK_DIRECTORY_SCOPE },
+          { ...X_OPENCORVUS_DIRECTORY_HEADER_PARAMETER, description: TASK_DIRECTORY_SCOPE + " " + DIRECTORY_HEADER_ENCODING },
+          ...(operation.parameters ?? []).filter(parameter =>
+            !(parameter.in === "query" && parameter.name === "directory") &&
+            !(parameter.in === "header" && parameter.name?.toLowerCase() === "x-opencorvus-directory"),
+          ),
+        ]
+        continue
+      }
+      if (attachmentRead) {
+        const header = operation.parameters?.find(p => p.in === "header" && p.name === "x-opencorvus-directory")
+        if (header) header.description = `${header.description} ${DIRECTORY_HEADER_ENCODING}`
+        continue
+      }
       const injected: OpenAPIParameter[] = []
       if (!hasQueryParameter(operation, "directory")) {
-        injected.push(DIRECTORY_QUERY_PARAMETER satisfies OpenAPIParameter)
+        injected.push(DIRECTORY_QUERY_PARAMETER)
       }
       if (!hasParameter(operation, "header", "x-opencorvus-directory")) {
-        injected.push(X_OPENCORVUS_DIRECTORY_HEADER_PARAMETER satisfies OpenAPIParameter)
+        injected.push(X_OPENCORVUS_DIRECTORY_HEADER_PARAMETER)
       }
       if (injected.length > 0) {
         operation.parameters = [...injected, ...(operation.parameters ?? [])]
       }
-      ensureDirectoryRequiredBadRequest(operation, spec)
     }
   }
   return spec
@@ -505,47 +502,6 @@ function addTaskCreateInitGitQueryParameter<T extends OpenAPISpecWithPaths>(spec
   const operation = rawOperation as OpenAPIOperation
   if (hasQueryParameter(operation, "init-git")) return spec
   operation.parameters = [...(operation.parameters ?? []), TASK_CREATE_INIT_GIT_QUERY_PARAMETER]
-  return spec
-}
-
-function hasRequiredSchemaFields(schema: unknown, spec: OpenAPISpecWithPaths, seen = new Set<string>()): boolean {
-  if (!schema || typeof schema !== "object") return false
-  const value = schema as {
-    $ref?: unknown
-    required?: unknown
-    oneOf?: unknown
-    anyOf?: unknown
-    allOf?: unknown
-  }
-  if (typeof value.$ref === "string" && value.$ref.startsWith("#/components/schemas/")) {
-    if (seen.has(value.$ref)) return false
-    seen.add(value.$ref)
-    const name = value.$ref.slice("#/components/schemas/".length)
-    return hasRequiredSchemaFields(spec.components?.schemas?.[name], spec, seen)
-  }
-  if (Array.isArray(value.required) && value.required.length > 0) return true
-  for (const union of [value.oneOf, value.anyOf, value.allOf]) {
-    if (Array.isArray(union) && union.some((branch) => hasRequiredSchemaFields(branch, spec, new Set(seen)))) {
-      return true
-    }
-  }
-  return false
-}
-
-function markRequiredJsonRequestBodies<T extends OpenAPISpecWithPaths>(spec: T) {
-  for (const pathItem of Object.values(spec.paths ?? {})) {
-    if (!pathItem || typeof pathItem !== "object") continue
-    const operations = pathItem as Record<string, unknown>
-    for (const method of OPENAPI_OPERATION_METHODS) {
-      const rawOperation = operations[method]
-      if (!rawOperation || typeof rawOperation !== "object") continue
-      const operation = rawOperation as OpenAPIOperation
-      const requestBody = operation.requestBody
-      const jsonSchema = requestBody?.content?.["application/json"]?.schema
-      if (!requestBody || !hasRequiredSchemaFields(jsonSchema, spec)) continue
-      requestBody.required = true
-    }
-  }
   return spec
 }
 
@@ -694,9 +650,7 @@ export async function generateOpenApi(routes: ProjectRouteFactories) {
       documentation: AppDocumentation,
     })
     return addRequestOriginForbiddenContract(
-      addOptionalBasicAuthContract(
-        markRequiredJsonRequestBodies(addTaskCreateInitGitQueryParameter(addDirectoryQueryParameter(result))),
-      ),
+      addOptionalBasicAuthContract(addTaskCreateInitGitQueryParameter(addProjectContracts(result))),
     )
   } finally {
     resetRouteFactories(routes)
