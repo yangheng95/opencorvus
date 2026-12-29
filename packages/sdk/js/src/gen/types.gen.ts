@@ -12829,6 +12829,10 @@ export type ChannelMessageErrors = {
         name: "ControlMessageOwnerDeletedError"
       }
   /**
+   * Invalid or unreadable image attachment
+   */
+  422: AttachmentInvalidImageError
+  /**
    * Upstream provider failed while handling channel control message
    */
   502: ControlProviderError
@@ -15794,9 +15798,6 @@ export type ExperimentalEventscheduleCreateData = {
   }
   path?: never
   query?: {
-    /**
-     * Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.
-     */
     directory?: string
   }
   url: "/experimental/event-schedule"
@@ -16721,9 +16722,6 @@ export type ExperimentalWorkspaceListData = {
   }
   path?: never
   query?: {
-    /**
-     * Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.
-     */
     directory?: string
   }
   url: "/experimental/workspace"
@@ -16731,9 +16729,14 @@ export type ExperimentalWorkspaceListData = {
 
 export type ExperimentalWorkspaceListErrors = {
   /**
-   * Invalid project directory selector
+   * Bad request
    */
-  400: InvalidDirectoryError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError | DirectoryRequiredError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -16911,6 +16914,15 @@ export type ExperimentalWorkspaceCreateErrors = {
         name: "WorkspaceLifecyclePendingError"
       }
   /**
+   * Worktrees require a Git project
+   */
+  412: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "WorktreeNotGitError"
+  }
+  /**
    * Required ownership authority could not be observed safely
    */
   503: WorktreeOwnershipObservationError | PluginInitializationUnavailableError
@@ -17058,9 +17070,6 @@ export type WorktreeListData = {
   }
   path?: never
   query?: {
-    /**
-     * Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.
-     */
     directory?: string
   }
   url: "/experimental/worktree"
@@ -17068,9 +17077,14 @@ export type WorktreeListData = {
 
 export type WorktreeListErrors = {
   /**
-   * Invalid project directory selector
+   * Bad request
    */
-  400: InvalidDirectoryError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError | DirectoryRequiredError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -21801,6 +21815,10 @@ export type GatewayChannelMessageErrors = {
         }
         name: "ControlMessageOwnerDeletedError"
       }
+  /**
+   * Invalid or unreadable image attachment
+   */
+  422: AttachmentInvalidImageError
   /**
    * Upstream provider failed while handling channel control message
    */
@@ -30493,7 +30511,34 @@ export type TaskGlobalCreateData = {
       payload?: {
         [key: string]: unknown
       }
-      platform: string
+      platform:
+        | "slack"
+        | "telegram"
+        | "discord"
+        | "feishu"
+        | "whatsapp"
+        | "googlechat"
+        | "msteams"
+        | "line"
+        | "matrix"
+        | "mattermost"
+        | "signal"
+        | "wecom"
+        | "dingtalk"
+        | "clickclack"
+        | "imessage"
+        | "irc"
+        | "nextcloud-talk"
+        | "nostr"
+        | "qqbot"
+        | "raft"
+        | "reef"
+        | "sms"
+        | "synology-chat"
+        | "tlon"
+        | "twitch"
+        | "zalo"
+        | "zalouser"
       thread: string
     }
     checks?: {
@@ -36986,7 +37031,7 @@ export type PermissionReplyError = PermissionReplyErrors[keyof PermissionReplyEr
 
 export type PermissionReplyResponses = {
   /**
-   * Committed permission decision
+   * Authoritative permission resolution (check x-opencorvus-permission-disposition for committed, replayed, conflict, cancelled, or stale)
    */
   200: {
     decision: PermissionDecision
@@ -48089,7 +48134,34 @@ export type TaskCreateData = {
       payload?: {
         [key: string]: unknown
       }
-      platform: string
+      platform:
+        | "slack"
+        | "telegram"
+        | "discord"
+        | "feishu"
+        | "whatsapp"
+        | "googlechat"
+        | "msteams"
+        | "line"
+        | "matrix"
+        | "mattermost"
+        | "signal"
+        | "wecom"
+        | "dingtalk"
+        | "clickclack"
+        | "imessage"
+        | "irc"
+        | "nextcloud-talk"
+        | "nostr"
+        | "qqbot"
+        | "raft"
+        | "reef"
+        | "sms"
+        | "synology-chat"
+        | "tlon"
+        | "twitch"
+        | "zalo"
+        | "zalouser"
       thread: string
     }
     checks?: {

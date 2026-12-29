@@ -11391,7 +11391,34 @@ export class Global2 extends HeyApiClient {
           payload?: {
             [key: string]: unknown
           }
-          platform: string
+          platform:
+            | "slack"
+            | "telegram"
+            | "discord"
+            | "feishu"
+            | "whatsapp"
+            | "googlechat"
+            | "msteams"
+            | "line"
+            | "matrix"
+            | "mattermost"
+            | "signal"
+            | "wecom"
+            | "dingtalk"
+            | "clickclack"
+            | "imessage"
+            | "irc"
+            | "nextcloud-talk"
+            | "nostr"
+            | "qqbot"
+            | "raft"
+            | "reef"
+            | "sms"
+            | "synology-chat"
+            | "tlon"
+            | "twitch"
+            | "zalo"
+            | "zalouser"
           thread: string
         }
         checks?: {
@@ -11915,7 +11942,34 @@ export class Task extends HeyApiClient {
           payload?: {
             [key: string]: unknown
           }
-          platform: string
+          platform:
+            | "slack"
+            | "telegram"
+            | "discord"
+            | "feishu"
+            | "whatsapp"
+            | "googlechat"
+            | "msteams"
+            | "line"
+            | "matrix"
+            | "mattermost"
+            | "signal"
+            | "wecom"
+            | "dingtalk"
+            | "clickclack"
+            | "imessage"
+            | "irc"
+            | "nextcloud-talk"
+            | "nostr"
+            | "qqbot"
+            | "raft"
+            | "reef"
+            | "sms"
+            | "synology-chat"
+            | "tlon"
+            | "twitch"
+            | "zalo"
+            | "zalouser"
           thread: string
         }
         checks?: {
@@ -15400,6 +15454,8 @@ export class Permission extends HeyApiClient {
 
   /**
    * Decide a pending permission request
+   *
+   * Commit an operator decision against the single-slot permission ledger. Idempotent winner-resolution contract: returns HTTP 200 with the authoritative winning Resolution (including outcomeStatus for resolved, cancelled, or stale requests) and sets x-opencorvus-permission-disposition to committed, replayed, conflict, cancelled, or stale.
    */
   public reply<ThrowOnError extends boolean = false>(
     parameters: {

@@ -43206,6 +43206,7 @@
                   "attachments": {
                     "default": [],
                     "items": {
+                      "additionalProperties": false,
                       "properties": {
                         "data": {
                           "type": "string"
@@ -43724,6 +43725,16 @@
               }
             },
             "description": "Bound task or accepted control conversation is no longer available"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentInvalidImageError"
+                }
+              }
+            },
+            "description": "Invalid or unreadable image attachment"
           },
           "502": {
             "content": {
@@ -50956,19 +50967,17 @@
         "operationId": "experimental.eventschedule.create",
         "parameters": [
           {
-            "description": "Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.",
-            "in": "query",
-            "name": "directory",
+            "description": "Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.",
+            "in": "header",
+            "name": "x-opencorvus-directory",
             "required": false,
             "schema": {
               "type": "string"
             }
           },
           {
-            "description": "Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.",
-            "in": "header",
-            "name": "x-opencorvus-directory",
-            "required": false,
+            "in": "query",
+            "name": "directory",
             "schema": {
               "type": "string"
             }
@@ -53178,19 +53187,17 @@
         "operationId": "experimental.workspace.list",
         "parameters": [
           {
-            "description": "Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.",
-            "in": "query",
-            "name": "directory",
+            "description": "Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.",
+            "in": "header",
+            "name": "x-opencorvus-directory",
             "required": false,
             "schema": {
               "type": "string"
             }
           },
           {
-            "description": "Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.",
-            "in": "header",
-            "name": "x-opencorvus-directory",
-            "required": false,
+            "in": "query",
+            "name": "directory",
             "schema": {
               "type": "string"
             }
@@ -53216,6 +53223,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
                       "$ref": "#/components/schemas/InvalidDirectoryError"
                     },
                     {
@@ -53231,7 +53241,7 @@
                 }
               }
             },
-            "description": "Invalid project directory selector"
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -53660,6 +53670,33 @@
             },
             "description": "Workspace identity or lifecycle conflict"
           },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "WorktreeNotGitError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Worktrees require a Git project"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -54041,19 +54078,17 @@
         "operationId": "worktree.list",
         "parameters": [
           {
-            "description": "Project directory for project-scoped routes. Every project-scoped request must supply either ?directory= or the x-opencorvus-directory request header, or it fails with 400 DirectoryRequiredError.",
-            "in": "query",
-            "name": "directory",
+            "description": "Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.",
+            "in": "header",
+            "name": "x-opencorvus-directory",
             "required": false,
             "schema": {
               "type": "string"
             }
           },
           {
-            "description": "Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.",
-            "in": "header",
-            "name": "x-opencorvus-directory",
-            "required": false,
+            "in": "query",
+            "name": "directory",
             "schema": {
               "type": "string"
             }
@@ -54079,6 +54114,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
                       "$ref": "#/components/schemas/InvalidDirectoryError"
                     },
                     {
@@ -54094,7 +54132,7 @@
                 }
               }
             },
-            "description": "Invalid project directory selector"
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -67260,6 +67298,7 @@
                   "attachments": {
                     "default": [],
                     "items": {
+                      "additionalProperties": false,
                       "properties": {
                         "data": {
                           "type": "string"
@@ -67745,6 +67784,16 @@
               }
             },
             "description": "Bound task or accepted control conversation is no longer available"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentInvalidImageError"
+                }
+              }
+            },
+            "description": "Invalid or unreadable image attachment"
           },
           "502": {
             "content": {
@@ -95722,8 +95771,11 @@
                     "type": "object"
                   },
                   "channelBinding": {
+                    "additionalProperties": false,
                     "properties": {
                       "channel": {
+                        "minLength": 1,
+                        "pattern": "\\S",
                         "type": "string"
                       },
                       "payload": {
@@ -95734,9 +95786,40 @@
                         "type": "object"
                       },
                       "platform": {
+                        "enum": [
+                          "slack",
+                          "telegram",
+                          "discord",
+                          "feishu",
+                          "whatsapp",
+                          "googlechat",
+                          "msteams",
+                          "line",
+                          "matrix",
+                          "mattermost",
+                          "signal",
+                          "wecom",
+                          "dingtalk",
+                          "clickclack",
+                          "imessage",
+                          "irc",
+                          "nextcloud-talk",
+                          "nostr",
+                          "qqbot",
+                          "raft",
+                          "reef",
+                          "sms",
+                          "synology-chat",
+                          "tlon",
+                          "twitch",
+                          "zalo",
+                          "zalouser"
+                        ],
                         "type": "string"
                       },
                       "thread": {
+                        "minLength": 1,
+                        "pattern": "\\S",
                         "type": "string"
                       }
                     },
@@ -114066,6 +114149,7 @@
     },
     "/permission/{requestID}/reply": {
       "post": {
+        "description": "Commit an operator decision against the single-slot permission ledger. Idempotent winner-resolution contract: returns HTTP 200 with the authoritative winning Resolution (including outcomeStatus for resolved, cancelled, or stale requests) and sets x-opencorvus-permission-disposition to committed, replayed, conflict, cancelled, or stale.",
         "operationId": "permission.reply",
         "parameters": [
           {
@@ -114159,7 +114243,7 @@
                 }
               }
             },
-            "description": "Committed permission decision"
+            "description": "Authoritative permission resolution (check x-opencorvus-permission-disposition for committed, replayed, conflict, cancelled, or stale)"
           },
           "400": {
             "content": {
@@ -147120,8 +147204,11 @@
                     "type": "object"
                   },
                   "channelBinding": {
+                    "additionalProperties": false,
                     "properties": {
                       "channel": {
+                        "minLength": 1,
+                        "pattern": "\\S",
                         "type": "string"
                       },
                       "payload": {
@@ -147132,9 +147219,40 @@
                         "type": "object"
                       },
                       "platform": {
+                        "enum": [
+                          "slack",
+                          "telegram",
+                          "discord",
+                          "feishu",
+                          "whatsapp",
+                          "googlechat",
+                          "msteams",
+                          "line",
+                          "matrix",
+                          "mattermost",
+                          "signal",
+                          "wecom",
+                          "dingtalk",
+                          "clickclack",
+                          "imessage",
+                          "irc",
+                          "nextcloud-talk",
+                          "nostr",
+                          "qqbot",
+                          "raft",
+                          "reef",
+                          "sms",
+                          "synology-chat",
+                          "tlon",
+                          "twitch",
+                          "zalo",
+                          "zalouser"
+                        ],
                         "type": "string"
                       },
                       "thread": {
+                        "minLength": 1,
+                        "pattern": "\\S",
                         "type": "string"
                       }
                     },
