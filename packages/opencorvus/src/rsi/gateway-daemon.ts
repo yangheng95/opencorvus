@@ -7,6 +7,7 @@ import { RsiOperationStore as Store, withRsiLease, type Command, type Operation 
 import { RsiPublicationAuthority } from "./publication-authority"
 import { RsiRecovery } from "./recovery"
 import { RsiDomainError } from "./types"
+import { assertMutationIdentity } from "./contracts/mutations"
 import { assertControlLeaseInTransaction } from "@/engine/control-lease"
 import { runWithInitializedIndependentProject } from "@/project/independent-project-execution"
 import { ProjectInstanceContext } from "@/project/instance-context"
@@ -600,9 +601,7 @@ export namespace GatewayRsiDaemon {
   }
   export async function submit(kind: string, request: Command, wait = false) {
     if (shutdown || settling) throw new RsiDomainError("provider_unavailable")
-    if (request.scope === "project" && !request.projectID?.trim()) throw new RsiDomainError("project_identity_required")
-    if (request.projectID && request.projectID !== request.projectID.trim()) throw new RsiDomainError("invalid_request")
-    if (request.scope === "global" && request.projectID !== null) throw new RsiDomainError("invalid_request")
+    assertMutationIdentity(request)
     if (request.projectID) resolveRegisteredProject({ projectID: request.projectID })
     if (GenomeRepository.isFactoryMode()) throw new RsiDomainError("factory_mode_locked")
     if (kind === "evolve") {

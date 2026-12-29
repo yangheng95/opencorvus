@@ -5,6 +5,7 @@
 
 import { and, asc, Database, eq, isNull, NotFoundError } from "@/storage/db"
 import { NamedError } from "@opencorvus-ai/util/error"
+import { unicodeSimpleCaseFold } from "@opencorvus-ai/util/unicode-search"
 import z from "zod"
 import { Identifier } from "@/id/id"
 import { ProjectInstanceContext } from "@/project/instance-context"
@@ -94,7 +95,7 @@ export function createNote(input: { content: string; projectID?: string }): Crea
 
 export function listNotes(input?: { projectID?: string; query?: string }): QuickNoteItem[] {
   const projectID = resolveProjectScope(input?.projectID)
-  const query = input?.query?.trim().toLowerCase()
+  const query = unicodeSimpleCaseFold(input?.query?.trim() ?? "")
   const items = Database.use((db) =>
     db
       .select()
@@ -106,7 +107,7 @@ export function listNotes(input?: { projectID?: string; query?: string }): Quick
   )
   if (!query) return items
   return items.filter(
-    (item) => item.content.toLowerCase().includes(query) || item.summary.toLowerCase().includes(query),
+    (item) => unicodeSimpleCaseFold(item.content).includes(query) || unicodeSimpleCaseFold(item.summary).includes(query),
   )
 }
 

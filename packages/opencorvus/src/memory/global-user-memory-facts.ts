@@ -1,6 +1,7 @@
 import { GlobalMemoryTokenLimit } from "@/config/schema"
 import z from "zod"
 import { GLOBAL_USER_MEMORY_NOTE_MAX_LENGTH } from "@opencorvus-ai/transport-protocol"
+import { unicodeSimpleCaseFold } from "@opencorvus-ai/util/unicode-search"
 import { Identifier } from "@/id/id"
 import { memorySession } from "./global-source"
 import { ProjectTable, registeredProject, belongsToRegisteredProject } from "@/project/project.sql"
@@ -321,12 +322,12 @@ export function projectGlobalNotesPage(
   notesNextCursor: GlobalUserMemoryNotesCursor | null
 } {
   const limit = Math.max(1, Math.min(200, Math.trunc(options?.limit ?? 100)))
-  const search = options?.search?.trim().toLowerCase()
+  const search = unicodeSimpleCaseFold(options?.search?.trim() ?? "")
   const ordered = activeNotes
     .map(noteRecord)
     .sort((a, b) => b.timeCreated - a.timeCreated || (b.id < a.id ? -1 : b.id > a.id ? 1 : 0))
   const filtered = search
-    ? ordered.filter((item) => item.content.toLowerCase().includes(search))
+    ? ordered.filter((item) => unicodeSimpleCaseFold(item.content).includes(search))
     : ordered
   const notesTotal = filtered.length
   const cursorTime = options?.cursorTimeCreated

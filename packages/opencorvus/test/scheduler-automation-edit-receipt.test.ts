@@ -16,7 +16,7 @@ test("public scheduled edits recover the exact accepted revision across scopes, 
   await using second = await memoryProject("automation-edit-second")
   const firstProjectID = await Instance.provideProjectIdentity({ directory: first.path, fn: () => Instance.project.id })
   const secondProjectID = await Instance.provideProjectIdentity({ directory: second.path, fn: () => Instance.project.id })
-  const session = await Instance.provideProjectIdentity({ directory: second.path, fn: () => Session.create({ kind: "root" }) })
+  const session = await Instance.provideProjectIdentity({ directory: second.path, fn: () => Session.create({ kind: "assistant" }) })
   const app = new Hono().onError(serverErrorResponse).route("/global", GlobalRoutes())
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch })
   async function request<T>(route: string, method = "GET", body?: object): Promise<{ status: number; body: T }> {

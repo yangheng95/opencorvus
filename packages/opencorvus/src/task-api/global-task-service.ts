@@ -1,5 +1,6 @@
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
+import { requestIdentitySources } from "@/server/error-handler"
 import { InstanceBootstrap } from "@/project/bootstrap"
 import { Instance } from "@/project/instance"
 import { createTask, preflightGlobalTaskCreation } from "./creation"
@@ -90,7 +91,7 @@ export namespace GlobalTaskService {
     const requestID = input.requestID?.trim()
     if (!requestID) {
       throw new GlobalTaskRequestIdentityRequiredError({
-        message: "Global Task creation requires requestID or x-opencorvus-request-id",
+        message: `Global Task creation requires ${requestIdentitySources}`,
       })
     }
     const requestContract = globalTaskCreateInputContract(input)

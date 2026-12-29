@@ -1,4 +1,5 @@
 import { local } from "../interactive/i18n"
+import { CliValidationTypeError } from "../error"
 import { coerceSingleString, parseCliPositiveInt } from "./attach-options"
 import { ExitCode } from "../exit"
 import { Server } from "../../server/server"
@@ -68,7 +69,7 @@ function startupReceipt(args: ServeOptions) {
   const occurrenceID = coerceSingleString("--startup-occurrence")(args["startup-occurrence"])
   if (target === undefined && occurrenceID === undefined) return
   if (!target || !occurrenceID) {
-    throw new TypeError(local(
+    throw new CliValidationTypeError(local(
       "--startup-receipt and --startup-occurrence must be provided together",
       "--startup-receipt 和 --startup-occurrence 必须同时提供",
     ))
@@ -83,7 +84,7 @@ function managedLifecycleInput(args: ServeOptions) {
   })
   const watchdogIntervalMilliseconds = parseCliPositiveInt(args["watchdog-interval-ms"], "--watchdog-interval-ms")
   if (!parent && watchdogIntervalMilliseconds !== undefined) {
-    throw new TypeError(local(
+    throw new CliValidationTypeError(local(
       "--watchdog-interval-ms requires --parent-pid and --parent-process-instance-id",
       "--watchdog-interval-ms 需要同时提供 --parent-pid 和 --parent-process-instance-id",
     ))

@@ -16,7 +16,7 @@ import { RsiAuditLog, type RecordRsiAuditInput } from "./audit-log"
 import { RsiConversation } from "./conversation"
 import { projectRsiOperation, projectRsiOperations } from "./operation-view"
 import { RsiBudgetLedger, type RsiAccountingContext } from "./budget-ledger"
-import { canonicalRsiRequest } from "./contracts/mutations"
+import { assertMutationIdentity, canonicalRsiRequest } from "./contracts/mutations"
 import { daemonLimits } from "./kernel-limits"
 import { EvaluationPlan, verifierRevision } from "./evaluation-plan"
 import { admitWindow } from "./trace-projection"
@@ -35,6 +35,9 @@ import {
 export type Operation = typeof Ops.$inferSelect
 export type OperationContext = RsiAccountingContext & { signal: AbortSignal; op: Operation }
 export type Command = RsiMutation & Record<string, unknown>
+// Programmatic producers can compute scope and projectID independently.
+// Admission validates the pair before deriving the persisted scope key.
+type EnqueueInput = Pick<RsiMutation, keyof RsiMutation> & Record<string, unknown>
 type LocalJob = { abort: AbortController; promise: Promise<void>; fence?: ControlLeaseFence }
 const jobs = new Map<string, LocalJob>()
 let stopping = false
@@ -196,13 +199,12 @@ export namespace RsiOperationStore {
   }
   export function enqueue(
     kind: string,
-    request: Command,
+    request: EnqueueInput,
     correlationID: string = crypto.randomUUID(),
     validate?: (db: Database.TxOrDb, now: number) => void,
   ) {
     if (stopping) throw new RsiDomainError("provider_unavailable")
-    if (request.scope === "project" && !request.projectID) throw new RsiDomainError("project_identity_required")
-    if (request.scope === "global" && request.projectID !== null) throw new RsiDomainError("invalid_request")
+    assertMutationIdentity(request)
     const scope_key = rsiScopeKey(request.scope, request.projectID)
     if (request.expected.scopeKey !== scope_key) throw new RsiDomainError("invalid_request")
     const identity = canonicalRsiRequest(kind, request)
