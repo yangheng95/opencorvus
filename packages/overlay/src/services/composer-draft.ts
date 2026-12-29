@@ -1,4 +1,5 @@
 import { type Quotation } from "./quotation"
+import { ApiError } from "./api-request"
 import { randomUUID } from "../utils/random-id"
 import { composerMentionDirectiveRanges, setComposerMentionDirectiveSelected } from "./composer-mention"
 import {
@@ -335,6 +336,11 @@ export function clearComposerDraftRevision(revision: ComposerDraftRevision): Pro
     delete next[revision.key]
     return { records: next, value: true }
   })
+}
+
+/** Client-rejected 4xx submissions cannot succeed by replaying the same messageID. */
+export function shouldForgetComposerSubmission(error: unknown): boolean {
+  return error instanceof ApiError && error.status >= 400 && error.status < 500
 }
 
 /** A confirmed operator cancellation retires its retry identity, preserving prose. */

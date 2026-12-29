@@ -11,8 +11,8 @@ import { resolveProjectModel } from "../services/composer-model"
 import { showAppDialog } from "../services/app-dialog"
 import {
   composerDraftStore, composerDraftKey, composerDraftText, composerQuotation, setComposerDraft, setComposerQuotation,
-  captureComposerDraftRevision, clearComposerDraftRevision, composerSubmission, sameComposerDraftRevision,
-  type ComposerDraftRevision,
+  captureComposerDraftRevision, clearComposerDraftRevision, composerSubmission, forgetComposerSubmission,
+  sameComposerDraftRevision, shouldForgetComposerSubmission, type ComposerDraftRevision,
 } from "../services/composer-draft"
 import { quotedPrompt, type Quotation } from "../services/quotation"
 import { subscribeWorkLedgerChanges } from "../services/sse"
@@ -550,11 +550,13 @@ export function createSideChatSession(props: {
     }
     setSending(true)
     setError("")
+    let submittedMessageID: string | undefined
     try {
       const catalog = command.kind === "slash" ? await loadServerSlashCommands(target.directory, authority) : []
       if (!owns() || readyConfig() !== submissionConfig) return
       const dispatch = sideChatDispatch(target, command, catalog, submissionConfig.model, variant, quoted)
       const submission = await composerSubmission(draftKey, quotedPrompt(text, quoted))
+      submittedMessageID = submission.messageID
       if (!owns() || readyConfig() !== submissionConfig) return
       const revision = captureComposerDraftRevision(draftKey)
       scrollToLatest()
@@ -572,6 +574,9 @@ export function createSideChatSession(props: {
       )
         await clearComposerDraftRevision(revision)
     } catch (error) {
+      if (submittedMessageID && shouldForgetComposerSubmission(error) && isApiAuthorityCurrent(authority)) {
+        forgetComposerSubmission(draftKey, submittedMessageID)
+      }
       if (owns()) report(command.kind === "slash" ? classifyComposerCommandError(command.name, error) : error)
     } finally {
       if (owns()) {

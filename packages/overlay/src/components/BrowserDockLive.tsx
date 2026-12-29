@@ -511,18 +511,41 @@ export function BrowserLiveChrome(props: {
         </Feedback>
       </Show>
       <Show when={live.capture()}>
-        {(shot) => <div class="browser-live-row browser-live-shot" data-ui="browser-preview-screenshot-bar">
-          <img alt={shot().filename} src={`data:image/png;base64,${shot().dataBase64}`} />
-          <Button type="button" tone="neutral" variant="outline" size="sm" onClick={() => live.sendCapture(shot())}>
-            {t("browser_preview.live.send")}
-          </Button>
-          <a class="browser-live-shot__link" download={shot().filename} href={`data:image/png;base64,${shot().dataBase64}`}>
-            {t("browser_preview.live.download")}
-          </a>
-          <Button type="button" tone="neutral" variant="ghost" size="icon" title={t("common.dismiss")} aria-label={t("common.dismiss")} onClick={live.clearCapture}>
-            <Icon name="close" size="compact" />
-          </Button>
-        </div>}
+        {(shot) => {
+          const originTitle = () => shot().title.trim() || shot().url
+          const originUrl = () => shot().url.trim()
+          const showSeparateUrl = () => Boolean(shot().title.trim() && originUrl() && shot().title.trim() !== originUrl())
+          const stalePage = () => {
+            const active = live.current()
+            return Boolean(active && (active.tabId !== shot().tabId || active.url !== shot().url))
+          }
+          return (
+            <div
+              class="browser-live-row browser-live-shot"
+              data-ui="browser-preview-screenshot-bar"
+              data-stale-page={stalePage() ? "true" : undefined}
+            >
+              <img alt={originTitle()} src={`data:image/png;base64,${shot().dataBase64}`} />
+              <div class="browser-live-shot__meta" data-ui="browser-preview-screenshot-origin" title={originUrl() || originTitle()}>
+                <span class="browser-live-shot__title">{originTitle()}</span>
+                <Show when={showSeparateUrl()}>
+                  <span class="browser-live-shot__url">{originUrl()}</span>
+                </Show>
+              </div>
+              <div class="browser-live-shot__actions">
+                <Button type="button" tone="neutral" variant="outline" size="sm" onClick={() => live.sendCapture(shot())}>
+                  {t("browser_preview.live.send")}
+                </Button>
+                <a class="browser-live-shot__link" download={shot().filename} href={`data:image/png;base64,${shot().dataBase64}`}>
+                  {t("browser_preview.live.download")}
+                </a>
+                <Button type="button" tone="neutral" variant="ghost" size="icon" title={t("common.dismiss")} aria-label={t("common.dismiss")} onClick={live.clearCapture}>
+                  <Icon name="close" size="compact" />
+                </Button>
+              </div>
+            </div>
+          )
+        }}
       </Show>
     </>
   )

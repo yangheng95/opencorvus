@@ -217,7 +217,7 @@
   justify-content: center;
   flex: 0 0 calc(96px * var(--ui-scale));
   min-width: 0;
-  max-height: 24%;
+  min-height: calc(96px * var(--ui-scale));
   border-top: var(--oc-border-width) solid var(--divider-soft);
   background: var(--chat-canvas);
 }

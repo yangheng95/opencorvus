@@ -99,11 +99,31 @@ export function archiveBaseDisplayTitle(row: WorkLedgerItemRow): string {
   return archiveBaseDisplayTitleParts(row).full
 }
 
+function normalizeDisambiguatorToken(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed) return ""
+  return trimmed.startsWith("(") && trimmed.endsWith(")") ? trimmed : `(${trimmed})`
+}
+
 export function archiveDisplayTitleParts(
   row: WorkLedgerItemRow,
   allRows?: readonly WorkLedgerItemRow[],
 ): DisambiguatedTitleParts {
   const parts = archiveBaseDisplayTitleParts(row)
+  const serverDisambiguator = "disambiguator" in row && row.disambiguator
+    ? normalizeDisambiguatorToken(row.disambiguator)
+    : ""
+  if (serverDisambiguator) {
+    if (parts.suffix?.includes(serverDisambiguator) || parts.full.includes(serverDisambiguator)) {
+      return parts
+    }
+    const suffix = parts.suffix ? `${parts.suffix} ${serverDisambiguator}` : serverDisambiguator
+    return {
+      base: parts.base,
+      suffix,
+      full: `${parts.full} ${serverDisambiguator}`,
+    }
+  }
   if (!allRows || allRows.length <= 1) return parts
   const normalized = parts.full.trim()
   const siblings = allRows.filter((candidate) => archiveBaseDisplayTitle(candidate).trim() === normalized)

@@ -30,6 +30,7 @@ import {
   type VcsCommitMessageStreamEvent as VcsCommitMessageEvent,
 } from "@opencorvus-ai/transport-protocol"
 import { activeProjectDirectory, projectScopedPath } from "./project-directory"
+import { resourceAbortReason, shareResourceRead, type SharedResourceRead } from "./shared-resource-read"
 
 // ── Types ──
 
@@ -237,21 +238,64 @@ export function decodeVcsReviewConflictError(error: unknown): VcsReviewConflictE
   return body as VcsReviewConflictError
 }
 
+const VCS_REVIEW_READ_TIMEOUT_MS = 60_000
+const inFlightVcsReads = new Map<string, SharedResourceRead<unknown>>()
+
+function invalidateInFlightVcsReads(directory: string): void {
+  const targetKey = projectDirectoryKey(directory)
+  for (const key of inFlightVcsReads.keys()) {
+    try {
+      const parsed = JSON.parse(key) as [string, number, string]
+      if (parsed[2] === targetKey) inFlightVcsReads.delete(key)
+    } catch {
+      inFlightVcsReads.delete(key)
+    }
+  }
+}
+
+function coalescedVcsRead<T>(
+  endpoint: "vcs/status" | "vcs/log" | "vcs/stash",
+  directory: string,
+  signal?: AbortSignal,
+  authority = captureApiAuthority(),
+): Promise<T> {
+  if (signal?.aborted) return Promise.reject(resourceAbortReason(signal))
+  const key = JSON.stringify([endpoint, authority.revision, projectDirectoryKey(directory)])
+  let active = inFlightVcsReads.get(key) as SharedResourceRead<T> | undefined
+  if (!active || active.signal.aborted) {
+    const shared = shareResourceRead<T>((sharedSignal) =>
+      apiJson<T>(projectScopedPath(endpoint, directory), {
+        authority,
+        signal: sharedSignal,
+        timeoutMilliseconds: VCS_REVIEW_READ_TIMEOUT_MS,
+      }),
+    )
+    const release = () => {
+      if (inFlightVcsReads.get(key) === shared) inFlightVcsReads.delete(key)
+    }
+    void shared.promise.then(release, release)
+    shared.signal.addEventListener("abort", release, { once: true })
+    inFlightVcsReads.set(key, shared as SharedResourceRead<unknown>)
+    active = shared
+  }
+  return active.read(signal)
+}
+
 export const loadVcsStatus = (
   directory: string,
   signal?: AbortSignal,
   authority = captureApiAuthority(),
-) => apiJson<ReviewedFile[]>(projectScopedPath("vcs/status", directory), { authority, signal })
+) => coalescedVcsRead<ReviewedFile[]>("vcs/status", directory, signal, authority)
 export const loadVcsLog = (
   directory: string,
   signal?: AbortSignal,
   authority = captureApiAuthority(),
-) => apiJson<VcsCommitLogEntry[]>(projectScopedPath("vcs/log", directory), { authority, signal })
+) => coalescedVcsRead<VcsCommitLogEntry[]>("vcs/log", directory, signal, authority)
 export const loadVcsStashes = (
   directory: string,
   signal?: AbortSignal,
   authority = captureApiAuthority(),
-) => apiJson<(VcsStashEntry & { oid: string })[]>(projectScopedPath("vcs/stash", directory), { authority, signal })
+) => coalescedVcsRead<(VcsStashEntry & { oid: string })[]>("vcs/stash", directory, signal, authority)
 
 async function gitWrite(directory: string, operation: string, input: object) {
   const authority = captureApiAuthority()
@@ -260,6 +304,7 @@ async function gitWrite(directory: string, operation: string, input: object) {
     method: "POST", authority, headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input), timeoutMilliseconds: null,
   })
+  invalidateInFlightVcsReads(directory)
   if (operation === "branch/create") invalidateVcsBranches()
   await refreshMetaAfterAcceptedMutation("git", directory, authority, epoch)
   return result
@@ -366,6 +411,7 @@ export async function switchVcsBranch(
     const switched = await reconcileInterruptedBranchSwitch(requested, directory, authority).catch(() => false)
     if (!switched) throw error
   }
+  invalidateInFlightVcsReads(directory)
   invalidateVcsBranches()
   await refreshMetaAfterAcceptedMutation("switch-branch", directory, authority, selectionEpoch)
 }
@@ -476,6 +522,7 @@ export async function commitVcsChanges(
     body: JSON.stringify({ ...input, message: requested }),
     timeoutMilliseconds: null,
   })
+  invalidateInFlightVcsReads(directory)
   await refreshMetaAfterAcceptedMutation("commit", directory, authority, selectionEpoch)
   return result
 }
@@ -493,6 +540,7 @@ export async function pushVcsBranch(
     body: JSON.stringify(input),
     timeoutMilliseconds: null,
   })
+  invalidateInFlightVcsReads(directory)
   await refreshMetaAfterAcceptedMutation("push", directory, authority, selectionEpoch)
 }
 

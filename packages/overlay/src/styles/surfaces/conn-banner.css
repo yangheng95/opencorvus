@@ -105,6 +105,12 @@ body:has(.conn-banner) .chat[data-empty-chat-home="true"] .chat-message-pane > .
   );
 }
 
+body:has(.conn-banner) :is(.mission-board-activity, .artifact-space-activity) {
+  padding-block-start: calc(var(--ui-conn-banner-clearance) + var(--ui-gap-md));
+  background: var(--chat-canvas);
+  box-sizing: border-box;
+}
+
 .memory-banner-host {
   display: flex;
   flex-direction: column;

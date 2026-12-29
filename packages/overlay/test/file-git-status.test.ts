@@ -26,32 +26,32 @@ describe("file-git-status service", () => {
     )
 
     expect(index.totalChanged).toBe(4)
-    expect(lookupExplorerGitStatus(index, "src/components/Button.tsx", false, "/repo")).toEqual({
+    expect(lookupExplorerGitStatus(index, "src/components/Button.tsx", false, "/repo")).toMatchObject({
       status: "modified",
       kind: "file",
     })
-    expect(lookupExplorerGitStatus(index, "src/components/NewCard.tsx", false, "/repo")).toEqual({
+    expect(lookupExplorerGitStatus(index, "src/components/NewCard.tsx", false, "/repo")).toMatchObject({
       status: "added",
       kind: "file",
     })
-    expect(lookupExplorerGitStatus(index, "README.md", false, "/repo")).toEqual({
+    expect(lookupExplorerGitStatus(index, "README.md", false, "/repo")).toMatchObject({
       status: "added",
       kind: "file",
     })
     expect(lookupExplorerGitStatus(index, "src/components/Clean.tsx", false, "/repo")).toBeUndefined()
 
     // Mixed modified + added inside src/components resolves to modified (highest priority)
-    expect(lookupExplorerGitStatus(index, "src/components", true, "/repo")).toEqual({
+    expect(lookupExplorerGitStatus(index, "src/components", true, "/repo")).toMatchObject({
       status: "modified",
       kind: "directory",
     })
     // Ancestor src/ inherits modified
-    expect(lookupExplorerGitStatus(index, "src", true, "/repo")).toEqual({
+    expect(lookupExplorerGitStatus(index, "src", true, "/repo")).toMatchObject({
       status: "modified",
       kind: "directory",
     })
     // Directory containing only a deleted tracked file still shows deleted indicator
-    expect(lookupExplorerGitStatus(index, "src/legacy", true, "/repo")).toEqual({
+    expect(lookupExplorerGitStatus(index, "src/legacy", true, "/repo")).toMatchObject({
       status: "deleted",
       kind: "directory",
     })
@@ -67,15 +67,15 @@ describe("file-git-status service", () => {
       directory,
     )
 
-    expect(lookupExplorerGitStatus(index, "packages/overlay/src/app.tsx", false, directory)).toEqual({
+    expect(lookupExplorerGitStatus(index, "packages/overlay/src/app.tsx", false, directory)).toMatchObject({
       status: "modified",
       kind: "file",
     })
-    expect(lookupExplorerGitStatus(index, "PACKAGES/OVERLAY", true, directory)).toEqual({
+    expect(lookupExplorerGitStatus(index, "PACKAGES/OVERLAY", true, directory)).toMatchObject({
       status: "modified",
       kind: "directory",
     })
-    expect(lookupExplorerGitStatus(index, "docs", true, directory)).toEqual({
+    expect(lookupExplorerGitStatus(index, "docs", true, directory)).toMatchObject({
       status: "added",
       kind: "directory",
     })

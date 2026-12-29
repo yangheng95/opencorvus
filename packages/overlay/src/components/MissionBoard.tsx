@@ -11,7 +11,6 @@ import { ComboboxControl } from "./ui/ComboboxControl"
 import { matchesSearchTerms } from "../services/text-search"
 import { SearchField } from "./ui/SearchField"
 import { Feedback } from "./ui/Feedback"
-import { appStore } from "../store/app"
 import { MissionDraftEditDialog } from "./MissionDraftEditDialog"
 import { SegmentedControl } from "./ui/SegmentedControl"
 import { captureApiAuthority, assertApiAuthorityCurrent } from "../services/api"
@@ -26,7 +25,7 @@ export function MissionBoard(props: MissionBoardProps) {
     pendingAction, actionError, setActionError, dispatchOpenIssue, setDispatchOpenIssue, editingDraft, setEditingDraft, laneHeadings, projectContextID,
     searchHintID, currentSavedDraftReceipt, missionDisplayTitle, missionDisplayTitleParts, projectContexts, editingDraftProjectLabel, projectOptions,
     selectedProject, projectDirectory, visibleMissions, hasAcceptedBoard, canBrowseSearchResults,
-    searchNavigation, laneMissions, filtersActive, resetFilters, readBusy, showReadIssue, openCreateDialog,
+    searchNavigation, laneMissions, filtersActive, resetFilters, backendOffline, readBusy, showReadIssue, openCreateDialog,
     recordDraftSave, saveDraftEdit, refreshRead, retryRead, changeLayout, jumpToLane, dispatchMission,
     deleteMission,
   } = createMissionBoardModel(props)
@@ -260,7 +259,7 @@ export function MissionBoard(props: MissionBoardProps) {
             </Button>
           }
         >
-          {!appStore.connected
+          {backendOffline()
             ? t("connection.banner_backend_offline")
             : t(missionBoardStore.accepted ? "mission_board.refresh_failed" : "mission_board.load_failed")}
         </Feedback>

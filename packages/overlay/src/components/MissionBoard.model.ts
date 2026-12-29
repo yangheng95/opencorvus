@@ -14,6 +14,8 @@ import { type MissionCreateRequest, type MissionManualCreateRequest } from "./Mi
 import { matchesSearchTerms } from "../services/text-search"
 import { createSearchResultNavigation } from "./ui/SearchField"
 import { appStore } from "../store/app"
+import { messageStore } from "../store/messages"
+import { connectionPresentation } from "../utils/connection-presentation"
 import { type MissionDraftEditTarget } from "./MissionDraftEditDialog"
 import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import {
@@ -264,8 +266,10 @@ export function createMissionBoardModel(props: MissionBoardProps) {
       if (mounted && searchInput?.isConnected) searchInput.focus()
     })
   }
+  const backendOffline = () =>
+    connectionPresentation(appStore.connectionStatus, messageStore.sseStatus).status === "offline"
   const readBusy = () => missionBoardStore.loading || retryingRead()
-  const showReadIssue = () => retryingRead() || Boolean(missionBoardStore.error) || (!appStore.connected && !readBusy())
+  const showReadIssue = () => retryingRead() || Boolean(missionBoardStore.error) || (backendOffline() && !readBusy())
 
   function openCreateDialog(trigger: HTMLButtonElement): void {
     createReturnFocus = () => trigger
@@ -515,7 +519,7 @@ export function createMissionBoardModel(props: MissionBoardProps) {
     pendingAction, actionError, setActionError, dispatchOpenIssue, setDispatchOpenIssue, editingDraft, setEditingDraft, laneHeadings, projectContextID,
     searchHintID, currentSavedDraftReceipt, missionDisplayTitle, missionDisplayTitleParts, projectContexts, editingDraftProjectLabel, projectOptions,
     selectedProject, projectDirectory, visibleMissions, hasAcceptedBoard, canBrowseSearchResults,
-    searchNavigation, laneMissions, filtersActive, resetFilters, readBusy, showReadIssue, openCreateDialog,
+    searchNavigation, laneMissions, filtersActive, resetFilters, backendOffline, readBusy, showReadIssue, openCreateDialog,
     recordDraftSave, saveDraftEdit, refreshRead, retryRead, changeLayout, jumpToLane, dispatchMission,
     deleteMission,
   }

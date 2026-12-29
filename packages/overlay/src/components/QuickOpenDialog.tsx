@@ -3,6 +3,7 @@ import { fileIconName } from "../utils/file-icon"
 import { localeTag, t } from "../utils/i18n"
 import { isImeKeyboardEvent, isPlainEscapeKey, resolveClearableSearchEscape } from "../utils/keyboard"
 import { splitHighlightSegments } from "../utils/quick-open-query"
+import { localizedSymbolKindLabel } from "../utils/symbol-kind"
 import { Button } from "./ui/Button"
 import { clearPendingModalOpener, Dialog, handoffClosingModalOpener, hasActiveModalDialog } from "./ui/Dialog"
 import { Feedback } from "./ui/Feedback"
@@ -26,6 +27,14 @@ export function QuickOpenDialog() {
     candidates, activeOptionID, moveSelection, close, selectCandidate, jumpInActiveFile,
     selectActiveIndex, QUICK_OPEN_LISTBOX_ID, quickOpenOptionID,
   } = controller
+  const footerHint = createMemo(() => {
+    const hint = t("quick_open.hint")
+    if (parsedQuery().mode === "file") return hint
+    return hint
+      .split(" · ")
+      .filter((segment) => !segment.includes("Alt+Enter"))
+      .join(" · ")
+  })
   return (
     <Dialog
       id="quickOpenDialog"
@@ -335,7 +344,7 @@ export function QuickOpenDialog() {
                             onFocus={() => setSelectedIndex(index())}
                             onClick={() => jumpInActiveFile(sym.line)}
                           >
-                            <span class="quick-open-symbol__kind">{sym.detail || sym.kind}</span>
+                            <span class="quick-open-symbol__kind">{localizedSymbolKindLabel(sym.kind, sym.detail)}</span>
                             <span class="quick-open-item__name">{sym.name}</span>
                             <span class="quick-open-item__badge">L{sym.line.toLocaleString(localeTag())}</span>
                           </button>
@@ -401,7 +410,7 @@ export function QuickOpenDialog() {
           </Show>
         </div>
         <footer class="quick-open-footer">
-          <span>{t("quick_open.hint")}</span>
+          <span>{footerHint()}</span>
         </footer>
       </div>
     </Dialog>

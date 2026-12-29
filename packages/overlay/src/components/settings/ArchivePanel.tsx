@@ -462,6 +462,10 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
             { inactive: row.taskStats.inactive, total: row.taskStats.total },
           )}`
         : undefined
+    const savedRequest =
+      row.kind === "mission" && row.pendingPromptText?.trim()
+        ? `${t("mission.conversation.saved_request")} · ${row.pendingPromptText.replace(/\s+/g, " ").trim().slice(0, 140)}`
+        : ""
     const message = [
       row.kind === "mission"
         ? t("mission_board.delete.confirm", { title: confirmTitle })
@@ -469,7 +473,8 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
       "",
       `${kindLabel(row)} · ${archiveProjectName(row)}`,
       ...(childTaskScope ? [childTaskScope] : []),
-      row.directory,
+      ...(savedRequest ? [savedRequest] : []),
+      ...(row.directory ? [row.directory] : []),
     ].join("\n")
     let confirmed = false
     try {

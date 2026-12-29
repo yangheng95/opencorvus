@@ -116,6 +116,10 @@
   color: var(--diff-del-fg);
 }
 
+.oc-file-row[data-git-status="conflicted"][data-git-status-scope="file"]:not([data-ignored="true"]) .oc-file-row__name {
+  color: var(--bad);
+}
+
 .oc-file-row__git-status {
   display: inline-flex;
   align-items: center;

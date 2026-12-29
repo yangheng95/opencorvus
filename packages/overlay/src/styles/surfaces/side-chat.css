@@ -94,9 +94,16 @@
 .side-chat-panel > .oc-feedback {
   margin: var(--ui-gap-md) var(--ui-gap-lg) 0;
   flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
   gap: var(--ui-gap-md);
   flex: 0 1 auto;
   max-height: min(42%, calc(280px * var(--ui-scale)));
+  overflow: hidden;
+}
+.side-chat-panel > .oc-feedback .oc-feedback__copy {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
 }
 .side-chat-panel > .oc-feedback .oc-feedback__diagnostic {
@@ -105,6 +112,7 @@
   overflow-wrap: anywhere;
 }
 .side-chat-panel > .oc-feedback .oc-feedback__actions {
+  flex: 0 0 auto;
   width: 100%;
   justify-content: flex-start;
   padding-top: var(--ui-gap-sm);

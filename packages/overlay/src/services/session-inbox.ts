@@ -10,7 +10,7 @@ import {
 } from "./api"
 import { directoryScopedPath } from "./task-path"
 import { getSessionConfig } from "./config"
-import { composerSubmission } from "./composer-draft"
+import { composerSubmission, forgetComposerSubmission, shouldForgetComposerSubmission } from "./composer-draft"
 import { randomUUID } from "../utils/random-id"
 import {
   addPendingInboxSubmission,
@@ -198,6 +198,16 @@ export async function enqueueSessionInbox(input: InboxPrompt & {
     const view = acceptMutation(input.sessionID, result, baselineRevision)
     input.onAccepted?.()
     return { ...result, view }
+  } catch (error) {
+    if (
+      input.composerDraftKey &&
+      !input.requestID &&
+      shouldForgetComposerSubmission(error) &&
+      isApiAuthorityCurrent(authority)
+    ) {
+      forgetComposerSubmission(input.composerDraftKey, requestID)
+    }
+    throw error
   } finally {
     if (isApiAuthorityCurrent(authority) &&
         sessionPendingInboxSubmissions(input.sessionID).some(entry => unwrap(entry) === pending)) {

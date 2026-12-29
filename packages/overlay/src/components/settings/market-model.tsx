@@ -146,6 +146,7 @@ export function createMarketModel() {
   let retainedFocusIdentity: PackageIdentity | null = null
   let disposed = false
   let activeInstall: CapturedInstallScope | undefined
+  let inFlightInventoryKey: string | undefined
 
   onCleanup(() => {
     disposed = true
@@ -207,10 +208,28 @@ export function createMarketModel() {
   createEffect(() => {
     marketDirectory()
     captureApiAuthority()
+    inFlightInventoryKey = undefined
     setCatalogTotalCount(null)
     refs.previewReturnFocus = null
     setPreviewEntry(null)
   })
+
+  const refreshBundledInventoryCount = (directory: string, authority: ReturnType<typeof captureApiAuthority>) => {
+    const requestKey = `${authority.revision}\0${directory}`
+    if (inFlightInventoryKey === requestKey) return
+    inFlightInventoryKey = requestKey
+    void loadExpertSquadMarket(directory, { authority, limit: 1 }).then(
+      (page) => {
+        if (inFlightInventoryKey === requestKey) inFlightInventoryKey = undefined
+        if (!disposed && marketDirectory() === directory && isApiAuthorityCurrent(authority)) {
+          setCatalogTotalCount(page.total_count)
+        }
+      },
+      () => {
+        if (inFlightInventoryKey === requestKey) inFlightInventoryKey = undefined
+      },
+    )
+  }
 
   const [marketRead, { refetch: retryMarketRead }] = createResource(marketSource, async (source) => {
     try {
@@ -222,12 +241,14 @@ export function createMarketModel() {
       })
       if (
         !disposed &&
-        marketSource() === source &&
-        isApiAuthorityCurrent(source.authority) &&
-        !source.query &&
-        !source.productPillar
+        marketDirectory() === source.directory &&
+        isApiAuthorityCurrent(source.authority)
       ) {
-        setCatalogTotalCount(page.total_count)
+        if (!source.query && !source.productPillar) {
+          setCatalogTotalCount(page.total_count)
+        } else if (catalogTotalCount() === null) {
+          refreshBundledInventoryCount(source.directory, source.authority)
+        }
       }
       if (
         !disposed &&
@@ -426,7 +447,7 @@ export function createMarketModel() {
       return tc("expert_squad.market_count", total, { count: total.toLocaleString(localeTag()) })
     }
     const result = currentMarketRead()
-    if (result?.kind === "ready") {
+    if (result?.kind === "ready" && !result.source.query && !result.source.productPillar) {
       return tc("expert_squad.market_count", result.count, { count: result.count.toLocaleString(localeTag()) })
     }
     return t(marketSource() ? "expert_squad.market_count_loading" : "expert_squad.market_count_scope_required")
