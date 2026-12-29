@@ -255,13 +255,19 @@ export class ACPSessionManager {
     assertAcpInteractiveSession(session, "session.prompt")
 
     const attached = this.tryGet(sessionId)
+    const persistedOverlay =
+      session.metadata && typeof session.metadata === "object" && !Array.isArray(session.metadata)
+        ? (session.metadata as { configOverlay?: { variant?: unknown } }).configOverlay
+        : undefined
+    const hasPersistedVariant =
+      typeof persistedOverlay?.variant === "string" && persistedOverlay.variant.trim().length > 0
     const state: ACPSessionState = {
       id: sessionId,
       cwd,
       mcpServers,
       createdAt: new Date(session.time.created),
       model: model ?? attached?.model,
-      variant: attached?.variant,
+      variant: hasPersistedVariant ? undefined : attached?.variant,
       modeId,
     }
     log.info("loading_session", sessionLogSummary(state))

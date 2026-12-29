@@ -251,8 +251,9 @@ test("ACP 1.4 routes session configuration, listing, fork and resume in a declar
     const forked = await client.unstable_forkSession({ sessionId: created.sessionId, cwd: project.path })
     expect(typeof forked.sessionId).toBe("string")
     expect(Array.isArray(forked.configOptions)).toBe(true)
+    expect(forked.configOptions?.[0]).toMatchObject({ id: "model", currentValue: "dependabot-local/second/precise" })
     const resumed = await client.resumeSession({ sessionId: forked.sessionId, cwd: project.path })
-    expect(resumed.configOptions?.[0]).toMatchObject({ id: "model", currentValue: "dependabot-local/first" })
+    expect(resumed.configOptions?.[0]).toMatchObject({ id: "model", currentValue: "dependabot-local/second/precise" })
     const persisted = await sdk.session.get(
       { sessionID: forked.sessionId, directory: project.path },
       { throwOnError: true },

@@ -10,6 +10,7 @@ import type { Provider } from "../provider/provider"
 import type { UI } from "./ui"
 import type { AttachError } from "./cmd/attach"
 import type {
+  ImportDeletedSessionFencedError,
   ImportFileInvalidJsonError,
   ImportFileInvalidSnapshotError,
   ImportFileMissingError,
@@ -52,6 +53,7 @@ type CliError = InstanceType<
   | typeof ImportFileInvalidJsonError
   | typeof ImportFileInvalidSnapshotError
   | typeof ImportProjectDirectoryMismatchError
+  | typeof ImportDeletedSessionFencedError
   | typeof InvalidNetworkOptionError
   | typeof MCP.Failed
   | typeof Provider.ModelNotFoundError
@@ -218,6 +220,7 @@ export function FormatError(input: unknown, available: ReadonlySet<string> = ful
     error.name === "ImportFileInvalidJsonError" ||
     error.name === "ImportFileInvalidSnapshotError" ||
     error.name === "ImportProjectDirectoryMismatchError" ||
+    error.name === "ImportDeletedSessionFencedError" ||
     error.name === "CliInvalidNetworkOptionError"
   ) {
     return error.data.message

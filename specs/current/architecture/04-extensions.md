@@ -1923,9 +1923,9 @@ ACP 的主助手可运行集合来自完整的单一 Primary 注册表，普通�
 
 模型及 variant 由会话返回的 `configOptions` 中唯一 `model` select 选项声明，
 通过 `setSessionConfigOption` 更新并返回完整当前选项；值须属于实际投影的模型目录。
-加载和恢复以目标会话身份读取唯一模型解析器，派生以源会话身份读取其根配置覆盖。
-新会话使用项目配置，连接内明确的模型选择继续作为本次请求的显式选择。
-不再提供旧的 model setter 或平行模型状态。MCP（Model Context Protocol，模型上下文协议）
+`setSessionConfigOption` 在确认前通过唯一会话配置权威（`PATCH /session/{sessionID}/config`）原子提交显式模型与可空 variant，并清理同会话下被遮蔽的 per-agent 模型/变体覆盖。
+加载、恢复和派生均以目标会话身份读取唯一模型解析器（派生自动继承源会话的持久 `configOverlay`），不保留平行模型影子状态。
+新会话沿用项目配置；连接内对基线模型的显式空 variant 选择同步清理会话覆盖。MCP（Model Context Protocol，模型上下文协议）
 入站配置支持 stdio、`type: "http"` 对应的 Streamable HTTP 和 `type: "sse"` 对应的事件流端点。
 SDK 新增的 MCP-over-ACP 类型返回
 `RequestError.invalidParams`。

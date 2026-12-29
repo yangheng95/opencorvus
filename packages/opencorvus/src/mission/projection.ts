@@ -11,6 +11,11 @@ import {
   missionStatusSnapshot,
   taskStatusDetailFromBoard,
 } from "@/status/task-status-snapshot"
+import {
+  listTaskConversationAgentSessions,
+  sessionInvocationTopologyForTask,
+  taskExecutionProjectionForTask,
+} from "@/orchestrator/task-event"
 import { readTaskStatusFacts } from "@/workbench/board"
 import { resolveSessionActivityStatus } from "@/session/lifecycle"
 import { MissionID, MissionPendingPrompt, ProductPillarSchema } from "./schema"
@@ -113,13 +118,49 @@ function latestTurnOutcomes(sessionIDs: string[]) {
   return outcomes
 }
 
+function latestTaskExecutionOutcome(taskID: string): LatestTurnOutcome | undefined {
+  const sessions = listTaskConversationAgentSessions(taskID)
+  const topology = sessionInvocationTopologyForTask(taskID, { sessions })
+  const projection = taskExecutionProjectionForTask(taskID, { sessions })
+  const topLevel = new Set(topology.topLevelSessionIDs)
+  const controlling =
+    topLevel.size > 0
+      ? projection.occurrences.filter((occurrence) => topLevel.has(occurrence.sessionID))
+      : projection.occurrences
+  if (controlling.length === 0) return undefined
+  const ordered = [...controlling].sort((left, right) => {
+    const leftAt = left.latest?.emittedAt ?? left.preparedAt ?? 0
+    const rightAt = right.latest?.emittedAt ?? right.preparedAt ?? 0
+    if (leftAt !== rightAt) return leftAt - rightAt
+    const leftSeq = left.latest?.sequence ?? -1
+    const rightSeq = right.latest?.sequence ?? -1
+    if (leftSeq !== rightSeq) return leftSeq - rightSeq
+    const leftPrepared = left.preparedAt ?? 0
+    const rightPrepared = right.preparedAt ?? 0
+    if (leftPrepared !== rightPrepared) return leftPrepared - rightPrepared
+    return left.inputMessageID.localeCompare(right.inputMessageID)
+  })
+  const latest = ordered.at(-1)!
+  const status = latest.latest?.status
+  if (status?.type === "terminal") {
+    if (status.reason === "error") return "failed"
+    if (status.reason === "aborted") return "stopped"
+    return undefined
+  }
+  const latestStop = projection.stopBoundaries.at(-1)
+  if (latestStop && latest.preparedAt !== undefined && latestStop.settledAt >= latest.preparedAt) {
+    return "stopped"
+  }
+  return undefined
+}
+
 function projectMissionTasks(session: MissionSession) {
   const rows = listTaskRows(
     listMissionTasks({ projectID: session.projectID, missionID: session.missionID, sessionID: session.id }),
   )
-  const outcomes = latestTurnOutcomes([session.id, ...rows.flatMap(({ task }) => task.session_id ? [task.session_id] : [])])
+  const missionOutcomes = latestTurnOutcomes([session.id])
   const tasks = rows.map(({ task, directory }) => {
-    const outcome = task.session_id !== null ? outcomes.get(task.session_id) : undefined
+    const outcome = latestTaskExecutionOutcome(task.id)
     return MissionTaskProjection.parse({
       id: task.id,
       title: task.title,
@@ -138,7 +179,7 @@ function projectMissionTasks(session: MissionSession) {
       started: task.time_started,
     })
   })
-  const missionOutcome = outcomes.get(session.id)
+  const missionOutcome = missionOutcomes.get(session.id)
   return {
     tasks,
     latestTurnFailed: missionOutcome === "failed",

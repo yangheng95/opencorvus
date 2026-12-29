@@ -46,6 +46,15 @@ export const ImportProjectDirectoryMismatchError = NamedError.create(
   }),
 )
 
+export const ImportDeletedSessionFencedError = NamedError.create(
+  "ImportDeletedSessionFencedError",
+  z.object({
+    file: z.string(),
+    sessionID: z.string(),
+    message: z.string(),
+  }),
+)
+
 function isTranscriptExportShape(value: unknown): boolean {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false
   const record = value as Record<string, unknown>
@@ -201,7 +210,25 @@ export async function importSessionFromFile(file: string, rawDir?: string): Prom
         })
       }
       await Instance.ensureRegistered()
-      await Session.importSnapshot(exportData)
+      try {
+        await Session.importSnapshot(exportData)
+      } catch (error) {
+        const { SessionDeletionFenceError } = await import("../../session/deletion-authority")
+        if (error instanceof SessionDeletionFenceError) {
+          throw new ImportDeletedSessionFencedError(
+            {
+              file,
+              sessionID: exportData.info.id,
+              message: local(
+                `Session ${exportData.info.id} is being deleted or has been deleted, so ${file} cannot be reimported under that permanently fenced ID. \`opencorvus import\` preserves the snapshot's original session ID and has no remap option; to transfer history under a new session ID, import a previously exported JSONL rollout (\`opencorvus session rollout <sessionID>\`) into an empty session with \`opencorvus session import-rollout\`.`,
+                `会话 ${exportData.info.id} 正在删除或已被删除，该会话标识已被永久封禁，无法重新导入 ${file}。\`opencorvus import\` 会保留快照中的原始会话标识且不支持重映射；如需在新会话标识下迁移历史，请将此前通过 \`opencorvus session rollout <sessionID>\` 导出的 JSONL 会话记录使用 \`opencorvus session import-rollout\` 导入到一个空会话。`,
+              ),
+            },
+            { cause: error },
+          )
+        }
+        throw error
+      }
       importedID = exportData.info.id
     },
     "identity",

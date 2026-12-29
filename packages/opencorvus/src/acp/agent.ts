@@ -575,19 +575,57 @@ export namespace ACP {
             }
             throw RequestError.invalidParams({ configId: params.configId, value: params.value })
           }
+          const baseModelId = `${selection.model.providerID}/${selection.model.modelID}`
           const explicitVariant = selection.variant ?? null
+          const storedOverlay =
+            persisted.data.metadata &&
+            typeof persisted.data.metadata === "object" &&
+            !Array.isArray(persisted.data.metadata) &&
+            persisted.data.metadata.configOverlay &&
+            typeof persisted.data.metadata.configOverlay === "object" &&
+            !Array.isArray(persisted.data.metadata.configOverlay)
+              ? (persisted.data.metadata.configOverlay as {
+                  agent?: Record<string, { model?: unknown; variant?: unknown } | null>
+                })
+              : undefined
+          const agentClears = Object.entries(storedOverlay?.agent ?? {}).flatMap(([id, agent]) => {
+            if (!agent || typeof agent !== "object") return []
+            const reset = {
+              ...(agent.model !== undefined ? { model: null } : {}),
+              ...(agent.variant !== undefined ? { variant: null } : {}),
+            }
+            return Object.keys(reset).length ? [[id, reset] as const] : []
+          })
+          const configUpdate = await this.sdk.session.config.update(
+            {
+              sessionID: session.id,
+              directory: session.cwd,
+              model: baseModelId,
+              variant: explicitVariant,
+              ...(agentClears.length ? { agent: Object.fromEntries(agentClears) } : {}),
+            },
+            { throwOnError: false },
+          )
+          if (configUpdate.error !== undefined || !configUpdate.data) {
+            mapAcpSessionLookupError(
+              session.id,
+              "session.config.update",
+              configUpdate.error ?? new Error(`Failed to persist model selection for session ${session.id}`),
+            )
+          }
+          const persistedStateVariant = selection.variant === undefined ? null : undefined
           const effective = await effectiveAcpSelection({
             ...session,
-            model: selection.model,
-            variant: explicitVariant,
+            model: undefined,
+            variant: persistedStateVariant,
           })
-          this.sessionManager.setModel(session.id, selection.model)
-          this.sessionManager.setVariant(session.id, explicitVariant)
+          this.sessionManager.setModel(session.id, undefined)
+          this.sessionManager.setVariant(session.id, persistedStateVariant)
           const availableVariants = modelVariants(availableModels, effective.model)
           const effectiveVariant =
             effective.variant && availableVariants.includes(effective.variant) ? effective.variant : undefined
-          const baseModelId = `${effective.model.providerID}/${effective.model.modelID}`
-          const currentModelId = effectiveVariant ? `${baseModelId}/${effectiveVariant}` : baseModelId
+          const effectiveBaseModelId = `${effective.model.providerID}/${effective.model.modelID}`
+          const currentModelId = effectiveVariant ? `${effectiveBaseModelId}/${effectiveVariant}` : effectiveBaseModelId
 
           return {
             configOptions: modelConfigOptions(currentModelId, availableModels),

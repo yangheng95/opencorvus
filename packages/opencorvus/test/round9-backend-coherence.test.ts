@@ -4,12 +4,14 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { Instance } from "../src/project/instance"
 import { Session } from "../src/session"
+import { executionLifecycleOrderKey } from "../src/session/status"
 import { Identifier } from "../src/id/id"
 import { ensureMissionSession } from "../src/mission/session"
 import { missionRecord } from "../src/mission/projection"
 import { persistEstablishedTask } from "./fixture/engine-task"
 import { prepareDirectoryTaskBinding } from "./fixture/engine-git"
 import { EngineService } from "../src/task-api"
+import { ProtocolStore } from "../src/protocol/store"
 import { File } from "../src/file"
 import { AttachmentStore } from "../src/storage/attachment-store"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
@@ -134,7 +136,48 @@ describe("Round 9 backend coherence contracts (R9-01, R9-04, R9-05)", () => {
             timeCreated: now,
           }),
         })
-        await recordTurn(childSession.id, "ok")
+        const childOrchestrator = await Session.createNext({
+          directory: project.path,
+          parentID: childSession.id,
+          kind: "orchestrator",
+          title: "Agent: Inspect metrics",
+        })
+        async function recordChildOccurrence(outcome: "ok" | "stopped" | "failed") {
+          const inputID = Identifier.ascending("message")
+          await Session.updateMessage({
+            sessionID: childOrchestrator.id,
+            role: "user",
+            id: inputID,
+            author: "orchestrator",
+            agent: "orchestrator",
+            time: { created: ++now },
+            model,
+          })
+          await ProtocolStore.appendEvent({
+            kind: "event",
+            type: "agent.execution.lifecycle",
+            aggregate: "task",
+            aggregate_id: taskID,
+            task_id: null,
+            session_id: childOrchestrator.id,
+            source: "r9-test",
+            emitted_at: ++now,
+            order_key: executionLifecycleOrderKey(childOrchestrator.id, inputID),
+            payload: {
+              inputMessageID: inputID,
+              status: {
+                type: "terminal",
+                reason: outcome === "ok" ? "completed" : outcome === "stopped" ? "aborted" : "error",
+                ...(outcome === "stopped"
+                  ? { error: "Operator stopped Task" }
+                  : outcome === "failed"
+                    ? { error: "Model execution failed" }
+                    : {}),
+              },
+            },
+          })
+        }
+        await recordChildOccurrence("ok")
         await EngineService.cancelTask(taskID, {
           origin: {
             actor: "user",
@@ -170,7 +213,7 @@ describe("Round 9 backend coherence contracts (R9-01, R9-04, R9-05)", () => {
         })
 
         // Child task aborted -> attention lane with child latestTurnStopped=true and latestTurnFailed=false
-        await recordTurn(childSession.id, "stopped")
+        await recordChildOccurrence("stopped")
         expect(missionRecord(mission)).toMatchObject({
           boardLane: "attention",
           latestTurnFailed: false,

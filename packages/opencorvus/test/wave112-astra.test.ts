@@ -23,6 +23,7 @@ import { Server } from "@/server/server"
 import { writeVcsCommitMessageStreamError } from "@/server/vcs-stream-error"
 import { probeWebEmbedUrl } from "@/server/web-embed-probe"
 import { Session } from "@/session"
+import { executionLifecycleOrderKey } from "@/session/status"
 import { SessionShell } from "@/session/shell-exec"
 import { DEFAULT_BASH_TIMEOUT_MS } from "@/shell/timeout"
 import { Database } from "@/storage/db"
@@ -172,7 +173,44 @@ test("AA-03 the latest replies of the Mission and its child control the attentio
         packageRevisionSHA256: packageRevision.packageDigest, timeCreated: now,
       }),
     })
-    await turn(rootSession.id, true)
+    const childOrchestrator = await Session.createNext({
+      directory: project.path,
+      parentID: rootSession.id,
+      kind: "orchestrator",
+      title: "Agent: Child",
+    })
+    async function childTurn(failed: boolean) {
+      const inputID = Identifier.ascending("message")
+      await Session.updateMessage({
+        sessionID: childOrchestrator.id,
+        role: "user",
+        id: inputID,
+        author: "orchestrator",
+        agent: "orchestrator",
+        time: { created: ++now },
+        model,
+      })
+      await ProtocolStore.appendEvent({
+        kind: "event",
+        type: "agent.execution.lifecycle",
+        aggregate: "task",
+        aggregate_id: taskID,
+        task_id: null,
+        session_id: childOrchestrator.id,
+        source: "wave112-test",
+        emitted_at: ++now,
+        order_key: executionLifecycleOrderKey(childOrchestrator.id, inputID),
+        payload: {
+          inputMessageID: inputID,
+          status: {
+            type: "terminal",
+            reason: failed ? "error" : "completed",
+            ...(failed ? { error: "Turn failed" } : {}),
+          },
+        },
+      })
+    }
+    await childTurn(true)
     expect(missionRecord(mission)).toMatchObject({ boardLane: "running", tasks: [{ latestTurnFailed: true }] })
     await EngineService.cancelTask(taskID, {
       origin: { actor: "user", source: "task.cancel", requestID: taskID + ":stop", surface: "api", reason: "Settle creation ingress" },
@@ -181,7 +219,7 @@ test("AA-03 the latest replies of the Mission and its child control the attentio
       boardLane: "attention", latestTurnFailed: false,
       tasks: [{ id: taskID, latestTurnFailed: true, activityStatus: "inactive" }],
     })
-    await turn(rootSession.id, false)
+    await childTurn(false)
     expect(missionRecord(mission)).toMatchObject({ boardLane: "review", tasks: [{ id: taskID, latestTurnFailed: false }] })
   } })
 }, 60_000)

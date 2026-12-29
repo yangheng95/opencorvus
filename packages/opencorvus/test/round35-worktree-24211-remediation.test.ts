@@ -644,8 +644,23 @@ describe("Round 35 Worktree Remediation Positive Contracts (EE-01..EE-03, EF-01.
         let providerCallCount = 0
         const fakeSdk: any = {
           session: {
-            get: async () => ({ data: session, error: undefined }),
+            get: async () => ({ data: await Session.get(session.id), error: undefined }),
             messages: async () => ({ data: [], error: undefined }),
+            config: {
+              update: async (params: { sessionID: string; model?: string | null; variant?: string | null; agent?: any }) => {
+                const { session: updated, effective } = await Session.mergeConfigOverlayInProject({
+                  sessionID: params.sessionID,
+                  projectID: Instance.project.id,
+                  patch: {
+                    ...(params.model !== undefined ? { model: params.model } : {}),
+                    ...(params.variant !== undefined ? { variant: params.variant } : {}),
+                    ...(params.agent !== undefined ? { agent: params.agent } : {}),
+                  },
+                  rejectArchived: true,
+                })
+                return { data: { config: effective, session: updated }, error: undefined }
+              },
+            },
           },
           config: {
             providers: async () => {
