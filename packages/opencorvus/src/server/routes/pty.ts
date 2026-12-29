@@ -6,6 +6,7 @@ import { decimalCursor } from "../query-schema"
 import { validateEmptyOptionalJsonBody, validator } from "@/server/validator"
 import z from "zod"
 import { Pty } from "@/pty"
+import { Instance } from "@/project/instance"
 import { TerminalProfile } from "@/system-terminal/profile"
 import { NotFoundError } from "../../storage/db"
 import { badRequestOrNamedErrorResponse, errors, StoredConfigConflictResponse } from "../error"
@@ -133,7 +134,9 @@ export const PtyRoutes = lazy(() =>
       validator("json", Pty.CreateInput),
       async (c) => {
         try {
-          return c.json(await Pty.create(c.req.valid("json")))
+          const input = c.req.valid("json")
+          await Instance.ensureRegistered()
+          return c.json(await Pty.create(input))
         } catch (error) {
           if (error instanceof Error && error.message === "PTY cwd must match current project directory") {
             throw new HTTPException(400, { message: error.message })

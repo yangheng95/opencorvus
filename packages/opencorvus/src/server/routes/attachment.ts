@@ -223,6 +223,7 @@ export const AttachmentRoutes = lazy(() =>
         const manifest = Buffer.from(JSON.stringify(
           DirectoryReferenceManifestSchema.parse({ version: 1, kind: "directory", path: canonicalPath }),
         ), "utf8")
+        await Instance.ensureRegistered()
         const reference = await AttachmentStore.write(Instance.project.id, manifest, DIRECTORY_REFERENCE_MIME, filename, c.req.raw.signal)
         return c.json(DirectoryReference.parse({ ...reference, kind: "folder", path: canonicalPath }))
       },
@@ -295,6 +296,7 @@ export const AttachmentRoutes = lazy(() =>
         // The upload contract's wildcard denotes opaque bytes. Persist a concrete
         // media type so a subsequent explicit binary upload has the same identity.
         const mime = rawMime === "*/*" ? binaryMediaType : rawMime
+        await Instance.ensureRegistered()
         const reference = await AttachmentStore.writeUserUpload(Instance.project.id, bytes, mime, filename, c.req.raw.signal)
         return c.json(AttachmentUploadReceipt.parse(reference))
       },

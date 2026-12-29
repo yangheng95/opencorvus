@@ -442,6 +442,7 @@ export const FileRoutes = lazy(() =>
       initializeFileMutationPlugins,
       async (c) => {
         const input = c.req.valid("json")
+        await Instance.ensureRegistered()
         const node = await File.create(input)
         return c.json(node)
       },
@@ -563,6 +564,7 @@ export const FileRoutes = lazy(() =>
       initializeFileMutationPlugins,
       async (c) => {
         const input = c.req.valid("json")
+        await Instance.ensureRegistered()
         const result = await File.upload(input)
         return c.json(result)
       },
