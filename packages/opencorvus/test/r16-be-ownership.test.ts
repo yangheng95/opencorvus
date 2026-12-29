@@ -4,6 +4,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { SessionRuntimeContext } from "@/session/runtime-context"
 import { SessionEventLog } from "@/session/event-log"
+import { ROLLOUT_HYDRATION_KEY } from "@/session/rollout-hydration"
 import { ensureMissionSession } from "@/mission/session"
 import { ensureMissionDeleteRetentionIntentInTransaction } from "@/mission/retention-facts"
 import { resumeMissionDeleteRetention } from "@/mission/retention"
@@ -175,8 +176,20 @@ test("archive and restore honor the supplied Project even outside the Instance",
 
 test("legacy rollout skills become ordered entries and reversed admission conflicts", () =>
   projectTest(async ({ id: sessionID }) => {
-    const payload = { control_kind: "skill_surface_baseline", agent: "coding", tool_id: "skill",
-      baseline_names: ["b", "a"], stable_section: "delivered" }
+    const payload = {
+      control_kind: "skill_surface_baseline",
+      agent: "coding",
+      tool_id: "skill",
+      baseline_names: ["b", "a"],
+      stable_section: "delivered",
+      [ROLLOUT_HYDRATION_KEY]: {
+        version: 4,
+        event_count: 1,
+        messages: [],
+        resources: { artifacts: [], files: [] },
+        outputs: [],
+      },
+    }
     await SessionEventLog.importJsonl(sessionID, JSON.stringify({
       version: 1, session_id: "old", seq: 1, kind: "session_control", ref_id: "coding:skill", time_created: 2, payload,
     }))

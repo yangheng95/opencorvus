@@ -162,7 +162,7 @@ export const ListTool = Tool.define("list", {
     }
 
     return {
-      title: path.relative(Instance.worktree, searchPath),
+      title: path.relative(Instance.worktree, searchPath) || ".",
       metadata: {
         count: selected.length,
         totalScanned: files.length,

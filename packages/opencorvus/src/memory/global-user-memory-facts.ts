@@ -54,6 +54,12 @@ const GlobalEnvelopeSchema = z.object({
       ownerOccurrenceID: z.string().min(1).optional(),
     })
     .optional(),
+  retryBackoff: z
+    .object({
+      inputDigest: z.string().min(1),
+      retryAfter: z.number().int().nonnegative(),
+    })
+    .optional(),
   timeCreated: z.number().int().nonnegative(),
   timeUpdated: z.number().int().nonnegative(),
 })

@@ -13,6 +13,7 @@ import { Instance } from "@/project/instance"
 import { memoryDirectory } from "./global-source"
 import { Database } from "@/storage/db"
 import { withKeyedLock } from "@/util/lock"
+import { canonicalDigestSource } from "@/util/canonical-digest"
 import { Log } from "@/util/log"
 import { replaceExact } from "@/util/replace-exact"
 import { Token } from "@/util/token"
@@ -34,7 +35,7 @@ const GLOBAL_LEASE_TTL_MS = 10 * 60_000
 const scheduleGlobal = memoryDeadline("global-user-memory.recovery")
 function wake(at: number | null) {
   Database.effect(() => scheduleGlobal(at, async abort => {
-    await GlobalUserMemory.organize({ abort })
+    await GlobalUserMemory.organize({ abort, automatic: true })
   }))
 }
 const globalOrganizerLocks = new Map<string, Promise<unknown>>()
@@ -141,6 +142,7 @@ export namespace GlobalUserMemory {
     sessionID?: string
     taskID?: string
     abort?: AbortSignal
+    automatic?: boolean
   }): Promise<{ status: z.infer<typeof GlobalUserMemoryStatusSchema>; revision: number }> {
     input?.abort?.throwIfAborted()
     // The recovery deadline belongs to a live instance. The model and policy
@@ -163,6 +165,7 @@ export namespace GlobalUserMemory {
     sessionID?: string
     taskID?: string
     abort?: AbortSignal
+    automatic?: boolean
   }): Promise<{ status: z.infer<typeof GlobalUserMemoryStatusSchema>; revision: number }> {
     input?.abort?.throwIfAborted()
 
@@ -186,6 +189,13 @@ export namespace GlobalUserMemory {
 
     if (!diff.hasChanges && snapshot.status === "idle") return { status: snapshot.status, revision: snapshot.revision }
 
+    const inputDigest = canonicalDigestSource("global-user-memory-retry-backoff", {
+      revision: snapshot.revision,
+      added: diff.added.map((source) => [source.sourceKey, source.digest]),
+      updated: diff.updated.map((source) => [source.sourceKey, source.digest]),
+      removed: diff.removed.map((source) => source.sourceKey),
+    }).sha256
+
     let admitted = sources
     let removed = diff.removed
     const reclaimableLeaseID =
@@ -208,8 +218,23 @@ export namespace GlobalUserMemory {
         return { status: current.status, revision: current.revision }
       }
       if (!diff.hasChanges) {
-        writeGlobalEnvelope(db, { ...current, status: "idle", organizerLease: undefined, timeUpdated: now })
+        writeGlobalEnvelope(db, {
+          ...current,
+          status: "idle",
+          organizerLease: undefined,
+          retryBackoff: undefined,
+          timeUpdated: now,
+        })
         return { status: "idle" as const, revision: current.revision }
+      }
+      if (
+        input?.automatic === true &&
+        current.status === "retry_wait" &&
+        current.retryBackoff?.inputDigest === inputDigest &&
+        current.retryBackoff.retryAfter > now
+      ) {
+        wake(current.retryBackoff.retryAfter)
+        return { status: "retry_wait" as const, revision: current.revision }
       }
       wake(now + GLOBAL_LEASE_TTL_MS)
       writeGlobalEnvelope(db, {
@@ -221,6 +246,7 @@ export namespace GlobalUserMemory {
           expiresAt: now + GLOBAL_LEASE_TTL_MS,
           ownerOccurrenceID,
         },
+        retryBackoff: undefined,
         timeUpdated: now,
       })
     })
@@ -259,9 +285,19 @@ export namespace GlobalUserMemory {
         if (document && outstanding) status = "retry_wait"
         // A new source does not invalidate the just-written document. It does
         // own a subsequent revision. Back off only on unsuccessful attempts.
-        wake(status === "retry_wait" && outstanding ? (document || lease.expiresAt <= now ? now : lease.expiresAt) : null)
+        const retryAt =
+          status === "retry_wait" && outstanding
+            ? document || lease.expiresAt <= now
+              ? now
+              : lease.expiresAt
+            : null
+        wake(retryAt)
+        const nextRetryBackoff =
+          status === "retry_wait" && !document && outstanding && retryAt !== null && retryAt > now
+            ? { inputDigest, retryAfter: retryAt }
+            : undefined
         writeGlobalEnvelope(db, {
-          ...current, ...document, status, revision, organizerLease: undefined, timeUpdated: now,
+          ...current, ...document, status, revision, organizerLease: undefined, retryBackoff: nextRetryBackoff, timeUpdated: now,
           manualBaseline: document ? (document.markdown.length > 0 ? current.manualBaseline : false) : current.manualBaseline,
           manualBaselineSources: document ? retainedManualBaseline : current.manualBaselineSources,
           consolidatedSources,

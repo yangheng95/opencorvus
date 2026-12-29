@@ -120,7 +120,7 @@ export namespace CrossSessionMemoryCoordinator {
         })
         input?.abort?.throwIfAborted()
 
-        const organized = await ProjectMemoryOrganizer.run({ projectID, abort: input?.abort })
+        const organized = await ProjectMemoryOrganizer.run({ projectID, abort: input?.abort, automatic: true })
         input?.abort?.throwIfAborted()
         if (organized.status !== "idle") {
           const { status, revision } = GlobalUserMemory.read()
@@ -136,6 +136,7 @@ export namespace CrossSessionMemoryCoordinator {
           globalOrganized = await GlobalUserMemory.organize({
             sessionID: input?.sessionID,
             abort: input?.abort,
+            automatic: true,
           })
         } catch (error) {
           if (input?.abort?.aborted || (error instanceof DOMException && error.name === "AbortError")) throw error

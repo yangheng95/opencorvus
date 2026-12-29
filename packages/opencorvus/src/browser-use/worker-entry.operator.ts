@@ -120,6 +120,7 @@ async function handleOperator(req: BrowserWorkerRequest, signal: AbortSignal) {
             ...identity,
             url: page.url(),
             title,
+            navigation,
             console: tab.consoleEntries,
             page_errors: tab.pageErrors,
             network: tab.networkEntries,
@@ -139,7 +140,7 @@ async function handleOperator(req: BrowserWorkerRequest, signal: AbortSignal) {
           const target = BrowserInspectElementInput.parse({ x: params.x, y: params.y, selector: params.selector })
           const [element, title] = await Promise.all([page.evaluate(inspectElement, target), page.title()])
           assertCaptureStillCurrent(tab, navigation)
-          return { ...identity, url: page.url(), title, found: Boolean(element), element }
+          return { ...identity, url: page.url(), title, navigation, found: Boolean(element), element }
         }
         case "operator_eval": {
           const { expression } = BrowserOperatorEvalInput.parse({ expression: params.expression })

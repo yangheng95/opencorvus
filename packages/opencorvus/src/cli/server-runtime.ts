@@ -182,7 +182,7 @@ export async function listenWithRecoveredServerRuntime(input: {
     SchedulerMessageDeliveryService.initGlobal()
     recovery = Promise.resolve().then(async () => {
       if (prepared.organizeGlobalMemoryOnStart) {
-        void GlobalUserMemory.organize().catch((error) => {
+        void GlobalUserMemory.organize({ automatic: true }).catch((error) => {
           log.warn("startup global memory organizer retry deferred", {
             error: error instanceof Error ? error.message : String(error),
           })

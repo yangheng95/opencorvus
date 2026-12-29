@@ -443,7 +443,20 @@ export namespace AttachmentStore {
   export async function readReference(projectID: string, name: string, signal?: AbortSignal): Promise<Reference> {
     const abs = resolveAbsolute(projectID, name)
     if (!abs) throw new Error(`attachment ${projectID}/${name} is not resolvable`)
-    return await withAttachmentPairLock(abs, () => readReferenceUnlocked(projectID, name, abs), signal)
+    return await withAttachmentPairLock(
+      abs,
+      async () => {
+        try {
+          return await readReferenceUnlocked(projectID, name, abs)
+        } catch (error) {
+          if (hasNodeErrorCode(error, "ENOENT") || hasNodeErrorCode(error, "ENOTDIR")) {
+            throw new NotFoundError({ message: `Attachment not found: ${ROUTE_PREFIX}/${projectID}/${name}` })
+          }
+          throw error
+        }
+      },
+      signal,
+    )
   }
 
   /** Check the chunks actually supplied by the authorized text reader. */
@@ -480,14 +493,10 @@ export namespace AttachmentStore {
       try {
         reference = await readReferenceUnlocked(located.projectID, located.name, abs)
       } catch (error) {
+        // A blob without its canonical metadata receipt is an unpublished partial
+        // write (e.g. hard termination mid-publication), never a published asset.
         if (hasNodeErrorCode(error, "ENOENT") || hasNodeErrorCode(error, "ENOTDIR")) {
-          const blobMissing = await fs
-            .lstat(abs)
-            .then(() => false)
-            .catch((blobError) => hasNodeErrorCode(blobError, "ENOENT") || hasNodeErrorCode(blobError, "ENOTDIR"))
-          if (blobMissing) {
-            throw new NotFoundError({ message: `Attachment not found: ${input.url}` })
-          }
+          throw new NotFoundError({ message: `Attachment not found: ${input.url}` })
         }
         throw error
       }

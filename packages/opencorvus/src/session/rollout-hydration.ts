@@ -195,7 +195,7 @@ const HydrationFact = z.object({
 
 const HydrationRow = HydrationFact.extend({ time_updated: z.number().int() })
 
-const HydrationMessages = z.array(
+const HydrationMessageList = z.array(
   HydrationRow.extend({
     parts: z.array(HydrationRow),
     tool_requests: z.array(HydrationFact.extend({
@@ -215,7 +215,9 @@ const HydrationMessages = z.array(
       }).optional(),
     })),
   }),
-).min(1)
+)
+
+const HydrationMessages = HydrationMessageList.min(1)
 
 const HydrationBundle = z.discriminatedUnion("version", [
   z.object({ version: z.literal(1), messages: HydrationMessages }).strict(),
@@ -223,7 +225,7 @@ const HydrationBundle = z.discriminatedUnion("version", [
   z.object({ version: z.literal(3), messages: HydrationMessages, resources: RolloutResources, outputs: RolloutOutputs }).strict(),
   z.object({
     version: z.literal(4),
-    messages: HydrationMessages,
+    messages: HydrationMessageList,
     resources: RolloutResources,
     outputs: RolloutOutputs,
     event_count: z.number().int().positive().optional(),
@@ -237,7 +239,6 @@ function parseRolloutHydrationMessages(lines: readonly SessionEventRolloutLine[]
     if (position && event.seq <= lines[position - 1]!.seq) invalidRollout('Non-increasing sequence at event ' + (position + 1))
   }
   const index = lines.findIndex((line) => ROLLOUT_HYDRATION_KEY in line.payload)
-  if (index === -1) return { messages: [], version: 1, resources: undefined, outputs: undefined }
   if (index !== 0 || lines.some((line, i) =>
     i > 0 && ROLLOUT_HYDRATION_KEY in line.payload
   )) invalidRollout("A full rollout must contain one Session with its message bundle on the first event")
@@ -418,8 +419,11 @@ function prepareRolloutMessages(
       if (partIdMap.has(part.id)) invalidRollout(`Duplicate Part ${part.id}`)
       partIdMap.set(part.id, Identifier.ascending("part"))
     }
+    const copiedHistoricalAssistant =
+      msg.data.role === "assistant" && msg.data.copySources !== undefined
     for (const req of msg.tool_requests) {
       if (!req.outcome) {
+        if (copiedHistoricalAssistant) continue
         invalidRollout(
           `Unsettled Tool request ${req.id} (${req.data.tool}) on Message ${msg.id} cannot be imported without a settled outcome`,
         )
@@ -674,7 +678,6 @@ export function insertRolloutMessages(db: Database.TxOrDb, prepared: ReturnType<
 
 export async function prepareRolloutImport(targetSessionID: string, lines: SessionEventRolloutLine[]) {
   const { messages, version, resources, outputs } = parseRolloutHydrationMessages(lines)
-  if (!messages.length) return
   const sourceSessionID = lines[0]!.session_id
   const projectID = Database.use((db) => emptyRolloutProject(db, targetSessionID))
   // Version 1 omitted resource bodies. Upgrade only from the destination project's own facts.
@@ -692,7 +695,6 @@ export async function prepareRolloutImport(targetSessionID: string, lines: Sessi
   )
   const files = await prepareRolloutOutputs(projectID, targetSessionID, messages, originals)
   const prepared = prepareRolloutMessages(sourceSessionID, targetSessionID, messages, assets, files.paths)
-  await assets.publish()
   await files.publish()
-  return { ...prepared, projectID }
+  return { ...prepared, projectID, commitAttachments: assets.commitAttachments }
 }

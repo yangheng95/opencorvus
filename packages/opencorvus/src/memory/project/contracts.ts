@@ -8,6 +8,7 @@ const DOCUMENT_VERSION = 1 as const
 export const DEFAULT_DOCUMENT_TOKEN_LIMIT = 10_000
 export const RECENT_COVERAGE_LIMIT = 500
 export const ORGANIZER_LEASE_TTL_MS = 15 * 60_000
+export const ORGANIZER_RETRY_BACKOFF_MS = 5 * 60_000
 
 export const OrganizationRequested = BusEvent.define(
   "project.memory.organize.requested",
@@ -71,6 +72,12 @@ export const DocumentEnvelope = z.object({
       revision: z.number().int().nonnegative(),
       expiresAt: z.number().int().nonnegative(),
       ownerOccurrenceID: z.string().min(1).optional(),
+    })
+    .optional(),
+  retryBackoff: z
+    .object({
+      inputDigest: z.string().min(1),
+      retryAfter: z.number().int().nonnegative(),
     })
     .optional(),
   notice: z

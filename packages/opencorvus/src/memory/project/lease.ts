@@ -156,6 +156,7 @@ export function beginOrganizerAttemptInTransaction(
       ...envelope,
       status: "organizing",
       organizerLease: lease,
+      retryBackoff: undefined,
     }),
   )
   return lease
@@ -199,7 +200,11 @@ export function reclaimDeadOrganizerLeases(observe?: RuntimeProcessOccurrenceObs
 
 export function releaseOrganizerAttemptInTransaction(
   db: Database.TxOrDb,
-  input: { projectID: string; leaseID: string },
+  input: {
+    projectID: string
+    leaseID: string
+    retryBackoff?: { inputDigest: string; retryAfter: number }
+  },
 ) {
   const envelope = envelopeInTransaction(db, input.projectID)
   if (
@@ -218,6 +223,7 @@ export function releaseOrganizerAttemptInTransaction(
       ...envelope,
       organizerLease: undefined,
       status: "retry_wait",
+      retryBackoff: input.retryBackoff,
     }),
   )
   return true

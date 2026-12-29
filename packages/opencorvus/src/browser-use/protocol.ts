@@ -300,7 +300,11 @@ export type BrowserInspectedElement = z.infer<typeof BrowserInspectedElementSche
 
 const operatorIdentity = z.strictObject({ sessionId: z.string(), tabId: z.string() })
 export const BROWSER_TELEMETRY_LIMITS = { console: 150, pageErrors: 100, network: 150 } as const
-export const BrowserOperatorPage = operatorIdentity.extend({ url: z.string(), title: z.string() })
+export const BrowserOperatorPage = operatorIdentity.extend({
+  url: z.string(),
+  title: z.string(),
+  navigation: z.number().int().nonnegative().optional(),
+})
 export const BrowserDevToolsSnapshot = BrowserOperatorPage.extend({
   console: z.array(BrowserConsoleEntrySchema).max(BROWSER_TELEMETRY_LIMITS.console),
   pageErrors: z.array(BrowserPageErrorEntrySchema).max(BROWSER_TELEMETRY_LIMITS.pageErrors),
@@ -483,6 +487,7 @@ export const BrowserScreencastFrame = z.strictObject({
   url: z.string(),
   title: z.string(),
   timestamp: z.number(),
+  navigation: z.number().int().nonnegative().optional(),
 })
 
 export interface BrowserScreencastFrameEvent {

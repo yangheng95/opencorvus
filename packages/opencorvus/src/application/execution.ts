@@ -111,6 +111,7 @@ export const rolloutResources = executionBinding<{
       | "prepareContent"
       | "describe"
       | "write"
+      | "restoreSnapshot"
     >
   >
   readVerified: typeof import("@/storage/attachment-store").AttachmentStore.readVerifiedReference

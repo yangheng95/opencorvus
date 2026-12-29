@@ -80,7 +80,7 @@ export const GlobTool = Tool.define("glob", {
     }
 
     return {
-      title: path.relative(Instance.worktree, search),
+      title: path.relative(Instance.worktree, search) || ".",
       metadata: {
         count: selected.length,
         totalMatches: files.length,

@@ -6,7 +6,7 @@ import { Hono, type Context, type MiddlewareHandler, type Next } from "hono"
 import { HTTPException } from "hono/http-exception"
 import { describeRoute, resolver } from "hono-openapi"
 import { findDuplicateJsonObjectKey } from "../json-duplicate-key"
-import { wrapQueryValidatorWithReservedKeys } from "../validator"
+import { attachJsonBodyRequiredMetadata, wrapQueryValidatorWithReservedKeys } from "../validator"
 import z from "zod"
 import { Instance } from "@/project/instance"
 import { Project } from "@/project/project"
@@ -179,7 +179,7 @@ function validator<T extends "json" | "query" | "param", S extends z.ZodType>(ta
   for (const symbol of Object.getOwnPropertySymbols(inner)) {
     ;(wrapped as unknown as Record<symbol, unknown>)[symbol] = (inner as unknown as Record<symbol, unknown>)[symbol]
   }
-  return wrapped as typeof inner
+  return attachJsonBodyRequiredMetadata(wrapped, schema) as typeof inner
 }
 
 const RSI_READ_SCOPE_DESCRIPTION =

@@ -67,6 +67,7 @@ export async function removeManagedProjectWorktreeDirectory(input: {
   removed: boolean
   proof?: "owned" | "ownerless"
   reason?: "active_owner" | "stale_snapshot" | "admission_closed"
+  admissionError?: InstanceType<typeof ProjectDirectoryAdmission.ClosedError>
   receipt?: import("@opencorvus-ai/transport-protocol").ProjectWorktreeDeleteReceipt
 }> {
   const projectID = input.projectID ?? Instance.project.id
@@ -145,6 +146,7 @@ export async function removeManagedProjectWorktreeDirectory(input: {
   const operationID =
     retained?.operationID ??
     ProjectDirectoryAdmission.scopeOperationID(projectID, removeOperationID(removalIdentity))
+  let admissionError: InstanceType<typeof ProjectDirectoryAdmission.ClosedError> | undefined
   const acquired = await ProjectDirectoryAdmission.acquire({
     directory: input.directory,
     operationID,
@@ -152,10 +154,21 @@ export async function removeManagedProjectWorktreeDirectory(input: {
     occurrence,
     expectedDirectoryKey: operationDirectoryKey,
   }).catch((error) => {
-    if (ProjectDirectoryAdmission.ClosedError.isInstance(error)) return undefined
+    if (ProjectDirectoryAdmission.ClosedError.isInstance(error)) {
+      admissionError = error
+      return undefined
+    }
     throw error
   })
-  if (!acquired) return { directory: input.directory, removed: false, proof: "owned", reason: "admission_closed" }
+  if (!acquired) {
+    return {
+      directory: input.directory,
+      removed: false,
+      proof: "owned",
+      reason: "admission_closed",
+      ...(admissionError ? { admissionError } : {}),
+    }
+  }
   if (acquired.outcome !== "acquired") throw new Error(`Managed worktree reclamation admission was not acquired`)
   const admission = acquired.token
   // A resumed operation may have partial effects even while its directory remains.
@@ -550,6 +563,7 @@ export async function removeWithAcquisition(
   if (!result.removed) {
     if (result.reason === "stale_snapshot") throw occurrenceChanged(input.directory)
     if (result.reason === "admission_closed") {
+      if (result.admissionError) throw result.admissionError
       throw new RemoveFailedError({ message: `Worktree removal admission is closed: ${input.directory}` })
     }
     throw new RemoveFailedError({ message: `Worktree is actively owned: ${input.directory}` })

@@ -16,6 +16,7 @@ import { ProviderLLM } from "@/provider/llm"
 import type { UsagePurpose } from "@/usage/usage.sql"
 
 const defaultToolCallRepair = createToolCallRepair(Log.create({ service: "llm-repair" }))
+const llmApiLog = Log.create({ service: "llm-api" })
 
 type StreamTextOnAbortCallback<TOOLS extends ToolSet> = (event: {
   readonly steps: StepResult<TOOLS>[]
@@ -53,6 +54,7 @@ export function streamText<
     onUsageRecorded,
     reservationForStep,
     abortSignal,
+    onError: callerOnError,
     onStepEnd: callerOnStepEnd,
     repairToolCall = defaultToolCallRepair,
     ...rest
@@ -109,11 +111,19 @@ export function streamText<
         }
       }
     : callerOnStepEnd
+  const onError: typeof callerOnError =
+    callerOnError ??
+    (({ error }: { error: unknown }) => {
+      llmApiLog.debug("streamText provider error delivered to consumer", {
+        error: error instanceof Error ? error.message : String(error),
+      })
+    })
   const result = streamTextBase({
     ...rest,
     abortSignal,
     // Omit streamRetries. Even zero enables SDK callback-directed retries with onError.
     maxRetries: 0,
+    onError,
     onStepEnd,
     repairToolCall,
   } as StreamTextInput)

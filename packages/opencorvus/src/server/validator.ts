@@ -209,6 +209,14 @@ export function wrapQueryValidatorWithReservedKeys<M extends MiddlewareHandler>(
   return wrapped as M
 }
 
+export function attachJsonBodyRequiredMetadata<M extends MiddlewareHandler>(
+  middleware: M,
+  schema: unknown,
+): M {
+  ;(middleware as unknown as Record<symbol, unknown>)[jsonBodyRequired] = () => !parseOptionalEmptySchema(schema).ok
+  return middleware
+}
+
 export function validator<
   Target extends Parameters<typeof openapiValidator>[0],
   Schema extends Parameters<typeof openapiValidator>[1],
@@ -235,8 +243,7 @@ export function validator<
     for (const symbol of Object.getOwnPropertySymbols(inner)) {
       ;(wrapped as unknown as Record<symbol, unknown>)[symbol] = (inner as unknown as Record<symbol, unknown>)[symbol]
     }
-    ;(wrapped as unknown as Record<symbol, unknown>)[jsonBodyRequired] = () => !parseOptionalEmptySchema(schema).ok
-    return wrapped as typeof inner
+    return attachJsonBodyRequiredMetadata(wrapped, schema) as typeof inner
   }
   if (target !== "query") {
     return inner

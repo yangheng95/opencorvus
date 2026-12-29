@@ -326,6 +326,7 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["ControlMessageRequestConflictError", 409],
   ["ExecutionCapsuleTreeInspectionConflictError", 409],
   ["GatewayActionForbiddenError", 403],
+  ["ProjectDirectoryAdmissionClosedError", 409],
 ])
 
 export function namedErrorStatus(err: { name: string }): ContentfulStatusCode {

@@ -275,13 +275,19 @@ export async function prepareRolloutResources(
       for (const ref of interactiveArtifactAttachments(payload)) ref.url = urls.get(ref.url)!
     }
   }
-  async function publish() {
-    if (!verified.size) return
-    const AttachmentStore = await rolloutResources.get().attachments()
-    for (const { reference, content } of verified.values()) {
-      await AttachmentStore.write(projectID, content, reference.mime, reference.filename)
+  async function commitAttachments(commit: (publishAttachments: () => void) => void) {
+    if (!verified.size) {
+      commit(() => {})
+      return
     }
+    const AttachmentStore = await rolloutResources.get().attachments()
+    const snapshotResources = [...verified.values()].map(({ reference, content }) => ({
+      name: attachmentNameFromUrl(reference.url)!.name,
+      reference,
+      data: content.bytes,
+    }))
+    await AttachmentStore.restoreSnapshot(projectID, snapshotResources, commit)
     verified.clear()
   }
-  return { artifacts, urls, sourcePaths, publish }
+  return { artifacts, urls, sourcePaths, commitAttachments }
 }

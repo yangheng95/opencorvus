@@ -181,7 +181,13 @@ export function operatorOrigins(url?: string) {
   return new Set(parsed && isLoopbackHost(parsed.hostname) ? [parsed.origin.toLowerCase()] : [])
 }
 
-export const PageReceipt = z.object({ session_id: z.string(), tab_id: z.string(), url: z.string(), title: z.string() })
+export const PageReceipt = z.object({
+  session_id: z.string(),
+  tab_id: z.string(),
+  url: z.string(),
+  title: z.string(),
+  navigation: z.number().int().nonnegative().optional(),
+})
 export const HistoryReceipt = z.object({ can_go_back: z.boolean(), can_go_forward: z.boolean() })
 export const ViewportReceipt = z.object({ width: z.number().int().positive(), height: z.number().int().positive() })
 export const TabsReceipt = HistoryReceipt.extend({
@@ -191,7 +197,13 @@ export const TabsReceipt = HistoryReceipt.extend({
 export const ScreenshotReceipt = PageReceipt.extend(WorkerScreenshot.shape)
 
 export function pageInfo(page: z.infer<typeof PageReceipt>) {
-  return { sessionId: page.session_id, tabId: page.tab_id, url: page.url, title: page.title }
+  return {
+    sessionId: page.session_id,
+    tabId: page.tab_id,
+    url: page.url,
+    title: page.title,
+    ...(page.navigation !== undefined ? { navigation: page.navigation } : {}),
+  }
 }
 
 export function historyInfo(history: z.infer<typeof HistoryReceipt>) {

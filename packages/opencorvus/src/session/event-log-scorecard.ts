@@ -31,6 +31,7 @@ interface SessionEventTimelineEntry {
 }
 
 export interface SessionEventTimeline {
+  readonly scope: "historical_assistant_events"
   readonly summary: SessionEventSummary
   readonly totals: {
     readonly inputTokens: number
@@ -230,7 +231,7 @@ function assistantStep(p: SessionEventRecord["payload"]) {
  */
 export function projectTimeline(events: readonly SessionEventRecord[]): SessionEventTimeline {
   const entries: SessionEventTimelineEntry[] = []
-  return { ...projectMetrics(events, { entries }), entries }
+  return { scope: "historical_assistant_events", ...projectMetrics(events, { entries }), entries }
 }
 
 interface CompletedAssistantSample {

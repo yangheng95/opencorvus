@@ -7,6 +7,7 @@ import { invalidRollout, packRolloutResources, readRolloutArtifacts, RolloutImpo
 import { packRolloutOutputs } from "./rollout-outputs"
 import * as metrics from "./event-log-scorecard"
 import { ToolContextPruning } from "./tool-context-pruning"
+import { findDuplicateJsonObjectKey } from "@/util/json-duplicate-key"
 import { Log } from "@/util/log"
 import {
   SessionEventKindSchema,
@@ -203,13 +204,13 @@ export namespace SessionEventLog {
     })
     if (!snapshot) return ""
     const { events, messages, projectID, artifacts } = snapshot
-    if (messages.length) {
-      const resources = await packRolloutResources(projectID, messages, artifacts)
-      const outputs = await packRolloutOutputs(projectID, sessionID, messages)
-      events[0]!.payload = {
-        ...events[0]!.payload,
-        [ROLLOUT_HYDRATION_KEY]: { version: 4, event_count: events.length, messages, resources, outputs },
-      }
+    const resources = messages.length
+      ? await packRolloutResources(projectID, messages, artifacts)
+      : { artifacts: [], files: [] }
+    const outputs = messages.length ? await packRolloutOutputs(projectID, sessionID, messages) : []
+    events[0]!.payload = {
+      ...events[0]!.payload,
+      [ROLLOUT_HYDRATION_KEY]: { version: 4, event_count: events.length, messages, resources, outputs },
     }
     return events.map((event) => JSON.stringify({ version: 1, ...event })).join("\n")
   }
@@ -223,6 +224,10 @@ export namespace SessionEventLog {
     for (let index = 0; index < lines.length; index++) {
       const raw = lines[index]!.trim()
       if (!raw) continue
+      const duplicateKey = findDuplicateJsonObjectKey(raw)
+      if (duplicateKey !== undefined) {
+        invalidRollout(`Duplicate JSON object key at "${duplicateKey}" on line ${index + 1}`)
+      }
       let json: unknown
       try {
         json = JSON.parse(raw)
@@ -245,48 +250,52 @@ export namespace SessionEventLog {
     const lines = parseJsonl(jsonl)
     if (lines.length === 0) return []
     const prepared = await prepareRolloutImport(targetSessionID, lines)
-    return Database.immediateTransaction((db) => {
-      if (prepared) {
+    let imported: SessionEventRecord[] = []
+    await prepared.commitAttachments((publishAttachments) => {
+      imported = Database.immediateTransaction((db) => {
         if (emptyRolloutProject(db, targetSessionID) !== prepared.projectID) invalidRollout("Target project changed")
         insertRolloutMessages(db, prepared)
-      }
-      const { msgIdMap, partIdMap } = prepared ?? { msgIdMap: new Map<string, string>(), partIdMap: new Map<string, string>() }
-      const events = lines.map((line) => {
-        let cleanPayload = line.payload
-        if (ROLLOUT_HYDRATION_KEY in cleanPayload || msgIdMap.size > 0 || partIdMap.size > 0) {
-          const { [ROLLOUT_HYDRATION_KEY]: _stripped, ...rest } = cleanPayload
-          const rebind = (field: string, ids: Map<string, string>) => {
-            const id = rest[field]
-            if (typeof id === "string" && ids.has(id)) rest[field] = ids.get(id)!
+        const { msgIdMap, partIdMap } = prepared
+        const events = lines.map((line) => {
+          let cleanPayload = line.payload
+          if (ROLLOUT_HYDRATION_KEY in cleanPayload || msgIdMap.size > 0 || partIdMap.size > 0) {
+            const { [ROLLOUT_HYDRATION_KEY]: _stripped, ...rest } = cleanPayload
+            const rebind = (field: string, ids: Map<string, string>) => {
+              const id = rest[field]
+              if (typeof id === "string" && ids.has(id)) rest[field] = ids.get(id)!
+            }
+            rebind("message_id", msgIdMap)
+            rebind("part_id", partIdMap)
+            if (line.kind === "assistant_turn") rebind("parent_id", msgIdMap)
+            if (line.kind === "tool_result") rebind("outcome_id", partIdMap)
+            if (line.kind === "compaction_checkpoint") {
+              rebind("anchor_id", msgIdMap)
+              rebind("tail_start_id", msgIdMap)
+            }
+            if (msgIdMap.size && line.kind === "session_control" && rest.control_kind === ToolContextPruning.CONTROL_KIND) {
+              rest.receipts = Object.fromEntries(ToolContextPruning.copiedReceipts(rest.receipts, msgIdMap, partIdMap))
+            }
+            cleanPayload = rest
           }
-          rebind("message_id", msgIdMap)
-          rebind("part_id", partIdMap)
-          if (line.kind === "assistant_turn") rebind("parent_id", msgIdMap)
-          if (line.kind === "tool_result") rebind("outcome_id", partIdMap)
-          if (line.kind === "compaction_checkpoint") {
-            rebind("anchor_id", msgIdMap)
-            rebind("tail_start_id", msgIdMap)
+          let remappedRefID = msgIdMap.get(line.ref_id) ?? partIdMap.get(line.ref_id) ?? line.ref_id
+          if (
+            line.kind === "session_control" &&
+            (cleanPayload.control_kind === SESSION_GENOME_PIN_CONTROL_KIND ||
+              line.ref_id === sessionGenomePinRefID(line.session_id))
+          ) {
+            remappedRefID = sessionGenomePinRefID(targetSessionID)
           }
-          if (msgIdMap.size && line.kind === "session_control" && rest.control_kind === ToolContextPruning.CONTROL_KIND) {
-            rest.receipts = Object.fromEntries(ToolContextPruning.copiedReceipts(rest.receipts, msgIdMap, partIdMap))
+          if (line.kind === "session_control" && cleanPayload.control_kind === skillBaselineKind) {
+            cleanPayload = convertHistoricalBaseline(cleanPayload, remappedRefID)
           }
-          cleanPayload = rest
-        }
-        let remappedRefID = msgIdMap.get(line.ref_id) ?? partIdMap.get(line.ref_id) ?? line.ref_id
-        if (
-          line.kind === "session_control" &&
-          (cleanPayload.control_kind === SESSION_GENOME_PIN_CONTROL_KIND ||
-            line.ref_id === sessionGenomePinRefID(line.session_id))
-        ) {
-          remappedRefID = sessionGenomePinRefID(targetSessionID)
-        }
-        if (line.kind === "session_control" && cleanPayload.control_kind === skillBaselineKind) {
-          cleanPayload = convertHistoricalBaseline(cleanPayload, remappedRefID)
-        }
-        return { kind: line.kind, refID: remappedRefID, payload: cleanPayload, timeCreated: line.time_created }
+          return { kind: line.kind, refID: remappedRefID, payload: cleanPayload, timeCreated: line.time_created }
+        })
+        const appended = appendBatchInTransaction(db, targetSessionID, events)
+        publishAttachments()
+        return appended
       })
-      return appendBatchInTransaction(db, targetSessionID, events)
     })
+    return imported
   }
 
   export const readSummary = metrics.readSummary

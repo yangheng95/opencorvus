@@ -10,6 +10,8 @@ import { memoryPolicy } from "./policy"
 import { GlobalUserMemory } from "./global-user-memory"
 import { currentOrganizerOwnerOccurrenceID, isOrganizerLeaseOwnerDead } from "./organizer-lease"
 import { storedEnvelope } from "./project/document-store"
+import { ORGANIZER_RETRY_BACKOFF_MS } from "./project/contracts"
+import { canonicalDigestSource } from "@/util/canonical-digest"
 import { Token } from "@/util/token"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
 import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
@@ -359,7 +361,7 @@ function rolloutOrganizerCandidates(
 
 export namespace ProjectMemoryOrganizer {
 
-  export async function run(input?: { projectID?: string; abort?: AbortSignal }) {
+  export async function run(input?: { projectID?: string; abort?: AbortSignal; automatic?: boolean }) {
     const projectID = input?.projectID ?? Instance.project.id
     return withKeyedLock(
       organizerLocks,
@@ -370,7 +372,7 @@ export namespace ProjectMemoryOrganizer {
     )
   }
 
-  async function runUnlocked(input: { projectID: string; abort?: AbortSignal }) {
+  async function runUnlocked(input: { projectID: string; abort?: AbortSignal; automatic?: boolean }) {
     const checkpoint = () => input.abort?.throwIfAborted()
     checkpoint()
     const projectID = input.projectID
@@ -391,6 +393,14 @@ export namespace ProjectMemoryOrganizer {
       return { status: snapshot.status, revision: snapshot.revision }
     }
 
+    const inputDigest = canonicalDigestSource("project-memory-retry-backoff", {
+      revision: snapshot.revision,
+      pending: pending.map((item) => [item.occurrenceID, item.timeCreated]),
+      added: rolloutDiff.added.map((item) => [item.sessionID, item.digest]),
+      updated: rolloutDiff.updated.map((item) => [item.sessionID, item.digest]),
+      removed: rolloutDiff.removed.map((item) => item.sessionID),
+    }).sha256
+
     const incumbentLease = snapshot.organizerLease
     const reclaimLeaseID =
       incumbentLease &&
@@ -402,6 +412,18 @@ export namespace ProjectMemoryOrganizer {
     const leaseID = randomUUID()
     checkpoint()
     const claim = Database.immediateTransaction((db) => {
+      const current = storedEnvelope(db, projectID)
+      const now = Date.now()
+      if (
+        input.automatic === true &&
+        current?.status === "retry_wait" &&
+        !current.organizerLease &&
+        current.revision === snapshot.revision &&
+        current.retryBackoff?.inputDigest === inputDigest &&
+        current.retryBackoff.retryAfter > now
+      ) {
+        return { deferredUntil: current.retryBackoff.retryAfter, revision: current.revision }
+      }
       const lease = ProjectMemory.beginOrganizerAttemptInTransaction(db, {
         projectID,
         leaseID,
@@ -412,14 +434,25 @@ export namespace ProjectMemoryOrganizer {
       if (lease) return { lease }
       return { incumbent: ProjectMemory.organizerLeaseInTransaction(db, projectID) }
     })
+    if ("deferredUntil" in claim && claim.deferredUntil !== undefined) {
+      scheduleRetryBackoff(projectID, claim.deferredUntil)
+      return { status: "retry_wait" as const, revision: claim.revision }
+    }
     if (!claim.lease) {
       if (!claim.incumbent) throw new Error("Project MEMORY.MD changed before the Organizer attempt began")
       scheduleLeaseRecovery(projectID, claim.incumbent)
       return { status: "organizing" as const, revision: claim.incumbent.revision }
     }
     const lease = claim.lease
-    const releaseLease = () =>
-      Database.immediateTransaction((db) => ProjectMemory.releaseOrganizerAttemptInTransaction(db, { projectID, leaseID }))
+    const releaseLease = (withBackoff = false) => {
+      const retryBackoff = withBackoff
+        ? { inputDigest, retryAfter: Date.now() + ORGANIZER_RETRY_BACKOFF_MS }
+        : undefined
+      Database.immediateTransaction((db) =>
+        ProjectMemory.releaseOrganizerAttemptInTransaction(db, { projectID, leaseID, retryBackoff }),
+      )
+      if (retryBackoff) scheduleRetryBackoff(projectID, retryBackoff.retryAfter)
+    }
     try {
       let owner!: OrganizerOwnerResolution
       let config: Awaited<ReturnType<typeof EffectiveConfig.effective>> | undefined
@@ -721,7 +754,7 @@ export namespace ProjectMemoryOrganizer {
         markdown = candidateMarkdown(candidate, snapshot.markdown, allowEmptyMarkdown)
       } catch (candidateError) {
         if (external.aborted || lifecycle().owner.signal.aborted) throw candidateError
-        releaseLease()
+        releaseLease(true)
         log.warn("Project MEMORY.MD organizer rejected invalid model output; scheduled retry_wait", {
           projectID,
           revision: snapshot.revision,
@@ -772,9 +805,37 @@ export namespace ProjectMemoryOrganizer {
       })
       return committed
     } catch (error) {
-      releaseLease()
+      const aborted =
+        input.abort?.aborted ||
+        lifecycle().owner.signal.aborted ||
+        (error instanceof DOMException && error.name === "AbortError")
+      releaseLease(!aborted)
       throw error
     }
+  }
+
+  function scheduleRetryBackoff(projectID: string, retryAfter: number) {
+    const state = lifecycle()
+    const key = `retry:${retryAfter}`
+    if (state.owner.signal.aborted || state.wake?.leaseID === key) return
+    const directory = Instance.directory
+    clearTimeout(state.wake?.timer)
+    const timer = setTimeout(() => {
+      if (state.wake?.timer !== timer || state.owner.signal.aborted) return
+      state.wake = undefined
+      void Database.runOutsideContext(() =>
+        reenterActiveInstance({
+          directory,
+          signal: state.owner.signal,
+          fn: () => {
+            if (state.owner.signal.aborted || lifecycle() !== state || Instance.project.id !== projectID) return
+            scheduleOrganizerRun(projectID)
+          },
+        }),
+      )
+    }, Math.max(0, retryAfter - Date.now()))
+    timer.unref?.()
+    state.wake = { leaseID: key, timer }
   }
 
   /** A startup delivery can settle while the previous runtime's lease still
@@ -840,11 +901,11 @@ export namespace ProjectMemoryOrganizer {
           do {
             entry.again = false
             try {
-              const result = await run({ projectID, abort: signal })
+              const result = await run({ projectID, abort: signal, automatic: true })
               // A recovered lease may finish after the coordinator has returned.
               // Let the global owner reselect from committed Project state.
               if (result.status === "idle" && "coveredOccurrenceIDs" in result && !signal.aborted) {
-                await GlobalUserMemory.organize({ abort: signal })
+                await GlobalUserMemory.organize({ abort: signal, automatic: true })
               }
             } catch (error) {
               if (!entry.again || signal.aborted) throw error

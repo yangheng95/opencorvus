@@ -11,6 +11,7 @@ import { Instance } from "../src/project/instance"
 import { Session } from "../src/session"
 import type { Message } from "../src/session/message"
 import { SessionEventLog } from "../src/session/event-log"
+import { ROLLOUT_HYDRATION_KEY } from "../src/session/rollout-hydration"
 import { MessageStore } from "../src/session/message-store"
 import { SessionObservationMicroCompactor } from "../src/session/observation-micro-compaction"
 import { RequestBudget } from "../src/session/request-budget"
@@ -267,29 +268,43 @@ describe("Harness Round 12: Batched MessageStore, Cached/Bounded File, SQL Micro
       directory: project.path,
       fn: async () => {
         const session = await Session.create({ kind: "assistant", title: "R12 EventLog & MicroCompaction" })
+        const importSession = await Session.create({ kind: "assistant", title: "R12 Empty Import Target" })
         const now = Date.now()
 
-        // Pre-populate 2 events, then import 150 lines in one batched transaction
-        SessionEventLog.append({ sessionID: session.id, kind: "user_input", refID: "u_1", payload: { text: "first" } })
-        SessionEventLog.append({ sessionID: session.id, kind: "assistant_turn", refID: "a_1", payload: { ok: true } })
-
+        // Import 150 self-contained rollout events atomically into an empty session
         const importLines = Array.from({ length: 150 }, (_, idx) =>
           JSON.stringify({
             version: 1,
             session_id: "ses_origin",
             seq: idx + 1,
-            kind: "tool_call",
-            ref_id: `call_${idx + 1}`,
+            kind: "session_control",
+            ref_id: `ctrl_${idx + 1}`,
             time_created: now + idx,
-            payload: { idx },
+            payload:
+              idx === 0
+                ? {
+                    idx,
+                    [ROLLOUT_HYDRATION_KEY]: {
+                      version: 4,
+                      event_count: 150,
+                      messages: [],
+                      resources: { artifacts: [], files: [] },
+                      outputs: [],
+                    },
+                  }
+                : { idx },
           }),
         ).join("\n")
 
-        const imported = await SessionEventLog.importJsonl(session.id, importLines)
+        const imported = await SessionEventLog.importJsonl(importSession.id, importLines)
         expect(imported).toHaveLength(150)
-        expect(imported[0]!.seq).toBe(3)
-        expect(imported.at(-1)!.seq).toBe(152)
-        expect(SessionEventLog.latestSeq(session.id)).toBe(152)
+        expect(imported[0]!.seq).toBe(1)
+        expect(imported.at(-1)!.seq).toBe(150)
+        expect(SessionEventLog.latestSeq(importSession.id)).toBe(150)
+
+        // Pre-populate 2 events on the primary session to test post-checkpoint SQL filtering
+        SessionEventLog.append({ sessionID: session.id, kind: "user_input", refID: "u_1", payload: { text: "first" } })
+        SessionEventLog.append({ sessionID: session.id, kind: "assistant_turn", refID: "a_1", payload: { ok: true } })
 
         // Pre-checkpoint receipt must be filtered out in SQL once a compaction_checkpoint is logged
         const policy = historicalObservationPolicy

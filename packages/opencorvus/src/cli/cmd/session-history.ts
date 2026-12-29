@@ -124,7 +124,10 @@ export const SessionRolloutCommand = cmd({
             const lines = timeline.entries.map((entry) => `  #${entry.seq} ${entry.label}`)
             rendered =
               [
-                local(`Session Rollout Timeline: ${args.sessionID}`, `会话时间线 ${args.sessionID}`),
+                local(
+                  `Session Rollout Timeline (historical assistant events): ${args.sessionID}`,
+                  `会话时间线（历史助手事件）：${args.sessionID}`,
+                ),
                 local(
                   `Events: ${timeline.summary.totalEvents} | Input: ${timeline.totals.inputTokens} | Cache read: ${timeline.totals.cacheReadTokens} | Output: ${timeline.totals.outputTokens} | Tool time: ${timeline.totals.toolDurationMs}ms`,
                   `事件 ${number(timeline.summary.totalEvents)} | 输入 ${number(timeline.totals.inputTokens)} | 缓存读取 ${number(timeline.totals.cacheReadTokens)} | 输出 ${number(timeline.totals.outputTokens)} | 工具耗时 ${number(timeline.totals.toolDurationMs)} 毫秒`,
@@ -221,14 +224,21 @@ export const SessionImportRolloutCommand = cmd({
     const filePath = path.resolve(args.file)
     let raw: string
     try {
-      raw = await fs.readFile(filePath, "utf8")
+      const bytes = await fs.readFile(filePath)
+      raw = new TextDecoder("utf-8", { fatal: true }).decode(bytes)
     } catch (error) {
       throw new CliInputError(
         {
-          message: local(
-            `Failed to read rollout file ${filePath}: ${error instanceof Error ? error.message : String(error)}`,
-            `读取记录文件 ${filePath} 失败：${error instanceof Error ? error.message : String(error)}`,
-          ),
+          message:
+            error instanceof TypeError
+              ? local(
+                  `Rollout file ${filePath} is not valid UTF-8`,
+                  `记录文件 ${filePath} 不是有效的 UTF-8 文本`,
+                )
+              : local(
+                  `Failed to read rollout file ${filePath}: ${error instanceof Error ? error.message : String(error)}`,
+                  `读取记录文件 ${filePath} 失败：${error instanceof Error ? error.message : String(error)}`,
+                ),
         },
         { cause: error },
       )

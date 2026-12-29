@@ -116,6 +116,7 @@ async function startScreencast(session: ManagedSession, tab: ManagedTab, occurre
           url: tab.page.url(),
           title: tab.heading?.navigation === tab.navigation ? tab.heading.title : "",
           timestamp: lastSent,
+          navigation: entry.navigation,
         },
       })
     }

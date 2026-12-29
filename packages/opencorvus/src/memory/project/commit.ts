@@ -64,6 +64,7 @@ export function markUnavailableAndTrimInTransaction(
       status: "unavailable",
       unavailableGeneration: input.generation,
       organizerLease: undefined,
+      retryBackoff: undefined,
       droppedPendingCount: envelope.droppedPendingCount + excess,
       notice: legacyUnavailableNotice ? undefined : envelope.notice,
     }),
@@ -196,6 +197,7 @@ export function commitOrganizationInTransaction(
     status: "idle",
     unavailableGeneration: undefined,
     organizerLease: undefined,
+    retryBackoff: undefined,
     recentCoveredOccurrenceIDs: [...envelope.recentCoveredOccurrenceIDs, ...input.coveredOccurrenceIDs].slice(
       -RECENT_COVERAGE_LIMIT,
     ),

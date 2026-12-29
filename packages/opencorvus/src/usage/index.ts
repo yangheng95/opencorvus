@@ -183,6 +183,22 @@ export namespace UsageStats {
     .strict()
     .meta({ ref: "UsageBillingCoverage" })
 
+  const PurposeBucket = z
+    .object({
+      calls: z.number().int().nonnegative(),
+      tokens: z.number().int().nonnegative(),
+    })
+    .strict()
+
+  const PurposeBreakdown = z
+    .object({
+      foreground: PurposeBucket,
+      compaction: PurposeBucket,
+      helper: PurposeBucket,
+    })
+    .strict()
+    .meta({ ref: "UsagePurposeBreakdown" })
+
   export const Summary = z
     .object({
       tokens: TokenTotals,
@@ -191,6 +207,7 @@ export namespace UsageStats {
       averageTokensPerCall: z.number().nonnegative(),
       billing: BillingCoverage,
       unmeasuredInterruptedAttempts: z.number().int().nonnegative().optional(),
+      purposeBreakdown: PurposeBreakdown.optional(),
     })
     .strict()
     .meta({ ref: "UsageSummary" })
@@ -590,7 +607,26 @@ export namespace UsageStats {
       interrupted: countInterruptedAttemptsForSession(db, sessionID),
     }))
     const summary = totalsFor(rows.map(fromLedgerRow))
-    return interrupted > 0 ? { ...summary, unmeasuredInterruptedAttempts: interrupted } : summary
+    const purposeBreakdown = {
+      foreground: { calls: 0, tokens: 0 },
+      compaction: { calls: 0, tokens: 0 },
+      helper: { calls: 0, tokens: 0 },
+    }
+    for (const row of rows) {
+      const bucket =
+        row.agent_id === "compaction"
+          ? purposeBreakdown.compaction
+          : row.purpose === "session" && row.agent_id !== "memory" && row.agent_id !== "title"
+            ? purposeBreakdown.foreground
+            : purposeBreakdown.helper
+      bucket.calls += 1
+      bucket.tokens += row.total_tokens
+    }
+    return {
+      ...summary,
+      ...(interrupted > 0 ? { unmeasuredInterruptedAttempts: interrupted } : {}),
+      ...(rows.length > 0 ? { purposeBreakdown } : {}),
+    }
   }
 
   export function summarize(
