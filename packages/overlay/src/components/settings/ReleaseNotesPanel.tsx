@@ -59,9 +59,16 @@ export default function ReleaseNotesPanel() {
       if (generation !== focusGeneration || selected() !== entry || !panel?.isConnected) return
       if (entry && activeBodyTerms.length > 0) {
         const blocks = Array.from(panel.querySelectorAll<HTMLElement>(".release-notes-markdown li, .release-notes-markdown p"))
-        const hit = blocks.find((block) =>
-          activeBodyTerms.some((term) => (block.textContent ?? "").toLocaleLowerCase().includes(term.toLocaleLowerCase())),
-        )
+        let hit: HTMLElement | undefined
+        let bestScore = 0
+        for (const block of blocks) {
+          const text = block.textContent ?? ""
+          const score = activeBodyTerms.filter((term) => matchesSearchParts(term, [text])).length
+          if (score > bestScore) {
+            bestScore = score
+            hit = block
+          }
+        }
         if (hit) hit.scrollIntoView({ block: "center" })
       }
       if (document.activeElement !== origin && document.activeElement !== document.body) return

@@ -378,6 +378,8 @@ button.release-notes-row:focus-visible {
   font-family: var(--mono);
   font-size: var(--ui-font-code);
   color: var(--text);
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .about-disclosure .s-row-actions {

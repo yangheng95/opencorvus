@@ -315,7 +315,7 @@ export function createNetworkPanel() {
     return { proxyUrl, proxyUsername, proxyPassword }
   }
 
-  function validateProxyInput(input: ProxyInput, requireUrl: boolean): boolean {
+  function validateProxyInput(input: ProxyInput, requireUrl: boolean | "save"): boolean {
     const issue = validateNetworkProxyInput(
       {
         url: input.proxyUrl,
@@ -377,25 +377,23 @@ export function createNetworkPanel() {
     if (busy() || !proxyFormReady() || !proxyDirty()) return
     clearFeedback()
     const input = readProxyInput()
-    if (!validateProxyInput(input, false)) return
+    if (!validateProxyInput(input, "save")) return
     const owner = captureOwner()
     const hadFocus = Boolean(trigger && document.activeElement === trigger)
 
     setWrite("save")
     try {
-      const nextProxy = input.proxyUrl
-        ? {
-            ...proxyDraft(input),
-            username: input.proxyUsername || null,
-            ...(input.proxyPassword === "" ? { password: null } : {}),
-          }
-        : null
+      const nextProxy = {
+        ...proxyDraft(input),
+        username: input.proxyUsername || null,
+        ...(input.proxyPassword === "" ? { password: null } : {}),
+      }
       const savedConfig = await patchConfig({ network: { proxy: nextProxy } }, { ...currentProjectConfigRequestOptions(), authority: owner.authority })
       if (!savedConfig) {
         if (ownsScope(owner)) setError({ key: "network.proxy.save_failed" })
         return
       }
-      recordProxyCommit(owner, nextProxy === null && savedConfig.network?.proxy ? "inherited" : "saved")
+      recordProxyCommit(owner, "saved")
       restoreFocusAfterProxyCommit(owner, trigger, hadFocus)
     } catch (err) {
       settleWriteError(owner, err, "network.proxy.save_failed", !input.proxyUrl, trigger, hadFocus)

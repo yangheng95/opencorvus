@@ -3,7 +3,7 @@ import { Feedback } from "./ui/Feedback"
 // Project semantic knowledge: search, inline original content, and deletion.
 // The protected Project MEMORY.MD is read separately by MemoryContextPanel.
 
-import { createEffect, createMemo, onCleanup, For, Show } from "solid-js"
+import { createEffect, createMemo, onCleanup, Index, Show } from "solid-js"
 import { localeTag, t } from "../utils/i18n"
 import { ApiError, apiJson } from "../services/api"
 import { createMemoryReads, type MemoryFile, type MemoryReadScope } from "./MemoryPanel.reads"
@@ -341,16 +341,17 @@ export function MemoryPanel(props: MemoryPanelProps) {
               <Show when={canBrowseNotes()}>{t("memory.search_result_keyboard_hint")}</Show>
             </p>
           </Show>
-          <For each={files()}>
+          <Index each={files()}>
             {(f) => {
               const meta = () => {
-                const time = formatDate(f.timeUpdated)
-                const scoreHint = f.score != null
-                  ? ` · ${t("memory.score", { value: new Intl.NumberFormat(localeTag(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(f.score) })}`
+                const item = f()
+                const time = formatDate(item.timeUpdated)
+                const scoreHint = item.score != null
+                  ? ` · ${t("memory.score", { value: new Intl.NumberFormat(localeTag(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(item.score) })}`
                   : ""
-                return `${knowledgeSourceLabel(f.source)}${scoreHint}${time ? ` · ${time}` : ""}`
+                return `${knowledgeSourceLabel(item.source)}${scoreHint}${time ? ` · ${time}` : ""}`
               }
-              const detailState = createMemo(() => detailStates()[f.id])
+              const detailState = createMemo(() => detailStates()[f().id])
               const detail = () => {
                 const state = detailState()
                 return state?.status === "ready" ? state.detail : undefined
@@ -359,8 +360,8 @@ export function MemoryPanel(props: MemoryPanelProps) {
                 const state = detailState()
                 return state?.status === "error" || state?.status === "retrying" ? state : undefined
               }
-              const expanded = () => expandedFileId() === f.id
-              const detailElementId = () => `memory-detail-${f.id.replace(/[^A-Za-z0-9_-]/g, "-")}`
+              const expanded = () => expandedFileId() === f().id
+              const detailElementId = () => `memory-detail-${f().id.replace(/[^A-Za-z0-9_-]/g, "-")}`
               let expansionTrigger: HTMLButtonElement | undefined
               let detailContainer: HTMLDivElement | undefined
               let originalContent: HTMLPreElement | undefined
@@ -384,7 +385,7 @@ export function MemoryPanel(props: MemoryPanelProps) {
                 <div
                   class="knowledge-item"
                   data-mode={submittedQuery() ? "search" : "list"}
-                  data-id={f.id}
+                  data-id={f().id}
                   data-expanded={expanded() ? "true" : "false"}
                 >
                   <div class="knowledge-item-row">
@@ -403,18 +404,18 @@ export function MemoryPanel(props: MemoryPanelProps) {
                       onKeyDown={noteNavigation.handleResultKeyDown}
                       onClick={(event) => {
                         expansionTrigger = expanded() ? undefined : event.currentTarget
-                        toggleMemoryDetail(f.id)
+                        toggleMemoryDetail(f().id)
                       }}
                     >
-                      <span class="knowledge-item-title">{f.title}</span>
+                      <span class="knowledge-item-title">{f().title}</span>
                       <span class="knowledge-item-meta-row">
                         <span class="knowledge-item-meta">{meta()}</span>
-                        <Badge class="knowledge-scope" tone="neutral" size="sm" data-scope={f.scope}>
-                          {knowledgeScopeLabel(f.scope)}
+                        <Badge class="knowledge-scope" tone="neutral" size="sm" data-scope={f().scope}>
+                          {knowledgeScopeLabel(f().scope)}
                         </Badge>
                       </span>
-                      <Show when={f.excerpt}>
-                        <span class="knowledge-item-meta knowledge-item-excerpt">{f.excerpt}</span>
+                      <Show when={f().excerpt}>
+                        <span class="knowledge-item-meta knowledge-item-excerpt">{f().excerpt}</span>
                       </Show>
                     </Button>
                     <ArmedConfirmButton
@@ -424,11 +425,11 @@ export function MemoryPanel(props: MemoryPanelProps) {
                       tone="danger"
                       data-chrome="icon-action"
                       data-action="delete-memory"
-                      data-id={f.id}
-                      label={t("memory.delete_button_title", { title: f.title })}
-                      armedDescription={t("memory.delete_confirm", { title: f.title })}
-                      disabled={!filesSourceActive() || deletingKeys().has(deleteKey(f.id))}
-                      onConfirm={() => void handleDeleteInline(f.id)}
+                      data-id={f().id}
+                      label={t("memory.delete_button_title", { title: f().title })}
+                      armedDescription={t("memory.delete_confirm", { title: f().title })}
+                      disabled={!filesSourceActive() || deletingKeys().has(deleteKey(f().id))}
+                      onConfirm={() => void handleDeleteInline(f().id)}
                       confirmChildren={<Icon name="check" size="compact" />}
                     >
                       <Icon name="delete" />
@@ -453,7 +454,7 @@ export function MemoryPanel(props: MemoryPanelProps) {
                                 tone="neutral"
                                 aria-disabled={failure().status === "retrying" || undefined}
                                 aria-busy={failure().status === "retrying" || undefined}
-                                onClick={(event) => void loadMemoryDetail(f.id, {
+                                onClick={(event) => void loadMemoryDetail(f().id, {
                                   trigger: event.currentTarget,
                                   focusContent: () => {
                                     if (originalContent?.isConnected) originalContent.focus()
@@ -494,7 +495,7 @@ export function MemoryPanel(props: MemoryPanelProps) {
                 </div>
               )
             }}
-          </For>
+          </Index>
         </Show>
       </div>
     </div>

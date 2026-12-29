@@ -134,6 +134,7 @@ export function ServerConnectionSettingsGroup() {
       username: current.username.trim(),
       password: current.password,
     }
+    const originalDraftKey = connectionDraftKey(adoptedSnapshot)
     const generation = ++saveGeneration
     const ownsSave = () => saveGeneration === generation
     clearSavedTimer()
@@ -144,6 +145,9 @@ export function ServerConnectionSettingsGroup() {
     try {
       const { authority, retiredReferences, serverUrl } = await saveConnectionSettings(snapshot)
       persistenceConfirmed = true
+      retainedConnectionDrafts.delete(originalDraftKey)
+      retainedConnectionDrafts.delete(connectionDraftKey(adoptedSnapshot))
+      adoptedSnapshot = { ...snapshot, serverUrl }
       retainedConnectionDrafts.delete(connectionDraftKey(adoptedSnapshot))
       syncConnectionExitGuard(false)
       if (!ownsSave()) return

@@ -23,7 +23,7 @@ import { formatNumber, t } from "../utils/i18n"
 import { formatDuration } from "../utils/time"
 import { summarizeTodos } from "../utils/todos"
 import {
-  subagentElapsedDurationMs, subagentSessionRows, subagentTaskHeadline, type SubagentSessionRow,
+  subagentElapsedDurationMs, subagentSessionRows, subagentTaskHeadline, subagentTaskObjective, type SubagentSessionRow,
 } from "../utils/subagent-presentation"
 import { isAgentActivityTerminalStatus } from "../utils/agent-activity"
 import { TodoProgress } from "./TodoProgress"
@@ -311,6 +311,10 @@ export function SubagentConversationPanel(props: {
     const record = selectedRecord()
     return record ? subagentTaskHeadline(record, 420) : ""
   })
+  const selectedFullObjective = createMemo(() => {
+    const record = selectedRecord()
+    return record ? subagentTaskObjective(record) : ""
+  })
   const selectedDuration = createMemo(() => {
     const record = selectedRecord()
     if (!record) return ""
@@ -471,10 +475,12 @@ export function SubagentConversationPanel(props: {
                     ? t("subagent.conversation.objective_collapse")
                     : t("subagent.conversation.objective_expand")
                 }
-                title={objective()}
+                title={selectedFullObjective() || objective()}
                 onClick={() => setObjectiveExpanded((value) => !value)}
               >
-                <span class="subagent-conversation-panel__objective-text">{objective()}</span>
+                <span class="subagent-conversation-panel__objective-text">
+                  {objectiveExpanded() ? (selectedFullObjective() || objective()) : objective()}
+                </span>
               </button>
             )}
           </Show>

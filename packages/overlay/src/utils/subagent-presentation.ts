@@ -398,6 +398,21 @@ function extractCanonicalDispatchSection(lines: readonly string[], headingPatter
   return null
 }
 
+export function subagentTaskObjective(
+  record: Pick<AgentActivityRecord, "inputPreview">,
+): string {
+  const raw = String(record.inputPreview?.text || "")
+  if (!raw.trim()) return ""
+  const lines = raw.split(/\r?\n/)
+  for (const headingPattern of CANONICAL_DISPATCH_SECTIONS) {
+    const section = extractCanonicalDispatchSection(lines, headingPattern)
+    if (!section) continue
+    const text = section.join("\n").trim()
+    if (text) return text
+  }
+  return raw.trim()
+}
+
 export function subagentTaskHeadline(
   record: Pick<AgentActivityRecord, "inputPreview">,
   limit = 140,

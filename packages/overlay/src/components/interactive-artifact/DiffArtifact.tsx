@@ -320,12 +320,16 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
         const input = next.a.dom.querySelector<HTMLElement>(".cm-search input")
         if (carry.originalSearchOpen && input) input.focus({ preventScroll: true })
         else next.a.focus()
+        if (carry.originalSearchOpen) requestAnimationFrame(() => revealSearchMatch(next.a))
       } else if (carry?.focusedSide === "modified") {
         const input = next.b.dom.querySelector<HTMLElement>(".cm-search input")
         if (carry.modifiedSearchOpen && input) input.focus({ preventScroll: true })
         else next.b.focus()
+        if (carry.modifiedSearchOpen) requestAnimationFrame(() => revealSearchMatch(next.b))
       } else if (carry?.externalFocus?.isConnected) {
         carry.externalFocus.focus({ preventScroll: true })
+        if (carry.originalSearchOpen) requestAnimationFrame(() => revealSearchMatch(next.a))
+        else if (carry.modifiedSearchOpen) requestAnimationFrame(() => revealSearchMatch(next.b))
       }
       if (mode === "side-by-side") {
         for (const side of ["original", "modified"] as const) {

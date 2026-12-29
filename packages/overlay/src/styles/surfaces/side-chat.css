@@ -97,8 +97,9 @@
   flex-wrap: nowrap;
   align-items: stretch;
   gap: var(--ui-gap-md);
-  flex: 0 1 auto;
-  max-height: min(42%, calc(280px * var(--ui-scale)));
+  flex: 0 0 auto;
+  min-height: calc(76px * var(--ui-scale));
+  max-height: min(46%, calc(280px * var(--ui-scale)));
   overflow: hidden;
 }
 .side-chat-panel > .oc-feedback .oc-feedback__copy {
@@ -407,7 +408,12 @@
   .side-chat-turn:last-child {
     margin-bottom: 0;
   }
+  .side-chat-panel > .oc-feedback {
+    margin: var(--ui-gap-xs) var(--ui-gap-md) 0;
+    max-height: min(48%, calc(200px * var(--ui-scale)));
+  }
   .side-chat-composer {
+    flex: 0 1 auto;
     margin: var(--ui-gap-xs) var(--ui-gap-md) var(--ui-gap-sm);
     padding: var(--ui-gap-sm) var(--ui-gap-md);
     max-height: calc(100cqh - 68px * var(--ui-scale));
@@ -441,6 +447,7 @@
     padding: var(--ui-gap-xs) var(--ui-gap-sm);
   }
   .side-chat-composer {
+    flex: 0 1 auto;
     margin: var(--ui-gap-3xs) var(--ui-gap-sm) var(--ui-gap-xs);
     padding: var(--ui-gap-xs) var(--ui-gap-sm);
     max-height: calc(100cqh - 48px * var(--ui-scale));

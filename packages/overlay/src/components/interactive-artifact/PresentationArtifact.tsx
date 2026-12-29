@@ -73,13 +73,15 @@ export function PresentationArtifact(props: {
   }
   const handleFullscreenToggle = async () => {
     if (disposed || !host || !initialized()) return
-    const result = await togglePresentationFullscreen(host, host.ownerDocument)
+    const fullscreenTarget = host.closest<HTMLElement>(".msg-artifact__body") ?? host
+    const result = await togglePresentationFullscreen(fullscreenTarget, host.ownerDocument)
     if (disposed) return
     if (!result.ok && "cause" in result) {
       setFullscreenError({ cause: result.cause })
       return
     }
     setFullscreenError(undefined)
+    if (host.isConnected && !deckBlocked()) host.focus({ preventScroll: true })
   }
   const trackControlFocusIn = (event: FocusEvent) => {
     if (!host) return

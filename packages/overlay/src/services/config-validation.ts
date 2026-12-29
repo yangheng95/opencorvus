@@ -74,12 +74,15 @@ export function validateNetworkProxyInput(
     llmProvider: boolean
     webResearch: boolean
   }>,
-  options: { requireUrl?: boolean } = {},
+  options: { requireUrl?: boolean | "save" } = {},
 ): NetworkProxyValidationError | null {
   const proxyUrl = input.url.trim()
   const proxyEnabled = input.llmProvider || input.webResearch
   if (options.requireUrl && !proxyUrl) {
-    return { field: "url", key: "network.proxy.test_url_required" }
+    return {
+      field: "url",
+      key: options.requireUrl === "save" ? "network.proxy.url_required" : "network.proxy.test_url_required",
+    }
   }
   if (proxyEnabled && !proxyUrl) {
     return { field: "url", key: "network.proxy.url_required" }
