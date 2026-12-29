@@ -332,11 +332,17 @@ export const TaskCreationBadRequest = badRequestOrNamedErrorResponse(
   "ConfigCandidateValidationError",
 )
 
+const SessionDeletionFenceSchema = z.object({
+  name: z.literal("SessionDeletionFenceError"),
+  data: z.object({ message: z.string() }),
+})
+
 const forkConflicts = [
   MissionSessionAuthorityError.Schema,
   TaskBoundSessionForkError.Schema,
   IncompleteSessionForkError.Schema,
   SessionForkReplayConflictError.Schema,
+  SessionDeletionFenceSchema,
 ] as const
 
 export const SessionRewindConflict = {

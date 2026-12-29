@@ -137,11 +137,12 @@ export const ConfigRoutes = lazy(() =>
             "ProviderModelNotFoundError",
           ),
           409: namedErrorResponse(
-            "Configuration location, syntax, schema, environment baseline or post-write reconciliation conflict",
+            "Configuration location, syntax, schema, environment baseline, active scheduled automation provider dependency, or post-write reconciliation conflict",
             ProjectEnvironmentConflict.Schema,
             "NonCanonicalConfigFileError",
             z.object(Config.JsonError.Schema.shape),
             "ConfigInvalidError",
+            "ProviderInUseByAutomationError",
             committedConfigReceiptSchema("ProjectConfigCommittedReconcileError"),
           ),
           503: ConfigOrAuthReadUnavailableResponse,

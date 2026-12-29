@@ -66,6 +66,205 @@ export function publicationHistory(input: { projectID: string; sessionIDs: reado
 }
 
 const terminalTypes = [Event.Replied.type, Event.Rejected.type, Event.Expired.type, Event.Abandoned.type]
+const resumableTerminalTypes = [Event.Replied.type, Event.Rejected.type, Event.Expired.type]
+
+function standaloneNonTaskSessionSql() {
+  return and(
+    sql`${SessionTable.kind} != 'mission'`,
+    sql`NOT EXISTS (
+      WITH RECURSIVE task_sessions(id, project_id) AS (
+        SELECT session_id, project_id FROM engine_task
+        UNION
+        SELECT s.id, ts.project_id
+        FROM task_sessions ts
+        JOIN session s ON s.parent_id = ts.id AND s.project_id = ts.project_id
+      )
+      SELECT 1 FROM task_sessions ts
+      WHERE ts.project_id = ${SessionTable.project_id}
+        AND ts.id = ${SessionTable.id}
+    )`,
+  )
+}
+
+/**
+ * Standalone (non-Task, non-Mission) `question` tool calls that still have an
+ * undecided `question.asked` publication attached to an unfinished assistant
+ * message and an unsettled `ToolPart`. These survive process restart just like
+ * standalone permission requests.
+ */
+export function recoverableStandaloneToolQuestions(
+  db: Database.TxOrDb,
+  input: { projectID?: string; sessionID?: string; messageID?: string; requestID?: string } = {},
+) {
+  const asked = BusPublicationOutboxTable
+  const terminal = alias(asked, "question_terminal")
+  const tool = ToolPartRequestTable
+  const outcome = ToolPartOutcomeTable
+  return db
+    .select({
+      projectID: SessionTable.project_id,
+      sessionID: SessionTable.id,
+      directory: SessionTable.directory,
+      messageID: MessageTable.id,
+      callID: sql<string>`json_extract(${tool.data}, '$.callID')`,
+      properties: asked.properties,
+    })
+    .from(asked)
+    .innerJoin(MessageTable, eq(MessageTable.id, sql`json_extract(${asked.properties}, '$.tool.messageID')`))
+    .innerJoin(
+      SessionTable,
+      and(
+        eq(SessionTable.id, MessageTable.session_id),
+        eq(SessionTable.project_id, asked.project_id),
+        eq(SessionTable.id, sql`json_extract(${asked.properties}, '$.sessionID')`),
+      ),
+    )
+    .innerJoin(
+      tool,
+      and(
+        eq(tool.message_id, MessageTable.id),
+        sql`json_extract(${tool.data}, '$.callID') = json_extract(${asked.properties}, '$.tool.callID')`,
+        sql`json_extract(${tool.data}, '$.tool') = 'question'`,
+      ),
+    )
+    .where(
+      and(
+        eq(asked.event_type, Event.Asked.type),
+        input.projectID === undefined ? undefined : eq(asked.project_id, input.projectID),
+        input.sessionID === undefined ? undefined : eq(SessionTable.id, input.sessionID),
+        input.messageID === undefined ? undefined : eq(MessageTable.id, input.messageID),
+        input.requestID === undefined ? undefined : sql`json_extract(${asked.properties}, '$.id') = ${input.requestID}`,
+        sql`json_extract(${asked.properties}, '$.id') NOT LIKE 'que_agent_coordination_%'`,
+        localAssistantSql(),
+        sql`json_extract(${MessageTable.data}, '$.time.completed') IS NULL`,
+        sessionNotDeletedSql(SessionTable.id),
+        standaloneNonTaskSessionSql(),
+        notExists(db.select({ id: outcome.request_part_id }).from(outcome).where(eq(outcome.request_part_id, tool.id))),
+        notExists(
+          db
+            .select({ id: terminal.occurrence_id })
+            .from(terminal)
+            .where(
+              and(
+                eq(terminal.project_id, asked.project_id),
+                inArray(terminal.event_type, terminalTypes),
+                sql`json_extract(${terminal.properties}, '$.sessionID') = ${SessionTable.id}`,
+                sql`json_extract(${terminal.properties}, '$.requestID') = json_extract(${asked.properties}, '$.id')`,
+              ),
+            ),
+        ),
+      ),
+    )
+    .all()
+    .map(({ properties, ...owner }) => ({ ...owner, request: Request.parse(properties) }))
+}
+
+/**
+ * Standalone `question` tool calls whose operator reply/reject or deadline
+ * expiry already committed to the outbox before the process crashed prior to
+ * writing the `ToolPart` outcome and completing the assistant message.
+ */
+export function settledUnfinishedStandaloneToolQuestions(
+  db: Database.TxOrDb,
+  input: { projectID?: string; sessionID?: string; messageID?: string; requestID?: string } = {},
+) {
+  const asked = BusPublicationOutboxTable
+  const terminal = alias(asked, "question_terminal")
+  const tool = ToolPartRequestTable
+  const outcome = ToolPartOutcomeTable
+  return db
+    .select({
+      projectID: SessionTable.project_id,
+      sessionID: SessionTable.id,
+      directory: SessionTable.directory,
+      messageID: MessageTable.id,
+      callID: sql<string>`json_extract(${tool.data}, '$.callID')`,
+      properties: asked.properties,
+      terminalRow: terminal,
+    })
+    .from(asked)
+    .innerJoin(MessageTable, eq(MessageTable.id, sql`json_extract(${asked.properties}, '$.tool.messageID')`))
+    .innerJoin(
+      SessionTable,
+      and(
+        eq(SessionTable.id, MessageTable.session_id),
+        eq(SessionTable.project_id, asked.project_id),
+        eq(SessionTable.id, sql`json_extract(${asked.properties}, '$.sessionID')`),
+      ),
+    )
+    .innerJoin(
+      tool,
+      and(
+        eq(tool.message_id, MessageTable.id),
+        sql`json_extract(${tool.data}, '$.callID') = json_extract(${asked.properties}, '$.tool.callID')`,
+        sql`json_extract(${tool.data}, '$.tool') = 'question'`,
+      ),
+    )
+    .innerJoin(
+      terminal,
+      and(
+        eq(terminal.project_id, asked.project_id),
+        inArray(terminal.event_type, resumableTerminalTypes),
+        sql`json_extract(${terminal.properties}, '$.sessionID') = ${SessionTable.id}`,
+        sql`json_extract(${terminal.properties}, '$.requestID') = json_extract(${asked.properties}, '$.id')`,
+      ),
+    )
+    .where(
+      and(
+        eq(asked.event_type, Event.Asked.type),
+        input.projectID === undefined ? undefined : eq(asked.project_id, input.projectID),
+        input.sessionID === undefined ? undefined : eq(SessionTable.id, input.sessionID),
+        input.messageID === undefined ? undefined : eq(MessageTable.id, input.messageID),
+        input.requestID === undefined ? undefined : sql`json_extract(${asked.properties}, '$.id') = ${input.requestID}`,
+        sql`json_extract(${asked.properties}, '$.id') NOT LIKE 'que_agent_coordination_%'`,
+        localAssistantSql(),
+        sql`json_extract(${MessageTable.data}, '$.time.completed') IS NULL`,
+        sessionNotDeletedSql(SessionTable.id),
+        standaloneNonTaskSessionSql(),
+        notExists(db.select({ id: outcome.request_part_id }).from(outcome).where(eq(outcome.request_part_id, tool.id))),
+      ),
+    )
+    .all()
+    .map(({ properties, terminalRow, ...owner }) => ({
+      ...owner,
+      request: Request.parse(properties),
+      terminal: parseTerminal(terminalRow),
+    }))
+}
+
+export function isRecoverableStandaloneToolQuestion(projectID: string, request: Request): boolean {
+  if (!request.tool || request.id.startsWith("que_agent_coordination_")) return false
+  return Database.use(
+    (db) =>
+      recoverableStandaloneToolQuestions(db, {
+        projectID,
+        sessionID: request.sessionID,
+        messageID: request.tool!.messageID,
+        requestID: request.id,
+      }).length > 0,
+  )
+}
+
+export function hasSettledUnfinishedStandaloneToolQuestion(projectID: string, request: Request): boolean {
+  if (!request.tool || request.id.startsWith("que_agent_coordination_")) return false
+  return Database.use(
+    (db) =>
+      settledUnfinishedStandaloneToolQuestions(db, {
+        projectID,
+        sessionID: request.sessionID,
+        messageID: request.tool!.messageID,
+        requestID: request.id,
+      }).length > 0,
+  )
+}
+
+export function hasUndecidedStandaloneQuestionWait(input: {
+  sessionID: string
+  projectID?: string
+  messageID?: string
+}): boolean {
+  return Database.use((db) => recoverableStandaloneToolQuestions(db, input).length > 0)
+}
 
 /** A crash can leave an Asked slot open after both the tool and assistant
  * have settled. Only the failed invocation's own unanswered requests qualify. */

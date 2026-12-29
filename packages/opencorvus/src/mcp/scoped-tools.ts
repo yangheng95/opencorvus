@@ -14,7 +14,12 @@ import {
   commitConnectionCapabilityInventory,
   refreshConnectionCapabilityInventory,
 } from "./inventory"
-import { collectMcpToolPages, collectMcpPromptPages, collectMcpResourcePages } from "./pagination"
+import {
+  collectMcpToolPages,
+  collectMcpPromptPages,
+  collectMcpResourcePages,
+  collectMcpResourceTemplatePages,
+} from "./pagination"
 import { type Tool as MCPToolDef, type CallToolResult } from "@modelcontextprotocol/sdk/types.js"
 import { type Tool, dynamicTool } from "ai"
 import { isToolVisibilityAppOnly } from "@modelcontextprotocol/ext-apps/app-bridge"
@@ -43,6 +48,9 @@ export async function inspectScopedCapabilitySnapshot(input: ScopedConnectionInp
           resourceDefinitions: capabilities?.resources
             ? await collectMcpResourcePages(client, timeout, input.signal)
             : [],
+          resourceTemplateDefinitions: capabilities?.resources
+            ? await collectMcpResourceTemplatePages(client, timeout, input.signal)
+            : [],
         }
         const committed = commitConnectionCapabilityInventory(connection, { snapshot: current, generation }, snapshot)
         if (committed) return committed
@@ -66,6 +74,9 @@ export async function inspectScopedCapabilities(input: ScopedConnectionInput): P
     tools: snapshot.tool_definitions.map((tool) => tool.name),
     prompts: snapshot.prompt_definitions.map((prompt) => prompt.name),
     resources: snapshot.resource_definitions.map((resource) => resource.uri),
+    ...(snapshot.resource_template_definitions?.length
+      ? { resourceTemplates: snapshot.resource_template_definitions.map((template) => template.uriTemplate) }
+      : {}),
   })
 }
 

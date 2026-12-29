@@ -10,7 +10,16 @@ import {
 // Standalone compaction prepares project resources and validates configuration
 // without starting a conversation or a task control driver.
 projectLifecycle.install({
-  recoverPermissions: async () => (await import("@/permission/authority-execution")).resumeApprovedContinuations(),
+  recoverPermissions: async () => {
+    const permissions = await (await import("@/permission/authority-execution")).resumeApprovedContinuations()
+    const questions = await (await import("@/question")).Question.recoverStandaloneQuestions()
+    return {
+      resumed: permissions.resumed + questions.resumed,
+      live: permissions.live + questions.live,
+      retired: permissions.retired,
+      retryable: permissions.retryable + questions.retryable,
+    }
+  },
   disposeScheduler: async () => (await import("@/scheduler")).Scheduler.disposeGlobal(),
   recoverSkill: async (entry) => (await import("@/skill/publication-recovery")).convergeSkillReplacement(entry),
   discover: async (...args) => (await import("@/expert-squad/registry")).ExpertSquadRegistry.discoverAvailable(...args),

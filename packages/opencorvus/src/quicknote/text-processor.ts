@@ -21,9 +21,11 @@ export function codePointLength(content: string): number {
   return count
 }
 
+const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" })
+
 /**
  * 从内容中提取标题
- * 自动提取前 15 个 Unicode 字符作为标题
+ * 在 15 个 Unicode 码点上限内按完整字素簇边界截取，避免劈裂组合重音符或 ZWJ 序列
  * @param content - 原始文本内容
  * @returns 提取的标题
  */
@@ -32,9 +34,21 @@ export function extractTitle(content: string): string {
     return ""
   }
 
-  // 去除首尾空白后按 Unicode 码点截取前 15 个字符
   const trimmed = content.trim()
-  return Array.from(trimmed).slice(0, TITLE_LENGTH).join("")
+  if (!trimmed) return ""
+
+  let result = ""
+  let usedCodePoints = 0
+  for (const { segment } of graphemeSegmenter.segment(trimmed)) {
+    const segmentCodePoints = codePointLength(segment)
+    if (usedCodePoints + segmentCodePoints > TITLE_LENGTH) {
+      if (usedCodePoints === 0) return segment
+      break
+    }
+    result += segment
+    usedCodePoints += segmentCodePoints
+  }
+  return result
 }
 
 /**

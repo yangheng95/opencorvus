@@ -82,9 +82,9 @@ export namespace MemorySearch {
     }
     const searchedKinds = requestedKinds ?? SEARCHABLE_KINDS
 
-    const query = memoryFtsPhrases(input.query).join(" ")
-    if (!query) {
-      log.info("empty search query after tokenization")
+    const normalizedQuery = normalizeMemoryText(input.query).trim()
+    if (!normalizedQuery) {
+      log.info("empty search query after trimming")
       return []
     }
     if (!projectHasMemory(input.projectId)) {
@@ -110,6 +110,100 @@ export namespace MemorySearch {
             sql`, `,
           )})`
         : sql``
+
+    const query = memoryFtsPhrases(input.query).join(" ")
+    if (!query) {
+      // Non-blank symbol/emoji/punctuation queries (e.g. "🙂", "::") carry no
+      // FTS5 word tokens; fall back cleanly to NFC-folded substring matching
+      // for parity with global user memory and QuickNote search.
+      const foldedPattern = unicodeCaseInsensitiveGlob(normalizedQuery)
+      const fileResults = input.resultUnit === "file"
+      const coverageColumn = input.passageExcerpts
+        ? sql`, NOT EXISTS (
+            SELECT 1 FROM memory_chunk sibling
+            WHERE sibling.file_id = mc.file_id AND likely(sibling.project_id = mc.project_id) AND sibling.id <> mc.id
+          ) AS only_chunk`
+        : sql``
+      const symbolMatches = sql`
+        SELECT
+          mc.id AS chunk_id,
+          mc.file_id,
+          mc.time_created,
+          CASE mf.kind ${kindWeight} END AS kind_weight,
+          min(100, max(0, round(mf.importance))) AS importance,
+          min(100, max(0, round(mf.confidence))) AS confidence
+        FROM memory_chunk mc
+        JOIN memory_file mf ON mf.id = mc.file_id
+        WHERE mc.project_id = ${input.projectId}
+          AND mf.project_id = ${input.projectId}
+          ${kindFilter}
+          ${sourceFilter}
+          AND (mc.content GLOB ${foldedPattern} OR mf.title GLOB ${foldedPattern})
+      `
+      const symbolEligible = sql`
+        WITH matches AS MATERIALIZED (${symbolMatches}), scored AS (
+          SELECT *, 0.6 * kind_weight
+            * (0.8 + importance / 200.0) * (0.85 + confidence / 250.0) ${decay} AS score
+          FROM matches
+        )
+        SELECT * FROM scored WHERE score >= ${minScore}
+      `
+      const symbolOrder = sql`score DESC, time_created DESC, chunk_id`
+      const symbolPassages = fileResults
+        ? sql`SELECT * FROM (
+            SELECT *, ROW_NUMBER() OVER (PARTITION BY file_id ORDER BY ${symbolOrder}) AS file_position
+            FROM (${symbolEligible})
+          ) WHERE file_position = 1`
+        : symbolEligible
+      const symbolWindow = sql`
+        SELECT chunk_id, importance, confidence, time_created, score
+        FROM (${symbolPassages})
+        ORDER BY ${symbolOrder}
+        LIMIT ${limit}
+      `
+      type SymbolHit = Omit<MemorySearchResult, "scope" | "key" | "onlyChunk" | "excerpt"> & {
+        key: string | null
+        only_chunk?: number
+      }
+      const rows = Database.use((db) =>
+        db.all<SymbolHit>(sql`
+          SELECT
+            mc.id AS chunkId, mc.file_id AS fileId, mf.title AS fileTitle, mc.content,
+            mf.source, mf.kind, mf.key, candidate.importance, candidate.confidence,
+            candidate.time_created AS timeCreated, candidate.score${coverageColumn}
+          FROM (${symbolWindow}) candidate
+          JOIN memory_chunk mc ON mc.id = candidate.chunk_id
+          JOIN memory_file mf ON mf.id = mc.file_id
+          ORDER BY candidate.score DESC, candidate.time_created DESC, candidate.chunk_id
+        `),
+      )
+      const needle = normalizedQuery.toLowerCase()
+      const final = rows.map(({ key, only_chunk, ...hit }): MemorySearchResult => {
+        const content = hit.content.replace(/(?:\r?\n)+$/, "")
+        const result: MemorySearchResult = { ...hit, content, scope: "project", key: key ?? undefined }
+        if (only_chunk !== undefined) result.onlyChunk = Boolean(only_chunk) && content === hit.content
+        if (fileResults || input.passageExcerpts) {
+          const normalizedContent = normalizeMemoryText(content)
+          const idx = normalizedContent.toLowerCase().indexOf(needle)
+          if (idx >= 0) {
+            const start = Math.max(0, idx - 80)
+            const end = Math.min(normalizedContent.length, idx + needle.length + 120)
+            result.excerpt = normalizedContent.slice(start, end)
+          } else {
+            result.excerpt = hit.fileTitle
+          }
+        }
+        return result
+      })
+      log.info("symbol substring search", {
+        queryLength: input.query.length,
+        projectId: input.projectId,
+        kinds: input.kinds?.join(","),
+        resultUnit: input.resultUnit ?? "chunk",
+        found: final.length,
+      })
+      return final
+    }
     const technicalTerms = [
       ...new Set(
         (normalizeMemoryText(input.query).match(/[^\s]*[^\p{L}\p{M}\p{N}_\s][^\s]*/gu) ?? [])

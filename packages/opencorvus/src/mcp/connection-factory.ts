@@ -6,6 +6,7 @@ import {
   type MCPClient,
   type ClosableTransport,
   Status,
+  type McpFailureCategory,
   mcpRequestOptions,
   AuthRequired,
   type McpConnection,
@@ -62,6 +63,38 @@ export async function createSafely(key: string, mcp: Config.Mcp, options: Create
       },
     }
   }
+}
+
+function extractRemoteHttpStatus(error: unknown, observedStatus?: number): number | undefined {
+  const raw =
+    error && typeof error === "object" && "code" in error
+      ? (error as { code?: unknown }).code
+      : undefined
+  if (typeof raw === "number" && Number.isInteger(raw) && raw >= 100 && raw <= 599) return raw
+  if (typeof observedStatus === "number" && Number.isInteger(observedStatus) && observedStatus >= 100 && observedStatus <= 599) {
+    return observedStatus
+  }
+  return undefined
+}
+
+function classifyRemoteConnectionFailure(input: {
+  error: unknown
+  oauthFailure: boolean
+  httpStatus?: number
+}): McpFailureCategory {
+  if (input.oauthFailure || input.error instanceof UnauthorizedError) return "auth"
+  if (input.httpStatus !== undefined) {
+    if (input.httpStatus === 401 || input.httpStatus === 403) return "auth"
+    if (input.httpStatus >= 400 && input.httpStatus < 500) return "client"
+    if (input.httpStatus >= 500) return "server"
+  }
+  if (
+    (input.error instanceof DOMException && input.error.name === "TimeoutError") ||
+    (input.error instanceof Error && /timed?\s*out/i.test(input.error.message))
+  ) {
+    return "timeout"
+  }
+  return "transport"
 }
 
 async function create(key: string, mcp: Config.Mcp, options: CreateOptions) {
@@ -149,10 +182,12 @@ async function create(key: string, mcp: Config.Mcp, options: CreateOptions) {
 
     const opening = remoteEstablishment(requestTimeout, options.signal)
     let transport: ReturnType<typeof createRemoteTransport>["transport"]
+    let lastHttpStatus: (() => number | undefined) | undefined
     try {
       const remote = createRemoteTransport(mcp, authProvider, { signal: opening.signal }, staticCredentialSecret, requestTimeout)
       transportName = remote.name
       transport = remote.transport
+      lastHttpStatus = remote.lastHttpStatus
     } catch (error) {
       throw new Error(credentialSafeErrorMessage(error, staticCredentialSecret))
     }
@@ -214,6 +249,8 @@ async function create(key: string, mcp: Config.Mcp, options: CreateOptions) {
           )
         }
       } else {
+        const httpStatus = extractRemoteHttpStatus(error, lastHttpStatus?.())
+        const failureCategory = classifyRemoteConnectionFailure({ error, oauthFailure, httpStatus })
         log.debug(
           "transport connection failed",
           oauthFailure
@@ -222,12 +259,16 @@ async function create(key: string, mcp: Config.Mcp, options: CreateOptions) {
                 key,
                 transport: transportName,
                 url: redactRemoteUrlSummary(mcp.url),
+                httpStatus,
+                failureCategory,
                 error: lastError.message,
               },
         )
         status = {
           status: "failed" as const,
           error: lastError.message,
+          ...(httpStatus !== undefined ? { httpStatus } : {}),
+          failureCategory,
         }
         try {
           await closeClientAndTransport(key, client, transport)

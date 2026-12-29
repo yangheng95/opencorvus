@@ -8,6 +8,10 @@ export function resourceIdentity(serverID: string, uri: string) {
   return `client:${Buffer.from(serverID, "utf8").toString("base64url")}:uri:${Buffer.from(uri, "utf8").toString("base64url")}`
 }
 
+export function resourceTemplateIdentity(serverID: string, uriTemplate: string) {
+  return `client:${Buffer.from(serverID, "utf8").toString("base64url")}:template:${Buffer.from(uriTemplate, "utf8").toString("base64url")}`
+}
+
 export function catalogPromptBindings(
   serverID: string,
   snapshot: ScopedCapabilitySnapshot,
@@ -36,17 +40,25 @@ export function catalogResourceBindings(
   serverID: string,
   snapshot: ScopedCapabilitySnapshot,
 ): readonly CatalogMetadataBinding[] {
-  return Object.freeze(
-    snapshot.resource_definitions.map(({ uri, name, description }) =>
-      Object.freeze({
-        runtime_name: resourceIdentity(serverID, uri),
-        server_id: serverID,
-        capability_name: name,
-        uri,
-        ...(description !== undefined ? { description } : {}),
-      }),
-    ),
+  const concrete = snapshot.resource_definitions.map(({ uri, name, description }) =>
+    Object.freeze({
+      runtime_name: resourceIdentity(serverID, uri),
+      server_id: serverID,
+      capability_name: name,
+      uri,
+      ...(description !== undefined ? { description } : {}),
+    }),
   )
+  const templates = (snapshot.resource_template_definitions ?? []).map(({ uriTemplate, name, description }) =>
+    Object.freeze({
+      runtime_name: resourceTemplateIdentity(serverID, uriTemplate),
+      server_id: serverID,
+      capability_name: name,
+      uriTemplate,
+      ...(description !== undefined ? { description } : {}),
+    }),
+  )
+  return Object.freeze([...concrete, ...templates])
 }
 
 export function catalogToolBindings(

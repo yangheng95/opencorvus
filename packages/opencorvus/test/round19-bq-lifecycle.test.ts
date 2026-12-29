@@ -225,17 +225,36 @@ test("BQ-05 and BQ-06 cold recovery settles the abandoned frontier and exact fai
   const report = await recoverStartedTaskExecutions({ scopeProjectWorktree: project.path })
   expect(report).toMatchObject({ failures: [], initialized: 1 })
   await Instance.provide({ directory: project.path, fn: async () => {
-    for (const { projectID, sessionID, messageID, asked, other } of prepared) {
-      const questions = Question.publicationHistory({ projectID, sessionIDs: [sessionID] })
-      expect(questions.find(item => item.request.id === asked.id)?.terminal).toMatchObject({
-        type: "question.abandoned", properties: { requestID: asked.id, origin: "infrastructure" },
-      })
-      expect(questions.filter(item => !item.terminal).map(item => item.request.id)).toEqual([other.id])
-      expect(await MessageStore.get({ sessionID, messageID })).toMatchObject({
-        info: { time: { completed: expect.any(Number) } },
-        parts: [{ type: "tool", state: { status: "error" } }],
-      })
-    }
+    const [failedOrphan, liveInterrupted] = prepared
+    // Already-failed question tool invocation is abandoned on cold recovery.
+    const failedQuestions = Question.publicationHistory({
+      projectID: failedOrphan!.projectID,
+      sessionIDs: [failedOrphan!.sessionID],
+    })
+    expect(failedQuestions.find(item => item.request.id === failedOrphan!.asked.id)?.terminal).toMatchObject({
+      type: "question.abandoned",
+      properties: { requestID: failedOrphan!.asked.id, origin: "infrastructure" },
+    })
+    expect(failedQuestions.filter(item => !item.terminal).map(item => item.request.id)).toEqual([failedOrphan!.other.id])
+    expect(await MessageStore.get({ sessionID: failedOrphan!.sessionID, messageID: failedOrphan!.messageID })).toMatchObject({
+      info: { time: { completed: expect.any(Number) } },
+      parts: [{ type: "tool", state: { status: "error" } }],
+    })
+
+    // CE-02: Live standalone pending question tool call survives cold recovery
+    // in Question.list() while its ToolPart remains running until answered/rejected.
+    const liveQuestions = Question.publicationHistory({
+      projectID: liveInterrupted!.projectID,
+      sessionIDs: [liveInterrupted!.sessionID],
+    })
+    expect(liveQuestions.find(item => item.request.id === liveInterrupted!.asked.id)?.terminal).toBeUndefined()
+    expect((await Question.list()).map(item => item.id)).toContain(liveInterrupted!.asked.id)
+    const liveMessage = await MessageStore.get({
+      sessionID: liveInterrupted!.sessionID,
+      messageID: liveInterrupted!.messageID,
+    })
+    expect(liveMessage.info.time.completed).toBeUndefined()
+    expect(liveMessage.parts).toMatchObject([{ type: "tool", state: { status: "running" } }])
   } })
 }, 300_000)
 

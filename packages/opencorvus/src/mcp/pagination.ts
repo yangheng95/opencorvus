@@ -1,14 +1,20 @@
 import { awaitWithAbort } from "@/util/abort"
 import { compareCanonicalStrings } from "@/util/canonical-digest"
-import { type Tool as MCPToolDef } from "@modelcontextprotocol/sdk/types.js"
-import { type MCPClient, mcpRequestOptions, type PromptInfo, type ResourceInfo } from "./contracts"
+import { ErrorCode, McpError, type Tool as MCPToolDef } from "@modelcontextprotocol/sdk/types.js"
+import {
+  type MCPClient,
+  mcpRequestOptions,
+  type PromptInfo,
+  type ResourceInfo,
+  type ResourceTemplateInfo,
+} from "./contracts"
 
 const SCOPED_CAPABILITY_LIMIT = 2_048
 
 const SCOPED_CAPABILITY_PAGE_LIMIT = 128
 
 async function collectScopedCapabilityPages<T>(input: {
-  kind: "tool" | "prompt" | "resource"
+  kind: "tool" | "prompt" | "resource" | "resource template"
   signal?: AbortSignal
   list: (cursor: string | undefined) => Promise<{ items: T[]; nextCursor?: string }>
 }): Promise<T[]> {
@@ -31,7 +37,7 @@ async function collectScopedCapabilityPages<T>(input: {
   throw new Error(`Scoped MCP ${input.kind} inventory exceeds the ${SCOPED_CAPABILITY_PAGE_LIMIT} page limit`)
 }
 
-function checkCapabilityIDs(kind: "tool" | "prompt" | "resource", names: string[]) {
+function checkCapabilityIDs(kind: "tool" | "prompt" | "resource" | "resource template", names: string[]) {
   const seen = new Set<string>()
   for (const name of names) {
     if (seen.has(name)) {
@@ -109,4 +115,34 @@ export async function collectMcpResourcePages(
     resources.map((resource) => resource.uri),
   )
   return resources.sort((left, right) => compareCanonicalStrings(left.uri, right.uri))
+}
+
+export async function collectMcpResourceTemplatePages(
+  client: Pick<MCPClient, "listResourceTemplates">,
+  timeout: number,
+  signal?: AbortSignal,
+): Promise<ResourceTemplateInfo[]> {
+  try {
+    const templates = await collectScopedCapabilityPages({
+      kind: "resource template",
+      signal,
+      async list(cursor) {
+        const page = await client.listResourceTemplates(
+          cursor ? { cursor } : undefined,
+          mcpRequestOptions(timeout, signal),
+        )
+        return { items: page.resourceTemplates, nextCursor: page.nextCursor }
+      },
+    })
+    checkCapabilityIDs(
+      "resource template",
+      templates.map((template) => template.uriTemplate),
+    )
+    return templates.sort((left, right) => compareCanonicalStrings(left.uriTemplate, right.uriTemplate))
+  } catch (error) {
+    if (error instanceof McpError && error.code === ErrorCode.MethodNotFound) {
+      return []
+    }
+    throw error
+  }
 }

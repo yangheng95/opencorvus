@@ -169,19 +169,37 @@ function descriptorForMcpMetadata(
     owner_ref: ownerRef,
     local_ref: binding.runtime_name,
   })
+  const isTemplate = kind === "mcp_resource" && typeof binding.uriTemplate === "string" && binding.uriTemplate.length > 0
   const label = binding.capability_name.trim().slice(0, 240) || binding.runtime_name.slice(0, 240)
+  const baseDescription =
+    binding.description?.slice(0, 1_800) ??
+    (isTemplate
+      ? `Model Context Protocol resource template ${label} (${binding.uriTemplate}).`
+      : `Model Context Protocol ${kind === "mcp_prompt" ? "prompt" : "resource"} ${label}.`)
   const description =
-    binding.description?.slice(0, 2_000) ??
-    `Model Context Protocol ${kind === "mcp_prompt" ? "prompt" : "resource"} ${label}.`
+    isTemplate && binding.uriTemplate && !baseDescription.includes(binding.uriTemplate)
+      ? `${baseDescription} (URI template: ${binding.uriTemplate})`.slice(0, 2_000)
+      : baseDescription.slice(0, 2_000)
+  const searchTerms = [
+    kind === "mcp_prompt" ? "MCP prompt" : isTemplate ? "MCP resource template" : "MCP resource",
+    ...(binding.uri ? [binding.uri] : []),
+    ...(binding.uriTemplate ? [binding.uriTemplate] : []),
+  ]
+  const aliases = isTemplate && binding.uriTemplate ? [binding.uriTemplate.slice(0, 240)] : []
   return descriptor({
     ref,
     name: label,
     description,
-    aliases: [],
-    search_terms: [kind === "mcp_prompt" ? "MCP prompt" : "MCP resource"],
+    aliases,
+    search_terms: searchTerms,
     behavior: {
       kind: "unavailable",
-      reason_code: kind === "mcp_prompt" ? "mcp_prompt_metadata_only" : "mcp_resource_metadata_only",
+      reason_code:
+        kind === "mcp_prompt"
+          ? "mcp_prompt_metadata_only"
+          : isTemplate
+            ? "mcp_resource_template_metadata_only"
+            : "mcp_resource_metadata_only",
     },
   })
 }

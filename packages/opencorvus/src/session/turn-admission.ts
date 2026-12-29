@@ -1,6 +1,7 @@
 import { Message } from "./message"
 import { MessageStore } from "./message-store"
 import { hasUndecidedStandalonePermissionWait } from "@/permission/authority-continuations"
+import { hasUndecidedStandaloneQuestionWait } from "@/question/publication"
 import { completedControllerFrontier } from "@/continuous-goal/store"
 import { Session } from "."
 import { SessionCompaction } from "./compaction"
@@ -196,15 +197,16 @@ export function createBeforeStep(
           Database.use((db) => settledRecoveryReplyExistsInTransaction(db, { sessionID, messageID })),
         )
       : undefined
-    // A standalone session waiting on an undecided durable permission must
-    // neither generate a second reply for the blocked input nor drain queued
-    // inbox entries ahead of the human decision or cancellation.
+    // A standalone session waiting on an undecided durable permission or
+    // question must neither generate a second reply for the blocked input nor
+    // drain queued inbox entries ahead of the human decision or cancellation.
     if (
       turn &&
       !compaction &&
       !runRuntimeContractTurn &&
       session.kind !== "mission" &&
-      hasUndecidedStandalonePermissionWait({ projectID: session.projectID, sessionID })
+      (hasUndecidedStandalonePermissionWait({ projectID: session.projectID, sessionID }) ||
+        hasUndecidedStandaloneQuestionWait({ projectID: session.projectID, sessionID }))
     ) {
       return { kind: "break", result: { type: "permission-wait" } }
     }

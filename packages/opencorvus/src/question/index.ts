@@ -5,6 +5,7 @@ import { Identifier } from "@/id/id"
 import { Instance, type ProjectDeletionAdmission } from "@/project/instance"
 import { Project } from "@/project/project"
 import { Database, NotFoundError } from "@/storage/db"
+import { sessionExecution } from "@/application/execution"
 import { Log } from "@/util/log"
 import z from "zod"
 import { values as objectValues } from "@/util/object"
@@ -260,6 +261,16 @@ export namespace Question {
       const survivor = takePending(pending, requestID)
       if (survivor) settlePublishedTerminal(survivor, result.committed)
       if (result.conflict) throw result.conflict
+      if (result.committed.type !== "question.abandoned") {
+        const facts = publication.publicationFacts({
+          projectID: Instance.project.id,
+          sessionID: result.committed.properties.sessionID,
+          requestID,
+        })
+        if (publication.hasSettledUnfinishedStandaloneToolQuestion(Instance.project.id, facts.request)) {
+          await sessionExecution.get().resumeQuestion(facts.request, result.committed, { backgroundLoop: true })
+        }
+      }
       return
     }
     const { entry } = result
@@ -275,7 +286,51 @@ export namespace Question {
       rejectWaiters(entry, new RejectedError({ requestID, timeResolved: result.timeResolved }))
     }
     await result.publication.retry()
+    if (
+      entry.waiters.length === 0 &&
+      publication.hasSettledUnfinishedStandaloneToolQuestion(Instance.project.id, entry.info)
+    ) {
+      const committed = publication.terminalAt(Instance.project.id, slot)
+      if (committed && committed.type !== "question.abandoned") {
+        await sessionExecution.get().resumeQuestion(entry.info, committed, { backgroundLoop: true })
+      }
+    }
     if ("terminal" in result) throw expiredDecision(requestID, result.terminal.timeExpires)
+  }
+
+  /**
+   * Restore any undecided standalone `question` tool calls into pending state
+   * and finish settling any standalone tool calls whose reply/reject/expiry
+   * already committed before a crash.
+   */
+  export async function recoverStandaloneQuestions(): Promise<{
+    resumed: number
+    live: number
+    retryable: number
+  }> {
+    const projectID = Instance.project.id
+    const outcome = { resumed: 0, live: 0, retryable: 0 }
+    // Ensure instance state loads undecided standalone questions and arms timers.
+    await state()
+    const settled = Database.readSnapshot((db) =>
+      publication.settledUnfinishedStandaloneToolQuestions(db, { projectID }),
+    )
+    for (const { request, terminal } of settled) {
+      if (terminal.type === "question.abandoned") continue
+      try {
+        const result = await sessionExecution.get().resumeQuestion(request, terminal, { backgroundLoop: true })
+        if (result === "resumed") outcome.resumed++
+        else if (result === "live") outcome.live++
+      } catch (error) {
+        outcome.retryable++
+        log.error("standalone question continuation recovery failed", {
+          projectID,
+          requestID: request.id,
+          error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+        })
+      }
+    }
+    return outcome
   }
 
   /** End a stopped execution tree, including requests still awaiting recovery.
@@ -361,6 +416,63 @@ export namespace Question {
       })
   }
 
+  export function formatAnsweredOutput(questions: Info[], answers: Answer[]): string {
+    const lines = questions
+      .map((question, index) => {
+        const renderedAnswers = (answers[index] ?? []).map((answer) => {
+          const option = question.options.find((candidate) => candidate.value === answer)
+          return option ? `${option.label} [${option.value}]` : JSON.stringify(answer)
+        })
+        return `"${question.question}" -> ${renderedAnswers.join(", ") || "(no answer)"}`
+      })
+      .join("\n")
+    return `User answered:\n${lines}`
+  }
+
+  export function formatQuestionToolResult(
+    questions: Info[],
+    terminal: Exclude<TerminalPublication, { type: "question.abandoned" }>,
+  ): {
+    title: string
+    output: string
+    metadata: Record<string, unknown>
+  } {
+    const title = `Asked ${questions.length} question${questions.length > 1 ? "s" : ""}`
+    if (terminal.type === "question.replied") {
+      return {
+        title,
+        output: formatAnsweredOutput(questions, terminal.properties.answers),
+        metadata: {
+          status: "answered",
+          answers: terminal.properties.answers,
+        },
+      }
+    }
+    if (terminal.type === "question.rejected") {
+      return {
+        title,
+        output: "User dismissed the questions without answering. Decide how to proceed based on available context.",
+        metadata: {
+          status: "rejected",
+          answers: null,
+        },
+      }
+    }
+    return {
+      title,
+      output:
+        `The automatic question deadline elapsed at ${terminal.properties.timeExpires} without an operator decision. ` +
+        "Continue from the available evidence by choosing a concrete repair action or an explicitly named wait.",
+      metadata: {
+        status: "expired",
+        answers: null,
+        requestID: terminal.properties.requestID,
+        timeExpires: terminal.properties.timeExpires,
+        timeResolved: terminal.properties.timeResolved,
+      },
+    }
+  }
+
   /**
    * Ask the user and return both the formatted LLM-facing summary and the raw
    * answers. Shared by the executor-side QuestionTool and the orchestrator's
@@ -396,16 +508,7 @@ export namespace Question {
         ...input,
         expireOnDeadline: config.experimental?.auto_question === true,
       })
-      const lines = input.questions
-        .map((question, index) => {
-          const renderedAnswers = (answers[index] ?? []).map((answer) => {
-            const option = question.options.find((candidate) => candidate.value === answer)
-            return option ? `${option.label} [${option.value}]` : JSON.stringify(answer)
-          })
-          return `"${question.question}" -> ${renderedAnswers.join(", ") || "(no answer)"}`
-        })
-        .join("\n")
-      return { status: "answered", output: `User answered:\n${lines}`, answers }
+      return { status: "answered", output: formatAnsweredOutput(input.questions, answers), answers }
     } catch (err) {
       if (err instanceof RejectedError) {
         if (!err.requestID) throw err

@@ -361,10 +361,11 @@ const globalRoutes = lazy(() =>
             "ProviderModelNotFoundError",
           ),
           409: namedErrorResponse(
-            "Non-canonical, syntactically invalid, or schema-invalid stored configuration file, or committed configuration with pending reconciliation",
+            "Non-canonical, syntactically invalid, or schema-invalid stored configuration file, active scheduled automation provider dependency conflict, or committed configuration with pending reconciliation",
             "NonCanonicalConfigFileError",
             "ConfigJsonError",
             "ConfigInvalidError",
+            "ProviderInUseByAutomationError",
             committedConfigReceiptSchema("GlobalConfigCommittedReconcileError"),
           ),
           503: ConfigOrAuthReadUnavailableResponse,

@@ -70,6 +70,7 @@ export const sessionExecution = executionBinding<{
   resumeWake: () => Promise<typeof import("@/session/wake").SessionWake.resumePersistedWakeWithReceipt>
   resumeShell: (input: { sessionID: string; resume_existing: true }) => Promise<unknown>
   resumePermission: typeof import("@/session/loop").SessionLoop.resumePermissionContinuation
+  resumeQuestion: typeof import("@/session/loop").SessionLoop.resumeQuestionContinuation
   reconcileSubagentSettlement: (input: { childSessionID: string }) => Promise<void>
   listUnreconciledSettledBackgroundSubagents: (
     projectID?: string,

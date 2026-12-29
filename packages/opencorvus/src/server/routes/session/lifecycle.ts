@@ -447,9 +447,10 @@ export function SessionLifecycleRoutes() {
           },
           ...errors(400, 404),
           409: namedErrorResponse(
-            "Session update conflicts with Mission or Task lifecycle authority or incomplete archive cancellation",
+            "Session update conflicts with Mission or Task lifecycle authority, terminal deletion fence, or incomplete archive cancellation",
             "MissionSessionAuthorityError",
             "RootSessionExecutionAuthorityError",
+            "SessionDeletionFenceError",
             "TaskCancellationIncompleteError",
           ),
         },

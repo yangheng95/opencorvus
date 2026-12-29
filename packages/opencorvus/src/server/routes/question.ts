@@ -17,7 +17,7 @@ export const QuestionRoutes = lazy(() =>
       describeRoute({
         summary: "List pending questions",
         description:
-          "Get all pending question requests across sessions in the selected project directory. Standalone question tool requests are bound to live execution and are abandoned (question.abandoned) across a cold server restart, unlike durable permission continuations.",
+          "Get all pending question requests across sessions in the selected project directory. Standalone pending question tool requests survive server restart and resume upon reply or rejection; cancelled, deleted-session, non-tool, or already-failed requests are abandoned (question.abandoned).",
         operationId: "question.list",
         responses: {
           200: {
@@ -42,7 +42,7 @@ export const QuestionRoutes = lazy(() =>
       describeRoute({
         summary: "Reply to question request",
         description:
-          "Provide answers to a live pending question request from the AI assistant. Returns 410 QuestionRequestAbandonedError if the request was abandoned by infrastructure (such as cold server restart recovery or session termination).",
+          "Provide answers to a pending question request from the AI assistant (including standalone tool questions restored after server restart). Returns 410 QuestionRequestAbandonedError if the request was abandoned by infrastructure (such as session termination, abort, or failed-tool cleanup).",
         operationId: "question.reply",
         responses: {
           200: {
@@ -96,7 +96,7 @@ export const QuestionRoutes = lazy(() =>
       describeRoute({
         summary: "Reject question request",
         description:
-          "Reject a live pending question request from the AI assistant. Returns 410 QuestionRequestAbandonedError if the request was abandoned by infrastructure (such as cold server restart recovery or session termination).",
+          "Reject a pending question request from the AI assistant (including standalone tool questions restored after server restart). Returns 410 QuestionRequestAbandonedError if the request was abandoned by infrastructure (such as session termination, abort, or failed-tool cleanup).",
         operationId: "question.reject",
         responses: {
           200: {

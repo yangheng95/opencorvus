@@ -6,6 +6,7 @@ import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { ProtocolStore, protocolTimelineOrderKey } from "@/protocol/store"
 import { ProjectTable } from "@/project/project.sql"
 import { PartTable, SessionTable } from "@/session/session.sql"
+import { markdownPreviewText } from "@opencorvus-ai/util/markdown-preview"
 import { unicodeSimpleCaseFold } from "@opencorvus-ai/util/unicode-search"
 import { Database, and, asc, desc, eq, inArray, or, sql } from "@/storage/db"
 import { EngineInteractionRequestTable, EngineTaskTable } from "./engine.sql"
@@ -196,7 +197,10 @@ export function formatSettledAssistantExcerpt(
     if (trimmed) chunks.push(trimmed)
   }
   if (chunks.length === 0) return undefined
-  const normalized = chunks.join("\n").replace(/\s+/g, " ").trim()
+  // Strip Markdown block structure (headings, GFM tables, code fences, math blocks)
+  // while newlines are still intact so cell/row boundaries stay readable in Mailbox.
+  const plain = markdownPreviewText(chunks.join("\n\n"))
+  const normalized = plain.replace(/\s+/g, " ").trim()
   if (!normalized) return undefined
   const codePoints = Array.from(normalized)
   if (codePoints.length <= MAILBOX_SETTLED_EXCERPT_MAX_CHARS) return normalized

@@ -35,11 +35,16 @@ import {
   type TurnToolSurfaceCache,
 } from "@/tool/surface-resolver"
 import type { PermissionAuthority } from "@/permission/authority"
+import type { Question } from "@/question"
 import {
   createPermissionContinuationRunner,
   type PermissionLoopHandoff,
   type PermissionContinuationOutcome as SessionPermissionContinuationOutcome,
 } from "./permission-continuation"
+import {
+  createQuestionContinuationRunner,
+  type QuestionContinuationOutcome as SessionQuestionContinuationOutcome,
+} from "./question-continuation"
 import { prepareProjectedPermissionRuntime } from "@/agent/projected-permission-runtime"
 import {
   readReplyForAdmission,
@@ -675,6 +680,7 @@ export namespace SessionLoop {
   }
 
   export type PermissionContinuationOutcome = SessionPermissionContinuationOutcome
+  export type QuestionContinuationOutcome = SessionQuestionContinuationOutcome
 
   const runPermissionContinuation = createPermissionContinuationRunner({
     resolveOccurrenceHarnessGrants,
@@ -684,11 +690,23 @@ export namespace SessionLoop {
     resumeLoop: (input, permissionHandoff) => runLoop({ ...input, permissionHandoff }),
   })
 
+  const runQuestionContinuation = createQuestionContinuationRunner({
+    resumeLoop: (input, permissionHandoff) => runLoop({ ...input, permissionHandoff }),
+  })
+
   export function resumePermissionContinuation(
     request: PermissionAuthority.Request,
     options?: import("./permission-continuation").PermissionContinuationOptions,
   ): Promise<PermissionContinuationOutcome> {
     return runPermissionContinuation(request, options)
+  }
+
+  export function resumeQuestionContinuation(
+    request: Question.Request,
+    terminal: Exclude<Question.TerminalPublication, { type: "question.abandoned" }>,
+    options?: import("./question-continuation").QuestionContinuationOptions,
+  ): Promise<QuestionContinuationOutcome> {
+    return runQuestionContinuation(request, terminal, options)
   }
 
   export const TestHooks = {

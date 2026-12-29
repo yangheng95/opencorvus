@@ -7,6 +7,7 @@ import type { Config } from "./config"
 import { ConfigCandidateValidationError } from "./candidate-error"
 import { SELECTABLE_DEFAULT_AGENT_IDS, SelectableDefaultAgentID } from "./assistant-schemas"
 import { validateConfigModelReferences, validateProjectAuthoredModelReferences } from "./model-reference-validation"
+import { assertAutomationsSupportedByConfigTransition } from "./automation-model-dependencies"
 import { SkillReadDiagnostics } from "@/skill/read-diagnostics"
 import { runInReadOnlyConfigValidation } from "./generation"
 import { isWellFormedUnicode, LONE_SURROGATE_MESSAGE } from "@/util/unicode-schema"
@@ -83,6 +84,15 @@ export async function validateConfigCandidate(input: {
         input.previousProjectSource,
         input.root,
       )
+    }
+    if (input.previousConfig) {
+      await assertAutomationsSupportedByConfigTransition({
+        scope: input.providerScope === "global" ? "global" : "project",
+        errorScope: input.root === "global config" ? "global" : "project",
+        previousConfig: input.previousConfig,
+        candidateConfig: input.config,
+        projectDirectory: input.projectDirectory,
+      })
     }
   })
   try {

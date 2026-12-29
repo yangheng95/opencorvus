@@ -1,16 +1,32 @@
 import { type Tool as MCPToolDef } from "@modelcontextprotocol/sdk/types.js"
-import { log, type PromptInfo, type ResourceInfo, type ScopedCapabilitySnapshot, type McpConnection } from "./contracts"
+import {
+  log,
+  type PromptInfo,
+  type ResourceInfo,
+  type ResourceTemplateInfo,
+  type ScopedCapabilitySnapshot,
+  type McpConnection,
+} from "./contracts"
 import { createHash } from "node:crypto"
 import { canonicalConfigValue, projectMcpRuntimeNames } from "./identity"
 import { compareCanonicalStrings } from "@/util/canonical-digest"
 import { toolDefinitionDigest } from "./tool-binding"
-import { collectMcpToolPages, collectMcpPromptPages, collectMcpResourcePages } from "./pagination"
+import {
+  collectMcpToolPages,
+  collectMcpPromptPages,
+  collectMcpResourcePages,
+  collectMcpResourceTemplatePages,
+} from "./pagination"
 
 function capabilityInventoryRevision(input: {
   toolDefinitions: readonly MCPToolDef[]
   promptDefinitions: readonly PromptInfo[]
   resourceDefinitions: readonly ResourceInfo[]
+  resourceTemplateDefinitions?: readonly ResourceTemplateInfo[]
 }): string {
+  const templates = [...(input.resourceTemplateDefinitions ?? [])].sort((left, right) =>
+    compareCanonicalStrings(left.uriTemplate, right.uriTemplate),
+  )
   return createHash("sha256")
     .update("mcp-capability-inventory-v1\0")
     .update(
@@ -21,6 +37,7 @@ function capabilityInventoryRevision(input: {
             .map((tool) => ({ name: tool.name, definition_digest: toolDefinitionDigest(tool) })),
           prompts: [...input.promptDefinitions].sort((left, right) => compareCanonicalStrings(left.name, right.name)),
           resources: [...input.resourceDefinitions].sort((left, right) => compareCanonicalStrings(left.uri, right.uri)),
+          ...(templates.length > 0 ? { resourceTemplates: templates } : {}),
         }),
       ),
     )
@@ -31,6 +48,7 @@ export const emptyInventory = immutableCapabilitySnapshot({
   toolDefinitions: [],
   promptDefinitions: [],
   resourceDefinitions: [],
+  resourceTemplateDefinitions: [],
 })
 
 export const SCOPED_INVENTORY_STABILITY_ATTEMPTS = 8
@@ -56,6 +74,7 @@ function immutableCapabilitySnapshot(input: {
   toolDefinitions: readonly MCPToolDef[]
   promptDefinitions: readonly PromptInfo[]
   resourceDefinitions: readonly ResourceInfo[]
+  resourceTemplateDefinitions?: readonly ResourceTemplateInfo[]
 }): ScopedCapabilitySnapshot {
   const toolDefinitions = [...structuredClone(input.toolDefinitions)].sort((left, right) =>
     compareCanonicalStrings(left.name, right.name),
@@ -66,14 +85,19 @@ function immutableCapabilitySnapshot(input: {
   const resourceDefinitions = [...structuredClone(input.resourceDefinitions)].sort((left, right) =>
     compareCanonicalStrings(left.uri, right.uri),
   )
+  const resourceTemplateDefinitions = [...structuredClone(input.resourceTemplateDefinitions ?? [])].sort((left, right) =>
+    compareCanonicalStrings(left.uriTemplate, right.uriTemplate),
+  )
   return deepFreezeCapabilityValue({
     tool_definitions: toolDefinitions,
     prompt_definitions: promptDefinitions,
     resource_definitions: resourceDefinitions,
+    resource_template_definitions: resourceTemplateDefinitions,
     inventory_revision: capabilityInventoryRevision({
       toolDefinitions,
       promptDefinitions,
       resourceDefinitions,
+      resourceTemplateDefinitions,
     }),
   })
 }
@@ -110,6 +134,7 @@ export function commitConnectionCapabilityInventory(
     toolDefinitions: readonly MCPToolDef[]
     promptDefinitions: readonly PromptInfo[]
     resourceDefinitions: readonly ResourceInfo[]
+    resourceTemplateDefinitions?: readonly ResourceTemplateInfo[]
   },
   options?: { verifiedTools?: boolean },
 ): ScopedCapabilitySnapshot | undefined {
@@ -167,11 +192,17 @@ export async function refreshConnectionCapabilityInventory(
           ? await collectMcpResourcePages(client, timeout, signal)
           : []
         : current.resource_definitions
+    const resourceTemplateDefinitions =
+      kind === "resource"
+        ? capabilities?.resources
+          ? await collectMcpResourceTemplatePages(client, timeout, signal)
+          : []
+        : (current.resource_template_definitions ?? [])
     if (
       commitConnectionCapabilityInventory(
         connection,
         { snapshot: current, generation },
-        { toolDefinitions, promptDefinitions, resourceDefinitions },
+        { toolDefinitions, promptDefinitions, resourceDefinitions, resourceTemplateDefinitions },
         { verifiedTools: kind === "tool" },
       )
     ) {

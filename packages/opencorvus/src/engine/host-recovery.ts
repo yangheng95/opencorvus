@@ -492,9 +492,10 @@ export async function recoverStartedTaskExecutions(input?: {
             }),
             reconcileInterruptedStandaloneSessions(standalone.filter(session =>
               session.projectID === projectID && Project.samePath(session.directory, directory),
-            ), missionFailures).then(() =>
-              sessionExecution.get().reconcileProjectSettledBackgroundSubagents(projectID),
-            ),
+            ), missionFailures).then(async () => {
+              await Question.recoverStandaloneQuestions()
+              await sessionExecution.get().reconcileProjectSettledBackgroundSubagents(projectID)
+            }),
             drainSchedulerMessagesForProject(),
           ])
         },

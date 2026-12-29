@@ -125,6 +125,12 @@ export const ConnectionConfigurationChangedError = NamedError.create(
   z.object({ mcpName: z.string(), message: z.string() }),
 )
 
+export const McpFailureCategory = z
+  .enum(["auth", "client", "server", "timeout", "transport"])
+  .meta({ ref: "MCPFailureCategory" })
+
+export type McpFailureCategory = z.infer<typeof McpFailureCategory>
+
 export const ConnectionFailedError = NamedError.create(
   "MCPConnectionFailedError",
   z.object({
@@ -132,6 +138,8 @@ export const ConnectionFailedError = NamedError.create(
     message: z.string(),
     status: z.enum(["failed", "disabled", "disconnected", "connecting", "needs_client_registration", "unknown"]),
     diagnosticID: z.string().optional(),
+    httpStatus: z.number().int().min(100).max(599).optional(),
+    failureCategory: McpFailureCategory.optional(),
   }),
 )
 
@@ -176,6 +184,8 @@ export const Status = z
       .object({
         status: z.literal("failed"),
         error: z.string(),
+        httpStatus: z.number().int().min(100).max(599).optional(),
+        failureCategory: McpFailureCategory.optional(),
       })
       .meta({
         ref: "MCPStatusFailed",
@@ -225,6 +235,7 @@ export const ScopedCapabilityInventory = z
     tools: z.array(z.string()),
     prompts: z.array(z.string()),
     resources: z.array(z.string()),
+    resourceTemplates: z.array(z.string()).optional(),
   })
   .strict()
 
@@ -234,6 +245,7 @@ export interface ScopedCapabilitySnapshot {
   readonly tool_definitions: readonly MCPToolDef[]
   readonly prompt_definitions: readonly PromptInfo[]
   readonly resource_definitions: readonly ResourceInfo[]
+  readonly resource_template_definitions?: readonly ResourceTemplateInfo[]
   readonly inventory_revision: string
 }
 
@@ -354,6 +366,8 @@ export type PromptInfo = Awaited<ReturnType<MCPClient["listPrompts"]>>["prompts"
 
 export type ResourceInfo = Awaited<ReturnType<MCPClient["listResources"]>>["resources"][number]
 
+export type ResourceTemplateInfo = Awaited<ReturnType<MCPClient["listResourceTemplates"]>>["resourceTemplates"][number]
+
 export type McpEntry = NonNullable<Config.Info["mcp"]>[string]
 
 export type RemoteMcpConfig = Extract<Config.Mcp, { type: "remote" }>
@@ -452,5 +466,6 @@ export interface CatalogMetadataBinding {
   readonly server_id: string
   readonly capability_name: string
   readonly uri?: string
+  readonly uriTemplate?: string
   readonly description?: string
 }

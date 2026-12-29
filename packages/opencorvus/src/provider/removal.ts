@@ -8,41 +8,27 @@ import { Auth } from "@/auth"
 import { ProviderAuth } from "./auth"
 import { Provider } from "./provider"
 import { parseModelReference } from "./model-ref"
-import { ProviderProtocolError } from "./protocol-resolver"
-import { resolveModelVariant } from "@/config/model-reference-validation"
+import {
+  ProviderInUseByAutomationError,
+  activeAutomationModelBindings,
+  blockingActiveAutomationsForProvider,
+} from "@/config/automation-model-dependencies"
+import { samePath } from "@/project/project-identity"
 import { mergeWithNullDelete } from "@/config/parse"
 import { resolveGlobalCandidate, resolveProjectCandidate } from "@/config/read"
 import { Config } from "@/config/config"
 import { updateGlobalConfigPatchAtomic } from "@/config/update-global"
 import { assertGlobalConfigFile } from "@/config/global"
-import { loadSourceSnapshot, readSourceSnapshot, runInReadOnlyConfigValidation } from "@/config/generation"
+import { loadSourceSnapshot, readSourceSnapshot } from "@/config/generation"
 import { Global } from "@/global"
 import { withKeyedLock } from "@/util/lock"
 import { Instance } from "@/project/instance"
-import { NamedError } from "@opencorvus-ai/util/error"
-import { Database, and, eq, sql } from "@/storage/db"
+import { Database, and, eq } from "@/storage/db"
 import { registeredDirectories } from "@/project/project-registry"
-import { samePath } from "@/project/project-identity"
 import { SessionTable } from "@/session/session.sql"
-import { ProjectTable } from "@/project/project.sql"
-import {
-  AutomationDefinitionTombstoneTable,
-  AutomationProjectTargetTable,
-  AutomationTable,
-} from "@/scheduler/automation.sql"
 import { sessionNotDeletedSql } from "@/session/retention-predicate"
 
-export const ProviderInUseByAutomationError = NamedError.create(
-  "ProviderInUseByAutomationError",
-  z
-    .object({
-      providerID: z.string(),
-      scope: z.enum(["project", "global"]),
-      automationIDs: z.array(z.string()),
-      message: z.string(),
-    })
-    .strict(),
-)
+export { ProviderInUseByAutomationError }
 
 const removalLocks = new Map<string, Promise<unknown>>()
 function ownerPath() {
@@ -102,25 +88,7 @@ async function anotherScopeStillUsesProvider(providerID: string, excludedDirecto
         .some(({ metadata }) => providerOverlayPaths(metadata?.configOverlay, providerID).length > 0)
       if (sessionUses) return true
       // Also include live non-tombstoned automation definitions bound to this provider.
-      const automationUses = db
-        .select({ id: AutomationTable.id })
-        .from(AutomationTable)
-        .where(
-          and(
-            eq(AutomationTable.model_provider_id, providerID),
-            sql`${AutomationTable.revision} = (
-              SELECT MAX(a2.revision) FROM automation a2 WHERE a2.definition_id = ${AutomationTable.definition_id}
-            )`,
-            sql`NOT EXISTS (
-              SELECT 1 FROM ${AutomationDefinitionTombstoneTable} t
-              WHERE t.definition_id = ${AutomationTable.definition_id}
-                AND t.revision > ${AutomationTable.revision}
-            )`,
-          ),
-        )
-        .limit(1)
-        .get()
-      return Boolean(automationUses)
+      return activeAutomationModelBindings(providerID).length > 0
     })
     return referenced ? "shared" : "unused"
   } catch {
@@ -271,85 +239,28 @@ async function blockingActiveAutomationsForProviderRemoval(input: {
   currentProjectID?: string
   candidate: Config.Source
 }): Promise<string[]> {
-  // Read the latest revision and its execution directories in a single snapshot.
-  const bindings = Database.use((db) =>
-    db
-      .select({
-        definitionID: AutomationTable.definition_id,
-        scope: AutomationTable.scope,
-        modelID: AutomationTable.model_id,
-        reasoningEffort: AutomationTable.reasoning_effort,
-        projectID: AutomationProjectTargetTable.project_id,
-        worktree: ProjectTable.worktree,
-        sessionProjectID: SessionTable.project_id,
-        sessionDirectory: SessionTable.directory,
-      })
-      .from(AutomationTable)
-      .leftJoin(AutomationProjectTargetTable, eq(AutomationProjectTargetTable.automation_revision_id, AutomationTable.id))
-      .leftJoin(ProjectTable, eq(ProjectTable.id, AutomationProjectTargetTable.project_id))
-      .leftJoin(SessionTable, eq(SessionTable.id, AutomationTable.session_id))
-      .where(
-        and(
-          eq(AutomationTable.model_provider_id, input.providerID),
-          sql`${AutomationTable.revision} = (
-            SELECT MAX(a2.revision) FROM automation a2 WHERE a2.definition_id = ${AutomationTable.definition_id}
-          )`,
-          sql`NOT EXISTS (
-            SELECT 1 FROM ${AutomationDefinitionTombstoneTable} t
-            WHERE t.definition_id = ${AutomationTable.definition_id}
-              AND t.revision > ${AutomationTable.revision}
-          )`,
-        ),
-      )
-      .all(),
-  )
-
-  // Patch only the writable layer. Each target retains its own configuration
-  // precedence and plugin context when projecting the candidate catalog.
-  async function catalogFor(directory: string | null) {
-    if (directory === null) {
-      return Provider.validationCatalog(await resolveGlobalCandidate(input.candidate), "global")
-    }
-    return Instance.provideProjectIdentity({
-      directory,
-      persistRegistration: false,
-      fn: async () => {
-        const config = input.scope === "global"
-          ? await Config.snapshotForProject(directory, input.candidate)
-          : await resolveProjectCandidate(input.candidate)
-        return Provider.validationCatalog(config, "project")
-      },
-    })
-  }
-
-  const catalogs = new Map<string | null, Awaited<ReturnType<typeof catalogFor>>>()
-  const blocked = new Set<string>()
-  for (const binding of bindings) {
-    const projectID = binding.scope === "session" ? binding.sessionProjectID : binding.projectID
-    const directory = binding.scope === "session" ? binding.sessionDirectory : binding.worktree
-    if (input.scope === "project") {
-      if (projectID !== input.currentProjectID || (directory && !samePath(directory, Instance.directory))) continue
-    }
-    if (!binding.modelID || (binding.scope !== "global" && !directory)) {
-      blocked.add(binding.definitionID)
-      continue
-    }
-    let catalog = catalogs.get(directory)
-    if (!catalog) {
-      catalog = await runInReadOnlyConfigValidation(() => catalogFor(directory))
-      catalogs.set(directory, catalog)
-    }
-    try {
-      const model = Provider.getModelFromCatalog(catalog, input.providerID, binding.modelID)
-      if (binding.reasoningEffort !== null && !resolveModelVariant(model, binding.reasoningEffort)) {
-        blocked.add(binding.definitionID)
+  return blockingActiveAutomationsForProvider({
+    providerID: input.providerID,
+    scope: input.scope,
+    currentProjectID: input.currentProjectID,
+    currentDirectory: input.scope === "project" ? Instance.directory : undefined,
+    async catalogFor(directory: string | null) {
+      if (directory === null) {
+        return Provider.validationCatalog(await resolveGlobalCandidate(input.candidate), "global")
       }
-    } catch (error) {
-      if (!(error instanceof Provider.ModelNotFoundError || error instanceof ProviderProtocolError)) throw error
-      blocked.add(binding.definitionID)
-    }
-  }
-  return [...blocked].sort()
+      return Instance.provideProjectIdentity({
+        directory,
+        persistRegistration: false,
+        fn: async () => {
+          const config =
+            input.scope === "global"
+              ? await Config.snapshotForProject(directory, input.candidate)
+              : await resolveProjectCandidate(input.candidate)
+          return Provider.validationCatalog(config, "project")
+        },
+      })
+    },
+  })
 }
 
 export async function removeProvider(input: {

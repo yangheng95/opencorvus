@@ -4,6 +4,7 @@ import { SessionInbox } from "@/session/inbox"
 import { preflightInboxAttachments } from "@/session/inbox-admission"
 import { SessionInboxRunner } from "@/session/inbox-runner"
 import { hasUndecidedStandalonePermissionWait } from "@/permission/authority-continuations"
+import { Event as QuestionEvent, hasUndecidedStandaloneQuestionWait } from "@/question/publication"
 import { Bus } from "@/bus"
 import { resolveAgentModel } from "@/agent/model"
 import { resolveModelVariant } from "@/config/model-reference-validation"
@@ -258,7 +259,8 @@ export async function convergePromptTurn(sessionID: string, messageID: string): 
   const session = await Session.get(sessionID)
   if (
     session.kind === "assistant" &&
-    hasUndecidedStandalonePermissionWait({ projectID: session.projectID, sessionID })
+    (hasUndecidedStandalonePermissionWait({ projectID: session.projectID, sessionID }) ||
+      hasUndecidedStandaloneQuestionWait({ projectID: session.projectID, sessionID }))
   ) {
     const waited = await awaitStandalonePermissionWaitSettlement(sessionID, session.projectID, messageID)
     if (waited.kind === "reply") return waited.reply
@@ -515,7 +517,10 @@ async function awaitStandalonePermissionWaitSettlement(
           return finish({ ok: true, value: { kind: "reply", reply } })
         }
         assertReplayableInput(sessionID, messageID)
-        if (!hasUndecidedStandalonePermissionWait({ projectID, sessionID })) {
+        if (
+          !hasUndecidedStandalonePermissionWait({ projectID, sessionID }) &&
+          !hasUndecidedStandaloneQuestionWait({ projectID, sessionID })
+        ) {
           return finish({ ok: true, value: { kind: "proceed" } })
         }
       } catch (error) {
@@ -544,6 +549,18 @@ async function awaitStandalonePermissionWaitSettlement(
         if (event.properties.info.sessionID === sessionID) inspect()
       }),
     )
+    for (const eventDef of [
+      QuestionEvent.Replied,
+      QuestionEvent.Rejected,
+      QuestionEvent.Expired,
+      QuestionEvent.Abandoned,
+    ]) {
+      unsubs.push(
+        Bus.subscribe(eventDef, (event) => {
+          if (event.properties.sessionID === sessionID) inspect()
+        }),
+      )
+    }
     unsubs.push(Bus.subscribe(Session.Event.Deleted, () => void poll()))
     timer = setInterval(() => void poll(), 150)
     timer.unref?.()
@@ -578,10 +595,11 @@ export async function executePublicSessionPrompt(
         const session = await Session.get(sessionID)
         const prior = queuedOccurrence(sessionID, messageID, expectedIdentity.fingerprint)
         if (prior) return awaitQueuedPublicPromptReply(sessionID, messageID, prior.itemID)
-        const pendingStandalonePermission =
+        const pendingStandaloneWait =
           session.kind === "assistant" &&
-          hasUndecidedStandalonePermissionWait({ projectID: session.projectID, sessionID })
-        if (session.kind === "assistant" && (SessionInbox.hasPending(sessionID) || pendingStandalonePermission)) {
+          (hasUndecidedStandalonePermissionWait({ projectID: session.projectID, sessionID }) ||
+            hasUndecidedStandaloneQuestionWait({ projectID: session.projectID, sessionID }))
+        if (session.kind === "assistant" && (SessionInbox.hasPending(sessionID) || pendingStandaloneWait)) {
           await preflightInboxAttachments(session.projectID, prompt.parts)
           const enqueued = SessionInboxRunner.enqueueAndWake({
             sessionID,

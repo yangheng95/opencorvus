@@ -275,8 +275,9 @@ export function SessionQueryRoutes() {
           400: SessionConfigBadRequest,
           503: AuthReadUnavailableResponse,
           409: namedErrorResponse(
-            "Active execution owns session security or Task creation owns the root expert-squad profile",
+            "Active execution owns session security, session deletion fenced admission, or Task creation owns the root expert-squad profile",
             "SessionSecurityTransitionConflict",
+            "SessionDeletionFenceError",
             "TaskPromptProfileImmutableError",
             "TaskPackageRevisionBindingError",
           ),

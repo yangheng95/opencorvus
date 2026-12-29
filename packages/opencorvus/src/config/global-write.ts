@@ -60,9 +60,11 @@ async function globalProjectDirectories(): Promise<string[]> {
 
 async function commitGlobalCandidate(
   merged: Source,
+  existing: Source,
   persist: (candidate: Info) => Promise<void>,
   explicitVariant: boolean,
 ): Promise<{ directories: string[]; transitions: GlobalProjectTransition[] }> {
+  const previousGlobal = await resolveGlobalCandidate(existing)
   const effectiveGlobal = await resolveGlobalCandidate(merged)
   const managedSkillRoot = managedRoot()
   for (const configuredPath of effectiveGlobal.skills?.paths ?? []) {
@@ -82,7 +84,15 @@ async function commitGlobalCandidate(
   const { Instance } = await import("@/project/instance")
   const transitions = await Instance.withRetainedProjectIdentities({
     directories,
-    fn: () => commitGlobalProjectCandidates(effectiveGlobal, merged, () => persist(effectiveGlobal), directories, explicitVariant),
+    fn: () =>
+      commitGlobalProjectCandidates(
+        previousGlobal,
+        effectiveGlobal,
+        merged,
+        () => persist(effectiveGlobal),
+        directories,
+        explicitVariant,
+      ),
   })
   return { directories, transitions }
 }
@@ -105,6 +115,7 @@ function assertProjectMcpOwnership(directory: string, before: Source, after: Sou
 }
 
 async function commitGlobalProjectCandidates(
+  previousGlobal: Info,
   effectiveGlobal: Info,
   merged: Source,
   persist: () => Promise<void>,
@@ -134,6 +145,7 @@ async function commitGlobalProjectCandidates(
           assertProjectMcpOwnership(directory, previous.projectSource, candidate.projectSource)
           await validateConfigCandidate({
             config: after,
+            previousConfig: before,
             root: "global config",
             projectDirectory: directory,
             projectOwnedCapabilities: true,
@@ -154,6 +166,7 @@ async function commitGlobalProjectCandidates(
   }
   await validateConfigCandidate({
     config: effectiveGlobal,
+    previousConfig: previousGlobal,
     explicitVariant,
     root: "global config",
     providerScope: "global",
@@ -252,9 +265,10 @@ export async function writeGlobalMutation(
           mode: 0o600,
           resolve: resolveGlobalCandidate,
           scope: "global",
-          async commit(merged, persist, explicitVariant) {
+          async commit(merged, persist, explicitVariant, existing) {
             const settlement = await commitGlobalCandidate(
               merged,
+              existing,
               async (candidate) => {
                 await persist()
                 committed = candidate

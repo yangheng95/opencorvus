@@ -6,6 +6,7 @@ import { Bus } from "@/bus"
 import { Instance, reenterActiveInstance } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
 import { Database } from "@/storage/db"
+import { sessionExecution } from "@/application/execution"
 import z from "zod"
 import {
   findDuplicateQuestionOptionValue as _findDuplicateQuestionOptionValue,
@@ -99,6 +100,23 @@ export const state = createInstanceState(
   async () => {
     Bus.ensureInitialized()
     const pending: Record<string, PendingQuestion> = Object.create(null)
+    const projectID = Instance.project.id
+    // Restore undecided standalone tool questions from durable storage on
+    // instance initialization so GET /question and POST /question/:id/{reply,reject}
+    // observe surviving questions immediately after restart without races.
+    const recoverable = Database.readSnapshot((db) =>
+      publication.recoverableStandaloneToolQuestions(db, { projectID }),
+    )
+    for (const { request } of recoverable) {
+      if (Object.hasOwn(pending, request.id)) continue
+      const entry: PendingQuestion = {
+        info: request,
+        durableContinuation: true,
+        waiters: [],
+      }
+      pending[request.id] = entry
+      armPending(pending, entry)
+    }
 
     return {
       pending,
@@ -107,13 +125,20 @@ export const state = createInstanceState(
   async (s) => {
     // Cancel any pending question timers when the instance is disposed so that
     // late-firing automatic-expiry timers cannot bleed into the next test/run.
-    // Preserve an already committed terminal for its physical waiters. A newly
-    // abandoned request keeps the existing shutdown policy: its caller has
-    // abandoned the await, so disposal does not create another rejection.
+    // Preserve an already committed terminal for its physical waiters, as well
+    // as durable continuations and standalone tool-backed questions that can
+    // resume after restart.
+    const projectID = Instance.project.id
     for (const id of Object.keys(s.pending)) {
       const entry = s.pending[id]
       if (!entry) continue
-      if (!settleIfCommitted(entry) && !entry.durableContinuation) await publishAbandoned(entry.info)
+      if (
+        !settleIfCommitted(entry) &&
+        !entry.durableContinuation &&
+        !publication.isRecoverableStandaloneToolQuestion(projectID, entry.info)
+      ) {
+        await publishAbandoned(entry.info)
+      }
       takePending(s.pending, id)
     }
   },
@@ -307,6 +332,15 @@ export function armPending(pending: Record<string, PendingQuestion>, entry: Pend
           if (automatic) for (const waiter of entry.waiters) waiter.resolve(automatic.answers)
           else rejectWaiters(entry, new ExpiredError(expired.terminal))
           await expired.publication.retry()
+          if (
+            entry.waiters.length === 0 &&
+            publication.hasSettledUnfinishedStandaloneToolQuestion(Instance.project.id, entry.info)
+          ) {
+            const committed = publication.terminalAt(Instance.project.id, terminalOccurrenceID(id))
+            if (committed && committed.type !== "question.abandoned") {
+              await sessionExecution.get().resumeQuestion(entry.info, committed, { backgroundLoop: true })
+            }
+          }
         },
       }),
     ).catch(() => {

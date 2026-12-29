@@ -30,7 +30,11 @@ import { recoverCompletedToolResult, recoverDeniedToolPermission } from "@/sessi
 import { requireControlPlaneToolLoaders } from "@/tool/control-plane-tool-provider"
 import { sessionExecution } from "@/application/execution"
 import { Question } from "@/question"
-import { failedToolQuestions } from "@/question/publication"
+import {
+  failedToolQuestions,
+  recoverableStandaloneToolQuestions,
+  settledUnfinishedStandaloneToolQuestions,
+} from "@/question/publication"
 import { Database } from "@/storage/db"
 
 /**
@@ -202,17 +206,44 @@ export async function terminalizeRecoveredIncompleteAssistant(
     )
     interruption.name = "ProcessExecutionInterruptedError"
     const taskID = taskIDForSession(sessionID)
-    // A standalone invocation waiting for a decision or holding an approved
-    // unexecuted continuation must survive startup reconciliation so
-    // `resumeApprovedContinuations()` can resume it unless explicitly cancelled.
-    const undecided =
-      taskID || session.kind === "mission" || options?.cancelled !== undefined
-        ? []
-        : recoverableStandalonePermissionToolRequests({
+    // A standalone invocation waiting for a decision (permission or question) or
+    // holding an already-decided unsettled continuation must survive startup
+    // reconciliation so recovery can resume it unless explicitly cancelled.
+    const standaloneRecoverable = !taskID && session.kind !== "mission" && options?.cancelled === undefined
+    const undecidedPermissions = standaloneRecoverable
+      ? recoverableStandalonePermissionToolRequests({
+          projectID: Instance.project.id,
+          sessionID,
+          messageID: candidate.info.id,
+        })
+      : []
+    const recoverableQuestions = standaloneRecoverable
+      ? Database.readSnapshot((db) =>
+          recoverableStandaloneToolQuestions(db, {
             projectID: Instance.project.id,
             sessionID,
             messageID: candidate.info.id,
-          })
+          }),
+        )
+      : []
+    const settledQuestions = standaloneRecoverable
+      ? Database.readSnapshot((db) =>
+          settledUnfinishedStandaloneToolQuestions(db, {
+            projectID: Instance.project.id,
+            sessionID,
+            messageID: candidate.info.id,
+          }),
+        )
+      : []
+    for (const { request } of recoverableQuestions) {
+      signal?.throwIfAborted()
+      await Question.restore(request)
+    }
+    const undecided = [
+      ...undecidedPermissions,
+      ...recoverableQuestions.map(({ callID }) => ({ callID, tool: "question" })),
+      ...settledQuestions.map(({ callID }) => ({ callID, tool: "question" })),
+    ]
     const awaitingDecision = (part: Message.ToolPart) =>
       undecided.some(request => request.callID === part.callID && request.tool === part.tool)
     let waiting = false

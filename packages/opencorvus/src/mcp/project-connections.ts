@@ -332,12 +332,16 @@ function connectionFailedError(name: string, status: Status | undefined) {
   const statusKind =
     status?.status && status.status !== "connected" && status.status !== "needs_auth" ? status.status : "unknown"
   const statusError = status && "error" in status && status.error ? status.error : undefined
+  const httpStatus = status?.status === "failed" ? status.httpStatus : undefined
+  const failureCategory = status?.status === "failed" ? status.failureCategory : undefined
   const diagnosticMatch = statusError?.match(/\(diagnostic ID:\s*([0-9a-f-]{36})\)/i)
   const reason = statusError ? `: ${statusError}` : `: ${status?.status ?? "unknown"}`
   return new ConnectionFailedError({
     mcpName: name,
     status: statusKind,
     ...(diagnosticMatch?.[1] ? { diagnosticID: diagnosticMatch[1] } : {}),
+    ...(httpStatus !== undefined ? { httpStatus } : {}),
+    ...(failureCategory !== undefined ? { failureCategory } : {}),
     message: `MCP server ${name} did not connect${reason}`,
   })
 }

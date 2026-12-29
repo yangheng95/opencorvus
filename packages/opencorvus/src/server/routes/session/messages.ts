@@ -173,9 +173,10 @@ export function SessionMessageRoutes() {
           },
           ...errors(404),
           409: namedErrorResponse(
-            "Mission or root session execution authority conflict, or compaction cancelled",
+            "Mission or root session execution authority conflict, terminal deletion fence, or compaction cancelled",
             "MissionSessionAuthorityError",
             "RootSessionExecutionAuthorityError",
+            "SessionDeletionFenceError",
             CompactionCancelledError.name,
           ),
           502: {

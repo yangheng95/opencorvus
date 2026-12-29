@@ -48,9 +48,16 @@ function previewTokens(markdown: string): readonly Token[] {
   return previewParser.lexer(markdown)
 }
 
+/** Strip LaTeX math block/inline delimiters (`$$...$$`, `$...$`) without disturbing prose currency amounts like `$100`. */
+function stripMathDelimiters(text: string): string {
+  return text
+    .replace(/\$\$([\s\S]+?)\$\$/gu, (_, expr: string) => expr.trim())
+    .replace(/(^|[^\p{L}\p{N}\\$])\$([^\s$][^$\n]*?[^\s$]|[^\s$\\$])\$(?=$|[^\p{L}\p{N}$])/gu, "$1$2")
+}
+
 /** Readable text from complete Markdown; apply presentation bounds afterwards. */
 export function markdownPreviewText(text: string, options?: { linkDestinations?: boolean }): string {
-  return tokenText(previewTokens(text), " ", options?.linkDestinations)
+  return stripMathDelimiters(tokenText(previewTokens(text), " ", options?.linkDestinations))
 }
 
 export function markdownListPreviewItems(markdown: string): { markdown: string; text: string }[] {

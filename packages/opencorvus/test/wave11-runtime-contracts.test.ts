@@ -22,9 +22,11 @@ import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
-test("Quicknote title preserves complete supplementary characters and permission modes parse in policy order", () => {
-  expect(extractTitle("12345678901234🙂suffix")).toBe("12345678901234")
-  expect(extractTitle("1234567890123🙂suffix")).toBe("1234567890123🙂")
+test("Quicknote title preserves complete supplementary characters and grapheme clusters and permission modes parse in policy order", () => {
+  expect(extractTitle("12345678901234🙂suffix")).toBe("12345678901234🙂")
+  expect(extractTitle("1234567890123🙂suffix")).toBe("1234567890123🙂s")
+  expect(extractTitle("12345678901234e\u0301suffix")).toBe("12345678901234")
+  expect(extractTitle("1234567890123e\u0301suffix")).toBe("1234567890123e\u0301")
   expect(PermissionMode.options.map(permission_mode => Config.Info.parse({ permission_mode }).permission_mode))
     .toEqual(["full_access", "workspace_auto", "ask"])
 })

@@ -74,10 +74,11 @@ export function createRemoteTransport(
   timeout = effectiveTimeout(mcp),
 ) {
   const materialized = materializeRemoteRequest(mcp, requestInit, credentialSecret)
+  let observedErrorStatus: number | undefined
   const options = {
     authProvider,
     requestInit: materialized.requestInit,
-    fetch: (url: string | URL, init?: RequestInit) => {
+    fetch: async (url: string | URL, init?: RequestInit) => {
       const signal = requestInit?.signal
       const send = () => fetch(
         url,
@@ -88,22 +89,29 @@ export function createRemoteTransport(
             }
           : init,
       )
-      if (authProvider && init?.body instanceof URLSearchParams && init.body.get("grant_type") === "refresh_token") {
-        return authProvider.exchangeRefresh(init.body, send, timeout, signal ?? undefined)
+      const response =
+        authProvider && init?.body instanceof URLSearchParams && init.body.get("grant_type") === "refresh_token"
+          ? await authProvider.exchangeRefresh(init.body, send, timeout, signal ?? undefined)
+          : await send()
+      if (!response.ok && Number.isInteger(response.status) && response.status >= 100 && response.status <= 599) {
+        observedErrorStatus = response.status
       }
-      return send()
+      return response
     },
   }
+  const lastHttpStatus = () => observedErrorStatus
   switch (mcp.transport) {
     case "sse":
       return {
         name: "SSE",
         transport: new SSEClientTransport(materialized.url, options),
+        lastHttpStatus,
       }
     case "streamable-http":
       return {
         name: "StreamableHTTP",
         transport: new StreamableHTTPClientTransport(materialized.url, options),
+        lastHttpStatus,
       }
   }
   return unsupportedRemoteTransport(mcp.transport)
