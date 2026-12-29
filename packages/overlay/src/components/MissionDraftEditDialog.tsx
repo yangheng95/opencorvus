@@ -47,6 +47,7 @@ export function MissionDraftEditDialog(props: {
   target: MissionDraftEditTarget | null
   displayTitle?: string
   projectLabel: string
+  returnFocusTarget?: () => HTMLElement | null
   onClose: () => void
   onSave: (input: MissionDraftEditInput) => Promise<void>
 }) {
@@ -235,6 +236,7 @@ export function MissionDraftEditDialog(props: {
       open={Boolean(props.target)}
       title={t("mission_board.edit.title")}
       backdropClose={false}
+      returnFocusTarget={props.returnFocusTarget}
       onClose={close}
       onOpenAutoFocus={(event) => {
         const target = props.target

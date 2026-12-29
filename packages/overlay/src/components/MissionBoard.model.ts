@@ -60,6 +60,7 @@ export function createMissionBoardModel(props: MissionBoardProps) {
   const [pendingDeleteFocus, setPendingDeleteFocus] = createSignal<{
     missionID: string
     index: number
+    neighborIDs?: string[]
     authority: ApiAuthority
     opener?: HTMLButtonElement
   } | null>(null)
@@ -328,11 +329,15 @@ export function createMissionBoardModel(props: MissionBoardProps) {
     })
   }
 
+  let lastRevealFilterKey = ""
   createEffect(
     on([layout, search, selectedProjectKey, visibleMissions], ([currentLayout, query, project, missions]) => {
       if (searchRevealFrame !== undefined) cancelAnimationFrame(searchRevealFrame)
       searchRevealFrame = undefined
-      if (currentLayout !== "board" || (!query.trim() && project === "all") || missions.length === 0) return
+      const filterKey = `${currentLayout}\0${query.trim()}\0${project}`
+      const filterChanged = filterKey !== lastRevealFilterKey
+      lastRevealFilterKey = filterKey
+      if (!filterChanged || currentLayout !== "board" || !filtersActive() || missions.length === 0) return
       const firstLane = () => MISSION_BOARD_LANES.find(lane => laneMissions(lane).length > 0)
       const firstMatchLane = firstLane()
       if (!firstMatchLane) return
@@ -370,10 +375,7 @@ export function createMissionBoardModel(props: MissionBoardProps) {
         left: Math.max(0, laneRect.left - viewportRect.left + viewport.scrollLeft),
       })
     } else {
-      viewport.scrollTo({
-        top: Math.max(0, heading.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop),
-        left: 0,
-      })
+      heading.scrollIntoView({ block: "start", behavior: "auto" })
     }
     heading.focus({ preventScroll: true })
   }
@@ -447,11 +449,14 @@ export function createMissionBoardModel(props: MissionBoardProps) {
         lanesElement?.querySelectorAll<HTMLButtonElement>('button[data-ui="mission-board-card-open"]:not(:disabled)') ??
           [],
       )
-      const nextCard =
-        cards.length > 0
-          ? cards[Math.min(Math.max(pending.index, 0), cards.length - 1)]
-          : undefined
+      const rendered = MISSION_BOARD_LANES.flatMap((lane) => laneMissions(lane))
+      const neighborIndex = (pending.neighborIDs ?? [])
+        .map((id) => rendered.findIndex((item) => item.missionID === id))
+        .find((idx) => idx >= 0)
+      const targetIndex = neighborIndex ?? Math.min(Math.max(pending.index, 0), cards.length - 1)
+      const nextCard = cards.length > 0 ? cards[Math.min(Math.max(targetIndex, 0), cards.length - 1)] : undefined
       if (nextCard?.isConnected) {
+        nextCard.scrollIntoView({ block: "nearest", inline: "nearest" })
         nextCard.focus({ preventScroll: true })
       } else if (createButton?.isConnected && !createButton.disabled) {
         createButton.focus({ preventScroll: true })
@@ -476,7 +481,12 @@ export function createMissionBoardModel(props: MissionBoardProps) {
       const approved = await confirmMissionDeletion(target, lifetime, (signal) =>
         props.onConfirmDeleteMission(target, opener, signal))
       if (!approved || !current() || pendingAction()) return
-      const deletedIndex = visibleMissions().findIndex((item) => item.missionID === target.missionID)
+      const renderedBeforeDelete = MISSION_BOARD_LANES.flatMap((lane) => laneMissions(lane))
+      const deletedIndex = renderedBeforeDelete.findIndex((item) => item.missionID === target.missionID)
+      const neighborIDs = [
+        renderedBeforeDelete[deletedIndex + 1]?.missionID,
+        renderedBeforeDelete[deletedIndex - 1]?.missionID,
+      ].filter((id): id is string => Boolean(id))
       const generation = ++actionGeneration
       setPendingAction({ kind: "delete", missionID: target.missionID })
       try {
@@ -486,6 +496,7 @@ export function createMissionBoardModel(props: MissionBoardProps) {
           setPendingDeleteFocus({
             missionID: target.missionID,
             index: deletedIndex,
+            neighborIDs,
             authority: target.authority,
             opener,
           })

@@ -515,7 +515,10 @@
 
 .mailbox-item__body--expanded {
   display: block;
+  min-width: 0;
+  max-width: 100%;
   overflow: visible;
+  overflow-wrap: anywhere;
   color: var(--text-soft);
   white-space: pre-wrap;
   -webkit-line-clamp: unset;
@@ -566,6 +569,16 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.mailbox-item[data-expanded] .mailbox-item__agent,
+.mailbox-item[data-expanded] .mailbox-item__evidence,
+.mailbox-item[data-expanded] .mailbox-item__task {
+  min-width: 0;
+  max-width: 100%;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .mailbox-item__task {

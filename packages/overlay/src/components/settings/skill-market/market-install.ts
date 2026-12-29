@@ -114,7 +114,14 @@ export function createMarketInstall(
       }
       if (!owns()) return
       const vars = () => ({ name: installed.name })
-      setPanelNotice("skill.market_install_success", { vars, tone: "success" })
+      if (policy === "deny") {
+        setPanelNotice("skill.policy.deny", {
+          tone: "warning",
+          details: `${installed.name} · ${t("skill.policy")}: ${t("skill.policy.deny")}`,
+        })
+      } else {
+        setPanelNotice("skill.market_install_success", { vars, tone: "success" })
+      }
       setMarketDetail({ ...detail, installed: true })
       setMarketSearchResult((result) => {
         if (!result) return

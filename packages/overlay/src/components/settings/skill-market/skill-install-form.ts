@@ -13,6 +13,7 @@ import { formatErrorDetails } from "../../../services/diagnostics"
 import { projectDirectoryKey } from "../../../utils/project-directory"
 import { skillImportErrorKey, skillSourceErrorNotice } from "./presentation"
 import { isHttpUrl } from "../../../utils/external-url"
+import { setUnsavedExitGuardState } from "../../../services/unsaved-exit-guard"
 import { createMarketInstall } from "./market-install"
 
 const retainedSkillInstallDrafts = new Map<
@@ -146,7 +147,17 @@ export function createSkillInstallForm(
       { defer: true },
     ),
   )
+  createEffect(() => {
+    const dirty =
+      showAddSkill() &&
+      (skillForm.type !== initialSkillForm.type ||
+        skillForm.value.trim().length > 0 ||
+        skillForm.policy !== initialSkillForm.policy)
+    setUnsavedExitGuardState("settings:skill-install-form", dirty)
+  })
+
   onCleanup(() => {
+    setUnsavedExitGuardState("settings:skill-install-form", false)
     setSkillInstallRequest(undefined)
   })
 
@@ -178,8 +189,9 @@ export function createSkillInstallForm(
     const owns = () => skillInstallRequest() === request && skillScope() === request
     setSkillInstallRequest(request)
     setNotice(undefined)
+    const submittedPolicy = skillForm.policy
     try {
-      const installed = await installSkill(skillForm.type, value, skillForm.policy, {
+      const installed = await installSkill(skillForm.type, value, submittedPolicy, {
         ...request,
         isCurrentDirectory: (candidate) => candidate === directory && owns(),
       })
@@ -188,11 +200,19 @@ export function createSkillInstallForm(
       updateSkillForm({ ...initialSkillForm })
       closeSkillInstallForm(true)
       const installedLabel = installed?.source?.trim() || value
-      setPanelNotice("skill.market_install_success", {
-        vars: () => ({ name: installedLabel }),
-        tone: "success",
-        directory,
-      })
+      if (submittedPolicy === "deny") {
+        setPanelNotice("skill.policy.deny", {
+          tone: "warning",
+          details: `${installedLabel} · ${t("skill.policy")}: ${t("skill.policy.deny")}`,
+          directory,
+        })
+      } else {
+        setPanelNotice("skill.market_install_success", {
+          vars: () => ({ name: installedLabel }),
+          tone: "success",
+          directory,
+        })
+      }
       await refreshSkillLibrary(directory)
       if (owns()) notifyResourceChange()
     } catch (e) {

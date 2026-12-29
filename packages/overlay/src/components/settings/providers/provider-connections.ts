@@ -16,6 +16,7 @@ import { matchesSearchTerms } from "../../../services/text-search"
 import { activeDirectory } from "../../../services/workspace"
 import { discoverProviderModels, GOOGLE_AI_PLAN, providerApiKeyConfigured } from "../../../services/llm"
 import { showAppDialog } from "../../../services/app-dialog"
+import { setUnsavedExitGuardState } from "../../../services/unsaved-exit-guard"
 import { formatErrorDetails } from "../../../utils/error-details"
 import {
   feedback,
@@ -119,11 +120,13 @@ export function createProviderConnections() {
   let discoveryRequest: AbortController | undefined
 
   const blankForm = providerFormValues({})
+  const hasUnsavedProviderDraft = () =>
+    showAdd() && (editing() ? formDirty() : Boolean(formId().trim()) || isProviderFormDirty({
+      id: "", initial: blankForm, values: currentFormValues(), apiKey: formApiKey(),
+    }))
   const draftGuard = createProviderDraftGuard(
     () => saving() || isDisposed() ? undefined : { scope: providerScope(), occurrence: formOccurrence },
-    () => showAdd() && (editing() ? formDirty() : Boolean(formId().trim()) || isProviderFormDirty({
-      id: "", initial: blankForm, values: currentFormValues(), apiKey: formApiKey(),
-    })),
+    hasUnsavedProviderDraft,
     async (signal) => {
       const active = document.activeElement
       const result = await showAppDialog({
@@ -198,7 +201,12 @@ export function createProviderConnections() {
     setDiscoveryError(null)
   }
 
+  createEffect(() => {
+    setUnsavedExitGuardState("settings:providers-form", !isDisposed() && hasUnsavedProviderDraft())
+  })
+
   onCleanup(() => {
+    setUnsavedExitGuardState("settings:providers-form", false)
     draftGuard.retire()
     formOccurrence += 1
     providerFormTrigger = undefined
@@ -542,6 +550,16 @@ export function createProviderConnections() {
     })
   }
 
+  function retireDeletedProviderEditor(id: string) {
+    for (const [key, draft] of ephemeralProviderFormDrafts) {
+      if (draft.editing === id) ephemeralProviderFormDrafts.delete(key)
+    }
+    if (showAdd() && editing() === id) {
+      draftGuard.retire()
+      closeProviderForm(false)
+    }
+  }
+
   return {
     connectionState: {
       refs, saving, editing, showAdd, testing, testResults, authing, disconnecting, savingKey, deletingProviders,
@@ -555,5 +573,6 @@ export function createProviderConnections() {
     },
     setSavingKey, setDeletingProviders, providerEdits, setFormError, providerLoadOptions, updateActiveProviderConfig,
     refreshProviderDetails, providerMutationBusy, fields, providerMatchesSearch, clearApiKeyInput,
+    retireDeletedProviderEditor,
   }
 }

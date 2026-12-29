@@ -374,6 +374,12 @@ export function UsageActivityGrid(props: { data: UsageStatistics; section: () =>
                     }
                   }
                   revealRenderedListRow(bucket, scrollElement)
+                  requestAnimationFrame(() => {
+                    if (scrollElement?.isConnected && bucket.isConnected && bucket === scrollElement.ownerDocument.activeElement) {
+                      revealRenderedListRow(bucket, scrollElement)
+                      measureVisibleRange()
+                    }
+                  })
                 })
               }
             }}

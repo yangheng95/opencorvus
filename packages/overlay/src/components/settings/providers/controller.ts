@@ -22,7 +22,7 @@ export function createProvidersController(): ProvidersController {
   const {
     connectionState, setSavingKey, setDeletingProviders, providerEdits, setFormError, providerLoadOptions,
     updateActiveProviderConfig, refreshProviderDetails, providerMutationBusy, fields, providerMatchesSearch,
-    clearApiKeyInput,
+    clearApiKeyInput, retireDeletedProviderEditor,
   } = createProviderConnections()
   const { providerSearch, providerInfoIssues, apiKeyInput, testResults } = connectionState
 
@@ -137,6 +137,7 @@ export function createProvidersController(): ProvidersController {
         authority: options.authority,
       })) as ProviderRemovalReceipt
       deletedSuccessfully = true
+      retireDeletedProviderEditor(id)
       publishProviderMutation({
         authority: options.authority,
         scope:
@@ -277,8 +278,23 @@ export function createProvidersController(): ProvidersController {
     })
   })
   const totalDiscoveryCount = createMemo(() => currentDiscoveryReport()?.items.length ?? 0)
-  const totalProviderCount = createMemo(() => unfilteredProviderEntries().length + unfilteredCatalogEntries().length)
-  const visibleProviderCount = createMemo(() => providerEntries().size + catalogEntries().size)
+  const extraDiscoveryTotalCount = createMemo(() => {
+    const known = new Set([
+      ...unfilteredProviderEntries().map((row) => row.id),
+      ...unfilteredCatalogEntries().map((row) => row.id),
+    ])
+    return (currentDiscoveryReport()?.items ?? []).filter((item) => !known.has(item.providerID)).length
+  })
+  const extraDiscoveryVisibleCount = createMemo(() => {
+    const visible = new Set([...providerEntries().keys(), ...catalogEntries().keys()])
+    return filteredDiscoveryItems().filter((item) => !visible.has(item.providerID)).length
+  })
+  const totalProviderCount = createMemo(
+    () => unfilteredProviderEntries().length + unfilteredCatalogEntries().length + extraDiscoveryTotalCount(),
+  )
+  const visibleProviderCount = createMemo(
+    () => providerEntries().size + catalogEntries().size + extraDiscoveryVisibleCount(),
+  )
   const hasProviderSearch = createMemo(() => providerSearch().trim().length > 0)
   const configuredProviderCount = createMemo(() => configuredProviderIDs().size)
   const catalogProviderCount = createMemo(() => catalogProviders().length)

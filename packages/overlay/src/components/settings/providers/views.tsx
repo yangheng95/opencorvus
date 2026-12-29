@@ -163,6 +163,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
           when={
             providerEntries().size === 0 &&
             catalogEntries().size === 0 &&
+            filteredDiscoveryItems().length === 0 &&
             !showAdd() &&
             providerInfoIssues().length === 0 &&
             Boolean(appStore.providerCatalog)
@@ -284,6 +285,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                             tone="accent"
                             disabled={busy()}
                             aria-busy={busy() || undefined}
+                            data-provider-search-action=""
                             data-ui="provider-discovery-settings-activate"
                             onClick={(event) => void runDiscoveryRowAction(event, item.providerID, () => activateDiscoveredProvider(item))}
                           >
@@ -301,6 +303,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                             tone="neutral"
                             disabled={busy()}
                             aria-busy={busy() || undefined}
+                            data-provider-search-action=""
                             data-ui="provider-discovery-settings-auth"
                             onClick={(event) => void runDiscoveryRowAction(event, item.providerID, () => authenticateDiscoveredProvider(item))}
                           >
@@ -315,6 +318,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                             tone="neutral"
                             disabled={busy()}
                             aria-busy={busy() || undefined}
+                            data-provider-search-action=""
                             data-ui="provider-discovery-settings-use-model"
                             onClick={(event) => {
                               if (item.action.kind !== "use_model") return

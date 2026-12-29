@@ -160,6 +160,11 @@
 }
 
 .usage-activity__labels span {
+  display: inline-flex;
+  justify-content: center;
+  width: 0;
+  min-width: 0;
+  overflow: visible;
   white-space: nowrap;
 }
 
@@ -170,11 +175,13 @@
 .usage-activity__labels span:first-child,
 .usage-activity__labels span[data-align="start"] {
   justify-self: start;
+  justify-content: flex-start;
 }
 
 .usage-activity:not(.usage-activity--year) .usage-activity__labels span:last-child,
 .usage-activity:not(.usage-activity--year) .usage-activity__labels span[data-align="end"] {
   justify-self: end;
+  justify-content: flex-end;
 }
 
 .usage-activity__legend {
