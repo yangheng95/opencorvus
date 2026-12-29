@@ -1,3 +1,4 @@
+import { createComputed, createRoot, createSignal } from "solid-js"
 import type { TaskRewindResponse } from "@opencorvus-ai/sdk"
 import { ApiError, apiJson, apiRequest, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { showAppDialog } from "./app-dialog"
@@ -238,7 +239,9 @@ export function formatSessionRewindPreviewMessage(
         ? translate("rewind.turn.partial_warning_evicted", {
             count: formatNumber(preview.evictedCount ?? 0),
           })
-        : translate("rewind.turn.partial_warning"),
+        : preview.affectedFiles.length === 0
+          ? translate("rewind.turn.partial_warning_untracked")
+          : translate("rewind.turn.partial_warning"),
     )
     const uncheckpointed = preview.uncheckpointedFiles ?? []
     if (uncheckpointed.length > 0) {
@@ -288,9 +291,14 @@ export function formatSessionRewindPreviewMessage(
   if (preview.messagesAfterTarget > 0) {
     return appendWarning(
       fixEnglishCountGrammar(
-        translate("rewind.turn.summary_no_files", {
-          messages: formatNumber(preview.messagesAfterTarget),
-        }),
+        translate(
+          preview.completeness === "partial"
+            ? "rewind.turn.summary_no_checkpointed_files"
+            : "rewind.turn.summary_no_files",
+          {
+            messages: formatNumber(preview.messagesAfterTarget),
+          },
+        ),
       ),
     )
   }
@@ -303,7 +311,44 @@ export function isRewindPreviewStaleError(error: unknown): boolean {
   return Boolean(body && typeof body === "object" && (body as { name?: unknown }).name === "RewindPreviewStaleError")
 }
 
-let previewEpoch = 0
+const [previewEpoch, setPreviewEpoch] = createSignal(0)
+
+export function watchRewindOwnership(isCurrent: () => boolean, onLost: () => void): () => void {
+  let active = true
+  let triggered = false
+  let disposeRoot: (() => void) | undefined
+  createRoot((dispose) => {
+    disposeRoot = dispose
+    createComputed(() => {
+      if (!active || triggered) return
+      if (!isCurrent()) {
+        triggered = true
+        onLost()
+        dispose()
+      }
+    })
+  })
+  return () => {
+    active = false
+    disposeRoot?.()
+  }
+}
+
+function resolveRewindLostFocusTarget(): HTMLElement | null {
+  if (typeof document === "undefined") return null
+  const candidates = [
+    document.querySelector<HTMLElement>('[data-ui="chat-composer-input"]:not(:disabled), textarea:not(:disabled)'),
+    document.querySelector<HTMLElement>('#chatScroll[tabindex="0"]'),
+    document.querySelector<HTMLElement>('[data-ui="work-ledger-row"][aria-current="true"] .work-row-main'),
+    document.querySelector<HTMLElement>('[data-ui="work-ledger-row"] .work-row-main'),
+  ]
+  for (const el of candidates) {
+    if (el?.isConnected && el.getClientRects().length > 0 && !el.closest('[hidden], [inert]')) {
+      return el
+    }
+  }
+  return null
+}
 
 export function refreshRewoundWorkspaceFiles(): void {
   requestOpenFileDiskCheck()
@@ -326,8 +371,9 @@ export async function requestSessionTurnRewind(input: SessionTurnRewindTarget):
       source.id === target.sessionID && source.directory?.trim() === target.directory
   }
   if (!selected()) return
-  const epoch = ++previewEpoch
-  const current = () => epoch === previewEpoch && origin.selectEpoch === boardStore.selectEpoch &&
+  const epoch = previewEpoch() + 1
+  setPreviewEpoch(epoch)
+  const current = () => epoch === previewEpoch() && origin.selectEpoch === boardStore.selectEpoch &&
     origin.admissionSequence === workspaceAdmissionSequence && origin.workspaceEpoch === settingsStore.workspaceEpoch &&
     isApiAuthorityCurrent(authority) && selected()
   const preview = await previewSessionRewind({ ...target, authority })
@@ -338,58 +384,91 @@ export async function requestSessionTurnRewind(input: SessionTurnRewindTarget):
 
   const hasFiles = preview.affectedFiles.length > 0
   const hasLaterMessages = preview.messagesAfterTarget > 0
-  if (!hasFiles && !hasLaterMessages) {
+  const openingTrigger =
+    typeof document !== "undefined" && document.activeElement instanceof HTMLElement && document.activeElement !== document.body
+      ? document.activeElement
+      : null
+  const dialogAbort = new AbortController()
+  const stopWatchingOwnership = watchRewindOwnership(current, () => dialogAbort.abort())
+  const returnFocusTarget = () =>
+    current() && openingTrigger?.isConnected ? openingTrigger : resolveRewindLostFocusTarget()
+  try {
+    if (!hasFiles && !hasLaterMessages) {
+      await showAppDialog({
+        kind: "info",
+        signal: dialogAbort.signal,
+        openingGuard: current,
+        returnFocusTarget,
+        title: t("rewind.turn.title"),
+        message: formatSessionRewindPreviewMessage(preview),
+        okLabel: t("common.ok"),
+      })
+      return undefined
+    }
+
+    let applied: SessionRewindResult | undefined
     await showAppDialog({
-      kind: "info",
+      kind: "confirm",
+      signal: dialogAbort.signal,
       openingGuard: current,
+      returnFocusTarget,
       title: t("rewind.turn.title"),
       message: formatSessionRewindPreviewMessage(preview),
-      okLabel: t("common.ok"),
-    })
-    return undefined
-  }
-
-  let applied: SessionRewindResult | undefined
-  await showAppDialog({
-    kind: "confirm",
-    openingGuard: current,
-    title: t("rewind.turn.title"),
-    message: formatSessionRewindPreviewMessage(preview),
-    ...(hasFiles
-      ? {
-          select: true,
-          selectLabel: t("rewind.turn.mode_label"),
-          selectValue: "restore_files",
-          selectOptions: [
-            { value: "restore_files", label: t("rewind.turn.mode_restore_files") },
-            { value: "restore_and_fork", label: t("rewind.turn.mode_restore_and_fork") },
-          ],
-          okLabel: t("rewind.turn.apply"),
-          okTone: "danger" as const,
+      ...(hasFiles
+        ? {
+            select: true,
+            selectLabel: t("rewind.turn.mode_label"),
+            selectValue: "restore_files",
+            selectOptions: [
+              { value: "restore_files", label: t("rewind.turn.mode_restore_files") },
+              { value: "restore_and_fork", label: t("rewind.turn.mode_restore_and_fork") },
+            ],
+            okLabel: t("rewind.turn.apply"),
+            okTone: "danger" as const,
+          }
+        : {
+            okLabel: t("rewind.turn.fork_apply"),
+            okTone: "accent" as const,
+          }),
+      cancel: true,
+      confirmErrorSummary: (error) =>
+        t(isRewindPreviewStaleError(error) ? "rewind.turn.error_stale" : "rewind.turn.error_failed"),
+      onConfirm: async (selectedMode) => {
+        if (!current()) return
+        const forkConversation = hasFiles ? selectedMode === "restore_and_fork" : true
+        applied = await applySessionRewind({
+          ...target,
+          expectedPreviewToken: preview.previewToken,
+          applyFiles: hasFiles,
+          forkConversation,
+          authority,
+        })
+        if (current() && applied.filesReverted && !applied.forkedSession) {
+          refreshRewoundWorkspaceFiles()
         }
-      : {
-          okLabel: t("rewind.turn.fork_apply"),
-          okTone: "accent" as const,
-        }),
-    cancel: true,
-    confirmErrorSummary: (error) =>
-      t(isRewindPreviewStaleError(error) ? "rewind.turn.error_stale" : "rewind.turn.error_failed"),
-    onConfirm: async (selectedMode) => {
-      if (!current()) return
-      const forkConversation = hasFiles ? selectedMode === "restore_and_fork" : true
-      applied = await applySessionRewind({
-        ...target,
-        expectedPreviewToken: preview.previewToken,
-        applyFiles: hasFiles,
-        forkConversation,
-        authority,
-      })
-      if (current() && applied.filesReverted && !applied.forkedSession) {
-        refreshRewoundWorkspaceFiles()
+      },
+    })
+    if (applied && isApiAuthorityCurrent(authority) && (applied.forkedSession || current())) {
+      return { ...applied, origin }
+    }
+  } finally {
+    stopWatchingOwnership()
+    if (dialogAbort.signal.aborted && typeof document !== "undefined") {
+      const restore = () => {
+        const active = document.activeElement
+        const staleFocus =
+          !active ||
+          active === document.body ||
+          active === document.documentElement ||
+          Boolean(active.closest("#appDialog"))
+        if (!staleFocus) return
+        resolveRewindLostFocusTarget()?.focus({ preventScroll: true })
       }
-    },
-  })
-  if (applied && isApiAuthorityCurrent(authority) && (applied.forkedSession || current())) {
-    return { ...applied, origin }
+      queueMicrotask(restore)
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => requestAnimationFrame(restore))
+      }
+      setTimeout(restore, 200)
+    }
   }
 }

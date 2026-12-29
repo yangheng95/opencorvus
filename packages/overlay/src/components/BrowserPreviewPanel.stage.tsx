@@ -420,18 +420,18 @@ export function renderBrowserStage(model: BrowserPreviewPanelController, props: 
                         <Icon name="web-search" size="medium" />
                       </span>
                       <div class="browser-preview-web-card__identity">
-                        <strong>{probe().title || hostLabel()}</strong>
-                        <span class="browser-preview-web-card__host">{hostLabel()}</span>
+                        <strong>{probe().title?.trim() || hostLabel()}</strong>
+                        <Show when={Boolean(probe().title?.trim() && probe().title!.trim() !== hostLabel())}>
+                          <span class="browser-preview-web-card__host">{hostLabel()}</span>
+                        </Show>
                       </div>
                     </header>
                     <Show when={probe().description}>
                       {(desc) => <p class="browser-preview-web-card__description">{desc()}</p>}
                     </Show>
-                    <Show when={!selfOrigin()}>
-                      <p class="browser-preview-web-card__reason">
-                        {t(webCardReasonMessageKey(probe().blockReason))}
-                      </p>
-                    </Show>
+                    <p class="browser-preview-web-card__reason">
+                      {t(webCardReasonMessageKey(probe().blockReason))}
+                    </p>
                     <Show
                       when={
                         probe().detail &&

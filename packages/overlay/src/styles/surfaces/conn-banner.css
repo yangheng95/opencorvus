@@ -93,6 +93,7 @@ body:has(#sidebar[data-collapsed="false"]) .conn-banner {
    active conversation title, dock headers, or header controls on narrower viewports. */
 body:has(.conn-banner) .chat-header.oc-surface-header,
 body:has(.conn-banner) .right-dock-header,
+body:has(.conn-banner) .right-dock-tabs,
 body:has(.conn-banner) .rsi-dock-header.oc-surface-header {
   margin-block-start: calc(var(--ui-conn-banner-clearance) + var(--ui-gap-md));
 }

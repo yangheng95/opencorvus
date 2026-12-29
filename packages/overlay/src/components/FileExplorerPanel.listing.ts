@@ -6,6 +6,7 @@ import { createVisibilityInterval } from "../utils/visibility-interval"
 import {
   EMPTY_PROJECT_GIT_STATUS, indexProjectGitStatus, loadProjectGitStatus, type ProjectGitStatusIndex,
 } from "../services/file-git-status"
+import { appStore } from "../store/app"
 import { boardStore } from "../store/board"
 import { subscribeWorkLedgerChanges } from "../services/sse"
 import { workLedgerProject } from "../services/work-ledger"
@@ -187,7 +188,13 @@ export function createExplorerListing(props: FileExplorerPanelProps, events: Lis
     } catch (error) {
       if (!ownsExplorerOperation(scope)) return { status: "retired", reason: "scope", observedFailure: { error } }
       if (!ownsLoad()) return { status: "retired", reason: "superseded", observedFailure: { error } }
-      if (!opts?.required) console.error("[file-explorer] list failed", normalizedPath, error)
+      if (!opts?.required) {
+        if (appStore.connectionStatus !== "online" || error instanceof TypeError) {
+          console.debug("[file-explorer] list deferred during outage", normalizedPath, error)
+        } else {
+          console.error("[file-explorer] list failed", normalizedPath, error)
+        }
+      }
       if (!normalizedPath) events.returnFocusFromDirectoryFailure((path) => path !== "")
       setDirectoryErrors((prev) => {
         const next = new Map(prev)
@@ -367,10 +374,20 @@ export function createExplorerListing(props: FileExplorerPanelProps, events: Lis
       scheduleGitStatusRefresh(scope)
       setPendingRefresh("project")
     }, { defer: true }))
+    createEffect(on(() => appStore.connectionStatus, (status, previous) => {
+      if (status === "online" && previous && previous !== "online") {
+        scheduleGitStatusRefresh(scope)
+        setPendingRefresh("project")
+      }
+    }, { defer: true }))
     createEffect(() => {
       const target = pendingRefresh()
       const poll = pollDue()
       if ((!target && !poll) || refreshing() || events.refreshBlocked() || searchResults.loading) return
+      if (poll && !target && appStore.connectionStatus !== "online") {
+        setPollDue(false)
+        return
+      }
       batch(() => {
         setRefreshing(true)
         setPendingRefresh(undefined)
@@ -378,7 +395,10 @@ export function createExplorerListing(props: FileExplorerPanelProps, events: Lis
       })
       untrack(() => void refreshActiveDirectoryListings(scope, target, poll).finally(() => setRefreshing(false)))
     })
-    const poll = () => setPollDue(true)
+    const poll = () => {
+      if (appStore.connectionStatus !== "online") return
+      setPollDue(true)
+    }
     const interval = createVisibilityInterval(poll, ACTIVE_DIRECTORY_REFRESH_INTERVAL_MS, { onVisible: poll })
     interval.start()
     onCleanup(() => interval.dispose())

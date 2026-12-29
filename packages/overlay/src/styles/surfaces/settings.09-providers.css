@@ -443,18 +443,9 @@
   }
 
   .provider-flat-list > .provider-custom-row {
-    grid-template-areas:
-      "main"
-      "actions"
-      "key";
-  }
-
-  .provider-flat-list > .provider-custom-row:has(.provider-row-models) {
-    grid-template-areas:
-      "main"
-      "actions"
-      "key"
-      "models";
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
   }
 
   .provider-row-actions {
