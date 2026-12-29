@@ -20879,9 +20879,16 @@ export type FileListErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * File entry not found
+   * File entry or registered project not found
    */
-  404: FileNotFoundError
+  404:
+    | FileNotFoundError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NotFoundError"
+      }
   /**
    * File operation failed
    */
@@ -20946,9 +20953,16 @@ export type FileReadErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * File entry not found
+   * File entry or registered project not found
    */
-  404: FileNotFoundError
+  404:
+    | FileNotFoundError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NotFoundError"
+      }
   /**
    * File operation failed
    */
@@ -21016,9 +21030,16 @@ export type FileWriteErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * File entry not found
+   * File entry or registered project not found
    */
-  404: FileNotFoundError
+  404:
+    | FileNotFoundError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NotFoundError"
+      }
   /**
    * File changed since it was loaded
    */
@@ -21084,9 +21105,16 @@ export type FileDownloadErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * File entry not found
+   * File entry or registered project not found
    */
-  404: FileNotFoundError
+  404:
+    | FileNotFoundError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NotFoundError"
+      }
   /**
    * File operation failed
    */
@@ -21149,9 +21177,16 @@ export type FileDeleteErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * File entry not found
+   * File entry or registered project not found
    */
-  404: FileNotFoundError
+  404:
+    | FileNotFoundError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NotFoundError"
+      }
   /**
    * File entry changed
    */
@@ -21222,9 +21257,16 @@ export type FileMoveErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * File entry not found
+   * File entry or registered project not found
    */
-  404: FileNotFoundError
+  404:
+    | FileNotFoundError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NotFoundError"
+      }
   /**
    * Source changed or destination exists
    */
@@ -21301,9 +21343,16 @@ export type FileCreateErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * File entry not found
+   * File entry or registered project not found
    */
-  404: FileNotFoundError
+  404:
+    | FileNotFoundError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NotFoundError"
+      }
   /**
    * File destination already exists
    */
@@ -21370,9 +21419,16 @@ export type FileCopyErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * File entry not found
+   * File entry or registered project not found
    */
-  404: FileNotFoundError
+  404:
+    | FileNotFoundError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NotFoundError"
+      }
   /**
    * File destination already exists
    */
@@ -21441,9 +21497,16 @@ export type FileReplacePlanErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * File entry not found
+   * File entry or registered project not found
    */
-  404: FileNotFoundError
+  404:
+    | FileNotFoundError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NotFoundError"
+      }
   /**
    * File changed during planning
    */
@@ -21508,9 +21571,16 @@ export type FileReadSourceErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * File entry not found
+   * File entry or registered project not found
    */
-  404: FileNotFoundError
+  404:
+    | FileNotFoundError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NotFoundError"
+      }
   /**
    * File operation failed
    */
@@ -46738,7 +46808,7 @@ export type SkillImportFileData = {
 
 export type SkillImportFileErrors = {
   /**
-   * Invalid dropped Skill source/archive or project configuration disabled
+   * Invalid dropped Skill source/archive, global configuration validation failed, or project configuration disabled
    */
   400:
     | BadRequestError
@@ -46748,6 +46818,7 @@ export type SkillImportFileErrors = {
         }
         name: "ProjectConfigDisabledError"
       }
+    | ConfigCandidateValidationError
     | SkillImportError
     | SkillInvalidError
     | InvalidDirectoryError
@@ -46763,9 +46834,37 @@ export type SkillImportFileErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * Skill installation target ownership conflict
+   * Skill installation target ownership conflict or stored/reconciling global configuration conflict
    */
-  409: SkillOwnershipError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NonCanonicalConfigFileError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigJsonError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigInvalidError"
+      }
+    | {
+        data: {
+          committed: true
+          config: Config
+          failures: Array<string>
+          message: string
+        }
+        name: "GlobalConfigCommittedReconcileError"
+      }
+    | SkillOwnershipError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -46813,10 +46912,11 @@ export type SkillInstallData = {
 
 export type SkillInstallErrors = {
   /**
-   * Invalid Skill source
+   * Invalid Skill source or global configuration validation failed
    */
   400:
     | BadRequestError
+    | ConfigCandidateValidationError
     | SkillLocalSourceError
     | SkillInvalidError
     | InvalidDirectoryError
@@ -46832,9 +46932,36 @@ export type SkillInstallErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   * Stored global configuration is invalid or committed with pending reconciliation
    */
-  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NonCanonicalConfigFileError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigJsonError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigInvalidError"
+      }
+    | {
+        data: {
+          committed: true
+          config: Config
+          failures: Array<string>
+          message: string
+        }
+        name: "GlobalConfigCommittedReconcileError"
+      }
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -48238,10 +48365,11 @@ export type SkillPolicyData = {
 
 export type SkillPolicyErrors = {
   /**
-   * Bad request
+   * Invalid skill policy request or global configuration validation failed
    */
   400:
     | BadRequestError
+    | ConfigCandidateValidationError
     | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
@@ -48255,9 +48383,36 @@ export type SkillPolicyErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   * Stored global configuration is invalid or committed with pending reconciliation
    */
-  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NonCanonicalConfigFileError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigJsonError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigInvalidError"
+      }
+    | {
+        data: {
+          committed: true
+          config: Config
+          failures: Array<string>
+          message: string
+        }
+        name: "GlobalConfigCommittedReconcileError"
+      }
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -48298,10 +48453,11 @@ export type SkillRemoveData = {
 
 export type SkillRemoveErrors = {
   /**
-   * Invalid Skill Market input or unavailable source
+   * Invalid Skill Market input, unavailable source, or global configuration validation failed
    */
   400:
     | BadRequestError
+    | ConfigCandidateValidationError
     | SkillMarketSourceUnavailableError
     | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
@@ -48316,9 +48472,37 @@ export type SkillRemoveErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * Skill installation target ownership conflict
+   * Skill installation target ownership conflict or stored/reconciling global configuration conflict
    */
-  409: SkillOwnershipError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NonCanonicalConfigFileError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigJsonError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigInvalidError"
+      }
+    | {
+        data: {
+          committed: true
+          config: Config
+          failures: Array<string>
+          message: string
+        }
+        name: "GlobalConfigCommittedReconcileError"
+      }
+    | SkillOwnershipError
   /**
    * Plugin initialization temporarily unavailable
    */
