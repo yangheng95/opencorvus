@@ -12,10 +12,11 @@ import { dialogStore } from "../store/dialog"
 import { activeDirectory } from "../services/workspace"
 import { workLedgerProjects } from "../services/work-ledger"
 import { t } from "../utils/i18n"
+import { isImeKeyboardEvent } from "../utils/keyboard"
 import { useDisclosure } from "../solid/disclosure"
 import { QUICK_OPEN_SHORTCUT, useHotkey } from "../solid/hotkey"
 import { hasBlockingModalLayer } from "../utils/top-layer"
-import { extractDocumentSymbols, filterDocumentSymbols, type DocumentSymbol } from "../utils/document-symbols"
+import { createDocumentSymbols, filterDocumentSymbols } from "../utils/document-symbols"
 import { disambiguatedProjectLabel, projectDirectoryKey } from "../utils/project-directory"
 import { parseQuickOpenQuery, rankQuickOpenCandidates, type QuickOpenCandidate } from "../utils/quick-open-query"
 
@@ -27,10 +28,11 @@ const quickOpenOptionID = (index: number) => `quickOpenOption-${index}`
 export function createQuickOpenController() {
   const disclosure = useDisclosure()
   const [rawQuery, setRawQuery] = createSignal("")
-  const [selectedIndex, setSelectedIndex] = createSignal(0)
+  const [selectedIndex, writeSelectedIndex] = createSignal(0)
   let disposed = false
   let inputRef: HTMLInputElement | undefined
   let listRef: HTMLDivElement | undefined
+  let lastPointer: { x: number; y: number } | undefined
   let priorFocus: HTMLElement | null = null
   onCleanup(() => {
     disposed = true
@@ -56,7 +58,8 @@ export function createQuickOpenController() {
     parsedQuery,
     debounceMs: QUICK_OPEN_DEBOUNCE_MS,
     onScopeReset: (scope) => {
-      setSelectedIndex(0)
+      lastPointer = undefined
+      writeSelectedIndex(0)
       if (!scope.open) setRawQuery("")
     },
     fetchPaths: ({ term, directory: dir, authority, signal }) => {
@@ -117,14 +120,12 @@ export function createQuickOpenController() {
     if (file && digits) return Math.max(1, Math.min(file.lineCount, Number(digits)))
   })
 
-  const symbolCandidates = createMemo<DocumentSymbol[]>(() => {
-    const parsed = parsedQuery()
-    if (parsed.mode !== "symbol") return []
+  const documentSymbols = createDocumentSymbols(() => {
+    if (!disclosure.open() || parsedQuery().mode !== "symbol") return
     const current = activeTextFile()
-    if (!current || !current.draft) return []
-    const all = extractDocumentSymbols(current.draft, current.path)
-    return filterDocumentSymbols(all, parsed.symbolQuery ?? "")
+    if (current) return { content: current.draft, path: current.path }
   })
+  const symbolCandidates = createMemo(() => filterDocumentSymbols(documentSymbols(), parsedQuery().symbolQuery ?? ""))
 
   const candidates = createMemo(() => {
     const scope = projectScope()
@@ -151,8 +152,36 @@ export function createQuickOpenController() {
 
   createEffect(() => {
     const count = visibleItemCount()
-    setSelectedIndex((current) => (count === 0 ? 0 : Math.max(0, Math.min(current, count - 1))))
+    writeSelectedIndex((current) => (count === 0 ? 0 : Math.max(0, Math.min(current, count - 1))))
   })
+
+  function optionIndex(target: EventTarget | null) {
+    if (!(target instanceof Element) || !listRef?.contains(target)) return
+    // File options and their split buttons are siblings. Symbol options stand alone.
+    const option = target.closest<HTMLElement>("[data-quick-open-index]")
+      ?? target.closest(".quick-open-item-row")?.querySelector<HTMLElement>('[role="option"]')
+    const index = Number(option?.dataset.quickOpenIndex)
+    if (Number.isInteger(index) && index >= 0 && index < visibleItemCount()) return index
+  }
+
+  function setSelectedIndex(next: number) {
+    // The dialog calls this for both focus and mouseenter, including layout-induced enters.
+    if (optionIndex(document.activeElement) === next) writeSelectedIndex(next)
+  }
+
+  function onPointerMove(event: PointerEvent) {
+    if (event.pointerType === "touch" || !disclosure.open()) return
+    const { clientX: x, clientY: y } = event
+    // Keep the last coordinates across query changes and result reordering. On first
+    // entry the event's delta distinguishes actual movement from a stationary pointer.
+    const moved = lastPointer
+      ? x !== lastPointer.x || y !== lastPointer.y
+      : event.movementX !== 0 || event.movementY !== 0
+    lastPointer = { x, y }
+    if (!moved) return
+    const index = optionIndex(event.target)
+    if (index !== undefined) writeSelectedIndex(index)
+  }
 
   let openingTarget = false
   let focusGeneration = 0
@@ -230,7 +259,7 @@ export function createQuickOpenController() {
     const next = options?.wrap
       ? (selectedIndex() + delta + count) % count
       : Math.max(0, Math.min(count - 1, selectedIndex() + delta))
-    setSelectedIndex(next)
+    writeSelectedIndex(next)
     scrollActiveIntoView(next)
     if (options?.focusOption) {
       const option = document.getElementById(quickOpenOptionID(next))
@@ -238,6 +267,16 @@ export function createQuickOpenController() {
         option.focus({ preventScroll: true })
       }
     }
+  }
+
+  function onEdgeKey(event: KeyboardEvent) {
+    if (event.key !== "Home" && event.key !== "End") return
+    if (!disclosure.open() || event.defaultPrevented || isImeKeyboardEvent(event)) return
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+    const count = visibleItemCount()
+    if (!count) return
+    event.preventDefault()
+    moveSelection(event.key === "Home" ? -count : count, { focusOption: event.currentTarget === listRef })
   }
 
   function scheduleEditorFocusHandoff(
@@ -465,7 +504,7 @@ export function createQuickOpenController() {
       prevParsed.pathQuery === nextParsed.pathQuery
     setRawQuery(value)
     if (!preserveFileSelection) {
-      setSelectedIndex(0)
+      writeSelectedIndex(0)
       scrollActiveIntoView(0)
     }
   }
@@ -476,9 +515,25 @@ export function createQuickOpenController() {
     candidates, activeOptionID, moveSelection, close, selectCandidate, jumpInActiveFile,
     selectActiveIndex, scrollActiveIntoView, QUICK_OPEN_LISTBOX_ID, quickOpenOptionID,
     get inputRef() { return inputRef },
-    set inputRef(value: typeof inputRef) { inputRef = value },
+    set inputRef(value: typeof inputRef) {
+      inputRef = value
+      value?.addEventListener("keydown", onEdgeKey)
+      onCleanup(() => {
+        value?.removeEventListener("keydown", onEdgeKey)
+        if (inputRef === value) inputRef = undefined
+      })
+    },
     get listRef() { return listRef },
-    set listRef(value: typeof listRef) { listRef = value },
+    set listRef(value: typeof listRef) {
+      listRef = value
+      value?.addEventListener("pointermove", onPointerMove)
+      value?.addEventListener("keydown", onEdgeKey)
+      onCleanup(() => {
+        value?.removeEventListener("pointermove", onPointerMove)
+        value?.removeEventListener("keydown", onEdgeKey)
+        if (listRef === value) listRef = undefined
+      })
+    },
     get priorFocus() { return priorFocus },
     set priorFocus(value: typeof priorFocus) { priorFocus = value },
     get openingTarget() { return openingTarget },

@@ -42,7 +42,7 @@ import { workLedgerActiveItem, workLedgerDisambiguatedItemTitle, workLedgerDisam
 import { t } from "../utils/i18n"
 import { Button } from "../components/ui/Button"
 import { sidebarCollapsedForLayout, sidebarNeedsReadingSpace, setNarrowSidebarExpanded } from "./layout"
-import { batch } from "solid-js"
+import { batch, onCleanup } from "solid-js"
 import { Icon } from "../components/ui/Icon"
 import { WorkLedger } from "../components/WorkLedger"
 import { closeConfigDialog } from "../services/config-dialog-control"
@@ -51,6 +51,7 @@ import { QuotationSelection } from "../components/QuotationSelection"
 import {
   requestSideChat, openSubagentConversation, openRightDockPanel, openProjectFiles, openOrFocusTerminalTab,
   openWorkspaceSearchPanel, openBlankBrowserTab, reopenLastClosedRightDockTab, openRightDockAddMenu,
+  registerConversationSurfaceNavigator,
 } from "./dock"
 import { Conversation } from "../components/Conversation"
 import { dialogStore } from "../store/dialog"
@@ -59,6 +60,7 @@ import { LogViewer } from "../components/LogViewer"
 import { createOverlayComposer } from "./OverlayComposer"
 
 export function OverlayRoot() {
+  onCleanup(registerConversationSurfaceNavigator(openConversationsSurface))
   const state = createOverlayState()
   const {
     taskBrowserPreview, selection, selectionRead, readableSelectedItem, selectedItem, selectionReadError,

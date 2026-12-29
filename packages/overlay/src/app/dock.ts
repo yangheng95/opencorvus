@@ -62,8 +62,21 @@ function revealPendingRightDockPanel(): void {
   reveal.onReveal?.(view)
 }
 
+let navigateToConversation: (() => void) | undefined
+
+export function registerConversationSurfaceNavigator(navigate: () => void): () => void {
+  navigateToConversation = navigate
+  return () => {
+    if (navigateToConversation === navigate) navigateToConversation = undefined
+  }
+}
+
 export function showRightDockForExplicitAction(): void {
-  if (primaryWorkspaceSurface() !== "conversation") setPrimaryWorkspaceSurface("conversation")
+  // File-tab synchronization must not subscribe to subsequent history navigation.
+  if (untrack(primaryWorkspaceSurface) !== "conversation") {
+    if (navigateToConversation) untrack(navigateToConversation)
+    else setPrimaryWorkspaceSurface("conversation")
+  }
   setRightDockVisible(true)
 }
 

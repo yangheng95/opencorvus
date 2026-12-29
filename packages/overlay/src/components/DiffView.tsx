@@ -490,8 +490,8 @@ export function TextDiffView(props: {
           {t("diff.find_version_text")}
         </Button>
       </div>
-      <Show when={file()?.data.reason}>{reason =>
-        <p class="diff-review-note">{t("review." + reason())}</p>}
+      <Show when={comparison()?.kind === "changes" && file()?.data.reason}>
+        <p class="diff-review-note">{t("file_editor.read_only")}</p>
       </Show>
       <Show when={!rendered() && (richDiff() as { limited?: boolean })?.limited}>
         <p class="diff-review-note">{t("review.inline_limit")}</p>

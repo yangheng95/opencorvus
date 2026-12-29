@@ -33,7 +33,7 @@ import { bytesToArrayBuffer } from "../utils/binary"
 import { type MarkdownNavigation } from "./TextPart"
 import type { CodeEditorNavigation, CodeEditorSelectionInfo } from "./ui/CodeEditor"
 import {
-  extractDocumentSymbols, filterDocumentSymbols, type DocumentSymbol,
+  createDocumentSymbols, filterDocumentSymbols, type DocumentSymbol,
 } from "../utils/document-symbols"
 import { createClipboardCopy } from "./ui/clipboard-copy"
 import {
@@ -163,11 +163,15 @@ export function createPreviewState(props: FileEditorPaneProps) {
     return title === location ? title : `${title} · ${location}`
   })
   const textContent = createMemo(() => canEdit(content()))
-  const previewableFile = createMemo(() => {
+  const textFilePath = createMemo(() => {
     const loaded = acceptedContent()
     const file = target()
     if (!loaded || !file || !sameFileResourceTarget(file, loaded.target) || !textContent()) return undefined
-    return textPreviewKind(file.attachment?.filename ?? file.path, loaded.value.mimeType)
+    return file.attachment?.filename ?? file.path
+  })
+  const previewableFile = createMemo(() => {
+    const name = textFilePath()
+    if (name !== undefined) return textPreviewKind(name, content()?.mimeType)
   })
   const tableFormat = () => {
     const kind = previewableFile()
@@ -177,9 +181,10 @@ export function createPreviewState(props: FileEditorPaneProps) {
   const previewVisible = () => Boolean(previewableFile() && (textView() === "preview" || markdownSplitVisible()))
   const markdownPreviewVisible = () =>
     previewableFile() === "markdown" && (textView() === "preview" || textView() === "split")
-  const documentSymbols = createMemo<DocumentSymbol[]>(() =>
-    textContent() ? extractDocumentSymbols(draft(), path()) : [],
-  )
+  const documentSymbols = createDocumentSymbols(() => {
+    const name = textFilePath()
+    if (name !== undefined) return { content: draft(), path: name }
+  })
   const filteredDocumentSymbols = createMemo<DocumentSymbol[]>(() =>
     filterDocumentSymbols(documentSymbols(), outlineQuery()),
   )
