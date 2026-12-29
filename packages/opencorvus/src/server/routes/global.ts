@@ -94,8 +94,10 @@ const globalRoutes = lazy(() =>
             description: "Global primary assistant list",
             content: { "application/json": { schema: resolver(NativeAgentInfoSchema.array()) } },
           },
+          ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const config = await Config.getGlobal()
         return c.json(await PrimaryAssistantRegistry.list({ config }))
@@ -113,8 +115,10 @@ const globalRoutes = lazy(() =>
             description: "Skill market entries",
             content: { "application/json": { schema: resolver(SkillManager.MarketProvider.array()) } },
           },
+          ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
       async (c) => c.json(await SkillManager.market()),
     )
     .get(

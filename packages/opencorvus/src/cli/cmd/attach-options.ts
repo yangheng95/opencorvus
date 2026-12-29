@@ -1,5 +1,6 @@
 import { parseServerBaseUrl } from "@opencorvus-ai/transport-protocol"
 import { HttpQueryLimit, HttpTaskListQuery } from "@/server/query-schema"
+import { CliValidationTypeError } from "../error"
 import { local } from "../interactive/i18n"
 import type { Argv, InferredOptionTypes } from "yargs"
 
@@ -9,7 +10,7 @@ export function parseCliPageLimit(raw: unknown, flag = "--limit", scope: "projec
   const max = project ? 100 : 200
   const limit = (project ? HttpTaskListQuery.shape.limit.unwrap() : HttpQueryLimit).safeParse(raw)
   if (typeof raw !== "string" || !/^\d+$/.test(raw) || !limit.success) {
-    throw new TypeError(local(`${flag} must be an integer from 1 to ${max}`, `${flag} 必须是 1 到 ${max} 之间的整数`))
+    throw new CliValidationTypeError(local(`${flag} must be an integer from 1 to ${max}`, `${flag} 必须是 1 到 ${max} 之间的整数`))
   }
   return limit.data
 }
@@ -21,10 +22,10 @@ export function coerceSingleChoice<const T extends readonly string[]>(
 ): (raw: unknown) => T[number] {
   return (raw: unknown): T[number] => {
     if (Array.isArray(raw)) {
-      throw new TypeError(local(`${flag} may only be specified once`, `${flag} 只能指定一次`))
+      throw new CliValidationTypeError(local(`${flag} may only be specified once`, `${flag} 只能指定一次`))
     }
     if (typeof raw !== "string" || !allowed.includes(raw)) {
-      throw new TypeError(
+      throw new CliValidationTypeError(
         local(
           `Invalid ${flag} value: must be one of ${allowed.join(", ")}`,
           `无效的 ${flag} 值：必须为 ${allowed.join("、")} 之一`,
@@ -52,7 +53,7 @@ export function coerceSingleString(flag: string): (raw: unknown) => string | und
   return (raw: unknown): string | undefined => {
     if (raw === undefined) return undefined
     if (Array.isArray(raw) || typeof raw !== "string" || !raw.trim()) {
-      throw new TypeError(local(`${flag} requires one non-empty value`, `${flag} 需要一个非空值`))
+      throw new CliValidationTypeError(local(`${flag} requires one non-empty value`, `${flag} 需要一个非空值`))
     }
     return raw
   }
@@ -61,7 +62,7 @@ export function coerceSingleString(flag: string): (raw: unknown) => string | und
 /** Parse a required strict literal boolean ("true" or "false") without implicit coercion. */
 export function parseCliBooleanLiteral(raw: unknown, flag: string): "true" | "false" {
   if (raw !== "true" && raw !== "false") {
-    throw new TypeError(local(`${flag} must be true or false`, `${flag} 必须为 true 或 false`))
+    throw new CliValidationTypeError(local(`${flag} must be true or false`, `${flag} 必须为 true 或 false`))
   }
   return raw
 }
@@ -74,17 +75,17 @@ export function parseCliPositiveInt(
 ): number | undefined {
   if (raw === undefined) return undefined
   if (Array.isArray(raw)) {
-    throw new TypeError(local(`${flag} may only be specified once`, `${flag} 只能指定一次`))
+    throw new CliValidationTypeError(local(`${flag} may only be specified once`, `${flag} 只能指定一次`))
   }
   const text = typeof raw === "string" ? raw : typeof raw === "number" && Number.isSafeInteger(raw) ? String(raw) : ""
   if (!/^\d+$/.test(text)) {
-    throw new TypeError(
+    throw new CliValidationTypeError(
       local(`${flag} requires a positive integer up to ${max}`, `${flag} 需要不超过 ${max} 的正整数`),
     )
   }
   const value = Number(text)
   if (!Number.isSafeInteger(value) || value <= 0 || value > max) {
-    throw new TypeError(
+    throw new CliValidationTypeError(
       local(`${flag} requires a positive integer up to ${max}`, `${flag} 需要不超过 ${max} 的正整数`),
     )
   }
@@ -94,11 +95,11 @@ export function parseCliPositiveInt(
 /** Parse a required strict non-negative decimal integer cursor timestamp. */
 export function parseCliCursorTimestamp(raw: unknown, flag = "--cursor-updated"): number {
   if (typeof raw !== "string" || !/^\d+$/.test(raw)) {
-    throw new TypeError(local(`${flag} must be a non-negative integer`, `${flag} 必须是非负整数`))
+    throw new CliValidationTypeError(local(`${flag} must be a non-negative integer`, `${flag} 必须是非负整数`))
   }
   const value = Number(raw)
   if (!Number.isSafeInteger(value)) {
-    throw new TypeError(local(`${flag} must be a safe integer`, `${flag} 必须是安全整数`))
+    throw new CliValidationTypeError(local(`${flag} must be a safe integer`, `${flag} 必须是安全整数`))
   }
   return value
 }
@@ -106,7 +107,7 @@ export function parseCliCursorTimestamp(raw: unknown, flag = "--cursor-updated")
 /** Accept an HTTP(S) base URL or the operator shorthand host:port. */
 export function serverAddress(value: string): string {
   if (typeof value !== "string" || !value.trim())
-    throw new TypeError(
+    throw new CliValidationTypeError(
       local("--attach requires one non-empty value (alias --url)", "--attach 需要一个非空值（别名 --url）"),
     )
   const candidate = value.trim()
@@ -114,7 +115,7 @@ export function serverAddress(value: string): string {
   try {
     return parseServerBaseUrl(address).href
   } catch (cause) {
-    throw new TypeError(
+    throw new CliValidationTypeError(
       local("--attach / --url requires a valid HTTP(S) server address", "--attach / --url 需要有效的 HTTP(S) 服务地址"),
       { cause },
     )

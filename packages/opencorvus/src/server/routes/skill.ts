@@ -240,8 +240,10 @@ export function SkillRoutes() {
               },
             },
           },
+          ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         return c.json(await SkillManager.market())
       },

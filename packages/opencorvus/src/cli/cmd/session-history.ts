@@ -24,7 +24,7 @@ export function assertCanonicalSessionID(sessionID: string): void {
 export function targetDirectory(dir?: string): string {
   const raw: unknown = dir
   if (Array.isArray(raw)) {
-    throw new TypeError(local("--dir may only be specified once", "--dir 只能指定一次"))
+    throw new CliValidationTypeError(local("--dir may only be specified once", "--dir 只能指定一次"))
   }
   return typeof raw === "string" && raw.trim() ? path.resolve(raw.trim()) : process.cwd()
 }

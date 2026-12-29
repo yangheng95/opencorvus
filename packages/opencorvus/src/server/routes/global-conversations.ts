@@ -273,9 +273,10 @@ export function globalConversationRoutes() {
             description: "Directory-free Composer reference catalog",
             content: { "application/json": { schema: resolver(GlobalComposerReferencesResponse) } },
           },
-          ...errors(500),
+          ...errors(400, 500),
         },
       }),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const [skills, expertSquadPage, missionSkills] = await Promise.all([
           Skill.globalSummaries(),

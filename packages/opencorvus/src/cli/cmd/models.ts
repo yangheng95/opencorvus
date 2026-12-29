@@ -4,6 +4,7 @@ import { local } from "../interactive/i18n"
 import type { Argv } from "yargs"
 import path from "node:path"
 import { ExitCode } from "../exit"
+import { CliValidationTypeError } from "../error"
 import { cmd } from "./cmd"
 import { UI } from "../ui"
 import { EOL } from "os"
@@ -33,7 +34,7 @@ export const ModelsCommand = cmd({
     const { Provider } = await import("../../provider/provider")
     const rawDir: unknown = args.dir
     if (Array.isArray(rawDir)) {
-      throw new TypeError(local("--dir may only be specified once", "--dir 只能指定一次"))
+      throw new CliValidationTypeError(local("--dir may only be specified once", "--dir 只能指定一次"))
     }
     const resolvedDir = typeof rawDir === "string" && rawDir.trim() ? path.resolve(rawDir.trim()) : process.cwd()
     await Instance.provide({

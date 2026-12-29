@@ -323,8 +323,10 @@ export function AppRoutes() {
               },
             },
           },
+          ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const occurrence = serverLifecycleOccurrence(c.req.param("occurrenceID"))
         if (!occurrence) return c.json({ ok: false }, 404)
@@ -400,8 +402,10 @@ export function AppRoutes() {
               },
             },
           },
+          ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         return c.json({
           home: Global.Path.home,
@@ -561,8 +565,10 @@ export function AppRoutes() {
               },
             },
           },
+          ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         return c.json({
           directory: Log.directory(),
@@ -587,8 +593,10 @@ export function AppRoutes() {
               },
             },
           },
+          ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
       async () => {
         log.info("log support bundle export requested")
         const bundle = await buildLogSupportBundle()

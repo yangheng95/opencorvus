@@ -1,9 +1,21 @@
 import { ExitCode } from "../exit"
-import { t } from "../interactive/i18n"
+import { CliValidationTypeError } from "../error"
+import { local, t } from "../interactive/i18n"
 import { commands } from "../command-info"
 import { UI } from "../ui"
+import { parseCliPositiveInt } from "./attach-options"
 import { cmd } from "./cmd"
 import { $ } from "bun"
+
+export function parsePrNumber(raw: unknown): number {
+  const parsed = parseCliPositiveInt(raw, "number")
+  if (parsed === undefined) {
+    throw new CliValidationTypeError(
+      local("number requires a positive integer up to 2147483647", "number 需要不超过 2147483647 的正整数"),
+    )
+  }
+  return parsed
+}
 
 function fail(message: string) {
   process.exitCode = ExitCode.FAILURE
@@ -21,12 +33,14 @@ export const PrCommand = cmd({
   builder: (yargs) =>
     yargs
       .positional("number", {
-        type: "number",
+        type: "string",
+        coerce: parsePrNumber,
         describe: t("prNumber"),
         demandOption: true,
       })
       .option("force", { type: "boolean", default: false, describe: t("prForce") }),
   async handler(args) {
+    const id = parsePrNumber(args.number)
     const { Instance } = await import("@/project/instance")
     const { Project } = await import("@/project/project")
     const cwd = process.cwd()
@@ -36,7 +50,6 @@ export const PrCommand = cmd({
       persistRegistration: false,
       async fn() {
         if (!Project.isGitRepo(Instance.directory)) return fail(t("prRepo"))
-        const id = args.number
         const branch = "pr/" + id
         const failed = (step: string) => fail(t("prFailed", { id, step }))
         UI.println(t("prStart", { id }))

@@ -18,6 +18,7 @@ const serveBuilder = (yargs: Parameters<typeof withNetworkOptions>[0]) =>
     })
     .option("startup-receipt", {
       type: "string",
+      requiresArg: true,
       describe: local(
         "publish one terminal startup receipt (listening or failed) with --startup-occurrence. Only the supervisor filename <occurrence>.startup.json also receives starting progress",
         "配合 --startup-occurrence 写入一次启动终态回执（listening 或 failed）。仅监督进程使用的 <occurrence>.startup.json 文件还会收到 starting 进度",
@@ -25,6 +26,7 @@ const serveBuilder = (yargs: Parameters<typeof withNetworkOptions>[0]) =>
     })
     .option("startup-occurrence", {
       type: "string",
+      requiresArg: true,
       describe: local(
         "launch identity required with --startup-receipt",
         "与 --startup-receipt 成对提供的本次启动标识",
@@ -32,6 +34,7 @@ const serveBuilder = (yargs: Parameters<typeof withNetworkOptions>[0]) =>
     })
     .option("parent-pid", {
       type: "number",
+      requiresArg: true,
       describe: local(
         "managed parent process ID, requires --parent-process-instance-id",
         "托管父进程编号，须同时提供 --parent-process-instance-id",
@@ -39,6 +42,7 @@ const serveBuilder = (yargs: Parameters<typeof withNetworkOptions>[0]) =>
     })
     .option("parent-process-instance-id", {
       type: "string",
+      requiresArg: true,
       describe: local(
         "operating-system fingerprint of the parent process instance, requires --parent-pid",
         "操作系统标识父进程实例的指纹，须同时提供 --parent-pid",
@@ -46,6 +50,7 @@ const serveBuilder = (yargs: Parameters<typeof withNetworkOptions>[0]) =>
     })
     .option("watchdog-interval-ms", {
       type: "number",
+      requiresArg: true,
       describe: local(
         "parent watchdog interval in milliseconds, requires --parent-pid and --parent-process-instance-id",
         "父进程存活检查间隔（毫秒），须提供 --parent-pid 和 --parent-process-instance-id",

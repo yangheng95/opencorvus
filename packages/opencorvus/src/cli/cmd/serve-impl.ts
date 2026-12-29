@@ -78,10 +78,16 @@ function startupReceipt(args: ServeOptions) {
 }
 
 function managedLifecycleInput(args: ServeOptions) {
-  const parent = ManagedServerLifecycle.parentInput({
-    pid: args["parent-pid"],
-    processInstanceID: coerceSingleString("--parent-process-instance-id")(args["parent-process-instance-id"]),
-  })
+  let parent: ReturnType<typeof ManagedServerLifecycle.parentInput>
+  try {
+    parent = ManagedServerLifecycle.parentInput({
+      pid: args["parent-pid"],
+      processInstanceID: coerceSingleString("--parent-process-instance-id")(args["parent-process-instance-id"]),
+    })
+  } catch (error) {
+    if (error instanceof CliValidationTypeError) throw error
+    throw new CliValidationTypeError(error instanceof Error ? error.message : String(error), { cause: error })
+  }
   const watchdogIntervalMilliseconds = parseCliPositiveInt(args["watchdog-interval-ms"], "--watchdog-interval-ms")
   if (!parent && watchdogIntervalMilliseconds !== undefined) {
     throw new CliValidationTypeError(local(
