@@ -198,9 +198,25 @@ export async function prepareConfigOverlayMergeInProject(input: {
       })
       const patch = typeof input.patch === "function" ? input.patch(current) : input.patch
       let preview = Config.previewOverlayUpdate(baseConfig, current, patch)
-      if (patch.model !== undefined && patch.variant === undefined && current.variant &&
-          !await configEffects.get().validateModels(preview.effective, "configOverlay", "project", false)) {
-        preview = Config.previewOverlayUpdate(baseConfig, current, { ...patch, variant: null })
+      const { modelOnlyVariantClearCandidates } = await import("@/config/model-references")
+      const clearCandidates = modelOnlyVariantClearCandidates(patch, current as never)
+      if (
+        clearCandidates.length > 0 &&
+        !(await configEffects.get().validateModels(preview.effective, "configOverlay", "project", false))
+      ) {
+        const clearedPatch = structuredClone(patch) as Record<string, unknown>
+        for (const variantPath of clearCandidates) {
+          let cursor: Record<string, unknown> = clearedPatch
+          for (const segment of variantPath.slice(0, -1)) {
+            const next = cursor[segment]
+            if (!next || typeof next !== "object" || Array.isArray(next)) {
+              cursor[segment] = {}
+            }
+            cursor = cursor[segment] as Record<string, unknown>
+          }
+          cursor[variantPath[variantPath.length - 1]!] = null
+        }
+        preview = Config.previewOverlayUpdate(baseConfig, current, clearedPatch as typeof patch)
       }
       const { nextOverlay, effective } = preview
       if (input.validate) await input.validate(baseConfig, effective, nextOverlay)

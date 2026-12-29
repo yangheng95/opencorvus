@@ -129,18 +129,24 @@ async function anotherScopeStillUsesProvider(providerID: string, excludedDirecto
 }
 
 async function clearRemovedGlobalProviderSessionOverlays(providerID: string): Promise<string[][]> {
-  // Preserve session overrides in projects that still independently declare this provider.
-  const independentDirectories: string[] = []
+  // Preserve session overrides in projects only for models that the project still independently declares.
+  const independentModelsByDirectory = new Map<string, Set<string> | "all">()
   for (const directory of registeredDirectories()) {
     if (!directory) continue
     try {
       const projectConfig = await Config.snapshotForProject(directory)
-      if (projectConfig.provider && Object.hasOwn(projectConfig.provider, providerID)) {
-        independentDirectories.push(directory)
+      const localProvider = projectConfig.provider && Object.hasOwn(projectConfig.provider, providerID)
+        ? projectConfig.provider[providerID]
+        : undefined
+      if (localProvider) {
+        const localModels = localProvider.models && isRecord(localProvider.models)
+          ? new Set(Object.keys(localProvider.models))
+          : new Set<string>()
+        independentModelsByDirectory.set(directory, localModels)
       }
     } catch {
       // Conservative: if a project config cannot be inspected, preserve its overlays.
-      independentDirectories.push(directory)
+      independentModelsByDirectory.set(directory, "all")
     }
   }
   const detached: string[][] = []
@@ -152,10 +158,40 @@ async function clearRemovedGlobalProviderSessionOverlays(providerID: string): Pr
       .all()
     const now = Date.now()
     for (const row of rows) {
-      if (independentDirectories.some((dir) => samePath(dir, row.directory))) continue
+      let preservedModels: Set<string> | "all" | undefined
+      for (const [dir, models] of independentModelsByDirectory.entries()) {
+        if (samePath(dir, row.directory)) {
+          preservedModels = models
+          break
+        }
+      }
+      if (preservedModels === "all") continue
       const metadata = row.metadata
       if (!metadata || !isRecord(metadata.configOverlay)) continue
-      const paths = detachOverlayModels(metadata.configOverlay, providerID)
+      let paths: string[][]
+      if (!preservedModels || preservedModels.size === 0) {
+        paths = detachOverlayModels(metadata.configOverlay, providerID)
+      } else {
+        const overlay = metadata.configOverlay
+        paths = []
+        const prefix = `${providerID}/`
+        const shouldDetach = (val: unknown) =>
+          typeof val === "string" && val.startsWith(prefix) && !preservedModels.has(val.slice(prefix.length))
+        if (shouldDetach(overlay.model)) {
+          delete overlay.model
+          delete overlay.variant
+          paths.push(["model"])
+        }
+        if (isRecord(overlay.agent)) {
+          for (const [agentID, node] of Object.entries(overlay.agent)) {
+            if (isRecord(node) && shouldDetach(node.model)) {
+              delete node.model
+              delete node.variant
+              paths.push(["agent", agentID, "model"])
+            }
+          }
+        }
+      }
       if (!paths.length) continue
       if (Object.keys(metadata.configOverlay).length === 0) delete metadata.configOverlay
       db.update(SessionTable)

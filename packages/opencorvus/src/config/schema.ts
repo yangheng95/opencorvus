@@ -231,6 +231,7 @@ export const Provider = ModelsDev.Provider.partial()
       .record(
         z.string(),
         ModelsDev.Model.partial().extend({
+          temperature: z.boolean().optional(),
           limit: z.object(ModelsDev.Model.shape.limit.shape).partial().optional(),
           status: z.enum(["alpha", "beta"]).optional(),
           variants: z

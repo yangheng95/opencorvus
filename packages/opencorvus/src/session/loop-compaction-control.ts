@@ -14,6 +14,7 @@ import { Database } from "@/storage/db"
 import { SessionPromptOwner } from "./prompt/owner"
 import { SessionPromptState } from "./prompt/state"
 import { clearAdmittedRewindInTransaction } from "@/engine/rewind"
+import { DeclarativeHooks } from "@/hooks"
 import { Provider } from "@/provider/provider"
 import { ConfigCandidateValidationError } from "@/config/candidate-error"
 import { MissingModelConfigError } from "@/config/model-resolution-error"
@@ -175,6 +176,15 @@ export function compactionControlFailurePayload(
       error_name: ConfigCandidateValidationError.name,
       error_message: error.data.message,
       error_data: error.data as CompactionFailurePayload[string],
+    }
+  }
+  if (error instanceof DeclarativeHooks.DeclarativeHookBlockedError) {
+    const sanitized = error.toObject()
+    return {
+      error_name: sanitized.name,
+      error_reason: sanitized.data.causeClass,
+      error_message: sanitized.data.message,
+      error_data: sanitized.data as CompactionFailurePayload[string],
     }
   }
   if (MissingModelConfigError.isInstance(error)) {
@@ -414,6 +424,19 @@ export function summaryControlFailure(control: SessionControl.Record) {
   if (error_name === ConfigCandidateValidationError.name) {
     const parsed = ConfigCandidateValidationError.Schema.shape.data.safeParse(error_data)
     if (parsed.success) return new ConfigCandidateValidationError(parsed.data)
+  }
+  if (error_name === "DeclarativeHookBlockedError") {
+    const data = error_data && typeof error_data === "object" ? (error_data as Record<string, unknown>) : undefined
+    const event = typeof data?.event === "string" ? data.event : "PreCompact"
+    const causeClass =
+      data?.causeClass === "configuration" ||
+      data?.causeClass === "policy" ||
+      data?.causeClass === "command" ||
+      data?.causeClass === "timeout"
+        ? data.causeClass
+        : "policy"
+    const message = typeof data?.message === "string" ? data.message : "Request blocked by a declarative hook."
+    return new DeclarativeHooks.DeclarativeHookBlockedError(event as never, "declarative", message, causeClass)
   }
   if (error_name === MissingModelConfigError.name) {
     const parsed = MissingModelConfigError.Schema.shape.data.safeParse(error_data)

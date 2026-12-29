@@ -301,7 +301,12 @@ async function planRewind(sessionID: string, targetMessageID: string, inspectPen
   // reports the full boundary (`paths`), while a preview reports only currently
   // pending paths (`pendingAffectedFiles`).
   const { priorBoundaries, priorRestores } = priorRewindHistory(sessionID, worktree, offsets, steps)
-  const paths = [...affectedFiles].sort()
+  const dedupedAffected = new Map<string, string>()
+  for (const file of [...affectedFiles].sort()) {
+    const key = Filesystem.normalizeForCompare(file)
+    if (!dedupedAffected.has(key)) dedupedAffected.set(key, file)
+  }
+  const paths = [...dedupedAffected.values()]
   const resolvedGitSteps = new Map<string, RewindFile[]>()
   const { pendingAffectedFiles, affectedFileOperations, pathObservations } = await inspectRewindPendingState(
     steps,

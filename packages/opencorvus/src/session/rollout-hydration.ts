@@ -300,6 +300,7 @@ function parseRolloutHydrationMessages(lines: readonly SessionEventRolloutLine[]
     }
   }
 
+  const calls = new Set<string>()
   const results = new Map<string, SessionEventRolloutLine["payload"]>()
   for (const [position, event] of lines.entries()) {
     const { ref_id: ref, payload: p } = event
@@ -320,7 +321,9 @@ function parseRolloutHydrationMessages(lines: readonly SessionEventRolloutLine[]
       if (p.message_id !== request.messageID || messages.get(request.messageID)?.role !== "assistant") fail("message_id")
       if (p.tool !== request.tool) fail("tool")
       if ((event.kind === "tool_call" || p.call_id !== undefined) && p.call_id !== request.callID) fail("call_id")
-      if (event.kind === "tool_result") {
+      if (event.kind === "tool_call") {
+        calls.add(ref)
+      } else {
         const outcome = request.outcome ?? fail("outcome")
         if (p.outcome_id !== outcome.id || p.outcome !== outcome.data.outcome) fail("outcome_id or outcome")
         const { [ROLLOUT_HYDRATION_KEY]: _bundle, ...result } = p
@@ -343,6 +346,24 @@ function parseRolloutHydrationMessages(lines: readonly SessionEventRolloutLine[]
         if (typeof id !== "string") fail("part_id")
         const owner = parts.get(id)?.messageID ?? requests.get(id)?.messageID
         if (!owner || (p.message_id !== undefined && owner !== p.message_id)) fail("part_id")
+      }
+    }
+  }
+  for (const [partID, request] of requests.entries()) {
+    if (!calls.has(partID)) {
+      invalidRollout(`Rollout bundle is missing tool_call event for ${partID}`)
+    }
+    if (request.outcome && !results.has(partID)) {
+      invalidRollout(`Rollout bundle is missing tool_result event for settled outcome ${request.outcome.id} on ${partID}`)
+    }
+  }
+  for (const msg of bundle.data.messages) {
+    if (msg.data.role === "assistant" && msg.data.summary === true && !msg.data.error) {
+      const hasVisibleText = msg.parts.some(
+        (part) => part.data.type === "text" && typeof part.data.text === "string" && part.data.text.trim().length > 0,
+      )
+      if (!hasVisibleText) {
+        invalidRollout(`Compaction summary message ${msg.id} must contain final-step visible text`)
       }
     }
   }
