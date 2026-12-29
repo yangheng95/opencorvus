@@ -4,6 +4,7 @@ import { isTaskRecordReadRoute, routeRequiresProjectDirectory } from "@opencorvu
 import z from "zod"
 import { DirectoryIntegrityError, GitDiscoveryError } from "@/project/project-contracts"
 import { PluginInitializationUnavailableError } from "@/config/candidate-error"
+import { ConfigPaths } from "@/config/paths"
 import { NotFoundError } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
 import {
@@ -12,6 +13,7 @@ import {
   WorktreeUnmergedError,
 } from "@/worktree/contracts"
 import { projectRouteContextKind } from "./project-route-context"
+import { STORED_CONFIG_CONFLICT_ERROR_NAMES, StoredConfigConflictResponse } from "./error"
 import { jsonBodyRequired } from "./validator"
 import { OverlayUI } from "./overlay-ui"
 import { AppDocumentation } from "./routes/documentation"
@@ -102,6 +104,7 @@ export async function routeInventoryApp(routes: ProjectRouteFactories): Promise<
 type OpenAPIParameter = {
   name?: string
   in?: string
+  schema?: { enum?: unknown[]; [key: string]: unknown }
   [key: string]: unknown
 }
 
@@ -222,6 +225,17 @@ const pluginInitializationUnavailable = badRequestBranch(
   "Plugin initialization temporarily unavailable",
 )
 const persistedProjectNotFound = badRequestBranch(NotFoundError, "Project not found")
+const storedConfigSchemas = {
+  NonCanonicalConfigFileError: ConfigPaths.NonCanonicalConfigFileError.Schema,
+  ConfigJsonError: ConfigPaths.JsonError.Schema,
+  // Zod's custom issue type has no JSON Schema representation.
+  ConfigInvalidError: ConfigPaths.InvalidError.Schema.extend({
+    data: ConfigPaths.InvalidError.Schema.shape.data.extend({ issues: z.array(z.unknown()).optional() }),
+  }),
+}
+const storedConfigConflicts = STORED_CONFIG_CONFLICT_ERROR_NAMES.map(name =>
+  badRequestBranch({ name, Schema: storedConfigSchemas[name] }, StoredConfigConflictResponse.description),
+)
 
 const BAD_REQUEST_ERROR_NAME = "BadRequestError" as const
 const BAD_REQUEST_ERROR_REF = `#/components/schemas/${BAD_REQUEST_ERROR_NAME}` as const
@@ -443,6 +457,20 @@ function mergeBadRequestSchemaBranch(
   mergeResponseSchemaBranch("400", operation, spec, branch)
 }
 
+function projectOperationContexts(routePath: string, method: string, operation: OpenAPIOperation) {
+  // The runtime classifier sees concrete path segments, e.g. chat, task or
+  // mission for a continuous goal. A literal {kind} would miss its identity route.
+  let paths = [routePath]
+  for (const parameter of operation.parameters ?? []) {
+    if (parameter.in !== "path" || !parameter.name) continue
+    const values = parameter.schema?.enum
+    if (!values?.length) continue
+    const segment = `{${parameter.name}}`
+    paths = paths.flatMap(path => values.map(value => path.replace(segment, encodeURIComponent(String(value)))))
+  }
+  return new Set(paths.map(path => projectRouteContextKind(path, method)))
+}
+
 function addProjectContracts<T extends OpenAPISpecWithPaths>(spec: T) {
   for (const [routePath, pathItem] of Object.entries(spec.paths ?? {})) {
     if (!pathItem || typeof pathItem !== "object") continue
@@ -485,8 +513,13 @@ function addProjectContracts<T extends OpenAPISpecWithPaths>(spec: T) {
           matchNamed: true,
         })
         mergeResponseSchemaBranch("503", operation, spec, pluginInitializationUnavailable)
-        if (projectRouteContextKind(routePath, method) === "persisted") {
+        const contexts = projectOperationContexts(routePath, method, operation)
+        if (contexts.has("persisted")) {
           mergeResponseSchemaBranch("404", operation, spec, persistedProjectNotFound)
+        }
+        if (contexts.has("runtime") || id === "mcp.status" || id === "expertSquad.catalog") {
+          // These two identity reads load the project configuration themselves.
+          for (const conflict of storedConfigConflicts) mergeResponseSchemaBranch("409", operation, spec, conflict)
         }
       }
       if (taskRead) {

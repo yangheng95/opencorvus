@@ -1,6 +1,7 @@
 import { ExpertSquadPackageManager } from "@/expert-squad/manager"
 import { ExpertSquadPackageLocations } from "@/expert-squad/locations"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
+import { ExpertSquadCatalogConflictError } from "@/expert-squad/prompt-profile-resolver/catalog"
 import {
   ExpertSquadCatalogCursorInvalidError,
   ExpertSquadCatalogRevisionConflictError,
@@ -46,6 +47,7 @@ export async function packageRoute<T>(run: () => Promise<T>): Promise<T> {
     if (
       error instanceof ExpertSquadPackageError ||
       error instanceof ExpertSquadCatalogCursorInvalidError ||
+      error instanceof ExpertSquadCatalogConflictError ||
       error instanceof ExpertSquadCatalogRevisionConflictError ||
       error instanceof ExpertSquadPackageManager.ExpertSquadPackageMutationConflictError ||
       error instanceof ExpertSquadPackageManager.ExpertSquadReplacementSkillMountConflictError

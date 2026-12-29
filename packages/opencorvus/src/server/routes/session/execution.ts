@@ -6,6 +6,8 @@ import z from "zod"
 import { promptFileRejection } from "@/session/text-mime"
 import { PredictionRequest, PredictionResponse, predictNextMessage } from "@/session/composer-prediction"
 import { SessionInitializer } from "@/session/initialize"
+import { McpPromptTemplateError } from "@/session/command-exec"
+import { AttachmentStore } from "@/storage/attachment-store"
 import { EffectiveConfig } from "@/config/effective"
 import { SessionPrompt } from "@/session/prompt"
 import { checkPublicPromptParts } from "@/session/prompt/schema"
@@ -94,6 +96,12 @@ const PublicSessionShellInput = SessionPrompt.ShellInput.omit({ sessionID: true,
   })
   .strict()
 
+const fileExecutionForbidden = namedErrorResponse(
+  "A declarative hook blocked execution or an attachment belongs to another project",
+  "DeclarativeHookBlockedError",
+  AttachmentStore.ProjectBoundaryError.Schema,
+)
+
 // SessionInitializer runs the same command execution path as session.command.
 const commandExecutionErrors = {
   400: badRequestOrNamedErrorResponse(
@@ -105,7 +113,6 @@ const commandExecutionErrors = {
     "MissingModelConfigError",
   ),
   404: namedErrorResponse("Session, task or referenced file not found", "NotFoundError", "FileNotFoundError"),
-  403: HookBlockedResponse,
   409: namedErrorResponse(
     "Mission authority conflict, public Session execution conflict, or the command changed during template lookup",
     "RootSessionExecutionAuthorityError",
@@ -116,6 +123,7 @@ const commandExecutionErrors = {
     "CommandProjectionChangedError",
     "AttachmentMediaTypeConflictError",
   ),
+  502: namedErrorResponse("MCP prompt template could not be read as text", McpPromptTemplateError.Schema),
 }
 
 async function preparePublicSessionPrompt(
@@ -187,6 +195,7 @@ export function SessionExecutionRoutes() {
         responses: {
           200: { description: "200", content: { "application/json": { schema: resolver(z.boolean()) } } },
           ...commandExecutionErrors,
+          403: HookBlockedResponse,
         },
       }),
       validator(
@@ -250,7 +259,7 @@ export function SessionExecutionRoutes() {
           },
           ...errors(404),
           400: SessionExecutionBadRequest,
-          403: HookBlockedResponse,
+          403: fileExecutionForbidden,
           409: namedErrorResponse(
             "Mission authority, execution, message identity or selected task project conflict",
             "TaskGlobalProjectBindingError",
@@ -316,6 +325,7 @@ export function SessionExecutionRoutes() {
             },
           },
           ...commandExecutionErrors,
+          403: fileExecutionForbidden,
         },
       }),
       validator(

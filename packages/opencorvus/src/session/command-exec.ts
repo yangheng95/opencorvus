@@ -30,10 +30,16 @@ import {
   type UserMessagePersistenceHooks,
 } from "./prompt/parts"
 import { PromptInput } from "./prompt/schema"
+import { isExecutionCancellationError } from "./prompt/cancellation"
 import { isCompletedReplyToUserMessage } from "./reply-boundary"
 import { Project } from "../project/project"
 import { Instance } from "../project/instance"
 import { ProjectMemory } from "@/memory/project-memory"
+
+export const McpPromptTemplateError = NamedError.create(
+  "McpPromptTemplateError",
+  z.object({ message: z.string(), command: z.string() }),
+)
 
 export namespace SessionCommand {
   const { log } = SessionPromptState
@@ -162,12 +168,27 @@ export namespace SessionCommand {
       const template = await cmd.readTemplate(values)
       return cmd.arguments.length === 0 && raw.trim() ? template + "\n\n" + raw : template
     } catch (error) {
-      if (!(error instanceof McpError) || error.code !== ErrorCode.InvalidParams) throw error
-      throw new Command.ArgumentsError(
+      if (
+        error instanceof Command.ProjectionChangedError ||
+        error instanceof Command.ArgumentsError ||
+        error instanceof Message.AbortedError ||
+        isExecutionCancellationError(error) ||
+        (error instanceof Error && (error.name === "AbortError" || error.name === "ProcessAbortedError"))
+      ) throw error
+      if (error instanceof McpError && error.code === ErrorCode.InvalidParams) {
+        throw new Command.ArgumentsError(
+          {
+            command: cmd.name,
+            reason: "invalid",
+            message: `The MCP server rejected the input for command ${JSON.stringify(cmd.name)}.`,
+          },
+          { cause: error },
+        )
+      }
+      throw new McpPromptTemplateError(
         {
           command: cmd.name,
-          reason: "invalid",
-          message: `The MCP server rejected the input for command ${JSON.stringify(cmd.name)}.`,
+          message: `The MCP server did not provide a usable text prompt for command ${JSON.stringify(cmd.name)}.`,
         },
         { cause: error },
       )

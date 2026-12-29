@@ -10,7 +10,8 @@ import {
 } from "./instance-state"
 import { type McpState, type McpEntry, Status, type CatalogSnapshot, type ScopedCatalogEntry } from "./contracts"
 import { entries } from "@/util/object"
-import { effectiveRuntimeMcp } from "./project-connections"
+import { effectiveRuntimeMcp, exactConnectedRuntime } from "./project-connections"
+import { configuredSessionEntry } from "./notifications"
 import {
   isMcpConfigured,
   mcpConfigIdentity,
@@ -42,21 +43,9 @@ function liveHostSessionCatalogEntry(
   for (const active of hostSessionConnectionOwners.inspectAll()) {
     const sameDirectory = sameMcpDirectory(active.key, directory)
     for (const connection of active.state.values()) {
-      if (connection.attachment || connection.serverName !== serverName) continue
       if (!sameDirectory && (!activeProjectID || connection.projectID !== activeProjectID)) continue
-      try {
-        const match = connection.owner
-          .catalogSnapshot()
-          .entries.find(
-            (entry) =>
-              entry.server_id === serverName &&
-              entry.config_digest === expectedDigest &&
-              entry.status.status === "connected",
-          )
-        if (match) return match
-      } catch {
-        // Skip owners closing concurrently with inspection.
-      }
+      const match = configuredSessionEntry(connection, serverName, expectedDigest)
+      if (match) return match
     }
   }
   return undefined
@@ -143,10 +132,8 @@ export async function discoveredTools(): Promise<Record<string, DiscoveredToolSu
     for (const [key, configuredMcp] of entries(config)) {
       const mcp = effectiveRuntimeMcp(s, key, configuredMcp)
       if (!isMcpConfigured(mcp) || mcp.enabled === false) continue
-      const connection = s.connections[key]
-      const identity = mcpConfigIdentity(mcp)
-      const active = connection?.configIdentity === identity ? connection : undefined
-      if (!active && s.statusIdentity[key] === identity && s.status[key]?.status === "disabled") continue
+      const active = exactConnectedRuntime(s, key, configuredMcp)?.connection
+      if (!active && s.statusIdentity[key] === mcpConfigIdentity(mcp) && s.status[key]?.status === "disabled") continue
       const inventory = active ? active.capabilitySnapshot : liveHostSessionCatalogEntry(key, mcpConfigDigest(key, mcp), s.projectID)?.inventory
       if (!inventory) continue
       inventories.push({
