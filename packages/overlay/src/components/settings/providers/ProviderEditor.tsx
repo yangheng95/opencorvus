@@ -106,7 +106,7 @@ export function ProviderEditor(props: { controller: ProvidersController; view: R
   const {
     refs, saving, editing, showAdd, testing, testResults, formError, discoveringModels,
     discoveredModelCount, discoveryError, handleTest, formId, formName, formApi, formEnvKey, formApiKey, formModels,
-    modelIDs, modelLimits, modelLimitError, edit, formApiValidation, apiErrorKey, apiInvalid, formDirty,
+    modelIDs, modelLimits, modelLimitError, modelLimitErrors, edit, formApiValidation, apiErrorKey, apiInvalid, formDirty,
     transportError, formProviderId, handleDiscoverModels, handleSave, apiKeyPlaceholder, closeProviderForm,
   } = controller
   const canSubmitProviderForm = () =>
@@ -301,7 +301,10 @@ export function ProviderEditor(props: { controller: ProvidersController; view: R
             <For each={modelIDs()}>
               {(id) => {
                 const limits = () => modelLimits().get(id) ?? { input: "", context: "", output: "" }
-                const limitErr = () => modelLimitError()
+                const fieldError = (field: (typeof modelLimitFields)[number]) =>
+                  modelLimitErrors().find((err) => err.modelID === id && err.field === field)
+                const fieldErrorID = (field: (typeof modelLimitFields)[number]) =>
+                  `provider-model-limit-err-${encodeURIComponent(id)}-${field}`
                 return (
                   <div class="provider-model-row" data-testid={`provider-model-row-${id}`}>
                     <span class="provider-model-id" title={id}>{id}</span>
@@ -365,9 +368,12 @@ export function ProviderEditor(props: { controller: ProvidersController; view: R
                       <Icon name="close" size="compact" />
                     </Button>
                     <div class="provider-model-limits">
-                      <For each={modelLimitFields}>{(field) => (
+                      <For each={modelLimitFields}>{(field) => {
+                        const err = () => fieldError(field)
+                        const errID = () => (err() ? fieldErrorID(field) : undefined)
+                        return (
                         <TextField.Root as="label" class="provider-model-limit-field"
-                          invalid={limitErr()?.modelID === id && limitErr()?.field === field}>
+                          invalid={Boolean(err())}>
                           <TextField.Label>{t(`provider.form.model_limits_${field}`)}</TextField.Label>
                           <TextField.Input
                             disabled={saving()}
@@ -375,13 +381,22 @@ export function ProviderEditor(props: { controller: ProvidersController; view: R
                             spellcheck={false}
                             autocomplete="off"
                             aria-label={t(`provider.form.model_limits_${field}_aria`, { id })}
+                            aria-describedby={errID()}
                             placeholder={t(`provider.form.model_limits_${field}_placeholder`)}
                             value={limits()[field]}
                             data-testid={`provider-model-${field}-${id}`}
                             onInput={(event) => edit.modelLimit(id, field, event.currentTarget.value)}
                           />
+                          <Show when={err()}>
+                            {(issue) => (
+                              <TextField.ErrorMessage id={fieldErrorID(field)}>
+                                {t(modelLimitMessageKey(issue()), { id: issue().modelID })}
+                              </TextField.ErrorMessage>
+                            )}
+                          </Show>
                         </TextField.Root>
-                      )}</For>
+                        )
+                      }}</For>
                     </div>
                     <Show when={testResults().get(editing())?.targetModelID === id && testResults().get(editing())}>
                       {(result) => <ConnectionFeedback observation={result()} />}

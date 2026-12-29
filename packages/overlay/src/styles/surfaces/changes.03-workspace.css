@@ -191,6 +191,15 @@
     max-height: none;
   }
 
+  .changes-diff-pane .diff-preview-panel > .oc-panel__header {
+    gap: var(--ui-gap-xs) var(--ui-gap-sm);
+    padding: var(--ui-gap-xs) var(--ui-gap-md);
+  }
+
+  .changes-diff-pane .diff-preview-copy {
+    flex: 1 1 100%;
+  }
+
   .changes-diff-pane .diff-preview-body--text {
     width: 100%;
   }

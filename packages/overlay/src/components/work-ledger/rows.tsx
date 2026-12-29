@@ -23,7 +23,7 @@ import { composerDraftText, workspaceComposerDraftKey } from "../../services/com
 import { detailStamp, relativeTime } from "../../utils/time"
 import { useNowTick } from "../../services/clock"
 import { formatNumber, t } from "../../utils/i18n"
-import { projectLedgerDisplayName } from "../../utils/project-directory"
+import { projectLedgerDisplayName, projectNameWithDirectoryHint } from "../../utils/project-directory"
 import { formatLocalizedSessionTitle } from "../../utils/session-title"
 import { Icon } from "../ui/Icon"
 import { canForkChatInWorktree } from "../../services/session-fork"
@@ -106,6 +106,7 @@ export function WorkLedgerRowView(props: {
   onMenuOpenChange?: (open: boolean) => void
   rows: RowBindings
   showProjectBadge?: boolean
+  directoryHint?: string
 }) {
   const row = () => props.row
   const hasLocalDraft = createMemo(() => {
@@ -123,12 +124,13 @@ export function WorkLedgerRowView(props: {
   const tooltipFolderName = () => {
     const directory = row().directory.trim()
     if (!directory) return ""
-    return projectLedgerDisplayName({
+    const name = projectLedgerDisplayName({
       directory,
       customName: workLedgerProject(directory)?.title,
       unknownName: "",
       implicitProjectName: t("work_ledger.implicit_project_row"),
     }).trim()
+    return name ? projectNameWithDirectoryHint(name, props.directoryHint) : ""
   }
   const tooltipMissionRequest = () => {
     const current = row()

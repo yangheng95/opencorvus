@@ -13,6 +13,7 @@ export interface ConversationCardScrollRequest {
   block?: ScrollLogicalPosition
   highlight?: boolean
   readingRestore?: boolean
+  onLanded?: (element: HTMLElement) => void
 }
 
 export function artifactSourceAnchor(

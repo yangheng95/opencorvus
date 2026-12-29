@@ -273,7 +273,6 @@
 }
 
 .composer-attachment-menu {
-  position: fixed;
   width: max-content;
   min-width: calc(176px * var(--ui-scale));
 }
@@ -363,7 +362,7 @@
   justify-content: flex-start;
   gap: calc((var(--ui-gap-xs) + var(--ui-gap-sm)) / 2 * var(--chat-compose-scale));
   flex: 1 1 auto;
-  min-width: min-content;
+  min-width: 0;
 }
 
 .composer-toolbar-options {
@@ -376,7 +375,14 @@
 
 .composer-toolbar-options > .composer-model-selector {
   margin-inline-start: auto;
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: calc(200px * var(--ui-scale));
+}
+
+.composer-toolbar-options > .composer-model-selector [data-ui="composer-model-selector-trigger"] {
+  max-width: 100%;
+  min-width: 0;
 }
 
 .composer-toolbar-options[data-presentation="icons"] .composer-reasoning-label {

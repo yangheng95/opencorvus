@@ -67,6 +67,7 @@ export function WorkLedgerView(props: WorkLedgerProps & {
       }
       dataUi={dataUi}
       directoryHint={directoryHints().get(group().directory)}
+      directoryHintFor={(directory) => directoryHints().get(directory)}
       directoryCollapse={directoryCollapse}
       selected={selected}
       onSelect={selectRow}

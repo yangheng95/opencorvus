@@ -41,6 +41,26 @@ function revealCell(region: HTMLElement, cell: HTMLElement) {
   if (left !== region.scrollLeft) region.scrollLeft = left
 }
 
+function reserveEditingRegionHeight(region: HTMLElement, cell: HTMLElement, editorEl: HTMLElement): () => void {
+  const apply = () => {
+    if (!region.isConnected || !editorEl.isConnected) return
+    const headerHeight = region.querySelector("thead")?.getBoundingClientRect().height ?? 0
+    const horizontalScrollbarHeight = Math.max(0, region.offsetHeight - region.clientHeight)
+    const editorHeight = Math.max(editorEl.getBoundingClientRect().height, cell.getBoundingClientRect().height)
+    const needed = Math.ceil(headerHeight + horizontalScrollbarHeight + editorHeight + 16)
+    region.style.minHeight = `${needed}px`
+    revealCell(region, cell)
+    cell.scrollIntoView({ block: "nearest", inline: "nearest" })
+  }
+  apply()
+  const observer = typeof ResizeObserver === "function" ? new ResizeObserver(apply) : undefined
+  observer?.observe(editorEl)
+  return () => {
+    observer?.disconnect()
+    region.style.removeProperty("min-height")
+  }
+}
+
 export function WorkspaceTablePreview(props: {
   title: string
   draft: string
@@ -58,10 +78,23 @@ export function WorkspaceTablePreview(props: {
   const controller = new AbortController()
   let previewRef: HTMLDivElement | undefined
   let input: HTMLTextAreaElement | undefined
+  let releaseEditingRegionHeight: (() => void) | undefined
   let lastFocusedCell: { sourceRecord: string; column: string; file: string; loadGeneration: number } | undefined
   let preEditScrollLeft: number | undefined
   let buffer = ""
   let composing = false
+
+  onCleanup(() => {
+    releaseEditingRegionHeight?.()
+    releaseEditingRegionHeight = undefined
+  })
+
+  createEffect(() => {
+    if (!editing()) {
+      releaseEditingRegionHeight?.()
+      releaseEditingRegionHeight = undefined
+    }
+  })
 
   function captureEditCellTarget(el: HTMLElement | null | undefined) {
     const td = el?.closest("td")
@@ -363,7 +396,8 @@ export function WorkspaceTablePreview(props: {
               if (el !== input || !el.isConnected) return
               const td = el.closest("td")
               const region = (td ?? el).closest<HTMLElement>('[role="region"]')
-              if (region) revealCell(region, td ?? el)
+              releaseEditingRegionHeight?.()
+              releaseEditingRegionHeight = region ? reserveEditingRegionHeight(region, td ?? el, el) : undefined
               el.focus({ preventScroll: true })
               el.select()
             })
@@ -389,6 +423,12 @@ export function WorkspaceTablePreview(props: {
               el.setRangeText("\n", el.selectionStart, el.selectionEnd, "end")
               buffer = cellInputValue(buffer, el.value)
               syncPendingDirty()
+              const td = el.closest("td")
+              const region = (td ?? el).closest<HTMLElement>('[role="region"]')
+              if (region) {
+                releaseEditingRegionHeight?.()
+                releaseEditingRegionHeight = reserveEditingRegionHeight(region, td ?? el, el)
+              }
               return
             }
             const { region, committed } = captureEditCellTarget(el)
@@ -439,6 +479,7 @@ export function WorkspaceTablePreview(props: {
     <div
       ref={previewRef}
       class="file-editor-table-preview"
+      data-editing={editing() ? "true" : undefined}
       onFocusIn={(event) => {
         const td =
           event.target instanceof Element

@@ -42,6 +42,22 @@ export function ConversationSearchDialog(props: {
   const [locating, setLocating] = createSignal("")
   const [locateError, setLocateError] = createSignal<{ details: string }>()
   let input: HTMLInputElement | undefined
+  let landedFocusTarget: HTMLElement | null = null
+
+  function resolveSearchDestinationFocusTarget(element: HTMLElement): HTMLElement {
+    const interactive = element.matches("button:not(:disabled), a[href], [tabindex]:not([tabindex='-1'])")
+      ? element
+      : element.querySelector<HTMLElement>(
+          "button:not(:disabled), a[href], [tabindex]:not([tabindex='-1'])",
+        )
+    if (interactive && interactive.isConnected && interactive.getClientRects().length > 0) {
+      return interactive
+    }
+    if (!element.hasAttribute("tabindex") && element.tabIndex < 0) {
+      element.setAttribute("tabindex", "-1")
+    }
+    return element
+  }
   let controller: AbortController | undefined
   let ownsSnapshot: (() => boolean) | undefined
   let snapshotToken = 0
@@ -196,9 +212,22 @@ export function ConversationSearchDialog(props: {
         if (assistantStructuredResponseText(message.info) === undefined) throw new Error("Original structured response is missing")
         setToolPayloadDisplayState(payloadIdentity, { raw: true, expanded: true })
       }
-      const found = await requestConversationCardScroll({ cardID: target.renderedCardID, messageID: hit.id, sourceIdentity: isConversationSourcePart(sourcePart) ? conversationSourceIdentity(sourcePart) : undefined, payloadIdentity, sessionID: target.sessionID, block: "start", highlight: true })
+      let landedElement: HTMLElement | undefined
+      const found = await requestConversationCardScroll({
+        cardID: target.renderedCardID,
+        messageID: hit.id,
+        sourceIdentity: isConversationSourcePart(sourcePart) ? conversationSourceIdentity(sourcePart) : undefined,
+        payloadIdentity,
+        sessionID: target.sessionID,
+        block: "start",
+        highlight: true,
+        onLanded: (element) => {
+          landedElement = element
+        },
+      })
       if (!owns()) return
       if (!found) throw new Error("Original message could not be located")
+      landedFocusTarget = landedElement?.isConnected ? resolveSearchDestinationFocusTarget(landedElement) : null
       props.onClose()
     } catch (cause) {
       if (owns()) {
@@ -213,7 +242,12 @@ export function ConversationSearchDialog(props: {
 
   return <Dialog open={props.open} title={t("chat.search_action")} class="cmdk-dialog conversation-search-dialog"
     overlayClass="cmdk-backdrop" formClass="cmdk-panel" onClose={props.onClose}
-    returnFocusTarget={props.returnFocusTarget}
+    returnFocusTarget={() => {
+      const landed = landedFocusTarget
+      landedFocusTarget = null
+      if (landed?.isConnected) return landed
+      return props.returnFocusTarget?.() ?? null
+    }}
     onOpenAutoFocus={(event) => {
       event.preventDefault()
       if (input?.isConnected) input.focus()

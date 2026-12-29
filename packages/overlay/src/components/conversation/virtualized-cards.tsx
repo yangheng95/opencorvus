@@ -266,6 +266,9 @@ export function VirtualizedConversationCards(props: {
           const highlighted = element
           pulse(highlighted)
         } else highlightCard(target.cardID)
+        if (element instanceof HTMLElement) {
+          request.onLanded?.(element)
+        }
         const active = document.activeElement
         if (!active || active === document.body || active === document.documentElement) {
           if (element instanceof HTMLElement) {

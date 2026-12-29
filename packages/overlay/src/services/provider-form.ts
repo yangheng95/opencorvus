@@ -278,6 +278,46 @@ function changedLimitFields(initial: ProviderFormValues | null, id: string, valu
   return modelLimitFields.filter(field => normalize(before?.[field]) !== normalize(submitted?.[field]))
 }
 
+export function collectProviderModelLimitErrors(
+  modelIDs: Iterable<string>,
+  limits: ReadonlyMap<string, ProviderModelLimitFields> | undefined,
+): ProviderModelLimitError[] {
+  const issues: ProviderModelLimitError[] = []
+  if (!limits) return issues
+  for (const modelID of modelIDs) {
+    const entry = limits.get(modelID)
+    if (!entry) continue
+    const limit: ModelLimit = {}
+    const parsedFields = new Set<keyof ProviderModelLimitFields>()
+    for (const field of modelLimitFields) {
+      try {
+        const value = parseModelLimitField(modelID, field, entry[field])
+        if (value !== undefined) {
+          limit[field] = value
+          parsedFields.add(field)
+        }
+      } catch (error) {
+        if (error instanceof ProviderModelLimitError) {
+          issues.push(error)
+        } else {
+          throw error
+        }
+      }
+    }
+    for (const field of modelLimitFields) {
+      if (!parsedFields.has(field)) continue
+      const value = limit[field]
+      if (value === undefined) continue
+      if (!Number.isSafeInteger(value) || value < 1) {
+        issues.push(new ProviderModelLimitError(modelID, field, "invalid", limit))
+      } else if (field !== "context" && limit.context !== undefined && value > limit.context) {
+        issues.push(new ProviderModelLimitError(modelID, field, "exceeds_context", limit))
+      }
+    }
+  }
+  return issues
+}
+
 export function parseProviderModelLimits(
   modelIDs: Iterable<string>,
   limits: ReadonlyMap<string, ProviderModelLimitFields> | undefined,

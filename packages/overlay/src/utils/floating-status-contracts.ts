@@ -162,6 +162,7 @@ export interface FloatingTelemetryInput {
 export interface FloatingTelemetrySnapshot {
   effectiveScope: TelemetryScope
   canInspectSession: boolean
+  authoritativeSession: boolean
   kv: KvCacheMetrics
   context: ContextWindowMetrics
   throughput: ThroughputDisplayMetrics | null

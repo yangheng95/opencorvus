@@ -302,14 +302,16 @@
   max-height: none;
 }
 
+.msg-artifact-tree > ul {
+  padding-left: 0;
+  width: max-content;
+  min-width: 100%;
+}
+
 .msg-artifact-tree ul {
   margin: 0;
   padding-left: var(--ui-gap-2xl);
   list-style: none;
-}
-
-.msg-artifact-tree > ul {
-  padding-left: 0;
 }
 
 .msg-artifact-tree__hint {
@@ -332,7 +334,7 @@
 .msg-artifact-tree .oc-disclosure__trigger.msg-artifact-tree__branch,
 .msg-artifact-tree__leaf {
   display: grid;
-  grid-template-columns: calc(16px * var(--ui-scale)) minmax(0, 1fr);
+  grid-template-columns: calc(16px * var(--ui-scale)) minmax(calc(180px * var(--ui-scale)), 1fr);
   column-gap: var(--ui-gap-sm);
   row-gap: var(--ui-gap-xs);
   align-items: start;

@@ -498,6 +498,7 @@ export function deriveFloatingTelemetrySnapshot(input: FloatingTelemetryInput): 
   return {
     effectiveScope,
     canInspectSession,
+    authoritativeSession: !daily && authoritativeSession !== null,
     kv,
     context,
     throughput: daily ? null : sessionThroughputMetrics,

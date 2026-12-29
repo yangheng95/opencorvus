@@ -257,14 +257,21 @@ export function MissionBoardCard(props: {
                     <span class="mission-board-card__task-title-base">{parts().base}</span>
                     <Show when={parts().suffix}>
                       {(suffix) => (
-                        <>
+                        <span class="mission-board-card__task-title-suffix mission-board-card__task-title-suffix--inline">
                           {" "}
-                          <span class="mission-board-card__task-title-suffix">{suffix()}</span>
-                        </>
+                          {suffix()}
+                        </span>
                       )}
                     </Show>
                   </span>
                   <span class="mission-board-card__task-meta">
+                    <Show when={parts().suffix}>
+                      {(suffix) => (
+                        <span class="mission-board-card__task-title-suffix mission-board-card__task-title-suffix--meta">
+                          {suffix()}
+                        </span>
+                      )}
+                    </Show>
                     <Show when={task.latestTurnFailed}>
                       <Badge size="sm" tone="danger">{t("permissions.event.execution_failed")}</Badge>
                     </Show>

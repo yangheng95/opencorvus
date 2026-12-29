@@ -28,6 +28,7 @@ export function WorkLedgerProjectGroupView(props: {
   itemTitleParts?: (row: WorkLedgerItemRow) => DisambiguatedTitleParts | undefined
   dataUi?: string
   directoryHint?: string
+  directoryHintFor?: (directory: string) => string | undefined
   directoryCollapse: ReturnType<typeof createProjectLedgerGroupCollapseState>
   selected: (row: WorkLedgerItemRow) => boolean
   onSelect: (row: WorkLedgerItemRow) => void
@@ -86,6 +87,7 @@ export function WorkLedgerProjectGroupView(props: {
           onSelect={props.onSelect}
           rows={props.rows}
           showProjectBadge={props.showProjectHeader === false}
+          directoryHint={props.directoryHintFor?.(row.directory) ?? props.directoryHint}
         />
       )}
     </ProgressiveList>

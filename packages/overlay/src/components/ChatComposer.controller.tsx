@@ -53,11 +53,13 @@ export function createChatComposerController(props: ChatComposerProps) {
   const models = useDisclosure()
   const reasoning = useDisclosure()
   const [toolbarWidth, setToolbarWidth] = createSignal(0)
+  const [toolbarOverflowMeasured, setToolbarOverflowMeasured] = createSignal(false)
 
   const measureToolbar = () => {
     if (!toolbarRef) return
     const width = toolbarRef.getBoundingClientRect().width / currentUIScale()
     if (width > 0) setToolbarWidth(width)
+    setToolbarOverflowMeasured(toolbarRef.scrollWidth > toolbarRef.clientWidth + 1)
   }
   createEffect(() => {
     const width = toolbarWidth()
@@ -66,10 +68,14 @@ export function createChatComposerController(props: ChatComposerProps) {
     // Keep the current anchor until dismissal, even during a transient resize.
     const folded = toolbarLayout() === "overflow"
     const keepInline = !folded && (launchModes.open() || permissions.open() || models.open() || reasoning.open())
-    const next = resolveComposerToolbarLayout(width, {
+    const baseNext = resolveComposerToolbarLayout(width, {
       conversationActive: Boolean(props.conversationActive),
       keepInline,
     })
+    const next: ComposerToolbarLayout =
+      !keepInline && toolbarOverflowMeasured() && (baseNext === "full" || baseNext === "icons")
+        ? "overflow"
+        : baseNext
     const relocated = (next === "overflow") !== folded
     const restoreFocus =
       relocated && (toolbarRef.contains(document.activeElement) || overflowContent?.contains(document.activeElement))
@@ -86,8 +92,15 @@ export function createChatComposerController(props: ChatComposerProps) {
   onMount(() => {
     const observer = new ResizeObserver(measureToolbar)
     observer.observe(toolbarRef)
+    const mutationObserver = new MutationObserver(() => {
+      window.requestAnimationFrame(measureToolbar)
+    })
+    mutationObserver.observe(toolbarRef, { childList: true, subtree: true, characterData: true })
     measureToolbar()
-    onCleanup(() => observer.disconnect())
+    onCleanup(() => {
+      observer.disconnect()
+      mutationObserver.disconnect()
+    })
   })
   createEffect(() => {
     settingsStore.zoom

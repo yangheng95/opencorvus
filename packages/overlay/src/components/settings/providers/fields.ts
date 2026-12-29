@@ -1,8 +1,8 @@
 import { createMemo, createSignal } from "solid-js"
 import {
+  collectProviderModelLimitErrors,
   DEFAULT_CUSTOM_PROVIDER_PROTOCOL,
   isProviderFormDirty,
-  parseProviderModelLimits,
   parseProviderTransport,
   providerFormID,
   providerFormValues,
@@ -84,17 +84,8 @@ export function createProviderFields(invalidateDiscovery: () => void) {
   const modelIDs = createMemo(() => providerModelIDs(formModels()))
   const [modelProtocols, setModelProtocols] = createSignal<ProviderFormValues["modelProtocols"]>(new Map())
   const [modelLimits, setModelLimits] = createSignal<ProviderFormValues["modelLimits"]>(new Map())
-  const modelLimitError = createMemo(() => {
-    try {
-      parseProviderModelLimits(modelIDs(), modelLimits())
-      return undefined
-    } catch (error) {
-      if (error instanceof ProviderModelLimitError) {
-        return error
-      }
-      throw error
-    }
-  })
+  const modelLimitErrors = createMemo(() => collectProviderModelLimitErrors(modelIDs(), modelLimits()))
+  const modelLimitError = createMemo(() => modelLimitErrors()[0])
   const [transport, setTransport] = createSignal(providerFormValues({}).transport)
   const transportError = createMemo(() => {
     try {
@@ -214,7 +205,7 @@ export function createProviderFields(invalidateDiscovery: () => void) {
     setModelLimits,
     fields: {
       formId, formName, formApi, formProtocol, formEnvKey, formApiKey, formModels, modelIDs, modelProtocols,
-      modelLimits, modelLimitError, transport, transportError, edit, formApiValidation, apiErrorKey, apiInvalid,
+      modelLimits, modelLimitError, modelLimitErrors, transport, transportError, edit, formApiValidation, apiErrorKey, apiInvalid,
       formDirty, canTestModel,
     },
   }

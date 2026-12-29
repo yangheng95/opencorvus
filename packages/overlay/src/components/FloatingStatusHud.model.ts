@@ -124,7 +124,9 @@ export function createHudModel(props: FloatingStatusHudProps) {
   const hasAnyPill = createMemo(() => showActivityPill() || showUsagePill() || showContextMeter())
   const shouldRenderDock = createMemo(() => Boolean(props.goalHud) || hasAnyPill())
 
-  const partialUsage = () => snapshot().effectiveScope === "session" && hasOlderConversationHistory()
+  const partialUsage = () =>
+    snapshot().effectiveScope === "session" &&
+    (hasOlderConversationHistory() || (!snapshot().authoritativeSession && hasUsageTokens()))
   const usageScopeLabel = () =>
     snapshot().effectiveScope === "global"
       ? t("floating_hud.scope.global_prefix")

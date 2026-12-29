@@ -213,10 +213,24 @@ export function createHudReadings(variant: () => HudSurfaceVariant = () => "comp
     const currentTarget = contextRefreshTarget()
     const cacheKey = `${currentTarget.targetKey}:${currentTarget.revision}`
     const target = sessionTarget()
-    if (!appStore.connected || !target) {
+    if (!target) {
       setSessionContext(null)
       setSessionUsage(null)
       setCurrentSessionUsageReading(null)
+      lastContextLoadedKey = ""
+      lastContextLoadedAt = 0
+      return
+    }
+    if (!appStore.connected) {
+      // Preserve the last confirmed server-authoritative usage summary for this
+      // exact session during a disconnect rather than silently falling back to
+      // the smaller rendered-card subtotal.
+      const existingUsage = sessionUsage()
+      if (!existingUsage || existingUsage.sessionID !== target.sessionID) {
+        setSessionUsage(null)
+        setCurrentSessionUsageReading(null)
+      }
+      setSessionContext(null)
       lastContextLoadedKey = ""
       lastContextLoadedAt = 0
       return
