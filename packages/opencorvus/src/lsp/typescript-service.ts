@@ -196,6 +196,9 @@ function createWorkspace(
   )
   const settings = parsedProject.options
   let declarations: string[] = []
+  let projectFiles: string[] = []
+  let projectFilesSignature = ""
+  let projectVersion = 1
   const fileKey = (name: string) => {
     const normalized = path.normalize(name)
     return ts.sys.useCaseSensitiveFileNames ? normalized : normalized.toLowerCase()
@@ -204,17 +207,34 @@ function createWorkspace(
   const syncDeclarations = (projectFileNames?: readonly string[]) => {
     if (!configFile) {
       declarations = []
+      if (projectFiles.length > 0) {
+        projectFiles = []
+        projectFilesSignature = ""
+        projectVersion += 1
+      }
       return
     }
     const rawNames =
       projectFileNames ??
       ts.parseJsonConfigFileContent(config ?? {}, ts.sys, configDirectory, settings, configFile).fileNames
+    const nextProjectByKey = new Map<string, string>()
     const nextByKey = new Map<string, string>()
     for (const name of rawNames) {
-      if (!declaration.test(name)) continue
       const resolved = path.resolve(name)
       const key = fileKey(resolved)
+      if (!nextProjectByKey.has(key)) nextProjectByKey.set(key, resolved)
+      if (!declaration.test(name)) continue
       if (!nextByKey.has(key)) nextByKey.set(key, resolved)
+    }
+    const nextSignature = [...nextProjectByKey.keys()].sort().join("\0")
+    if (nextSignature !== projectFilesSignature) {
+      for (const prev of projectFiles) {
+        const key = fileKey(prev)
+        if (!nextProjectByKey.has(key)) diskSnapshots.delete(key)
+      }
+      projectFiles = [...nextProjectByKey.values()]
+      projectFilesSignature = nextSignature
+      projectVersion += 1
     }
     for (const prev of declarations) {
       const key = fileKey(prev)
@@ -304,9 +324,10 @@ function createWorkspace(
     getCurrentDirectory: () => configDirectory,
     getDefaultLibFileName: (options) =>
       libDir ? path.join(libDir, ts.getDefaultLibFileName(options)) : ts.getDefaultLibFilePath(options),
+    getProjectVersion: () => String(projectVersion),
     getScriptFileNames: () => {
       const seen = new Map<string, string>()
-      for (const candidate of [...files, ...declarations]) {
+      for (const candidate of [...files, ...projectFiles, ...declarations]) {
         const key = fileKey(candidate)
         if (!seen.has(key)) seen.set(key, candidate)
       }

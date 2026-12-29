@@ -418,7 +418,8 @@ async function replyValidated(input: Reply & { userInput?: InteractionUserInput 
     throw new RejectedError(request.id, "Computer safety checks require a direct user reply", "automatic")
   }
   let liveDenyReason: string | undefined
-  if (input.decision !== "deny") {
+  const alreadySettled = Boolean(facts.authority || facts.retirement)
+  if (!alreadySettled && input.decision !== "deny") {
     const currentConfig = await EffectiveConfig.effective({
       sessionID: request.sessionID,
       expectedProjectID: request.projectID,

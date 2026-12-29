@@ -255,6 +255,7 @@ export function MissionRoutes() {
             sessionID: session.id,
             expectedClosureEventID: closure?.state === "closed" ? closure.eventID : undefined,
             archived,
+            requestID: explicitRequestID,
           })
           if (committed.status === "committed") updated = committed.value
         }

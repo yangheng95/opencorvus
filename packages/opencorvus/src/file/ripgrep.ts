@@ -266,10 +266,29 @@ export namespace Ripgrep {
     if (input.hidden !== false) args.push("--hidden")
     if (input.maxDepth !== undefined) args.push(`--max-depth=${input.maxDepth}`)
     const ambient = FileIgnore.shouldExcludeInternalRuntimePaths(input.cwd, input.glob)
-    const patterns = input.glob ?? []
+    const rawPatterns = input.glob ?? []
+    for (const glob of rawPatterns) {
+      if (glob.includes("\0")) {
+        throw new InvalidQueryError({ kind: "glob", message: "Search glob must not contain null bytes" })
+      }
+      if (hasUnclosedGlobBracket(glob)) {
+        throw new InvalidQueryError({ kind: "glob", message: `Error parsing glob '${glob}': unclosed character class` })
+      }
+    }
+    const patterns = rawPatterns.map((pattern) => pattern.replaceAll("\\", "/"))
     // Trailing exclusions can prune entire directories during the walk.
     const split = ambient ? patterns.findLastIndex(pattern => !pattern.startsWith("!")) + 1 : 0
-    const filter = split ? FileIgnore.searchFilter(patterns.slice(0, split)) : undefined
+    let filter: ReturnType<typeof FileIgnore.searchFilter> | undefined
+    if (split > 0) {
+      try {
+        filter = FileIgnore.searchFilter(patterns.slice(0, split))
+      } catch (error) {
+        throw new InvalidQueryError({
+          kind: "glob",
+          message: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
     if (filter?.typeArgs) args.push(...filter.typeArgs)
     for (const pattern of patterns.slice(split)) args.push(`--glob=${pattern}`)
     args.push("--glob=!.git/*", "--glob=!**/.git/**")

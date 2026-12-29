@@ -139,6 +139,7 @@ export function findMissionExecutionCloseByRequestInTransaction(
         inArray(events.type, [
           MISSION_EXECUTION_CLOSURE_EVENT_TYPES.closing,
           MISSION_EXECUTION_CLOSURE_EVENT_TYPES.closed,
+          ...(input.source === "mission.archive" ? ["mission.archive.applied"] : []),
         ]),
       ),
     )
@@ -146,6 +147,23 @@ export function findMissionExecutionCloseByRequestInTransaction(
     .all()
   let closingMatch: Extract<MissionExecutionClosure, { state: "closing" }> | undefined
   for (const row of rows) {
+    if (row.type === "mission.archive.applied") {
+      const event = ProtocolStore.projectEvent(row)
+      const payload = event.payload as { missionID?: unknown; requestID?: unknown } | undefined
+      if (payload?.missionID === input.missionID && payload?.requestID === input.requestID) {
+        return {
+          state: "closed",
+          eventID: event.id,
+          missionID: input.missionID,
+          sessionID: input.sessionID,
+          operationID: event.correlationID ?? event.id,
+          source: "mission.archive",
+          requestID: input.requestID,
+          provenance: { kind: "request", surface: "api", reason: "Archive" },
+        }
+      }
+      continue
+    }
     const closure = closureFromEvent(ProtocolStore.projectEvent(row))
     if (!closure || (closure.state !== "closing" && closure.state !== "closed")) continue
     if (closure.missionID !== input.missionID || closure.requestID !== input.requestID) continue

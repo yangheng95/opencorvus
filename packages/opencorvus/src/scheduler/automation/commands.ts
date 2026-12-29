@@ -603,7 +603,7 @@ async function assertPublicInput(
     }
     return { session, projects }
   })
-  if (input.executionMode === "worktree") {
+  if (input.executionMode === "worktree" && !skipTargetInit) {
     for (const { directory } of projects) {
       if (!Project.isGitRepo(directory)) {
         throw new Worktree.NotGitError({ message: "Worktrees are only supported for git projects" })

@@ -312,7 +312,47 @@ export function createSessionFork({
         }
 
         const overlay = !subagent ? await EffectiveConfig.overlay({ sessionID: original.id }) : undefined
-        const sourceExperience = rightSidebarConversationExperience(original)
+        const directExperience = rightSidebarConversationExperience(original)
+        const sourceExperience =
+          directExperience ??
+          (purpose === "fork"
+            ? (() => {
+                const rawSideChat =
+                  original.metadata && typeof original.metadata.sideChat === "object" && original.metadata.sideChat !== null
+                    ? (original.metadata.sideChat as { sourceSessionID?: unknown })
+                    : undefined
+                const sideChatSourceID =
+                  typeof rawSideChat?.sourceSessionID === "string" && rawSideChat.sourceSessionID
+                    ? rawSideChat.sourceSessionID
+                    : undefined
+                if (!sideChatSourceID) return undefined
+                return Database.use((db) => {
+                  const row = db.get<{ kind: string; metadata: string | Record<string, unknown> | null }>(sql`
+                    SELECT kind, metadata
+                    FROM session
+                    WHERE id = ${sideChatSourceID}
+                      AND project_id = ${original.projectID}
+                    LIMIT 1
+                  `)
+                  if (!row?.metadata) return undefined
+                  const parsedMetadata =
+                    typeof row.metadata === "string"
+                      ? (() => {
+                          try {
+                            return JSON.parse(row.metadata) as Record<string, unknown>
+                          } catch {
+                            return undefined
+                          }
+                        })()
+                      : row.metadata
+                  if (!parsedMetadata || typeof parsedMetadata !== "object") return undefined
+                  return rightSidebarConversationExperience({
+                    kind: row.kind as typeof original.kind,
+                    metadata: parsedMetadata,
+                  })
+                })
+              })()
+            : undefined)
         const rawSelectedTaskID = rightSidebarConversationSelectedTaskID(original)
         const sourceSelectedTaskID =
           purpose === "fork" && sourceExperience && rawSelectedTaskID

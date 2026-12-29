@@ -1,4 +1,5 @@
 import { BusEvent } from "@/bus/bus-event"
+import { Identifier } from "@/id/id"
 import z from "zod"
 import { WorktreeReadiness } from "./readiness"
 import { NamedError } from "@opencorvus-ai/util/error"
@@ -203,8 +204,8 @@ export const CreateInput = z
         "When true and `name` is supplied, return the existing worktree only when `isValid()` confirms its `.git` linkage and `git worktree list` registration. " +
           "A resumed dispatch can continue in its verified Session worktree. Conflicting or unobservable ownership is preserved and reported.",
       ),
-    taskID: z.string().optional(),
-    sessionID: z.string().optional(),
+    taskID: Identifier.canonicalSchema("task").optional(),
+    sessionID: Identifier.canonicalSchema("session").optional(),
   })
   .strict()
   .superRefine((value, context) => {

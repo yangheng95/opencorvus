@@ -1,3 +1,4 @@
+import { validateChannelDestination } from "@opencorvus-ai/channel-config"
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { CheckConfig } from "@/engine/check-config"
@@ -133,6 +134,26 @@ export function refineCreateTaskChannelBinding(
       message: "platform, channel, and thread must be supplied together.",
       path: ["platform"],
     })
+    return
+  }
+  if (
+    suppliedBindingFields === bindingFields.length &&
+    typeof value.platform === "string" &&
+    typeof value.channel === "string" &&
+    typeof value.thread === "string"
+  ) {
+    const issue = validateChannelDestination({
+      platform: value.platform,
+      channel: value.channel,
+      thread: value.thread,
+    })
+    if (issue) {
+      context.addIssue({
+        code: "custom",
+        message: issue.message,
+        path: [issue.field],
+      })
+    }
   }
 }
 

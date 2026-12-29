@@ -103,6 +103,7 @@ export async function commitMissionArchiveRetention(input: {
   sessionID: string
   expectedClosureEventID?: string
   archived: boolean
+  requestID?: string
 }): Promise<MissionRetentionCommitResult<Session.Info>> {
   const pauseGoal = input.archived ? await sessionExecution.get().archiveGoal() : undefined
   return Database.immediateTransaction((db) => {
@@ -196,6 +197,23 @@ export async function commitMissionArchiveRetention(input: {
       .returning()
       .get()
     if (!row) throw new Error(`Mission ${input.missionID} Session disappeared during retention update`)
+    if (input.archived && input.requestID) {
+      ProtocolStore.appendEventInTransaction({
+        kind: "event",
+        type: "mission.archive.applied",
+        aggregate: "session",
+        aggregate_id: input.sessionID,
+        session_id: input.sessionID,
+        source: "mission.archive",
+        correlation_id: closure.operationID,
+        causation_id: closure.eventID,
+        payload: {
+          missionID: input.missionID,
+          requestID: input.requestID,
+          closureEventID: closure.eventID,
+        },
+      })
+    }
     const info = Session.fromRow(row)
     Bus.publishOwnedInTransaction(Session.Event.Updated, { info, archiveUpdated: true })
     return { status: "committed" as const, value: info }

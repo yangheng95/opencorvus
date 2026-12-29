@@ -113,8 +113,14 @@ export function orchestratorControl() {
       async (c) => {
         const params = c.req.valid("param")
         const input = c.req.valid("json")
-        resolveIdempotentRequestID(c, input.request_id)
-        return c.json(await EngineService.operatorSteerAgentSession(params.taskID, params.sessionID, input), 202)
+        const requestID = resolveIdempotentRequestID(c, input.request_id)
+        return c.json(
+          await EngineService.operatorSteerAgentSession(params.taskID, params.sessionID, {
+            ...input,
+            ...(requestID ? { request_id: requestID } : {}),
+          }),
+          202,
+        )
       },
     )
     .post(

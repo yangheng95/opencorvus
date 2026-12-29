@@ -10,7 +10,7 @@ export class ChannelAddressError extends TypeError {
   }
 }
 
-const TELEGRAM_CHAT_ID_RE = /^-?\d+$/
+const TELEGRAM_CHAT_ID_RE = /^(?:0|-?[1-9]\d*)$/
 const DISCORD_SNOWFLAKE_RE = /^[1-9]\d{0,19}$/
 const DISCORD_SNOWFLAKE_MAX = 0xffff_ffff_ffff_ffffn
 const GOOGLE_CHAT_SPACE_RE = /^spaces\/[A-Za-z0-9._-]+$/
@@ -18,12 +18,11 @@ const GOOGLE_CHAT_THREAD_RE = /^spaces\/[^/\s]+\/threads\/[^/\s]+$/
 const GOOGLE_CHAT_MESSAGE_RE = /^spaces\/[^/\s]+\/messages\/[^/\s]+$/
 
 export function parseTelegramChatId(channel: string): number {
-  const trimmed = channel.trim()
-  if (!TELEGRAM_CHAT_ID_RE.test(trimmed)) {
+  if (typeof channel !== "string" || !TELEGRAM_CHAT_ID_RE.test(channel)) {
     throw new ChannelAddressError("telegram", "channel", `Invalid Telegram chat id: ${channel}`)
   }
-  const parsed = Number(trimmed)
-  if (!Number.isSafeInteger(parsed)) {
+  const parsed = Number(channel)
+  if (!Number.isSafeInteger(parsed) || String(parsed) !== channel) {
     throw new ChannelAddressError("telegram", "channel", `Invalid Telegram chat id: ${channel}`)
   }
   return parsed
