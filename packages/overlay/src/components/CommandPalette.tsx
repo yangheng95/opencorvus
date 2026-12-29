@@ -444,6 +444,7 @@ export function CommandPalette(props: CommandPaletteProps) {
           close()
         }
       }}
+      initialFocusTarget={() => inputRef}
       onOpenAutoFocus={(event) => {
         event.preventDefault()
         if (inputRef?.isConnected) inputRef.focus()

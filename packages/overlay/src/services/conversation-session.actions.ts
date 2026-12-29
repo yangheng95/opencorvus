@@ -189,7 +189,7 @@ function retireSelectedConversation(epoch: number, action: "archive" | "delete")
 
 type ArchiveTarget = { directory: string; authority: ApiAuthority } & (
   | { kind: "task"; taskID: string }
-  | { kind: "mission"; sessionID: string }
+  | { kind: "mission"; sessionID: string; missionID?: string; taskIDs?: readonly string[] }
   | { kind: "conversation"; sessionID: string; experience: ConversationExperience }
 )
 
@@ -199,14 +199,32 @@ export function captureArchiveSelection(target: ArchiveTarget) {
   const admissionSequence = workspaceAdmissionSequence
   const directory = projectDirectoryKey(target.directory)
   const id = (target.kind === "task" ? target.taskID : target.sessionID).trim()
+  const missionID = target.kind === "mission" ? target.missionID?.trim() : undefined
+  const missionTaskIDs = target.kind === "mission" && target.taskIDs?.length ? new Set(target.taskIDs.map((taskID) => taskID.trim()).filter(Boolean)) : undefined
   const savedTask = settingsStore.workspaceTaskID.trim()
   const savedDirectory = projectDirectoryKey(settingsStore.workspaceDirectory)
   const selected = () => {
     const source = boardStore.selectedSource
-    if (source?.id !== id || !source.directory || projectDirectoryKey(source.directory) !== directory) return false
-    if (target.kind === "task") return source.kind === "task"
-    return source.kind === "session" && source.sessionKind === target.kind &&
-      (target.kind === "mission" || source.experience === target.experience)
+    if (!source || !source.directory || projectDirectoryKey(source.directory) !== directory) return false
+    if (target.kind === "task") return source.kind === "task" && source.id === id
+    if (target.kind === "mission") {
+      if (source.kind === "session" && source.sessionKind === "mission" && source.id === id) return true
+      if (source.kind === "task") {
+        if (missionTaskIDs?.has(source.id)) return true
+        const task = boardStore.board?.task
+        const meta = task?.id === source.id ? (task.metadata as Record<string, unknown> | undefined) : undefined
+        const taskMissionID = typeof meta?.mission_id === "string"
+          ? meta.mission_id
+          : typeof meta?.missionID === "string"
+            ? meta.missionID
+            : undefined
+        if (missionID && taskMissionID === missionID) {
+          return true
+        }
+      }
+      return false
+    }
+    return source.kind === "session" && source.sessionKind === target.kind && source.id === id && source.experience === target.experience
   }
   const wasSelected = selected()
   const occurrenceCurrent = () => isApiAuthorityCurrent(target.authority) &&

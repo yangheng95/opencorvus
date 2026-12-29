@@ -15,6 +15,8 @@ import { ResolvedSlot } from "./ResolvedSlot"
 export type DialogProps = BaseDialogProps & {
   role?: "dialog" | "alertdialog"
   mount?: Element
+  /** Optional element getter focused whenever an open cycle settles with focus still on body/document. */
+  initialFocusTarget?: () => HTMLElement | null | undefined
 }
 
 const DIALOG_VIEWPORT_MARGIN = 8
@@ -201,6 +203,7 @@ export function Dialog(rawProps: DialogProps) {
     "onClose",
     "onOpenAutoFocus",
     "onCloseAutoFocus",
+    "initialFocusTarget",
     "returnFocusTarget",
     "onFocusRestored",
     "children",
@@ -431,6 +434,24 @@ export function Dialog(rawProps: DialogProps) {
     if (!local.open || !local.modal || !element) return
     openModalDialogStack.push(element)
     syncModalDialogInertness()
+    let activeOpenCycle = true
+    const reclaimInitialFocus = () => {
+      if (!activeOpenCycle || !local.open || !element.isConnected || openModalDialogStack.at(-1) !== element) return
+      const doc = element.ownerDocument
+      const active = doc.activeElement
+      if (active && active !== doc.body && active !== doc.documentElement && element.contains(active)) return
+      const declared = local.initialFocusTarget?.()
+      const candidate =
+        declared?.isConnected &&
+        element.contains(declared) &&
+        !declared.matches(":disabled, [aria-disabled='true']") &&
+        declared.getClientRects().length > 0
+          ? declared
+          : findDialogTabbableElements(element)[0]
+      candidate?.focus({ preventScroll: true })
+    }
+    queueMicrotask(reclaimInitialFocus)
+    const rafID = requestAnimationFrame(reclaimInitialFocus)
     const containEscapedTab = (event: KeyboardEvent) => {
       if (event.key !== "Tab" || event.altKey || event.ctrlKey || event.metaKey) return
       if (openModalDialogStack.at(-1) !== element || !element.isConnected) return
@@ -443,6 +464,8 @@ export function Dialog(rawProps: DialogProps) {
     }
     element.ownerDocument.addEventListener("keydown", containEscapedTab, { capture: true })
     onCleanup(() => {
+      activeOpenCycle = false
+      cancelAnimationFrame(rafID)
       element.ownerDocument.removeEventListener("keydown", containEscapedTab, { capture: true })
       const idx = openModalDialogStack.lastIndexOf(element)
       if (idx >= 0) openModalDialogStack.splice(idx, 1)

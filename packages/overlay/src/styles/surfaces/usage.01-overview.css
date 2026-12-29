@@ -127,6 +127,14 @@
   font-variant-numeric: tabular-nums;
 }
 
+.usage-metric strong.usage-metric__value--status {
+  overflow: visible;
+  font-size: var(--ui-font-emphasis);
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
 .usage-metric__label {
   max-width: 100%;
   margin-top: var(--ui-gap-sm);

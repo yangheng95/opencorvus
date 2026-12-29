@@ -59,7 +59,9 @@
 
 .quick-open-item-row[data-selected="true"] {
   background: var(--surface-pill-active);
-  box-shadow: inset 0 0 0 var(--oc-border-width) color-mix(in srgb, var(--accent) 34%, var(--border));
+  box-shadow:
+    inset 0 0 0 var(--oc-border-width) var(--text-muted),
+    inset calc(3px * var(--ui-scale)) 0 0 var(--accent);
 }
 
 .quick-open-item-row > .quick-open-item {

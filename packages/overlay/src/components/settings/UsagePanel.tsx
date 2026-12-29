@@ -189,7 +189,17 @@ export default function UsagePanel() {
                   class="usage-metric"
                   title={formatUsageSummaryCost(resolved().current.summary, formatDetailedCostUSD, t("usage.coverage_unpriced"))}
                 >
-                  <strong>{formatUsageSummaryCost(resolved().current.summary, formatCostUSD, t("usage.coverage_unpriced"))}</strong>
+                  <strong
+                    class={
+                      resolved().current.summary.tokens.total > 0 &&
+                      resolved().current.summary.billing &&
+                      resolved().current.summary.billing.pricedTokens === 0
+                        ? "usage-metric__value--status"
+                        : undefined
+                    }
+                  >
+                    {formatUsageSummaryCost(resolved().current.summary, formatCostUSD, t("usage.coverage_unpriced"))}
+                  </strong>
                   <span class="usage-metric__label">{t("usage.cost")}</span>
                 </div>
                 <div class="usage-metric">

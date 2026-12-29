@@ -12,8 +12,9 @@ import { isUncertainMutationReceipt } from "../../services/mutation-receipt"
 import { restoreArchivedWork } from "../../services/restore-archived-work"
 import { refreshWorkLedgerViews } from "../../app/composer-runtime"
 import { deleteMission } from "../../services/mission"
-import { deleteTask } from "../../services/task"
-import { deleteConversationSession } from "../../services/conversation-session"
+import { deleteTask, selectTask } from "../../services/task"
+import { captureArchiveSelection, deleteConversationSession } from "../../services/conversation-session"
+import { beginWorkspaceSelection } from "../../services/workspace"
 import { subscribeWorkLedgerChanges, type WorkLedgerStreamEvent } from "../../services/sse"
 import { formatErrorDetails, reportSuccess, reportWarning, runPostCommitUiEffect } from "../../services/diagnostics"
 import { t } from "../../utils/i18n"
@@ -293,6 +294,17 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
         if (!ownsAction()) return
         controller = undefined
       }
+      const missionSelection =
+        action === "delete" && row.kind === "mission"
+          ? captureArchiveSelection({
+              kind: "mission",
+              missionID: row.missionID,
+              sessionID: row.sessionID,
+              taskIDs: row.tasks.map((task) => task.id),
+              directory: row.directory,
+              authority,
+            })
+          : undefined
       if (action === "restore") {
         await restoreArchivedWork(row, authority)
       } else if (row.kind === "mission") {
@@ -303,6 +315,11 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
             reason: "Operator deleted the archived Mission from Archive",
           },
         )
+        if (missionSelection?.cleanupEpoch() !== undefined) {
+          void selectTask("", { selectionEpoch: beginWorkspaceSelection(), authority }).catch((error) =>
+            reportArchiveError(`settings:archive:delete-selection:${row.missionID}`, t("archive.delete_succeeded"), error),
+          )
+        }
       } else if (row.kind === "chat") {
         receipt = await deleteConversationSession({
           sessionID: row.sessionID,

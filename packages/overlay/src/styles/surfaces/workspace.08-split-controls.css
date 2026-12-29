@@ -43,7 +43,9 @@
 
 :not(.quick-open-item-row) > .quick-open-item[data-selected="true"] {
   background: var(--surface-pill-active);
-  box-shadow: none;
+  box-shadow:
+    inset 0 0 0 var(--oc-border-width) var(--text-muted),
+    inset calc(3px * var(--ui-scale)) 0 0 var(--accent);
 }
 
 .quick-open-item__name {

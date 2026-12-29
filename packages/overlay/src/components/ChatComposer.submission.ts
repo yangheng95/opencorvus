@@ -475,22 +475,34 @@ export function createComposerSubmission(
       if (accepted || dispatched) {
         refreshWorkLedgerViews()
       }
+      const errorBodyName =
+        error instanceof ApiError && error.body && typeof error.body === "object" && "name" in error.body && typeof error.body.name === "string"
+          ? error.body.name
+          : undefined
+      const definiteRejection =
+        error instanceof ComposerCommandError ||
+        (error instanceof ApiError &&
+          (error.status === 400 ||
+            error.status === 401 ||
+            error.status === 403 ||
+            error.status === 404 ||
+            error.status === 413 ||
+            error.status === 422 ||
+            error.status === 429 ||
+            (error.status === 409 &&
+              (errorBodyName === "TaskExecutionIneligibleError" ||
+                errorBodyName === "MissionSessionAuthorityError" ||
+                errorBodyName === "RootSessionExecutionAuthorityError" ||
+                errorBodyName === "SessionArchivedError" ||
+                errorBodyName === "ArchivedSessionMutationError"))))
       setSubmissionError({
         cause: error,
         authoredText,
         acceptedInput,
-        unconfirmedRequest: !accepted && dispatched ? dispatchedRequest : undefined,
+        unconfirmedRequest: !accepted && dispatched && !definiteRejection ? dispatchedRequest : undefined,
         outcome: accepted
           ? "accepted"
-          : error instanceof ComposerCommandError ||
-              (error instanceof ApiError &&
-                (error.status === 400 ||
-                  error.status === 401 ||
-                  error.status === 403 ||
-                  error.status === 404 ||
-                  error.status === 413 ||
-                  error.status === 422 ||
-                  error.status === 429))
+          : definiteRejection
             ? "preparation_failed"
             : dispatched
               ? "receipt_unconfirmed"

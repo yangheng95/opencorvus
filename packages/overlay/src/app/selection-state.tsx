@@ -15,7 +15,8 @@ import {
 import { activeDirectory, ownsWorkspaceSelection } from "../services/workspace"
 import { appStore } from "../store/app"
 import { settingsStore } from "../store/settings"
-import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
+import { ApiError, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
+import { stopSSE } from "../services/sse"
 import { createRightDockController } from "../services/right-dock-controller"
 import { randomUUID } from "../utils/random-id"
 import {
@@ -343,6 +344,13 @@ export function createSelectionState() {
     const read = selectionRead()
     return read?.kind === "unavailable" ? read.cause : undefined
   }
+  createEffect(() => {
+    const cause = selectionReadError()
+    const body = cause instanceof ApiError ? (cause.body as { name?: unknown } | null | undefined) : undefined
+    if (cause instanceof ApiError && cause.status === 404 && body?.name === "NotFoundError") {
+      stopSSE()
+    }
+  })
   createEffect(() => {
     const item = readableSelectedItem()
     setTurnForkEnabled(Boolean(item && item.kind === "chat" && item.archived === undefined && !selectionReadError()))

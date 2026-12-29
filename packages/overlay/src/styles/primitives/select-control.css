@@ -177,6 +177,11 @@
   font: inherit;
 }
 
+.oc-combobox-input::placeholder {
+  color: var(--text-muted);
+  opacity: var(--ui-opacity-full);
+}
+
 .oc-combobox-trigger {
   display: inline-flex;
   height: 100%;

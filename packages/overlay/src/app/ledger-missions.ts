@@ -257,7 +257,11 @@ export async function deleteMissionBoardMission(mission: MissionDeletion): Promi
   const { authority } = mission
   assertApiAuthorityCurrent(authority)
   const selection = captureArchiveSelection({
-    kind: "mission", sessionID: mission.sessionID, directory: mission.directory, authority,
+    kind: "mission",
+    missionID: mission.missionID,
+    sessionID: mission.sessionID,
+    directory: mission.directory,
+    authority,
   })
   const deleted = await deleteMission(
     { missionID: mission.missionID, directory: mission.directory, authority },

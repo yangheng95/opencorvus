@@ -202,7 +202,7 @@ const overlayEditorTheme = EditorView.theme({
   },
   ".cm-textfield": {
     backgroundColor: "var(--surface)",
-    borderColor: "var(--border-strong)",
+    borderColor: "color-mix(in srgb, var(--text-muted) 84%, var(--surface))",
     caretColor: "var(--accent)",
     padding: "0 var(--ui-gap-sm)",
     margin: "var(--ui-gap-3xs) var(--ui-gap-xs) var(--ui-gap-3xs) 0",
@@ -213,7 +213,7 @@ const overlayEditorTheme = EditorView.theme({
     opacity: "1",
   },
   ".cm-textfield:hover:not(:focus)": {
-    borderColor: "var(--border-hover)",
+    borderColor: "var(--text-soft)",
   },
   ".cm-goto-line-error": {
     display: "block",
@@ -277,14 +277,14 @@ const overlayEditorTheme = EditorView.theme({
     width: "calc(15px * var(--ui-scale))",
     height: "calc(15px * var(--ui-scale))",
     margin: "0",
-    border: "var(--oc-border-width) solid color-mix(in srgb, var(--text-strong) 38%, transparent)",
+    border: "var(--oc-border-width) solid var(--text-muted)",
     borderRadius: "calc(var(--oc-radius-sm) / 2)",
     backgroundColor: "var(--surface-strong)",
     cursor: "pointer",
     transition: "background-color var(--ui-duration-fast) var(--ui-timing-standard), border-color var(--ui-duration-fast) var(--ui-timing-standard), box-shadow var(--ui-duration-fast) var(--ui-timing-standard)",
   },
   ".cm-panel.cm-search label:hover input[type=checkbox]:not(:checked)": {
-    borderColor: "color-mix(in srgb, var(--accent) 52%, var(--border-hover))",
+    borderColor: "var(--text-strong)",
     backgroundColor: "var(--surface-hover)",
   },
   ".cm-panel.cm-search input[type=checkbox]:checked": {

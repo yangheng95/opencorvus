@@ -270,6 +270,7 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
           })()}
         </Feedback>
       </Show>
+      <div class="side-chat-panel__viewport">
       <div class="side-chat-panel__scroll" ref={transcript.scroll} onScroll={rememberReadingPosition}>
         <QuotationSelection onQuote={quote}>
           <Show when={history().length}>
@@ -370,38 +371,39 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
           </div>
         </Show>
       </div>
+      <Show when={selected() && !tracking() && hasOverflowBelow() && displayedMessages().length}>
+        <div class="side-chat-scroll-dock" data-ui="side-chat-scroll-dock">
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            tone="neutral"
+            class="side-chat-scroll-bottom"
+            title={t("chat.scroll_bottom")}
+            aria-label={t("chat.scroll_bottom")}
+            disabled={fileEditorReserved()}
+            onClick={(event) => {
+              const active = document.activeElement
+              const jumpHadFocus = Boolean(active === event.currentTarget || event.currentTarget.contains(active))
+              scrollToLatest()
+              if (!jumpHadFocus) return
+              const textarea = sessionState.textarea
+              if (
+                textarea?.isConnected &&
+                !textarea.disabled &&
+                textarea.getClientRects().length &&
+                !textarea.closest('[inert], [hidden], [aria-hidden="true"]')
+              ) {
+                textarea.focus({ preventScroll: true })
+              }
+            }}
+          >
+            <Icon name="chevron-down" size="medium" />
+          </Button>
+        </div>
+      </Show>
+      </div>
       <Show when={selected()}>
-        <Show when={!tracking() && hasOverflowBelow() && displayedMessages().length}>
-          <div class="side-chat-scroll-dock" data-ui="side-chat-scroll-dock">
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              tone="neutral"
-              class="side-chat-scroll-bottom"
-              title={t("chat.scroll_bottom")}
-              aria-label={t("chat.scroll_bottom")}
-              disabled={fileEditorReserved()}
-              onClick={(event) => {
-                const active = document.activeElement
-                const jumpHadFocus = Boolean(active === event.currentTarget || event.currentTarget.contains(active))
-                scrollToLatest()
-                if (!jumpHadFocus) return
-                const textarea = sessionState.textarea
-                if (
-                  textarea?.isConnected &&
-                  !textarea.disabled &&
-                  textarea.getClientRects().length &&
-                  !textarea.closest('[inert], [hidden], [aria-hidden="true"]')
-                ) {
-                  textarea.focus({ preventScroll: true })
-                }
-              }}
-            >
-              <Icon name="chevron-down" size="medium" />
-            </Button>
-          </div>
-        </Show>
         <form
           class="side-chat-composer"
           onSubmit={(event) => {

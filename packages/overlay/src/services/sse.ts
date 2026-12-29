@@ -47,7 +47,17 @@ import {
 } from "./task-runtime-activity"
 import { refreshActiveComposerModelFromSession } from "./composer-model"
 import { observeContinuousGoalRefresh } from "./continuous-goal"
-import { captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
+import { ApiError, captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
+
+function apiErrorName(error: ApiError): string | undefined {
+  const body = error.body as { name?: unknown } | null | undefined
+  return typeof body?.name === "string" ? body.name : undefined
+}
+
+function isMissingTaskResource(error: unknown): boolean {
+  if (isMissingSessionStream(error)) return true
+  return error instanceof ApiError && error.status === 404 && apiErrorName(error) === "NotFoundError"
+}
 
 let sseHandle: StreamHandle | null = null
 let selectedStreamRetry: { timer: ReturnType<typeof setTimeout>; run: () => void } | undefined
@@ -142,6 +152,19 @@ export async function performSseReconnect(deps: SseReconnectDeps): Promise<void>
     await deps.afterRestart?.(deps.taskID, nextSequence)
   } catch (err) {
     if (retired()) return
+    if (isMissingTaskResource(err)) {
+      recordConversationRecoveryAborted({
+        channel: "sse-reconnect",
+        reason: "sse stream reconnect",
+        taskID: deps.taskID,
+        source: "sse-reconnect",
+        durationMs: Date.now() - startedAt,
+        error: "task not found",
+      })
+      stopSSE()
+      refreshWorkLedgerViews()
+      return
+    }
     recordConversationRecoveryFailed({
       channel: "sse-reconnect",
       reason: "sse stream reconnect",
@@ -290,6 +313,11 @@ export function startSSE(source: BoardSource, after = 0, options: SseStartOption
     if (source.kind !== "session" || !owns() || handle !== sseHandle) return
     stopSSE()
     refreshWorkLedgerViews({ sessionID: source.id })
+  }
+  const retireMissingTask = () => {
+    if (source.kind !== "task" || !owns() || handle !== sseHandle) return
+    stopSSE()
+    refreshWorkLedgerViews()
   }
   const handleClosed = (_reason: string) => {
     // Permanent close: re-open from the current selected task sequence.
@@ -447,6 +475,7 @@ export function startSSE(source: BoardSource, after = 0, options: SseStartOption
       },
       onError: (error) => {
         if (source.kind === "session" && isMissingSessionStream(error)) return retireMissingSession()
+        if (source.kind === "task" && isMissingTaskResource(error)) return retireMissingTask()
         // Malformed binary or control frames can fail inside the decoder
         // before onEvent sees a payload. Rebuild the tail for these as well.
         if (opened && (error instanceof TypeError || error instanceof RangeError)) return recoverDispatch()

@@ -250,9 +250,20 @@
 
 .terminal-panel__divider {
   position: relative;
-  background: var(--divider-soft);
+  background: color-mix(in srgb, var(--text-muted) 84%, var(--surface));
   touch-action: none;
   user-select: none;
+}
+
+.terminal-panel__divider::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: var(--oc-radius-pill);
+  background: var(--text-soft);
+  pointer-events: none;
 }
 
 .terminal-panel__divider::after {
@@ -267,12 +278,26 @@
   cursor: col-resize;
 }
 
+.terminal-panel__panes[data-wide="true"] .terminal-panel__divider::before {
+  width: calc(3px * var(--ui-scale));
+  height: calc(28px * var(--ui-scale));
+}
+
 .terminal-panel__panes[data-wide="false"] .terminal-panel__divider {
   height: var(--ui-gap-3xs);
   cursor: row-resize;
 }
 
+.terminal-panel__panes[data-wide="false"] .terminal-panel__divider::before {
+  width: calc(28px * var(--ui-scale));
+  height: calc(3px * var(--ui-scale));
+}
+
 .terminal-panel__divider:is(:hover, :focus-visible, :active) {
+  background: var(--accent);
+}
+
+.terminal-panel__divider:is(:hover, :focus-visible, :active)::before {
   background: var(--accent);
 }
 

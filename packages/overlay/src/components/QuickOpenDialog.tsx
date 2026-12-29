@@ -46,12 +46,14 @@ export function QuickOpenDialog() {
       formClass="cmdk-panel quick-open-panel"
       headerClass="cmdk-header"
       onClose={close}
+      initialFocusTarget={() => controller.inputRef}
       onOpenAutoFocus={(event) => {
         event.preventDefault()
         if (controller.inputRef?.isConnected) controller.inputRef.focus()
       }}
       onCloseAutoFocus={(event) => {
         event.preventDefault()
+        if (disclosure.open()) return
         const target = controller.priorFocus
         const skipRestore = controller.openingTarget
         controller.priorFocus = null
