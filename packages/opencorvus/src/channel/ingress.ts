@@ -24,7 +24,6 @@ import { bindingsByTaskID as taskBindings, ChannelBindingTargetUnavailableError 
 import { selectEffect } from "./ingress/effect-selection"
 import {
   executeMessage,
-  preflightChannelAttachments,
   prepareControlMessageInput,
   toControlAttachment,
 } from "./ingress/effect-execution"
@@ -137,9 +136,6 @@ export namespace ChannelIngress {
       )
       if (!prior) {
         assertValidDestination(input)
-        if (input.attachments.length > 0) {
-          await preflightChannelAttachments(input.attachments)
-        }
         if (input.model) {
           const parsed = Provider.parseModel(input.model)
           await Provider.getModel(parsed.providerID, parsed.modelID)

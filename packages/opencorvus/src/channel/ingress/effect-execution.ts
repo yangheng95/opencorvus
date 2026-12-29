@@ -1,5 +1,4 @@
-import { parseDataUrlWithDeclaredMime } from "@/session/text-mime"
-import { validateUploadImageBytes } from "@/storage/attachment-content"
+import { assertValidDataUrlBase64 } from "@/session/text-mime"
 import { EngineService } from "@/task-api"
 import { ControlMessage } from "@/control/message"
 import { ControlMessageInput } from "@/control/message-schema"
@@ -139,35 +138,6 @@ async function replyInteraction(
 export function toControlAttachment(att: z.infer<typeof MessageAttachmentInput>) {
   const url = att.data ? `data:${att.mime};base64,${att.data}` : att.url
   if (!url) throw new Error(`ChannelIngress attachment "${att.filename}" requires data or a data URL`)
-  const parsed = parseDataUrlWithDeclaredMime(url, att.mime, `ChannelIngress attachment "${att.filename}"`)
-  return { mime: parsed.mime, url, filename: att.filename }
-}
-
-/**
- * Validate every channel attachment's data-URL media type, base64 payload, and
- * readable image bytes BEFORE recording durable acceptance so malformed inputs
- * fail deterministically without wedging the request ID in an unresolved state.
- */
-export async function preflightChannelAttachments(
-  attachments: readonly z.infer<typeof MessageAttachmentInput>[],
-): Promise<void> {
-  for (const [index, att] of attachments.entries()) {
-    const url = att.data ? `data:${att.mime};base64,${att.data}` : att.url
-    if (!url) {
-      throw new ChannelIngressValidationError({
-        path: `attachments[${index}]`,
-        message: `ChannelIngress attachment "${att.filename}" requires data or a data URL`,
-      })
-    }
-    let parsed: ReturnType<typeof parseDataUrlWithDeclaredMime>
-    try {
-      parsed = parseDataUrlWithDeclaredMime(url, att.mime, `ChannelIngress attachment "${att.filename}"`)
-    } catch (error) {
-      throw new ChannelIngressValidationError({
-        path: `attachments[${index}]`,
-        message: error instanceof Error ? error.message : String(error),
-      })
-    }
-    await validateUploadImageBytes(parsed.bytes, parsed.mime)
-  }
+  assertValidDataUrlBase64(url, `ChannelIngress attachment "${att.filename}"`)
+  return { mime: att.mime, url, filename: att.filename }
 }

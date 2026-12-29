@@ -4,7 +4,7 @@ import { ChannelId } from "../catalog"
 import { isModelReference } from "@/provider/model-ref"
 import { ChannelIngressAcceptedTable } from "../channel.sql"
 import { NamedError } from "@opencorvus-ai/util/error"
-import { nonBlankUntrimmedUnicodeString, wellFormedUnicodeString } from "@/util/unicode-schema"
+import { isWellFormedUnicode, LONE_SURROGATE_MESSAGE, wellFormedUnicodeString } from "@/util/unicode-schema"
 import z from "zod"
 
 export const ChannelIngressValidationError = NamedError.create(
@@ -17,16 +17,18 @@ export const ChannelIngressValidationError = NamedError.create(
 
 export type Accepted = typeof ChannelIngressAcceptedTable.$inferSelect
 export const CHANNEL_CAUSATION_SOURCE = "channel.ingress"
-export const MessageAttachmentInput = z
-  .object({
-    filename: wellFormedUnicodeString().trim().min(1),
-    mime: wellFormedUnicodeString().trim().min(1),
-    url: wellFormedUnicodeString().optional(),
-    data: wellFormedUnicodeString().optional(),
-  })
-  .strict()
+export const MessageAttachmentInput = z.object({
+  filename: wellFormedUnicodeString().trim().min(1),
+  mime: wellFormedUnicodeString().trim().min(1),
+  url: wellFormedUnicodeString().optional(),
+  data: wellFormedUnicodeString().optional(),
+})
 
-const NonBlankExternalIdentifier = nonBlankUntrimmedUnicodeString()
+const NonBlankExternalIdentifier = z
+  .string()
+  .min(1)
+  .regex(/\S/, "must contain non-whitespace characters")
+  .refine(isWellFormedUnicode, LONE_SURROGATE_MESSAGE)
 
 const CanonicalExternalRequestID = NonBlankExternalIdentifier.transform((value) => value.trim())
 
