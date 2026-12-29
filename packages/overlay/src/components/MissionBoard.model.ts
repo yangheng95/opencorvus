@@ -323,7 +323,7 @@ export function createMissionBoardModel(props: MissionBoardProps) {
     on([layout, search, selectedProjectKey, visibleMissions], ([currentLayout, query, project, missions]) => {
       if (searchRevealFrame !== undefined) cancelAnimationFrame(searchRevealFrame)
       searchRevealFrame = undefined
-      if (currentLayout !== "board" || !query.trim() || missions.length === 0) return
+      if (currentLayout !== "board" || (!query.trim() && project === "all") || missions.length === 0) return
       const firstLane = () => MISSION_BOARD_LANES.find(lane => laneMissions(lane).length > 0)
       const firstMatchLane = firstLane()
       if (!firstMatchLane) return

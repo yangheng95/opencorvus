@@ -3,7 +3,7 @@ import { Tooltip } from "../ui/Tooltip"
 import type { TooltipInputPriority } from "../ui/createTooltipInputPriority"
 import { WorkOutcomeBadge } from "../WorkOutcomeBadge"
 import { DropdownMenu } from "../ui/DropdownMenu"
-import { createMemo, createSignal, For, Show, type JSX } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onCleanup, Show, type JSX } from "solid-js"
 import type { DisambiguatedTitleParts } from "../../utils/task-display-title"
 import {
   workLedgerArchiveLabel,
@@ -103,6 +103,7 @@ export function WorkLedgerRowView(props: {
   selected: boolean
   isSelected?: (row: WorkLedgerItemRow) => boolean
   onSelect: (row: WorkLedgerItemRow) => void
+  onMenuOpenChange?: (open: boolean) => void
   rows: RowBindings
   showProjectBadge?: boolean
 }) {
@@ -175,8 +176,13 @@ export function WorkLedgerRowView(props: {
   const taskTotal = () => formatNumber((row() as WorkLedgerMissionRow).taskStats.total)
   const taskDescription = () => [t("mission.ledger.tasks_label"), taskTotal()].join(" · ")
   const [pointerWithinMission, setPointerWithinMission] = createSignal(false)
+  const [childMenuOpenCount, setChildMenuOpenCount] = createSignal(0)
   const hasSelectedMissionTask = () => selectedChildIndex() >= 0
-  const showChildren = () => hasMissionTasks() && (hasSelectedMissionTask() || pointerWithinMission() || missionFocused())
+  const showChildren = () =>
+    hasMissionTasks() && (hasSelectedMissionTask() || pointerWithinMission() || missionFocused() || childMenuOpenCount() > 0)
+  const handleChildMenuOpenChange = (open: boolean) => {
+    setChildMenuOpenCount((count) => Math.max(0, count + (open ? 1 : -1)))
+  }
   const childPages = createRowPages(() => showChildren() ? missionChildren() : [], selectedChildIndex)
   const rowLoading = () => workLedgerPresentationStatus(row()) === "active"
   const turnUnread = () => !rowLoading() && isWorkLedgerRowUnread(row())
@@ -187,6 +193,13 @@ export function WorkLedgerRowView(props: {
   const hasActions = () => true
   const rowActions = useTaskRowActionsKeyboard(hasActions)
   const rowMenu = useDisclosure()
+  createEffect(() => {
+    const open = rowMenu.open()
+    props.onMenuOpenChange?.(open)
+  })
+  onCleanup(() => {
+    if (rowMenu.open()) props.onMenuOpenChange?.(false)
+  })
 
   const actions = props.rows.createRowActions(row, rowActions.getMainButton, rowMenu.close)
   const { busy, canStop } = actions
@@ -223,6 +236,7 @@ export function WorkLedgerRowView(props: {
       data-has-child-tasks={hasMissionTasks() ? "true" : undefined}
       data-pointer-within={hasMissionTasks() && pointerWithinMission() ? "true" : undefined}
       data-has-selected-child={hasSelectedMissionTask() ? "true" : undefined}
+      data-child-menu-open={hasMissionTasks() && childMenuOpenCount() > 0 ? "true" : undefined}
       onFocusIn={() => setMissionFocused(hasMissionTasks())}
       onFocusOut={event => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setMissionFocused(false)
@@ -573,6 +587,7 @@ export function WorkLedgerRowView(props: {
                   selected={props.isSelected?.(task) ?? false}
                   isSelected={props.isSelected}
                   onSelect={props.onSelect}
+                  onMenuOpenChange={handleChildMenuOpenChange}
                   rows={props.rows}
                 />
               )}
@@ -592,6 +607,7 @@ function WorkLedgerTaskChildRow(props: {
   selected: boolean
   isSelected?: (row: WorkLedgerItemRow) => boolean
   onSelect: (row: WorkLedgerItemRow) => void
+  onMenuOpenChange?: (open: boolean) => void
   rows: RowBindings
 }) {
   return (
@@ -610,6 +626,7 @@ function WorkLedgerTaskChildRow(props: {
         selected={props.selected}
         isSelected={props.isSelected}
         onSelect={props.onSelect}
+        onMenuOpenChange={props.onMenuOpenChange}
         rows={props.rows}
       />
     </li>

@@ -200,7 +200,7 @@ export function createMailboxModel(props: MailboxPanelProps) {
         page = await loadMailbox({
           authority,
           view: requestView,
-          search: "",
+          search: activeSearchQuery,
           limit: MAILBOX_PAGE_SIZE,
           cursor: nextCursor,
           signal: request.signal,
@@ -256,11 +256,11 @@ export function createMailboxModel(props: MailboxPanelProps) {
         if (hadContinuationFocus && (focusItem || !nextCursor)) focusMailboxItem(focusItem ?? previousTail)
       })
       if (!committed) return
-      if (!append) {
+      if (!append && !requestedScope.search) {
         const notificationRequest = requestOwner.join(requestedScope)
         void projectMailboxNotifications({
           view: requestView,
-          page: requestedScope.search ? undefined : { ...page, items: refreshed, nextCursor },
+          page: { ...page, items: refreshed, nextCursor },
           signal: notificationRequest.signal,
         }).finally(() => notificationRequest.complete())
       }

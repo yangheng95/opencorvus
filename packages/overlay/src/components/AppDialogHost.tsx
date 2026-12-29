@@ -195,7 +195,7 @@ export function AppDialogHost() {
         as="label"
         classList={{ hidden: dialogStore.app.input !== true }}
         id="appDialogInputField"
-        invalid={Boolean(inputError())}
+        invalid={Boolean(inputError() || (dialogStore.app.input === true && submitError()))}
       >
         <TextField.Label id="appDialogInputLabel">
           {dialogStore.app.inputLabel || t("dialog.input")}
@@ -225,8 +225,10 @@ export function AppDialogHost() {
             if (!dialogStore.app.submitting) void confirm()
           }}
         />
-        <Show when={inputError()}>
-          <TextField.ErrorMessage role="alert">{inputError()}</TextField.ErrorMessage>
+        <Show when={inputError() || (dialogStore.app.input === true && submitError())}>
+          <TextField.ErrorMessage role="alert">
+            {inputError() || submitError()}
+          </TextField.ErrorMessage>
         </Show>
       </TextField.Root>
       <TextField.Root classList={{ hidden: dialogStore.app.select !== true }} id="appDialogSelectField">

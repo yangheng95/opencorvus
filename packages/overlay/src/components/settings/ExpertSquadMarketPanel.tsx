@@ -22,7 +22,7 @@ export default function ExpertSquadMarketPanel() {
   const cardIDPrefix = createUniqueId()
   const model = createMarketModel()
   const {
-    refs, installationScope, setInstallationScope, busyAction, error, notice, localImportNotice, localImportError,
+    refs, installationScope, setInstallationScope, busyAction, error, notice, previewNotice, previewError, localImportNotice, localImportError,
     galleryQuery, setGalleryQuery, galleryPillar, setGalleryPillar, loadingMore, marketRead, retryMarketRead,
     marketEntries, marketNextCursor, showGallerySection, loadMoreMarketEntries, marketFailure, openMarketPreview,
     marketCountText, importFolder, openArchivePicker, importArchive, installMarketEntry, installHostedHandoff,
@@ -234,6 +234,12 @@ export default function ExpertSquadMarketPanel() {
                     </div>
                     <Show when={expertSquadDescription(entry)}>
                       {(description) => <p class="expert-squad-market-card__desc">{description()}</p>}
+                    </Show>
+                    <Show when={previewNotice(entry)}>
+                      {(cardNotice) => <Feedback tone="success">{cardNotice()}</Feedback>}
+                    </Show>
+                    <Show when={previewError(entry)}>
+                      {(cardError) => <Feedback tone="error">{cardError()}</Feedback>}
                     </Show>
                     <div class="expert-squad-market-card__foot">
                       <div class="expert-squad-market-card__tags">

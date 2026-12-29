@@ -588,7 +588,8 @@
 .work-row-shell[data-has-child-tasks="true"]:is(
     [data-pointer-within="true"],
     :focus-within,
-    [data-has-selected-child="true"]
+    [data-has-selected-child="true"],
+    [data-child-menu-open="true"]
   )
   > .work-row-child-drawer {
   grid-template-rows: 1fr;
@@ -599,7 +600,8 @@
 .work-row-shell[data-has-child-tasks="true"]:is(
     [data-pointer-within="true"],
     :focus-within,
-    [data-has-selected-child="true"]
+    [data-has-selected-child="true"],
+    [data-child-menu-open="true"]
   )
   > .work-row-child-drawer
   > .work-row-child-list

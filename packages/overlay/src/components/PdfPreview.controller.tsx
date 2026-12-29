@@ -137,8 +137,34 @@ export function createPdfPreview(props: Parameters<typeof createPdfReading>[0]) 
     })
     const controller = new PDFFindController({ linkService: links, eventBus: events })
     controller.onIsPageVisible = (value: number) => (continuous() ? visible.has(value) : value === page())
+    let pendingRestoreCurrent = restore?.current && restore.current > 1 ? restore.current : 0
+    const restoreMatchOffset = (count: { current: number; total: number }) => {
+      if (!pendingRestoreCurrent || count.total <= 0) return
+      const targetIndex = Math.min(pendingRestoreCurrent, count.total)
+      if (count.current === targetIndex) {
+        pendingRestoreCurrent = 0
+        return
+      }
+      if (count.current > 0 && count.current < targetIndex) {
+        const steps = targetIndex - count.current
+        pendingRestoreCurrent = 0
+        for (let i = 0; i < steps; i++) {
+          events.dispatch("find", {
+            type: "again",
+            query: restore?.query ?? findQuery(),
+            caseSensitive: findCaseSensitive(),
+            entireWord: findEntireWord(),
+            highlightAll: true,
+            findPrevious: false,
+            matchDiacritics: findMatchDiacritics(),
+          })
+        }
+      }
+    }
     const updateCount = (event: { matchesCount: { current: number; total: number } }) => {
-      if (owns()) setFindCount(event.matchesCount)
+      if (!owns()) return
+      setFindCount(event.matchesCount)
+      restoreMatchOffset(event.matchesCount)
     }
     const updateState = (event: { state: number; matchesCount: { current: number; total: number } }) => {
       if (!owns()) return

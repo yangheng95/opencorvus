@@ -65,7 +65,14 @@ export type ArtifactPdfView = {
   page: number
   zoomIntent: number | "page"
   rotation: number
-  find?: { open: boolean; query: string; caseSensitive: boolean; entireWord: boolean; matchDiacritics: boolean }
+  find?: {
+    open: boolean
+    query: string
+    caseSensitive: boolean
+    entireWord: boolean
+    matchDiacritics: boolean
+    current?: number
+  }
 }
 export type Model3dReadingPosition = { cameraOrbit: string; cameraTarget: string; fieldOfView: string }
 export type NetworkReadingPosition = {

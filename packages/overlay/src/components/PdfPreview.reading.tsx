@@ -380,6 +380,7 @@ export function createPdfReading(props: {
             caseSensitive: findCaseSensitive(),
             entireWord: findEntireWord(),
             matchDiacritics: findMatchDiacritics(),
+            current: findCount().current > 0 ? findCount().current : undefined,
           },
         },
         readingOwner.authority,

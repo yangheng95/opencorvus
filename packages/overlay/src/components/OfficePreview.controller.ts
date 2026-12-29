@@ -211,19 +211,27 @@ export function createOfficePreview(props: {
     return docxScrollHost?.isConnected ? docxScrollHost : viewport
   }
 
-  const unionRects = (elements: Iterable<HTMLElement>): { top: number; bottom: number } | undefined => {
+  const unionRects = (
+    elements: Iterable<HTMLElement>,
+  ): { top: number; bottom: number; left: number; right: number } | undefined => {
     let top = Infinity
     let bottom = -Infinity
+    let left = Infinity
+    let right = -Infinity
     for (const el of elements) {
       const rect = el.getBoundingClientRect()
       if (rect.height <= 0 || rect.width <= 0) continue
       if (rect.top < top) top = rect.top
       if (rect.bottom > bottom) bottom = rect.bottom
+      if (rect.left < left) left = rect.left
+      if (rect.right > right) right = rect.right
     }
-    return Number.isFinite(top) && Number.isFinite(bottom) ? { top, bottom } : undefined
+    return Number.isFinite(top) && Number.isFinite(bottom) ? { top, bottom, left, right } : undefined
   }
 
-  const findActiveDocxHighlightBounds = (page: number): { top: number; bottom: number } | undefined => {
+  const findActiveDocxHighlightBounds = (
+    page: number,
+  ): { top: number; bottom: number; left: number; right: number } | undefined => {
     if (!host?.isConnected) return undefined
     const pageSurface = host.querySelector<HTMLElement>(
       `[data-ooxml-selection-surface="docx"][data-page-index="${page}"]`,
@@ -328,6 +336,15 @@ export function createOfficePreview(props: {
         if (nextTop !== null) {
           pinnedHeading = undefined
           container.scrollTop = nextTop
+        }
+        if (container.scrollWidth > container.clientWidth + 1) {
+          const padX = 32
+          const maxLeft = Math.max(0, container.scrollWidth - container.clientWidth)
+          if (bounds.left < containerRect.left + padX) {
+            container.scrollLeft = Math.max(0, container.scrollLeft + (bounds.left - containerRect.left) - padX)
+          } else if (bounds.right > containerRect.right - padX) {
+            container.scrollLeft = Math.min(maxLeft, container.scrollLeft + (bounds.right - containerRect.right) + padX)
+          }
         }
         return
       }
