@@ -126,6 +126,7 @@ export function AppSidebar(props: AppSidebarProps) {
             aria-controls="leftPanelMailbox"
             aria-expanded={mailboxVisible()}
             onMouseEnter={scheduleMailboxHoverPreview}
+            onMouseLeave={cancelMailboxHoverOpen}
             onClick={toggleMailbox}
           >
             <Icon name="mailbox" size="medium" />

@@ -322,12 +322,12 @@
   overflow-y: auto;
 }
 
-.file-editor-body:has(.file-editor-table-preview[data-editing="true"]) .file-editor-table-preview {
+.right-dock-body[data-split="true"] .file-editor-body:has(.file-editor-table-preview[data-editing="true"]) .file-editor-table-preview {
   flex: 1 0 auto;
   overflow: visible;
 }
 
-.file-editor-table-preview[data-editing="true"] .msg-artifact-table__scroll {
+.right-dock-body[data-split="true"] .file-editor-table-preview[data-editing="true"] .msg-artifact-table__scroll {
   flex: 1 0 auto;
 }
 

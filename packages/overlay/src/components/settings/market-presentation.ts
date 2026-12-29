@@ -30,10 +30,7 @@ export function marketInstallActionKey(input: {
 }): MarketInstallActionKey {
   if (input.busy) return "expert_squad.installing"
   if (input.scopes.includes(input.targetScope)) return "expert_squad.market_installed"
-  if (input.scopes.length > 0) {
-    return input.targetScope === "global"
-      ? "expert_squad.market_install_global"
-      : "expert_squad.market_install_project"
-  }
-  return "expert_squad.market_install"
+  return input.targetScope === "global"
+    ? "expert_squad.market_install_global"
+    : "expert_squad.market_install_project"
 }

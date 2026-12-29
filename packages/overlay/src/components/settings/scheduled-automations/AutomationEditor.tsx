@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, on, Show } from "solid-js"
 import { matchesAutomationTimeZone, type AutomationWeekday } from "../../../services/automation-recurrence"
 import { localeTag, t } from "../../../utils/i18n"
+import { projectDirectoryHints, projectNameWithDirectoryHint } from "../../../utils/project-directory"
 import { guardNativeFormEnter, isFormSubmitShortcut, isPlainEscapeKey } from "../../../utils/keyboard"
 import { matchesSearchTerms } from "../../../services/text-search"
 import { AutoGrowTextarea } from "../../ui/AutoGrowTextarea"
@@ -336,6 +337,17 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
             }}
             renderItem={(node) => {
               const option = node.rawValue
+              const hints = projectDirectoryHints(
+                visibleProjects().map((item) => ({
+                  directory: projectChoiceDirectory(item) ?? item.key,
+                  name: projectChoiceLabel(item),
+                })),
+              )
+              const optionDir = projectChoiceDirectory(option) ?? option.key
+              const displayLabel = projectNameWithDirectoryHint(
+                projectChoiceLabel(option),
+                hints.get(optionDir),
+              )
               return (
                 <ListboxItem
                   item={node}
@@ -348,7 +360,7 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
                     </Show>
                   </span>
                   <span>
-                    <strong>{projectChoiceLabel(option)}</strong>
+                    <strong>{displayLabel}</strong>
                     <Show when={projectChoiceDirectory(option)}>{(directory) => <small title={directory()}>{directory()}</small>}</Show>
                   </span>
                 </ListboxItem>

@@ -114,6 +114,7 @@ export function renderDockStrip(controller: DockController, props: RightDockProp
                 data-split-secondary={splitTab()?.id === tabID ? "true" : undefined}
                 disabled={!isOpen() || hidden().has(tabID)}
                 aria-label={title()}
+                aria-description={badge()?.title || undefined}
                 aria-keyshortcuts={shortcuts()}
                 title={tooltipText()}
                 onPointerDown={(event) => {

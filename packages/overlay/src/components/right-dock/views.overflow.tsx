@@ -185,6 +185,7 @@ export function renderDockOverflow(controller: DockController, props: RightDockP
                           class="right-dock-menu-item right-dock-overflow-item"
                           data-ui="right-dock-overflow-tab"
                           data-tab={tab.id}
+                          aria-description={badge()?.title || undefined}
                           closeOnSelect={false}
                           data-checked={props.active() === tab.id ? "" : undefined}
                           onSelect={() => activateOverflowTab(tab.id)}

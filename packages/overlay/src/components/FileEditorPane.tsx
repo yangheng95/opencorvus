@@ -18,6 +18,7 @@ import { localizedSymbolKindLabel } from "../utils/symbol-kind"
 import { formatErrorDetails } from "../utils/error-details"
 import { resolveMarkdownSplitOutlineTargetLine } from "../utils/markdown-preview-anchor"
 import { isFormSubmitShortcut, isImeKeyboardEvent, isPlainEscapeKey, resolveClearableSearchEscape } from "../utils/keyboard"
+import { hasBlockingModalLayer } from "../utils/top-layer"
 import { MarkdownOutline } from "./MarkdownOutline"
 import { createSearchResultNavigation, SearchField } from "./ui/SearchField"
 import { Icon } from "./ui/Icon"
@@ -228,6 +229,10 @@ export function FileEditorPane(props: FileEditorPaneProps) {
     preview.addEventListener("pointerdown", clearExplicitTarget, { passive: true })
     preview.addEventListener("touchstart", clearExplicitTarget, { passive: true })
     preview.addEventListener("keydown", clearExplicitTarget)
+    const sourceRoot = refs.readerFrame?.querySelector<HTMLElement>(".cm-scroller, .file-editor-source")
+    sourceRoot?.addEventListener("wheel", clearExplicitTarget, { passive: true })
+    sourceRoot?.addEventListener("pointerdown", clearExplicitTarget, { passive: true })
+    sourceRoot?.addEventListener("keydown", clearExplicitTarget)
     onCleanup(() => {
       cancelAnimationFrame(frame)
       resizeObserver.disconnect()
@@ -236,6 +241,9 @@ export function FileEditorPane(props: FileEditorPaneProps) {
       preview.removeEventListener("pointerdown", clearExplicitTarget)
       preview.removeEventListener("touchstart", clearExplicitTarget)
       preview.removeEventListener("keydown", clearExplicitTarget)
+      sourceRoot?.removeEventListener("wheel", clearExplicitTarget)
+      sourceRoot?.removeEventListener("pointerdown", clearExplicitTarget)
+      sourceRoot?.removeEventListener("keydown", clearExplicitTarget)
     })
   })
 
@@ -269,6 +277,8 @@ export function FileEditorPane(props: FileEditorPaneProps) {
       }}
       onKeyDown={(event) => {
         if (event.defaultPrevented || isImeKeyboardEvent(event) || !matchesPrimaryModifier(event)) return
+        if (event.target instanceof Node && !event.currentTarget.contains(event.target)) return
+        if (hasBlockingModalLayer()) return
         const key = event.key.toLowerCase()
         if (tableFormat() && previewVisible() && !event.altKey && (key === "z" || key === "y") &&
           !(event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement) &&

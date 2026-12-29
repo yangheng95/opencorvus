@@ -329,7 +329,14 @@ export function createNetworkPanel() {
     if (issue) {
       setError(issue)
       const target = issue.field === "url" ? urlInput : usernameInput
-      if (target?.isConnected) target.focus()
+      if (target?.isConnected) {
+        target.focus()
+        requestAnimationFrame(() => {
+          if (!target.isConnected) return
+          const field = target.closest<HTMLElement>(".oc-text-field, .config-field, .network-proxy-field") ?? target
+          field.scrollIntoView({ block: "nearest", inline: "nearest" })
+        })
+      }
       return false
     }
     return true

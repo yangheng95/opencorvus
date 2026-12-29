@@ -25,9 +25,11 @@ import { directoryScopedPath } from "./task-path"
 import { isStoredAttachmentUrl } from "../utils/attachment-resource"
 import {
   isImplicitProjectDirectory,
+  projectDirectoryHints,
   projectDirectoryKey,
   projectDirectoryLabel,
   projectLedgerDisplayName,
+  projectNameWithDirectoryHint,
 } from "../utils/project-directory"
 import type { IconName } from "../components/ui/Icon"
 import type { ArtifactSpaceLayout } from "./workspace-location"
@@ -215,10 +217,12 @@ export function buildArtifactSpaceProjectOptions(input: {
   const list = [...byKey.values()].sort(
     (a, b) => Number(b.current) - Number(a.current) || (b.count ?? 0) - (a.count ?? 0) || a.label.localeCompare(b.label),
   )
+  const hints = projectDirectoryHints(list.map((entry) => ({ directory: entry.directory, name: entry.label })))
   return [
     { value: "", label: t("space.filter.all_projects") },
     ...list.map((entry) => {
-      const base = entry.current ? t("space.filter.current_project", { name: entry.label }) : entry.label
+      const disambiguated = projectNameWithDirectoryHint(entry.label, hints.get(entry.directory))
+      const base = entry.current ? t("space.filter.current_project", { name: disambiguated }) : disambiguated
       return {
         value: entry.directory,
         label: entry.count !== undefined ? `${base} (${entry.count.toLocaleString(localeTag())})` : base,

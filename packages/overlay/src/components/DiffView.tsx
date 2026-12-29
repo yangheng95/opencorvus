@@ -366,6 +366,10 @@ export function TextDiffView(props: {
         target.style.scrollMarginTop = `${Math.ceil(toolbarHeight) + 8}px`
       }
       target.scrollIntoView({ block: "center", behavior: allowsMotion() ? "smooth" : "instant" })
+      const focusTarget =
+        target.querySelector<HTMLElement>('button:not(:disabled), [tabindex]:not([tabindex="-1"])') ?? target
+      if (focusTarget === target && !target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1")
+      focusTarget.focus({ preventScroll: true })
     })
   }
 
