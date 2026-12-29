@@ -10,6 +10,7 @@ export {
   Failed,
   AuthorizationRequiredError,
   ConnectionConfigurationChangedError,
+  ConnectionFailedError,
   type AppToolBinding,
   Status,
   type ScopedCapabilitySnapshot,

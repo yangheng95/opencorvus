@@ -5,6 +5,13 @@ import { local } from "../interactive/i18n"
 import { runErrorObject, writeRunError } from "../run-error"
 import { commands } from "../command-info"
 import { cmd } from "./cmd"
+import {
+  assertNoAmbiguousDottedKey,
+  buildConfigPatch,
+  hasConfigPath,
+  parseConfigPath,
+  readConfigPath,
+} from "../config-path"
 import { targetOptions } from "./run"
 
 export const ConfigCommand = cmd({
@@ -41,8 +48,7 @@ export const ConfigCommand = cmd({
         if (["get", "set", "unset"].includes(args.action) && !args.key)
           throw new Error(local("Supply a configuration key", "请提供配置键"))
         if (args.action === "set" && args.value === undefined) throw new Error(local("Supply a value", "请提供配置值"))
-        if (args.key?.split(".").some((s) => !s || ["__proto__", "prototype", "constructor"].includes(s)))
-          throw new Error(local("Invalid configuration path", "配置路径无效"))
+        if (args.key !== undefined) parseConfigPath(args.key)
         return true
       }),
   handler: async (args) => {
@@ -66,7 +72,7 @@ export const ConfigCommand = cmd({
           const file = args.global ? Config.globalConfigFile() : Config.projectConfigFile()
           configPath = args.global || args.project ? file : null
           if (args.action === "path") return output(file)
-          const keys = args.key?.split(".") ?? []
+          const parsedPath = args.key !== undefined ? parseConfigPath(args.key) : undefined
           if (args.action === "edit") {
             const editor = process.env.VISUAL || process.env.EDITOR
             if (!editor)
@@ -86,6 +92,7 @@ export const ConfigCommand = cmd({
             })
           }
           if (args.action === "set" || args.action === "unset") {
+            const targetPath = parsedPath!
             let value: unknown = null
             if (args.action === "set") {
               try {
@@ -94,16 +101,33 @@ export const ConfigCommand = cmd({
                 value = args.value
               }
             }
-            const patch = keys.reduceRight<unknown>((child, key) => ({ [key]: child }), value) as Record<
-              string,
-              unknown
-            >
-            if (args.global) await (await import("../../config/update-global")).updateGlobalConfigPatch(patch)
-            else {
-              const expectedLocalEnvironment = Object.hasOwn(patch, "local_environment")
-                ? LocalEnvironment.optional().parse((await Config.getProject()).local_environment) ?? null
-                : undefined
-              await Config.updateProjectPatch(patch, undefined, expectedLocalEnvironment)
+            const resolveMutationPatch = (source: Record<string, unknown>) => {
+              assertNoAmbiguousDottedKey(source, targetPath)
+              if (args.action === "unset" && !hasConfigPath(source, targetPath)) {
+                return {}
+              }
+              return buildConfigPatch(targetPath, value)
+            }
+            if (args.global) {
+              const { updateGlobalConfigPatchAtomic } = await import("../../config/update-global")
+              await updateGlobalConfigPatchAtomic((_currentGlobal, currentWritable) =>
+                resolveMutationPatch(currentWritable as Record<string, unknown>),
+              )
+            } else {
+              const firstKey = targetPath.segments[0]?.key
+              if (firstKey === "local_environment") {
+                const currentProject = await Config.getProject()
+                const patch = resolveMutationPatch(currentProject as Record<string, unknown>)
+                if (Object.keys(patch).length > 0) {
+                  const expectedLocalEnvironment =
+                    LocalEnvironment.optional().parse(currentProject.local_environment) ?? null
+                  await Config.updateProjectPatch(patch, undefined, expectedLocalEnvironment)
+                }
+              } else {
+                await Config.updateProjectPatchAtomic((currentProject) =>
+                  resolveMutationPatch(currentProject as Record<string, unknown>),
+                )
+              }
             }
             return output({ path: file, key: args.key, action: args.action })
           }
@@ -136,7 +160,9 @@ export const ConfigCommand = cmd({
           // Redact the complete tree before selecting a leaf so get cannot expose
           // a secret by discarding its parent key.
           const safe = configForDisplay(data)
-          output(keys.reduce((value, key) => (value && Object.hasOwn(value, key) ? value[key] : null), safe))
+          if (!parsedPath) return output(safe)
+          assertNoAmbiguousDottedKey(safe, parsedPath)
+          output(readConfigPath(safe, parsedPath))
         },
       })
     } catch (error) {

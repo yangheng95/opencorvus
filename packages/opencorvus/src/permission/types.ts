@@ -33,6 +33,8 @@ export const PermissionRequest = z
     sessionID: z.string().min(1),
     messageID: z.string().min(1),
     toolCallID: z.string().min(1),
+    parentToolCallID: z.string().min(1).optional(),
+    parentToolName: z.string().min(1).optional(),
     mode: PermissionMode,
     policyRevision: z.string().min(1),
     providerKind: PermissionProviderKind,
@@ -49,6 +51,13 @@ export const PermissionRequest = z
     timeCreated: z.number().int().positive(),
   })
   .superRefine((request, context) => {
+    if (Boolean(request.parentToolCallID) !== Boolean(request.parentToolName)) {
+      context.addIssue({
+        code: "custom",
+        message: "parentToolCallID and parentToolName must be supplied together",
+        path: [request.parentToolCallID ? "parentToolName" : "parentToolCallID"],
+      })
+    }
     if (request.providerID.length > 0 || request.providerKind === "mcp" || request.providerKind === "mcp_app") return
     context.addIssue({ code: "too_small", origin: "string", minimum: 1, inclusive: true, path: ["providerID"] })
   })

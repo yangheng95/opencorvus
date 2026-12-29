@@ -125,6 +125,16 @@ export const ConnectionConfigurationChangedError = NamedError.create(
   z.object({ mcpName: z.string(), message: z.string() }),
 )
 
+export const ConnectionFailedError = NamedError.create(
+  "MCPConnectionFailedError",
+  z.object({
+    mcpName: z.string(),
+    message: z.string(),
+    status: z.enum(["failed", "disabled", "disconnected", "connecting", "needs_client_registration", "unknown"]),
+    diagnosticID: z.string().optional(),
+  }),
+)
+
 export type MCPClient = Client
 
 export type AppToolBinding = McpAppToolBinding

@@ -133,6 +133,8 @@ export type InvocationIdentity = Readonly<{
   sessionID: string
   messageID: string
   toolCallID: string
+  parentToolCallID?: string
+  parentToolName?: string
   toolPartID?: string
   providerKind: z.infer<typeof ToolInvocationProviderKind>
   providerID: string

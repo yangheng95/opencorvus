@@ -6,6 +6,7 @@ import {
   log,
   type McpEntry,
   ConnectionConfigurationChangedError,
+  ConnectionFailedError,
   CatalogBindingStaleError,
   AuthorizationRequiredError,
   ConfigInvalidError,
@@ -324,6 +325,20 @@ export async function ensureConfiguredConnections(
   if (assertSucceeded && waitForStarted) assertConfiguredConnectionsSucceeded(state, projectEntries)
 }
 
+function connectionFailedError(name: string, status: Status | undefined) {
+  const statusKind =
+    status?.status && status.status !== "connected" && status.status !== "needs_auth" ? status.status : "unknown"
+  const statusError = status && "error" in status && status.error ? status.error : undefined
+  const diagnosticMatch = statusError?.match(/\(diagnostic ID:\s*([0-9a-f-]{36})\)/i)
+  const reason = statusError ? `: ${statusError}` : `: ${status?.status ?? "unknown"}`
+  return new ConnectionFailedError({
+    mcpName: name,
+    status: statusKind,
+    ...(diagnosticMatch?.[1] ? { diagnosticID: diagnosticMatch[1] } : {}),
+    message: `MCP server ${name} did not connect${reason}`,
+  })
+}
+
 function assertConfiguredConnectionsSucceeded(state: McpState, projectEntries: [string, McpEntry][]) {
   for (const [key, configuredMcp] of projectEntries) {
     if (state.durableIdentity[key] !== mcpConfigIdentity(configuredMcp)) continue
@@ -332,7 +347,7 @@ function assertConfiguredConnectionsSucceeded(state: McpState, projectEntries: [
     if (state.statusIdentity[key] !== mcpConfigIdentity(mcp)) continue
     const status = state.status[key]
     if (status?.status !== "failed") continue
-    throw new Error(`MCP server ${key} failed to connect: ${status.error}`)
+    throw connectionFailedError(key, status)
   }
 }
 
@@ -520,9 +535,7 @@ export async function connect(name: string) {
         s.connections[name]?.configIdentity === identity &&
         s.connections[name]?.ownerGeneration === ownerGeneration
       if (!connected) {
-        const reason =
-          status && "error" in status && status.error ? `: ${status.error}` : `: ${status?.status ?? "unknown"}`
-        throw new Error(`MCP server ${name} did not connect${reason}`)
+        throw connectionFailedError(name, status)
       }
     })
   })

@@ -16,13 +16,14 @@ import {
 import { randomUUID } from "node:crypto"
 import { type ScheduleToolCausation, type AutomationDefinitionWriteSource } from "./runtime-state"
 import { Database, NotFoundError, and, eq } from "@/storage/db"
-import { AutomationDefinitionTombstoneTable, AutomationProjectTargetTable, AutomationTable } from "../automation.sql"
+import { AutomationDefinitionTombstoneTable, AutomationFireTable, AutomationProjectTargetTable, AutomationTable } from "../automation.sql"
 import { targetForRevision, definitionReceiptInTransaction, view } from "./views"
 import { Recurrence } from "../recurrence"
 import { assertScheduledToolOccurrenceInTransaction, scheduledToolOccurrenceConflict } from "../tool-occurrence"
 import { Identifier } from "@/id/id"
 import {
   latestAutomationDefinitionInTransaction,
+  projectAutomationFireInTransaction,
   projectAutomationFrontierInTransaction,
   projectAutomationInTransaction,
 } from "../automation-projection"
@@ -667,11 +668,33 @@ function assertMutationDefinitionInTransaction(db: Database.TxOrDb, id: string, 
       currentRevisionId: latest.id,
     })
   }
+  const frontier = projectAutomationFrontierInTransaction(db, latest)
   const lease = currentControlLeaseInTransaction(db, "automation", id)
-  if (projectAutomationFrontierInTransaction(db, latest).pending_fire_id || (lease && lease.expires_at > Date.now())) {
+  const hasLiveLease = Boolean(lease && lease.expires_at > Date.now())
+  if (frontier.pending_fire_id || hasLiveLease) {
+    const pendingFire = frontier.pending_fire_id
+      ? db.select().from(AutomationFireTable).where(eq(AutomationFireTable.id, frontier.pending_fire_id)).get()
+      : undefined
+    const projected = pendingFire ? projectAutomationFireInTransaction(db, pendingFire) : undefined
+    const state =
+      projected?.state === "retry_wait" || projected?.state === "scheduled" || projected?.state === "running"
+        ? projected.state
+        : "running"
+    const retryAt = projected?.retryAt ?? null
+    const message =
+      state === "retry_wait" && pendingFire
+        ? `Automation ${id} has pending fire ${pendingFire.id} waiting in retry_wait` +
+          `${retryAt !== null ? ` until ${new Date(retryAt).toISOString()}` : ""}; ` +
+          `definition updates and pauses cannot alter or cancel that pending occurrence until it settles`
+        : state === "scheduled" && pendingFire
+          ? `Automation ${id} has pending fire ${pendingFire.id} scheduled for execution and cannot be changed until it settles`
+          : `Automation ${id} cannot be changed while it is running`
     throw new AutomationRunningConflictError({
-      message: `Automation ${id} cannot be changed while it is running`,
+      message,
       automationID: id,
+      ...(pendingFire ? { fireID: pendingFire.id } : {}),
+      state,
+      ...(state === "retry_wait" ? { retryAt } : {}),
     })
   }
   return latest

@@ -295,8 +295,9 @@ export async function invokeBridgedTool(
   rpcIndex: number,
 ): Promise<BridgedInvocationOutcome> {
   const bridgedCallID = `${ctx.callID ?? "ptc"}:ptc:${rpcIndex}`
+  const parentOwner = ctx.callID ? { toolCallID: ctx.callID, toolName: "run_script" } : undefined
   if (!isRegistryBinding(binding)) {
-    const result = await binding.invoke(rawArgs, bridgedCallID, ctx.abort)
+    const result = await binding.invoke(rawArgs, bridgedCallID, ctx.abort, parentOwner)
     return {
       title: result.title,
       output: result.output,
@@ -343,6 +344,7 @@ export async function invokeBridgedTool(
           sessionID: ctx.sessionID,
           messageID: ctx.messageID,
           toolCallID: bridgedCallID,
+          ...(parentOwner ? { parentToolCallID: parentOwner.toolCallID, parentToolName: parentOwner.toolName } : {}),
           providerKind: "builtin",
           providerID: "builtin",
           toolName: builtinName,

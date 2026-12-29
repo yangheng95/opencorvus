@@ -66,6 +66,7 @@ export interface SurfaceBridgedTool {
     args: unknown,
     bridgedCallID: string,
     abort: AbortSignal,
+    parentOwner?: { toolCallID: string; toolName: string },
   ): Promise<{
     title: string
     output: string

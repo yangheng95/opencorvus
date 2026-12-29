@@ -1,4 +1,5 @@
 import { QUICK_NOTE_REVISION_V41_DDL } from "./migrations/quick-note-revision-v41"
+import { PERMISSION_NESTED_OWNER_V42_DDL } from "./migrations/permission-nested-owner-v42"
 import { PEER_CHANGE_RETIREMENT_V40_DDL } from "./migrations/peer-change-retirement-v40"
 import { RSI_DELETION_INDEXES_V39_DDL } from "./migrations/deletion-and-protocol-indexes-v39"
 import { DISPATCH_CANCELLED_OUTCOME_V38_DDL } from "./migrations/dispatch-cancelled-outcome-v38"
@@ -377,4 +378,5 @@ export const SCHEMA_DDL = [
   RSI_DELETION_INDEXES_V39_DDL,
   PEER_CHANGE_RETIREMENT_V40_DDL,
   QUICK_NOTE_REVISION_V41_DDL,
+  PERMISSION_NESTED_OWNER_V42_DDL,
 ].join("\n\n")

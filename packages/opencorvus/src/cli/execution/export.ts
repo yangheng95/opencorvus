@@ -1,8 +1,10 @@
 import crypto from "node:crypto"
 import { InteractiveArtifactRecord } from "@/interactive-artifact/schema"
 import { AttachmentStore } from "../../storage/attachment-store"
+import { NotFoundError } from "../../storage/db"
 import {
   SESSION_SNAPSHOT_SCHEMA_VERSION,
+  SessionSnapshotAttachmentError,
   collectSnapshotAttachmentReferences,
   assertSnapshotReference,
   type SessionSnapshotAttachment,
@@ -25,6 +27,18 @@ async function readRemoteAttachment(target: Target, projectID: string, name: str
   return { reference, bytes }
 }
 
+function isConfirmedMissingAttachmentError(error: unknown): boolean {
+  if (error instanceof NotFoundError) return true
+  if (!error || typeof error !== "object") return false
+  const candidate = error as { name?: unknown; data?: { statusCode?: unknown; operation?: unknown } }
+  if (candidate.name === "NotFoundError") return true
+  return (
+    candidate.name === "RunError" &&
+    candidate.data?.statusCode === 404 &&
+    (candidate.data?.operation === "attachment.reference" || candidate.data?.operation === "attachment.get")
+  )
+}
+
 async function exportSnapshotAttachments(
   target: Target,
   messages: Parameters<typeof collectSnapshotAttachmentReferences>[0],
@@ -35,10 +49,21 @@ async function exportSnapshotAttachments(
   const references = collectSnapshotAttachmentReferences(messages, projectID, artifacts)
   if (references.length === 0) return []
   const attachments: SessionSnapshotAttachment[] = []
+  const missingUrls: string[] = []
   for (const ref of references) {
-    const { reference, bytes } = target.remote
-      ? await readRemoteAttachment(target, projectID, ref.name, ref.url, signal)
-      : await AttachmentStore.readVerifiedReference({ projectID, mime: ref.mime, url: ref.url, signal })
+    let resolved: { reference: AttachmentStore.Reference; bytes: Buffer }
+    try {
+      resolved = target.remote
+        ? await readRemoteAttachment(target, projectID, ref.name, ref.url, signal)
+        : await AttachmentStore.readVerifiedReference({ projectID, mime: ref.mime, url: ref.url, signal })
+    } catch (error) {
+      if (isConfirmedMissingAttachmentError(error)) {
+        missingUrls.push(ref.url)
+        continue
+      }
+      throw error
+    }
+    const { reference, bytes } = resolved
     assertSnapshotReference(ref, reference)
     const filename = reference.filename ?? ref.filename
     attachments.push({
@@ -48,6 +73,13 @@ async function exportSnapshotAttachments(
       sha: reference.sha,
       ...(filename ? { filename } : {}),
       base64: bytes.toString("base64"),
+    })
+  }
+  if (missingUrls.length > 0) {
+    throw new SessionSnapshotAttachmentError({
+      missingUrls,
+      invalidUrls: [],
+      message: `Session snapshot cannot be exported because attachments are missing (${missingUrls.join(", ")})`,
     })
   }
   return attachments
@@ -157,6 +189,24 @@ export async function exportSession(
         return `${heading}\n\n${slide.markdown}${notes}`
       })
       return `${header}\n\n${slides.join("\n\n")}`
+    }
+    if (content.renderer === "notebook@1") {
+      const cells = content.cells.map((cell, index) => {
+        if (cell.kind === "markdown") return cell.markdown
+        const label =
+          cell.executionCount !== undefined
+            ? `${local("Code cell", "代码单元")} [${cell.executionCount}]`
+            : `${local("Code cell", "代码单元")} ${index + 1}`
+        const heading = md ? `#### ${label}` : `${label}:`
+        const sourceBlock = md ? formatMarkdownFencedBlock(cell.source, cell.language) : cell.source
+        const outputs = (cell.outputs ?? []).map((output) => {
+          if (output.kind === "markdown") return output.markdown
+          if (output.kind === "text") return md ? formatMarkdownFencedBlock(output.text, "") : output.text
+          return md ? `![${output.alt}](${output.source.url})` : `[${output.alt}] (${output.source.url})`
+        })
+        return [heading, sourceBlock, ...outputs].filter(Boolean).join("\n\n")
+      })
+      return `${header}\n${local("Artifact ID", "产物编号")}: ${part.artifactID}\n\n${cells.join("\n\n")}`
     }
     return `${header}\n${local("Artifact ID", "产物编号")}: ${part.artifactID}`
   }

@@ -272,6 +272,7 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["QuestionAnswerValidationError", 400],
   ["MCPAuthorizationRequiredError", 409],
   ["MCPConnectionConfigurationChangedError", 409],
+  ["MCPConnectionFailedError", 502],
   ["CommandProjectionChangedError", 409],
   ["CommandArgumentsError", 400],
   ["CommandInvalidDefinitionError", 400],

@@ -92,19 +92,21 @@ export type PermissionContinuationDependencies = {
 const log = Log.create({ service: "session.permission-continuation" })
 
 function permissionInvocation(request: PermissionAuthority.Request) {
+  const ownerCallID = request.parentToolCallID ?? request.toolCallID
+  const ownerToolName = request.parentToolName ?? request.toolName
   const { info: assistant, position, toolPart } = MessageStore.toolInvocation({
     sessionID: request.sessionID,
     messageID: request.messageID,
-    callID: request.toolCallID,
+    callID: ownerCallID,
   })
   if (assistant.role !== "assistant") {
     throw new Error(`Permission continuation ${request.id} message ${request.messageID} is not an assistant message`)
   }
   if (!toolPart) {
-    throw new Error(`Permission continuation ${request.id} has no persisted ToolPart ${request.toolCallID}`)
+    throw new Error(`Permission continuation ${request.id} has no persisted ToolPart ${ownerCallID}`)
   }
-  if (toolPart.tool !== request.toolName) {
-    throw new Error(`Permission continuation ${request.id} Tool changed from ${request.toolName} to ${toolPart.tool}`)
+  if (toolPart.tool !== ownerToolName) {
+    throw new Error(`Permission continuation ${request.id} Tool changed from ${ownerToolName} to ${toolPart.tool}`)
   }
   return { assistant, position, toolPart }
 }
@@ -124,6 +126,14 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
     const { assistant, position, toolPart } = permissionInvocation(request)
     if (!assistant.parentID) {
       throw new Error(`Permission continuation ${request.id} assistant has no parent user message`)
+    }
+    if (request.parentToolCallID) {
+      if (toolPart.state.status === "completed") return "resumed"
+      if (toolPart.state.status === "error") return "unresumable"
+      throw new PermissionAuthority.StaleContinuationError(
+        request.id,
+        "Nested run_script permission cannot resume safely after sandbox interruption",
+      )
     }
     const terminated = Database.use((db) => {
       const authority = readPermissionRequestFacts(db, request.id)?.authority

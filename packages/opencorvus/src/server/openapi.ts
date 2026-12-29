@@ -139,6 +139,30 @@ const UNAUTHORIZED_ERROR_SCHEMA = {
   additionalProperties: false,
 } as const
 
+const REQUEST_ORIGIN_FORBIDDEN_ERROR_NAME = "RequestOriginForbiddenError" as const
+const REQUEST_ORIGIN_FORBIDDEN_ERROR_REF = `#/components/schemas/${REQUEST_ORIGIN_FORBIDDEN_ERROR_NAME}` as const
+const REQUEST_ORIGIN_FORBIDDEN_ERROR_SCHEMA = {
+  type: "object",
+  properties: {
+    name: {
+      type: "string",
+      const: REQUEST_ORIGIN_FORBIDDEN_ERROR_NAME,
+    },
+    data: {
+      type: "object",
+      properties: {
+        message: { type: "string" },
+        origin: { type: "string" },
+        host: { type: "string" },
+      },
+      required: ["message", "origin"],
+      additionalProperties: false,
+    },
+  },
+  required: ["name", "data"],
+  additionalProperties: false,
+} as const
+
 const DIRECTORY_REQUIRED_ERROR_NAME = "DirectoryRequiredError" as const
 const DIRECTORY_REQUIRED_ERROR_REF = `#/components/schemas/${DIRECTORY_REQUIRED_ERROR_NAME}` as const
 const DIRECTORY_REQUIRED_ERROR_SCHEMA = {
@@ -596,13 +620,83 @@ function addOptionalBasicAuthContract<T extends OpenAPISpecWithPaths>(spec: T) {
   return spec
 }
 
+function addRequestOriginForbiddenContract<T extends OpenAPISpecWithPaths>(spec: T) {
+  spec.components ??= {}
+  spec.components.schemas ??= {}
+  if (!(REQUEST_ORIGIN_FORBIDDEN_ERROR_NAME in spec.components.schemas)) {
+    spec.components.schemas[REQUEST_ORIGIN_FORBIDDEN_ERROR_NAME] = REQUEST_ORIGIN_FORBIDDEN_ERROR_SCHEMA
+  }
+  const forbiddenRef = { $ref: REQUEST_ORIGIN_FORBIDDEN_ERROR_REF }
+  for (const pathItem of Object.values(spec.paths ?? {})) {
+    if (!pathItem || typeof pathItem !== "object") continue
+    const operations = pathItem as Record<string, unknown>
+    for (const method of OPENAPI_OPERATION_METHODS) {
+      const rawOperation = operations[method]
+      if (!rawOperation || typeof rawOperation !== "object") continue
+      const operation = rawOperation as OpenAPIOperation
+      operation.responses ??= {}
+      const existing = operation.responses["403"]
+      if (!existing) {
+        operation.responses["403"] = {
+          description: "Forbidden when the request Origin header is not allowed",
+          content: {
+            "application/json": {
+              schema: forbiddenRef,
+            },
+          },
+        }
+        continue
+      }
+      const existingJson = existing.content?.["application/json"]
+      const existingSchema = existingJson?.schema
+      if (!existingSchema) {
+        operation.responses["403"] = {
+          ...existing,
+          content: {
+            ...(existing.content ?? {}),
+            "application/json": {
+              ...(existingJson ?? {}),
+              schema: forbiddenRef,
+            },
+          },
+        }
+        continue
+      }
+      if (schemaIncludesNamedError(existingSchema, REQUEST_ORIGIN_FORBIDDEN_ERROR_NAME, spec)) continue
+      const mergedSchema =
+        typeof existingSchema === "object" &&
+        existingSchema !== null &&
+        "anyOf" in existingSchema &&
+        Array.isArray((existingSchema as { anyOf?: unknown }).anyOf)
+          ? {
+              ...(existingSchema as Record<string, unknown>),
+              anyOf: [...(existingSchema as { anyOf: unknown[] }).anyOf, forbiddenRef],
+            }
+          : { anyOf: [existingSchema, forbiddenRef] }
+      operation.responses["403"] = {
+        ...existing,
+        content: {
+          ...(existing.content ?? {}),
+          "application/json": {
+            ...existingJson,
+            schema: mergedSchema,
+          },
+        },
+      }
+    }
+  }
+  return spec
+}
+
 export async function generateOpenApi(routes: ProjectRouteFactories) {
   try {
     const result = await generateSpecs(await routeInventoryApp(routes), {
       documentation: AppDocumentation,
     })
-    return addOptionalBasicAuthContract(
-      markRequiredJsonRequestBodies(addTaskCreateInitGitQueryParameter(addDirectoryQueryParameter(result))),
+    return addRequestOriginForbiddenContract(
+      addOptionalBasicAuthContract(
+        markRequiredJsonRequestBodies(addTaskCreateInitGitQueryParameter(addDirectoryQueryParameter(result))),
+      ),
     )
   } finally {
     resetRouteFactories(routes)

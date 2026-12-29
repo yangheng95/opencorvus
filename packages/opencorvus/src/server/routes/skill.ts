@@ -354,6 +354,7 @@ export function SkillRoutes() {
           },
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", ProjectSkillInstallInput),
       async (c) => {
         return c.json(await SkillManager.install(c.req.valid("json")))
@@ -412,6 +413,14 @@ export function SkillRoutes() {
         operationId: "skill.remove",
         responses: {
           400: SkillMarketInputErrorResponse,
+          409: {
+            description: "Skill installation target ownership conflict",
+            content: {
+              "application/json": {
+                schema: resolver(SkillOwnershipErrorSchema),
+              },
+            },
+          },
           200: {
             description: "Removed skill source",
             content: {
@@ -422,6 +431,7 @@ export function SkillRoutes() {
           },
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", SkillManager.RemoveInput),
       async (c) => {
         return c.json(await SkillManager.remove(c.req.valid("json")))
@@ -490,6 +500,7 @@ export function SkillRoutes() {
           ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", SkillManager.PolicyInput),
       async (c) => {
         return c.json(await SkillManager.setPolicy(c.req.valid("json")))

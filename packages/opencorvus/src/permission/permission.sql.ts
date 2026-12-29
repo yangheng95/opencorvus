@@ -111,6 +111,18 @@ export const PermissionLedgerTable = sqliteTable(
   ],
 )
 
+/**
+ * Durable relation binding a nested tool permission request (for example a
+ * bridged builtin or MCP tool call inside `run_script`) to its owning outer
+ * persisted ToolPart, keeping `permission_ledger` strictly append-only.
+ */
+export const PermissionNestedOwnerTable = sqliteTable("permission_nested_owner", {
+  request_id: text().primaryKey(),
+  parent_tool_call_id: text().notNull(),
+  parent_tool_name: text().notNull(),
+  time_created: integer().notNull(),
+})
+
 /** Canonical Tool result payload, owned by the Session/ToolPart lifecycle rather than the permission audit log. */
 export const PermissionExecutionResultTable = sqliteTable(
   "permission_execution_result",

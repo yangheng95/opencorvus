@@ -54,6 +54,72 @@ ${PURE_MEMORY_WEB_GLOBALS_JS}
     __host.reject(err instanceof Error ? err : __formatArg(err));
   }
 
+  const __NativePromise = globalThis.Promise;
+  const __nativeThen = __NativePromise.prototype.then;
+  const __unhandledRejections = new Map();
+  const __observedPromises = new WeakSet();
+  let __internalPromiseTrack = false;
+
+  class TrackedPromise extends __NativePromise {
+    constructor(executor) {
+      super(executor);
+      if (__internalPromiseTrack) return;
+      __internalPromiseTrack = true;
+      try {
+        __nativeThen.call(this, undefined, (reason) => {
+          if (!__observedPromises.has(this)) {
+            __unhandledRejections.set(this, reason);
+          }
+        });
+      } finally {
+        __internalPromiseTrack = false;
+      }
+    }
+
+    then(onFulfilled, onRejected) {
+      if (!__internalPromiseTrack) {
+        __observedPromises.add(this);
+        __unhandledRejections.delete(this);
+      }
+      return super.then(onFulfilled, onRejected);
+    }
+  }
+
+  function __ptcTrackPromise(value) {
+    if (value instanceof TrackedPromise) return value;
+    return new TrackedPromise((resolve, reject) => {
+      __nativeThen.call(__NativePromise.resolve(value), resolve, reject);
+    });
+  }
+
+  function __ptcTrackAsync(fn) {
+    return function(...args) {
+      return __ptcTrackPromise(fn.apply(this, args));
+    };
+  }
+
+  globalThis.Promise = TrackedPromise;
+  Object.defineProperty(globalThis, "__ptcTrackPromise", {
+    value: __ptcTrackPromise,
+    enumerable: false,
+    writable: false,
+    configurable: false,
+  });
+  Object.defineProperty(globalThis, "__ptcTrackAsync", {
+    value: __ptcTrackAsync,
+    enumerable: false,
+    writable: false,
+    configurable: false,
+  });
+
+  function takeUnhandledRejection() {
+    for (const [promise, reason] of __unhandledRejections) {
+      __unhandledRejections.delete(promise);
+      return { found: true, reason: reason instanceof Error ? reason : __formatArg(reason) };
+    }
+    return { found: false };
+  }
+
   globalThis.console = Object.freeze({
     log: (...args) => __host.logStdout(__formatArgs(args)),
     info: (...args) => __host.logStdout(__formatArgs(args)),
@@ -224,7 +290,7 @@ ${PURE_MEMORY_WEB_GLOBALS_JS}
     return promise;
   }
 
-  return { settleRpc, fireTimer, runUserFn };
+  return { settleRpc, fireTimer, runUserFn, takeUnhandledRejection };
 })
 `
 }

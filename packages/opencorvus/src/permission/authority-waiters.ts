@@ -145,6 +145,22 @@ export function permissionSessionOwner(request: Request) {
     .get())
 }
 
+export async function hasLiveWaiter(
+  request: Request,
+  owner = permissionSessionOwner(request),
+): Promise<boolean> {
+  if (!owner) return false
+  const present = await Instance.tryProvideActive({
+    directory: owner.directory,
+    admission: "identity",
+    fn: async () => {
+      if (Instance.project.id !== owner.projectID) return false
+      return Boolean((await state()).waiters.get(request.id)?.size)
+    },
+  })
+  return present === true
+}
+
 export async function releaseDecisionWaiters(
   request: Request,
   owner = permissionSessionOwner(request),

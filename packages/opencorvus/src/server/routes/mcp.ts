@@ -327,7 +327,14 @@ export const McpRoutes = lazy(() => {
                 },
               },
             },
-            500: namedErrorResponse("MCP connection failed", "UnknownError"),
+            502: {
+              description: "MCP server failed to connect",
+              content: {
+                "application/json": {
+                  schema: resolver(MCP.ConnectionFailedError.Schema),
+                },
+              },
+            },
           },
         }),
         validator("query", HttpEmptyQuery),

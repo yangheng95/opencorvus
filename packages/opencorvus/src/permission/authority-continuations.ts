@@ -6,11 +6,14 @@ import { Database, NotFoundError, and, asc, eq, or, sql } from "@/storage/db"
 import { PermissionLedgerTable } from "./permission.sql"
 import { SessionTable, MessageTable, ToolPartRequestTable, ToolPartOutcomeTable } from "@/session/session.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
+import { SessionPromptOwner } from "@/session/prompt/owner"
+import { observeProcessLiveness } from "@/engine/process-liveness"
 import { ExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import type { SessionLoop } from "@/session/loop"
 import { Request, log, StaleContinuationError, exactContinuation } from "./authority-contracts"
 import { settlePendingTerminationInTransaction, type LedgerRow, appendEvent, staleFor, requestFacts } from "./authority-ledger"
 import { currentTaskForAttempt } from "./authority-effects"
+import { hasLiveWaiter, permissionSessionOwner, settlePendingTermination } from "./authority-waiters"
 
 type SessionLoopContinuationOutcome = SessionLoop.PermissionContinuationOutcome
 
@@ -95,6 +98,9 @@ function requestedRows(
 export function undecidedToolRequests(input: { projectID: string; sessionID: string; messageID: string }) {
   return requestedRows(input, "pending").flatMap(row => {
     const facts = requestFacts(row)
+    // Nested sandbox tool permissions (such as run_script RPCs) cannot resume
+    // across process termination and must not keep an interrupted parent part open.
+    if (facts.request.parentToolCallID) return []
     return !facts.authority && !facts.retirement && !facts.start && !facts.outcome
       ? [{ callID: row.tool_call_id, tool: row.tool_name }]
       : []
@@ -186,6 +192,10 @@ export function hasUndecidedStandalonePermissionWait(input: {
             sql`${SessionTable.kind} != 'mission'`,
             sql`json_extract(${MessageTable.data}, '$.time.completed') IS NULL`,
             sql`NOT EXISTS (
+              SELECT 1 FROM permission_nested_owner pno
+              WHERE pno.request_id = ${PermissionLedgerTable.request_id}
+            )`,
+            sql`NOT EXISTS (
               SELECT 1 FROM permission_ledger d
               WHERE d.decision_slot = ${PermissionLedgerTable.request_id}
             )`,
@@ -265,11 +275,13 @@ export function retireMessageContinuations(input: { sessionID: string; messageID
     for (const row of requestedRows({ ...input, projectID: message.projectID })) {
       const facts = requestFacts(row)
       if (facts.authority && !continuationReady(facts)) continue
+      const ownerCallID = facts.request.parentToolCallID ?? row.tool_call_id!
+      const ownerToolName = facts.request.parentToolName ?? row.tool_name!
       const outcome = db.select({ id: ToolPartOutcomeTable.id }).from(ToolPartRequestTable)
         .innerJoin(ToolPartOutcomeTable, eq(ToolPartOutcomeTable.request_part_id, ToolPartRequestTable.id))
         .where(and(eq(ToolPartRequestTable.message_id, input.messageID),
-          eq(sql<string>`json_extract(${ToolPartRequestTable.data}, '$.callID')`, row.tool_call_id!),
-          eq(sql<string>`json_extract(${ToolPartRequestTable.data}, '$.tool')`, row.tool_name!))).get()
+          eq(sql<string>`json_extract(${ToolPartRequestTable.data}, '$.callID')`, ownerCallID),
+          eq(sql<string>`json_extract(${ToolPartRequestTable.data}, '$.tool')`, ownerToolName))).get()
       if (!outcome) continue
       const { request } = facts
       if (facts.authority) {
@@ -280,7 +292,11 @@ export function retireMessageContinuations(input: { sessionID: string; messageID
         settlePendingTerminationInTransaction(db, request, cancellation.success ? "cancelled" : "stale", {
           decision_scope: "invocation",
           actor_id: cancellation.success ? cancellation.data.actor : "system",
-          reason: cancellation.success ? cancellation.data.reason : "The continuation reached its persisted conclusion",
+          reason: cancellation.success
+            ? cancellation.data.reason
+            : request.parentToolCallID
+              ? "The parent run_script sandbox ended before this nested permission could be answered and cannot resume safely."
+              : "The continuation reached its persisted conclusion",
         }, message)
       }
     }
@@ -300,6 +316,7 @@ function retireContinuation(request: Request, reason: string): void {
 }
 
 function hasUnsettledDeniedInvocation(request: Request): boolean {
+  if (request.parentToolCallID) return false
   return Boolean(
     Database.use((db) =>
       db
@@ -434,12 +451,34 @@ export async function resumeApprovedContinuations() {
         outcome.retryable++
         continue
       }
-      if (!continuationReady(facts)) {
-        if (facts.retirement || staleFor(facts.request.id)) outcome.retired++
+      const currentFacts = requestFacts(row)
+      if (!currentFacts.authority && currentFacts.request.parentToolCallID) {
+        const owner = permissionSessionOwner(currentFacts.request)
+        const promptOwner = SessionPromptOwner.current(currentFacts.request.sessionID)
+        const promptAlive =
+          Boolean(promptOwner) && observeProcessLiveness(promptOwner!.owner_occurrence_id) !== "dead_or_reused"
+        if (!promptAlive && !(await hasLiveWaiter(currentFacts.request, owner))) {
+          await settlePendingTermination(
+            currentFacts.request,
+            "stale",
+            {
+              decision_scope: "invocation",
+              actor_id: "system",
+              reason:
+                "The parent run_script sandbox ended before this nested permission could be answered and cannot resume safely.",
+            },
+            owner ?? { projectID, directory: Instance.directory },
+          )
+          outcome.retired++
+          continue
+        }
+      }
+      if (!continuationReady(currentFacts)) {
+        if (currentFacts.retirement || staleFor(currentFacts.request.id)) outcome.retired++
         continue
       }
       replayed++
-      outcome[await recoverContinuation(facts.request)]++
+      outcome[await recoverContinuation(currentFacts.request)]++
     } catch (error) {
       outcome.retryable++
       log.error("permission continuation qualification or recovery failed", { projectID, requestID: row.request_id, error })

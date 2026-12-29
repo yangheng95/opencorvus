@@ -15,16 +15,18 @@ import { authorizedShell, permissionDescriptor, readAttachmentRuleScope } from "
 import { PermissionExecutionResultTable, PermissionLedgerTable } from "./permission.sql"
 import { resultFromDurable } from "./execution-result"
 import { acquireControlLeaseInTransaction, currentControlLeaseInTransaction } from "@/engine/control-lease"
-import { joinProcessLiveness, ProcessLivenessOwnerUnavailableError } from "@/engine/process-liveness"
+import { joinProcessLiveness, observeProcessLiveness, ProcessLivenessOwnerUnavailableError } from "@/engine/process-liveness"
+import { MessageTable, ToolPartOutcomeTable, ToolPartRequestTable } from "@/session/session.sql"
+import { SessionPromptOwner } from "@/session/prompt/owner"
 import { currentRuntimeOccurrenceID } from "@/runtime/process-occurrence"
 import { PermissionPolicyRules } from "./policy-rules"
 import { permissionRequestOwnerBelongsToProject } from "./project-authority"
 import { assertSessionDeletionAdmissionInTransaction, SessionDeletionRuntimeNotSettledError } from "@/session/deletion-cleanup"
 import { Request, Event, PermissionDecisionIneligibleError, type InvocationIdentity, Mode, StaleContinuationError, RejectedError, exactContinuation, OutcomeUnknownError, ExecutionAlreadySucceededError, executionContext, Reply, Resolution, UserReply, Reconciliation } from "./authority-contracts"
-import { decisionFor, type LedgerRow, readInvocationFacts, activeGrant, requestFromRow, appendEvent, settleDecisionInTransaction, staleFor, rowBase, appendPermissionDecisionEventInTransaction, assertAttemptIdentity, requestFacts } from "./authority-ledger"
+import { decisionFor, type LedgerRow, readInvocationFacts, activeGrant, requestFromRow, appendEvent, settleDecisionInTransaction, settlePendingTerminationInTransaction, recordNestedOwnerInTransaction, staleFor, rowBase, appendPermissionDecisionEventInTransaction, assertAttemptIdentity, requestFacts } from "./authority-ledger"
 import { policyRevision, type InvocationPolicy, automaticDecision, pendingComputerChecks, requiresExplicitSandboxEscalationApproval, assertSandboxAllowsPermissionDescriptor, requestID, isWorkspaceAutoAdmitted, ledgerEventID } from "./authority-policy"
 import { awaitExecutionSettlement, executionFailureText, abandonEffectLease, executeUnderEffectLease, currentTaskForAttempt, appendEffectOutcome, completeExecution } from "./authority-effects"
-import { policyForSession, settlePendingTermination, releaseDecisionWaiters, deliverDecision, waitForDecision, checkPermissionRequest, publishAutomaticReply } from "./authority-waiters"
+import { policyForSession, settlePendingTermination, hasLiveWaiter, permissionSessionOwner, releaseDecisionWaiters, deliverDecision, waitForDecision, checkPermissionRequest, publishAutomaticReply } from "./authority-waiters"
 
 export { settlePendingTermination, permissionSessionOwner, releaseDecisionWaiters, awaitWithinSessionDeletionDeadline, reconcileInterruptedAttempts } from "./authority-waiters"
 
@@ -186,6 +188,9 @@ export async function authorizeAndExecute<T>(
     sessionID: input.sessionID,
     messageID: input.messageID,
     toolCallID: input.toolCallID,
+    ...(input.parentToolCallID && input.parentToolName
+      ? { parentToolCallID: input.parentToolCallID, parentToolName: input.parentToolName }
+      : {}),
     mode: effectiveMode,
     policyRevision: effectiveRevision,
     providerKind: descriptor.providerKind,
@@ -267,6 +272,7 @@ export async function authorizeAndExecute<T>(
           time_created: now,
         })
         .run()
+      recordNestedOwnerInTransaction(db, request, now)
       const row = { ...automatic, id: ledgerEventID(), request_id: request.id, decision_slot: request.id, time_created: now }
       db.insert(PermissionLedgerTable).values(row).run()
       const decision = automatic.event_type === "denied" ? "deny" : "allow_once"
@@ -434,8 +440,57 @@ async function replyValidated(input: Reply & { userInput?: InteractionUserInput 
       : input.decision === "allow_project"
         ? "project"
         : "invocation"
+  const nestedParent =
+    request.parentToolCallID && request.parentToolName
+      ? { toolCallID: request.parentToolCallID, toolName: request.parentToolName }
+      : undefined
+  const nestedOwnerSession = nestedParent ? permissionSessionOwner(request) : undefined
+  const nestedLiveWaiter = nestedParent ? await hasLiveWaiter(request, nestedOwnerSession) : false
+
   let publication: Bus.Publication | undefined
+  let settledNestedStale = false
   const { settled, won, decision } = Database.immediateTransaction(db => {
+    if (nestedParent) {
+      const parentMessage = db
+        .select({ data: MessageTable.data })
+        .from(MessageTable)
+        .where(and(eq(MessageTable.id, request.messageID), eq(MessageTable.session_id, request.sessionID)))
+        .get()
+      const parentMessageCompleted = (parentMessage?.data as { time?: { completed?: number } } | undefined)?.time?.completed !== undefined
+      const parentOutcome = db
+        .select({ id: ToolPartOutcomeTable.id })
+        .from(ToolPartRequestTable)
+        .innerJoin(ToolPartOutcomeTable, eq(ToolPartOutcomeTable.request_part_id, ToolPartRequestTable.id))
+        .where(
+          and(
+            eq(ToolPartRequestTable.message_id, request.messageID),
+            eq(sql<string>`json_extract(${ToolPartRequestTable.data}, '$.callID')`, nestedParent.toolCallID),
+            eq(sql<string>`json_extract(${ToolPartRequestTable.data}, '$.tool')`, nestedParent.toolName),
+          ),
+        )
+        .get()
+      const promptOwner = SessionPromptOwner.currentInTransaction(db, request.sessionID)
+      const promptAlive =
+        Boolean(promptOwner) && observeProcessLiveness(promptOwner!.owner_occurrence_id) !== "dead_or_reused"
+      if (parentMessageCompleted || parentOutcome || (!nestedLiveWaiter && !promptAlive)) {
+        const terminated = settlePendingTerminationInTransaction(
+          db,
+          request,
+          "stale",
+          {
+            decision_scope: "invocation",
+            actor_id: "system",
+            reason:
+              "The parent run_script sandbox ended before this nested permission could be answered and cannot resume safely.",
+          },
+          nestedOwnerSession ?? { projectID: request.projectID, directory: Instance.directory },
+          "caller",
+        )
+        publication = terminated.publication
+        settledNestedStale = true
+        return { settled: terminated.settled, won: terminated.won, decision: "deny" as const }
+      }
+    }
     const result = settleDecisionInTransaction(db, request, eventType, {
       decision_scope: effectiveDecisionScope,
       actor_id: effectiveActorID,
@@ -457,7 +512,7 @@ async function replyValidated(input: Reply & { userInput?: InteractionUserInput 
     return result
   })
   const waiterCount = await deliverDecision(publication, request)
-  if (won && waiterCount === 0) {
+  if (won && waiterCount === 0 && !settledNestedStale) {
     await resumeRequest(request, { backgroundLoop: true })
   }
   const outcomeStatus =

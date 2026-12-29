@@ -1,4 +1,5 @@
 import { buildSandboxBootstrapJs } from "./run-script-bootstrap"
+import * as acorn from "acorn"
 import releaseVariant from "@jitl/quickjs-wasmfile-release-sync"
 import {
   newQuickJSWASMModuleFromVariant,
@@ -41,10 +42,125 @@ function instantiateQuickJS(wasmModule: WebAssembly.Module) {
   }))
 }
 
+type AstNode = {
+  type: string
+  start: number
+  end: number
+  async?: boolean
+  generator?: boolean
+  method?: boolean
+  body?: AstNode
+  value?: AstNode
+  [key: string]: unknown
+}
+
+function instrumentInnerAsyncFunctions(jsSource: string): string {
+  let ast: AstNode
+  try {
+    ast = acorn.parse(jsSource, { ecmaVersion: "latest", sourceType: "script" }) as unknown as AstNode
+  } catch {
+    return jsSource
+  }
+  // Find the single outer wrapper arrow `(async (tools) => { ... })` so we
+  // only wrap user-authored inner async functions, declarations, and methods.
+  const firstStmt = Array.isArray(ast.body) ? (ast.body[0] as AstNode | undefined) : undefined
+  const outerArrow =
+    firstStmt?.type === "ExpressionStatement" &&
+    firstStmt.expression &&
+    typeof firstStmt.expression === "object" &&
+    (firstStmt.expression as AstNode).type === "ArrowFunctionExpression"
+      ? (firstStmt.expression as AstNode)
+      : undefined
+
+  type Edit = { start: number; end: number; replacement: string; seq: number; side: "open" | "replace" | "close" }
+  const edits: Edit[] = []
+  let seq = 0
+  const methodValueNodes = new WeakSet<object>()
+
+  const visit = (node: unknown) => {
+    if (!node || typeof node !== "object") return
+    if (Array.isArray(node)) {
+      for (const child of node) visit(child)
+      return
+    }
+    const current = node as AstNode
+    if (
+      (current.type === "MethodDefinition" || (current.type === "Property" && current.method === true)) &&
+      current.value &&
+      current.value.type === "FunctionExpression" &&
+      current.value.async === true &&
+      current.value.generator !== true &&
+      current.value.body?.type === "BlockStatement"
+    ) {
+      methodValueNodes.add(current.value)
+      const header = jsSource.slice(current.start, current.value.body.start)
+      const asyncMatch = /\basync\b/.exec(header)
+      if (asyncMatch) {
+        const asyncStart = current.start + asyncMatch.index
+        const mySeq = seq++
+        edits.push({ start: asyncStart, end: asyncStart + asyncMatch[0].length, replacement: "", seq: mySeq, side: "replace" })
+        const body = current.value.body
+        edits.push({ start: body.start + 1, end: body.start + 1, replacement: " return __ptcTrackPromise((async () => {", seq: mySeq, side: "open" })
+        edits.push({ start: body.end - 1, end: body.end - 1, replacement: "})()); ", seq: mySeq, side: "close" })
+      }
+    } else if (
+      current.type === "FunctionDeclaration" &&
+      current.async === true &&
+      current.generator !== true &&
+      current.body?.type === "BlockStatement"
+    ) {
+      const header = jsSource.slice(current.start, current.body.start)
+      const asyncMatch = /\basync\b/.exec(header)
+      if (asyncMatch) {
+        const asyncStart = current.start + asyncMatch.index
+        const mySeq = seq++
+        edits.push({ start: asyncStart, end: asyncStart + asyncMatch[0].length, replacement: "", seq: mySeq, side: "replace" })
+        const body = current.body
+        edits.push({ start: body.start + 1, end: body.start + 1, replacement: " return __ptcTrackPromise((async () => {", seq: mySeq, side: "open" })
+        edits.push({ start: body.end - 1, end: body.end - 1, replacement: "})()); ", seq: mySeq, side: "close" })
+      }
+    } else if (
+      (current.type === "ArrowFunctionExpression" || current.type === "FunctionExpression") &&
+      current !== outerArrow &&
+      !methodValueNodes.has(current) &&
+      current.async === true &&
+      current.generator !== true
+    ) {
+      const mySeq = seq++
+      edits.push({ start: current.start, end: current.start, replacement: "__ptcTrackAsync(", seq: mySeq, side: "open" })
+      edits.push({ start: current.end, end: current.end, replacement: ")", seq: mySeq, side: "close" })
+    }
+
+    for (const [key, value] of Object.entries(current)) {
+      if (key === "start" || key === "end" || key === "type") continue
+      if (value && typeof value === "object") visit(value)
+    }
+  }
+
+  visit(ast)
+  if (edits.length === 0) return jsSource
+  // Apply right-to-left. At the same offset, outer openings must end up left of
+  // inner openings (apply inner first: higher seq first), while outer closings
+  // must end up right of inner closings (apply outer first: lower seq first).
+  edits.sort((a, b) => {
+    if (b.start !== a.start) return b.start - a.start
+    if (b.end !== a.end) return b.end - a.end
+    if (a.side === "open" && b.side === "open") return b.seq - a.seq
+    if (a.side === "close" && b.side === "close") return a.seq - b.seq
+    return a.side === "close" ? -1 : 1
+  })
+  let output = jsSource
+  for (const edit of edits) {
+    output = output.slice(0, edit.start) + edit.replacement + output.slice(edit.end)
+  }
+  return output
+}
+
 function compileSandboxUserFunction(userCode: string): string {
   const wrapped = `(async (tools) => {\n${userCode}\n})`
   try {
-    return transformTypeScript(wrapped, { transforms: ["typescript"] }).code
+    const transformed = transformTypeScript(wrapped, { transforms: ["typescript"] }).code
+    return instrumentInnerAsyncFunctions(transformed)
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error)
     throw new Error(`SyntaxError: ${detail}`)
@@ -142,7 +258,9 @@ async function executeSandbox(input: ScriptInput): Promise<SandboxOutcome> {
   let settleRpcHandle: QuickJSHandle | undefined
   let fireTimerHandle: QuickJSHandle | undefined
   let runUserFnHandle: QuickJSHandle | undefined
+  let takeUnhandledRejectionHandle: QuickJSHandle | undefined
   let userPromiseHandle: QuickJSHandle | undefined
+  let pendingUserOutcome: SandboxOutcome | undefined
 
   const { promise: outcomePromise, resolve: resolveOutcome } = Promise.withResolvers<SandboxOutcome>()
   const finish = (outcome: SandboxOutcome) => {
@@ -168,8 +286,38 @@ async function executeSandbox(input: ScriptInput): Promise<SandboxOutcome> {
     settleFromErrorDetail(dumpQuickJSError(vm, errorHandle))
   }
 
+  const checkUnhandledRejections = (): boolean => {
+    if (settled || !takeUnhandledRejectionHandle) return false
+    const result = vm.callFunction(takeUnhandledRejectionHandle, vm.undefined)
+    if (result.error) {
+      handleVmError(result.error)
+      return true
+    }
+    const obj = result.value
+    const foundHandle = vm.getProp(obj, "found")
+    const found = Boolean(vm.dump(foundHandle))
+    foundHandle.dispose()
+    if (!found) {
+      obj.dispose()
+      return false
+    }
+    const reasonHandle = vm.getProp(obj, "reason")
+    obj.dispose()
+    handleVmError(reasonHandle)
+    return true
+  }
+
+  const tryFinalizePendingOutcome = (): boolean => {
+    if (settled || !pendingUserOutcome) return false
+    if (pendingHostRpcs.size > 0 || runtime.hasPendingJob()) return false
+    if (checkUnhandledRejections()) return true
+    finish(pendingUserOutcome)
+    return true
+  }
+
   const checkIdleDeadlock = () => {
     if (settled) return
+    if (tryFinalizePendingOutcome()) return
     if (pendingHostRpcs.size === 0 && activeTimers.size === 0 && !runtime.hasPendingJob()) {
       if (userPromiseHandle) {
         runtime.setMemoryLimit(-1)
@@ -181,6 +329,7 @@ async function executeSandbox(input: ScriptInput): Promise<SandboxOutcome> {
         if (promiseState.type === "fulfilled") {
           const valueHandle = promiseState.value
           try {
+            if (checkUnhandledRejections()) return
             if (vm.typeof(valueHandle) === "undefined") {
               finish({ kind: "empty" })
             } else {
@@ -273,10 +422,10 @@ async function executeSandbox(input: ScriptInput): Promise<SandboxOutcome> {
         stderr.push(vm.getString(textHandle))
       })
       bindHostFn("resolveEmpty", () => {
-        finish({ kind: "empty" })
+        pendingUserOutcome ??= { kind: "empty" }
       })
       bindHostFn("resolveJson", (rawHandle) => {
-        finish({ kind: "json", raw: vm.getString(rawHandle) })
+        pendingUserOutcome ??= { kind: "json", raw: vm.getString(rawHandle) }
       })
       bindHostFn("unserializable", (detailHandle) => {
         finish({ kind: "unserializable", detail: vm.getString(detailHandle) })
@@ -344,6 +493,7 @@ async function executeSandbox(input: ScriptInput): Promise<SandboxOutcome> {
           settleRpcHandle = vm.getProp(bridgeObj, "settleRpc")
           fireTimerHandle = vm.getProp(bridgeObj, "fireTimer")
           runUserFnHandle = vm.getProp(bridgeObj, "runUserFn")
+          takeUnhandledRejectionHandle = vm.getProp(bridgeObj, "takeUnhandledRejection")
           bridgeObj.dispose()
 
           const userEval = vm.evalCode(compiledUserFn, "run_script.js")
@@ -386,6 +536,7 @@ async function executeSandbox(input: ScriptInput): Promise<SandboxOutcome> {
     settleRpcHandle?.dispose()
     fireTimerHandle?.dispose()
     runUserFnHandle?.dispose()
+    takeUnhandledRejectionHandle?.dispose()
     vm.dispose()
     runtime.dispose()
     // Only success waits for outstanding receipts. On failure the host needs

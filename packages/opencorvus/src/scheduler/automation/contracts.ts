@@ -184,6 +184,9 @@ export const AutomationRunningConflictError = NamedError.create(
   z.object({
     message: z.string(),
     automationID: z.string(),
+    fireID: z.string().optional(),
+    state: z.enum(["running", "retry_wait", "scheduled"]).optional(),
+    retryAt: z.number().int().nullable().optional(),
   }),
 )
 

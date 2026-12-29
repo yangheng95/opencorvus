@@ -220,7 +220,7 @@ export function GlobalAutomationRoutes() {
           ...errors(404),
           400: definitionBadRequest,
           409: {
-            description: "Observed definition changed, its execution is running, or the update request is bound to different inputs",
+            description: "Observed definition changed, its execution is running or waiting in retry_wait, or the update request is bound to different inputs",
             content: {
               "application/json": {
                 schema: resolver(z.union([

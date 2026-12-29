@@ -5,11 +5,12 @@ import { Identifier } from "@/id/id"
 import type * as Database from "@/storage/db-types"
 import { PermissionDecision } from "./decision"
 import { resultFromDurable } from "./execution-result"
-import { PermissionExecutionResultTable, PermissionLedgerTable } from "./permission.sql"
+import { PermissionExecutionResultTable, PermissionLedgerTable, PermissionNestedOwnerTable } from "./permission.sql"
 import { PermissionIdentity, PermissionRequest, type PermissionProviderKind } from "./types"
 
 type Row = typeof PermissionLedgerTable.$inferSelect
 type Result = typeof PermissionExecutionResultTable.$inferSelect
+type NestedOwner = typeof PermissionNestedOwnerTable.$inferSelect
 export type PermissionLedgerIntegrityReason =
   | "event_kind_invalid" | "event_shape_invalid" | "request_owner_missing" | "request_owner_conflict"
   | "request_identity_invalid" | "scope_version_unsupported" | "scope_material_invalid"
@@ -88,11 +89,16 @@ function fail(reason: PermissionLedgerIntegrityReason, requestID: string, rows: 
 
 type Material = {
   groups: Map<string, Row[]>; byID: Map<string, Row>; slots: Map<string, Row[]>; results: Map<string, Result>
+  nestedOwners: Map<string, NestedOwner>
   owners: Map<string, { requested: Row; request: PermissionRequest; rows: Row[] }>
 }
 
-function material(rows: Row[], results: Result[]): Material {
-  const value: Material = { groups: new Map(), byID: new Map(), slots: new Map(), results: new Map(), owners: new Map() }
+function material(rows: Row[], results: Result[], nestedOwners: NestedOwner[] = []): Material {
+  const value: Material = {
+    groups: new Map(), byID: new Map(), slots: new Map(), results: new Map(),
+    nestedOwners: new Map(nestedOwners.map(owner => [owner.request_id, owner])),
+    owners: new Map(),
+  }
   const starts = new Map<string, Row>(), outcomes = new Map<string, Row>()
   for (const row of rows) {
     if (value.byID.has(row.id)) fail("event_shape_invalid", row.request_id, [row], "id")
@@ -168,9 +174,12 @@ function requestOwner(data: Material, requestID: string): { requested: Row; requ
   })
   const taskGrantEligible =
     Boolean(requested.task_id) && (requested.scope_version !== "3" || requested.scope.grant_key !== null)
+  const nested = data.nestedOwners.get(requestID)
   const request = PermissionRequest.safeParse({ id: requestID, projectID: requested.project_id,
     taskID: requested.task_id ?? undefined, sessionID: requested.session_id, messageID: requested.message_id,
-    toolCallID: requested.tool_call_id, mode: requested.mode, policyRevision: requested.policy_revision,
+    toolCallID: requested.tool_call_id,
+    ...(nested ? { parentToolCallID: nested.parent_tool_call_id, parentToolName: nested.parent_tool_name } : {}),
+    mode: requested.mode, policyRevision: requested.policy_revision,
     providerKind: requested.provider_kind, providerID: requested.provider_id, providerDigest: requested.provider_digest,
     toolName: requested.tool_name, effectClass: requested.effect_class, scopeVersion: requested.scope_version,
     scope: requested.scope, fingerprint: requested.fingerprint, summary: requested.summary,
@@ -339,7 +348,11 @@ function qualifyRequestGraph(data: Material, requestID: string): PermissionReque
 
 export function validateCurrentPermissionLedger(db: Database.TxOrDb): void {
   const rows = db.select().from(PermissionLedgerTable).orderBy(sql`rowid`).all()
-  const data = material(rows, db.select().from(PermissionExecutionResultTable).all())
+  const data = material(
+    rows,
+    db.select().from(PermissionExecutionResultTable).all(),
+    db.select().from(PermissionNestedOwnerTable).all(),
+  )
   for (const requestID of data.groups.keys()) qualifyRequestGraph(data, requestID)
 }
 
@@ -361,7 +374,9 @@ export function readPermissionRequestFacts(db: Database.TxOrDb, requestID: strin
     }
     const attempts = [...new Set(rows.flatMap(row => row.attempt_id ? [row.attempt_id] : [])), permissionAttemptIdentity(requestID)]
     const results = tx.select().from(PermissionExecutionResultTable).where(inArray(PermissionExecutionResultTable.attempt_id, attempts)).all()
-    const data = material(rows, results)
+    const requestIDs = [requestID, ...sourceRequests]
+    const nestedOwners = tx.select().from(PermissionNestedOwnerTable).where(inArray(PermissionNestedOwnerTable.request_id, requestIDs)).all()
+    const data = material(rows, results, nestedOwners)
     // A source grant is a direct-slot owner. Its complete graph must satisfy
     // the same rules; qualifying those fixed-depth groups needs no recursive reads.
     for (const sourceRequest of sourceRequests) qualifyRequestGraph(data, sourceRequest)

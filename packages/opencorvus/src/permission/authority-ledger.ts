@@ -3,7 +3,7 @@ import { Bus } from "@/bus"
 import { Database, and, desc, eq, sql } from "@/storage/db"
 import { alias } from "drizzle-orm/sqlite-core"
 import { isDeepStrictEqual } from "node:util"
-import { PermissionExecutionResultTable, PermissionLedgerTable } from "./permission.sql"
+import { PermissionExecutionResultTable, PermissionLedgerTable, PermissionNestedOwnerTable } from "./permission.sql"
 import { SessionTable } from "@/session/session.sql"
 import { SessionEventLog } from "@/session/event-log"
 import { assertSessionDeletionAdmissionInTransaction } from "@/session/deletion-cleanup"
@@ -35,6 +35,23 @@ export function rowBase(request: Request) {
   }
 }
 
+export function recordNestedOwnerInTransaction(
+  db: Database.TxOrDb,
+  request: Request,
+  timeCreated: number,
+): void {
+  if (!request.parentToolCallID || !request.parentToolName) return
+  db.insert(PermissionNestedOwnerTable)
+    .values({
+      request_id: request.id,
+      parent_tool_call_id: request.parentToolCallID,
+      parent_tool_name: request.parentToolName,
+      time_created: timeCreated,
+    })
+    .onConflictDoNothing()
+    .run()
+}
+
 export function appendEvent(
   request: Request,
   eventType: LedgerRow["event_type"],
@@ -50,7 +67,9 @@ export function appendEvent(
   }
   return Database.immediateTransaction((db) => {
     if (eventType === "requested") assertSessionDeletionAdmissionInTransaction(db, request.sessionID)
-    return db.insert(PermissionLedgerTable).values(row).returning().get()
+    const inserted = db.insert(PermissionLedgerTable).values(row).returning().get()
+    if (eventType === "requested") recordNestedOwnerInTransaction(db, request, inserted.time_created)
+    return inserted
   })
 }
 

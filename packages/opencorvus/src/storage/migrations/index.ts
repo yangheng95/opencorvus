@@ -1,4 +1,5 @@
 import { QUICK_NOTE_REVISION_V41_DDL } from "./quick-note-revision-v41"
+import { PERMISSION_NESTED_OWNER_V42_SQL } from "./permission-nested-owner-v42"
 import { PEER_CHANGE_RETIREMENT_V40_SQL } from "./peer-change-retirement-v40"
 import { DELETION_AND_PROTOCOL_INDEXES_V39_DDL } from "./deletion-and-protocol-indexes-v39"
 import { DISPATCH_CANCELLED_OUTCOME_V38_DDL } from "./dispatch-cancelled-outcome-v38"
@@ -267,5 +268,10 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
     version: 41,
     name: "Add optimistic concurrency revision counter to QuickNote entries",
     sql: QUICK_NOTE_REVISION_V41_DDL,
+  },
+  {
+    version: 42,
+    name: "Persist owning parent ToolPart identity for nested permission requests",
+    sql: PERMISSION_NESTED_OWNER_V42_SQL,
   },
 ]

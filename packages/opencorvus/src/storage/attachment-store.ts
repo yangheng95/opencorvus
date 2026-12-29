@@ -490,7 +490,15 @@ export namespace AttachmentStore {
         }
         throw error
       }
-      const handle = await fs.open(abs, "r")
+      let handle: fs.FileHandle
+      try {
+        handle = await fs.open(abs, "r")
+      } catch (error) {
+        if (hasNodeErrorCode(error, "ENOENT") || hasNodeErrorCode(error, "ENOTDIR")) {
+          throw new NotFoundError({ message: `Attachment not found: ${input.url}` })
+        }
+        throw error
+      }
       let bytes: Buffer
       try {
         const before = await handle.stat()

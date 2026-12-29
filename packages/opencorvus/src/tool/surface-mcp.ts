@@ -173,7 +173,7 @@ export function createMcpSurface(
         readonly: mcpAuthorityBinding.readOnlyHint === true,
         description: typeof item.description === "string" ? item.description : undefined,
         ...(mcpInputSchema ? { inputSchema: mcpInputSchema } : {}),
-        async invoke(rawArgs, bridgedCallID, abort) {
+        async invoke(rawArgs, bridgedCallID, abort, parentOwner) {
           const hook = { tool: key, sessionID: input.session.id, callID: bridgedCallID, abortSignal: abort }
           const args = await triggerToolBeforeHook({ ...hook, args: rawArgs })
           return runWithMcpAppFailureGuard({
@@ -184,6 +184,7 @@ export function createMcpSurface(
               const result = await PermissionAuthority.authorizeAndExecute(
                 {
                   projectID, sessionID: hook.sessionID, messageID, toolCallID: bridgedCallID,
+                  ...(parentOwner ? { parentToolCallID: parentOwner.toolCallID, parentToolName: parentOwner.toolName } : {}),
                   providerKind: mcpProviderKind,
                   providerID: mcpAuthorityBinding.serverID,
                   providerDigest: `${mcpAuthorityBinding.configDigest}:${mcpAuthorityBinding.toolDigest}`,
