@@ -372,6 +372,7 @@
   align-self: auto;
   justify-self: auto;
   width: 100%;
+  min-block-size: max-content;
   max-block-size: none;
   min-width: 0;
   z-index: var(--ui-z-raised);

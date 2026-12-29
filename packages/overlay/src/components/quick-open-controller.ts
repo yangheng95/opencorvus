@@ -171,6 +171,7 @@ export function createQuickOpenController() {
 
   function onPointerMove(event: PointerEvent) {
     if (event.pointerType === "touch" || !disclosure.open()) return
+    if (optionIndex(document.activeElement) !== undefined) return
     const { clientX: x, clientY: y } = event
     // Keep the last coordinates across query changes and result reordering. On first
     // entry the event's delta distinguishes actual movement from a stationary pointer.

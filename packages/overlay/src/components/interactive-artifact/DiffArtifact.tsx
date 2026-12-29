@@ -348,7 +348,13 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
       return next
     }
 
-    const initialMode = resolveDiffArtifactLayoutMode(viewport?.clientWidth ?? 0)
+    const readUiScale = (el?: HTMLElement | null) => {
+      const target = el ?? document.documentElement
+      const raw = Number.parseFloat(getComputedStyle(target).getPropertyValue("--ui-scale"))
+      return Number.isFinite(raw) && raw > 0 ? raw : 1
+    }
+
+    const initialMode = resolveDiffArtifactLayoutMode(viewport?.clientWidth ?? 0, readUiScale(viewport))
     setLayoutMode(initialMode)
     mounted = mountEditors(initialMode)
 
@@ -367,7 +373,7 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
       if (!scrollContainer.isConnected || !mounted) return
       const width = scrollContainer.clientWidth
       if (width <= 0) return
-      const nextMode = resolveDiffArtifactLayoutMode(width)
+      const nextMode = resolveDiffArtifactLayoutMode(width, readUiScale(scrollContainer))
       if (nextMode === mounted.mode) return
       const previous = mounted
       const activeEl = document.activeElement
@@ -398,6 +404,10 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
       restore?.schedule()
     })
     observer.observe(scrollContainer)
+    const scaleObserver = new MutationObserver(() => syncLayoutMode())
+    scaleObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["style", "data-ui-scale"] })
+    window.addEventListener("resize", syncLayoutMode, { signal: lifetime.signal })
+    lifetime.signal.addEventListener("abort", () => scaleObserver.disconnect(), { once: true })
     if (initialPosition) {
       restore.schedule()
     }

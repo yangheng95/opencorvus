@@ -283,12 +283,6 @@ export function MissionBoard(props: MissionBoardProps) {
         target={editingDraft()}
         displayTitle={editingDraft() ? missionDisplayTitle(editingDraft()!) : undefined}
         projectLabel={editingDraftProjectLabel()}
-        returnFocusTarget={() => {
-          if (refs.openSavedDraftButton?.isConnected) return refs.openSavedDraftButton
-          const searchInput = document.querySelector<HTMLElement>('[data-ui="mission-board-search"] input:not(:disabled)')
-          if (searchInput?.isConnected) return searchInput
-          return refs.createButton?.isConnected ? refs.createButton : null
-        }}
         onClose={() => setEditingDraft(null)}
         onSave={saveDraftEdit}
       />

@@ -184,7 +184,10 @@ export function createMissionBoardModel(props: MissionBoardProps) {
     return Array.from(lanesElement.querySelectorAll<HTMLButtonElement>('button[data-ui="mission-board-card-open"]:enabled'))
   }, {
     returnToSearch: () => searchInput,
-    pageViewport: (action) => layout() === "list" ? lanesElement : action.closest<HTMLElement>(".mission-board-lane__cards"),
+    pageViewport: (action) =>
+      layout() === "list"
+        ? (action.closest<HTMLElement>(".mission-board") ?? lanesElement)
+        : action.closest<HTMLElement>(".mission-board-lane__cards"),
     pageRow: (action) => action.closest<HTMLElement>('[data-ui="mission-board-card"]'),
   })
   const laneMissions = (lane: MissionBoardLane) => visibleMissions().filter((mission) => mission.boardLane === lane)

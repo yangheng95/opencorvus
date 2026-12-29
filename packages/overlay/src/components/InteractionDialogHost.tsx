@@ -92,10 +92,7 @@ export function InteractionDialogHost(props: { deferred: boolean }) {
       }
       const card = dialog.querySelector<HTMLElement>(".interaction-card")
       if (!card?.isConnected) return
-      const preferred =
-        visible()?.type === "permission"
-          ? card.querySelector<HTMLElement>('[data-interaction-initial-focus="true"]') ?? card
-          : undefined
+      const preferred = visible()?.type === "permission" ? card : undefined
       if (preferred?.isConnected) {
         preferred.focus({ preventScroll: true })
         return
@@ -124,12 +121,15 @@ export function InteractionDialogHost(props: { deferred: boolean }) {
       overlayClass="interaction-dialog-backdrop"
       title={<Show when={visible()}>{it => <span>{titleText(it())}</span>}</Show>}
       formClass="interaction-dialog-form"
+      onOpenAutoFocus={(event) => {
+        if (visible()?.type !== "permission") return
+        event.preventDefault()
+        const card = document.querySelector<HTMLElement>("#interactionDialog .interaction-card")
+        card?.focus({ preventScroll: true })
+      }}
       initialFocusTarget={
         visible()?.type === "permission"
-          ? () =>
-              document.querySelector<HTMLElement>(
-                '#interactionDialog [data-interaction-initial-focus="true"], #interactionDialog .interaction-card',
-              )
+          ? () => document.querySelector<HTMLElement>("#interactionDialog .interaction-card")
           : undefined
       }
       onClose={() => {

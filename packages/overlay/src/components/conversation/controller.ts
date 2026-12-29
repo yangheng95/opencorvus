@@ -311,7 +311,7 @@ export function createConversationController(props: ConversationProps): Conversa
     const stopNativeTooltips = suppressMessageNativeTooltips(el)
     syncComposerClearance()
     const composerObserver = new ResizeObserver(composerClearanceOnFrame.schedule)
-    composerObserver.observe(composerMount)
+    composerObserver.observe(composerMount, { box: "border-box" })
     // Conversation is rendered directly into an existing `.chat-scroll`
     // host owned by main.tsx. The host remains the
     // single scroll container while `virtua` owns only the virtualized

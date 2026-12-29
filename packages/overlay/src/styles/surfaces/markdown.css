@@ -579,6 +579,16 @@ a[data-api-resource-url][aria-busy="true"],
   color: inherit;
 }
 
+.md-math--inline {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  vertical-align: middle;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--session-scrollbar-track);
+}
+
 .md-math--block {
   margin: var(--ui-gap-md) 0;
   overflow-x: auto;

@@ -43,6 +43,7 @@ import {
 import { ComboboxControl } from "./ui/ComboboxControl"
 import { Icon } from "./ui/Icon"
 import { Button } from "./ui/Button"
+import { missionCardMatchExcerpt } from "./mission-card-summary"
 import { Feedback } from "./ui/Feedback"
 import {
   type Command, type CommandPaletteProps, createPaletteCommands, type PaletteLedgerRow,
@@ -530,8 +531,8 @@ export function CommandPalette(props: CommandPaletteProps) {
               <span class="cmdk-item-project">
                 <Show when={command.pendingMissionRequest}>
                   {(request) => (
-                    <span class="cmdk-item-draft">
-                      {t("mission_board.create.manual_draft")} · <bdi>{request()}</bdi>
+                    <span class="cmdk-item-draft" title={request()}>
+                      {t("mission_board.create.manual_draft")} · <bdi>{missionCardMatchExcerpt(request(), query()) ?? request()}</bdi>
                     </span>
                   )}
                 </Show>

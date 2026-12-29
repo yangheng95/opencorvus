@@ -590,9 +590,11 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
     <SettingsPanel ref={panelElement} data-ui="archive-panel" aria-busy={loading() || !!busyID() ? "true" : undefined}>
       <Show when={feedback()}>
         {(result) => (
-          <Feedback tone={result().tone} title={result().title} details={result().details}>
-            {result().message}
-          </Feedback>
+          <div class="archive-feedback-sticky">
+            <Feedback tone={result().tone} title={result().title} details={result().details}>
+              {result().message}
+            </Feedback>
+          </div>
         )}
       </Show>
       <For each={Array.from(unconfirmedDeletions().keys())}>
