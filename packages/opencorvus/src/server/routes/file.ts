@@ -35,52 +35,62 @@ const searchQueryErrors = {
   500: fileMutationErrors[500],
 }
 
-export function splitGlobQuery(raw: string | undefined): string[] | undefined {
-  if (!raw) return undefined
-  const parts: string[] = []
-  let current = ""
-  let braceDepth = 0
-  let inBracket = false
+// Escaped pairs and bracket classes stay intact in both splitting and compilation.
+function* globAtoms(raw: string) {
   let bracketStart = -1
   for (let i = 0; i < raw.length; i += 1) {
     const ch = raw[i]!
     if (ch === "\\" && i + 1 < raw.length) {
       const next = raw[i + 1]!
       if (next === "," || next === "{" || next === "}" || next === "[" || next === "]" || next === "\\") {
-        current += ch + next
+        if (bracketStart === -1) yield ch + next
         i += 1
         continue
       }
     }
-    if (inBracket) {
-      current += ch
+    if (bracketStart !== -1) {
       const rel = i - bracketStart
       const negated = raw[bracketStart + 1] === "!" || raw[bracketStart + 1] === "^"
       const canClose = rel > (negated ? 2 : 1)
-      if (ch === "]" && canClose) inBracket = false
+      if (ch === "]" && canClose) {
+        yield raw.slice(bracketStart, i + 1)
+        bracketStart = -1
+      }
       continue
     }
-    if (ch === "[") {
-      inBracket = true
-      bracketStart = i
-      current += ch
-    } else if (ch === "{") {
-      braceDepth += 1
-      current += ch
-    } else if (ch === "}") {
-      braceDepth = Math.max(0, braceDepth - 1)
-      current += ch
-    } else if (ch === "," && braceDepth === 0) {
+    if (ch === "[") bracketStart = i
+    else yield ch
+  }
+  if (bracketStart !== -1) yield raw.slice(bracketStart)
+}
+
+export function splitGlobQuery(raw: string | undefined): string[] | undefined {
+  if (!raw) return undefined
+  const parts: string[] = []
+  let current = ""
+  let braceDepth = 0
+  for (const atom of globAtoms(raw)) {
+    if (atom === "{") braceDepth += 1
+    if (atom === "}") braceDepth = Math.max(0, braceDepth - 1)
+    if (atom === "," && braceDepth === 0) {
       const trimmed = current.trim()
       if (trimmed) parts.push(trimmed)
       current = ""
     } else {
-      current += ch
+      current += atom
     }
   }
   const tail = current.trim()
   if (tail) parts.push(tail)
   return parts.length > 0 ? parts : undefined
+}
+
+function compileGlobQuery(raw: string | undefined) {
+  return splitGlobQuery(raw)?.map((token) => {
+    if (!token.includes("\\,")) return token
+    // Protect literal commas before search normalizes Windows separators.
+    return Array.from(globAtoms(token), (atom) => atom === "\\," ? "[,]" : atom).join("")
+  })
 }
 
 const initializeFileMutationPlugins = createMiddleware(async (_c, next) => {
@@ -124,7 +134,7 @@ export const FileRoutes = lazy(() =>
       ),
       async (c) => {
         const query = c.req.valid("query")
-        const globs = splitGlobQuery(query.glob)
+        const globs = compileGlobQuery(query.glob)
         const scopedPath = await resolveScopedSearchPath(query.path)
         const result = await Ripgrep.searchHost({
           cwd: Instance.directory,
@@ -205,7 +215,7 @@ export const FileRoutes = lazy(() =>
       validator("json", ReplaceRequest),
       async (c) => {
         const input = c.req.valid("json")
-        return c.json(await planReplace(input, Instance.directory, splitGlobQuery(input.glob), c.req.raw.signal))
+        return c.json(await planReplace(input, Instance.directory, compileGlobQuery(input.glob), c.req.raw.signal))
       },
     )
     .post(

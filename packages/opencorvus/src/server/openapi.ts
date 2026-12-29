@@ -6,7 +6,11 @@ import { DirectoryIntegrityError, GitDiscoveryError } from "@/project/project-co
 import { PluginInitializationUnavailableError } from "@/config/candidate-error"
 import { NotFoundError } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
-import { CreateFailedError as WorktreeCreateFailedError } from "@/worktree/contracts"
+import {
+  CreateFailedError as WorktreeCreateFailedError,
+  ResetFailedError as WorktreeResetFailedError,
+  WorktreeUnmergedError,
+} from "@/worktree/contracts"
 import { projectRouteContextKind } from "./project-route-context"
 import { jsonBodyRequired } from "./validator"
 import { OverlayUI } from "./overlay-ui"
@@ -211,6 +215,8 @@ const invalidDirectory = badRequestBranch(Filesystem.InvalidDirectoryError, "Inv
 const directoryIntegrity = badRequestBranch(DirectoryIntegrityError, "Invalid or missing project directory")
 const gitDiscovery = badRequestBranch(GitDiscoveryError, "Project Git discovery failed")
 const worktreeCreation = badRequestBranch(WorktreeCreateFailedError, "Worktree creation failed")
+const worktreeUnmerged = badRequestBranch(WorktreeUnmergedError, "Worktree has unmerged commits")
+const worktreeReset = badRequestBranch(WorktreeResetFailedError, "Worktree reset failed")
 const pluginInitializationUnavailable = badRequestBranch(
   PluginInitializationUnavailableError,
   "Plugin initialization temporarily unavailable",
@@ -364,7 +370,7 @@ function schemaIncludesRef(
 }
 
 function mergeResponseSchemaBranch(
-  statusCode: "400" | "404" | "503",
+  statusCode: "400" | "404" | "409" | "503",
   operation: OpenAPIOperation,
   spec: OpenAPISpecWithPaths,
   branch: { name: string; ref: string; schema: Record<string, unknown>; description: string; matchNamed?: boolean },
@@ -457,6 +463,8 @@ function addProjectContracts<T extends OpenAPISpecWithPaths>(spec: T) {
       if (id === "worktree.create" || id === "session.provision" || id === "session.fork") {
         mergeBadRequestSchemaBranch(operation, spec, worktreeCreation)
       }
+      if (id === "worktree.remove") mergeResponseSchemaBranch("409", operation, spec, worktreeUnmerged)
+      if (id === "worktree.reset") mergeBadRequestSchemaBranch(operation, spec, worktreeReset)
       const required = routeRequiresProjectDirectory(routePath, method)
       const taskRead = isTaskRecordReadRoute(routePath, method)
       const attachmentRead = id === "attachment.reference" || id === "attachment.get"

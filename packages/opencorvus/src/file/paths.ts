@@ -2,10 +2,12 @@ import path from "path"
 import fs from "fs"
 import ignore from "ignore"
 import { Filesystem } from "../util/filesystem"
+import { hostGit } from "../util/git"
 import { physicalEntryIdentity, readFileEntry, sameFileEntry } from "../util/file-entry"
 import { filePositionKey, walkFileAccess } from "../util/file-access"
 import { verifyRelocationTargets, type RelocationTree } from "../util/file-relocation"
 import { Instance } from "../project/instance"
+import { createInstanceState } from "../project/instance-state"
 import { Project } from "../project/project"
 import { classifyEntryBasename } from "@opencorvus-ai/util/entry-basename"
 import { log, UploadInvalidNameError, InvalidPathError, UploadFile, UploadInvalidContentError, UploadConflictError, ConflictError, EntryNotFoundError, Node, DeleteRequest, EntryChangedError } from "./contracts"
@@ -731,7 +733,19 @@ export async function validateCopiedTree(source: string, target: string): Promis
   }
 }
 
-const IGNORE_FILE_NAMES = [".gitignore", ".ignore", ".rgignore"] as const
+const IGNORE_FILE_NAMES = [".rgignore", ".ignore", ".gitignore"] as const
+
+// Resolve linked Git metadata once per instance. Always read the current rules.
+const gitExcludePath = createInstanceState(
+  async () => {
+    const cwd = Instance.worktree
+    const result = await hostGit(["rev-parse", "--git-path", "info/exclude"], { cwd, timeoutProfile: "fast" })
+    if (result.exitCode !== 0) throw new Error("Cannot resolve Git info/exclude: " + result.stderr.toString().trim())
+    return path.resolve(cwd, result.text().replace(/\r?\n$/, ""))
+  },
+  undefined,
+  "file-git-exclude-path",
+)
 
 export async function createIgnoreMatcher(parentPath: string): Promise<(fullPath: string, directory: boolean) => boolean> {
   if (!Project.isGitRepo(Instance.directory)) return () => false
@@ -766,8 +780,6 @@ export async function createIgnoreMatcher(parentPath: string): Promise<(fullPath
     return coordinate === "" ? null : coordinate.replace(/\\/g, "/")
   }
 
-  // Load .gitignore, .ignore, and .rgignore hierarchically from worktree root down
-  // to the target parent directory, matching Git and ripgrep precedence.
   const parentCoordinate = coordinateFor(parent)
   const dirPrefixes = [""]
   if (parentCoordinate) {
@@ -779,24 +791,21 @@ export async function createIgnoreMatcher(parentPath: string): Promise<(fullPath
   }
 
   const layers: Array<{ prefix: string; matcher: ReturnType<typeof ignore> }> = []
-  for (const prefix of dirPrefixes) {
-    const dirOnDisk = prefix ? path.join(Instance.worktree, ...prefix.split("/")) : Instance.worktree
-    let hasRules = false
-    const matcher = ignore()
-    for (const name of IGNORE_FILE_NAMES) {
-      try {
-        const text = await Filesystem.readText(path.join(dirOnDisk, name))
-        if (text.length > 0) {
-          matcher.add(text)
-          hasRules = true
-        }
-      } catch (error) {
-        const code = (error as NodeJS.ErrnoException | undefined)?.code
-        if (code !== "ENOENT" && code !== "ENOTDIR") throw error
-      }
+  async function loadRules(prefix: string, file: string) {
+    try {
+      const text = await Filesystem.readText(file)
+      if (text) layers.push({ prefix, matcher: ignore({ ignorecase: false }).add(text) })
+    } catch (error) {
+      if (!isMissingPathError(error)) throw error
     }
-    if (hasRules) layers.push({ prefix, matcher })
   }
+
+  // ripgrep chooses the family first, then the nearest matching file in that family.
+  dirPrefixes.reverse()
+  for (const name of IGNORE_FILE_NAMES) {
+    for (const prefix of dirPrefixes) await loadRules(prefix, path.join(worktree, prefix, name))
+  }
+  await loadRules("", await gitExcludePath())
 
   if (layers.length === 0) return () => false
 
@@ -812,7 +821,6 @@ export async function createIgnoreMatcher(parentPath: string): Promise<(fullPath
   }
 
   const evaluateLayers = (coordinate: string, directory: boolean): boolean => {
-    let ignored = false
     for (const { prefix, matcher } of layers) {
       let rel: string
       if (prefix === "") {
@@ -824,10 +832,9 @@ export async function createIgnoreMatcher(parentPath: string): Promise<(fullPath
       }
       if (!rel) continue
       const result = matcher.test(directory ? `${rel}/` : rel)
-      if (result.ignored) ignored = true
-      else if (result.unignored) ignored = false
+      if (result.ignored || result.unignored) return result.ignored
     }
-    return ignored
+    return false
   }
 
   return (fullPath, directory) => {

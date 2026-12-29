@@ -4,6 +4,10 @@ import { isDeepStrictEqual } from "node:util"
 import { realpathSync, statSync } from "node:fs"
 import { readFile, stat } from "node:fs/promises"
 import path from "node:path"
+import { Bus } from "@/bus"
+import * as File from "@/file/contracts"
+import { FileWatcher } from "@/file/watcher"
+import { ProjectInstanceContext } from "@/project/instance-context"
 import { createInstanceState } from "@/project/instance-state"
 import { Filesystem } from "@/util/filesystem"
 import { which } from "@/util/which"
@@ -118,9 +122,30 @@ function canonicalWorkspaceKey(workspaceRoot: string): string {
   }
 }
 
+const scriptProjectFiles = new Set(["tsconfig.json", "jsconfig.json", ".gitignore"])
+
 const workspaceCleanupState = createInstanceState(
-  () => ({ workspaces: new Set<string>() }),
+  () => {
+    const workspaces = new Set<string>()
+    const directory = ProjectInstanceContext.use().directory
+    const invalidate = (base: string, file: string) => {
+      const absolute = Filesystem.normalizeForCompare(path.resolve(base, file))
+      if (!scripts.supportsScript(absolute) && !scriptProjectFiles.has(path.basename(absolute))) return
+      for (const root of workspaces) {
+        if (Filesystem.contains(root, absolute)) scripts.disposeWorkspace(root)
+      }
+    }
+    const unsubscribeEdited = Bus.subscribe(File.Event.Edited, ({ properties }) => {
+      invalidate(properties.processAuthority.cwd, properties.file)
+    })
+    const unsubscribeWatcher = Bus.subscribe(FileWatcher.Event.Updated, ({ properties }) => {
+      invalidate(directory, properties.file)
+    })
+    return { workspaces, unsubscribeEdited, unsubscribeWatcher }
+  },
   async (state) => {
+    state.unsubscribeEdited()
+    state.unsubscribeWatcher()
     await settleWorkspaces(state.workspaces)
     state.workspaces.clear()
   },
@@ -128,11 +153,9 @@ const workspaceCleanupState = createInstanceState(
 )
 
 function registerWorkspaceForInstanceCleanup(workspaceRoot: string) {
-  try {
-    workspaceCleanupState().workspaces.add(canonicalWorkspaceKey(workspaceRoot))
-  } catch {
-    // Called outside an active Instance context; idle sweep and disposeAll handle cleanup.
-  }
+  if (!ProjectInstanceContext.tryUse()) return
+  // Embedded services use the logical workspace path, including directory aliases.
+  workspaceCleanupState().workspaces.add(Filesystem.normalizeForCompare(workspaceRoot))
 }
 
 function clientKey(workspaceRoot: string, serverID: string): string {
@@ -643,7 +666,7 @@ function hasContainedCanonicalAncestor(root: string, absolute: string): boolean 
 async function resolveWorkspaceProblemFile(
   root: string,
   file: string,
-): Promise<{ kind: "file"; absolute: string; relative: string } | { kind: "missing"; relative: string }> {
+): Promise<{ kind: "file" | "missing"; absolute: string; relative: string }> {
   const normalized = normalizeEditorRelativePath(file)
   const absolute = path.resolve(root, normalized)
   if (!Filesystem.contains(root, absolute)) {
@@ -654,7 +677,7 @@ async function resolveWorkspaceProblemFile(
     info = await stat(absolute)
   } catch (error) {
     if (isMissingPathError(error) && hasContainedCanonicalAncestor(root, absolute)) {
-      return { kind: "missing", relative: normalized }
+      return { kind: "missing", absolute, relative: normalized }
     }
     throw new EditorPathError("Expected a file inside the workspace")
   }
@@ -824,12 +847,17 @@ async function definitionForEditor(input: EditorPosition) {
 async function workspaceProblems(input: EditorWorkspace & { paths?: string[]; limit?: number }) {
   const { workspaceRoot, config } = input
   const requested = input.paths ?? []
-  const resolved = await Promise.all(requested.map((file) => resolveWorkspaceProblemFile(workspaceRoot, file)))
-  const existing = resolved.filter(
-    (item): item is { kind: "file"; absolute: string; relative: string } => item.kind === "file",
-  )
+  const targets = await Promise.all(requested.map((file) => resolveWorkspaceProblemFile(workspaceRoot, file)))
+  const seen = new Set<string>()
+  const resolved = targets.filter((item) => {
+    const key = Filesystem.normalizeForCompare(item.absolute)
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+  const existing = resolved.filter((item) => item.kind === "file")
   const missingSkipped = resolved
-    .filter((item): item is { kind: "missing"; relative: string } => item.kind === "missing")
+    .filter((item) => item.kind === "missing")
     .map((item) => ({ path: item.relative, reason: "unavailable" as const }))
   if (!enabled(config)) {
     return {
@@ -862,6 +890,8 @@ async function workspaceProblems(input: EditorWorkspace & { paths?: string[]; li
     signal: input.signal,
     idle: (config && config.idle_timeout_ms) || DEFAULT_IDLE_TIMEOUT_MS,
     async inspect(file) {
+      await new Promise<void>((resolve) => setImmediate(resolve))
+      input.signal?.throwIfAborted()
       const ext = path.extname(file)
       if (!servers.has(ext)) servers.set(ext, findServerForFile(file, config, which, workspaceRoot) ?? null)
       const relative = scripts.workspaceRelative(workspaceRoot, file) ?? path.relative(workspaceRoot, file).replace(/\\/g, "/")
