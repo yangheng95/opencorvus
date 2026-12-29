@@ -177,19 +177,35 @@ export const mergeHeaders = (...headers: Array<Required<Config>["headers"] | und
       continue
     }
 
-    const iterator = header instanceof Headers ? headersEntries(header) : Object.entries(header)
+    const iterator: Array<[string, unknown]> =
+      header instanceof Headers
+        ? headersEntries(header)
+        : Array.isArray(header)
+          ? (header as Array<[string, string]>)
+          : Object.entries(header)
+    const seenKeys = new Set<string>()
 
     for (const [key, value] of iterator) {
+      const normalizedKey = key.toLowerCase()
       if (value === null) {
         mergedHeaders.delete(key)
+        seenKeys.delete(normalizedKey)
       } else if (Array.isArray(value)) {
+        if (!seenKeys.has(normalizedKey)) {
+          mergedHeaders.delete(key)
+          seenKeys.add(normalizedKey)
+        }
         for (const v of value) {
           mergedHeaders.append(key, v as string)
         }
       } else if (value !== undefined) {
-        // assume object headers are meant to be JSON stringified, i.e., their
-        // content value in OpenAPI specification is 'application/json'
-        mergedHeaders.set(key, typeof value === "object" ? JSON.stringify(value) : (value as string))
+        const serialized = typeof value === "object" ? JSON.stringify(value) : String(value)
+        if (seenKeys.has(normalizedKey)) {
+          mergedHeaders.append(key, serialized)
+        } else {
+          mergedHeaders.set(key, serialized)
+          seenKeys.add(normalizedKey)
+        }
       }
     }
   }

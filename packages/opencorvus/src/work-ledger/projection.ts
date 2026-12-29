@@ -26,7 +26,13 @@ import { sideChatIdentity } from "@/chat/side-chat-identity"
 import { sessionForkLineage } from "@/session/fork-lineage"
 import { basenameOfPath } from "@/artifact-space/classify"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
-import { type WorkLedgerTopRowCandidate, type WorkLedgerListInput, topRowCandidates } from "./candidate-query"
+import {
+  type WorkLedgerTopRowCandidate,
+  type WorkLedgerListInput,
+  type WorkLedgerDisambiguatorMaps,
+  topRowCandidates,
+  workLedgerDisambiguatorMapsInTransaction,
+} from "./candidate-query"
 export { canonicalForkSearchPattern } from "./candidate-query"
 
 type WorkLedgerListValue = z.infer<typeof WorkLedgerList>
@@ -252,7 +258,13 @@ export async function readWorkLedgerSelection(input: { kind: "task" | "session";
     if (input.kind === "task") {
       const task = findTask(input.id)
       if (!task || task.project_id !== Instance.project.id) throw unavailable()
-      const row = workLedgerTaskFromTaskID(task.id, pendingInteractionCounts([task.id]), latestTaskSettledAtMap(db, [task.id]))
+      const disambiguators = workLedgerDisambiguatorMapsInTransaction(db, task.time_archived !== null)
+      const row = workLedgerTaskFromTaskID(
+        task.id,
+        pendingInteractionCounts([task.id]),
+        latestTaskSettledAtMap(db, [task.id]),
+        disambiguators.tasks,
+      )
       if (!Project.samePath(row.directory, input.directory)) throw unavailable()
       return row
     }
@@ -260,12 +272,14 @@ export async function readWorkLedgerSelection(input: { kind: "task" | "session";
     if (!Project.samePath(session.directory, input.directory)) throw unavailable()
     if (session.kind === "mission") {
       const record = missionRecord(missionSessionFromInfo(session))
+      const disambiguators = workLedgerDisambiguatorMapsInTransaction(db, session.time.archived !== undefined)
       return workLedgerMissionFromRecord(
         session,
         record,
         pendingInteractionCounts(record.tasks.map(task => task.id)),
         latestSessionSettledAtMap(db, [record.sessionID]),
         latestTaskSettledAtMap(db, record.tasks.map((task) => task.id)),
+        disambiguators,
       )
     }
     const orphanedSideChat = rightSidebarConversationExperience(session)
@@ -314,12 +328,15 @@ function workLedgerTaskFromMissionTask(
   mission: { missionID: string; sessionID: string },
   pendingInteractions: ReadonlyMap<string, number>,
   taskSettledAt: ReadonlyMap<string, number>,
+  taskDisambiguators?: ReadonlyMap<string, string>,
 ) {
   const lastSettledAt = taskSettledAt.get(task.id)
+  const disambiguator = taskDisambiguators?.get(task.id)
   return WorkLedgerTaskRow.parse({
     kind: "task",
     id: task.id,
     title: task.title,
+    ...(disambiguator ? { disambiguator } : {}),
     description: task.description,
     directory: task.directory,
     created: task.created,
@@ -342,6 +359,7 @@ function workLedgerTaskFromTaskID(
   taskID: string,
   pendingInteractions: ReadonlyMap<string, number>,
   taskSettledAt: ReadonlyMap<string, number>,
+  taskDisambiguators?: ReadonlyMap<string, string>,
 ) {
   const task = findTask(taskID)
   if (!task) throw new Error(`Work Ledger task candidate missing task row: ${taskID}`)
@@ -349,10 +367,12 @@ function workLedgerTaskFromTaskID(
   if (!item) throw new Error(`Work Ledger task candidate missing task projection: ${taskID}`)
   const binding = missionTaskBinding(task)
   const lastSettledAt = taskSettledAt.get(task.id)
+  const disambiguator = taskDisambiguators?.get(task.id)
   return WorkLedgerTaskRow.parse({
     kind: "task",
     id: task.id,
     title: task.title,
+    ...(disambiguator ? { disambiguator } : {}),
     description: task.request,
     directory: item.directory,
     created: task.time_created,
@@ -382,6 +402,7 @@ function workLedgerMissionFromRecord(
   pendingInteractions: ReadonlyMap<string, number>,
   sessionSettledAt: ReadonlyMap<string, number>,
   taskSettledAt: ReadonlyMap<string, number>,
+  disambiguators?: WorkLedgerDisambiguatorMaps,
 ) {
   const tasks = record.tasks.map((task) =>
     workLedgerTaskFromMissionTask(
@@ -389,18 +410,21 @@ function workLedgerMissionFromRecord(
       { missionID: record.missionID, sessionID: record.sessionID },
       pendingInteractions,
       taskSettledAt,
+      disambiguators?.tasks,
     ),
   )
   const lastSettledAt = maxSettledAt([
     sessionSettledAt.get(record.sessionID),
     ...tasks.map((task) => task.lastSettledAt),
   ])
+  const disambiguator = disambiguators?.missions.get(record.missionID)
   return WorkLedgerMissionRow.parse({
     kind: "mission",
     id: record.missionID,
     missionID: record.missionID,
     sessionID: record.sessionID,
     title: record.title,
+    ...(disambiguator ? { disambiguator } : {}),
     pendingPromptText: record.pendingPrompt?.text,
     directory: record.directory,
     created: record.created,
@@ -481,7 +505,8 @@ function workLedgerChatFromSession(
 function listWorkLedgerProjection(input: WorkLedgerListInput) {
   return Database.transaction((db) => {
     const limit = input.limit ?? 50
-    const candidates = topRowCandidates({ ...input, limit })
+    const disambiguators = workLedgerDisambiguatorMapsInTransaction(db, input.archivedOnly === true)
+    const candidates = topRowCandidates({ ...input, limit }, disambiguators)
     const page = candidates.slice(0, limit)
     const resolvedSessions = new Map<string, Session.Info>()
     const resolvedMissions = new Map<string, ReturnType<typeof missionRecord>>()
@@ -528,6 +553,7 @@ function listWorkLedgerProjection(input: WorkLedgerListInput) {
             interactionCounts,
             sessionSettledAt,
             taskSettledAt,
+            disambiguators,
           )
         }
         case "chat": {
@@ -538,7 +564,7 @@ function listWorkLedgerProjection(input: WorkLedgerListInput) {
           return workLedgerChatFromSession(session, sessionSettledAt, chatForkContext, orphanedSideChat)
         }
         case "task":
-          return workLedgerTaskFromTaskID(candidate.id, interactionCounts, taskSettledAt)
+          return workLedgerTaskFromTaskID(candidate.id, interactionCounts, taskSettledAt, disambiguators.tasks)
         default: {
           const unhandled: never = candidate.kind
           throw new Error(`Unhandled Work Ledger candidate kind: ${String(unhandled)}`)

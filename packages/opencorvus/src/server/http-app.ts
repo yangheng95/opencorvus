@@ -6,6 +6,9 @@ import {
   prepareTaskCreateDirectory,
   validateTaskCreateBodyBeforeDirectoryPrepare,
 } from "./task-create-preflight"
+import { ControlMessageInput } from "@/control/message-schema"
+import { validateOptionalJsonRequestBody } from "./validator"
+import { Session } from "@/session"
 import { generateOpenApi, projectRoutes, routeInventoryApp as buildRouteInventory } from "./openapi"
 import { Hono } from "hono"
 import { matchedRoutes } from "hono/route"
@@ -240,7 +243,52 @@ function runtimeProjectRouter(routes: Hono) {
       if (projectContext === "persisted") {
         return enterBoundedProjectRuntime(() => PersistedProjectContext.provide({ directory, fn: () => next() }))
       }
-      const persistRegistration = projectRouteAllowsRegistration(c.req.path, c.req.method)
+      let persistRegistration = projectRouteAllowsRegistration(c.req.path, c.req.method)
+      const normalizedPath = c.req.path.replace(/\/+$/, "") || "/"
+      const upperMethod = c.req.method.toUpperCase()
+      if (upperMethod === "POST" && normalizedPath === "/session/provision") {
+        // Only register an unregistered directory for /session/provision when the
+        // request supplies a valid requestID and syntactically valid optional payload.
+        persistRegistration = await (async () => {
+          try {
+            const parsed = await validateOptionalJsonRequestBody(
+              c.req.raw.clone(),
+              z
+                .object({
+                  requestID: z.string().trim().min(1).optional(),
+                  title: Session.TitleSchema.optional(),
+                })
+                .strict()
+                .optional(),
+              { defaultValue: undefined },
+            )
+            const headerID =
+              c.req.header("idempotency-key")?.trim() ||
+              c.req.header("x-request-id")?.trim() ||
+              c.req.header("x-opencorvus-request-id")?.trim()
+            return Boolean(headerID || parsed?.requestID)
+          } catch {
+            return false
+          }
+        })()
+      } else if (
+        upperMethod === "POST" &&
+        (normalizedPath === "/panel/message" || normalizedPath === "/panel/message/stream")
+      ) {
+        // Implicit first-use creation on an unregistered directory requires durable
+        // Project registration, while invalid payloads and existing session/task
+        // lookups must stay non-registering.
+        persistRegistration = await (async () => {
+          try {
+            const parsed = await validateOptionalJsonRequestBody(c.req.raw.clone(), ControlMessageInput, {
+              defaultValue: undefined,
+            })
+            return !parsed.sessionID && !parsed.taskID && parsed.allow_create !== false
+          } catch {
+            return false
+          }
+        })()
+      }
       if (projectContext === "identity") {
         return enterBoundedProjectRuntime(() =>
           Instance.provideProjectIdentity({ directory, persistRegistration, signal: c.req.raw.signal, fn: () => next() }),

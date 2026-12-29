@@ -131,6 +131,15 @@ export const createClient = (config: Config = {}): Client => {
         response,
       }
 
+      if (response.status === 304 && opts.allowNotModified) {
+        return opts.responseStyle === "data"
+          ? undefined
+          : {
+              data: undefined,
+              ...result,
+            }
+      }
+
       if (response.ok) {
         const parseAs =
           (opts.parseAs === "auto" ? getParseAs(response.headers.get("Content-Type")) : opts.parseAs) ?? "json"

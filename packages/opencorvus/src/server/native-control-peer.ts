@@ -9,6 +9,7 @@ import { z } from "zod"
 import { Global } from "@/global"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
+import { Project } from "@/project/project"
 import { Log } from "@/util/log"
 import { currentRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
 import { SessionPromptOwner } from "@/session/prompt/owner"
@@ -325,30 +326,46 @@ export function sessionAbortPeer(
         surface: "session",
         clearInbox: boolean | undefined,
         expectedInputMessageID: string | undefined,
-        expectedUpdatedAt: undefined,
+        sessionDirectory: string | undefined,
         expectedControlID: string | undefined,
         stopBackground: boolean,
       ]
-    | [surface: "chat" | "work", target: z.infer<typeof ConversationAbortTarget>]
+    | [
+        surface: "chat" | "work",
+        target: z.infer<typeof ConversationAbortTarget>,
+        sessionDirectory?: string,
+      ]
 ) {
   if (args[0] !== "session") {
-    const [surface, target] = args
-    return nativeControlPeer(request, { kind: "abort", sessionID, surface, target, inputMessageID: null })
+    const [surface, target, sessionDirectory] = args
+    return nativeControlPeer(
+      request,
+      { kind: "abort", sessionID, surface, target, inputMessageID: null },
+      { sessionDirectory },
+    )
   }
-  const [surface, clearInbox = false, expectedInputMessageID, , expectedControlID, stopBackground] = args
-  return nativeControlPeer(request, {
-    kind: "abort",
-    sessionID,
-    surface,
-    clearInbox,
-    ...(stopBackground ? { stopBackground: true } : {}),
-    inputMessageID: null,
-    expectedInputMessageID,
-    expectedControlID,
-  })
+  const [surface, clearInbox = false, expectedInputMessageID, sessionDirectory, expectedControlID, stopBackground] = args
+  return nativeControlPeer(
+    request,
+    {
+      kind: "abort",
+      sessionID,
+      surface,
+      clearInbox,
+      ...(stopBackground ? { stopBackground: true } : {}),
+      inputMessageID: null,
+      expectedInputMessageID,
+      expectedControlID,
+    },
+    { sessionDirectory },
+  )
 }
 
-export function nativeControlPeer(request: Request, control: Control) {
+export function nativeControlPeer(
+  request: Request,
+  control: Control,
+  options?: { sessionDirectory?: string },
+) {
   const generation = request.headers.get(ownerHeader)
   const owner = SessionPromptOwner.current(control.sessionID)
   const local = currentRuntimeProcessOccurrence()
@@ -356,7 +373,11 @@ export function nativeControlPeer(request: Request, control: Control) {
   const expectedInput = control.kind === "abort" && control.surface === "session"
     ? control.expectedInputMessageID
     : target?.stopKind === "foreground" ? target.expectedInputMessageID : undefined
-  if (!owner || owner.project_id !== Instance.project.id || owner.directory !== Instance.directory) {
+  const directoryMatches =
+    owner !== undefined &&
+    (Project.samePath(owner.directory, Instance.directory) ||
+      (options?.sessionDirectory !== undefined && Project.samePath(owner.directory, options.sessionDirectory)))
+  if (!owner || owner.project_id !== Instance.project.id || !directoryMatches) {
     if (owner || generation) return unavailable()
     return
   }

@@ -631,7 +631,7 @@ export function SessionLifecycleRoutes() {
           pending?.controlID ??
           (compactionRequestID ? compactionRequestControlID(sessionID, compactionRequestID) : undefined) ??
           abortBody.expectedControlID
-        const peer = sessionAbortPeer(c.req.raw, sessionID, "session", clearInbox, expectedInputMessageID, undefined, expectedControlID, stopBackground === true)
+        const peer = sessionAbortPeer(c.req.raw, sessionID, "session", clearInbox, expectedInputMessageID, session.directory, expectedControlID, stopBackground === true)
         if (peer) return peer
         const port = await Plugin.openHarnessPort(session.id)
         // Opening the port yields. Check the physical occurrence afterwards,

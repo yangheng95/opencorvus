@@ -190,7 +190,7 @@ function settleRecoveredAssistant(
       messageID: info.id,
       time: { ...existingTime, end: Math.max(existingTime.start, now) },
     })
-    updatePartRow(closed, { publish: true }, db)
+    updatePartRow(closed, { publish: true, allowAcceptedActivitySettlement: true }, db)
   }
   info.finish = info.error ? "error" : "tool-calls"
   info.time.completed = now

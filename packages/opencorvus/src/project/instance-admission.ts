@@ -1,4 +1,6 @@
 import { assertDirectoryIntegrity } from "./project-identity"
+import { readFile, stat } from "node:fs/promises"
+import path from "node:path"
 import { disposeEntry, rollbackError } from "./instance-rollback"
 import { hasCatalogOwner } from "@/skill/publication-owner"
 import { projectLifecycle } from "@/application/execution"
@@ -92,6 +94,29 @@ export function createInstanceAdmission(
     })
   }
 
+  async function captureDotGitFingerprint(directory: string): Promise<string> {
+    const dotGitPath = path.join(directory, ".git")
+    let info
+    try {
+      info = await stat(dotGitPath, { bigint: true })
+    } catch (error) {
+      const code = typeof error === "object" && error && "code" in error ? String(error.code) : ""
+      if (code === "ENOENT" || code === "ENOTDIR") return "none"
+      throw error
+    }
+    const base = `${info.isDirectory() ? "dir" : info.isFile() ? "file" : "other"}:${info.dev}:${info.ino}:${info.birthtimeNs}`
+    if (info.isFile()) {
+      const pointer = await readFile(dotGitPath, "utf8").catch(() => "")
+      return `${base}:${pointer.trim()}`
+    }
+    if (info.isDirectory()) {
+      const markerInfo = await stat(path.join(dotGitPath, "opencorvus"), { bigint: true }).catch(() => undefined)
+      const headInfo = await stat(path.join(dotGitPath, "HEAD"), { bigint: true }).catch(() => undefined)
+      return `${base}:m=${markerInfo ? `${markerInfo.dev}:${markerInfo.ino}:${markerInfo.birthtimeNs}` : "none"}:h=${headInfo ? `${headInfo.dev}:${headInfo.ino}:${headInfo.birthtimeNs}` : "none"}`
+    }
+    return base
+  }
+
   async function getOrCreateCacheEntry(
     directory: string,
     key: string,
@@ -120,8 +145,22 @@ export function createInstanceAdmission(
           }
           throw error
         }
-        retainProjectIdentity(key, existing)
-        return existing
+        const [currentOccurrence, currentDotGit] = await Promise.all([
+          ProjectDirectoryAdmission.observeDirectory(directory),
+          captureDotGitFingerprint(directory),
+        ])
+        const replaced =
+          (existing.directoryOccurrence !== undefined &&
+            !ProjectDirectoryAdmission.sameOccurrence(existing.directoryOccurrence, currentOccurrence)) ||
+          (existing.dotGitFingerprint !== undefined && existing.dotGitFingerprint !== currentDotGit)
+        if (replaced) {
+          // Physical directory or `.git` root changed in place; retire the stale
+          // cached entry and re-enter authoritative cold discovery (`409` on conflict).
+          await disposeInvalidDirectory(key, existing)
+        } else {
+          retainProjectIdentity(key, existing)
+          return existing
+        }
       }
     }
     const ambient = ProjectReplayContext.current()
@@ -178,6 +217,12 @@ export function createInstanceAdmission(
         () => Project.fromDirectory(directory, { blockedProjectIDs, replayRunID, persistRegistration }),
       )
       created.persisted = discovered.persisted
+      const [observedOccurrence, dotGitFingerprint] = await Promise.all([
+        ProjectDirectoryAdmission.observeDirectory(directory),
+        captureDotGitFingerprint(directory),
+      ])
+      created.directoryOccurrence = observedOccurrence
+      created.dotGitFingerprint = dotGitFingerprint
       const context = refreshedContext(directory, discovered)
       assertReplayOwner(discovered.project.worktree, context.replayRunID, replayRunID)
       bindOccurrence(created, context)

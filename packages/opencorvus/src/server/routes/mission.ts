@@ -48,11 +48,15 @@ import {
 import {
   closeMissionExecutionOperation,
   currentMissionExecutionClosure,
+  currentMissionExecutionClosureInTransaction,
+  MissionExecutionClosingError,
   missionOperatorAttachmentInputs,
   missionOperatorConfigPatch,
   missionOperatorWakeReason,
   openMissionExecutionWithWake,
 } from "@/mission/execution-closure"
+import { isMissionDeleteInProgressInTransaction } from "@/mission/retention-facts"
+import { Database } from "@/storage/db"
 import {
   commitMissionArchiveRetention,
   findMissionDeleteRetention,
@@ -159,7 +163,12 @@ export function MissionRoutes() {
             content: { "application/json": { schema: resolver(MissionRecord) } },
           },
           ...errors(400, 404),
-          409: namedErrorResponse("Archived Mission cannot be renamed", "ArchivedSessionMutationError"),
+          409: namedErrorResponse(
+            "Archived or deleting Mission cannot be renamed",
+            "ArchivedSessionMutationError",
+            "MissionExecutionClosingError",
+            "MissionDeleteRetentionRequestedError",
+          ),
         },
       }),
       validator("param", MissionParam),
@@ -168,14 +177,28 @@ export function MissionRoutes() {
       async (c) => {
         const missionID = c.req.valid("param").missionID
         const session = await missionRouteSession(missionID)
-        if (session.time.archived !== undefined) {
-          throw new ArchivedSessionMutationError({
-            sessionID: session.id,
-            archivedAt: session.time.archived,
-            message: `Mission ${missionID} is archived and cannot be renamed; restore it first.`,
-          })
-        }
-        const updated = await Session.setTitle({ sessionID: session.id, title: c.req.valid("json").title })
+        const nextTitle = c.req.valid("json").title
+        const updated = Database.immediateTransaction((db) => {
+          const live = Session.readLiveInTransaction(db, { sessionID: session.id, projectID: session.projectID })
+          if (live.time.archived !== undefined) {
+            throw new ArchivedSessionMutationError({
+              sessionID: live.id,
+              archivedAt: live.time.archived,
+              message: `Mission ${missionID} is archived and cannot be renamed; restore it first.`,
+            })
+          }
+          if (isMissionDeleteInProgressInTransaction(db, live.id)) {
+            const closure = currentMissionExecutionClosureInTransaction(db, live.id)
+            throw new MissionExecutionClosingError({
+              missionID,
+              sessionID: live.id,
+              operationID: closure?.operationID ?? live.id,
+              closureEventID: closure?.eventID ?? live.id,
+              message: `Mission ${missionID} deletion is in progress and cannot be renamed.`,
+            })
+          }
+          return Session.setTitleInTransaction({ sessionID: live.id, title: nextTitle })
+        })
         return c.json(missionRecord({ ...updated, missionID, productPillar: session.productPillar }))
       },
     )

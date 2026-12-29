@@ -429,7 +429,7 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
         const sessionID = c.req.valid("param").sessionID
         const session = await assertRightSidebarConversationSession(sessionID, experience)
         const target = ConversationAbortTarget.parse(c.req.valid("json"))
-        const peer = sessionAbortPeer(c.req.raw, sessionID, experience, target)
+        const peer = sessionAbortPeer(c.req.raw, sessionID, experience, target, session.directory)
         if (peer) return peer
         // Keep admission synchronous through cancelSessionPromptInScope, including on the owning peer.
         if (session.time.archived !== undefined) return c.json(false)

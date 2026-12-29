@@ -34,7 +34,7 @@ import {
 } from "./schema"
 import type { SessionPrompt } from "@/session/prompt"
 import { missionExpertSquadSnapshotsMatch } from "./expert-squad-authority"
-import { currentMissionDeleteRetentionIntentInTransaction } from "./retention-facts"
+import { isMissionDeleteInProgressInTransaction } from "./retention-facts"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { createHash, randomUUID } from "node:crypto"
 import z from "zod"
@@ -748,7 +748,7 @@ export async function createMissionDraft(input: {
     if (Session.deletedInTransaction(db, sessionID)) {
       throw new MissionDraftCreationUnavailableError({ ...target, message: "The accepted Mission draft was deleted." })
     }
-    if (currentMissionDeleteRetentionIntentInTransaction(db, sessionID) || activeSessionDeletionFenceInTransaction(db, sessionID)) {
+    if (isMissionDeleteInProgressInTransaction(db, sessionID)) {
       throw new MissionDraftCreationConflictError({
         ...target,
         message: "Deletion of the accepted Mission draft is in progress.",

@@ -412,6 +412,7 @@ export function updatePartRow(
   part: Message.Part,
   options: TransactionPartWriteOptions & {
     completedCompactionCheckpoint?: boolean
+    allowAcceptedActivitySettlement?: boolean
     mcpAppResult?: unknown
     settledToolPartID?: string
     operation?: "appendContext" | "edit"
@@ -718,9 +719,31 @@ export function updatePartRow(
       }
     }
     if (!acceptedToolResult) {
+      const existingTimed =
+        existingPart && (existingPart.data.type === "text" || existingPart.data.type === "reasoning")
+          ? existingPart.data
+          : undefined
+      const incomingTimed = part.type === "text" || part.type === "reasoning" ? part : undefined
+      const isOpenTimedPartClosure =
+        options.allowAcceptedActivitySettlement === true &&
+        parent.role === "assistant" &&
+        parent.time?.completed === undefined &&
+        existingTimed !== undefined &&
+        incomingTimed !== undefined &&
+        existingTimed.type === incomingTimed.type &&
+        existingTimed.time?.start !== undefined &&
+        existingTimed.time.end === undefined &&
+        incomingTimed.time?.start === existingTimed.time.start &&
+        typeof incomingTimed.time?.end === "number" &&
+        incomingTimed.time.end >= existingTimed.time.start &&
+        jsonEquivalent(
+          { ...existingTimed, time: { ...existingTimed.time, end: incomingTimed.time.end } },
+          data,
+        )
       assertTaskRootAssistantActivationFenceInTransaction(db, {
         assistantMessageID: messageID,
         now: time,
+        allowAcceptedActivitySettlement: isOpenTimedPartClosure,
       })
     }
     const isNewPart = existingPart === undefined

@@ -1,6 +1,7 @@
 import { Context as RuntimeContext } from "../util/context"
 import { awaitWithAbort } from "@/util/abort"
 import type { InstanceContext as Context, InstanceInit } from "./instance-context"
+import type { ProjectDirectoryAdmission } from "./directory-admission"
 
 export type TurnRelease = () => void
 
@@ -31,6 +32,8 @@ export interface CacheEntry {
   context: Promise<Context>
   identityKnown: Promise<void>
   persisted?: boolean
+  directoryOccurrence?: ProjectDirectoryAdmission.DirectoryOccurrence
+  dotGitFingerprint?: string
   lastAccess: number
   initialized: boolean
   recovery?: Promise<void>

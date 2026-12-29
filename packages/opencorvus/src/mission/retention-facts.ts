@@ -4,6 +4,8 @@ import { Identifier } from "@/id/id"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { ProtocolStore } from "@/protocol/store"
 import { Database, and, eq } from "@/storage/db"
+import { activeSessionDeletionFenceInTransaction } from "@/session/deletion-cleanup"
+import { currentMissionExecutionClosureInTransaction } from "./execution-closure-facts"
 import { MissionExecutionCloseProvenance } from "./execution-closure-schema"
 
 const MISSION_DELETE_RETENTION_EVENT_TYPE = "mission.retention.delete_requested"
@@ -53,6 +55,20 @@ export function currentMissionDeleteRetentionIntentInTransaction(
 
 export function currentMissionDeleteRetentionIntent(sessionID: string): MissionDeleteRetentionIntent | undefined {
   return Database.use((db) => currentMissionDeleteRetentionIntentInTransaction(db, sessionID))
+}
+
+/**
+ * Authoritative single predicate for Mission deletion in progress.
+ * Covers the durable `mission.execution.closing` / `closed` phases originated
+ * by `mission.delete`, the `mission.retention.delete_requested` intent, and
+ * active session deletion fences — while leaving ordinary `mission.abort` and
+ * `mission.archive` closures unaffected.
+ */
+export function isMissionDeleteInProgressInTransaction(db: Database.TxOrDb, sessionID: string): boolean {
+  if (currentMissionDeleteRetentionIntentInTransaction(db, sessionID)) return true
+  if (activeSessionDeletionFenceInTransaction(db, sessionID)) return true
+  const closure = currentMissionExecutionClosureInTransaction(db, sessionID)
+  return Boolean(closure && (closure.state === "closing" || closure.state === "closed") && closure.source === "mission.delete")
 }
 
 export function ensureMissionDeleteRetentionIntentInTransaction(

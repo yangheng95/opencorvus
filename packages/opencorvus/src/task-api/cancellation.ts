@@ -55,7 +55,10 @@ import {
   pendingTaskCancellationProjection,
   settledTaskStopProjection,
 } from "@/engine/cancellation-projection"
-import { requestTaskAgentLifecycleCancellation } from "@/engine/task-agent-lifecycle"
+import {
+  publishTaskAgentCancellationStatusesAfterSettlement,
+  requestTaskAgentLifecycleCancellation,
+} from "@/engine/task-agent-lifecycle"
 import { createDecisionLog } from "@/decision-log"
 import { FifoPermitPool, mapBounded } from "@/util/queue"
 import { type TaskRow, taskDeletedInTransaction } from "@/engine/store"
@@ -656,6 +659,14 @@ export function createTaskCancellationService(claimLifecycleLease: ClaimLifecycl
           })
         }
       }
+
+      convergenceOwner.assertActive()
+      await publishTaskAgentCancellationStatusesAfterSettlement({
+        task,
+        reason: cancellationOrigin.reason,
+        signal: convergenceOwner.signal,
+        projectDeletionAdmission: options.projectDeletionAdmission,
+      }).catch((err) => onAbortFailure("Task agent cancellation terminal lifecycle publication", err, {}))
 
       let stopSettledPub: Bus.Publication | undefined
       let releaseOwners: (() => Promise<void>) | undefined

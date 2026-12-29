@@ -49,7 +49,7 @@ export class BrowserUseService {
 
   private generation = 0
 
-  private policy(config: BrowserUseConfig, trusted?: ReadonlySet<string>) {
+  private networkPolicyData(config: BrowserUseConfig, trusted?: ReadonlySet<string>) {
     const selfBlocked = selfControlPlaneOrigins()
     const selfBlockedSet = new Set(selfBlocked)
     const blockedOrigins = selfBlocked.length
@@ -57,13 +57,17 @@ export class BrowserUseService {
       : config.blocked_origins
     const trustedLoopback = [...(trusted ?? [])].filter((origin) => !selfBlockedSet.has(origin.toLowerCase()))
     return {
+      allow_private_network: config.allow_private_network,
+      allowed_origins: config.allowed_origins,
+      blocked_origins: blockedOrigins,
+      trusted_loopback_origins: trustedLoopback,
+    }
+  }
+
+  private policy(config: BrowserUseConfig, trusted?: ReadonlySet<string>) {
+    return {
       _networkGeneration: ++this.generation,
-      _networkPolicy: {
-        allow_private_network: config.allow_private_network,
-        allowed_origins: config.allowed_origins,
-        blocked_origins: blockedOrigins,
-        trusted_loopback_origins: trustedLoopback,
-      },
+      _networkPolicy: this.networkPolicyData(config, trusted),
     }
   }
 
@@ -290,14 +294,20 @@ export class BrowserUseService {
     const { ownerKey: key, state } = this.host.operatorSession(id, owner)
     this.assertEnabled(config)
     if (params.action === "attach_tab") this.assertAttach(id, params.browser_tab_id, config)
-    const policy = this.policy(config, operatorOrigins(url))
-    if (url) assertBrowserUrlAllowed(url, { ...config, ...policy._networkPolicy })
+    const trustedOrigins = operatorOrigins(url)
+    const effectiveNetworkPolicy = this.networkPolicyData(config, trustedOrigins)
+    if (url) assertBrowserUrlAllowed(url, { ...config, ...effectiveNetworkPolicy })
     const write = method === "operator_input" || method === "set_viewport" || method === "operator_eval" ||
       (method === "session" && params.action !== "tabs")
     requestSignal?.throwIfAborted()
     if (write && typeof params.tab_id === "string" && params.tab_id.length > 0) {
       const checkSignal = this.host.bindSession(id, owner, false, requestSignal)
-      const tabState = await this.host.request(key, "session", { session_id: id, action: "tabs", ...policy }, checkSignal)
+      const tabState = await this.host.request(
+        key,
+        "session",
+        { session_id: id, action: "tabs", ...this.policy(config, trustedOrigins) },
+        checkSignal,
+      )
       const tabs = Array.isArray(tabState.tabs) ? tabState.tabs : []
       const exists = tabs.some(
         (entry) => typeof entry === "object" && entry !== null && (entry as { tab_id?: unknown }).tab_id === params.tab_id,
@@ -312,8 +322,10 @@ export class BrowserUseService {
     if (write && state.ownership === "agent") await this.takeover(id, owner)
     // Bind to the human control period after takeover. Agent write checks
     // remain exclusive to the agent tool entry points.
+    // Allocate a fresh monotonic network policy generation at dispatch time so
+    // the tab check above and any interleaved reads never collide with this write.
     const signal = this.host.bindSession(id, owner, false, requestSignal)
-    const requestParams = { session_id: id, ...params, ...policy }
+    const requestParams = { session_id: id, ...params, ...this.policy(config, trustedOrigins) }
     const raw = await this.host.request(key, method, requestParams, signal)
     if (raw.closed === true) this.host.unregisterSessionOwnership(id)
     else signal.throwIfAborted()

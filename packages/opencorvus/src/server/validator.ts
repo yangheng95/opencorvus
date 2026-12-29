@@ -69,11 +69,16 @@ function contextWithoutQueryKeys(c: Context, omitted: ReadonlySet<string>): Cont
 }
 
 const fatalUtf8Decoder = new TextDecoder("utf-8", { fatal: true })
+const JSON_MEDIA_TYPE_PATTERN = /^application\/(?:[a-z0-9.+-]+\+)?json$/i
 
-export async function validateJsonRequestBody<S extends z.ZodType>(request: Request, schema: S): Promise<z.output<S>> {
+async function decodeValidatedJsonText(
+  request: Request,
+  options?: { invalidMessage?: string },
+): Promise<{ text: string; byteLength: number }> {
+  let bytes: ArrayBuffer
   let text: string
   try {
-    const bytes = await request.arrayBuffer()
+    bytes = await request.arrayBuffer()
     text = fatalUtf8Decoder.decode(bytes)
   } catch (error) {
     if (error instanceof TypeError) {
@@ -83,20 +88,41 @@ export async function validateJsonRequestBody<S extends z.ZodType>(request: Requ
     }
     throw error
   }
-  const duplicateKey = text ? findDuplicateJsonObjectKey(text) : undefined
-  if (duplicateKey !== undefined) {
+  if (bytes.byteLength > 0) {
+    const mediaType = request.headers.get("content-type")?.split(";", 1)[0]?.trim() ?? ""
+    if (!JSON_MEDIA_TYPE_PATTERN.test(mediaType)) {
+      throw new HTTPException(400, {
+        res: Response.json(badRequestBody("Request body must use Content-Type: application/json"), { status: 400 }),
+      })
+    }
+    const duplicateKey = findDuplicateJsonObjectKey(text)
+    if (duplicateKey !== undefined) {
+      throw new HTTPException(400, {
+        res: Response.json(badRequestBody(`Duplicate JSON object key at "${duplicateKey}"`), { status: 400 }),
+      })
+    }
+  }
+  return { text, byteLength: bytes.byteLength }
+}
+
+function parseJsonBodyText(text: string, invalidMessage?: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
     throw new HTTPException(400, {
-      res: Response.json(badRequestBody(`Duplicate JSON object key at "${duplicateKey}"`), { status: 400 }),
+      res: Response.json(badRequestBody(invalidMessage ?? "Malformed JSON in request body"), { status: 400 }),
     })
   }
-  let body: unknown
-  try {
-    body = JSON.parse(text)
-  } catch {
+}
+
+export async function validateJsonRequestBody<S extends z.ZodType>(request: Request, schema: S): Promise<z.output<S>> {
+  const { text, byteLength } = await decodeValidatedJsonText(request)
+  if (byteLength === 0) {
     throw new HTTPException(400, {
       res: Response.json(badRequestBody("Malformed JSON in request body"), { status: 400 }),
     })
   }
+  const body = parseJsonBodyText(text)
   const parsed = schema.safeParse(body)
   if (!parsed.success) {
     throw new HTTPException(400, {
@@ -111,34 +137,9 @@ export async function validateOptionalJsonRequestBody<S extends z.ZodType>(
   schema: S,
   options?: { defaultValue?: unknown; invalidMessage?: string },
 ): Promise<z.output<S>> {
-  let text: string
-  try {
-    const bytes = await request.arrayBuffer()
-    text = fatalUtf8Decoder.decode(bytes)
-  } catch (error) {
-    if (error instanceof TypeError) {
-      throw new HTTPException(400, {
-        res: Response.json(badRequestBody("Request body must be valid UTF-8 JSON"), { status: 400 }),
-      })
-    }
-    throw error
-  }
-  let body: unknown = options?.defaultValue ?? {}
-  if (text.length > 0) {
-    const duplicateKey = findDuplicateJsonObjectKey(text)
-    if (duplicateKey !== undefined) {
-      throw new HTTPException(400, {
-        res: Response.json(badRequestBody(`Duplicate JSON object key at "${duplicateKey}"`), { status: 400 }),
-      })
-    }
-    try {
-      body = JSON.parse(text)
-    } catch {
-      throw new HTTPException(400, {
-        res: Response.json(badRequestBody(options?.invalidMessage ?? "Malformed JSON in request body"), { status: 400 }),
-      })
-    }
-  }
+  const { text, byteLength } = await decodeValidatedJsonText(request, options)
+  const defaultValue = options && "defaultValue" in options ? options.defaultValue : {}
+  const body = byteLength > 0 ? parseJsonBodyText(text, options?.invalidMessage) : defaultValue
   const parsed = schema.safeParse(body)
   if (!parsed.success) {
     const detail = parsed.error.issues[0]?.message
@@ -160,7 +161,13 @@ export const validateEmptyOptionalJsonBody: MiddlewareHandler = async (c, next) 
   return next()
 }
 
-const JSON_MEDIA_TYPE_PATTERN = /^application\/(?:[a-z0-9.+-]+\+)?json$/i
+function parseOptionalEmptySchema(schema: unknown): { ok: true; data: unknown } | { ok: false } {
+  if (!schema || typeof schema !== "object") return { ok: false }
+  const candidate = schema as { safeParse?: (input: unknown) => { success: boolean; data?: unknown } }
+  if (typeof candidate.safeParse !== "function") return { ok: false }
+  const result = candidate.safeParse(undefined)
+  return result.success ? { ok: true, data: result.data } : { ok: false }
+}
 
 export function validator<
   Target extends Parameters<typeof openapiValidator>[0],
@@ -171,27 +178,17 @@ export function validator<
   })
   if (target === "json") {
     const wrapped: MiddlewareHandler = async (c, next) => {
-      let text: string
-      let byteLength = 0
-      try {
-        const bytes = await c.req.raw.clone().arrayBuffer()
-        byteLength = bytes.byteLength
-        text = fatalUtf8Decoder.decode(bytes)
-      } catch (error) {
-        if (error instanceof TypeError) {
-          return c.json(badRequestBody("Request body must be valid UTF-8 JSON"), 400)
+      const { byteLength } = await decodeValidatedJsonText(c.req.raw.clone())
+      if (byteLength === 0) {
+        const empty = parseOptionalEmptySchema(schema)
+        if (empty.ok) {
+          ;(c.req as unknown as { addValidatedData(target: "json", data: unknown): void }).addValidatedData(
+            "json",
+            empty.data,
+          )
+          return next()
         }
-        throw error
-      }
-      if (byteLength > 0) {
-        const mediaType = c.req.header("content-type")?.split(";", 1)[0]?.trim() ?? ""
-        if (!JSON_MEDIA_TYPE_PATTERN.test(mediaType)) {
-          return c.json(badRequestBody("Request body must use Content-Type: application/json"), 400)
-        }
-      }
-      const duplicateKey = text ? findDuplicateJsonObjectKey(text) : undefined
-      if (duplicateKey !== undefined) {
-        return c.json(badRequestBody(`Duplicate JSON object key at "${duplicateKey}"`), 400)
+        return c.json(badRequestBody("Malformed JSON in request body"), 400)
       }
       return inner(c, next)
     }

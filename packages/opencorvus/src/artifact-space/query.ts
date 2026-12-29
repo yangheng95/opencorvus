@@ -357,6 +357,9 @@ export function listArtifactSpace(input: ArtifactSpaceListQuery = {}): ArtifactS
     const sourceCond = input.sourceKind ? sql`AND e.source_kind = ${input.sourceKind}` : sql``
     const projectCond = scopedProjectID ? sql`AND e.project_id = ${scopedProjectID}` : sql``
 
+    // Compute title collision markers over the full authoritative live project
+    // collection before archive/fork visibility filters so gallery, search, and
+    // detail projections always agree on `disambiguator` and `(#short4)` lookup.
     const collisionRows = db.all<{ id: string; title: string; owner_title: string }>(sql`
       SELECT
         e.id,
@@ -366,7 +369,7 @@ export function listArtifactSpace(input: ArtifactSpaceListQuery = {}): ArtifactS
           e.owner_title
         ) AS owner_title
       ${SPACE_FROM}
-      WHERE ${alive} ${archiveCond} ${forkCond}
+      WHERE ${alive}
     `)
     const collisionEntries = collisionRows.map((row) => ({
       id: row.id,

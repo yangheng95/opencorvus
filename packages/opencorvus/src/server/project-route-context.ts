@@ -154,6 +154,7 @@ const PROJECT_REGISTRATION_ROUTE_KEYS = new Set([
   "POST /mission/draft",
   "POST /mission/wake",
   "POST /session",
+  "POST /session/provision",
   "POST /coding/chat/session",
   "POST /coding/work/session",
   "POST /pty",
