@@ -211,7 +211,8 @@ function ScreenshotBrowserVirtualRow(props: { row: ScreenshotBrowserRow; columns
   const now = useNowTick(15_000)
   if (props.row.kind === "group") {
     const row = props.row
-    const ownerLabel = () => (row.label ? `${row.ownerID} · ${row.label}` : row.ownerID)
+    const ownerDisplay = () => (row.role === "user" && row.ownerID === "user" ? roleLabel(row.role) : row.ownerID)
+    const ownerLabel = () => (row.label ? `${ownerDisplay()} · ${row.label}` : ownerDisplay())
     const ownerTitle = () =>
       row.label ? `${row.ownerID} · ${row.label} · ${roleLabel(row.role)}` : `${row.ownerID} · ${roleLabel(row.role)}`
     const labelTitle = () => (row.time > 0 ? `${ownerTitle()} · ${fullStampWithRelative(row.time, now())}` : ownerTitle())

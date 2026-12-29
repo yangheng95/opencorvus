@@ -511,7 +511,19 @@ export function BrowserDevToolsDrawer({ tools }: { tools: Tools }) {
     mutation.observe(el, { childList: true })
     const selection = createMemo(() => tools.element()?.selector)
     createEffect(on([tools.tab, selection], observeBars))
+    let revealFrame = requestAnimationFrame(() => {
+      revealFrame = 0
+      if (!el.isConnected || !panel.isConnected) return
+      const panelRect = panel.getBoundingClientRect()
+      const drawerRect = el.getBoundingClientRect()
+      if (drawerRect.bottom > panelRect.bottom || drawerRect.top >= panelRect.bottom) {
+        const maxScroll = Math.max(0, panel.scrollHeight - panel.clientHeight)
+        const desiredTop = Math.max(0, el.offsetTop - Math.max(0, panel.clientHeight - drawerRect.height))
+        panel.scrollTop = Math.min(maxScroll, desiredTop)
+      }
+    })
     onCleanup(() => {
+      if (revealFrame) cancelAnimationFrame(revealFrame)
       observer.disconnect()
       mutation.disconnect()
       panel.style.overflowY = previousOverflow

@@ -458,11 +458,25 @@ export function createQuickOpenController() {
     },
   })
 
+  function updateQuery(value: string) {
+    const prevParsed = parsedQuery()
+    const nextParsed = parseQuickOpenQuery(value)
+    const preserveFileSelection =
+      prevParsed.mode === "file" &&
+      nextParsed.mode === "file" &&
+      prevParsed.pathQuery === nextParsed.pathQuery
+    setRawQuery(value)
+    if (!preserveFileSelection) {
+      setSelectedIndex(0)
+      scrollActiveIntoView(0)
+    }
+  }
+
   return {
-    disclosure, rawQuery, setRawQuery, selectedIndex, setSelectedIndex, parsedQuery, directory, scopeID,
+    disclosure, rawQuery, setRawQuery, updateQuery, selectedIndex, setSelectedIndex, parsedQuery, directory, scopeID,
     activeWorkspaceLabel, loading, errorDetails, retry, activeTextFile, targetLine, symbolCandidates,
     candidates, activeOptionID, moveSelection, close, selectCandidate, jumpInActiveFile,
-    selectActiveIndex, QUICK_OPEN_LISTBOX_ID, quickOpenOptionID,
+    selectActiveIndex, scrollActiveIntoView, QUICK_OPEN_LISTBOX_ID, quickOpenOptionID,
     get inputRef() { return inputRef },
     set inputRef(value: typeof inputRef) { inputRef = value },
     get listRef() { return listRef },

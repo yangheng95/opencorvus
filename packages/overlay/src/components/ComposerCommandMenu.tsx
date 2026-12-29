@@ -101,8 +101,19 @@ export function ComposerCommandMenu(props: ComposerCommandMenuProps) {
     const listboxRect = listbox.getBoundingClientRect()
     const menuChromeHeight = Math.max(0, panelRect.height - listboxRect.height)
     const availableListboxHeight = Math.max(0, Math.floor(availableMenuHeight - menuChromeHeight))
+    const compact = availableListboxHeight < Math.ceil(72 * (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) || 1))
+    if (compact) menuElement.dataset.compact = "true"
+    else delete menuElement.dataset.compact
     menuElement.style.setProperty("--composer-mention-menu-available-height", `${Math.floor(availableMenuHeight)}px`)
     menuElement.style.setProperty("--composer-mention-listbox-available-height", `${availableListboxHeight}px`)
+    if (props.selectedKey) {
+      window.requestAnimationFrame(() => {
+        if (!listboxElement?.isConnected) return
+        listboxElement
+          .querySelector<HTMLElement>(".composer-mention-option[data-selected]")
+          ?.scrollIntoView({ block: "nearest", inline: "nearest" })
+      })
+    }
   })
 
   onMount(() => {

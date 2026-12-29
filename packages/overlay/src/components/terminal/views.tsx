@@ -36,22 +36,68 @@ export function TerminalPanel(props: TerminalPanelProps) {
   } = createTerminalPanelController(props)
 
   const [paneSearchOpen, setPaneSearchOpen] = createSignal<[boolean, boolean]>([false, false])
+  const [paneChromePx, setPaneChromePx] = createSignal<[number, number]>([0, 0])
   const setSearchOpenForPane = (index: 0 | 1, open: boolean) => {
     setPaneSearchOpen((prev) => {
       if (prev[index] === open) return prev
       return index === 0 ? [open, prev[1]] : [prev[0], open]
     })
   }
+  createEffect(() => {
+    const isSplit = split()
+    const isWide = wide()
+    const searchFlags = paneSearchOpen()
+    const container = bindings.panes
+    if (!isSplit || isWide || !container) {
+      setPaneChromePx([0, 0])
+      return
+    }
+    const measure = () => {
+      if (!container.isConnected) return
+      const panes = Array.from(container.children).filter((el): el is HTMLElement =>
+        el.classList.contains("terminal-panel__pane"),
+      )
+      const next: [number, number] = [0, 0]
+      for (const idx of [0, 1] as const) {
+        const paneEl = panes[idx]
+        if (!paneEl) continue
+        const header = paneEl.querySelector<HTMLElement>(".terminal-panel__pane-header")
+        const searchBar = searchFlags[idx] ? paneEl.querySelector<HTMLElement>(".terminal-panel__search-bar") : null
+        next[idx] = Math.ceil((header?.getBoundingClientRect().height ?? 0) + (searchBar?.getBoundingClientRect().height ?? 0))
+      }
+      setPaneChromePx((prev) => (prev[0] === next[0] && prev[1] === next[1] ? prev : next))
+    }
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : undefined
+    const mutation = typeof MutationObserver !== "undefined" ? new MutationObserver(measure) : undefined
+    observer?.observe(container)
+    for (const child of Array.from(container.children)) {
+      if (child.classList.contains("terminal-panel__pane")) {
+        observer?.observe(child)
+        mutation?.observe(child, { childList: true, subtree: true })
+      }
+    }
+    const frame = requestAnimationFrame(measure)
+    onCleanup(() => {
+      cancelAnimationFrame(frame)
+      observer?.disconnect()
+      mutation?.disconnect()
+    })
+  })
   const minTrackPx = (index: 0 | 1) => {
     if (wide()) return 0
     const scale =
       typeof document !== "undefined"
         ? parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) || 1
         : 1
-    return (paneSearchOpen()[index] ? 88 : 54) * scale
+    const baseMin = (paneSearchOpen()[index] ? 88 : 54) * scale
+    const measuredChrome = paneChromePx()[index]
+    const stageFloor = Math.ceil(32 * scale)
+    return measuredChrome > 0 ? Math.max(baseMin, measuredChrome + stageFloor) : baseMin
   }
   const minTrack = (index: 0 | 1) => {
     if (wide()) return "0"
+    const px = minTrackPx(index)
+    if (px > 0) return `${Math.ceil(px)}px`
     if (paneSearchOpen()[index]) {
       return `calc(88px * var(--ui-scale))`
     }

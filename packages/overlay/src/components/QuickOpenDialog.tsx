@@ -90,8 +90,7 @@ export function QuickOpenDialog() {
           value={rawQuery()}
           placeholder={t("quick_open.placeholder")}
           onValueChange={(value) => {
-            setRawQuery(value)
-            setSelectedIndex(0)
+            controller.updateQuery(value)
           }}
           onKeyDown={(event) => {
             if (event.defaultPrevented || isImeKeyboardEvent(event)) return
@@ -186,7 +185,10 @@ export function QuickOpenDialog() {
               if (target) {
                 event.preventDefault()
                 event.stopPropagation()
-                selectActiveIndex(true)
+                const rawIndex = Number(target.dataset.quickOpenIndex)
+                const candidate = Number.isInteger(rawIndex) ? candidates()[rawIndex] : undefined
+                if (candidate) selectCandidate(candidate, true)
+                else selectActiveIndex(true)
                 return
               }
             }

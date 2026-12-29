@@ -68,6 +68,23 @@
   color: currentColor;
 }
 
+.composer-mention-menu[data-compact="true"] .composer-mention-listbox {
+  --composer-mention-sticky-heading-height: 0px;
+  scroll-padding-block-start: 0;
+}
+
+.composer-mention-menu[data-compact="true"] .composer-mention-group {
+  position: static;
+  min-height: calc(16px * var(--ui-scale));
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+}
+
+.composer-mention-menu[data-compact="true"] .composer-mention-option {
+  min-height: calc(28px * var(--ui-scale));
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  gap: var(--ui-gap-sm);
+}
+
 .composer-mention-option-copy {
   display: grid;
   min-width: 0;

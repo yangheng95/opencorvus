@@ -240,6 +240,32 @@ export function UsageActivityGrid(props: { data: UsageStatistics; section: () =>
     })
   })
 
+  createEffect(() => {
+    const scroller = scrollElement
+    if (!scroller || typeof ResizeObserver === "undefined") return
+    let lastWidth = scroller.clientWidth
+    let resizeFrame = 0
+    const observer = new ResizeObserver(() => {
+      if (!scroller.isConnected) return
+      const nextWidth = scroller.clientWidth
+      if (nextWidth === lastWidth) return
+      lastWidth = nextWidth
+      if (resizeFrame) cancelAnimationFrame(resizeFrame)
+      resizeFrame = requestAnimationFrame(() => {
+        resizeFrame = 0
+        if (!scroller.isConnected) return
+        const active = scroller.ownerDocument.activeElement
+        if (!(active instanceof HTMLElement) || !scroller.contains(active)) return
+        revealRenderedListRow(active, scroller)
+      })
+    })
+    observer.observe(scroller)
+    onCleanup(() => {
+      observer.disconnect()
+      if (resizeFrame) cancelAnimationFrame(resizeFrame)
+    })
+  })
+
   return (
     <div
       class="usage-activity"
