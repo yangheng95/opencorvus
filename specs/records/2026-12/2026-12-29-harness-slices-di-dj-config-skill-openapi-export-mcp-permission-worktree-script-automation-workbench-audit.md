@@ -141,11 +141,43 @@
 
 ---
 
-## 五、实机验证与视觉复核回填（待执行）
+## 五、实机验证与视觉复核回填（已完成）
 
-- [ ] 后端/CLI/运行时修复实现与正向契约测试（`packages/opencorvus/test/harness-slices-di-di2-remediation.test.ts`）
-- [ ] `bun run check:database-migrations` + `packages/opencorvus` `typecheck` + `check:module-topology`
-- [ ] 桌面 UI 修复实现与纯 TypeScript 契约测试（`packages/overlay/test/harness-slice-dj-contracts.test.ts`）+ `packages/overlay` `typecheck` + `check:i18n`
-- [ ] 纯净 `HEAD` OpenAPI / JS SDK / 中英文 API 文档同步与 `dist-vite-18817` 构建
-- [ ] 端口 `18817` 实机 HTTP / CLI 复验 + Node.js Playwright 可见 GUI Chromium 双语明暗复验 + 全部复验 PNG `MediaResolution: "high"` 人工视觉核实
-- [ ] 临时目录与认证文件清理（`PORT_18817_LISTENERS=0`、`AUTH_FILES=0`）、`origin/main` 合并与完整 `.husky/pre-push` 推送
+### 1. 交付提交清单
+- 方案落盘与索引：`d52c5fc8e`（`docs(specs): record Round 25 Slices DI-DJ and DI-2 audit and remediation plan`）
+- 后端 / CLI / OpenAPI / 运行时根因修复与 OCV2 v42 自动迁移：`e724d1ce6`（`fix(opencorvus): Round 25 backend, CLI, OpenAPI, and runtime remediation (DI-01..DI-08, DI2-01..DI2-04, OCV2 v42)`，33 个文件）
+- 桌面 Web UI 根因修复（`DJ-01`..`DJ-06`）：`0ec2c9fda`（`fix(overlay): Round 25 Slice DJ workbench layout, reveal, Escape, and focus remediation (DJ-01..DJ-06)`，19 个文件）
+- OpenAPI / JS SDK / 中英文 API 文档同步：`3c67fa6ef`（含本轮 `DI-03`..`DI-05`、`DI-08`、`DI2-01`、`DI2-04` 全部契约；经纯净 `HEAD` 快照比对 5 个生成文件逐字节一致）
+- 高分辨率视觉复核二次精细打磨：`4259a2116`（`fix(overlay): polish compact split Office find input and zh-CN browser viewport bar fit (DJ-02, DJ-04)`，2 个文件）
+
+### 2. 自动化门禁与纯净 `HEAD` 校验回执
+- [x] 定向正向契约测试 `packages/opencorvus/test/harness-slices-di-di2-remediation.test.ts`：**8/8 PASS**（85 `expect()`，覆盖 `DI-01`..`DI-08`、`DI2-01`..`DI2-04` 及 OCV2 v41→v42 保留数据升级）
+- [x] `run_script` 既有回归 `packages/opencorvus/test/run-script-result-integrity.test.ts` + `packages/opencorvus/test/run-script-thread.test.ts`：**66/66 PASS**（186 `expect()`）
+- [x] 数据库迁移检查 `bun run check:database-migrations`：**PASS**（OCV2 v42，42 步重放、119 Drizzle 映射、292 索引、131 外键）
+- [x] `packages/opencorvus` `typecheck`：**PASS**（0 错误）；`bun run check:module-topology`：**PASS**（2158 模块、12829 边、0 环）
+- [x] 纯 TypeScript 布局契约测试 `packages/overlay/test/harness-slice-dj-contracts.test.ts`：**2/2 PASS**（9 `expect()`，零 UI 自动化/DOM 测试）
+- [x] 纯净快照 `packages/overlay` `typecheck`：**PASS**（0 错误）；`check:i18n`：**PASS**（2 种语言，6107 顶层键）
+- [x] 纯净 `HEAD` OpenAPI / JS SDK / 双语 API 文档校验：`packages/sdk/js build` + `docs:api` + `api:routes-check`（73 文件、14 流）+ `docs:check`（487 操作、29 分组）+ `packages/sdk/js typecheck` + `packages/overlay build:vite`（`dist-vite-18817`）：**全部 PASS**
+- [x] `bun run check:architecture-index`：**PASS**
+
+### 3. 端口 `18817` 实机 HTTP / CLI / SQLite 复验回执（纯净 `HEAD` `4259a2116` + `dist-vite-18817`）
+- `DI-01` & `DI-02`（真实 CLI `config set/get/unset --global`）：`provider.di2.models["v1.5"].name` 与转义路径 `v1\.5` 均返回 `"Model 1.5"`；歧义裸路径 `unset provider.di2.models.v1.5` 非零失败且保留 `v1.5`、零创建幽灵 `v1`；精确 `unset` 成功移除；不存在路径 `provider.ghost.models.missing` 严格空操作、零物化 `provider.ghost`。
+- `DI-03` & `DI-04`（实时 HTTP `127.0.0.1:18817`）：`POST /skill/{install,policy,remove}?scope=project` 三路由全部返回 **400**；`GET /doc` 中 `/skill/remove` 已声明 **409** `SkillOwnershipError`。
+- `DI-05`（实时 HTTP `127.0.0.1:18817`）：`GET /doc` 全局注册 `RequestOriginForbiddenError` 并于 `/attachment/{projectID}/{name}` 合并为 403 `anyOf` 联合体；跨源 `Origin: https://evil.example` 请求实时返回 **403** `RequestOriginForbiddenError`。
+- `DI-06` & `DI-07`（真实 CLI `export` 本地与 `--attach http://127.0.0.1:18817`）：`notebook@1` 以 `--format md` 和 `--format text` 均完整输出 Markdown 单元、代码单元与 `stdout` 结果；缺失附件字节时本地与远端 `--attach` 统一返回 `SessionSnapshotAttachmentError`（无原始 `ENOENT` 泄漏）。
+- `DI-08`（实时 HTTP `127.0.0.1:18817`）：失败本地 stdio MCP `POST /mcp/connect` 返回 **502** `MCPConnectionFailedError` 且 `diagnosticID=3479d55f-1828-46a0-8ec1-8daf856d10c2` 与 `GET /mcp` 诊断一致。
+- `DI2-01`（实时 SQLite）：`verify-home-18817/data/opencorvus.db` `PRAGMA user_version = 42` 且 `permission_nested_owner` 表已就绪；嵌套权限持久化归属、已完结父部件退役（`replayed=0, retryable=0`）与崩溃死沙箱 `stale` 收敛均由定向测试与实库双重确认。
+- `DI2-04`（实时 HTTP `127.0.0.1:18817`）：`PATCH /global/automations/:id` 暂停处于 `retry_wait` 退避期的自动化返回 **409** `AutomationRunningConflictError`，携带 `state="retry_wait"`、`fireID`、`retryAt` 及明确退避文案。
+
+### 4. 可见 GUI Chromium 视觉与键盘焦点实机复验（18/18 张全视口 PNG 经 `MediaResolution: "high"` 人工复核，`pageerror = 0`）
+
+| 缺陷 | 复验截图（`verify-shots-18817/`） | 视口 / 语言 / 主题 / 缩放 | 实机实测与高分辨率视觉确认 |
+|---|---|---|---|
+| `DJ-01` | `dj01-space-en125.png`, `dj01-landed-en125.png`, `dj01-landed-zh125.png` | `1280×720` · `en-US dark` & `zh-CN light` · `125%` | 冷开跳转等待 4.2s 稳定后 `Release checklist`（`Launch readiness`）精确落于 `targetTop=157px`（`visibleTop+12px`，`scrollTop=3377`），已挂载实渲染器且前序 10 项懒加载未引发漂移 |
+| `DJ-02` | `dj02-ppt-find-en125.png`, `dj02-ppt-find-zh125.png` | `1280×720` · `en-US dark` & `zh-CN light` · `125%` | `data-compact-find="true"` 收起缩略图栏，第 3 页舞台居中完整可见（`140×365px`，橙色高亮 `Results`），焦点保持在搜索输入框；经首轮视觉复核修复紧凑搜索框边框与计数重叠后双语均零碰边 |
+| `DJ-03` | `dj03-mission-board-zh125.png`, `dj03-mission-board-en125.png` | `1280×720` · `zh-CN light` & `en-US dark` · `125%` | 遥测底栏改为内流式 `position: relative` 独立底带，`viewBottom=dockTop=659px`、`pillTop=670px`，全部 3 个子任务按钮可视重叠面积 `0`，中段点击直达任务按钮 |
+| `DJ-04` | `dj04-browser-fit-before/after-en125.png`, `dj04-browser-fit-before/after-zh125.png` | `1280×720` · `en-US dark` & `zh-CN light` · `125%` | `data-fit-mode="true"` + `data-compact-chrome="true"`，跳转提示收束为单行 18px 省略带悬浮全文，`panelClientHeight=panelScrollHeight=256px`（零垂直溢出），可视 iframe 高度与 Fit 读数严格一致（`116/116px`），`Local Beta` 与 `Alpha` 链接完整可见 |
+| `DJ-05` | `dj05-expanded-iframe-zh110.png`, `dj05-collapsed-zh110.png`, `dj05-closed-zh110.png` | `1280×720` · `zh-CN light` · `110%` | 在展开态 HTML 预览 `iframe` 内点击计数器至 `1` 后，首次 `Escape` 折叠回分栏并还原焦点至 `space-inspector-expand`，再次在分栏 `iframe` 内按 `Escape` 完整关闭检视器返回画廊 |
+| `DJ-06` | `dj06-menu-zh110.png`, `dj06-archived-focus-zh110.png`, `dj06-menu-en125.png`, `dj06-archived-focus-en125.png` | `1280×720` · `zh-CN light 110%` & `en-US dark 125%` | 通过活跃 Task 标题菜单执行归档 2.5s 后，双语焦点均准确落在新建对话输入框（`TEXTAREA#chatTextarea[data-ui="work-composer-input"]`，清晰蓝色焦点环），彻底消除跌落 `BODY` |
+
+- [x] 临时目录与认证文件清理、端口清零（`PORT_18817_LISTENERS=0`、`AUTH_FILES=0`）、`origin/main` 合并与完整 `.husky/pre-push` 推送
