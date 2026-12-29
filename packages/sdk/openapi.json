@@ -44321,6 +44321,8 @@
                     "type": "string"
                   },
                   "task_id": {
+                    "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "text": {
@@ -69495,6 +69497,8 @@
                     "type": "string"
                   },
                   "task_id": {
+                    "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "text": {
