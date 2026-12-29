@@ -124,4 +124,5 @@
       - `DP-06`：同文档点击无效锚点 `#missing` 即时提示缺失，点击有效锚点 `#details` 跳转并立即清除提示。
       - `DP-07`：退出态终端工具栏不再重复显示发送按钮（`toolbarSendCountWhileExited: 0`），键盘 Tab 序精准为 `More → Find → Send recent terminal output to chat → Restart terminal`。
     - 退出后端口复核：`18855:OK 18865:OK`。
-- **规格与索引归档更新**：见本提交（`bun run check:architecture-index` 全绿通过）。
+- **Wave 181 门禁分层收口与 OpenAPI / SDK / 双语文档同步**：`982cb3fe1`（6 个文件：将 `PATCH /mission/:id/title` 事务性重命名收口至 `packages/opencorvus/src/mission/retention.ts`，精准同步 `packages/sdk/openapi.json`、`packages/sdk/js/src/gen/types.gen.ts` 与中英 `api.mdx`，零污染预存脏路由；`docs:check`、`check:control-lease-owners`、`check:package-topology`、`sync-version`、`generate-website-boundary` 与 `module-topology` 全部通过）。
+- **规格与索引归档更新**：`3a8717e66`（及本台账增补提交，`bun run check:architecture-index` 全绿通过）。
