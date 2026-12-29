@@ -146,23 +146,26 @@ export const createClient = (config: Config = {}): Client => {
 
         if (response.status === 204 || response.headers.get("Content-Length") === "0") {
           let emptyData: unknown
-          switch (parseAs) {
-            case "arrayBuffer":
-            case "blob":
-            case "text":
-              emptyData = await response[parseAs]()
-              break
-            case "formData":
-              emptyData = new FormData()
-              break
-            case "stream":
-              emptyData = response.body
-              break
-            case "json":
-            default:
-              emptyData = {}
-              break
-          }
+          if (response.status === 204 && opts.parseAs === "auto" && !response.headers.get("Content-Type")) {
+            emptyData = undefined
+          } else
+            switch (parseAs) {
+              case "arrayBuffer":
+              case "blob":
+              case "text":
+                emptyData = await response[parseAs]()
+                break
+              case "formData":
+                emptyData = new FormData()
+                break
+              case "stream":
+                emptyData = response.body
+                break
+              case "json":
+              default:
+                emptyData = {}
+                break
+            }
           return opts.responseStyle === "data"
             ? emptyData
             : {

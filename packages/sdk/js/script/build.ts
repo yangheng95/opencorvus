@@ -446,17 +446,20 @@ export function patchTransportTemplate(kind: "events" | "fetch" | "utils" | "req
   if (kind === "utils") {
     replace(
       /export const mergeHeaders = \(/,
-      `const unicodeDirectoryHeaders = new WeakMap<Headers, string>()
+      `const unicodeDirectoryHeaders = new WeakMap<Headers, string | null>()
 
-export const getUnicodeDirectoryHeader = (headers: unknown): string | undefined =>
-  headers instanceof Headers ? unicodeDirectoryHeaders.get(headers) : undefined
+export const getUnicodeDirectoryHeader = (headers: unknown): string | undefined => {
+  if (!(headers instanceof Headers)) return undefined
+  const value = unicodeDirectoryHeaders.get(headers)
+  return typeof value === "string" ? value : undefined
+}
 
 export const mergeHeaders = (`,
     )
     replace(
       /const mergedHeaders = new Headers\(\);?\s*for \(const header of headers\) \{/,
       `const mergedHeaders = new Headers()
-  let pendingDirectory: string | undefined
+  let pendingDirectory: string | null | undefined
   for (const header of headers) {`,
     )
     replace(
@@ -482,7 +485,7 @@ export const mergeHeaders = (`,
         if (value === null) {
           mergedHeaders.delete(key)
           seenKeys.delete(normalizedKey)
-          pendingDirectory = undefined
+          pendingDirectory = null
           continue
         }
         if (value !== undefined && !Array.isArray(value)) {
@@ -589,6 +592,13 @@ export const mergeHeaders = (`,
       if (response.ok) {`,
     )
     replace(/let emptyData: any\b/, "let emptyData: unknown")
+    replace(
+      /let emptyData: unknown;\s*switch \(parseAs\) \{/,
+      `let emptyData: unknown
+          if (response.status === 204 && opts.parseAs === "auto" && !response.headers.get("Content-Type")) {
+            emptyData = undefined
+          } else switch (parseAs) {`,
+    )
     replace(/let data: any\b/, "let data: unknown")
     // The operation-specific response type is known only to the generated caller.
     replace(

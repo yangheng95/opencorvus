@@ -7,6 +7,7 @@ import {
   type OpenCorvusClientConfig,
   OpenCorvusClient,
 } from "./client.js"
+import { mergeHeaders } from "./gen/client/utils.gen.js"
 import {
   combineServerStartupFailures,
   createOpenCorvusServer as createOpenCorvusServerImpl,
@@ -58,7 +59,7 @@ export async function createOpenCorvus(options?: OpenCorvusOptions) {
     // A caller-supplied Authorization header must not replace the identity
     // selected for this owned launch. Leave standalone client behavior intact.
     if (auth.password && clientOptions.headers) {
-      const headers = new Headers(clientOptions.headers as HeadersInit)
+      const headers = mergeHeaders(clientOptions.headers)
       headers.delete("authorization")
       clientOptions.headers = headers
     }

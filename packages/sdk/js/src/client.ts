@@ -41,7 +41,8 @@ function withDirectoryQuery(
   const isTaskRead = isTaskRecordReadRoute(route, request.method)
   const acceptsOptionalDirectory = routeAcceptsOptionalProjectDirectory(route, request.method)
   if (!requiresDirectory && !acceptsOptionalDirectory) return request
-  if (url.searchParams.has("directory")) return request
+  const existingDirectoryQuery = url.searchParams.get("directory")
+  if (existingDirectoryQuery?.trim()) return request
   if (request.headers.get("x-opencorvus-directory")?.trim()) return request
   const explicitHeader = headerDirectory?.trim() ? headerDirectory : undefined
   const directory = explicitHeader ?? (requiresDirectory || isTaskRead ? fallbackDirectory : undefined)
