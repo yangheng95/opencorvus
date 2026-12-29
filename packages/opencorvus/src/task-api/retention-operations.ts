@@ -223,6 +223,7 @@ export function createRetentionOperations(cancelTask: (taskID: string, options: 
       SessionPromptOwner.settleForDeletion(settledSessionIDs)
       await Worktree.releaseManagedWorktreeTaskOwners(task.id)
       const deadline = Date.now() + (options?.ingressSettleInactivityMs ?? CANCEL_INGRESS_SETTLE_INACTIVITY_MS)
+      const { pauseContinuousGoalForArchive } = await import("@/continuous-goal/store")
       for (let round = 1; ; round++) {
         const cleanupTarget = taskCleanupTarget(task)
         await settleTaskCleanupOwners([cleanupTarget])
@@ -238,6 +239,7 @@ export function createRetentionOperations(cancelTask: (taskID: string, options: 
             assertTasksRemainIdle(db, [task])
             assertBuildObservationCleanupsCompleteInTransaction(db, [task.id])
             settleDeletionDeliveries(db, task.id, settledSessionIDs)
+            pauseContinuousGoalForArchive({ taskID: task.id })
             appendTaskDeletedBoundaryInTransaction(db, task)
             const rootRow = db.select().from(SessionTable).where(eq(SessionTable.id, task.session_id!)).get()
             const rootPublication = rootRow ? publishSessionDeletionInTransaction(db, Session.fromRow(rootRow)) : undefined
@@ -295,7 +297,7 @@ export function createRetentionOperations(cancelTask: (taskID: string, options: 
           task,
           options?.ingressSettleInactivityMs ?? CANCEL_INGRESS_SETTLE_INACTIVITY_MS,
         )
-        await settleTaskSessionWork(
+        const settledSessionIDs = await settleTaskSessionWork(
           task,
           {
             reason: "task archived",
@@ -304,6 +306,20 @@ export function createRetentionOperations(cancelTask: (taskID: string, options: 
           },
           options,
         )
+        const runtimeOwners = Database.use((db) =>
+          settledSessionIDs.length
+            ? db
+                .select({ id: SessionTable.id, directory: SessionTable.directory })
+                .from(SessionTable)
+                .where(inArray(SessionTable.id, settledSessionIDs))
+                .all()
+            : [],
+        )
+        const { retireSessionExecutionRuntimes } = await import("@/session/runtime-retirement")
+        await retireSessionExecutionRuntimes(runtimeOwners, {
+          reason: "task archived",
+          cancellation: executionCancellationOrigin,
+        })
         await Worktree.releaseManagedWorktreeTaskOwners(task.id)
         const timeUpdated = Date.now()
         const { pauseContinuousGoalForArchive } = await import("@/continuous-goal/store")

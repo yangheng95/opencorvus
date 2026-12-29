@@ -11,7 +11,7 @@ import { Instance } from "../project/instance"
 import { replaceEditSpan } from "@/util/replace-exact"
 import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { LspManager } from "@/lsp/manager"
-import { assertExternalDirectory, writeScope } from "./external-directory"
+import { assertExternalDirectory, assertValidToolFilePath, writeScope } from "./external-directory"
 import { executionFiles, executionProcessAuthority } from "./execution-files"
 import { Format } from "../format"
 import { assertWellFormedUnicode, decodeUtf8Text } from "@opencorvus-ai/util/text-decoding"
@@ -105,10 +105,12 @@ export const EditTool = Tool.define("edit", {
       }
     }
 
+    assertValidToolFilePath(params.filePath)
     const normalizedFilePath = process.platform === "win32" ? Filesystem.windowsPath(params.filePath) : params.filePath
     const filePath = path.isAbsolute(normalizedFilePath)
       ? normalizedFilePath
       : path.join(Instance.directory, normalizedFilePath)
+    assertValidToolFilePath(params.filePath, filePath)
     const files = executionFiles(ctx)
     await assertExternalDirectory(ctx, filePath)
     const scope = await writeScope(ctx)

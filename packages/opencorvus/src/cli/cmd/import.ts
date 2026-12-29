@@ -70,6 +70,15 @@ export async function readSessionImportFile(file: string) {
   const { Filesystem } = await import("../../util/filesystem")
   const { findDuplicateJsonObjectKey } = await import("../../server/json-duplicate-key")
   try {
+    const fileStat = await stat(file)
+    if (!fileStat.isFile()) {
+      throw new CliInputError({
+        message: local(
+          `Import path must be a regular file, not a directory: ${file}`,
+          `导入路径必须是普通文件，不能是目录：${file}`,
+        ),
+      })
+    }
     let rawText: string
     try {
       rawText = decodeUtf8Text(await readFile(file))
@@ -191,10 +200,12 @@ export async function importSessionFromFile(file: string, rawDir?: string): Prom
           targetDirectory: directory,
         })
       }
+      await Instance.ensureRegistered()
       await Session.importSnapshot(exportData)
       importedID = exportData.info.id
     },
     "identity",
+    { persistRegistration: false },
   )
   return importedID
 }

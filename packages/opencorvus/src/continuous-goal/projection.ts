@@ -368,7 +368,20 @@ function activeGoalSessions() {
   return sql`FROM ${e} JOIN session s ON
     (${e.aggregate_type}='session' AND ${e.aggregate_id}=s.id) OR
     (${e.aggregate_type}='task' AND ${e.session_id}=s.id)
-    WHERE ${goalIntentFilter("active")} AND s.time_archived IS NULL`
+    WHERE ${goalIntentFilter("active")}
+      AND s.time_archived IS NULL
+      AND ${sessionNotDeletedSql(sql.raw("s.id"))}
+      AND (${e.aggregate_type} <> 'task' OR EXISTS (
+        SELECT 1 FROM engine_task t
+        WHERE t.id = ${e.aggregate_id}
+          AND t.time_archived IS NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM protocol_event td
+            WHERE td.aggregate_type = 'task'
+              AND td.aggregate_id = t.id
+              AND td.type = 'task.deleted'
+          )
+      ))`
 }
 
 export function nextGoalDirectory(after: string | undefined, busy: readonly string[]) {

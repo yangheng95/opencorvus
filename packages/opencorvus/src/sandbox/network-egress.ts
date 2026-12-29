@@ -270,11 +270,13 @@ export async function fetchWithRedirectGuard(input: {
         throw new Error(`Too many redirects (exceeded ${maxHops} hops)`)
       }
       const destination = new URL(nextUrl)
+      const source = new URL(currentUrl)
       const headers = new Headers(init.headers)
-      if (destination.origin !== new URL(currentUrl).origin) {
+      if (destination.origin !== source.origin) {
         const authenticated =
           init.credentials === "include" ||
           init.credentials === "same-origin" ||
+          Boolean(source.username || source.password) ||
           ["authorization", "proxy-authorization", "cookie", "cookie2", "x-api-key"].some((name) => headers.has(name))
         if (authenticated || destination.username || destination.password) {
           throw new SandboxNetworkDeniedError(

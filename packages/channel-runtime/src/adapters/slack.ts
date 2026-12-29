@@ -97,26 +97,58 @@ export class SlackAdapter implements ChannelAdapter {
           // Detect audio attachments from message files
           let audio: AudioAttachment | undefined
           const msgAny = message as unknown as Record<string, unknown>
-          const files = msgAny.files as
-            | Array<{
-                mimetype: string
-                url_private: string
-                name?: string
-                size?: number
-                duration_ms?: number
-              }>
-            | undefined
+          const rawFiles = Array.isArray(msgAny.files) ? msgAny.files : undefined
 
-          if (files) {
-            const audioFile = files.find((f) => f.mimetype?.startsWith("audio/"))
-            if (audioFile) {
+          if (rawFiles) {
+            const trustedSlackPrivateUrl = (rawUrl: string): string | undefined => {
+              try {
+                const parsed = new URL(rawUrl)
+                const host = parsed.hostname.toLowerCase()
+                if (
+                  parsed.protocol !== "https:" ||
+                  parsed.username ||
+                  parsed.password ||
+                  !(
+                    host === "files.slack.com" ||
+                    host.endsWith(".slack.com") ||
+                    host === "slack-files.com" ||
+                    host.endsWith(".slack-files.com")
+                  )
+                ) {
+                  return undefined
+                }
+                return parsed.toString()
+              } catch {
+                return undefined
+              }
+            }
+            const audioEntry = rawFiles.reduce<
+              { file: Record<string, unknown>; privateUrl: string } | undefined
+            >((found, f) => {
+              if (found) return found
+              if (
+                f === null ||
+                typeof f !== "object" ||
+                Array.isArray(f) ||
+                typeof (f as Record<string, unknown>).mimetype !== "string" ||
+                !((f as Record<string, unknown>).mimetype as string).startsWith("audio/") ||
+                typeof (f as Record<string, unknown>).url_private !== "string"
+              ) {
+                return undefined
+              }
+              const file = f as Record<string, unknown>
+              const privateUrl = trustedSlackPrivateUrl(file.url_private as string)
+              return privateUrl ? { file, privateUrl } : undefined
+            }, undefined)
+            if (audioEntry) {
+              const { file: audioFile, privateUrl } = audioEntry
               audio = createHttpAudioSource({
-                url: audioFile.url_private,
+                url: privateUrl,
                 headers: { Authorization: `Bearer ${this.token}` },
-                mime: audioFile.mimetype,
-                filename: audioFile.name,
-                size: audioFile.size,
-                duration: audioFile.duration_ms ? audioFile.duration_ms / 1000 : undefined,
+                mime: audioFile.mimetype as string,
+                filename: typeof audioFile.name === "string" ? audioFile.name : undefined,
+                size: typeof audioFile.size === "number" ? audioFile.size : undefined,
+                duration: typeof audioFile.duration_ms === "number" ? audioFile.duration_ms / 1000 : undefined,
               })
             }
           }
@@ -126,13 +158,18 @@ export class SlackAdapter implements ChannelAdapter {
 
           // Slack identifies messages by channel and exact timestamp. Durable admission owns retries.
           // Slack message timestamps use contemporary Unix seconds and an optional fraction.
-          if (!/^[1-9]\d{9,}(?:\.\d+)?$/.test(message.ts)) return
+          const slackTsPattern = /^[1-9]\d{9,}(?:\.\d+)?$/
+          if (!slackTsPattern.test(message.ts)) return
           if (!Number.isFinite(Number(message.ts))) return
 
           const msgTs = message.ts
 
           const channel = message.channel
-          const thread = (msgAny.thread_ts as string) || message.ts
+          const rawThreadTs = typeof msgAny.thread_ts === "string" ? msgAny.thread_ts : undefined
+          const thread =
+            rawThreadTs && slackTsPattern.test(rawThreadTs) && Number.isFinite(Number(rawThreadTs))
+              ? rawThreadTs
+              : message.ts
 
           await this.handler({
             id: msgTs,

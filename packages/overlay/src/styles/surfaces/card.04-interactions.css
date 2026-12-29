@@ -382,7 +382,10 @@
   /* Short questions own only their natural height. The scaled ceiling remains
      the single overflow boundary for long prompts and option rosters. */
   height: fit-content;
-  max-height: min(calc(640px * var(--ui-scale)), calc(var(--ui-overlay-shell-height) - calc(32px * var(--ui-scale))));
+  max-height: min(
+    calc(640px * var(--ui-scale)),
+    calc(var(--ui-overlay-shell-height) - max(calc(80px * var(--ui-scale)), calc(var(--ui-titlebar-height) * 2 + var(--ui-gap-md))))
+  );
   min-inline-size: 0;
   display: flex;
   flex-direction: column;

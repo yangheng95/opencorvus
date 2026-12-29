@@ -1,5 +1,7 @@
 import path from "path"
 import { realpath } from "node:fs/promises"
+import { classifyEntryBasename } from "@opencorvus-ai/util/entry-basename"
+import { File } from "../file"
 import { Tool } from "./tool"
 import { Instance } from "../project/instance"
 import { ProjectRuntimePaths } from "../project/runtime-paths"
@@ -16,6 +18,44 @@ import {
 } from "@/engine/task-path-boundary"
 
 export { TaskProcessBoundaryError, assertResolvedTaskPathInWorkspace, resolveThroughExistingAncestor }
+
+/**
+ * Validates that a file-mutation tool path contains no NUL bytes and that no
+ * path component after its drive/root prefix violates platform filename rules
+ * (such as blank segments, trailing dots/spaces, or Windows reserved device
+ * names like CON, NUL, PRN, AUX, COM1..9, LPT1..9).
+ */
+export function assertValidToolFilePath(rawPath: string, resolvedPath?: string): void {
+  if (!rawPath || !rawPath.trim() || rawPath.includes("\0")) {
+    throw new File.InvalidPathError({
+      path: rawPath,
+      message: rawPath.includes("\0")
+        ? `File path contains a null byte: ${rawPath}`
+        : `File path must not be blank`,
+    })
+  }
+  const target = resolvedPath ?? rawPath
+  const parsed = path.parse(target)
+  const remainder = target.slice(parsed.root.length)
+  const segments = remainder.split(/[\\/]+/).filter(Boolean)
+  if (segments.length === 0) {
+    throw new File.InvalidPathError({
+      path: rawPath,
+      message: `File path must target a file, not a filesystem root: ${rawPath}`,
+    })
+  }
+  const win32 = process.platform === "win32"
+  for (const segment of segments) {
+    if (segment === "." || segment === "..") continue
+    const issue = classifyEntryBasename(segment, win32)
+    if (issue !== "valid") {
+      throw new File.InvalidPathError({
+        path: rawPath,
+        message: `Invalid file path segment ${JSON.stringify(segment)} (${issue}) in ${rawPath}`,
+      })
+    }
+  }
+}
 
 /** One live session and policy per invocation, with a separate check for each resolved path. */
 export async function writeScope(ctx: Tool.Context, cwd?: string) {

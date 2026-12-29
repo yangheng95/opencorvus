@@ -36,13 +36,16 @@ function normalizeBatch(body: unknown): IncomingMessage[] | undefined {
           return
         const content = text.body.trim()
         if (!content) continue
+        const trimmedID = id.trim()
+        const trimmedFrom = from.trim()
+        const trimmedContextID = context?.id?.trim()
         batch.push({
-          id,
+          id: trimmedID,
           platform: "whatsapp",
-          channel: from,
-          thread: context?.id ?? id,
-          replyTo: id,
-          user: from,
+          channel: trimmedFrom,
+          thread: trimmedContextID ?? trimmedID,
+          replyTo: trimmedID,
+          user: trimmedFrom,
           text: content,
         })
       }
@@ -86,7 +89,11 @@ export class WhatsappAdapter implements ChannelAdapter {
     this.host = opts.host ?? webhookDefaults.whatsapp.host
     this.port = opts.port ?? webhookDefaults.whatsapp.port
     this.hook = path(opts.path, webhookDefaults.whatsapp.path)
-    this.api = `https://graph.facebook.com/${opts.graphVersion ?? "v21.0"}`
+    const graphVersion = (opts.graphVersion ?? "v21.0").trim()
+    if (!/^v\d+\.\d+$/.test(graphVersion)) {
+      throw new Error(`Invalid WhatsApp graphVersion: ${opts.graphVersion}`)
+    }
+    this.api = `https://graph.facebook.com/${graphVersion}`
     this.listener = new ListenerOwner(opts.serve)
   }
 
@@ -222,8 +229,9 @@ export class WhatsappAdapter implements ChannelAdapter {
     const mode = url.searchParams.get("hub.mode")
     const token = url.searchParams.get("hub.verify_token")
     const challenge = url.searchParams.get("hub.challenge")
-    if (mode !== "subscribe" || !challenge) return new Response("ok")
+    if (mode !== "subscribe") return new Response("ok")
     if (!token || !safeEqual(token, this.verifyToken)) return new Response("forbidden", { status: 401 })
+    if (!challenge) return Response.json({ error: "missing hub.challenge" }, { status: 400 })
     return new Response(challenge)
   }
 

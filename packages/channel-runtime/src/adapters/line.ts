@@ -42,7 +42,10 @@ export class LineAdapter implements ChannelAdapter {
     this.host = opts.host ?? webhookDefaults.line.host
     this.port = opts.port ?? webhookDefaults.line.port
     this.hook = path(opts.path, webhookDefaults.line.path)
-    this.secret = opts.secret
+    if (opts.secret !== undefined && !opts.secret.trim()) {
+      throw new Error("LINE channel secret must not be blank")
+    }
+    this.secret = opts.secret?.trim() || undefined
     this.listener = new ListenerOwner(opts.serve)
   }
 

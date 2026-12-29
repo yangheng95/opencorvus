@@ -3,6 +3,7 @@ import { DeliveryRejectedError, nonBlankExternalID, providerReceipt, providerFai
 import { byConversation } from "../adapter-lifecycle"
 import type { ChannelAdapter, IncomingMessage, MessageHandler } from "../adapter"
 import { base, deadline } from "./http"
+import { channelServiceBase } from "@opencorvus-ai/channel-config"
 import { isRecord } from "@opencorvus-ai/util/is-record"
 
 type SendResponse = {
@@ -112,8 +113,12 @@ export class SignalAdapter implements ChannelAdapter {
   private loop?: Promise<void>
 
   constructor(opts: { service: string; account: string }) {
-    this.service = base(opts.service)
-    this.account = opts.account
+    const service = channelServiceBase(opts.service)
+    if (!service) throw new Error("Signal service URL must be a valid http:// or https:// base URL")
+    const account = opts.account.trim()
+    if (!account) throw new Error("Signal account is required")
+    this.service = base(service)
+    this.account = account
   }
 
   onMessage(handler: MessageHandler): void {

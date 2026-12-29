@@ -4,6 +4,7 @@ import { GenomeTreeCache } from "@/rsi/tree-cache"
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
+import { Identifier } from "@/id/id"
 import z from "zod"
 import { Config } from "../../config/config"
 import { redactConfigForDiagnostics } from "../../config/core"
@@ -69,6 +70,7 @@ const NetworkProxyTestRequest = z
   .object({
     proxy: Config.NetworkProxy,
   })
+  .strict()
   .meta({ ref: "NetworkProxyTestRequest" })
 
 const NetworkProxyTestResponse = z
@@ -235,8 +237,7 @@ export const ConfigRoutes = lazy(() =>
         "query",
         z
           .object({
-            sessionID: z
-              .string()
+            sessionID: Identifier.schema("session")
               .optional()
               .meta({ description: "Optional root or child session id for session-effective prompt catalog view" }),
           })

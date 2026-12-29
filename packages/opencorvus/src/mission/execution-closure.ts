@@ -421,7 +421,26 @@ async function settleMissionClosing(
     })
     if (renewalFailure) throw renewalFailure
     deadline.signal.throwIfAborted()
-    const pauseGoal = closing.source === "mission.archive" ? await sessionExecution.get().archiveGoal() : undefined
+    if (closing.source === "mission.archive" || closing.source === "mission.delete") {
+      const missionSession = Database.use((db) =>
+        db
+          .select({ id: SessionTable.id, directory: SessionTable.directory })
+          .from(SessionTable)
+          .where(eq(SessionTable.id, closing.sessionID))
+          .get(),
+      )
+      if (missionSession) {
+        const { retireSessionExecutionRuntimes } = await import("@/session/runtime-retirement")
+        await retireSessionExecutionRuntimes([missionSession], {
+          reason: closing.source === "mission.delete" ? "Mission deleted" : "Mission archived",
+          signal: deadline.signal,
+        })
+      }
+    }
+    const pauseGoal =
+      closing.source === "mission.archive" || closing.source === "mission.delete"
+        ? await sessionExecution.get().archiveGoal()
+        : undefined
     deadline.signal.throwIfAborted()
     const closed = Database.immediateTransaction((db) => {
       const settledAt = Date.now()

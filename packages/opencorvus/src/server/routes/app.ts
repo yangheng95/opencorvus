@@ -19,7 +19,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validateEmptyOptionalJsonBody, validator } from "@/server/validator"
 import { sseEncodingResponses, createSerializedSSEWriter, streamGlobalSSE } from "../sse"
 import z from "zod"
-import { badRequestBody, OwnedPromptControllersResponse, errors, namedErrorResponse } from "../error"
+import { badRequestBody, badRequestOrNamedErrorResponse, OwnedPromptControllersResponse, errors, namedErrorResponse } from "../error"
 import { ProjectRoutes } from "./project"
 import { ConfigRoutes } from "./config"
 import { ExperimentalRoutes, resetExperimentalRouteFactoriesForOpenApi } from "./experimental"
@@ -442,7 +442,10 @@ export function AppRoutes() {
               },
             },
           },
-          ...errors(400),
+          400: badRequestOrNamedErrorResponse(
+            "Invalid command query, resolve header, or command definition",
+            Command.InvalidDefinitionError.Schema,
+          ),
           404: namedErrorResponse("Requested command not found", "NotFoundError"),
           409: namedErrorResponse("Command changed while its template was being read", "CommandProjectionChangedError"),
           500: namedErrorResponse("Command list failed", "UnknownError"),
@@ -461,12 +464,7 @@ export function AppRoutes() {
           if (!requested) {
             return c.json(badRequestBody("x-opencorvus-command-resolve header must not be blank"), 400)
           }
-          const definition = await Command.get(requested)
-          if (definition.source !== "mcp") {
-            const { worktree: _worktree, ...info } = definition
-            return c.json([info])
-          }
-          const { readTemplate: _readTemplate, ...info } = definition
+          const info = await Command.resolveInfo(requested)
           return c.json([info])
         }
         return c.json(c.req.valid("query").catalog ? await Command.catalog() : await Command.list())

@@ -280,21 +280,31 @@ export namespace BackgroundWakeup {
               AND ${sql`json_extract(open_msg.data, '$.time.completed') IS NULL`}
               AND ${sql`json_extract(open_msg.data, '$.copySources') IS NULL`}
           )
-          AND EXISTS (
-            SELECT 1
-            FROM message AS done_msg
-            WHERE done_msg.session_id = child.id
-              AND json_extract(done_msg.data, '$.role') = 'assistant'
-              AND json_extract(done_msg.data, '$.time.completed') IS NOT NULL
-              AND json_extract(done_msg.data, '$.copySources') IS NULL
-              AND coalesce(json_extract(done_msg.data, '$.error.name'), '') <> 'MessageAbortedError'
-          )
+          AND COALESCE((
+            SELECT COALESCE(json_extract(latest_done.data, '$.error.name'), '')
+            FROM message AS latest_done
+            WHERE latest_done.session_id = child.id
+              AND json_extract(latest_done.data, '$.role') = 'assistant'
+              AND json_extract(latest_done.data, '$.time.completed') IS NOT NULL
+              AND json_extract(latest_done.data, '$.copySources') IS NULL
+            ORDER BY latest_done.time_created DESC, latest_done.id DESC
+            LIMIT 1
+          ), '__none__') NOT IN ('__none__', 'MessageAbortedError')
           AND NOT EXISTS (
             SELECT 1
             FROM session_inbox_item AS wake_item
             WHERE wake_item.session_id = parent.id
               AND wake_item.source_kind = 'subagent'
-              AND wake_item.request_id LIKE 'subagent-settled:' || child.id || ':%'
+              AND wake_item.request_id = 'subagent-settled:' || child.id || ':' || (
+                SELECT latest_done.id
+                FROM message AS latest_done
+                WHERE latest_done.session_id = child.id
+                  AND json_extract(latest_done.data, '$.role') = 'assistant'
+                  AND json_extract(latest_done.data, '$.time.completed') IS NOT NULL
+                  AND json_extract(latest_done.data, '$.copySources') IS NULL
+                ORDER BY latest_done.time_created DESC, latest_done.id DESC
+                LIMIT 1
+              )
           )
       `),
     )

@@ -184,6 +184,7 @@ export namespace Pty {
       startedID = info.id ?? undefined
       const mapped = fromHost(info)
       if (!mapped) throw new Error("PTY session was not created")
+      await Instance.ensureRegistered()
       await Bus.publish(Event.Created, { info: mapped })
       created = true
       if (pendingExit) {

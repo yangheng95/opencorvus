@@ -9,7 +9,7 @@ import { publishFileChanges } from "./publish-file-changes"
 import { FileTime } from "../file/time"
 import { Instance } from "../project/instance"
 import { formattingFeedback, toolFileDiff } from "./text-change"
-import { assertExternalDirectory, writeScope } from "./external-directory"
+import { assertExternalDirectory, assertValidToolFilePath, writeScope } from "./external-directory"
 import { executionFiles, executionProcessAuthority } from "./execution-files"
 import { AttachmentStore } from "../storage/attachment-store"
 import { ConversationHistory } from "../memory/conversation-history"
@@ -27,7 +27,7 @@ const originalReference = z.string().regex(
 )
 const saveAttachment = z.strictObject({
   attachmentUrl: originalReference.describe("Upload read/write locator, history_context attachmentRefs locator or exact project attachment URL from source.url"),
-  filePath: z.string().describe("New destination file path (FileConflictError if existing)"),
+  filePath: z.string().min(1).describe("New destination file path (FileConflictError if existing)"),
 })
 
 async function verifiedOriginal(projectID: string, locator: string, signal: AbortSignal) {
@@ -49,21 +49,23 @@ export const WriteTool = Tool.define("write", {
     z
       .object({
         content: z.string().describe("Text content to write"),
-        filePath: z.string().describe("Target file path"),
+        filePath: z.string().min(1).describe("Target file path"),
       })
       .strict(),
     saveAttachment,
     saveAttachment.extend({
-      filePath: z.string().describe("Existing destination file to replace"),
+      filePath: z.string().min(1).describe("Existing destination file to replace"),
       expectedAttachmentUrl: originalReference.describe("Locator or URL of the current destination's original. Must match its bytes before replacement."),
     }),
   ]),
   async execute(params, ctx) {
     const processAuthority = executionProcessAuthority(ctx)
+    assertValidToolFilePath(params.filePath)
     const normalizedFilePath = process.platform === "win32" ? Filesystem.windowsPath(params.filePath) : params.filePath
     const filepath = path.isAbsolute(normalizedFilePath)
       ? normalizedFilePath
       : path.join(Instance.directory, normalizedFilePath)
+    assertValidToolFilePath(params.filePath, filepath)
     await assertExternalDirectory(ctx, filepath)
     const scope = await writeScope(ctx)
     await scope.checkWrite(filepath)

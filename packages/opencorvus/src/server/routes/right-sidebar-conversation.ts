@@ -17,6 +17,7 @@ import { PermissionAuthority } from "@/permission/authority"
 import { Question } from "@/question"
 import { awaitSessionPromptFinishedInScope, cancelSessionPromptInScope } from "@/engine/cancellation-scope"
 import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
+import { retireSessionExecutionRuntimes } from "@/session/runtime-retirement"
 import { requestID as resolveRequestID, resolveIdempotentRequestID } from "../error-handler"
 import { ConversationAbortTarget, sessionAbortPeer } from "../native-control-peer"
 import {
@@ -149,6 +150,12 @@ async function closeRightSidebarConversationSession(
     reason,
   })
   await PermissionAuthority.cancelPendingForSessions([session.id], reason, "user")
+  if (source === "right_sidebar.archive") {
+    await retireSessionExecutionRuntimes([session], {
+      reason,
+      cancellation: origin,
+    })
+  }
 }
 
 export function RightSidebarConversationRoutes(experience: ConversationExperience) {

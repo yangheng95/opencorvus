@@ -345,6 +345,23 @@
   display: none;
 }
 
+.work-row-head:has(.work-row-title-suffix, .work-row-fork-mark):has(> .work-row-local-draft) {
+  gap: var(--ui-gap-xs);
+}
+
+.work-row-head:has(.work-row-title-suffix, .work-row-fork-mark) .work-row-local-draft.oc-badge {
+  padding: 0;
+  background: transparent;
+}
+
+.work-row-head:has(.work-row-title-suffix, .work-row-fork-mark) .work-row-local-draft-label {
+  display: none;
+}
+
+.work-row-head:has(.work-row-title-suffix, .work-row-fork-mark) .work-row-local-draft-icon.oc-icon {
+  display: block;
+}
+
 @container work-ledger-list (width < 20em) {
   .work-row .oc-button[data-ui="ledger-row-main"]:has(.work-row-content[data-has-project-badge="true"]) {
     --oc-button-height: auto;

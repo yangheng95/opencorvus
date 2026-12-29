@@ -46,8 +46,10 @@ export class MSTeamsAdapter implements ChannelAdapter {
   private readonly auth: () => Promise<string>
 
   constructor(opts: { appId: string; appSecret: string; host?: string; port?: number; path?: string; serve?: Serve }) {
-    this.appId = opts.appId
-    this.appSecret = opts.appSecret
+    this.appId = opts.appId.trim()
+    this.appSecret = opts.appSecret.trim()
+    if (!this.appId) throw new Error("MS Teams appId is required")
+    if (!this.appSecret) throw new Error("MS Teams appSecret is required")
     this.host = opts.host ?? webhookDefaults.msteams.host
     this.port = opts.port ?? webhookDefaults.msteams.port
     this.hook = path(opts.path, webhookDefaults.msteams.path)
@@ -166,9 +168,14 @@ export class MSTeamsAdapter implements ChannelAdapter {
     if (req.method === "GET") return new Response("ok")
     if (req.method !== "POST") return new Response("Method Not Allowed", { status: 405 })
 
-    // Malformed JSON → 400 below
+    // Malformed JSON → verify auth first so unauthenticated requests return 401 rather than a 400 parse oracle.
     const parsed: unknown = await req.json().catch(() => undefined)
-    if (!isRecord(parsed)) return Response.json({ error: "invalid body" }, { status: 400 })
+    if (!isRecord(parsed)) {
+      if (!(await this.activityAuth.verify(req, {} as Activity))) {
+        return Response.json({ error: "invalid auth" }, { status: 401 })
+      }
+      return Response.json({ error: "invalid body" }, { status: 400 })
+    }
     const body = parsed as Activity
     if (!(await this.activityAuth.verify(req, body))) {
       return Response.json({ error: "invalid auth" }, { status: 401 })
@@ -178,10 +185,11 @@ export class MSTeamsAdapter implements ChannelAdapter {
     if (
       (body.conversation !== undefined && !isRecord(body.conversation)) ||
       (body.from !== undefined && !isRecord(body.from)) ||
-      (body.id !== undefined && typeof body.id !== "string") ||
-      (body.conversation?.id !== undefined && typeof body.conversation.id !== "string") ||
-      (body.from?.id !== undefined && typeof body.from.id !== "string") ||
-      (body.serviceUrl !== undefined && typeof body.serviceUrl !== "string") ||
+      (body.id !== undefined && (typeof body.id !== "string" || !nonBlankExternalID(body.id))) ||
+      (body.conversation?.id !== undefined &&
+        (typeof body.conversation.id !== "string" || !nonBlankExternalID(body.conversation.id))) ||
+      (body.from?.id !== undefined && (typeof body.from.id !== "string" || !nonBlankExternalID(body.from.id))) ||
+      (body.serviceUrl !== undefined && (typeof body.serviceUrl !== "string" || !nonBlankExternalID(body.serviceUrl))) ||
       (body.replyToId !== undefined && typeof body.replyToId !== "string")
     ) {
       return Response.json({ error: "invalid body" }, { status: 400 })

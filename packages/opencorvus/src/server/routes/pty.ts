@@ -4,9 +4,9 @@ import { HTTPException } from "hono/http-exception"
 import { describeRoute, resolver } from "hono-openapi"
 import { decimalCursor } from "../query-schema"
 import { validateEmptyOptionalJsonBody, validator } from "@/server/validator"
+import { Identifier } from "@/id/id"
 import z from "zod"
 import { Pty } from "@/pty"
-import { Instance } from "@/project/instance"
 import { TerminalProfile } from "@/system-terminal/profile"
 import { NotFoundError } from "../../storage/db"
 import { badRequestOrNamedErrorResponse, errors, StoredConfigConflictResponse } from "../error"
@@ -135,8 +135,8 @@ export const PtyRoutes = lazy(() =>
       async (c) => {
         try {
           const input = c.req.valid("json")
-          await Instance.ensureRegistered()
-          return c.json(await Pty.create(input))
+          const info = await Pty.create(input)
+          return c.json(info)
         } catch (error) {
           if (error instanceof Error && error.message === "PTY cwd must match current project directory") {
             throw new HTTPException(400, { message: error.message })
@@ -163,7 +163,7 @@ export const PtyRoutes = lazy(() =>
           ...errors(400, 404),
         },
       }),
-      validator("param", z.object({ ptyID: z.string() })),
+      validator("param", z.object({ ptyID: Identifier.schema("pty") })),
       validator("query", z.object({}).strict()),
       async (c) => {
         const info = Pty.get(c.req.valid("param").ptyID)
@@ -189,7 +189,7 @@ export const PtyRoutes = lazy(() =>
           ...errors(400, 404),
         },
       }),
-      validator("param", z.object({ ptyID: z.string() })),
+      validator("param", z.object({ ptyID: Identifier.schema("pty") })),
       validator("query", z.object({}).strict()),
       validator("json", Pty.UpdateInput),
       async (c) => {
@@ -216,7 +216,7 @@ export const PtyRoutes = lazy(() =>
           ...errors(400, 404),
         },
       }),
-      validator("param", z.object({ ptyID: z.string() })),
+      validator("param", z.object({ ptyID: Identifier.schema("pty") })),
       validator("query", z.object({}).strict()),
       validateEmptyOptionalJsonBody,
       async (c) => {
@@ -245,7 +245,7 @@ export const PtyRoutes = lazy(() =>
           ...errors(400, 404),
         },
       }),
-      validator("param", z.object({ ptyID: z.string() })),
+      validator("param", z.object({ ptyID: Identifier.schema("pty") })),
       validator("query", z.object({ cursor: PtyCursor.optional() }).strict()),
       async (c) => {
         const id = c.req.valid("param").ptyID
@@ -272,7 +272,7 @@ export const PtyRoutes = lazy(() =>
           ...errors(400, 404),
         },
       }),
-      validator("param", z.object({ ptyID: z.string() })),
+      validator("param", z.object({ ptyID: Identifier.schema("pty") })),
       validator("query", z.object({}).strict()),
       validator("json", Pty.Input),
       async (c) => {

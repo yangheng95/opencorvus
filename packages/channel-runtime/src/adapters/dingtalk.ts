@@ -226,10 +226,10 @@ export class DingTalkAdapter implements ChannelAdapter {
       }
     }
     if (
-      (parsed.conversationId !== undefined && typeof parsed.conversationId !== "string") ||
-      (parsed.senderStaffId !== undefined && typeof parsed.senderStaffId !== "string") ||
-      (parsed.msgId !== undefined && typeof parsed.msgId !== "string") ||
-      (parsed.sessionWebhook !== undefined && typeof parsed.sessionWebhook !== "string") ||
+      (parsed.conversationId !== undefined && (typeof parsed.conversationId !== "string" || !parsed.conversationId.trim())) ||
+      (parsed.senderStaffId !== undefined && (typeof parsed.senderStaffId !== "string" || !parsed.senderStaffId.trim())) ||
+      (parsed.msgId !== undefined && (typeof parsed.msgId !== "string" || !parsed.msgId.trim())) ||
+      (parsed.sessionWebhook !== undefined && (typeof parsed.sessionWebhook !== "string" || !parsed.sessionWebhook.trim())) ||
       (parsed.sessionWebhookExpiredTime !== undefined &&
         (typeof parsed.sessionWebhookExpiredTime !== "number" || !Number.isFinite(parsed.sessionWebhookExpiredTime)))
     ) {

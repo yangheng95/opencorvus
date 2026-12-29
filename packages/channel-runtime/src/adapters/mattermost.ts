@@ -172,14 +172,15 @@ export class MattermostAdapter implements ChannelAdapter {
     if (req.method === "GET") return new Response("ok")
     if (req.method !== "POST") return new Response("Method Not Allowed", { status: 405 })
 
-    const type = req.headers.get("content-type") ?? ""
-    const parsed: unknown = type.includes("application/json")
-      ? await req.json().catch(() => undefined)
-      : await this.form(req).catch(() => undefined)
+    const mediaType = (req.headers.get("content-type") ?? "").split(";", 1)[0]!.trim().toLowerCase()
+    const parsed: unknown =
+      mediaType === "application/json"
+        ? await req.json().catch(() => undefined)
+        : await this.form(req).catch(() => undefined)
     if (!isRecord(parsed)) return Response.json({ error: "invalid body" }, { status: 400 })
     const stringField = (key: keyof HookBody): string | undefined | null => {
       const value = parsed[key]
-      if (value === undefined || value === null) return undefined
+      if (value === undefined) return undefined
       if (typeof value !== "string") return null
       return value
     }
@@ -229,13 +230,19 @@ export class MattermostAdapter implements ChannelAdapter {
 
   private async form(req: Request): Promise<HookBody> {
     const data = await req.formData()
+    const field = (name: keyof HookBody): string | undefined => {
+      const entry = data.get(name)
+      if (entry === null) return undefined
+      if (typeof entry !== "string") throw new TypeError(`Mattermost multipart field ${name} must be a string`)
+      return entry
+    }
     return {
-      token: data.get("token")?.toString(),
-      channel_id: data.get("channel_id")?.toString(),
-      user_id: data.get("user_id")?.toString(),
-      text: data.get("text")?.toString(),
-      post_id: data.get("post_id")?.toString(),
-      root_id: data.get("root_id")?.toString(),
+      token: field("token"),
+      channel_id: field("channel_id"),
+      user_id: field("user_id"),
+      text: field("text"),
+      post_id: field("post_id"),
+      root_id: field("root_id"),
     }
   }
 

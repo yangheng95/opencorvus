@@ -1,6 +1,7 @@
 import { Bus } from "@/bus"
 import path from "path"
 import fs from "fs"
+import { classifyEntryBasename } from "@opencorvus-ai/util/entry-basename"
 import { Filesystem } from "../util/filesystem"
 import { readFileEntry, sameFileEntry, type FileEntry } from "../util/file-entry"
 import { observeRelocationTree } from "../util/file-relocation"
@@ -75,6 +76,7 @@ export namespace File {
   const uploadLocks = new Map<string, Promise<unknown>>()
 
   async function notifyEdited(files: readonly { file: string; resourceID?: string }[]): Promise<void> {
+    await Instance.ensureRegistered()
     const settled = await Promise.allSettled(
       files.map(({ file, resourceID }) =>
         Bus.publishOwned(Event.Edited, {
@@ -407,6 +409,23 @@ export namespace File {
   export async function upload(input: UploadRequest): Promise<UploadResult[]> {
     using _ = log.time("upload", { targetDir: input.targetDir, files: input.files.map((file) => file.name) })
     const targetDir = input.targetDir
+    if (targetDir) {
+      if (targetDir.includes("\0") || path.isAbsolute(targetDir) || /^[a-zA-Z]:/.test(targetDir)) {
+        throw new UploadInvalidTargetError({
+          targetDir,
+          message: `Invalid upload target directory: ${targetDir}`,
+        })
+      }
+      const segments = targetDir.split(/[\\/]+/).filter(Boolean)
+      for (const segment of segments) {
+        if (segment === "." || segment === ".." || classifyEntryBasename(segment, process.platform === "win32") !== "valid") {
+          throw new UploadInvalidTargetError({
+            targetDir,
+            message: `Invalid upload target directory: ${targetDir}`,
+          })
+        }
+      }
+    }
     const fullTargetDir = targetDir ? path.join(Instance.directory, targetDir) : Instance.directory
 
     if (!(await isPathAllowed(fullTargetDir))) {

@@ -500,6 +500,29 @@ export async function recoverStartedTaskExecutions(input?: {
         },
       }),
   })
+  // Reconcile any cross-directory (e.g. worktree-isolated) background subagent
+  // settlements whose child session was terminalized above while the parent's
+  // project directory was not yet initialized during the first pass.
+  const newlySettledSubagents = (
+    await sessionExecution.get().listUnreconciledSettledBackgroundSubagents()
+  ).filter((candidate) => projectInRecoveryScope(candidate.projectID, input?.scopeProjectWorktree))
+  const parentWakeDirectories: string[] = []
+  for (const candidate of newlySettledSubagents) {
+    if (!parentWakeDirectories.some((directory) => Project.samePath(directory, candidate.directory))) {
+      parentWakeDirectories.push(candidate.directory)
+    }
+  }
+  parentWakeDirectories.sort((left, right) => left.localeCompare(right))
+  if (parentWakeDirectories.length > 0) {
+    await recoverStartedTaskProjects({
+      directories: parentWakeDirectories,
+      initializeProject: (directory) =>
+        runWithInitializedIndependentProject({
+          directory,
+          fn: () => sessionExecution.get().reconcileProjectSettledBackgroundSubagents(Instance.project.id),
+        }),
+    })
+  }
   reclaimDeadStandbyPromptOwners(input?.scopeProjectWorktree)
   return {
     attempted: result.attempted + discovery.failures.length,

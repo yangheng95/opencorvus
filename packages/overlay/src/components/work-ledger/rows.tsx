@@ -324,14 +324,16 @@ export function WorkLedgerRowView(props: {
                   </Show>
                   <Show when={chatForkInfo()}>
                     {(fork) => (
-                      <span
-                        class="work-row-fork-mark"
-                        data-ui="work-row-fork-mark"
-                        data-isolation={fork().isolation}
-                        aria-hidden="true"
-                      >
-                        <Icon name={fork().isolation === "worktree" ? "git-branch" : "git-fork"} size="compact" />
-                      </span>
+                      <Show when={fork().isolation === "worktree" || !titleParts()?.suffix}>
+                        <span
+                          class="work-row-fork-mark"
+                          data-ui="work-row-fork-mark"
+                          data-isolation={fork().isolation}
+                          aria-hidden="true"
+                        >
+                          <Icon name={fork().isolation === "worktree" ? "git-branch" : "git-fork"} size="compact" />
+                        </span>
+                      </Show>
                     )}
                   </Show>
                   <Show when={hasLocalDraft()}>

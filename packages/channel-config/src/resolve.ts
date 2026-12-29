@@ -212,10 +212,13 @@ export function resolveChannel(
     const configured = raw?.[field.key]
     // Preserve blank input and surrounding whitespace for listener validation,
     // rejecting non-scalar values (such as one-element arrays or objects).
-    if (field.key === "webhookPort" || field.key === "webhookPath") {
+    if (field.key === "webhookHost" || field.key === "webhookPort" || field.key === "webhookPath") {
       if (configured === undefined) acc[field.key] = env[field.env]
-      else if (field.key === "webhookPath") acc[field.key] = typeof configured === "string" ? configured : ""
-      else acc[field.key] = typeof configured === "number" || typeof configured === "string" ? String(configured) : ""
+      else if (field.key === "webhookPath" || field.key === "webhookHost") {
+        acc[field.key] = typeof configured === "string" ? configured : ""
+      } else {
+        acc[field.key] = typeof configured === "number" || typeof configured === "string" ? String(configured) : ""
+      }
       return acc
     }
     acc[field.key] =

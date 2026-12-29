@@ -351,6 +351,25 @@ export async function discardManagedSubagent(input: {
     }
   }
   const worktreeDir = typeof delegation.worktreeDirectory === "string" ? delegation.worktreeDirectory : ""
+  if (delegation.worktreeState === "applied") {
+    throw new Error(
+      `Subagent session '${input.sessionID}' worktree changes were already applied and cannot be discarded.`,
+    )
+  }
+  if (delegation.worktreeState === "discarded") {
+    consumeActionResult(snapshot, input.delivery)
+    return {
+      kind: "discarded",
+      session_id: snapshot.sessionID,
+      status: snapshot.status,
+      had_worktree: true,
+      worktree_cleaned_up: false,
+      worktree_path: worktreeDir || null,
+      discarded_commits: [],
+      discarded_files: [],
+      snapshot,
+    }
+  }
   const baseWorktree =
     typeof delegation.baseWorktree === "string" ? delegation.baseWorktree : Filesystem.resolve(Instance.worktree)
   const preDiscard = await inspectSubagentWorktree(delegation)

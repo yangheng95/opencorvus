@@ -310,6 +310,26 @@ export namespace Command {
     throw new NotFoundError({ message: `Command not found: ${name}` })
   }
 
+  export async function resolveInfo(name: string, sessionID?: string): Promise<Info> {
+    const definition = await get(name, sessionID)
+    if (definition.source !== "mcp") {
+      const { worktree, ...command } = definition
+      if (worktree) command.template = substitute(command.template, worktree)
+      return command
+    }
+    const { readTemplate, ...command } = definition
+    if (command.arguments.length) return command
+    try {
+      return { ...command, template: await readTemplate({}) }
+    } catch (error) {
+      log.warn("MCP command template unavailable", {
+        command: command.name,
+        error: error instanceof Error ? error.message : String(error),
+      })
+      return command
+    }
+  }
+
   export async function catalog(sessionID?: string) {
     return objectValues(await definitions(undefined, sessionID)).map((definition) => ({
       name: definition.name,

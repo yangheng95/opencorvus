@@ -1,7 +1,17 @@
+import fs from "node:fs/promises"
 import { Ripgrep } from "../file/ripgrep"
 import { Tool } from "./tool"
 
 export async function collectSearchFiles(ctx: Tool.Context, cwd: string, glob: string[], cap: number) {
+  const cwdStat = await fs.stat(cwd).catch((error: NodeJS.ErrnoException) => {
+    if (error?.code === "ENOENT") return undefined
+    throw error
+  })
+  if (cwdStat && !cwdStat.isDirectory()) {
+    const err = new Error(`ENOTDIR: Path is not a directory: '${cwd}'`) as NodeJS.ErrnoException
+    err.code = "ENOTDIR"
+    throw err
+  }
   const authority = Tool.requireExecutionAuthority(ctx)
   const input = { cwd, glob, signal: ctx.abort }
   const matches = authority.kind === "task"

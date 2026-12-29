@@ -216,11 +216,12 @@ export function ArtifactFrame(props: {
                 variant="ghost"
                 size="sm"
                 tone="neutral"
+                title={t("artifact.dock.open_named", { title: props.title })}
                 aria-label={t("artifact.dock.open_named", { title: props.title })}
                 onClick={() => dock!.openInRightDock()}
               >
                 <Icon name="panel-right" size="compact" />
-                {t("artifact.dock.open")}
+                <span>{t("artifact.dock.open")}</span>
               </Button>
             </Show>
             {expandable() && (
@@ -233,12 +234,13 @@ export function ArtifactFrame(props: {
                 variant="ghost"
                 size="sm"
                 tone="neutral"
+                title={immersiveLabel()}
                 aria-label={immersiveLabel()}
                 aria-expanded={immersive()}
                 onClick={() => void toggleImmersive()}
               >
                 <Icon name={immersive() ? "restore" : "maximize"} size="compact" />
-                {immersive() ? t("artifact.workspace.close") : t("artifact.workspace.open")}
+                <span>{immersive() ? t("artifact.workspace.close") : t("artifact.workspace.open")}</span>
               </Button>
             )}
           </div>

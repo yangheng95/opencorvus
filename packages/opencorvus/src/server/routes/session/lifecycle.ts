@@ -43,6 +43,7 @@ import { PermissionAuthority } from "@/permission/authority"
 import { Question } from "@/question"
 import { awaitSessionPromptFinishedInScope, cancelSessionPromptInScope } from "@/engine/cancellation-scope"
 import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
+import { retireSessionExecutionRuntimes } from "@/session/runtime-retirement"
 import {
   compactionRequestControlID,
   compactionRequestKey,
@@ -509,6 +510,11 @@ export function SessionLifecycleRoutes() {
               reason: "Session archived",
             })
             await PermissionAuthority.cancelPendingForSessions([session.id], "Session archived", "user")
+            await retireSessionExecutionRuntimes([session], {
+              reason: "Session archived",
+              cancellation: origin,
+              signal: c.req.raw.signal,
+            })
           }
           return c.json(await Session.setArchived({ sessionID, title: normalizedTitle, time: updates.time.archived }))
         }

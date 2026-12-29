@@ -134,8 +134,8 @@
 }
 
 .automation-clock-popover {
-  display: grid;
-  grid-template-rows: auto auto auto;
+  display: flex;
+  flex-direction: column;
   gap: var(--ui-gap-md);
   min-inline-size: calc(236px * var(--ui-scale));
   max-block-size: calc(var(--kb-popper-content-available-height, 100vh) - var(--ui-gap-lg));
@@ -143,11 +143,17 @@
   overflow: hidden;
 }
 
+.automation-clock-popover > :first-child {
+  flex: 0 0 auto;
+}
+
 .automation-clock-popover > button {
-  justify-self: end;
+  flex: 0 0 auto;
+  align-self: flex-end;
 }
 
 .automation-clock-choices {
+  flex: 0 1 auto;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--ui-gap-md);
@@ -231,6 +237,7 @@
   min-block-size: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scroll-padding-top: calc(32px * var(--ui-scale));
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
 }
@@ -265,11 +272,24 @@
 
 .automation-calendar-popover table {
   border-spacing: var(--ui-gap-xs);
+  margin-block-start: calc(var(--ui-gap-xs) * -1);
   text-align: center;
   font-size: var(--ui-font-body);
 }
 
+.automation-calendar-popover thead {
+  position: sticky;
+  top: 0;
+  z-index: var(--ui-z-sticky);
+  background: var(--dialog-bg);
+}
+
 .automation-calendar-popover th {
+  position: sticky;
+  top: 0;
+  z-index: var(--ui-z-sticky);
+  background: var(--dialog-bg);
+  padding-block: var(--ui-gap-xs) var(--ui-gap-3xs);
   color: var(--text-muted);
   font-weight: var(--ui-font-weight-medium);
 }

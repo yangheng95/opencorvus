@@ -400,10 +400,12 @@ export async function terminalizeRecoveredIncompleteAssistant(
           time: Message.completedToolTime(part.state.time.start, now),
         },
       })
-      if (!taskID && part.tool === "question") {
+      if (part.tool === "question") {
         const failed = Database.readSnapshot(db => failedToolQuestions(db, candidate.info.id))
         for (const { request } of failed) {
-          if (request.tool?.callID === part.callID) await Question.abandon({ request, error: interruption })
+          if (request.tool?.callID === part.callID && !request.id.startsWith("que_agent_coordination_")) {
+            await Question.abandon({ request, error: interruption })
+          }
         }
       }
       signal?.throwIfAborted()

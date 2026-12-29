@@ -44,6 +44,7 @@ export async function downloadAudioBuffer(options: AudioDownloadOptions): Promis
   const deadline = AbortSignal.timeout(options.timeoutMs ?? 30_000)
   const response = await fetch(options.url, {
     headers: options.headers,
+    redirect: "error",
     signal: options.signal ? AbortSignal.any([options.signal, deadline]) : deadline,
   })
   if (!response.ok) {

@@ -79,7 +79,11 @@ function webhook() {
     origin = server.url.origin
     return server
   }
-  return { serve, post: (path: string, body: string) => original(origin + path, { method: "POST", body }) }
+  return {
+    serve,
+    post: (path: string, body: string, headers?: Record<string, string>) =>
+      original(origin + path, { method: "POST", body, headers }),
+  }
 }
 
 test("WeCom reads direct fields and joins text, character references and CDATA", async () => {
@@ -175,6 +179,7 @@ test("Feishu validates embedded JSON text and Teams admits trimmed activity text
             message: { chat_id: "c", message_id: "m", message_type: "text", content: JSON.stringify({ text }) },
           },
         }),
+        { "Content-Type": "application/json" },
       )
     expect((await send(7)).status).toBe(400)
     expect((await send(" feishu ")).status).toBe(200)

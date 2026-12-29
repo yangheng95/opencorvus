@@ -58,12 +58,32 @@ function focusConfigSection(name: string): void {
   }
 }
 
+const OPEN_FLOATING_LAYER_SELECTOR =
+  '.oc-menu[data-expanded], [role="menu"][data-expanded], .oc-select-content[data-expanded], .oc-popover[data-expanded]'
+
+export function dismissOpenFloatingLayers(): void {
+  const initialCount = document.querySelectorAll(OPEN_FLOATING_LAYER_SELECTOR).length
+  if (initialCount === 0 && document.body.style.pointerEvents !== "none") return
+  // Kobalte's DismissableLayer registers its Escape listener on ownerDocument.
+  // Dispatching plain Escape on document dismisses active floating menus/popovers
+  // cleanly and lets Kobalte restore document.body.style.pointerEvents before a
+  // foreground dialog opens.
+  for (let i = 0; i < Math.max(initialCount, 1); i++) {
+    if (document.querySelectorAll(OPEN_FLOATING_LAYER_SELECTOR).length === 0 && document.body.style.pointerEvents !== "none") {
+      break
+    }
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }))
+  }
+}
+
 export function openConfigDialog(
   section?: string,
   options?: { returnFocus?: HTMLElement | null },
 ): Promise<void> {
   pendingConfigReturnFocus = options?.returnFocus
+  dismissOpenFloatingLayers()
   return occludeNativeSurfaces("config-dialog").then(() => {
+    dismissOpenFloatingLayers()
     setDialogStore("config", {
       search: "",
     })

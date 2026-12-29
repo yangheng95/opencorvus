@@ -8,7 +8,7 @@ import { Tool } from "./tool"
 import { publishFileChanges, type CommittedFileChange } from "./publish-file-changes"
 import { Instance } from "../project/instance"
 import { Patch } from "../patch"
-import { assertExternalDirectory, writeScope } from "./external-directory"
+import { assertExternalDirectory, assertValidToolFilePath, writeScope } from "./external-directory"
 import { boundedEditDiffSnippet } from "./edit"
 import DESCRIPTION from "./apply_patch.txt"
 import { File } from "../file"
@@ -20,8 +20,20 @@ import { LspManager } from "@/lsp/manager"
 import { Filesystem } from "../util/filesystem"
 
 function resolvePatchTargetPath(rawPath: string): string {
+  assertValidToolFilePath(rawPath)
   const normalized = process.platform === "win32" ? Filesystem.windowsPath(rawPath) : rawPath
-  return path.resolve(Instance.directory, normalized)
+  const resolved = path.resolve(Instance.directory, normalized)
+  assertValidToolFilePath(rawPath, resolved)
+  return resolved
+}
+
+function isWindowsCaseOnlyRename(sourcePath: string, destPath: string): boolean {
+  if (process.platform !== "win32") return false
+  return (
+    FileTime.revisionKey(sourcePath) === FileTime.revisionKey(destPath) &&
+    path.dirname(sourcePath).toLowerCase() === path.dirname(destPath).toLowerCase() &&
+    path.basename(sourcePath) !== path.basename(destPath)
+  )
 }
 
 const PatchParams = z
@@ -127,14 +139,17 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
           }
           if (movePath) {
             const moveKey = FileTime.revisionKey(movePath)
-            if (seenDestPaths.has(moveKey) || seenSourcePaths.has(moveKey)) {
+            const caseOnlyRename = isWindowsCaseOnlyRename(filePath, movePath)
+            if (seenDestPaths.has(moveKey) || (!caseOnlyRename && seenSourcePaths.has(moveKey))) {
               throw new Error(`apply_patch verification failed: duplicate Move to target ${movePath}`)
             }
             seenDestPaths.add(moveKey)
-            physicalTargets.set(movePath, moveKey)
+            if (!caseOnlyRename) physicalTargets.set(movePath, moveKey)
             await assertExternalDirectory(ctx, movePath)
             await scope.checkWrite(movePath)
-            await Patch.assertNewFileTargetDoesNotExist(movePath, "Move to", taskFileHost)
+            if (!caseOnlyRename) {
+              await Patch.assertNewFileTargetDoesNotExist(movePath, "Move to", taskFileHost)
+            }
           }
 
           fileChanges.push({
@@ -149,6 +164,19 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
         }
 
         case "delete": {
+          const stats = await taskFileHost.lstat(filePath).catch((error: NodeJS.ErrnoException) => {
+            if (error?.code === "ENOENT") return undefined
+            throw error
+          })
+          if (!stats) {
+            throw new File.EntryNotFoundError({
+              path: filePath,
+              message: `File not found: ${filePath}`,
+            })
+          }
+          if (stats.isDirectory()) {
+            throw new Error(`apply_patch verification failed: Path is a directory, not a file: ${filePath}`)
+          }
           const oldBytes = await mutations.observe(filePath, false).catch((error) => {
             throw new Error(`apply_patch verification failed: ${error}`)
           })
@@ -254,7 +282,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
           }
           if (change.type === "add") {
             await Patch.assertNewFileTargetDoesNotExist(change.filePath, "Add File", taskFileHost)
-          } else if (change.type === "move" && change.movePath) {
+          } else if (change.type === "move" && change.movePath && !isWindowsCaseOnlyRename(change.filePath, change.movePath)) {
             await Patch.assertNewFileTargetDoesNotExist(change.movePath, "Move to", taskFileHost)
           }
         }
@@ -286,8 +314,13 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
                   const destPath = change.movePath
                   await mutations.ensureParentDir(destPath)
                   submittedBytes = Buffer.from(change.newContent, "utf8")
-                  await mutations.create(destPath, submittedBytes, beforeMode)
-                  await mutations.remove(change.filePath, change.oldBytes!)
+                  if (isWindowsCaseOnlyRename(change.filePath, destPath)) {
+                    await mutations.remove(change.filePath, change.oldBytes!)
+                    await mutations.create(destPath, submittedBytes, beforeMode)
+                  } else {
+                    await mutations.create(destPath, submittedBytes, beforeMode)
+                    await mutations.remove(change.filePath, change.oldBytes!)
+                  }
                   updates.push({ file: change.filePath, event: "unlink" })
                   updates.push({ file: destPath, event: "add" })
                 }

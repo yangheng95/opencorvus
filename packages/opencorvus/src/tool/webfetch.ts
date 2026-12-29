@@ -151,6 +151,10 @@ export async function executeWebFetch(params: z.infer<typeof WebFetchParameters>
   if (!isHttpWebpageUrl(params.url)) {
     throw new Error("URL must start with http:// or https://")
   }
+  const parsedRequestUrl = new URL(params.url)
+  if (parsedRequestUrl.username || parsedRequestUrl.password) {
+    throw new Error("URL must not contain embedded userinfo credentials")
+  }
 
   if (params.timeout !== undefined && (!Number.isFinite(params.timeout) || params.timeout <= 0)) {
     throw new Error(`Invalid timeout value: ${params.timeout}. Timeout must be a positive number of seconds.`)
@@ -312,7 +316,7 @@ export async function executeWebFetch(params: z.infer<typeof WebFetchParameters>
           ? convertHTMLDocumentToMarkdown(htmlDocument, source.url)
           : content
     const excerptText = isHtmlMime(mime) ? extractSourceTextFromHTML(content).replace(/\n{3,}/g, "\n\n") : content
-    const externalized = externalizeEmbeddedDataUrls([formatted, excerptText])
+    const externalized = await externalizeEmbeddedDataUrls([formatted, excerptText])
     const excerpt = decodeUtf8Prefix(Buffer.from(externalized.outputs[1]!, "utf8"), SOURCE_EXCERPT_MAX_BYTES).trim()
     if (excerpt) source.snippet = excerpt
     const preview = await Truncate.formattedHead(
@@ -413,23 +417,39 @@ function fetchedMarkdownTitle(mime: string, content: string): string | undefined
   }
 }
 
-function externalizeEmbeddedDataUrls(texts: readonly string[]) {
+async function externalizeEmbeddedDataUrls(texts: readonly string[]) {
   const attachments: Array<{ type: "file"; mime: string; url: string }> = []
-  const attachmentIndexByUrl = new Map<string, number>()
-  const outputs = texts.map((text) =>
-    text.replace(EMBEDDED_BASE64_DATA_URL, (dataUrl, mime: string) => {
-      const existingIndex = attachmentIndexByUrl.get(dataUrl)
-      if (existingIndex !== undefined) return `attachment:webfetch-embedded-${existingIndex}`
+  const replacementByUrl = new Map<string, string>()
 
+  for (const text of texts) {
+    EMBEDDED_BASE64_DATA_URL.lastIndex = 0
+    for (const match of text.matchAll(EMBEDDED_BASE64_DATA_URL)) {
+      const dataUrl = match[0]
+      if (replacementByUrl.has(dataUrl)) continue
+      const mime = (match[1] ?? "").toLowerCase()
+      const commaIndex = dataUrl.indexOf(",")
+      const base64Body = commaIndex >= 0 ? dataUrl.slice(commaIndex + 1) : ""
+      if (mime.startsWith("image/")) {
+        const bytes = Buffer.from(base64Body, "base64")
+        try {
+          await AttachmentStore.validateUploadImageBytes(bytes, mime)
+        } catch {
+          replacementByUrl.set(dataUrl, `[invalid embedded ${mime} data URL omitted]`)
+          continue
+        }
+      }
       const index = attachments.length + 1
-      attachmentIndexByUrl.set(dataUrl, index)
       attachments.push({
         type: "file",
-        mime: mime.toLowerCase(),
+        mime,
         url: dataUrl,
       })
-      return `attachment:webfetch-embedded-${index}`
-    }),
+      replacementByUrl.set(dataUrl, `attachment:webfetch-embedded-${index}`)
+    }
+  }
+
+  const outputs = texts.map((text) =>
+    text.replace(EMBEDDED_BASE64_DATA_URL, (dataUrl) => replacementByUrl.get(dataUrl) ?? dataUrl),
   )
   return { outputs, attachments }
 }

@@ -5,7 +5,7 @@ import { applyLocalePreference } from "../../services/locale-preference"
 import { applyThemePreference } from "../../services/theme-preference"
 import { applyZoomPreference } from "../../services/zoom-preference"
 import { openDocumentationEntry } from "../../services/documentation"
-import { openConfigDialog } from "../../services/config-dialog-control"
+import { dismissOpenFloatingLayers, openConfigDialog } from "../../services/config-dialog-control"
 import { toggleDevtools } from "../../services/theme"
 import { themeOptionsForCurrentHost } from "../../services/theme-registry"
 import { browseDirectory, closeProject } from "../../services/workspace"
@@ -257,6 +257,7 @@ export function createTitlebarMenubar(props: { onNewChat: () => Promise<void> })
 
   function openSearch() {
     closeMenu()
+    dismissOpenFloatingLayers()
     window.dispatchEvent(new CustomEvent("oc:open-command-palette"))
   }
 

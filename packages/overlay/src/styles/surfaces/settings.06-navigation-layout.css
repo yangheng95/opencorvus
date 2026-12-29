@@ -50,7 +50,7 @@
 }
 
 .config-search.search-field {
-  margin-bottom: var(--ui-gap-lg);
+  margin-bottom: var(--ui-gap-md);
   background: var(--subtle-2);
 }
 
@@ -86,6 +86,8 @@
 .config-sidebar .oc-tabs {
   flex: 1 1 auto;
   min-height: 0;
+  padding-block-start: var(--ui-gap-xs);
+  border-top: var(--oc-border-width) solid var(--divider-soft);
   overflow-y: auto;
   overscroll-behavior-y: contain;
   scrollbar-width: thin;

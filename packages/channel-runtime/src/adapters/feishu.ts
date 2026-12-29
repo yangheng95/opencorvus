@@ -207,8 +207,14 @@ export class FeishuAdapter implements ChannelAdapter {
     if (!isRecord(parsed)) return Response.json({ error: "invalid body" }, { status: 400 })
     const body = parsed as Body
 
+    if (body.header !== undefined && !isRecord(body.header)) {
+      return Response.json({ error: "invalid body" }, { status: 400 })
+    }
+    if (body.header?.token !== undefined && typeof body.header.token !== "string") {
+      return Response.json({ error: "invalid body" }, { status: 400 })
+    }
     const token =
-      typeof body.header?.token === "string"
+      body.header?.token !== undefined
         ? body.header.token
         : typeof body.token === "string"
           ? body.token
@@ -227,16 +233,19 @@ export class FeishuAdapter implements ChannelAdapter {
     if (body.event !== undefined && !isRecord(body.event)) {
       return Response.json({ error: "invalid body" }, { status: 400 })
     }
+    if (body.event?.sender !== undefined && !isRecord(body.event.sender)) {
+      return Response.json({ error: "invalid body" }, { status: 400 })
+    }
     const rawMsg = body.event?.message
     if (rawMsg !== undefined && !isRecord(rawMsg)) {
       return Response.json({ error: "invalid body" }, { status: 400 })
     }
     if (!rawMsg) return Response.json({ ok: true })
     if (
-      (rawMsg.chat_id !== undefined && typeof rawMsg.chat_id !== "string") ||
-      (rawMsg.message_id !== undefined && typeof rawMsg.message_id !== "string") ||
-      (rawMsg.root_id !== undefined && typeof rawMsg.root_id !== "string") ||
-      (rawMsg.parent_id !== undefined && typeof rawMsg.parent_id !== "string") ||
+      (rawMsg.chat_id !== undefined && (typeof rawMsg.chat_id !== "string" || !rawMsg.chat_id.trim())) ||
+      (rawMsg.message_id !== undefined && (typeof rawMsg.message_id !== "string" || !rawMsg.message_id.trim())) ||
+      (rawMsg.root_id !== undefined && (typeof rawMsg.root_id !== "string" || !rawMsg.root_id.trim())) ||
+      (rawMsg.parent_id !== undefined && (typeof rawMsg.parent_id !== "string" || !rawMsg.parent_id.trim())) ||
       (rawMsg.message_type !== undefined && typeof rawMsg.message_type !== "string") ||
       (rawMsg.content !== undefined && typeof rawMsg.content !== "string")
     ) {

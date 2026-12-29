@@ -10,10 +10,14 @@ import {
   BrowserInspectElementInput, BrowserDevToolsSnapshot, BrowserDevToolsCleared, BrowserOperatorEvalResult, BrowserInspectResult,
 } from "@/browser-use/protocol"
 import { getBrowserUseService } from "@/browser-use/service"
-import { BAD_REQUEST_SCHEMA, errors, operatorErrorBody, operatorErrorSchema } from "../error"
+import { BAD_REQUEST_SCHEMA, errors, namedErrorResponse, operatorErrorBody, operatorErrorSchema } from "../error"
 import { HttpEmptyQuery } from "../query-schema"
 import { assertActiveProjectSession } from "../active-project-session"
 import { validateEmptyOptionalJsonBody, validator } from "../validator"
+import { ArchivedSessionMutationError } from "@/session/archive-target"
+import { taskIDForSession } from "@/engine/task-session-lineage"
+import { EngineTaskTable } from "@/engine/engine.sql"
+import { Database, eq } from "@/storage/db"
 
 const OperatorScope = BrowserConversation.extend({ directory: z.string().optional() })
 const DiscoveryScope = OperatorScope.partial({ sessionID: true })
@@ -131,6 +135,7 @@ export function BrowserRoutes() {
         responses: {
           200: { description: "Open a browser session for a conversation", content: { "application/json": { schema: resolver(TabsResponse) } } },
           ...errors(404),
+          409: namedErrorResponse("Session or bound task is archived", ArchivedSessionMutationError.Schema),
           ...browserErrors(),
         },
       }),
@@ -138,7 +143,31 @@ export function BrowserRoutes() {
       validator("json", OpenRequest),
       async (c) => {
         const { sessionID, ...body } = c.req.valid("json")
-        await assertActiveProjectSession(sessionID)
+        const session = await assertActiveProjectSession(sessionID)
+        if (session.time.archived !== undefined) {
+          throw new ArchivedSessionMutationError({
+            sessionID: session.id,
+            archivedAt: session.time.archived,
+            message: `Session ${session.id} is archived and cannot open a browser session until restored`,
+          })
+        }
+        const boundTaskID = taskIDForSession(session.id)
+        if (boundTaskID) {
+          const archivedTask = Database.use((db) =>
+            db
+              .select({ archivedAt: EngineTaskTable.time_archived })
+              .from(EngineTaskTable)
+              .where(eq(EngineTaskTable.id, boundTaskID))
+              .get(),
+          )
+          if (archivedTask?.archivedAt !== null && archivedTask?.archivedAt !== undefined) {
+            throw new ArchivedSessionMutationError({
+              sessionID: session.id,
+              archivedAt: archivedTask.archivedAt,
+              message: `Task ${boundTaskID} is archived and cannot open a browser session until restored`,
+            })
+          }
+        }
         return operate(c, sessionID, { action: "open", body })
       },
     )

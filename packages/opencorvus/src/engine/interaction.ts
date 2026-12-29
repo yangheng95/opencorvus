@@ -11,6 +11,7 @@ import { Instance } from "@/project/instance"
 import { Question } from "@/question"
 import { Database, and, eq } from "@/storage/db"
 import { MessageStore } from "@/session/message-store"
+import { Message } from "@/session/message"
 import {
   EngineInteractionRequestTable,
   EngineTaskTable,
@@ -209,6 +210,20 @@ export namespace EngineInteraction {
               await Question.abandon({
                 request: projected.facts.request,
                 error: new Error(`Question owner ${action.artifactID} has been superseded`),
+              })
+              abandoned.push({ interactionID: interaction.id, externalID: interaction.external_id, type: "question" })
+              continue
+            }
+            if (!action && projected.facts.request.tool) {
+              // Non-A2A tool-bound question invocations (tool/question.ts or orchestrator
+              // question tool) lose their in-process Promise waiter across a hard crash
+              // and have no durable continuation handler. Abandon them so their Task does
+              // not stay permanently wedged in `running` while their ToolPart is failed.
+              await Question.abandon({
+                request: projected.facts.request,
+                error: new Message.ProcessExecutionInterruptedError({
+                  message: "Question tool execution was interrupted before a reply was delivered",
+                }),
               })
               abandoned.push({ interactionID: interaction.id, externalID: interaction.external_id, type: "question" })
               continue

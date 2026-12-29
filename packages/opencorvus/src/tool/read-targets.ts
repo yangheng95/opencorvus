@@ -250,6 +250,12 @@ export async function resolveReadTarget(
   adapter: ReturnType<typeof executionFiles>,
   batch?: ReadBatch & { location: ReturnType<typeof AttachmentStore.resolveReadLocator> },
 ) {
+  if (raw.includes("\0")) {
+    throw new File.InvalidPathError({
+      path: raw,
+      message: `File path contains a null byte: ${raw}`,
+    })
+  }
   const location = batch ? batch.location : AttachmentStore.resolveReadLocator(raw, Instance.project.id, Instance.directory)
   if (batch && location && location.projectID !== Instance.project.id) {
     throw new Error(`Batch 'files' read cannot access cross-project attachment ${raw}. Use single 'filePath'.`)

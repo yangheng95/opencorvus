@@ -1,6 +1,7 @@
 import path from "node:path"
 import z from "zod"
 import { File } from "./index"
+import { assertAllowedFilePath } from "./paths"
 import { assertLosslessEditableText } from "./read"
 import { Ripgrep } from "./ripgrep"
 
@@ -100,6 +101,18 @@ export async function planReplace(
   const plan: z.infer<typeof ReplacePlan> = { scope: request.scope, files: [], totalReplacements: 0 }
   const targets = new Map<string, (typeof request.targets)[number]>()
   for (const target of request.targets) {
+    await assertAllowedFilePath({
+      file: target.path,
+      fullPath: path.join(cwd, target.path),
+    })
+    for (const match of target.matches) {
+      if (match.endByte < match.startByte) {
+        throw new File.InvalidPathError({
+          path: target.path,
+          message: `Replacement match endByte (${match.endByte}) must be >= startByte (${match.startByte})`,
+        })
+      }
+    }
     const key = canonicalTargetKey(target.path)
     if (scopedKey && key !== scopedKey && !key.startsWith(`${scopedKey}/`)) {
       throw new File.InvalidPathError({
