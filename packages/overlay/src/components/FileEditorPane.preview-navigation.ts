@@ -23,7 +23,7 @@ export function createPreviewNavigation(props: FileEditorPaneProps, state: Retur
   const {
     ownsFileTarget, draft, saving, reloading, downloading, textView, setTextView, outlineOpen, setOutlineOpen,
     setOutlineQuery, editorNavigation, setError, draftRevision, commitCell, markdownPreview, markdownNavigation,
-    setMarkdownOutlineOpen, acceptedContent, content, loading, target, tabRevealRevision, revealFocusOrigin, fileTitle,
+    markdownOutlineOpen, setMarkdownOutlineOpen, acceptedContent, content, loading, target, tabRevealRevision, revealFocusOrigin, fileTitle,
     textContent, previewableFile, tableFormat, markdownSplitVisible, previewVisible, markdownPreviewVisible,
     imageSource, pdfSource, jsonPreviewPayload, svgPreviewUrl, writable, identityOf, officeSource, zipSource,
     decodeFailureEncoding, originalDownloadFailure, downloadable,
@@ -200,6 +200,12 @@ export function createPreviewNavigation(props: FileEditorPaneProps, state: Retur
 
   const toggleDocumentOutline = () => {
     if (!textContent()) return
+    if (markdownPreviewVisible() && markdownNavigation()?.sections.length) {
+      const next = !markdownOutlineOpen()
+      if (next) setOutlineOpen(false)
+      setMarkdownOutlineOpen(next)
+      return
+    }
     const next = !outlineOpen()
     if (next) setMarkdownOutlineOpen(false)
     setOutlineOpen(next)

@@ -431,10 +431,17 @@ export function ComboboxControl<T extends object>(props: ComboboxControlProps<T>
                 event.preventDefault()
                 event.stopPropagation()
               } else {
-                queueMicrotask(() => {
-                  const selected = props.value
-                  if (selected) comboboxContext?.setInputValue(optionLabel(selected))
-                })
+                const selected = props.value
+                const currentText = comboboxContext?.inputValue() ?? ""
+                if (selected && currentText !== optionLabel(selected)) {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  comboboxContext?.setInputValue(optionLabel(selected))
+                } else {
+                  queueMicrotask(() => {
+                    if (selected) comboboxContext?.setInputValue(optionLabel(selected))
+                  })
+                }
               }
             }
           }}

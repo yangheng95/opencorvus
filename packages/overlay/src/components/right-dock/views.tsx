@@ -1,6 +1,7 @@
 import { Show, type JSX } from "solid-js"
 import { localeTag, t } from "../../utils/i18n"
 import { Icon } from "../ui/Icon"
+import { rightDockCompactSingle } from "../../app/layout"
 import { Button } from "../ui/Button"
 import { Tabs } from "../ui/Tabs"
 import type { RightDockProps } from "./model"
@@ -75,21 +76,23 @@ export function RightDock(props: RightDockProps): JSX.Element {
             </Button>
           </Show>
 
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            tone="neutral"
-            data-chrome="icon-action"
-            data-ui="right-dock-expand"
-            class="right-dock-expand"
-            aria-pressed={props.expanded()}
-            title={t(props.expanded() ? "right_dock.restore" : "right_dock.expand")}
-            aria-label={t(props.expanded() ? "right_dock.restore" : "right_dock.expand")}
-            onClick={() => props.onToggleExpanded()}
-          >
-            <Icon name={props.expanded() ? "restore" : "maximize"} size="medium" />
-          </Button>
+          <Show when={!rightDockCompactSingle()}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              tone="neutral"
+              data-chrome="icon-action"
+              data-ui="right-dock-expand"
+              class="right-dock-expand"
+              aria-pressed={props.expanded()}
+              title={t(props.expanded() ? "right_dock.restore" : "right_dock.expand")}
+              aria-label={t(props.expanded() ? "right_dock.restore" : "right_dock.expand")}
+              onClick={() => props.onToggleExpanded()}
+            >
+              <Icon name={props.expanded() ? "restore" : "maximize"} size="medium" />
+            </Button>
+          </Show>
 
           <Button
             type="button"

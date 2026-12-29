@@ -66,7 +66,7 @@ export function renderFileEditorHeader(controller: FileEditorPaneController) {
       downloadCurrentFile,
     },
     review: { comparisonUnavailable, compareWithDisk },
-    writing: { hasTextSelection },
+    writing: { hasTextSelection, markdownOutlineOpen },
     actions: { rebindDraft, reloading, saveStatus, save, reload, closeCurrentFile, revertDraft },
     refs,
   } = controller
@@ -190,12 +190,13 @@ export function renderFileEditorHeader(controller: FileEditorPaneController) {
               <Icon name="search" size="compact" />
             </Button>
             <Button
+              ref={refs.markdownOutlineTrigger}
               type="button"
               variant="ghost"
               size="icon"
               tone="neutral"
               data-ui="file-editor-outline-toggle"
-              aria-pressed={outlineOpen()}
+              aria-pressed={outlineOpen() || markdownOutlineOpen()}
               disabled={!resourceReady() || fileEditorReserved()}
               title={`${t("file_editor.outline")} (Ctrl/Cmd+Shift+O)`}
               aria-label={t("file_editor.outline")}

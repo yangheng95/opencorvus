@@ -301,7 +301,14 @@ export function createFileChangesModel(props: FileChangesViewProps) {
     }
     return counts
   })
-  const shouldShowFilter = createMemo(() => allRows().length > 0)
+  const shouldShowFilter = createMemo(
+    () =>
+      allRows().length > 4 ||
+      Boolean(filterQuery().trim()) ||
+      statusFilter() !== "all" ||
+      hideNonTextFiles() ||
+      hideReviewed(),
+  )
   const shouldVirtualizeRows = createMemo(() => !props.git && filteredRows().length > VIRTUAL_CHANGE_ROW_THRESHOLD)
   const sharedVirtualGroup = createMemo(() => {
     if (!shouldVirtualizeRows() || !hasGroupLabels() || visibleGroups().length !== 1) return

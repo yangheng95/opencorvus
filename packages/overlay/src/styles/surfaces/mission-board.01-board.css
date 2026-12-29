@@ -263,9 +263,19 @@ body {
   grid-template-columns: repeat(5, minmax(calc(160px * var(--ui-scale)), 1fr));
   gap: var(--ui-gap-md);
   overflow: auto;
-  padding: var(--ui-gap-lg) var(--ui-gap-xl) var(--ui-gap-xl);
+  padding: var(--ui-gap-lg) var(--ui-gap-xl) calc(var(--ui-gap-xl) + calc(56px * var(--ui-scale)));
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+.mission-create-form__footer-status {
+  margin-inline-end: auto;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-tight);
+  text-align: start;
 }
 
 .mission-board[data-layout="board"]:has(> .mission-board__lanes) {
@@ -319,7 +329,7 @@ body {
   }
 
   .mission-board[data-layout="board"] .mission-board__lanes {
-    padding: var(--ui-gap-xs) var(--ui-gap-lg) var(--ui-gap-sm);
+    padding: var(--ui-gap-xs) var(--ui-gap-lg) calc(var(--ui-gap-sm) + calc(56px * var(--ui-scale)));
   }
 
   .mission-board[data-layout="board"] .mission-board-lane__header {

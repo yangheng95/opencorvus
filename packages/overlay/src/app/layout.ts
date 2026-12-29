@@ -30,6 +30,9 @@ const REGISTERED_ICON_NAMES = new Set<string>(REGISTERED_ICONS)
 
 const LUCIDE_ICON_NAME_SET = new Set<string>(LUCIDE_ICON_NAMES)
 
+const [rightDockCompactSingleValue, setRightDockCompactSingleValue] = createSignal(false)
+export const rightDockCompactSingle = rightDockCompactSingleValue
+
 let pendingPaneLayoutState: PaneState | null = null
 
 const [panelInlineSize, setPanelInlineSize] = createSignal(0, { equals: false })
@@ -186,6 +189,7 @@ function renderRightDockHandleSemantics(): void {
   const workspace = document.getElementById("workspaceMain")
   if (!dock || !handle) return
   if (dock.dataset.open !== "true") {
+    setRightDockCompactSingleValue(false)
     if (workspace) workspace.dataset.rightDockCompactSingle = "false"
     handle.removeAttribute("aria-valuemin")
     handle.removeAttribute("aria-valuemax")
@@ -198,6 +202,7 @@ function renderRightDockHandleSemantics(): void {
       workspace.clientWidth > 0 &&
       workspace.clientWidth < bounds.min + layoutTokenPx("--ui-chat-min-width") + rightDockResizerWidth(),
   )
+  setRightDockCompactSingleValue(compactSinglePane)
   if (workspace) workspace.dataset.rightDockCompactSingle = compactSinglePane ? "true" : "false"
   handle.setAttribute("aria-valuemin", String(Math.round(bounds.min)))
   handle.setAttribute("aria-valuemax", String(Math.round(bounds.max)))

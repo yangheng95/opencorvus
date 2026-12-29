@@ -26,6 +26,7 @@ import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { attachmentImagePreviewUrl } from "../utils/attachment-resource"
 import { closeArtifactWorkspace } from "../utils/top-layer"
+import { isSvgImageSource, parseSvgIntrinsicSize } from "../utils/svg-dimensions"
 
 export const SCALE_STEP = 0.25
 const COPY_FEEDBACK_DURATION_MS = 2400
@@ -383,18 +384,42 @@ export function createImagePreviewModel() {
       setImageSize({ width: 0, height: 0 })
       return
     }
-    const view = linkedView() ?? views.get(imagePreviewState().index)
-    setImageFailed(false)
-    setImageSize(nextSize)
-    setRotation(view?.rotation ?? 0)
-    setScale(view?.scale ?? calculateImagePreviewOpenScale(nextSize, readViewportSize()))
-    afterImageLayout(body => {
-      body.scrollTo(
-        (view?.horizontal ?? 0) * (body.scrollWidth - body.clientWidth),
-        (view?.vertical ?? 0) * (body.scrollHeight - body.clientHeight),
-      )
-      positioned = true
-    })
+    const state = imagePreviewState()
+    const revision = state.revision
+    const applyResolvedSize = (resolved: ImagePreviewSize) => {
+      const view = linkedView() ?? views.get(imagePreviewState().index)
+      setImageFailed(false)
+      setImageSize(resolved)
+      setRotation(view?.rotation ?? 0)
+      setScale(view?.scale ?? calculateImagePreviewOpenScale(resolved, readViewportSize()))
+      afterImageLayout(body => {
+        body.scrollTo(
+          (view?.horizontal ?? 0) * (body.scrollWidth - body.clientWidth),
+          (view?.vertical ?? 0) * (body.scrollHeight - body.clientHeight),
+        )
+        positioned = true
+      })
+    }
+    applyResolvedSize(nextSize)
+    const src = image.currentSrc || image.src
+    if (
+      state.open &&
+      src &&
+      isSvgImageSource({ src: state.src || src, alt: state.alt, title: state.filename ?? state.label }) &&
+      (nextSize.width <= 300 || nextSize.height <= 150)
+    ) {
+      void fetch(src)
+        .then((res) => (res.ok ? res.text() : ""))
+        .then((markup) => {
+          if (!markup || imagePreviewState().revision !== revision) return
+          const intrinsic = parseSvgIntrinsicSize(markup)
+          if (!intrinsic) return
+          if (intrinsic.width !== nextSize.width || intrinsic.height !== nextSize.height) {
+            applyResolvedSize(intrinsic)
+          }
+        })
+        .catch(() => {})
+    }
   }
 
   function readView(): ReadingView | undefined {

@@ -411,6 +411,8 @@ export function createOverlayState() {
     if (!settingsHydrated()) return
     applyZoom(settingsStore.zoom)
     measurePanelInlineSize()
+    renderRightDockWidth()
+    renderRsiDockWidth()
   })
 
   createEffect(() => {

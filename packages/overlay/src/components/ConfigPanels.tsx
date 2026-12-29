@@ -28,6 +28,7 @@ import {
 import { OVERLAY_VERSION } from "../utils/version"
 import { BrandLogo } from "./BrandLogo"
 import { Icon, type IconName } from "./ui/Icon"
+import NetworkPanel from "./settings/NetworkPanel"
 import type { ConversationExperience } from "../services/conversation-capability"
 import type { WorkLedgerItemRow } from "../services/work-ledger"
 
@@ -49,7 +50,6 @@ const MissionSkillPanel = createSettingsPanel(() => import("./settings/MissionSk
 const ProvidersPanel = createSettingsPanel(() => import("./settings/ProvidersPanel"))
 const GeneralPanel = createSettingsPanel(() => import("./settings/GeneralPanel"))
 const AppearancePanel = createSettingsPanel(() => import("./settings/AppearancePanel"))
-const NetworkPanel = createSettingsPanel(() => import("./settings/NetworkPanel"))
 const ArchivePanel = createSettingsPanel(() => import("./settings/ArchivePanel"))
 export const ScheduledAutomationsPanel = createSettingsPanel(() => import("./settings/ScheduledAutomationsPanel"))
 const MemoryContextPanel = createSettingsPanel(async () => ({

@@ -211,7 +211,7 @@
 
 .s-section-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: var(--ui-gap-lg);
   flex-wrap: wrap;

@@ -48,7 +48,7 @@ export function MissionBoard(props: MissionBoardProps) {
           tone="accent"
           data-ui="mission-board-create"
           ref={refs.createButton}
-          disabled={Boolean(pendingAction())}
+          disabled={Boolean(pendingAction()) || backendOffline()}
           onClick={(event) => openCreateDialog(event.currentTarget)}
         >
           <Icon name="plus" size="compact" />

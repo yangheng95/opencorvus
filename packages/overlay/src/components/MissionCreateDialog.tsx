@@ -85,6 +85,13 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
       onClose={close}
       footer={
         <>
+          <Show when={prerequisiteMessage()}>
+            {(message) => (
+              <span class="mission-create-form__footer-status" data-ui="mission-create-footer-status" role="status">
+                {message()}
+              </span>
+            )}
+          </Show>
           <Button
             type="button"
             variant="outline"
@@ -456,11 +463,6 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
               </Show>
             </div>
           </TextField.Root>
-          <Show when={targetAvailable() && !expertSquadError() && prerequisiteMessage() && !noMatchingSquads()}>
-            <p class="mission-create-form__context-status" role="status">
-              {prerequisiteMessage()}
-            </p>
-          </Show>
           <Show when={targetAvailable() && modelPreviewLabel()}>
             <p class="mission-create-form__model-note">
               {t(modelNoteKey())} <strong>{modelPreviewLabel()}</strong>

@@ -616,6 +616,8 @@
 }
 
 .mailbox-item:hover .mailbox-item__actions,
+.mailbox-item[data-expanded] .mailbox-item__actions,
+.mailbox-item:focus-within .mailbox-item__actions,
 .mailbox-item:has(:focus-visible) .mailbox-item__actions,
 .mailbox-item__actions:has(.oc-button:focus-visible) {
   opacity: var(--ui-opacity-full);

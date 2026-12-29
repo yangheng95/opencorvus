@@ -66,6 +66,8 @@
   overflow: visible;
   overflow-wrap: anywhere;
   white-space: normal;
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
 }
 
 .memory-project-document:focus-visible {

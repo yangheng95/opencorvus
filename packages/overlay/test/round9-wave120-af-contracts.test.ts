@@ -16,7 +16,7 @@ describe("AF-01 Git review", () => {
     expect(item.status).toBe("conflicted")
     expect(omitted).toMatchObject({ file: "deleted.txt", status: "conflicted", evidence: { reason: "path_only" } })
     expect(visibleChangeStatusFilters({ all: 2, conflicted: 1, modified: 1 }, "all"))
-      .toEqual(["all", "conflicted", "modified", "added", "deleted"])
+      .toEqual(["all", "conflicted", "modified"])
     expect(bulkIndexPaths([{ item }, { item: omitted }, { item: { file: "ordinary.txt", status: "modified" } }]))
       .toEqual(["ordinary.txt"])
   })

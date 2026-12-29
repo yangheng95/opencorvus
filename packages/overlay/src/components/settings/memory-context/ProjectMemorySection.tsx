@@ -4,6 +4,7 @@ import { type ProjectRolloutListItem } from "../../../services/project-memory"
 import { matchesSearchTerms } from "../../../services/text-search"
 import { formatErrorDetails } from "../../../utils/error-details"
 import { localeTag, t, tc } from "../../../utils/i18n"
+import { projectDirectoryLabel, projectNameWithDirectoryHint } from "../../../utils/project-directory"
 import { MemoryPanel } from "../../MemoryPanel"
 import { ArmedConfirmButton } from "../../ui/ArmedConfirmButton"
 import { Badge, type BadgeTone } from "../../ui/Badge"
@@ -71,11 +72,15 @@ export function ProjectMemorySection(props: ProjectMemorySectionProps) {
               value={selectedProject()}
               onChange={(project) => { if (project) setSelectedProjectKey(project.key) }}
               optionValue="key"
-              optionTextValue={(project) => `${projectName(project)} ${project.directory}`}
-              optionLabel={projectName}
+              optionTextValue={(project) =>
+                `${projectNameWithDirectoryHint(projectName(project), projectHints().get(project.directory))} ${project.directory}`
+              }
+              optionLabel={(project) => projectNameWithDirectoryHint(projectName(project), projectHints().get(project.directory))}
               placeholder={pickerPlaceholder()}
               defaultFilter={(project, query) => matchesSearchTerms(query.replaceAll("\\", "/"), [
-                projectName(project), project.directory.replaceAll("\\", "/"),
+                projectName(project),
+                projectHints().get(project.directory) ?? "",
+                project.directory.replaceAll("\\", "/"),
               ])}
               allowsEmptyCollection
               closeOnSelection
@@ -95,13 +100,14 @@ export function ProjectMemorySection(props: ProjectMemorySectionProps) {
                   </Show>
                 </>
               )}
-              renderOptionDescription={(project) => projectHints().has(project.directory) ? undefined : project.directory}
+              renderOptionDescription={(project) =>
+                projectHints().has(project.directory)
+                  ? undefined
+                  : projectDirectoryLabel(project.directory, t("task.project.unknown")).parent || undefined
+              }
               optionDescriptionClass="memory-project-option-hint"
               optionData={(project) => ({ "data-project-directory": project.directory })}
             />
-            <Show when={projectHints().get(selectedDirectory() ?? "")}>
-              {(hint) => <bdi class="memory-project-value-hint" aria-hidden="true">{hint()}</bdi>}
-            </Show>
           </div>
           <Show when={selectedProject()}>
             {(project) => <div class="memory-project-directory" id={directoryDescriptionID}>{project().directory}</div>}

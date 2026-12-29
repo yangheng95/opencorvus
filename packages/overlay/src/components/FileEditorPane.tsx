@@ -465,22 +465,6 @@ export function FileEditorPane(props: FileEditorPaneProps) {
                 {t("markdown.sync")}
               </Button>
             </Show>
-            <Show when={markdownPreviewVisible()}>
-              <Button ref={refs.markdownOutlineTrigger} type="button" variant="ghost" size="sm" tone="neutral"
-                class="file-editor-toolbar-toggle"
-                data-active={markdownOutlineOpen() ? "true" : undefined}
-                disabled={!resourceReady() || fileEditorReserved() || !markdownNavigation()?.sections.length}
-                aria-expanded={Boolean(markdownPreviewVisible() && markdownOutlineOpen() && markdownNavigation())}
-                aria-controls={markdownPreviewVisible() && markdownOutlineOpen() && markdownNavigation() ? markdownOutlineID : undefined}
-                onClick={() => {
-                  const next = !markdownOutlineOpen()
-                  if (next) setOutlineOpen(false)
-                  setMarkdownOutlineOpen(next)
-                }}>
-                <Icon name="config-expert-squad-details" size="compact" />
-                <span>{t("file_editor.contents")}</span>
-              </Button>
-            </Show>
           </div>
         </Show>
         <Show when={previewableFile() === "markdown" && writable() && markdownWritingMode(textView()) && contentTarget()} keyed>

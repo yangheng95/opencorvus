@@ -321,8 +321,7 @@
   border-radius: var(--oc-radius-2xl);
   background: var(--surface);
   box-shadow: var(--shadow-composer);
-  flex: 0 1 auto;
-  min-height: 0;
+  flex: 0 0 auto;
   transition:
     border-color var(--ui-duration-base) ease,
     box-shadow var(--ui-duration-base) ease;

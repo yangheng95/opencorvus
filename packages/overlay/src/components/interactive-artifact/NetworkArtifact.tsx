@@ -165,6 +165,26 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
     }
   }
 
+  const syncNodeLabelPlacement = () => {
+    if (!graph) return
+    graph.nodes().forEach((node) => {
+      const neighbors = node.neighborhood("node")
+      if (neighbors.length === 0) {
+        node.data("labelAbove", false)
+        return
+      }
+      const y = node.position("y")
+      let belowCount = 0
+      let aboveCount = 0
+      neighbors.forEach((neighbor) => {
+        const ny = neighbor.position("y")
+        if (ny > y + 8) belowCount += 1
+        else if (ny < y - 8) aboveCount += 1
+      })
+      node.data("labelAbove", belowCount > 0 && aboveCount === 0)
+    })
+  }
+
   const applyTheme = () => {
     if (!graph || !host) return
     const theme = artifactVisualTheme(host)
@@ -174,6 +194,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
       node.data("themeColor", groupColors.get(String(node.data("group") ?? "")) ?? theme.accent)
       node.data("themeSize", node.degree(false) > 1 ? 36 : 30)
     })
+    if (initialized) syncNodeLabelPlacement()
     graph
       .style()
       .selector("node")
@@ -191,11 +212,16 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
         "font-size": appliedLabelFontSize,
         "font-weight": 500,
         "text-background-color": theme.surface,
-        "text-background-opacity": 0.88,
-        "text-background-padding": "3px",
+        "text-background-opacity": 0.96,
+        "text-background-padding": "4px",
         "text-background-shape": "roundrectangle",
         "text-wrap": "wrap",
         "text-max-width": "120px",
+      })
+      .selector("node[?labelAbove]")
+      .style({
+        "text-valign": "top",
+        "text-margin-y": -9,
       })
       .selector("edge")
       .style({
@@ -210,10 +236,10 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
         color: theme.muted,
         "text-wrap": "wrap",
         "text-max-width": "80px",
-        "text-margin-y": -4,
+        "text-margin-y": 0,
         "text-background-color": theme.surface,
-        "text-background-opacity": 0.94,
-        "text-background-padding": "3px",
+        "text-background-opacity": 1,
+        "text-background-padding": "4px",
         "text-background-shape": "roundrectangle",
       })
       .selector("edge[label]")
@@ -273,6 +299,7 @@ export function NetworkArtifact(props: { payload: ArtifactNetworkPayload; stateK
         position ? { name: "preset", positions: position.positions, fit: false } : layoutOptions(),
       )
       layout.one("layoutstop", () => {
+        syncNodeLabelPlacement()
         renderer.ready()
         initialized = true
         if (host) host.dataset.ready = "true"

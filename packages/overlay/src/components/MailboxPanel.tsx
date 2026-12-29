@@ -63,6 +63,7 @@ export function MailboxPanel(props: MailboxPanelProps) {
             tone="neutral"
             class="mailbox-panel__search-toggle"
             data-ui="mailbox-search-toggle"
+            disabled={!appStore.connected}
             title={searchOpen() ? t("common.close") : t("mailbox.search")}
             aria-label={searchOpen() ? t("common.close") : t("mailbox.search")}
             ref={(element) => {

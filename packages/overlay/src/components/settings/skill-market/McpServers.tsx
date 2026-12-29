@@ -67,35 +67,7 @@ export function McpServers(input: { model: McpModel }) {
         <SettingsGroup
           class="extension-settings-group"
           title={t("mcp.resource_management_title")}
-          description={
-            <>
-              <div>{t("mcp.resource_management_intro")}</div>
-              <Show when={props.onOpenMcpAssignment}>
-                {(openAssignment) => (
-                  <div class="s-toolbar mcp-assignment-navigation">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      tone="neutral"
-                      onClick={() => openAssignment()("chat")}
-                    >
-                      {t("mcp.open_product_assignment", { product: t("chat.composer_mode_code") })}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      tone="neutral"
-                      onClick={() => openAssignment()("work")}
-                    >
-                      {t("mcp.open_product_assignment", { product: t("settings.section.work") })}
-                    </Button>
-                  </div>
-                )}
-              </Show>
-            </>
-          }
+          description={t("mcp.resource_management_intro")}
         contentInset
         actions={
           <>
@@ -157,6 +129,30 @@ export function McpServers(input: { model: McpModel }) {
         }
       >
         <div class="extension-settings-body">
+          <Show when={props.onOpenMcpAssignment}>
+            {(openAssignment) => (
+              <div class="s-toolbar mcp-assignment-navigation" data-ui="mcp-assignment-navigation">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  tone="neutral"
+                  onClick={() => openAssignment()("chat")}
+                >
+                  {t("mcp.open_product_assignment", { product: t("chat.composer_mode_code") })}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  tone="neutral"
+                  onClick={() => openAssignment()("work")}
+                >
+                  {t("mcp.open_product_assignment", { product: t("settings.section.work") })}
+                </Button>
+              </div>
+            )}
+          </Show>
           {/* One project-owned draft for adding or editing a connection. */}
           <Show when={showAddMcp()}>
             <McpConnectionForm model={input.model} editing={editing} formLabel={formLabel} />

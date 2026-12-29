@@ -22,7 +22,7 @@ export function visibleChangeStatusFilters(
   activeFilter: ChangeStatusFilter,
 ): ChangeStatusFilter[] {
   return CHANGE_STATUS_FILTERS.filter(
-    (status) => (status !== "changed" && status !== "conflicted") || counts[status] > 0 || activeFilter === status,
+    (status) => status === "all" || (counts[status] ?? 0) > 0 || activeFilter === status,
   )
 }
 
