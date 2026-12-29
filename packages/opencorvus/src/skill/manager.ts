@@ -347,11 +347,28 @@ export namespace SkillManager {
           return { source, path: target, kind }
         }
         const definitions = await installDefinitions(kind, source, target)
-        // Always reject unresolved duplicate explicit skill identities before
-        // publishing to global config, independent of whether a policy was passed.
+        // Always reject unresolved duplicate explicit skill identities across
+        // the calling project, all registered projects, and global config before
+        // publishing globally, independent of whether a policy was passed.
         const catalog = Instance.current() ? await Skill.all() : undefined
+        const currentDir = Instance.current()?.directory
+        const registeredCatalogs: Skill.Info[][] = []
+        for (const directory of registeredDirectories()) {
+          if (currentDir && Filesystem.normalizeForCompare(directory) === Filesystem.normalizeForCompare(currentDir)) {
+            continue
+          }
+          try {
+            registeredCatalogs.push(
+              await Instance.provideProjectIdentity({ directory, fn: () => Skill.all() }),
+            )
+          } catch {
+            // Skip inaccessible or unmounted historical project directories during preflight.
+          }
+        }
         for (const { name } of definitions) {
-          const owner = catalog?.find((skill) => skill.name === name)
+          const owner =
+            catalog?.find((skill) => skill.name === name) ??
+            registeredCatalogs.flatMap((items) => items).find((skill) => skill.name === name)
           const existing = owner?.location ?? (await configuredGlobalSkillDefinition(name, target))
           if (!existing) continue
           const sameSource =

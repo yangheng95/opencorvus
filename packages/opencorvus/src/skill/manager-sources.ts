@@ -41,6 +41,7 @@ export function createSkillSources<ConfigInfo extends SourceConfig, Removal>({
   Skill: {
     InvalidError: new (data: { path: string; message: string }, options?: ErrorOptions) => Error
     hasBuiltin(name: string): boolean
+    isMissionSkillLocation(location: string, projectDirectory?: string): boolean
     all(): Promise<readonly { name: string; location: string; builtin?: unknown; bundle?: unknown }[]>
     snapshotForConfig(config: ConfigInfo, removed?: string): Promise<{
       warnings: readonly { kind: string; message: string }[]; skills: Record<string, unknown>
@@ -139,6 +140,12 @@ export function createSkillSources<ConfigInfo extends SourceConfig, Removal>({
         throw new Skill.InvalidError({ path: source, message })
       }
       return (await Promise.all(pulled.map(validateSkillSourceDirectory))).flat()
+    }
+    if (Skill.isMissionSkillLocation(target)) {
+      throw new Skill.InvalidError({
+        path: target,
+        message: `Mission skill directory cannot be installed as an ordinary skill source: ${target}`,
+      })
     }
     return validateSkillSourceDirectory(target)
   }

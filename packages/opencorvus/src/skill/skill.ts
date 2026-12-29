@@ -87,7 +87,9 @@ export namespace Skill {
     const target = path.resolve(location)
     const roots = [MissionSkillRoots.global()]
     if (projectDirectory) roots.push(path.join(projectDirectory, ".opencorvus", "mission-skills"))
-    return roots.some((root) => Filesystem.contains(path.resolve(root), target))
+    if (roots.some((root) => Filesystem.contains(path.resolve(root), target))) return true
+    const normalized = target.replace(/\\/g, "/").toLowerCase()
+    return normalized.includes("/.opencorvus/mission-skills/") || normalized.endsWith("/.opencorvus/mission-skills")
   }
 
   function builtinPath() {

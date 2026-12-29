@@ -7,6 +7,7 @@ import { InvalidSkillEncodingError, parseSkillDocument } from "./external"
 import { CapabilityRules } from "@/capability/rules"
 import { SkillNameSchema } from "./name"
 import { Uint8ArrayReader, ZipReader } from "@zip.js/zip.js"
+import { decodeRawBase64Payload } from "@/util/base64"
 import { isWellFormedUnicode, LONE_SURROGATE_MESSAGE } from "@/util/unicode-schema"
 import { SkillMarket } from "./market"
 
@@ -224,7 +225,22 @@ async function readZipSkillFiles(filename: string, archiveBase64: string): Promi
       message: "Skill archive base64 payload exceeds limit",
     })
   }
-  const archive = Uint8Array.from(Buffer.from(archiveBase64, "base64"))
+  let archive: Uint8Array
+  try {
+    archive =
+      archiveBase64.length === 0
+        ? new Uint8Array(0)
+        : Uint8Array.from(decodeRawBase64Payload(archiveBase64, "Skill archive"))
+  } catch (error) {
+    throw new ImportError(
+      {
+        reason: "invalid_archive",
+        message:
+          error instanceof Error ? error.message : "Skill archive base64 payload contains invalid base64 characters",
+      },
+      { cause: error },
+    )
+  }
   if (archive.byteLength > limits.archiveBytes) {
     throw new ImportError({
       reason: "invalid_archive",
@@ -293,7 +309,9 @@ function normalizeBundleFiles(files: SkillImportFileInput[]): NormalizedSkillFil
           path: relativePath,
           bytes:
             "contentBase64" in file
-              ? Uint8Array.from(Buffer.from(file.contentBase64, "base64"))
+              ? file.contentBase64.length === 0
+                ? new Uint8Array(0)
+                : Uint8Array.from(decodeRawBase64Payload(file.contentBase64, `Skill file ${relativePath}`))
               : new TextEncoder().encode(file.content),
         }
       }),

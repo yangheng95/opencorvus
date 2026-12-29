@@ -77,21 +77,24 @@ export async function validateConfigCandidate(input: {
       }
     }
     if (!input.projectOwnedCapabilities) return
+    const loadCandidateSkills = async () => {
+      const { Skill } = await import("@/skill/skill")
+      return Object.values((await Skill.snapshotForConfig(input.config)).skills)
+    }
     if (input.config.skill_mounts && !activeProfileBroken) {
+      const candidateSkills = await loadCandidateSkills()
       await SkillReadDiagnostics.phase("config.validate.mounts", () =>
         PromptProfileResolver.assertSkillMountConfig({
           projectDirectory: input.projectDirectory!,
           config: input.config,
+          defaultSkills: candidateSkills,
         }),
       )
     }
     await SkillReadDiagnostics.phase("config.validate.capabilities", () =>
       ConversationCapability.assertConfig(
         input.config,
-        async () => {
-          const { Skill } = await import("@/skill/skill")
-          return Object.values((await Skill.snapshotForConfig(input.config)).skills)
-        },
+        loadCandidateSkills,
         {
           previousConfig: input.previousConfig,
           allowExternallyRemovedSkills: input.allowExternallyRemovedSkills && !input.previousConfig,

@@ -322,14 +322,16 @@ export async function payloadMarketDetail(input: {
     packages.map(async ({ installationScope, installedVersion, source, root }) => {
       // Genome roots are verified content-addressed snapshots. Disk installations
       // are mutable and need their current bytes inspected for drift.
-      const installedPackageDigest = source === "genome"
-        ? path.basename(root)
-        : (await ExpertSquadRegistry.readInstalledPackageRevision(root)).packageDigest
+      const diskRevision =
+        source === "genome" ? undefined : await ExpertSquadRegistry.readInstalledPackageRevision(root)
+      const effectiveInstalledVersion = diskRevision?.version ?? installedVersion
+      const installedPackageDigest = source === "genome" ? path.basename(root) : diskRevision!.packageDigest
       return {
         installationScope,
-        installedVersion,
+        installedVersion: effectiveInstalledVersion,
         installedPackageDigest,
-        updateAvailable: installedVersion !== loaded.version || installedPackageDigest !== loaded.packageDigest,
+        updateAvailable:
+          effectiveInstalledVersion !== loaded.version || installedPackageDigest !== loaded.packageDigest,
       }
     }),
   )

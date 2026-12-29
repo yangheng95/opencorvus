@@ -242,15 +242,17 @@ export namespace ExpertSquadConfigurationStore {
     const id = identity.id
     const key = storageKey(identity)
     const fields = fieldMap(input.configuration)
-    for (const key of Object.keys(input.updates)) {
-      if (!fields.has(key)) throw new Error(`Expert squad ${id} does not declare configuration field ${key}`)
-    }
     return serialized(async () => {
       const stored = await read()
       const current = { ...(stored[key] ?? {}) }
-      for (const [key, next] of Object.entries(input.updates)) {
-        if (next === null) delete current[key]
-        else current[key] = validateUpdate(fields.get(key)!, next)
+      for (const [fieldKey, next] of Object.entries(input.updates)) {
+        if (!fields.has(fieldKey) && !(next === null && Object.prototype.hasOwnProperty.call(current, fieldKey))) {
+          throw new Error(`Expert squad ${id} does not declare configuration field ${fieldKey}`)
+        }
+      }
+      for (const [fieldKey, next] of Object.entries(input.updates)) {
+        if (next === null) delete current[fieldKey]
+        else current[fieldKey] = validateUpdate(fields.get(fieldKey)!, next)
       }
       const next = { ...stored }
       if (Object.keys(current).length === 0) delete next[key]
