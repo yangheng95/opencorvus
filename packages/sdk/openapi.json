@@ -1622,10 +1622,45 @@
             },
             "required": [
               "code",
-              "message",
-              "details"
+              "message"
             ],
             "type": "object"
+          },
+          "error": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "enum": [
+                    "BROWSER_DISABLED",
+                    "BROWSER_SESSION_NOT_FOUND",
+                    "BROWSER_TAB_NOT_FOUND",
+                    "STALE_SNAPSHOT",
+                    "BROWSER_ORIGIN_BLOCKED",
+                    "BROWSER_SSRF_BLOCKED",
+                    "BROWSER_HUMAN_TAKEOVER",
+                    "BROWSER_REQUEST_CANCELLED",
+                    "BROWSER_STORAGE_EXPORT_FORBIDDEN",
+                    "BROWSER_ATTACH_FAILED",
+                    "BROWSER_WEBMCP_UNAVAILABLE",
+                    "BROWSER_ACTION_FAILED",
+                    "BROWSER_OPERATION_TIMEOUT",
+                    "BROWSER_WORKER_ERROR"
+                  ],
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ],
+              "type": "object"
+            },
+            "minItems": 1,
+            "type": "array"
           },
           "success": {
             "const": false,
@@ -1634,7 +1669,8 @@
         },
         "required": [
           "success",
-          "data"
+          "data",
+          "error"
         ],
         "type": "object"
       },
@@ -3645,6 +3681,96 @@
           "build",
           "checks",
           "readiness"
+        ],
+        "type": "object"
+      },
+      "ComputerOperationError": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "enum": [
+                  "COMPUTER_DISABLED",
+                  "COMPUTER_SESSION_NOT_FOUND",
+                  "COMPUTER_SESSION_IDENTITY_MISMATCH",
+                  "STALE_OBSERVATION",
+                  "COMPUTER_INPUT_OUT_OF_BOUNDS",
+                  "COMPUTER_RUN_REVOKED",
+                  "COMPUTER_OUTCOME_UNKNOWN",
+                  "COMPUTER_SELF_CONTROL_FORBIDDEN",
+                  "COMPUTER_SENSITIVE_APP_DENIED",
+                  "COMPUTER_TARGET_OCCLUDED",
+                  "COMPUTER_DESKTOP_NOT_ESCALATED",
+                  "COMPUTER_BACKGROUND_UNAVAILABLE",
+                  "COMPUTER_UNSUPPORTED_ACTION",
+                  "COMPUTER_BACKEND_ERROR"
+                ],
+                "type": "string"
+              },
+              "details": {
+                "additionalProperties": {},
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "error": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "enum": [
+                    "COMPUTER_DISABLED",
+                    "COMPUTER_SESSION_NOT_FOUND",
+                    "COMPUTER_SESSION_IDENTITY_MISMATCH",
+                    "STALE_OBSERVATION",
+                    "COMPUTER_INPUT_OUT_OF_BOUNDS",
+                    "COMPUTER_RUN_REVOKED",
+                    "COMPUTER_OUTCOME_UNKNOWN",
+                    "COMPUTER_SELF_CONTROL_FORBIDDEN",
+                    "COMPUTER_SENSITIVE_APP_DENIED",
+                    "COMPUTER_TARGET_OCCLUDED",
+                    "COMPUTER_DESKTOP_NOT_ESCALATED",
+                    "COMPUTER_BACKGROUND_UNAVAILABLE",
+                    "COMPUTER_UNSUPPORTED_ACTION",
+                    "COMPUTER_BACKEND_ERROR"
+                  ],
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ],
+              "type": "object"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "success": {
+            "const": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "error"
         ],
         "type": "object"
       },
@@ -42776,6 +42902,7 @@
             "required": true,
             "schema": {
               "minLength": 1,
+              "pattern": "\\S",
               "type": "string"
             }
           },
@@ -43668,15 +43795,18 @@
                   "requestID": {
                     "maxLength": 200,
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "title": {
                     "maxLength": 200,
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "variant": {
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   }
                 },
@@ -44204,6 +44334,7 @@
                   "title": {
                     "maxLength": 200,
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   }
                 },
@@ -44534,6 +44665,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "archived": {
                     "type": "boolean"
@@ -44711,6 +44843,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "taskID": {
                     "anyOf": [
@@ -45263,15 +45396,18 @@
                   "requestID": {
                     "maxLength": 200,
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "title": {
                     "maxLength": 200,
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "variant": {
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   }
                 },
@@ -45799,6 +45935,7 @@
                   "title": {
                     "maxLength": 200,
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   }
                 },
@@ -46129,6 +46266,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "archived": {
                     "type": "boolean"
@@ -46306,6 +46444,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "taskID": {
                     "anyOf": [
@@ -46838,6 +46977,9 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "$ref": "#/components/schemas/ComputerOperationError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -46850,7 +46992,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid request or computer operation failure"
           },
           "401": {
             "content": {
@@ -46924,10 +47066,12 @@
                 "properties": {
                   "computerID": {
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "sessionID": {
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   }
                 },
@@ -47030,6 +47174,9 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "$ref": "#/components/schemas/ComputerOperationError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -47042,7 +47189,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid request or computer operation failure"
           },
           "401": {
             "content": {
@@ -47116,10 +47263,12 @@
                 "properties": {
                   "computerID": {
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "sessionID": {
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   }
                 },
@@ -47222,6 +47371,9 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "$ref": "#/components/schemas/ComputerOperationError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -47234,7 +47386,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid request or computer operation failure"
           },
           "401": {
             "content": {
@@ -47308,10 +47460,12 @@
                 "properties": {
                   "computerID": {
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "sessionID": {
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   }
                 },
@@ -47414,6 +47568,9 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "$ref": "#/components/schemas/ComputerOperationError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -47426,7 +47583,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid request or computer operation failure"
           },
           "401": {
             "content": {
@@ -91702,40 +91859,47 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
                       "properties": {
-                        "code": {
-                          "enum": [
-                            "invalid-target",
-                            "invalid-body"
+                        "data": {
+                          "properties": {
+                            "code": {
+                              "enum": [
+                                "invalid-target",
+                                "invalid-body"
+                              ],
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
                           ],
-                          "type": "string"
+                          "type": "object"
                         },
-                        "message": {
+                        "name": {
+                          "const": "StreamTransportError",
                           "type": "string"
                         }
                       },
                       "required": [
-                        "code",
-                        "message"
+                        "name",
+                        "data"
                       ],
                       "type": "object"
-                    },
-                    "name": {
-                      "const": "StreamTransportError",
-                      "type": "string"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
-            "description": "Invalid stream target, method, or GET request body"
+            "description": "Invalid stream query, target, method, or GET request body"
           },
           "401": {
             "content": {
@@ -114833,6 +114997,7 @@
                   "title": {
                     "maxLength": 200,
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   }
                 },
@@ -115234,12 +115399,15 @@
                 "additionalProperties": false,
                 "properties": {
                   "requestID": {
+                    "maxLength": 200,
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "title": {
                     "maxLength": 200,
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   }
                 },
@@ -115998,6 +116166,7 @@
                   "title": {
                     "maxLength": 200,
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   }
                 },
@@ -125376,6 +125545,7 @@
                     "description": "Custom title for a forked session; rejected when purpose is side-chat",
                     "maxLength": 200,
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   }
                 },
@@ -126201,6 +126371,7 @@
                     "description": "Idempotency key for inbox acceptance. Reuse it when retrying the same submission. It is distinct from messageID on direct /message and /shell requests.",
                     "maxLength": 200,
                     "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "variant": {
@@ -131039,6 +131210,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "requestID": {
+                    "maxLength": 200,
                     "minLength": 1,
                     "pattern": "\\S",
                     "type": "string"
