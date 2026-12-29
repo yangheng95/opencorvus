@@ -9,6 +9,7 @@ import {
   consumeWorkspaceSearchRequest,
   groupWorkspaceSearchMatches,
   highlightLineSegments,
+  leadingMatchContextBudget,
   windowHighlightSegments,
   requestWorkspaceSearch,
   splitBraceAwareGlobs,
@@ -148,6 +149,26 @@ describe("workspace search service", () => {
       { text: "…7890123", matched: false },
       { text: "needle", matched: true },
       { text: " = 1", matched: false },
+    ])
+
+    const forecastLine = "export const forecast = (x: number) => Math.round(x * 2.14)"
+    const forecastStart = forecastLine.indexOf("forecast")
+    const forecastSegments = highlightLineSegments(
+      forecastLine,
+      [{ startByte: forecastStart, endByte: forecastStart + 8, text: "forecast" }],
+      [{ startByte: forecastStart, endByte: forecastStart + 8, text: "forecast", lineNumber: 1, replacement: "" }],
+    )
+    expect(leadingMatchContextBudget(forecastSegments, 20)).toBe(9)
+    expect(windowHighlightSegments(forecastSegments, leadingMatchContextBudget(forecastSegments, 20))).toEqual([
+      { text: "…const ", matched: false },
+      { text: "forecast", matched: true, replacement: "" },
+      { text: " = (x: number) => Math.round(x * 2.14)", matched: false },
+    ])
+    expect(leadingMatchContextBudget(forecastSegments, 10)).toBe(0)
+    expect(windowHighlightSegments(forecastSegments, 0)).toEqual([
+      { text: "…", matched: false },
+      { text: "forecast", matched: true, replacement: "" },
+      { text: " = (x: number) => Math.round(x * 2.14)", matched: false },
     ])
   })
 

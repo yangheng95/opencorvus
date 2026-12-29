@@ -302,8 +302,9 @@ function isLowSurrogate(code: number): boolean {
   return code >= 0xdc00 && code <= 0xdfff
 }
 
-function chooseLeadingWindowStart(text: string, target: number): number {
-  const minStart = Math.max(1, target - 4)
+function chooseLeadingWindowStart(text: string, target: number, keep: number): number {
+  const lookback = Math.min(4, Math.floor(keep / 2))
+  const minStart = Math.max(1, target - lookback)
   const maxStart = Math.min(text.length - 1, target + 4)
   for (let offset = 0; offset <= 4; offset++) {
     for (const candidate of offset === 0 ? [target] : [target - offset, target + offset]) {
@@ -313,6 +314,25 @@ function chooseLeadingWindowStart(text: string, target: number): number {
     }
   }
   return target
+}
+
+/**
+ * Compute how many leading characters can fit before the first match/replacement
+ * span inside a narrow search results column without clipping the match.
+ */
+export function leadingMatchContextBudget(
+  segments: readonly HighlightSegment[],
+  availableChars: number | undefined,
+  defaultBudget = DEFAULT_LEADING_MATCH_CONTEXT,
+): number {
+  if (availableChars === undefined || !Number.isFinite(availableChars) || availableChars <= 0) {
+    return defaultBudget
+  }
+  const firstMatch = segments.find((segment) => segment.matched)
+  if (!firstMatch) return defaultBudget
+  const matchChars =
+    firstMatch.text.length + (firstMatch.replacement !== undefined ? firstMatch.replacement.length + 1 : 0)
+  return Math.max(0, Math.min(defaultBudget, Math.floor(availableChars) - matchChars - 2))
 }
 
 /**
@@ -338,13 +358,16 @@ export function windowHighlightSegments(
   const tail = segments.slice(firstMatchIndex)
   if (!rawLeading) return [...tail]
 
-  const budget = Math.max(8, maxLeadingContext)
+  const budget = Math.max(0, Math.floor(maxLeadingContext))
+  if (budget === 0) {
+    return [{ text: "…", matched: false }, ...tail]
+  }
   if (rawLeading.length <= budget) {
     return [{ text: rawLeading, matched: false }, ...tail]
   }
 
-  const keep = Math.max(8, budget - 2)
-  let start = chooseLeadingWindowStart(rawLeading, rawLeading.length - keep)
+  const keep = Math.max(1, budget - 2)
+  let start = chooseLeadingWindowStart(rawLeading, rawLeading.length - keep, keep)
   while (start < rawLeading.length && isLowSurrogate(rawLeading.charCodeAt(start))) {
     start += 1
   }

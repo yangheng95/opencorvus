@@ -405,6 +405,13 @@ function ScheduledCalendarPicker(props: {
     timeZone: props.timeZone,
     disabled: props.disabled,
     readOnly: props.readOnly,
+    positioning: {
+      placement: "bottom-start" as const,
+      overflowPadding: 12,
+      flip: true,
+      slide: true,
+      fitViewport: true,
+    },
     value: props.value ? [props.value] : [],
     onValueChange: ({ value: [next] }) => {
       if (next && !props.readOnly && !props.disabled) props.onChange(next.toString())
@@ -425,6 +432,7 @@ function ScheduledCalendarPicker(props: {
   }))
   const picker = createMemo(() => datePicker.connect(machine, normalizeProps))
   let yearSelectRef: HTMLSelectElement | undefined
+  let calendarGridRef: HTMLDivElement | undefined
   const yearOptions = createMemo(() => {
     const base = picker().getYears()
     const visibleYear = picker().visibleRange.start.year
@@ -447,6 +455,20 @@ function ScheduledCalendarPicker(props: {
 
   createEffect(() => {
     if (props.readOnly && picker().open) picker().setOpen(false)
+  })
+
+  createEffect(() => {
+    if (!picker().open) return
+    const focused = picker().focusedValue?.toString()
+    const visibleMonth = picker().visibleRange.start.toString()
+    void focused
+    void visibleMonth
+    requestAnimationFrame(() => {
+      const target =
+        calendarGridRef?.querySelector<HTMLElement>('[data-part="table-cell-trigger"][data-focus]') ??
+        calendarGridRef?.querySelector<HTMLElement>('[data-part="table-cell-trigger"][data-selected]')
+      target?.scrollIntoView({ block: "nearest", inline: "nearest" })
+    })
   })
 
   createEffect(() => {
@@ -505,32 +527,39 @@ function ScheduledCalendarPicker(props: {
                 <Icon name="nav-forward" size="compact" />
               </Button>
             </div>
-            <table {...picker().getTableProps({ view: "day" })}>
-              <thead {...picker().getTableHeaderProps({ view: "day" })}>
-                <tr {...picker().getTableRowProps()}>
-                  <Index each={picker().weekDays}>
-                    {(day) => <th scope="col" aria-label={day().long}>{day().short}</th>}
-                  </Index>
-                </tr>
-              </thead>
-              <tbody {...picker().getTableBodyProps({ view: "day" })}>
-                <Key each={picker().weeks} by={(week) => week[0].toString()}>
-                  {(week) => (
-                    <tr {...picker().getTableRowProps()}>
-                      <Key each={week()} by={(day) => day.toString()}>
-                        {(day) => (
-                          <td {...picker().getDayTableCellProps({ value: day() })}>
-                            <div {...picker().getDayTableCellTriggerProps({ value: day() })}>
-                              {dayNumber().format(day().day)}
-                            </div>
-                          </td>
-                        )}
-                      </Key>
-                    </tr>
-                  )}
-                </Key>
-              </tbody>
-            </table>
+            <div
+              class="automation-calendar-grid-scroll"
+              ref={(element) => {
+                calendarGridRef = element
+              }}
+            >
+              <table {...picker().getTableProps({ view: "day" })}>
+                <thead {...picker().getTableHeaderProps({ view: "day" })}>
+                  <tr {...picker().getTableRowProps()}>
+                    <Index each={picker().weekDays}>
+                      {(day) => <th scope="col" aria-label={day().long}>{day().short}</th>}
+                    </Index>
+                  </tr>
+                </thead>
+                <tbody {...picker().getTableBodyProps({ view: "day" })}>
+                  <Key each={picker().weeks} by={(week) => week[0].toString()}>
+                    {(week) => (
+                      <tr {...picker().getTableRowProps()}>
+                        <Key each={week()} by={(day) => day.toString()}>
+                          {(day) => (
+                            <td {...picker().getDayTableCellProps({ value: day() })}>
+                              <div {...picker().getDayTableCellTriggerProps({ value: day() })}>
+                                {dayNumber().format(day().day)}
+                              </div>
+                            </td>
+                          )}
+                        </Key>
+                      </tr>
+                    )}
+                  </Key>
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       </Portal>

@@ -1,6 +1,11 @@
-import { createMemo, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { searchMatchKey, workspaceSearchDismissRowLabel } from "../utils/workspace-search-filter"
-import { highlightLineSegments, windowHighlightSegments, workspaceMatchCount } from "../services/workspace-search"
+import {
+  highlightLineSegments,
+  leadingMatchContextBudget,
+  windowHighlightSegments,
+  workspaceMatchCount,
+} from "../services/workspace-search"
 import { fileIconName } from "../utils/file-icon"
 import { localeTag, t } from "../utils/i18n"
 import { Button } from "./ui/Button"
@@ -17,6 +22,49 @@ export function WorkspaceSearchResults(props: { model: ReturnType<typeof createW
     applySearchHistoryEntry, matchNavigation, preview, previewLines, previewError, previewPending, retryPreview,
     executeReplaceForPaths, focusSearchInput,
   } = props.model
+  const [resultsContainer, setResultsContainer] = createSignal<HTMLDivElement | undefined>()
+  const [availableTextChars, setAvailableTextChars] = createSignal<number | undefined>()
+
+  createEffect(() => {
+    const el = resultsContainer()
+    void visibleGroups().length
+    if (!el) {
+      setAvailableTextChars(undefined)
+      return
+    }
+    const measure = () => {
+      const width = el.clientWidth
+      if (!width) return
+      const sampleText = el.querySelector<HTMLElement>(".workspace-search-match__text")
+      const sampleLine = el.querySelector<HTMLElement>(".workspace-search-match__line")
+      const sampleRow = el.querySelector<HTMLElement>(".workspace-search-match")
+      const fontSize = parseFloat(getComputedStyle(sampleText ?? el).fontSize) || 12
+      const charPx = Math.max(6, fontSize * 0.64)
+      const textWidth = sampleText?.clientWidth ?? 0
+      if (textWidth > 0) {
+        setAvailableTextChars(Math.max(8, Math.floor(textWidth / charPx)))
+        return
+      }
+      const lineWidth = sampleLine?.offsetWidth ?? Math.round(fontSize * 3)
+      const rowPadding = sampleRow
+        ? (parseFloat(getComputedStyle(sampleRow).paddingLeft) || 0) +
+          (parseFloat(getComputedStyle(sampleRow).paddingRight) || 0) +
+          (parseFloat(getComputedStyle(sampleRow).columnGap) || parseFloat(getComputedStyle(sampleRow).gap) || 0)
+        : Math.round(fontSize * 2.5)
+      setAvailableTextChars(Math.max(8, Math.floor(Math.max(0, width - lineWidth - rowPadding) / charPx)))
+    }
+    measure()
+    queueMicrotask(measure)
+    const resizeObserver = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : undefined
+    resizeObserver?.observe(el)
+    const scaleObserver =
+      typeof MutationObserver !== "undefined" ? new MutationObserver(() => queueMicrotask(measure)) : undefined
+    scaleObserver?.observe(document.documentElement, { attributes: true, attributeFilter: ["style", "class"] })
+    onCleanup(() => {
+      resizeObserver?.disconnect()
+      scaleObserver?.disconnect()
+    })
+  })
 
   return (
     <div class="workspace-search-panel__body">
@@ -176,6 +224,7 @@ export function WorkspaceSearchResults(props: { model: ReturnType<typeof createW
             <div
               ref={(el) => {
                 refs.resultsEl = el
+                setResultsContainer(el)
               }}
               class="workspace-search-panel__results"
               role="list"
@@ -261,14 +310,17 @@ export function WorkspaceSearchResults(props: { model: ReturnType<typeof createW
                         <div class="workspace-search-group__matches">
                           <For each={group.matches}>
                             {(match) => {
-                              const segments = createMemo(() =>
-                                windowHighlightSegments(
-                                  highlightLineSegments(
-                                    match.lineText, match.submatches,
-                                    previewLines().get(searchMatchKey(match.path, match.lineNumber, currentDirectory())),
-                                  ),
-                                ),
-                              )
+                              const segments = createMemo(() => {
+                                const highlighted = highlightLineSegments(
+                                  match.lineText,
+                                  match.submatches,
+                                  previewLines().get(searchMatchKey(match.path, match.lineNumber, currentDirectory())),
+                                )
+                                return windowHighlightSegments(
+                                  highlighted,
+                                  leadingMatchContextBudget(highlighted, availableTextChars()),
+                                )
+                              })
                               return (
                                 <div class="workspace-search-match-row">
                                   <button

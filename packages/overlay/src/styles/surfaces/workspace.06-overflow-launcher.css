@@ -24,6 +24,21 @@
   overscroll-behavior: contain;
 }
 
+.right-dock-menu.oc-menu[data-ui="right-dock-overflow-menu"] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.right-dock-menu.oc-menu[data-ui="right-dock-overflow-menu"] > * {
+  flex: 0 0 auto;
+}
+
+.right-dock-menu.oc-menu[data-ui="right-dock-overflow-menu"] > .right-dock-overflow-list {
+  flex: 1 1 auto;
+  min-block-size: 0;
+}
+
 .right-dock-menu-heading {
   padding: var(--ui-gap-xs) var(--ui-gap-md);
   color: var(--text-muted);

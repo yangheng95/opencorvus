@@ -7,8 +7,10 @@
 }
 
 .right-dock-overflow-list {
+  min-block-size: 0;
   max-height: calc(260px * var(--ui-scale));
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .right-dock-overflow-empty {
