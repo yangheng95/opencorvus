@@ -75,11 +75,10 @@ function applyPreserveCase(matched: string, replacement: string): string {
 
 export async function resolveScopedSearchPath(rawPath: string | undefined): Promise<string | undefined> {
   if (rawPath === undefined) return undefined
-  const trimmed = rawPath.trim()
-  if (!trimmed) {
+  if (!rawPath.trim()) {
     throw new File.InvalidPathError({ path: rawPath, message: "Search folder path must not be blank" })
   }
-  const entry = await File.stat(trimmed)
+  const entry = await File.stat(rawPath)
   // Project root resolves to empty relative path (`""`); represent it as unscoped.
   return entry.path || undefined
 }

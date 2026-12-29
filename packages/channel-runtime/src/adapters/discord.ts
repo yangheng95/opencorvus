@@ -1,3 +1,4 @@
+import { parseDiscordReplyMessageId } from "@opencorvus-ai/channel-config"
 import { startClient, type RetiredClient } from "../adapter-lifecycle"
 import { providerError, providerReceipt } from "../adapter"
 import {
@@ -22,11 +23,9 @@ function classifyDiscordSendError(action: string, error: unknown): never {
 }
 
 function discordReply(thread: string): Pick<MessageCreateOptions, "reply"> {
-  if (thread === "") return {}
-  if (typeof thread !== "string" || !/^[1-9]\d{0,19}$/.test(thread) || BigInt(thread) > 0xffff_ffff_ffff_ffffn) {
-    throw new TypeError("Invalid Discord reply message id")
-  }
-  return { reply: { messageReference: thread, failIfNotExists: true } }
+  const messageReference = parseDiscordReplyMessageId(thread)
+  if (!messageReference) return {}
+  return { reply: { messageReference, failIfNotExists: true } }
 }
 
 type SendChannel = TextBasedChannel & {

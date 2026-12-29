@@ -1,3 +1,4 @@
+import { ChannelAddressError } from "@opencorvus-ai/channel-config"
 import type { AudioSource } from "./stt/types"
 
 export type AudioAttachment = AudioSource
@@ -76,6 +77,7 @@ export function oversizedChannelText(provider: string, bytes: number, limit: num
 export function deliveryDiagnostic(error: unknown) {
   if (error instanceof Error && publicDiagnostic in error && typeof error[publicDiagnostic] === "string")
     return error[publicDiagnostic]
+  if (error instanceof ChannelAddressError) return error.message
   if (error instanceof ReplyPendingError) return error.message
   return error instanceof Error ? error.name.slice(0, 64) : "unknown failure"
 }

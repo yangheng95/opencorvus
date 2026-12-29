@@ -1,8 +1,10 @@
 import { Config } from "@/config/config"
 import { Flag } from "@/flag/flag"
 import { ProjectInstanceContext } from "@/project/instance-context"
+import { ProviderError } from "@/provider/error"
 import { Filesystem } from "@/util/filesystem"
 import { Log } from "@/util/log"
+import { sliceUtf16 } from "@/util/utf8"
 import { DeclarativeHooks, type DeclarativeHookDispatchInput, type HookDispatchResult } from "./index"
 
 type DeclarativeHookEventName = (typeof DeclarativeHooks.ALL_DECLARATIVE_HOOK_EVENTS)[number]
@@ -80,14 +82,32 @@ export async function dispatchRuntimeDeclarativeHook(input: RuntimeDeclarativeHo
   return DeclarativeHooks.dispatchPluginLifecycle({ ...input, ...await hookSources(input.projectDir) })
 }
 
+const MAX_LIFECYCLE_FEEDBACK_LOG_CHARS = 1_000
+
 /** The host and detached cleanup both have a void lifecycle contract. */
 export async function deliverDeclarativeHook(input: RuntimeDeclarativeHookInput): Promise<void> {
-  const { skippedUntrustedSources } = await dispatchRuntimeDeclarativeHook(input)
+  const { feedback, skippedUntrustedSources } = await dispatchRuntimeDeclarativeHook(input)
   if (skippedUntrustedSources?.length) {
     Log.Default.warn("declarative hook sources skipped by project trust policy", {
       event: input.name,
       projectDir: input.projectDir,
       skippedUntrustedSources: [...new Set(skippedUntrustedSources)],
+    })
+  }
+  const hasOutputCollector =
+    input.output !== null &&
+    typeof input.output === "object" &&
+    !Array.isArray(input.output) &&
+    (Array.isArray((input.output as Record<string, unknown>).feedback) ||
+      Array.isArray((input.output as Record<string, unknown>).context) ||
+      typeof (input.output as Record<string, unknown>).output === "string")
+  if (feedback.length > 0 && !hasOutputCollector) {
+    Log.Default.info("declarative hook lifecycle feedback recorded", {
+      event: input.name,
+      projectDir: input.projectDir,
+      feedback: feedback.map((item) =>
+        sliceUtf16(ProviderError.redactSensitiveProviderText(item), 0, MAX_LIFECYCLE_FEEDBACK_LOG_CHARS),
+      ),
     })
   }
 }

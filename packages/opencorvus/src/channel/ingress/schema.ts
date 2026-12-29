@@ -1,8 +1,18 @@
 import { ControlMessageResult } from "@/control/message-schema"
+import { TaskChannelBindingProjectConflictError, TaskGlobalProjectBindingError } from "@/engine/task-project-error"
 import { ChannelId } from "../catalog"
 import { isModelReference } from "@/provider/model-ref"
 import { ChannelIngressAcceptedTable } from "../channel.sql"
+import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
+
+export const ChannelIngressValidationError = NamedError.create(
+  "ChannelIngressValidationError",
+  z.object({
+    message: z.string(),
+    path: z.string(),
+  }),
+)
 
 export type Accepted = typeof ChannelIngressAcceptedTable.$inferSelect
 export const CHANNEL_CAUSATION_SOURCE = "channel.ingress"
@@ -135,5 +145,7 @@ export const ChannelIngressConflict = z
         currentGeneration: z.string().nullable(),
       }),
     }),
+    TaskChannelBindingProjectConflictError.Schema,
+    TaskGlobalProjectBindingError.Schema,
   ])
   .meta({ ref: "ChannelIngressConflict" })

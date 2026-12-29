@@ -148,6 +148,9 @@ export namespace BackgroundWakeup {
         } else if (input.snapshot.error) {
           lines.push(`Error: ${boundedPreview(input.snapshot.error, 1200)}`)
         }
+        if (input.snapshot.hookFeedback?.length) {
+          lines.push(`Hook feedback:\n${boundedPreview(input.snapshot.hookFeedback.join("\n"), 1200)}`)
+        }
         if (wtSummary) {
           const changedCount = wtSummary.changed_files.length
           lines.push(

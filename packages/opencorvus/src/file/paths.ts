@@ -731,16 +731,10 @@ export async function validateCopiedTree(source: string, target: string): Promis
   }
 }
 
+const IGNORE_FILE_NAMES = [".gitignore", ".ignore", ".rgignore"] as const
+
 export async function createIgnoreMatcher(parentPath: string): Promise<(fullPath: string, directory: boolean) => boolean> {
   if (!Project.isGitRepo(Instance.directory)) return () => false
-  const ig = ignore()
-  for (const name of [".gitignore", ".ignore"]) {
-    try {
-      ig.add(await Filesystem.readText(path.join(Instance.worktree, name)))
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException | undefined)?.code !== "ENOENT") throw error
-    }
-  }
 
   const worktree = Filesystem.normalizeWindowsPath(Instance.worktree)
   const parent = Filesystem.normalizeWindowsPath(parentPath)
@@ -769,10 +763,75 @@ export async function createIgnoreMatcher(parentPath: string): Promise<(fullPath
       const suffix = path.relative(root.origin, full)
       coordinate = root.offset ? path.join(root.offset, suffix) : suffix
     }
-    return coordinate === "" ? null : coordinate
+    return coordinate === "" ? null : coordinate.replace(/\\/g, "/")
   }
+
+  // Load .gitignore, .ignore, and .rgignore hierarchically from worktree root down
+  // to the target parent directory, matching Git and ripgrep precedence.
+  const parentCoordinate = coordinateFor(parent)
+  const dirPrefixes = [""]
+  if (parentCoordinate) {
+    let prefix = ""
+    for (const segment of parentCoordinate.split("/").filter(Boolean)) {
+      prefix = prefix ? `${prefix}/${segment}` : segment
+      dirPrefixes.push(prefix)
+    }
+  }
+
+  const layers: Array<{ prefix: string; matcher: ReturnType<typeof ignore> }> = []
+  for (const prefix of dirPrefixes) {
+    const dirOnDisk = prefix ? path.join(Instance.worktree, ...prefix.split("/")) : Instance.worktree
+    let hasRules = false
+    const matcher = ignore()
+    for (const name of IGNORE_FILE_NAMES) {
+      try {
+        const text = await Filesystem.readText(path.join(dirOnDisk, name))
+        if (text.length > 0) {
+          matcher.add(text)
+          hasRules = true
+        }
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException | undefined)?.code
+        if (code !== "ENOENT" && code !== "ENOTDIR") throw error
+      }
+    }
+    if (hasRules) layers.push({ prefix, matcher })
+  }
+
+  if (layers.length === 0) return () => false
+
+  const isIgnoredCoordinate = (coordinate: string, directory: boolean): boolean => {
+    const segments = coordinate.split("/").filter(Boolean)
+    if (segments.length === 0) return false
+    // Git and ripgrep never descend into an already-ignored ancestor directory.
+    for (let depth = 1; depth < segments.length; depth++) {
+      const ancestor = segments.slice(0, depth).join("/")
+      if (evaluateLayers(ancestor, true)) return true
+    }
+    return evaluateLayers(coordinate, directory)
+  }
+
+  const evaluateLayers = (coordinate: string, directory: boolean): boolean => {
+    let ignored = false
+    for (const { prefix, matcher } of layers) {
+      let rel: string
+      if (prefix === "") {
+        rel = coordinate
+      } else if (coordinate.startsWith(`${prefix}/`)) {
+        rel = coordinate.slice(prefix.length + 1)
+      } else {
+        continue
+      }
+      if (!rel) continue
+      const result = matcher.test(directory ? `${rel}/` : rel)
+      if (result.ignored) ignored = true
+      else if (result.unignored) ignored = false
+    }
+    return ignored
+  }
+
   return (fullPath, directory) => {
     const coordinate = coordinateFor(fullPath)
-    return coordinate === null ? false : ig.ignores(directory ? coordinate + "/" : coordinate)
+    return coordinate === null ? false : isIgnoredCoordinate(coordinate, directory)
   }
 }

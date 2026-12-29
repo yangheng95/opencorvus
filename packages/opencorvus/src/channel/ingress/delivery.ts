@@ -8,9 +8,10 @@ import { Database, and, eq } from "@/storage/db"
 import { ChannelDeliveryRejectionTable, ChannelDeliveryTable as delivery } from "../channel.sql"
 import { MessageStore } from "@/session/message-store"
 import { SessionTable, MessageTable } from "@/session/session.sql"
-import { polishText } from "@opencorvus-ai/channel-config"
+import { polishText, validateChannelDestination } from "@opencorvus-ai/channel-config"
 import { enqueueParts } from "./outbound"
 import { ChannelId } from "../catalog"
+import { ChannelIngressValidationError } from "./schema"
 
 const identity = { id: z.number().int().positive() }
 const attempted = { ...identity, attempt: z.string().min(1) }
@@ -30,6 +31,7 @@ export const DeliveryCommand = z
         })
         .strict(),
       z.object({ kind: z.literal("begin"), ...identity }).strict(),
+      z.object({ kind: z.literal("reject_local"), ...identity, evidence: z.string().trim().min(1) }).strict(),
       z.object({ kind: z.literal("rejected"), ...attempted, evidence: z.string().trim().min(1) }).strict(),
       z
         .object({
@@ -43,7 +45,7 @@ export const DeliveryCommand = z
   })
   .strict()
 export const DeliveryResponse = z.object({
-  status: z.enum(["page", "claimed", "conflict", "pending", "confirmed", "queued", "duplicate", "incomplete"]),
+  status: z.enum(["page", "claimed", "conflict", "pending", "confirmed", "rejected_local", "queued", "duplicate", "incomplete"]),
   attempt: z.string().optional(),
   mirrored: z.string().optional(),
   parts: z.array(
@@ -112,6 +114,17 @@ export function operateDelivery({
     AND previous.id < ${delivery.id} AND previous.status <> 'confirmed')`,
   )
   if (command.kind === "mirror") {
+    const addressIssue = validateChannelDestination({
+      platform,
+      channel: command.channel,
+      thread: command.thread,
+    })
+    if (addressIssue) {
+      throw new ChannelIngressValidationError({
+        path: addressIssue.field,
+        message: addressIssue.message,
+      })
+    }
     return Database.immediateTransaction((db) => {
       // Bind the persisted message, destination and generation in the same transaction as enqueue.
       const row = db
@@ -225,6 +238,30 @@ export function operateDelivery({
         .returning({ id: delivery.id })
         .get()
       return claimed ? { status: "claimed" as const, attempt, parts: [] } : conflict
+    }
+    if (command.kind === "reject_local") {
+      // Only a pending, unstarted head can be permanently retired on deterministic
+      // local address validation failure; never retire an ambiguous in-flight send.
+      const retired = db
+        .delete(delivery)
+        .where(and(id, ready))
+        .returning({
+          delivery_id: delivery.id,
+          project_id: delivery.project_id,
+          project_generation: delivery.project_generation,
+          platform: delivery.platform,
+        })
+        .get()
+      if (!retired) return conflict
+      db.insert(ChannelDeliveryRejectionTable)
+        .values({
+          ...retired,
+          attempt: `local:${randomUUID()}`,
+          evidence: command.evidence,
+          time_created: time_updated,
+        })
+        .run()
+      return { status: "rejected_local" as const, parts: [] }
     }
     const change =
       command.kind === "confirmed"

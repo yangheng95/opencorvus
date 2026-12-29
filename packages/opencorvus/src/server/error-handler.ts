@@ -255,6 +255,7 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["AutomationCreationUnavailableError", 410],
   ["EventJobValidationError", 400],
   ["ChannelIngressValidationError", 400],
+  ["ChannelBindingTargetUnavailableError", 410],
   ["AutomationUpdateConflictError", 409],
   ["AutomationDeletionConflictError", 409],
   ["AutomationUpdateUnavailableError", 410],

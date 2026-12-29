@@ -105,13 +105,90 @@ export const RsiEvolveRequestSchema = RsiMutationSchema.extend({
   note: z.string().trim().min(1).max(1000).optional(),
   qualification: RsiQualificationSchema.optional(),
   curation: RsiCurationBriefSchema.optional(),
-  skillName: z.string().min(1).optional(),
+  skillName: z.string().trim().min(1).optional(),
   mode: z.enum(["curate", "crystallize", "evolve", "prune", "qualify", "ablate"]).default("evolve"),
   sessionID: z.string().optional(),
   occurrenceID: z.string().optional(),
   maxTier: RsiTierSchema.default(2),
   targetModules: z.array(RsiAssetKindSchema).min(1).max(RsiAssetKindSchema.options.length).optional(),
 })
+  .superRefine((value, ctx) => {
+    if (value.scope === "project" && !value.projectID) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["projectID"],
+        message: 'RSI evolve with scope "project" requires a non-blank projectID',
+      })
+    }
+    if (value.scope === "global" && value.projectID !== null) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["projectID"],
+        message: 'RSI evolve with scope "global" requires projectID to be null',
+      })
+    }
+    if (value.mode === "qualify" && value.qualification === undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["qualification"],
+        message: 'RSI evolve mode "qualify" requires qualification',
+      })
+    }
+    if (value.mode !== "qualify" && value.qualification !== undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["qualification"],
+        message: 'RSI evolve qualification is only valid when mode is "qualify"',
+      })
+    }
+    if (value.mode === "ablate" && !value.skillName) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["skillName"],
+        message: 'RSI evolve mode "ablate" requires a non-blank skillName',
+      })
+    }
+    if (value.mode !== "ablate" && value.skillName !== undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["skillName"],
+        message: 'RSI evolve skillName is only valid when mode is "ablate"',
+      })
+    }
+    if (value.mode === "crystallize" && value.scope !== "project") {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["scope"],
+        message: 'RSI evolve mode "crystallize" requires scope "project"',
+      })
+    }
+  })
+  .meta({
+    allOf: [
+      {
+        if: { properties: { scope: { const: "project" } }, required: ["scope"] },
+        then: { properties: { projectID: { type: "string", minLength: 1 } }, required: ["projectID"] },
+      },
+      {
+        if: { properties: { scope: { const: "global" } }, required: ["scope"] },
+        then: { properties: { projectID: { type: "null" } } },
+      },
+      {
+        if: { properties: { mode: { const: "qualify" } }, required: ["mode"] },
+        then: { required: ["qualification"] },
+        else: { not: { required: ["qualification"] } },
+      },
+      {
+        if: { properties: { mode: { const: "ablate" } }, required: ["mode"] },
+        then: { required: ["skillName"] },
+        else: { not: { required: ["skillName"] } },
+      },
+      {
+        if: { properties: { mode: { const: "crystallize" } }, required: ["mode"] },
+        then: { properties: { scope: { const: "project" } }, required: ["scope"] },
+      },
+    ],
+  })
 export const RsiRollbackRequestSchema = RsiMutationSchema.extend({
   targetActivationID: NonBlankOpaqueRefSchema,
   reason: z.string().trim().min(1).max(400),

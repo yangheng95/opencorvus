@@ -6,7 +6,9 @@ import z from "zod"
 import { interactionScreenshots, type InteractionScreenshot } from "@/session/attachment-index"
 import { PROCESS_SETTLEMENT_TIMEOUT_MS } from "@opencorvus-ai/util/process"
 import { toolFailureText } from "./diagnostic-value"
+import { formatNestedHookModifiedInputs, type NestedHookModifiedInputReceipt } from "./dispatcher"
 import { createToolExecutionDeadline, observeToolExecutionDeadline } from "./execution-deadline"
+import { isRecord } from "@opencorvus-ai/util/is-record"
 import { Tool } from "./tool"
 import { LIVE_PROGRESS_MIN_INTERVAL_MS, liveOutputPreview } from "./live-metadata-sink"
 import { redactInlinePayloads } from "@/util/inline-base64"
@@ -62,6 +64,7 @@ export const createRunScriptTool = (registry: ScriptRegistry) =>
       let mutationRpcQueue: Promise<void> = Promise.resolve()
       const evidence: (Pick<BridgedInvocationOutcome, "attachments" | "sources" | "observedFiles" | "read"> & { screenshots: InteractionScreenshot[] })[] = []
       const edits: unknown[][] = []
+      const hookRewrites: (NestedHookModifiedInputReceipt | undefined)[] = []
       const restoreCallerContext = AsyncLocalStorage.snapshot()
       const scriptAbortController = new AbortController()
       const rpcAbortSignal = AbortSignal.any([deadline.signal, scriptAbortController.signal])
@@ -69,14 +72,18 @@ export const createRunScriptTool = (registry: ScriptRegistry) =>
       // edit can publish a diff between log updates on this same tool part.
       let nestedProgress: Parameters<Tool.Context["metadata"]>[0] = {}
       let lastPreview = ""
-      const commitProgress = () =>
-        restoreCallerContext(() =>
-          ctx.metadata(
-            lastPreview
-              ? { ...nestedProgress, metadata: { ...nestedProgress.metadata, output: lastPreview } }
-              : nestedProgress,
-          ),
+      const commitProgress = () => {
+        const rewrites = hookRewrites.filter((item): item is NestedHookModifiedInputReceipt => item !== undefined)
+        const baseMeta = nestedProgress.metadata ?? {}
+        const mergedMeta = {
+          ...baseMeta,
+          ...(lastPreview ? { output: lastPreview } : {}),
+          ...(rewrites.length ? { nestedHookModifiedInputs: rewrites } : {}),
+        }
+        return restoreCallerContext(() =>
+          ctx.metadata(Object.keys(mergedMeta).length ? { ...nestedProgress, metadata: mergedMeta } : nestedProgress),
         )
+      }
       // The observer owns the script's Tool Part. Nested calls inherit its
       // cancellation signal, while their own timers stay local to those calls.
       const { toolExecutionDeadlineObserver: _parentObserver, ...extra } = ctx.extra ?? {}
@@ -223,6 +230,21 @@ export const createRunScriptTool = (registry: ScriptRegistry) =>
                     return next
                   })()
                 : await runBridged()
+              const rawRewrite = result.metadata?.hookModifiedInput
+              if (
+                isRecord(rawRewrite) &&
+                Array.isArray(rawRewrite.modifiedKeys) &&
+                rawRewrite.modifiedKeys.every((key) => typeof key === "string") &&
+                isRecord(rawRewrite.effectiveInput)
+              ) {
+                hookRewrites[rpcIndex - 1] = {
+                  rpcIndex,
+                  tool: message.tool,
+                  modifiedKeys: rawRewrite.modifiedKeys,
+                  effectiveInput: rawRewrite.effectiveInput,
+                }
+                commitProgress()
+              }
               if (exited || outcome) return
               const { title, output, metadata, attachments, sources } = result
               const read = isRegistryBinding(binding) && binding.source === "builtin" ? result.read : undefined
@@ -252,6 +274,9 @@ export const createRunScriptTool = (registry: ScriptRegistry) =>
       deadline.signal.removeEventListener("abort", onAbort)
       await Promise.allSettled([...pendingHostRpcs])
       const files = edits.flat()
+      const nestedHookModifiedInputs = hookRewrites.filter(
+        (item): item is NestedHookModifiedInputReceipt => item !== undefined,
+      )
       const aggregate = files.length > 0 && !isDeepStrictEqual(nestedProgress.metadata?.files, files)
       if (aggregate) {
         // The outer post-tool hook can fail even after the worker succeeds.
@@ -261,7 +286,7 @@ export const createRunScriptTool = (registry: ScriptRegistry) =>
       }
       // Finalize coalesced logs as data without wrapping the caller's reason.
       const finalPreview = outcome?.kind === "aborted" ? outputPreview() : lastPreview
-      if (aggregate || finalPreview !== lastPreview) {
+      if (aggregate || nestedHookModifiedInputs.length > 0 || finalPreview !== lastPreview) {
         lastPreview = finalPreview
         commitProgress()
       }
@@ -310,6 +335,9 @@ export const createRunScriptTool = (registry: ScriptRegistry) =>
         sections.push(`Result:\n${redactInlinePayloads(rendered)}`)
       }
       if (stderrSection) sections.push(stderrSection)
+      if (nestedHookModifiedInputs.length > 0) {
+        sections.push(formatNestedHookModifiedInputs(nestedHookModifiedInputs))
+      }
       if (sections.length === 0) {
         sections.push("(script completed with no output)")
       }
@@ -368,6 +396,7 @@ export const createRunScriptTool = (registry: ScriptRegistry) =>
           ...(screenshots.length ? { interactionScreenshots: screenshots } : {}),
           ...(visionAttachmentIndexes.length ? { visionAttachmentIndexes } : {}),
           ...(files.length ? { files } : {}),
+          ...(nestedHookModifiedInputs.length ? { nestedHookModifiedInputs } : {}),
         },
       }
     },

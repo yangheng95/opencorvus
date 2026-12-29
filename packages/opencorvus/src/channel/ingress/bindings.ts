@@ -1,7 +1,23 @@
 import { EngineChannelBindingTable, EngineTaskTable } from "@/engine/engine.sql"
+import { taskDeletedInTransaction } from "@/engine/store"
 import { TaskChannelBindingProjectConflictError, TaskGlobalProjectBindingError } from "@/engine/task-project-error"
 import { Database, and, eq } from "@/storage/db"
 import { Instance } from "@/project/instance"
+import { NamedError } from "@opencorvus-ai/util/error"
+import z from "zod"
+
+export const ChannelBindingTargetUnavailableError = NamedError.create(
+  "ChannelBindingTargetUnavailableError",
+  z
+    .object({
+      message: z.string(),
+      platform: z.string(),
+      channel: z.string(),
+      thread: z.string(),
+      taskID: z.string(),
+    })
+    .strict(),
+)
 
 /**
  * Reverse lookup: every channel/thread binding pointing at the given
@@ -29,8 +45,8 @@ export function bindingsByTaskID(taskID: string) {
 }
 
 export function find(platform: string, channel: string, thread: string) {
-  const row = Database.use((db) =>
-    db
+  const row = Database.use((db) => {
+    const found = db
       .select({
         binding: EngineChannelBindingTable,
         project_id: EngineTaskTable.project_id,
@@ -44,8 +60,13 @@ export function find(platform: string, channel: string, thread: string) {
           eq(EngineChannelBindingTable.thread, thread),
         ),
       )
-      .get(),
-  )
+      .get()
+    if (!found) return undefined
+    return {
+      ...found,
+      deleted: taskDeletedInTransaction(db, found.binding.task_id),
+    }
+  })
   if (!row) return undefined
   if (row.project_id === "global") {
     throw new TaskGlobalProjectBindingError({
@@ -63,6 +84,15 @@ export function find(platform: string, channel: string, thread: string) {
       taskID: row.binding.task_id,
       projectID: row.project_id,
       activeProjectID: Instance.project.id,
+    })
+  }
+  if (row.deleted) {
+    throw new ChannelBindingTargetUnavailableError({
+      message: `Channel binding ${platform}/${channel}/${thread} points to deleted task ${row.binding.task_id}.`,
+      platform,
+      channel,
+      thread,
+      taskID: row.binding.task_id,
     })
   }
   return row.binding

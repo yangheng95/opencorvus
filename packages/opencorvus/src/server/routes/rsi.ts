@@ -130,16 +130,15 @@ function validator<T extends "json" | "query" | "param", S extends z.ZodType>(ta
   const inner = validate(target, schema, (result, c) => {
     if (result.success) return
     const data = result.data as Record<string, unknown> | undefined
-    return handleRsiDomainError(
-      c,
-      new RsiDomainError(
-        target === "json" && !data?.expected
-          ? "deployment_precondition_required"
-          : target === "json" && data?.scope === "project" && !data.projectID
-            ? "project_identity_required"
-            : "invalid_request",
-      ),
-    )
+    const firstIssue = Array.isArray(result.error) ? result.error[0] : undefined
+    const issueMessage = firstIssue?.message
+    const code =
+      target === "json" && !data?.expected
+        ? "deployment_precondition_required"
+        : target === "json" && data?.scope === "project" && !data.projectID
+          ? "project_identity_required"
+          : "invalid_request"
+    return handleRsiDomainError(c, new RsiDomainError(code, {}, issueMessage))
   })
   if (target !== "json") return inner
   const wrapped: MiddlewareHandler = async (c, next) => {

@@ -4,6 +4,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validateEmptyOptionalJsonBody, validator } from "@/server/validator"
 import { Config } from "@/config/config"
 import {
+  ChannelBindingTargetUnavailableError,
   ChannelIngress,
   ChannelIngressInput,
   ChannelIngressResult,
@@ -11,6 +12,8 @@ import {
   ChannelIngressInspection,
   ChannelIngressInspectionQuery,
 } from "@/channel/ingress"
+import { ChannelIngressValidationError } from "@/channel/ingress/schema"
+import { ControlProviderError } from "@/control/message"
 import { ChannelId } from "@/channel/catalog"
 import { ChannelRegistry } from "@/channel/registry"
 import { ChannelSupervisor } from "@/channel/supervisor"
@@ -36,6 +39,32 @@ const ChannelRuntimeSnapshot = z.object({
   logs: z.array(z.string()),
   running: z.boolean(),
 }).meta({ ref: "ChannelRuntimeSnapshot" })
+
+export const ChannelIngressErrorResponses = {
+  400: badRequestOrNamedErrorResponse(
+    "Invalid channel message request, destination address, attachment, or unavailable provider model",
+    ChannelIngressValidationError.Schema,
+    "ProviderModelNotFoundError",
+    "ConfigCandidateValidationError",
+    "MissingModelConfigError",
+  ),
+  404: namedErrorResponse("Task not found in the current project", "NotFoundError"),
+  409: namedErrorResponse(
+    "The original outcome is unknown, still processing, has a different payload, or belongs to a conflicting project, channel binding, or control request",
+    ChannelIngressConflict,
+    "ControlMessageRequestConflictError",
+    "ControlExecutionInterruptedError",
+  ),
+  410: namedErrorResponse(
+    "Bound task or accepted control conversation is no longer available",
+    ChannelBindingTargetUnavailableError.Schema,
+    "ControlMessageOwnerDeletedError",
+  ),
+  502: namedErrorResponse(
+    "Upstream provider failed while handling channel control message",
+    ControlProviderError.Schema,
+  ),
+}
 
 export const ChannelRoutes = lazy(() =>
   new Hono()
@@ -193,11 +222,7 @@ export const ChannelRoutes = lazy(() =>
               },
             },
           },
-          409: {
-            description: "The original outcome is unknown, still processing, has a different payload, or belongs to a conflicting project occurrence.",
-            content: { "application/json": { schema: resolver(ChannelIngressConflict) } },
-          },
-          ...errors(400),
+          ...ChannelIngressErrorResponses,
         },
       }),
       validator("query", HttpEmptyQuery),
@@ -214,7 +239,10 @@ export const ChannelRoutes = lazy(() =>
         operationId: "channel.delivery",
         responses: {
           200: {description:"Delivery operation result",content:{"application/json":{schema:resolver(DeliveryResponse)}}},
-          ...errors(400),
+          400: badRequestOrNamedErrorResponse(
+            "Invalid channel delivery command or destination address",
+            ChannelIngress.ChannelIngressValidationError.Schema,
+          ),
         },
       }),
       validator("query", HttpEmptyQuery),

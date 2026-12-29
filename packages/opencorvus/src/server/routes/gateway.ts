@@ -4,8 +4,9 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
 import { ChannelId } from "@/channel/catalog"
-import { ChannelIngress, ChannelIngressConflict, ChannelIngressInput, ChannelIngressResult } from "@/channel/ingress"
+import { ChannelIngress, ChannelIngressInput, ChannelIngressResult } from "@/channel/ingress"
 import { ChannelSupervisor } from "@/channel/supervisor"
+import { ChannelIngressErrorResponses } from "./channel"
 import { ControlMessage, ControlProviderError } from "@/control/message"
 import { authoredInputOpenApiBranches, ControlMessageInput, ControlMessageResult } from "@/control/message-schema"
 import { EngineService } from "@/task-api"
@@ -281,6 +282,13 @@ export function GatewayRoutes() {
           403: namedErrorResponse("Gateway action is not allowed on the gateway surface", "GatewayActionForbiddenError"),
           404: namedErrorResponse("Task, Session, Artifact, Goal, or Expert Squad not found in the current project", "NotFoundError"),
           409: GatewayActionConflict,
+          410: namedErrorResponse(
+            "Accepted task creation target or draft is no longer available",
+            "TaskCreationAcceptedTargetUnavailableError",
+            "GlobalCreationAcceptedTargetUnavailableError",
+            "GlobalCreationAllocatedProjectUnavailableError",
+            "MissionDraftCreationUnavailableError",
+          ),
         },
       }),
       validator("query", HttpEmptyQuery),
@@ -346,12 +354,7 @@ export function GatewayRoutes() {
             description: "Channel message handled",
             content: { "application/json": { schema: resolver(ChannelIngressResult) } },
           },
-          409: {
-            description:
-              "The original outcome is unknown, still processing, has a different payload, or belongs to a conflicting project occurrence.",
-            content: { "application/json": { schema: resolver(ChannelIngressConflict) } },
-          },
-          ...errors(400),
+          ...ChannelIngressErrorResponses,
         },
       }),
       validator("param", z.object({ platform: ChannelId })),

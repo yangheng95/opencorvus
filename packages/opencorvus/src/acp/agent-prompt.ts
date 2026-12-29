@@ -292,6 +292,14 @@ export abstract class AcpPromptAgent extends AcpEvents {
     await occurrence.cancellation
   }
 
+  protected override async cancelSessionTurn(sessionID: string): Promise<void> {
+    if (this.prompts.has(sessionID)) {
+      await this.cancel({ sessionId: sessionID })
+      return
+    }
+    await super.cancelSessionTurn(sessionID)
+  }
+
   private async interrupt(sessionID: string, directory: string, occurrence: PromptOccurrence): Promise<CancellationOutcome> {
     const { compactionRequest, done } = occurrence
     while (!done.signal.aborted) {

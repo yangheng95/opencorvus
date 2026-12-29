@@ -74,6 +74,7 @@ export interface SubagentTurnOutcome {
   readonly finalMessageID: string
   readonly inputMessageID: string
   readonly handoff: string
+  readonly hookFeedback?: readonly string[]
   readonly streamErrors: readonly SubagentStreamError[]
 }
 
@@ -147,6 +148,7 @@ export interface ManagedSubagentRunSnapshot {
   readonly endedAt?: number
   readonly finalMessageID?: string
   readonly handoff?: string
+  readonly hookFeedback?: readonly string[]
   readonly error?: string
 }
 
@@ -158,6 +160,7 @@ export interface ManagedSubagentEntry {
   endedAt?: number
   finalMessageID?: string
   handoff?: string
+  hookFeedback?: readonly string[]
   error?: string
   readonly handle: SubagentRunHandle
   readonly waiters: Set<Pick<PromiseWithResolvers<void>, "resolve" | "reject">>
@@ -192,6 +195,7 @@ export function toManagedSnapshot(entry: ManagedSubagentEntry, title: string): M
     ...(entry.endedAt !== undefined ? { endedAt: entry.endedAt } : {}),
     ...(entry.finalMessageID !== undefined ? { finalMessageID: entry.finalMessageID } : {}),
     ...(entry.handoff !== undefined ? { handoff: entry.handoff } : {}),
+    ...(entry.hookFeedback?.length ? { hookFeedback: entry.hookFeedback } : {}),
     ...(entry.error !== undefined ? { error: entry.error } : {}),
   }
 }

@@ -1,6 +1,6 @@
 import type { ChannelMessageResponse, OpenCorvusClient } from "@opencorvus-ai/sdk"
 import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
-import { ChannelId, channelTextLimit } from "@opencorvus-ai/channel-config"
+import { ChannelAddressError, ChannelId, channelTextLimit } from "@opencorvus-ai/channel-config"
 import { deliveryDiagnostic, DeliveryRejectedError, ReplyPendingError, type ChannelAdapter } from "./adapter"
 import { conversationKey, type SessionEntry } from "./contracts"
 import { splitText } from "./message-formatter"
@@ -111,17 +111,27 @@ export class Delivery {
           try {
             if (adapter.replyDestination?.(channel, reply_to)?.status === "pending") return
             // Complete local preparation before fencing the externally visible send.
-            const send =
-              part.kind === "text"
-                ? adapter.prepareSend
-                  ? await adapter.prepareSend(channel, reply_to, part.text)
-                  : () => adapter.sendMessage(channel, reply_to, part.text)
-                : await this.prepareImage(
-                    adapter,
-                    channel,
-                    reply_to,
-                    (await readStoredImage(this.client, part, this.signal))!,
-                  )
+            let send: () => Promise<{ receipt: string; providerID?: string }>
+            try {
+              send =
+                part.kind === "text"
+                  ? adapter.prepareSend
+                    ? await adapter.prepareSend(channel, reply_to, part.text)
+                    : () => adapter.sendMessage(channel, reply_to, part.text)
+                  : await this.prepareImage(
+                      adapter,
+                      channel,
+                      reply_to,
+                      (await readStoredImage(this.client, part, this.signal))!,
+                    )
+            } catch (error) {
+              if (error instanceof ChannelAddressError) {
+                const detail = deliveryDiagnostic(error) || error.name
+                const retired = await operate({ kind: "reject_local", id, evidence: detail })
+                if (retired.status === "rejected_local") progressed = true
+              }
+              throw error
+            }
             this.signal.throwIfAborted()
             const claim = await operate({ kind: "begin", id })
             if (claim.status !== "claimed" || !claim.attempt) return

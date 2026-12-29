@@ -12,7 +12,14 @@ import type { McpAppToolLifecycleController } from "@/interactive-artifact/mcp-a
 import { cloneToolInputForPersistence, materializeToolResultInlineAttachments } from "@/tool/result-attachment-materialization"
 import { findNextInlineBase64DataUrl } from "@/util/inline-base64"
 import { Log } from "@/util/log"
-import { toolFailureText } from "./diagnostic-value"
+import {
+  formatHookModifiedValue,
+  formatNestedHookModifiedInputs,
+  HOOK_MODIFIED_TOTAL_LIMIT,
+  toolFailureText,
+  type NestedHookModifiedInputReceipt,
+} from "./diagnostic-value"
+export { formatNestedHookModifiedInputs, type NestedHookModifiedInputReceipt } from "./diagnostic-value"
 
 const log = Log.create({ service: "tool.dispatcher" })
 
@@ -70,9 +77,6 @@ export async function triggerToolBeforeHook<TArgs = unknown>(input: ToolHookInpu
   return output.args as TArgs
 }
 
-const HOOK_MODIFIED_VALUE_LIMIT = 4_000
-const HOOK_MODIFIED_TOTAL_LIMIT = 8_000
-
 function collectHookModifiedKeys(requested: unknown, effective: unknown): string[] {
   if (
     !requested ||
@@ -94,13 +98,6 @@ function collectHookModifiedKeys(requested: unknown, effective: unknown): string
     }
   }
   return changed.sort()
-}
-
-function formatHookModifiedValue(value: unknown): string {
-  const raw = typeof value === "string" ? value : JSON.stringify(value)
-  if (raw === undefined) return "undefined"
-  if (raw.length <= HOOK_MODIFIED_VALUE_LIMIT) return raw
-  return `${raw.slice(0, HOOK_MODIFIED_VALUE_LIMIT)}... [truncated ${raw.length - HOOK_MODIFIED_VALUE_LIMIT} chars]`
 }
 
 /**

@@ -137,13 +137,14 @@ function pathKeys(file: string, baseDir: string) {
   }
 }
 
-function uncovered(records: FileCheckpointRecord[], paths: readonly string[], worktree: string) {
-  if (!records.length || !paths.length) return records
-  const covered = new Set(paths.flatMap(file => pathKeys(file, worktree)))
-  return records.flatMap(record => {
-    const files = record.files.filter(file => !pathKeys(file.filePath, worktree).some(key => covered.has(key)))
-    return files.length ? [{ ...record, files }] : []
-  })
+function excludeCheckpointCoveredPaths(
+  records: readonly FileCheckpointRecord[],
+  paths: readonly string[],
+  worktree: string,
+): string[] {
+  if (!records.length || !paths.length) return [...paths]
+  const covered = new Set(records.flatMap((record) => record.files.flatMap((file) => pathKeys(file.filePath, worktree))))
+  return paths.filter((file) => !pathKeys(file, worktree).some((key) => covered.has(key)))
 }
 
 class FileCheckpointIntegrityError extends Error {
@@ -803,7 +804,7 @@ async function clearSessionCheckpoints(sessionID: string): Promise<void> {
 export const FileCheckpoints = {
   mutationBatches,
   displayPath,
-  uncovered,
+  excludeCheckpointCoveredPaths,
   readImages,
   MAX_CHECKPOINTS_PER_SESSION,
   MAX_SINGLE_FILE_BYTES,

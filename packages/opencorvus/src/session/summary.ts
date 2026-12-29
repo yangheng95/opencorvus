@@ -186,14 +186,10 @@ export namespace SessionSummary {
     }
 
     for (const { checkpoints, patch, from, to } of mutationBatches(sessionID, records, messageID)) {
-      // A Git range owns only the paths admitted by its patch. An unrelated
-      // worktree change can also be present in the two captured trees.
-      const owned = patch && new Set(patch.files)
-      const git = from && to
-        ? (await Snapshot.diffFull(from, to)).filter(row => !owned || owned.has(row.file))
-        : []
-      const covered = from && to && patch ? patch.files : git.map(row => row.file)
-      for (const record of FileCheckpoints.uncovered(checkpoints, covered, worktree)) {
+      // Per-tool checkpoints are authoritative for the paths they cover so
+      // concurrent sibling-session edits in the closing Git tree never pollute
+      // this session's recorded diff.
+      for (const record of checkpoints) {
         for (const entry of record.files) {
           const file = FileCheckpoints.displayPath(entry.filePath, worktree)
           const status = !entry.existedBefore ? "added" : entry.afterHash ? "modified" : "deleted"
@@ -212,7 +208,18 @@ export namespace SessionSummary {
           })
         }
       }
-      for (const change of git) append(change)
+      // A Git range owns only the remaining paths admitted by its patch that were not
+      // already captured by per-tool checkpoints in this batch.
+      const owned = patch && new Set(patch.files)
+      const git = from && to
+        ? (await Snapshot.diffFull(from, to)).filter(row => !owned || owned.has(row.file))
+        : []
+      const remainingGitPaths = new Set(
+        FileCheckpoints.excludeCheckpointCoveredPaths(checkpoints, git.map(row => row.file), worktree),
+      )
+      for (const change of git) {
+        if (remainingGitPaths.has(change.file)) append(change)
+      }
     }
     return diff
   }

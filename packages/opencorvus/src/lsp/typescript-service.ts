@@ -501,10 +501,11 @@ export async function workspaceProblems(
   } = {},
 ) {
   const paths = options.paths ?? []
+  const autoDiscover = paths.length === 0
   const candidatesByKey = new Map<string, string>()
-  const sourceList = paths.length > 0 ? paths : workspace(root, options.idle).projectFiles()
+  const sourceList = autoDiscover ? workspace(root, options.idle).projectFiles() : paths
   for (const candidate of sourceList) {
-    if (declaration.test(candidate)) continue
+    if (autoDiscover && declaration.test(candidate)) continue
     const resolved = path.resolve(candidate)
     const key = Filesystem.normalizeForCompare(resolved)
     if (!candidatesByKey.has(key)) candidatesByKey.set(key, resolved)

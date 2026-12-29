@@ -194,6 +194,7 @@ export function registerManagedRun(
       entry.endedAt = entry.handle.time.completed
       entry.finalMessageID = outcome.finalMessageID
       entry.handoff = outcome.handoff
+      if (outcome.hookFeedback?.length) entry.hookFeedback = outcome.hookFeedback
       settleManagedRun(store, entry, "completed")
     },
     (error) => {

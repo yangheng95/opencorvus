@@ -220,7 +220,12 @@ export class AcpEvents {
             } satisfies PermissionOption
           }),
         })
-        if (res.outcome.outcome !== "selected" || this.eventAbort.signal.aborted || this.sessionManager.tryGet(rootID) !== session) return
+        if (this.eventAbort.signal.aborted || this.sessionManager.tryGet(rootID) !== session) return
+        if (res.outcome.outcome === "cancelled") {
+          await this.cancelSessionTurn(rootID)
+          return
+        }
+        if (res.outcome.outcome !== "selected") return
         await this.sdk.permission.reply({
           requestID: permission.id,
           decision: res.outcome.optionId as "allow_once" | "allow_task" | "allow_project" | "deny",
@@ -241,6 +246,15 @@ export class AcpEvents {
         }
       })
     this.permissionQueues.set(rootID, next)
+  }
+
+  protected async cancelSessionTurn(sessionID: string): Promise<void> {
+    const session = this.sessionManager.tryGet(sessionID)
+    if (!session) return
+    await this.sdk.session.abort(
+      { sessionID, directory: session.cwd },
+      { throwOnError: false, signal: this.eventAbort.signal },
+    )
   }
 
   protected async hydrateActiveSessions() {

@@ -11,7 +11,7 @@ import { ProviderError } from "@/provider/error"
 import { Filesystem } from "@/util/filesystem"
 import { redactCommandArgs } from "@/util/inline-credential"
 import { NamedError } from "@opencorvus-ai/util/error"
-import { PTY_INPUT_MAX_CODE_UNITS } from "@opencorvus-ai/transport-protocol"
+import { isWithinPtyInputLimit, PTY_INPUT_MAX_CODE_UNITS } from "@opencorvus-ai/transport-protocol"
 
 export namespace Pty {
   export const Size = z
@@ -66,7 +66,12 @@ export namespace Pty {
 
   export const Input = z
     .object({
-      data: z.string().max(PTY_INPUT_MAX_CODE_UNITS),
+      data: z
+        .string()
+        .refine(isWithinPtyInputLimit, {
+          message: `PTY input must be at most ${PTY_INPUT_MAX_CODE_UNITS} UTF-16 code units`,
+        })
+        .describe(`Terminal input data, at most ${PTY_INPUT_MAX_CODE_UNITS} UTF-16 code units`),
     })
     .strict()
 

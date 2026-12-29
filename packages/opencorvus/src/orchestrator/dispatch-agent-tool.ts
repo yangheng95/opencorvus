@@ -356,13 +356,21 @@ export function createDispatchAgentTool(input: {
               dispatchID: dispatch.dispatchID,
               outcome: parsed,
             }).payload.outcome
-            await notifySubagentStop(taskPrimaryProjectRoot(input.taskID), {
+            const stopFeedback = await notifySubagentStop(taskPrimaryProjectRoot(input.taskID), {
               sessionID: childSessionID ?? dispatch.existingSessionID ?? preparedSessionID,
               taskID: input.taskID,
               dispatchID: dispatch.dispatchID,
               target,
               outcomeKind: settled.kind,
             }, JSON.stringify(settled).slice(0, 4_000))
+            if (stopFeedback.length > 0) {
+              log.info("subagent stop hook feedback recorded for settled dispatch", {
+                taskID: input.taskID,
+                dispatchID: dispatch.dispatchID,
+                target,
+                feedback: stopFeedback,
+              })
+            }
             return settled
           }
           return parsed
