@@ -14,10 +14,7 @@ import { BAD_REQUEST_SCHEMA, errors, namedErrorResponse, operatorErrorBody, oper
 import { HttpEmptyQuery } from "../query-schema"
 import { assertActiveProjectSession } from "../active-project-session"
 import { validateEmptyOptionalJsonBody, validator } from "../validator"
-import { ArchivedSessionMutationError } from "@/session/archive-target"
-import { taskIDForSession } from "@/engine/task-session-lineage"
-import { EngineTaskTable } from "@/engine/engine.sql"
-import { Database, eq } from "@/storage/db"
+import { ArchivedSessionMutationError, assertSessionAndTaskNotArchived } from "@/session/archive-target"
 
 const OperatorScope = BrowserConversation.extend({ directory: z.string().optional() })
 const DiscoveryScope = OperatorScope.partial({ sessionID: true })
@@ -144,30 +141,7 @@ export function BrowserRoutes() {
       async (c) => {
         const { sessionID, ...body } = c.req.valid("json")
         const session = await assertActiveProjectSession(sessionID)
-        if (session.time.archived !== undefined) {
-          throw new ArchivedSessionMutationError({
-            sessionID: session.id,
-            archivedAt: session.time.archived,
-            message: `Session ${session.id} is archived and cannot open a browser session until restored`,
-          })
-        }
-        const boundTaskID = taskIDForSession(session.id)
-        if (boundTaskID) {
-          const archivedTask = Database.use((db) =>
-            db
-              .select({ archivedAt: EngineTaskTable.time_archived })
-              .from(EngineTaskTable)
-              .where(eq(EngineTaskTable.id, boundTaskID))
-              .get(),
-          )
-          if (archivedTask?.archivedAt !== null && archivedTask?.archivedAt !== undefined) {
-            throw new ArchivedSessionMutationError({
-              sessionID: session.id,
-              archivedAt: archivedTask.archivedAt,
-              message: `Task ${boundTaskID} is archived and cannot open a browser session until restored`,
-            })
-          }
-        }
+        assertSessionAndTaskNotArchived(session, "open a browser session")
         return operate(c, sessionID, { action: "open", body })
       },
     )

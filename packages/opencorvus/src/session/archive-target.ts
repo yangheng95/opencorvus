@@ -1,6 +1,8 @@
 import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
-import { type Database, eq } from "@/storage/db"
+import { type Database, Database as DB, eq } from "@/storage/db"
+import { EngineTaskTable } from "@/engine/engine.sql"
+import { taskIDForSession } from "@/engine/task-session-lineage"
 import { EditUnsupportedError } from "./inbox-replay"
 import { SessionTable } from "./session.sql"
 
@@ -43,6 +45,35 @@ export function assertSessionExecutionNotArchivedInTransaction(
       sessionID,
       itemID,
       message: `Session ${sessionID} is archived and cannot execute turns until restored`,
+    })
+  }
+}
+
+export function assertSessionAndTaskNotArchived(
+  session: { id: string; time: { archived?: number } },
+  actionDescription: string,
+): void {
+  if (session.time.archived !== undefined) {
+    throw new ArchivedSessionMutationError({
+      sessionID: session.id,
+      archivedAt: session.time.archived,
+      message: `Session ${session.id} is archived and cannot ${actionDescription} until restored`,
+    })
+  }
+  const boundTaskID = taskIDForSession(session.id)
+  if (!boundTaskID) return
+  const archivedTask = DB.use((db) =>
+    db
+      .select({ archivedAt: EngineTaskTable.time_archived })
+      .from(EngineTaskTable)
+      .where(eq(EngineTaskTable.id, boundTaskID))
+      .get(),
+  )
+  if (archivedTask?.archivedAt !== null && archivedTask?.archivedAt !== undefined) {
+    throw new ArchivedSessionMutationError({
+      sessionID: session.id,
+      archivedAt: archivedTask.archivedAt,
+      message: `Task ${boundTaskID} is archived and cannot ${actionDescription} until restored`,
     })
   }
 }
