@@ -289,8 +289,27 @@
     padding: var(--ui-gap-xs) calc(var(--oc-density-icon-button) + var(--ui-gap-xs)) var(--ui-gap-xs) var(--ui-gap-sm);
   }
 
+  .file-editor-body:is([data-md-split="true"], :has(.cm-search)) .file-editor-code .cm-panel.cm-search .cm-textfield,
+  .file-editor-body:is([data-md-split="true"], :has(.cm-search)) .file-editor-code .cm-panel.cm-search .cm-button {
+    height: calc(24px * var(--ui-scale));
+    padding-block: 0;
+    margin-block: var(--ui-gap-3xs);
+  }
+
+  .file-editor-body:is([data-md-split="true"], :has(.cm-search)) .file-editor-code .cm-panel.cm-search .cm-button {
+    padding-inline: var(--ui-gap-sm);
+  }
+
+  .file-editor-body:is([data-md-split="true"], :has(.cm-search)) .file-editor-code .cm-panel.cm-search br {
+    margin-block: var(--ui-gap-3xs);
+  }
+
+  .file-editor-body:is([data-md-split="true"], :has(.cm-search)) .file-editor-code .cm-panel.cm-search label {
+    margin: var(--ui-gap-3xs) var(--ui-gap-sm) var(--ui-gap-3xs) 0;
+  }
+
   .file-editor-body:is([data-md-split="true"], :has(.cm-search)) .file-editor-code .cm-panels:has(.cm-search) {
-    max-height: min(72%, max(calc(48px * var(--ui-scale)), calc(100% - calc(26px * var(--ui-scale)))));
+    max-height: min(74%, max(calc(48px * var(--ui-scale)), calc(100% - calc(26px * var(--ui-scale)))));
   }
 }
 
@@ -340,7 +359,7 @@
   .file-editor-code .cm-panels:has(.cm-search) {
     flex: 0 1 auto;
     min-height: 0;
-    max-height: min(58%, calc(100% - calc(40px * var(--ui-scale))));
+    max-height: min(68%, calc(100% - calc(36px * var(--ui-scale))));
     overflow-y: auto;
     overscroll-behavior: contain;
   }

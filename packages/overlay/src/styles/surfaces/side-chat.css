@@ -133,6 +133,9 @@
   overflow: auto;
   padding: var(--ui-gap-lg) var(--ui-gap-xl);
 }
+.side-chat-panel__viewport:has(.side-chat-scroll-dock) .side-chat-panel__scroll {
+  padding-bottom: calc(var(--oc-density-icon-button) + var(--ui-gap-md));
+}
 .side-chat-panel__empty {
   display: flex;
   align-items: center;

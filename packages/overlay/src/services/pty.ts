@@ -45,7 +45,7 @@ export interface TerminalTabRuntimeState {
 }
 
 const [terminalTabStates, setTerminalTabStates] = createSignal<Record<string, TerminalTabRuntimeState>>({})
-type PaneCommand = Readonly<{ tabID: string; paneIndex: number; command: string; blockID?: string }>
+export type PaneCommand = Readonly<{ tabID: string; paneIndex: number; command: string; blockID?: string }>
 const [terminalPaneActiveCommands, setTerminalPaneActiveCommands] = createSignal<Record<string, PaneCommand>>({})
 
 function terminalPaneKey(tabID: string, paneIndex: number): string {

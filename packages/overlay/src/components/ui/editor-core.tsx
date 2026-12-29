@@ -444,8 +444,15 @@ export function createEditorCore(props: CodeEditorProps) {
           if (view !== editor) return
           const replaceInput = editor.dom.querySelector<HTMLInputElement>('.cm-search input[name="replace"]')
           if (replaceInput && !replaceInput.disabled) {
-            replaceInput.focus()
+            replaceInput.focus({ preventScroll: true })
             replaceInput.select()
+            const panel = replaceInput.closest<HTMLElement>(".cm-panels")
+            if (panel && panel.scrollHeight > panel.clientHeight) {
+              const inputBottom = replaceInput.offsetTop + replaceInput.offsetHeight
+              if (inputBottom > panel.scrollTop + panel.clientHeight) {
+                panel.scrollTop = Math.max(0, inputBottom - panel.clientHeight)
+              }
+            }
           }
         })
       },

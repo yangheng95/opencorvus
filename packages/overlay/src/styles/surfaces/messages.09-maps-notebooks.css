@@ -420,6 +420,60 @@
   min-height: 0;
 }
 
+.right-dock-body[data-split="true"] .right-dock-artifact-activity:has(.msg-artifact[data-artifact-renderer="Spreadsheet"]) {
+  padding: var(--ui-gap-xs);
+  overflow: hidden;
+}
+
+.right-dock-body[data-split="true"] .msg-artifact-slot:has(> .msg-artifact[data-artifact-renderer="Spreadsheet"]) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  height: 100%;
+}
+
+.right-dock-body[data-split="true"] .msg-artifact[data-artifact-renderer="Spreadsheet"] {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  height: 100%;
+  margin: 0;
+}
+
+.right-dock-body[data-split="true"] .msg-artifact[data-artifact-renderer="Spreadsheet"] .msg-artifact__header {
+  padding: var(--ui-gap-xs) var(--ui-gap-sm);
+  gap: var(--ui-gap-xs);
+}
+
+.right-dock-body[data-split="true"] .msg-artifact[data-artifact-renderer="Spreadsheet"] .msg-artifact__body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.right-dock-body[data-split="true"] .msg-artifact[data-artifact-renderer="Spreadsheet"] .msg-artifact-spreadsheet-workspace {
+  flex: 1 1 0;
+  min-height: 0;
+  height: 100%;
+}
+
+.right-dock-body[data-split="true"] .msg-artifact-spreadsheet__note {
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.right-dock-body[data-split="true"] .msg-artifact-spreadsheet {
+  flex: 1 1 0;
+  height: auto;
+  min-height: calc(140px * var(--ui-scale));
+}
+
 .msg-artifact-spreadsheet {
   container-type: inline-size;
   container-name: artifact-spreadsheet;

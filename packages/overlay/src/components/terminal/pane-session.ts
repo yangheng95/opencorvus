@@ -1,13 +1,13 @@
 import type { PtyStreamEnd } from "@opencorvus-ai/transport-protocol"
 import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
-import { showAppDialog } from "../../services/app-dialog"
 import { copyText } from "../../services/clipboard"
+import { confirmRunningTerminalClose } from "../../services/terminal-close-confirm"
 import { recordDetectedPorts } from "../../services/detected-ports"
 import { formatErrorDetails } from "../../services/diagnostics"
 import {
   createPtySession, lookupTerminalSession, resolveTerminalIntent, retainedTerminalState, terminalOutputRange, type TerminalIntent,
   terminalReceipt, loadTerminalProfiles, openPtyOutputStream, removePtySession,
-  renamePtySession, resolveTerminalWindowsPty, ownsTerminalInput, ownsTerminalCommands, terminalCommandSnapshot, terminalOutputOwner, terminalStreamOutcome, type TerminalLaunch,
+  renamePtySession, resolveTerminalWindowsPty, ownsTerminalInput, terminalCommandSnapshot, terminalOutputOwner, terminalStreamOutcome, type TerminalLaunch,
   type PtySessionInfo,
 } from "../../services/pty"
 import {
@@ -540,17 +540,12 @@ export function createPaneSession(props: TerminalPaneProps) {
       const snapshot = terminalCommandSnapshot(props.tabID, props.paneIndex)
       if (snapshot.length) {
         const title = resolvedTitle()
-        const result = await showAppDialog({
-          kind: "warning",
-          title: t("terminal.close_running_title"),
-          message: snapshot.map(({ command }) => t("terminal.close_running_message", { title, command })).join("\n\n"),
-          cancel: true,
-          okLabel: t("terminal.close_running_confirm"),
-          okTone: "danger",
-          openingGuard: current,
+        const outcome = await confirmRunningTerminalClose({
+          targets: [{ tabID: props.tabID, paneIndex: props.paneIndex, title, commands: snapshot }],
+          isCurrent: current,
         })
-        if (!result.confirmed || !current()) return
-        if (!ownsTerminalCommands(props.tabID, snapshot, props.paneIndex)) continue
+        if (outcome === "cancelled" || outcome === "settled") return
+        if (outcome === "stale") continue
       }
       if (options?.clearCustomTitle) setCustomTitle("")
       return startSession(requestedProfileID, { kind: "create" })

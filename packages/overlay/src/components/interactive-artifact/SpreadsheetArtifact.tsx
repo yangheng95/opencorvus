@@ -293,7 +293,9 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
       >
         <div class="msg-artifact-spreadsheet-workspace">
           <Show when={props.payload.editable}>
-            <p class="msg-artifact-spreadsheet__note">{t("artifact.spreadsheet.local_edits")}</p>
+            <p class="msg-artifact-spreadsheet__note" title={t("artifact.spreadsheet.local_edits")}>
+              {t("artifact.spreadsheet.local_edits")}
+            </p>
           </Show>
           <div
             inert={!runtime()}

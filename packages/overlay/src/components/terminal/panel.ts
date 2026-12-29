@@ -1,10 +1,10 @@
 import { createEffect, createMemo, createSignal, on, onCleanup } from "solid-js"
 import { apiJson, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
-import { showAppDialog } from "../../services/app-dialog"
 import { copyText } from "../../services/clipboard"
+import { confirmRunningTerminalClose } from "../../services/terminal-close-confirm"
 import { detectedPortsForTerminal } from "../../services/detected-ports"
 import { loadFileEntries } from "../../services/file-workbench"
-import { ownsTerminalCommands, terminalCommandSnapshot, terminalTabState } from "../../services/pty"
+import { terminalCommandSnapshot, terminalTabState } from "../../services/pty"
 import { t } from "../../utils/i18n"
 import { parsePackageScripts, type TerminalPanelProps } from "./model"
 
@@ -100,17 +100,12 @@ export function createTerminalPanelController(props: TerminalPanelProps) {
       const snapshot = terminalCommandSnapshot(props.tabID, 1)
       if (snapshot.length) {
         const title = `${terminalTabState(props.tabID)?.title || t("right_dock.tool.terminal")} 2`
-        const result = await showAppDialog({
-          kind: "warning",
-          title: t("terminal.close_running_title"),
-          message: snapshot.map(({ command }) => t("terminal.close_running_message", { title, command })).join("\n\n"),
-          cancel: true,
-          okLabel: t("terminal.close_running_confirm"),
-          okTone: "danger",
-          openingGuard: current,
+        const outcome = await confirmRunningTerminalClose({
+          targets: [{ tabID: props.tabID, paneIndex: 1, title, commands: snapshot }],
+          isCurrent: current,
         })
-        if (!result.confirmed || !current()) return
-        if (!ownsTerminalCommands(props.tabID, snapshot, 1)) continue
+        if (outcome === "cancelled" || outcome === "settled") return
+        if (outcome === "stale") continue
       }
       pendingSplitFocusTarget = panelContainsFocus() ? 0 : undefined
       setFocused(0)

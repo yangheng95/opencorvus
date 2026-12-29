@@ -384,7 +384,14 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
           </div>
         </Show>
       </div>
-      <Show when={selected() && !tracking() && hasOverflowBelow() && displayedMessages().length}>
+      <Show
+        when={
+          selected() &&
+          !tracking() &&
+          hasOverflowBelow() &&
+          (messages().length > 0 || (history().length > 0 && historyExpanded()))
+        }
+      >
         <div class="side-chat-scroll-dock" data-ui="side-chat-scroll-dock">
           <Button
             type="button"

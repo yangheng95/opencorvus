@@ -164,7 +164,7 @@ export function ComposerMentionMenu(props: ComposerMentionMenuProps) {
         >
       <div class="oc-menu composer-mention-panel">
         <div class="composer-mention-menu-header oc-section-heading">
-          <span>{t("chat.mention.title")}</span>
+          <span>{t("chat.mention.title", { missionSkill: t("mission_skill.label") })}</span>
           <Show when={groups().length > 0}>
             <span class="composer-mention-menu-hint">{t("chat.mention.keyboard_hint")}</span>
           </Show>
@@ -189,7 +189,9 @@ export function ComposerMentionMenu(props: ComposerMentionMenuProps) {
               }
             >
               <div class="composer-mention-empty" data-ui="composer-mention-empty" role="status">
-                {props.loading ? t("expert_squad.loading") : t("chat.mention.empty")}
+                {props.loading
+                  ? t("expert_squad.loading")
+                  : t("chat.mention.empty", { missionSkill: t("mission_skill.label") })}
               </div>
             </Show>
           }

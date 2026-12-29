@@ -18,10 +18,10 @@ import { clearBrowserTabReopenRequest } from "../services/browser-preview"
 import { releaseDetectedPortPaneState } from "../services/detected-ports"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import { AppLog } from "../utils/log"
-import { showAppDialog } from "../services/app-dialog"
+import { confirmRunningTerminalClose } from "../services/terminal-close-confirm"
 import {
   clearTerminalTabActiveCommands, removePtySession, shouldConfirmTerminalClose, terminalReceipt,
-  terminalCommandSnapshot, ownsTerminalCommands, terminalTabState,
+  terminalCommandSnapshot, terminalTabState,
 } from "../services/pty"
 import { runUserNavigation } from "./diagnostics"
 
@@ -125,27 +125,19 @@ async function closeNonFileTabs(tabs: readonly RightDockTab[]): Promise<boolean>
   const authority = captureApiAuthority()
   const ownsTabs = () => isApiAuthorityCurrent(authority) && tabs.every(tab => untrack(rightDockTabs).includes(tab))
   while (ownsTabs()) {
-    const snapshots = tabs.filter(tab => tab.panel === "terminal").map(tab => ({
-      tab, commands: terminalCommandSnapshot(tab.id), ptyID: terminalTabState(tab.id)?.ptyID,
-    }))
-    const messages = snapshots.flatMap(({ tab, commands }) => {
-      if (!shouldConfirmTerminalClose(commands.map(item => item.command))) return []
-      const title = terminalTabState(tab.id)?.title || tab.title || t("right_dock.tool.terminal")
-      return commands.map(({ command }) => t("terminal.close_running_message", { title, command }))
-    })
-    if (messages.length) {
-      const result = await showAppDialog({
-        kind: "warning",
-        title: t("terminal.close_running_title"),
-        message: messages.join("\n\n"),
-        cancel: true,
-        okLabel: t("terminal.close_running_confirm"),
-        okTone: "danger",
-        openingGuard: ownsTabs,
-      })
-      if (!result.confirmed || !ownsTabs()) return false
-      if (snapshots.some(({ tab, commands, ptyID }) =>
-        terminalTabState(tab.id)?.ptyID !== ptyID || !ownsTerminalCommands(tab.id, commands))) continue
+    const targets = tabs
+      .filter(tab => tab.panel === "terminal")
+      .map(tab => ({
+        tabID: tab.id,
+        title: terminalTabState(tab.id)?.title || tab.title || t("right_dock.tool.terminal"),
+        ptyID: terminalTabState(tab.id)?.ptyID,
+        commands: terminalCommandSnapshot(tab.id),
+      }))
+      .filter(target => shouldConfirmTerminalClose(target.commands.map(item => item.command)))
+    if (targets.length) {
+      const outcome = await confirmRunningTerminalClose({ targets, isCurrent: ownsTabs })
+      if (outcome === "cancelled" || outcome === "settled") return false
+      if (outcome === "stale") continue
     }
     // Keep validation and removal in one synchronous batch.
     batch(() => {
