@@ -104567,28 +104567,72 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ArchivedSessionMutationError",
+                          "type": "string"
+                        }
                       },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
                       "type": "object"
                     },
-                    "name": {
-                      "const": "ArchivedSessionMutationError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "MissionExecutionClosingError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "MissionDeleteRetentionRequestedError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
-            "description": "Archived Mission cannot be renamed"
+            "description": "Archived or deleting Mission cannot be renamed"
           }
         },
         "summary": "Rename a Mission",
@@ -172950,6 +172994,10 @@
                               "directory": {
                                 "type": "string"
                               },
+                              "disambiguator": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
                               "id": {
                                 "maxLength": 64,
                                 "minLength": 1,
@@ -173059,6 +173107,10 @@
                                       "type": "string"
                                     },
                                     "directory": {
+                                      "type": "string"
+                                    },
+                                    "disambiguator": {
+                                      "minLength": 1,
                                       "type": "string"
                                     },
                                     "id": {
@@ -173195,6 +173247,10 @@
                                 "type": "string"
                               },
                               "directory": {
+                                "type": "string"
+                              },
+                              "disambiguator": {
+                                "minLength": 1,
                                 "type": "string"
                               },
                               "id": {
@@ -173604,6 +173660,10 @@
                               "directory": {
                                 "type": "string"
                               },
+                              "disambiguator": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
                               "id": {
                                 "maxLength": 64,
                                 "minLength": 1,
@@ -173713,6 +173773,10 @@
                                       "type": "string"
                                     },
                                     "directory": {
+                                      "type": "string"
+                                    },
+                                    "disambiguator": {
+                                      "minLength": 1,
                                       "type": "string"
                                     },
                                     "id": {
@@ -173849,6 +173913,10 @@
                                 "type": "string"
                               },
                               "directory": {
+                                "type": "string"
+                              },
+                              "disambiguator": {
+                                "minLength": 1,
                                 "type": "string"
                               },
                               "id": {
@@ -175048,6 +175116,10 @@
                         "directory": {
                           "type": "string"
                         },
+                        "disambiguator": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
                         "id": {
                           "maxLength": 64,
                           "minLength": 1,
@@ -175157,6 +175229,10 @@
                                 "type": "string"
                               },
                               "directory": {
+                                "type": "string"
+                              },
+                              "disambiguator": {
+                                "minLength": 1,
                                 "type": "string"
                               },
                               "id": {
@@ -175293,6 +175369,10 @@
                           "type": "string"
                         },
                         "directory": {
+                          "type": "string"
+                        },
+                        "disambiguator": {
+                          "minLength": 1,
                           "type": "string"
                         },
                         "id": {
@@ -175857,3 +175937,4 @@
     }
   ]
 }
+

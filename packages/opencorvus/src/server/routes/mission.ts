@@ -37,7 +37,7 @@ import { AuthReadUnavailableResponse, badRequestBody, badRequestOrNamedErrorResp
 import { requestID as resolveRequestID, resolveIdempotentRequestID } from "../error-handler"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
 import { NotFoundError } from "@/storage/db"
-import { ArchivedSessionMutationError, assertArchiveTarget } from "@/session/archive-target"
+import { assertArchiveTarget } from "@/session/archive-target"
 import { ProjectConversationCreationUnavailableError } from "@/session/deletion-cleanup"
 import { ArchiveDeleteQuery, ArchiveDeleteBody, HttpEmptyQuery } from "../query-schema"
 import {
@@ -48,18 +48,16 @@ import {
 import {
   closeMissionExecutionOperation,
   currentMissionExecutionClosure,
-  currentMissionExecutionClosureInTransaction,
   MissionExecutionClosingError,
   missionOperatorAttachmentInputs,
   missionOperatorConfigPatch,
   missionOperatorWakeReason,
   openMissionExecutionWithWake,
 } from "@/mission/execution-closure"
-import { isMissionDeleteInProgressInTransaction } from "@/mission/retention-facts"
-import { Database } from "@/storage/db"
 import {
   commitMissionArchiveRetention,
   findMissionDeleteRetention,
+  renameMissionTitle,
   requestMissionDeleteRetention,
   requireCompletedMissionDeleteRetention,
   resumeMissionDeleteRetention,
@@ -177,27 +175,11 @@ export function MissionRoutes() {
       async (c) => {
         const missionID = c.req.valid("param").missionID
         const session = await missionRouteSession(missionID)
-        const nextTitle = c.req.valid("json").title
-        const updated = Database.immediateTransaction((db) => {
-          const live = Session.readLiveInTransaction(db, { sessionID: session.id, projectID: session.projectID })
-          if (live.time.archived !== undefined) {
-            throw new ArchivedSessionMutationError({
-              sessionID: live.id,
-              archivedAt: live.time.archived,
-              message: `Mission ${missionID} is archived and cannot be renamed; restore it first.`,
-            })
-          }
-          if (isMissionDeleteInProgressInTransaction(db, live.id)) {
-            const closure = currentMissionExecutionClosureInTransaction(db, live.id)
-            throw new MissionExecutionClosingError({
-              missionID,
-              sessionID: live.id,
-              operationID: closure?.operationID ?? live.id,
-              closureEventID: closure?.eventID ?? live.id,
-              message: `Mission ${missionID} deletion is in progress and cannot be renamed.`,
-            })
-          }
-          return Session.setTitleInTransaction({ sessionID: live.id, title: nextTitle })
+        const updated = renameMissionTitle({
+          missionID,
+          sessionID: session.id,
+          projectID: session.projectID,
+          title: c.req.valid("json").title,
         })
         return c.json(missionRecord({ ...updated, missionID, productPillar: session.productPillar }))
       },

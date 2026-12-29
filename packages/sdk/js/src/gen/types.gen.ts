@@ -33504,14 +33504,27 @@ export type MissionRenameErrors = {
     name: "NotFoundError"
   }
   /**
-   * Archived Mission cannot be renamed
+   * Archived or deleting Mission cannot be renamed
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "ArchivedSessionMutationError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ArchivedSessionMutationError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissionExecutionClosingError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissionDeleteRetentionRequestedError"
+      }
 }
 
 export type MissionRenameError = MissionRenameErrors[keyof MissionRenameErrors]
@@ -55026,6 +55039,7 @@ export type WorkLedgerListResponses = {
           archived?: number
           created: number
           directory: string
+          disambiguator?: string
           id: string
           interruptible: boolean
           kind: "mission"
@@ -55050,6 +55064,7 @@ export type WorkLedgerListResponses = {
             created: number
             description: string
             directory: string
+            disambiguator?: string
             id: string
             kind: "task"
             lastSettledAt?: number
@@ -55074,6 +55089,7 @@ export type WorkLedgerListResponses = {
           created: number
           description: string
           directory: string
+          disambiguator?: string
           id: string
           kind: "task"
           lastSettledAt?: number
@@ -55185,6 +55201,7 @@ export type WorkLedgerListArchivedResponses = {
           archived?: number
           created: number
           directory: string
+          disambiguator?: string
           id: string
           interruptible: boolean
           kind: "mission"
@@ -55209,6 +55226,7 @@ export type WorkLedgerListArchivedResponses = {
             created: number
             description: string
             directory: string
+            disambiguator?: string
             id: string
             kind: "task"
             lastSettledAt?: number
@@ -55233,6 +55251,7 @@ export type WorkLedgerListArchivedResponses = {
           created: number
           description: string
           directory: string
+          disambiguator?: string
           id: string
           kind: "task"
           lastSettledAt?: number
@@ -55604,6 +55623,7 @@ export type WorkLedgerSelectionResponses = {
         archived?: number
         created: number
         directory: string
+        disambiguator?: string
         id: string
         interruptible: boolean
         kind: "mission"
@@ -55628,6 +55648,7 @@ export type WorkLedgerSelectionResponses = {
           created: number
           description: string
           directory: string
+          disambiguator?: string
           id: string
           kind: "task"
           lastSettledAt?: number
@@ -55652,6 +55673,7 @@ export type WorkLedgerSelectionResponses = {
         created: number
         description: string
         directory: string
+        disambiguator?: string
         id: string
         kind: "task"
         lastSettledAt?: number
