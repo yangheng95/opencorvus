@@ -3637,6 +3637,7 @@ export class Command extends HeyApiClient {
   public list<ThrowOnError extends boolean = false>(
     parameters?: {
       "x-opencorvus-directory"?: string
+      "x-opencorvus-command-resolve"?: string
       directory?: string
       catalog?: "true" | "false"
     },
@@ -3648,6 +3649,7 @@ export class Command extends HeyApiClient {
         {
           args: [
             { in: "headers", key: "x-opencorvus-directory" },
+            { in: "headers", key: "x-opencorvus-command-resolve" },
             { in: "query", key: "directory" },
             { in: "query", key: "catalog" },
           ],
@@ -6692,11 +6694,14 @@ export class Control extends HeyApiClient {
   /**
    * Run gateway control action
    *
-   * Execute a structured gateway capability action without LLM interpretation.
+   * Execute a structured gateway capability action without LLM interpretation. If supplied, request_id must agree with all request identity headers.
    */
   public action<ThrowOnError extends boolean = false>(
     parameters: {
       "x-opencorvus-directory"?: string
+      "x-opencorvus-request-id"?: string
+      "Idempotency-Key"?: string
+      "X-Request-Id"?: string
       directory?: string
       body:
         | {
@@ -7447,6 +7452,9 @@ export class Control extends HeyApiClient {
         {
           args: [
             { in: "headers", key: "x-opencorvus-directory" },
+            { in: "headers", key: "x-opencorvus-request-id" },
+            { in: "headers", key: "Idempotency-Key" },
+            { in: "headers", key: "X-Request-Id" },
             { in: "query", key: "directory" },
             { key: "body", map: "body" },
           ],
@@ -7468,11 +7476,14 @@ export class Control extends HeyApiClient {
   /**
    * Handle gateway control message
    *
-   * Route a remote/mobile natural-language control message through the shared control plane. The response returns control_session_id, message_id and tool_result_refs. Read assistant text from canonical Session messages. The response omits inline assistant prose.
+   * Route a remote/mobile natural-language control message through the shared control plane. If supplied, request_id must agree with all request identity headers. The response returns control_session_id, message_id and tool_result_refs. Read assistant text from canonical Session messages. The response omits inline assistant prose.
    */
   public message<ThrowOnError extends boolean = false>(
     parameters: {
       "x-opencorvus-directory"?: string
+      "x-opencorvus-request-id"?: string
+      "Idempotency-Key"?: string
+      "X-Request-Id"?: string
       directory?: string
       body: (
         | {
@@ -7508,6 +7519,9 @@ export class Control extends HeyApiClient {
         {
           args: [
             { in: "headers", key: "x-opencorvus-directory" },
+            { in: "headers", key: "x-opencorvus-request-id" },
+            { in: "headers", key: "Idempotency-Key" },
+            { in: "headers", key: "X-Request-Id" },
             { in: "query", key: "directory" },
             { key: "body", map: "body" },
           ],
@@ -13719,10 +13733,20 @@ export class Mailbox extends HeyApiClient {
    *
    * Append read acknowledgements for every active unread item across the registered-project Mailbox.
    */
-  public readAll<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
+  public readAll<ThrowOnError extends boolean = false>(
+    parameters?: {
+      body?: {
+        [key: string]: never
+      }
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ key: "body", map: "body" }] }])
     return (options?.client ?? this.client).patch<MailboxReadAllResponses, MailboxReadAllErrors, ThrowOnError>({
       url: "/mailbox/read-all",
       ...options,
+      ...params,
+      headers: mergeHeaders({ "Content-Type": "application/json" }, options?.headers, params.headers),
     })
   }
 

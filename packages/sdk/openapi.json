@@ -19345,6 +19345,50 @@
         ],
         "type": "object"
       },
+      "MissionExecutionOccurrenceConflictError": {
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "missionID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "requestID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "sessionID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "winningEventID": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "message",
+              "missionID",
+              "sessionID",
+              "requestID"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "MissionExecutionOccurrenceConflictError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "MissionSessionAuthorityError": {
         "properties": {
           "data": {
@@ -21960,6 +22004,39 @@
           "source",
           "inherits_core",
           "prompt_mode"
+        ],
+        "type": "object"
+      },
+      "ProtectedProjectMemoryError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "code": {
+                "const": "protected_project_memory",
+                "type": "string"
+              },
+              "fileID": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message",
+              "code",
+              "fileID"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "ProtectedProjectMemoryError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
         ],
         "type": "object"
       },
@@ -35692,6 +35769,32 @@
         ],
         "type": "object"
       },
+      "WorktreeResetFailedError": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "properties": {
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "WorktreeResetFailedError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "WorktreeResetInput": {
         "properties": {
           "baseRef": {
@@ -35749,6 +35852,61 @@
           },
           "name": {
             "const": "WorktreeStartupOutcomeUnknownError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
+      "WorktreeUnmergedError": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "properties": {
+              "branch": {
+                "type": "string"
+              },
+              "commit": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9a-f]{40}$",
+                    "type": "string"
+                  },
+                  {
+                    "pattern": "^[0-9a-f]{64}$",
+                    "type": "string"
+                  }
+                ]
+              },
+              "directory": {
+                "type": "string"
+              },
+              "forceUnmergedDigest": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "primaryBranch": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "directory",
+              "branch",
+              "commit",
+              "primaryBranch",
+              "forceUnmergedDigest",
+              "message"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "WorktreeUnmergedError",
             "type": "string"
           }
         },
@@ -48001,6 +48159,16 @@
             }
           },
           {
+            "description": "Percent-encoded command name for exact lookup. The decoded name is trimmed and must be nonblank. This header takes precedence over catalog and returns a single command in an array.",
+            "in": "header",
+            "name": "x-opencorvus-command-resolve",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
             "description": "Strict HTTP query boolean. Accepts only \"true\" or \"false\".",
             "in": "query",
             "name": "catalog",
@@ -48123,6 +48291,33 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NotFoundError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Requested command not found"
           },
           "409": {
             "content": {
@@ -54041,6 +54236,9 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorktreeUnmergedError"
                     }
                   ]
                 }
@@ -54463,6 +54661,9 @@
                   "anyOf": [
                     {
                       "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorktreeResetFailedError"
                     },
                     {
                       "$ref": "#/components/schemas/InvalidDirectoryError"
@@ -67855,7 +68056,7 @@
     },
     "/gateway/control/action": {
       "post": {
-        "description": "Execute a structured gateway capability action without LLM interpretation.",
+        "description": "Execute a structured gateway capability action without LLM interpretation. If supplied, request_id must agree with all request identity headers.",
         "operationId": "gateway.control.action",
         "parameters": [
           {
@@ -67873,6 +68074,42 @@
             "name": "x-opencorvus-directory",
             "required": false,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Stable request identifier for retries. All supplied request identifiers must agree.",
+            "in": "header",
+            "name": "x-opencorvus-request-id",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[^,]*[^,\\s][^,]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Stable request identifier for retries. All supplied request identifiers must agree.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[^,]*[^,\\s][^,]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Stable request identifier for retries. All supplied request identifiers must agree.",
+            "in": "header",
+            "name": "X-Request-Id",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[^,]*[^,\\s][^,]*$",
               "type": "string"
             }
           }
@@ -68132,7 +68369,7 @@
                             },
                             "taskID": {
                               "description": "Source Task whose immutable Artifact catalog should be queried.",
-                              "minLength": 1,
+                              "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                               "type": "string"
                             },
                             "version_scope": {
@@ -69477,6 +69714,12 @@
                   },
                   {
                     "additionalProperties": false,
+                    "not": {
+                      "required": [
+                        "messageID",
+                        "throughMessageID"
+                      ]
+                    },
                     "properties": {
                       "action": {
                         "const": "fork_session",
@@ -69492,18 +69735,24 @@
                       },
                       "messageID": {
                         "description": "Optional exclusive message ID boundary to fork before.",
+                        "pattern": "^msg_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                         "type": "string"
                       },
                       "sessionID": {
                         "description": "Session ID to fork.",
+                        "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                         "type": "string"
                       },
                       "throughMessageID": {
                         "description": "Optional inclusive message ID boundary to fork through.",
+                        "pattern": "^msg_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                         "type": "string"
                       },
                       "title": {
                         "description": "Optional title for the forked session.",
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "pattern": "\\S",
                         "type": "string"
                       }
                     },
@@ -69522,6 +69771,7 @@
                       },
                       "sessionID": {
                         "description": "Session ID to delete.",
+                        "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
                         "type": "string"
                       }
                     },
@@ -70965,7 +71215,7 @@
     },
     "/gateway/control/message": {
       "post": {
-        "description": "Route a remote/mobile natural-language control message through the shared control plane. The response returns control_session_id, message_id and tool_result_refs. Read assistant text from canonical Session messages. The response omits inline assistant prose.",
+        "description": "Route a remote/mobile natural-language control message through the shared control plane. If supplied, request_id must agree with all request identity headers. The response returns control_session_id, message_id and tool_result_refs. Read assistant text from canonical Session messages. The response omits inline assistant prose.",
         "operationId": "gateway.control.message",
         "parameters": [
           {
@@ -70983,6 +71233,42 @@
             "name": "x-opencorvus-directory",
             "required": false,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Stable request identifier for retries. All supplied request identifiers must agree.",
+            "in": "header",
+            "name": "x-opencorvus-request-id",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[^,]*[^,\\s][^,]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Stable request identifier for retries. All supplied request identifiers must agree.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[^,]*[^,\\s][^,]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Stable request identifier for retries. All supplied request identifiers must agree.",
+            "in": "header",
+            "name": "X-Request-Id",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[^,]*[^,\\s][^,]*$",
               "type": "string"
             }
           }
@@ -85307,11 +85593,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BadRequestError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProviderModelNotFoundError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid provider removal or unresolved model reference after removal"
           },
           "401": {
             "content": {
@@ -101751,7 +102044,8 @@
                       "type": "string"
                     },
                     "minItems": 1,
-                    "type": "array"
+                    "type": "array",
+                    "uniqueItems": true
                   }
                 },
                 "required": [
@@ -102357,6 +102651,18 @@
         "description": "Append read acknowledgements for every active unread item across the registered-project Mailbox.",
         "operationId": "mailbox.readAll",
         "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "200": {
             "content": {
@@ -106794,6 +107100,9 @@
                       "type": "object"
                     },
                     {
+                      "$ref": "#/components/schemas/MissionExecutionOccurrenceConflictError"
+                    },
+                    {
                       "properties": {
                         "data": {
                           "additionalProperties": {},
@@ -106817,7 +107126,7 @@
                 }
               }
             },
-            "description": "Mission execution is still completing its durable close operation"
+            "description": "Mission wake conflicts with the current execution occurrence or an accepted input"
           },
           "410": {
             "content": {
@@ -111320,11 +111629,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RequestOriginForbiddenError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProtectedProjectMemoryError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestOriginForbiddenError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Forbidden when the request Origin header is not allowed"
+            "description": "Protected project memory document cannot be deleted"
           },
           "404": {
             "content": {
@@ -142794,6 +143110,9 @@
                       "$ref": "#/components/schemas/SkillSelectionError"
                     },
                     {
+                      "$ref": "#/components/schemas/ConfigCandidateValidationError"
+                    },
+                    {
                       "properties": {
                         "data": {
                           "additionalProperties": {},
@@ -143749,6 +144068,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/SkillSelectionError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConfigCandidateValidationError"
                     },
                     {
                       "properties": {

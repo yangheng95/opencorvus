@@ -5308,6 +5308,17 @@ export type MissingModelConfigError = {
   name: "MissingModelConfigError"
 }
 
+export type MissionExecutionOccurrenceConflictError = {
+  data: {
+    message: string
+    missionID: string
+    requestID: string
+    sessionID: string
+    winningEventID?: string
+  }
+  name: "MissionExecutionOccurrenceConflictError"
+}
+
 export type MissionSessionAuthorityError = {
   data: {
     canonicalOperation:
@@ -6061,6 +6072,15 @@ export type PromptCatalogEntry = {
   prompt_mode: "override" | "append"
   scope: "system" | "agent"
   source: "factory" | "global" | "model_slice" | "project" | "config"
+}
+
+export type ProtectedProjectMemoryError = {
+  data: {
+    code: "protected_project_memory"
+    fileID: string
+    message: string
+  }
+  name: "ProtectedProjectMemoryError"
 }
 
 export type Provider = {
@@ -9919,6 +9939,13 @@ export type WorktreeRemoveInput = {
   occurrenceID: string
 }
 
+export type WorktreeResetFailedError = {
+  data: {
+    message: string
+  }
+  name: "WorktreeResetFailedError"
+}
+
 export type WorktreeResetInput = {
   baseRef?: string
   directory: string
@@ -9935,6 +9962,18 @@ export type WorktreeStartupOutcomeUnknownError = {
     }
   }
   name: "WorktreeStartupOutcomeUnknownError"
+}
+
+export type WorktreeUnmergedError = {
+  data: {
+    branch: string
+    commit: string | string
+    directory: string
+    forceUnmergedDigest: string
+    message: string
+    primaryBranch: string
+  }
+  name: "WorktreeUnmergedError"
 }
 
 export type ZaloChannelConfig = {
@@ -14634,6 +14673,10 @@ export type CommandListData = {
      * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
+    /**
+     * Percent-encoded command name for exact lookup. The decoded name is trimmed and must be nonblank. This header takes precedence over catalog and returns a single command in an array.
+     */
+    "x-opencorvus-command-resolve"?: string
   }
   path?: never
   query?: {
@@ -14667,6 +14710,15 @@ export type CommandListErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Requested command not found
+   */
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Command changed while its template was being read
    */
@@ -17026,6 +17078,7 @@ export type WorktreeRemoveErrors = {
         }
         name: "WorkspaceLifecyclePendingError"
       }
+    | WorktreeUnmergedError
   /**
    * Worktrees require a Git project
    */
@@ -17225,6 +17278,7 @@ export type WorktreeResetErrors = {
    */
   400:
     | BadRequestError
+    | WorktreeResetFailedError
     | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
@@ -22632,6 +22686,18 @@ export type GatewayControlActionData = {
      * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
+    /**
+     * Stable request identifier for retries. All supplied request identifiers must agree.
+     */
+    "x-opencorvus-request-id"?: string
+    /**
+     * Stable request identifier for retries. All supplied request identifiers must agree.
+     */
+    "Idempotency-Key"?: string
+    /**
+     * Stable request identifier for retries. All supplied request identifiers must agree.
+     */
+    "X-Request-Id"?: string
   }
   path?: never
   query?: {
@@ -23002,6 +23068,18 @@ export type GatewayControlMessageData = {
      * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
+    /**
+     * Stable request identifier for retries. All supplied request identifiers must agree.
+     */
+    "x-opencorvus-request-id"?: string
+    /**
+     * Stable request identifier for retries. All supplied request identifiers must agree.
+     */
+    "Idempotency-Key"?: string
+    /**
+     * Stable request identifier for retries. All supplied request identifiers must agree.
+     */
+    "X-Request-Id"?: string
   }
   path?: never
   query?: {
@@ -27409,9 +27487,9 @@ export type GlobalProvidersRemoveData = {
 
 export type GlobalProvidersRemoveErrors = {
   /**
-   * Bad request
+   * Invalid provider removal or unresolved model reference after removal
    */
-  400: BadRequestError
+  400: BadRequestError | ProviderModelNotFoundError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -32801,7 +32879,9 @@ export type MailboxListResponses = {
 export type MailboxListResponse = MailboxListResponses[keyof MailboxListResponses]
 
 export type MailboxReadAllData = {
-  body?: never
+  body?: {
+    [key: string]: never
+  }
   path?: never
   query?: never
   url: "/mailbox/read-all"
@@ -34496,7 +34576,7 @@ export type MissionWakeErrors = {
     name: "NotFoundError"
   }
   /**
-   * Mission execution is still completing its durable close operation
+   * Mission wake conflicts with the current execution occurrence or an accepted input
    */
   409:
     | {
@@ -34517,6 +34597,7 @@ export type MissionWakeErrors = {
         }
         name: "MissionExecutionWakeInputConflictError"
       }
+    | MissionExecutionOccurrenceConflictError
     | {
         data: {
           [key: string]: unknown
@@ -36088,9 +36169,9 @@ export type PanelKnowledgeMemoryDeleteErrors = {
    */
   401: UnauthorizedError
   /**
-   * Forbidden when the request Origin header is not allowed
+   * Protected project memory document cannot be deleted
    */
-  403: RequestOriginForbiddenError
+  403: ProtectedProjectMemoryError | RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -46736,6 +46817,7 @@ export type SkillSetMountOverrideErrors = {
         name: "ProjectConfigDisabledError"
       }
     | SkillSelectionError
+    | ConfigCandidateValidationError
     | {
         data: {
           [key: string]: unknown
@@ -47001,6 +47083,7 @@ export type SkillBatchMountOverrideErrors = {
         name: "ProjectConfigDisabledError"
       }
     | SkillSelectionError
+    | ConfigCandidateValidationError
     | {
         data: {
           [key: string]: unknown
