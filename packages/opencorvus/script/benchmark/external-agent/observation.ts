@@ -248,7 +248,6 @@ export function benchmarkActivitySignature(input: {
                 goal.revision,
                 goal.activity,
                 goal.reviewAssociations,
-                goal.acceptance,
                 goal.contribution,
               ]),
               requirements: board.requirements,

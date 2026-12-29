@@ -914,9 +914,12 @@ payload；已冻结的 Task-root causal fact 仍由数据库不可变约束拒�
 Session 通过 immutable dispatch lineage 关联真实 Task 派发及其可选参考来源和 logical
 `workflow_occurrence_id`；lineage 可以列出
 一个或多个 `delivery_slice_revision_id` 作为证据主题，但这些引用不表示 Session 归
-Goal 所有。`workbench/board.ts` 按修订投影关联会话、活动会话、派发和审查产物及审查结论。
-`deriveDeliverySliceFacts` 将这些关联与验收分开，当前看板调用得到的 `acceptance.accepted` 为
-`false`。这些只读事实不合成为 Goal 进度或生命周期。
+Goal 所有。看板通过 `deriveDeliverySliceFacts` 为每个当前修订投影两组独立的只读事实。
+`activity` 分别列出关联会话 `sessionIDs`、活动会话 `activeSessionIDs` 和派发及审查证据
+`evidenceArtifactIDs`，各列表按标识去重。`reviewAssociations` 按精确修订关联审查产物，
+每个产物保留一条审查范围内的结论。这些事实不构成单个切片的验收结论、进度或生命周期。
+每条需求的 `claimingDeliverySliceRevisionIDs` 直接列出通过同一 RequirementSet 产物和需求标识
+声明该需求的当前切片修订。
 
 Session message 表按 Session writer 分层写入：`part` 的唯一直接表写入文件是
 `session/index.ts`。Build、tool、server route、compaction 和 shell execution 只能通过

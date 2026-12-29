@@ -5440,8 +5440,8 @@ they do not count as usable delivery files. Resource cards offer direct download
 and the existing content preview. Right Dock Deliverables derives its single
 inventory from the same accepted current conversation projection, including
 message-owned interactive artifacts. Environment Information exposes a counted
-shortcut to that same panel. Task acceptance remains the separate TaskBoard Goals
-panel; ordinary Chat/Work and Mission deliveries never require a synthetic Task.
+shortcut to that same panel. The separate TaskBoard Goals panel shows Delivery
+Slice facts. Ordinary Chat/Work and Mission deliveries never require a synthetic Task.
 Both inventory entries open the same exact resources without another registry or
 publication protocol. Resource-free summaries retain their actual
 records, provider errors and stopped outcome. A settled summary with
@@ -5678,9 +5678,9 @@ usage ownership.
 | Conversation     | conversation view plus live protocol events                                              | Render exact user, projected-agent, tool, interaction, and review messages in `orderKey` order.                                                                                                                                                                                                                                                                                 |
 | Agent progress   | conversation agent-session projection plus its bounded persisted activity facts          | Replace each child session's repeated top-level message rows with one ordered, scrollable progress card in the Conversation grid. Identity, lifecycle, input preview, and Text/Tool/Patch/File/error activity share one canonical session record, so transcript-window truncation cannot empty the card. The card opens that exact session's full transcript in the Right Dock. |
 | Agent transcript | conversation-agent projection plus the task/session route for the selected child session | Render one programmatic `Squad agents` Right Dock tab. Its inner primitive-owned Agent selector lists the canonical child sessions, while the selected session alone loads and renders its complete canonical transcript. The tab is not a user-addable tool and does not copy messages into local UI state.                                                                    |
-| Requirements     | `TaskBoard.requirements`                                                                 | Show the active structured requirement snapshot.                                                                                                                                                                                                                                                                                                                                |
+| Requirements     | `TaskBoard.requirements`                                                                 | Show each structured requirement and the current Delivery Slice revisions that claim it.                                                                                                                                                                                                                                                                                        |
 | Architect data   | `TaskBoard.architect`                                                                    | Preserve the active solution and contract graph for canonical task evidence without mounting a Right Dock panel or frontend launcher.                                                                                                                                                                                                                                           |
-| Goals            | `TaskBoard.goals`                                                                        | Show each current Delivery Slice revision with independent activity, evidence, review-association, and Completion Decision acceptance facts.                                                                                                                                                                                                                                    |
+| Goals            | `TaskBoard.goals`                                                                        | Show each current Delivery Slice revision with its activity, evidence, review associations, and contributions.                                                                                                                                                                                                                                                                  |
 | Review evidence  | domain review artifacts, Host observations, and exact Orchestrator completion refs       | Show exact review/observation facts and changed-file navigation. A verdict is shown only when an Orchestrator-owned durable fact explicitly records it.                                                                                                                                                                                                                         |
 | Terminal         | project-scoped terminal profiles plus `/pty` lifecycle and output stream                 | Render interactive shell sessions in the Right Dock without creating a second process, directory, or output source.                                                                                                                                                                                                                                                             |
 | Mailbox          | global registered-project `protocol_event` projection                                    | Group durable squad activity reports, notifications, and canonical system notifications by owning project directory; Goal facts remain a Board read projection, while Task lifecycle events remain durable protocol facts.                                                                                                                                                      |
@@ -6403,14 +6403,13 @@ transition. The containing Dock clips the reveal at its current width.
 
 Environment Information embeds one compact `TaskProgressBar` projection only
 when the canonical board contains Goals. Its header exposes the Deliverables shortcut,
-one Completion Decision accepted/total summary, and disclosure. Deliverables is a peer Environment title
+the total number of current Delivery Slices, and disclosure. Deliverables is a peer Environment title
 and does not sit beneath a presentation-only Task classification. The shortcut
 is text-only and does not repeat a decorative target icon. Its body contains the actionable Goal rows in
-one shared acceptance-icon/identifier/title grid, so every `#G…` identifier and
-every title has a stable left axis without whitespace padding. Activity,
-review-association, and acceptance facets remain independent facts rather than
-additional Goal states. The
-conversation transcript keeps one persistently available native vertical
+one shared identifier/title grid, so every `#G…` identifier and every title has
+a stable left axis without whitespace padding. Optional metadata comes from
+the revision's activity and review associations.
+The conversation transcript keeps one persistently available native vertical
 scrollbar for scrolling, position discovery, and direct dragging. This
 discoverability contract is identical for Chat and Mission because both render
 through the same `#chatScroll`; fullscreen underflow is kept quiet by the
@@ -7036,8 +7035,10 @@ Omitted `taskIDs` lists the latest eight Project Tasks, or all Tasks owned by th
 current Mission, as identity/title/status rows. Explicit IDs (up to fifty) return
 canonical status and current active execution or terminal lifecycle references. `include: ["board",
 "plan"]` adds Board overview and goal/planning-artifact summaries from the same
-EngineService Board. Listing is an identity discovery receipt; Artifact catalog
-reads require an explicit-ID inspection receipt from the current physical Turn.
+EngineService Board. Each `plan.goals[]` entry reports the Slice title,
+`activeSessionIDs` from its activity and `reviewCount` from its review associations.
+Artifact catalog reads require an explicit-ID inspection receipt from the
+current physical Turn. Listing supplies only an identity discovery receipt.
 
 `panel_respond_interaction` delegates typed `answer`, `allow_once`,
 `allow_project`, or `reject` responses to the existing EngineService interaction
@@ -8920,9 +8921,9 @@ task, project
 interactions, channels, artifacts
 sessionInvocationTopology
 overview, brief
-requirements, architect
-goals[].deliverySliceID, goals[].deliverySliceRevisionID, goals[].priorRevisionID
-goals[].activity, goals[].reviewAssociations, goals[].acceptance
+requirements[].claimingDeliverySliceRevisionIDs, architect
+goals[].deliverySliceID, goals[].deliverySliceRevisionID, goals[].revision, goals[].priorRevisionID
+goals[].activity, goals[].reviewAssociations, goals[].contribution
 ```
 
 Requirements, architecture, review, verification, and Host observations remain
@@ -8934,13 +8935,17 @@ artifact; formal Mission acceptance and blocking are owned by the Mission
 control tools (`panel_complete_mission` / `panel_block_mission`) grounded in
 the current immutable `TaskObservationAnchor` and completely read evidence.
 
-`TaskBoardGoal` has stable `goalID`, `deliverySliceID`, current immutable
-`deliverySliceRevisionID`, revision number, optional `priorRevisionID`,
+`TaskBoardRequirement.claimingDeliverySliceRevisionIDs` lists the current Slice
+revisions whose acceptance specifications cite this requirement in the same
+RequirementSet artifact. An empty list means the requirement has no current claim.
+
+`TaskBoardGoal` has a stable `deliverySliceID`, current immutable
+`deliverySliceRevisionID` (also `goalID`), revision number, optional `priorRevisionID`,
 `orderKey`, title/objective, kind, owned paths, order index, priority,
 acceptance specifications, and read-only fact facets.
-`activity` reports only Sessions and evidence Artifacts whose immutable lineage
-explicitly names the exact revision; an empty subject list is zero-Slice.
-`reviewAssociations` preserves the review Artifact and its review-wide judgment
+`activity` lists distinct `sessionIDs`, `activeSessionIDs` and `evidenceArtifactIDs`
+for the exact revision. A dispatch with an empty subject list covers zero Slices.
+`reviewAssociations` preserves each associated review Artifact and its review-wide judgment
 without turning it into a per-Slice verdict. Workflow counts remain Task-level
 facts. Older-revision evidence remains visible history but cannot satisfy the
 current row.
@@ -8949,22 +8954,24 @@ Environment Information and the Goals workbench project that same ordered Goal
 list without copying it. Activating an Environment Goal opens the existing Goals
 workbench tab and focuses the matching `deliverySliceID` summary. Activating a Goals
 workbench summary changes only that native disclosure's open state; execution
-record location remains a separate Conversation concern. Every mounted
-task-scope workbench toolbar places its numeric summary at the leading edge:
-Requirements and Goals each project their canonical totals; Goal summary counts
-use exact current-revision Completion Decision acceptance, not review or Session status. Architecture has no mounted
+record location remains a separate Conversation concern. The Requirements and
+Delivery Slices (Goals) toolbars show their canonical totals at the leading edge.
+Each counts all entries in its Board collection, including rows beyond the
+initial disclosure window. Architecture has no mounted
 toolbar, Dock tab, add-menu item, empty-state item, or Environment shortcut.
 Goals exposes no Task-lifecycle, retry, attempt, result, or workspace action.
 Task cancellation and replanning remain canonical Task API/tool operations.
 
-Requirements and Goals share one task-scope disclosure-list recipe: the same
-control-height summary rhythm, divider, compact type, hover/focus/open surface,
+Requirements and Goals share the same control-height summary rhythm,
+divider, compact type, hover/focus/open surface,
 trailing canonical chevron, native keyboard semantics, and opt-in
 height/opacity expansion motion. Requirement summaries compose their stable
-`REQ NN` index and truncating description; their bodies preserve the full
-description and metadata. Each Goals-workbench summary composes a Completion
-Decision acceptance icon, canonical Slice/revision identity, truncating title, optional trailing
-metadata, and disclosure chevron. Environment focus targets the native summary
+`REQ NN` index and truncating description. Their bodies preserve the full
+description, metadata and count of claiming Slice revisions. Each Delivery Slice
+summary shows its canonical Slice and revision identity, a truncating title,
+optional activity or review metadata drawn from that revision, a priority badge
+and a disclosure chevron. Neither list assigns a lifecycle or an acceptance
+verdict to a row. Environment focus targets the native summary
 without changing its disclosure or navigating the Conversation.
 
 The ordinary unpinned Project collection, ordered Goals, and ordered

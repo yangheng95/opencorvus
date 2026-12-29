@@ -835,16 +835,15 @@ Goals are Task-scope Delivery Slice evidence, not conversation or execution
 containers. An agent message remains an ordinary message card; its dispatch
 lineage may cite exact Slice revisions as subjects.
 
-Each Goal row projects independent read-only facets over its current Slice
-revision: exact Session/evidence associations, review-scope associations, and
-acceptance from the current Task completion decision. Selected-Task
-`agent.execution.lifecycle`, `artifact.persisted`, `session.error` and
+Each Goal row projects independent read-only `activity` and `reviewAssociations`
+for its current Slice revision. Activity lists associated Sessions, active
+Sessions and evidence Artifacts. Each review Artifact counts once per revision.
+For the selected Task, `agent.execution.lifecycle`, `artifact.persisted`, `session.error` and
 `review.stream.*` events invalidate the Board alongside Task, run, Goal,
 interaction and coordination events. The lifecycle handler projects Session
-activity and requests one debounced Board refresh. Goal rows do not
-move through a lifecycle: Task owns business lifecycle, Session owns physical
-activity, review verdict remains review-wide evidence, and only a matching
-Completion Decision supplies Goal acceptance.
+activity and requests one debounced Board refresh. Goal rows do not move
+through a lifecycle. The Task owns overall activity and each Session owns its
+physical execution. Review verdicts remain review-wide evidence.
 
 ## Ordering And Placement
 
@@ -1497,11 +1496,12 @@ it does not fabricate another change event or advance a Protocol cursor.
 Documentation and non-UI contract checks may validate Board transport shape.
 Overlay presentation and interaction are accepted only through a real isolated
 page, direct interaction, screenshots bound to the changed region, and manual
-visual review. Goal acceptance must exercise a live Task and inspect at least
-accepted and not-accepted rows alongside independent activity and review
-associations. Browser Preview acceptance covers inactive target discovery,
-automatic reveal when a target becomes ready, active evidence hydration, and
-the native WebView mount without persisting UI automation artifacts.
+visual review. On a live Task, verify the Requirements and Delivery Slice
+totals, the revisions claiming each requirement, and the independent activity
+and review associations on current Slice rows. Browser Preview acceptance
+covers inactive target discovery, automatic reveal when a target becomes ready,
+active evidence hydration, and the native WebView mount without persisting UI
+automation artifacts.
 
 
 Retained artifact table readers select query, sorting-array identity and page

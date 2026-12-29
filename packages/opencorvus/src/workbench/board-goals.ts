@@ -224,17 +224,12 @@ function buildRequirementSetRequirements(
               parseAcceptanceSpecs(goal.acceptance_specs, `engine_goal(${goal.id}).acceptance_specs`),
             ).includes(requirement.id),
         )
-        const claimingDeliverySliceRevisionIDs = claimingGoals.map((goal) => goal.id)
         return {
           id: `${artifact.id}:${requirement.id}`,
           description: requirement.description,
           type: requirement.type === "explicit" ? ("explicit" as const) : ("inferred" as const),
           priority: "blocking" as const,
-          acceptance: {
-            accepted: false,
-            claimingDeliverySliceRevisionIDs,
-            acceptedDeliverySliceRevisionIDs: [] as string[],
-          },
+          claimingDeliverySliceRevisionIDs: claimingGoals.map((goal) => goal.id),
         }
       })
     })

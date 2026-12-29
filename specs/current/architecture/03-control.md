@@ -469,8 +469,9 @@ Event 的执行目录由真实目标决定：既有 Session 使用其持久 dire
 
 Bus 发布 Task 状态、Slice revision、Session/dispatch、Artifact/review、workspace
 ready/failed 和 config.changed 等事件。Goal 面板在这些真实事件上刷新。
-`workbench/board.ts` 按修订分别投影关联会话、活动会话、证据和审查结论。
-`deriveDeliverySliceFacts` 保持验收字段独立。Control API 不提供 Goal status、attempt、retry 或 workspace lifecycle action。
+看板通过 `deriveDeliverySliceFacts` 按当前切片修订独立投影只读的 `activity`（关联会话、
+活动会话和证据）与 `reviewAssociations`（审查产物及其整体结论）。控制面不据此推导
+单个切片的验收状态或 Goal 生命周期，也不提供 Goal status、attempt、retry 或 workspace lifecycle action。
 SSE 消费者订阅 Bus → overlay 实时刷新。事件定义集中在 `engine/model.ts` 的 `Event.*`。
 
 ## Task Orchestrator 调度控制面

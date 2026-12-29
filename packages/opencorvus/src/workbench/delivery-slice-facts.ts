@@ -18,12 +18,6 @@ export interface DeliverySliceFactProjectionInput {
   /** IDs means identifiers. */
   evidenceArtifactIDs: readonly string[]
   reviewAssociations: readonly DeliverySliceReviewAssociation[]
-  completionDecision?: {
-    /** ID means identifier. */
-    artifactID: string
-    /** IDs means identifiers. */
-    acceptedDeliverySliceRevisionIDs: readonly string[]
-  }
 }
 
 export interface DeliverySliceFacts {
@@ -36,11 +30,6 @@ export interface DeliverySliceFacts {
     evidenceArtifactIDs: readonly string[]
   }
   reviewAssociations: readonly DeliverySliceReviewAssociation[]
-  acceptance: {
-    accepted: boolean
-    /** ID means identifier. */
-    completionDecisionArtifactID?: string
-  }
 }
 
 function unique(values: readonly string[]): string[] {
@@ -49,21 +38,18 @@ function unique(values: readonly string[]): string[] {
 
 /** Projects independent read-only fact facets without synthesizing a Goal lifecycle. */
 export function deriveDeliverySliceFacts(input: DeliverySliceFactProjectionInput): DeliverySliceFacts {
-  const reviewAssociations = input.reviewAssociations.filter(
-    (review) => review.deliverySliceRevisionID === input.deliverySliceRevisionID,
-  )
-  const completionDecisionArtifactID = input.completionDecision?.artifactID
+  const reviewsByArtifact = new Map<string, DeliverySliceReviewAssociation>()
+  for (const review of input.reviewAssociations) {
+    if (review.deliverySliceRevisionID === input.deliverySliceRevisionID) {
+      reviewsByArtifact.set(review.artifactID, review)
+    }
+  }
   return {
     activity: {
       sessionIDs: unique(input.associatedSessionIDs),
       activeSessionIDs: unique(input.activeSessionIDs),
       evidenceArtifactIDs: unique(input.evidenceArtifactIDs),
     },
-    reviewAssociations,
-    acceptance: {
-      accepted:
-        input.completionDecision?.acceptedDeliverySliceRevisionIDs.includes(input.deliverySliceRevisionID) ?? false,
-      ...(completionDecisionArtifactID ? { completionDecisionArtifactID } : {}),
-    },
+    reviewAssociations: [...reviewsByArtifact.values()],
   }
 }

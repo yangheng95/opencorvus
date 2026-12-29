@@ -918,3 +918,22 @@
 - **Wave 15 交付与验证记录（38 个代码/测试/架构文件 + 本账本，零并行冲突）**：
   - 实现严格对齐仓库真实数据模型（会话所属项目记忆使用 `ownerKind: "conversation"`，浏览器预览目标与证据经新建 `packages/opencorvus/src/browser-preview/retention.ts` 读取 `EngineArtifactTable` 与 `.opencorvus/.r/tasks/<tid>/browser-preview`）。
   - 全量验证：18 组后端与前端服务契约测试 **347 pass / 0 fail**（1 项 POSIX 权限 Windows 跳过），协调者独立抽测 6 组关键文件 **80 pass / 0 fail（304 assertions）**，`packages/opencorvus` 与 `packages/overlay` `typecheck` 0 错误，`check:module-topology` 0 环，`check:architecture-index` 通过；随后经隔离 `HEAD` 快照同步 OpenAPI / JS SDK / 双语 API 文档并经完整 `.husky/pre-push` 推送至 `origin/main`。
+
+### 6.18 Wave 16（用户拍板最终收口 — `F-194` 退役已失效的 Completion Decision 验收展示并统一架构文档与全栈契约）
+- **Recall（基线 `eed84e64a`）**：
+  - **用户裁决（4 项架构边界确认结果）**：
+    - `F-194`（P1）：**确认执行**——清理已退役的 `task_completion_decision` 永久“未验收”计数与徽章，统一 `specs/current/architecture/**` 与前后端 UI 如实展示 Delivery Slice（交付切片）及关联会话/证据/审查事实。
+    - `F-57`/`F-109`（保留恢复与审计留存边界 + Wave 15 回执披露）、`F-123`（保留身份匹配自动替换旧内置专家团 + 备份提醒）、`F-136`/`F-268`（保留引用式控制面响应与历史 `session_share` 留存说明）：**用户确认保持现行策略，全部正式结案**。
+  - **并行工作区核查**：工作区并行任务正在修改 `matrix.ts`、`permission/*`、`mcp/*`、`scheduler/automation/*`、`tool/run-script-*`、`en-US.json`/`zh-CN.json` 等文件；Wave 16A 后端与架构目标文件（`workbench/{delivery-slice-facts,board-goals}.ts`、`engine/model-task.ts`、`status/task-status-snapshot.ts`、`panel/task-query.ts`、`tool/panel/views.ts`、`specs/current/architecture/{02-data,03-control,07-panel,07-panel-reactivity}.md`）全部 100% 干净零重叠；Wave 16B 前端目标文件除共享 `en-US.json`/`zh-CN.json`（已备份至 `scratch/wave16_backup/*.orig`，将执行精确外科分块提交）外全部 100% 干净。
+  - **两阶段原子落地方案**：
+    - **Wave 16A（后端契约与架构文档统一）**：
+      1. 统一 `02-data.md`、`03-control.md`、`07-panel.md`、`07-panel-reactivity.md`：彻底移除已退役 `task_completion_decision` 的每 Slice/Requirement 验收计数与图标要求，明确 Requirements 与 Delivery Slices 仅展示规范总数与独立只读事实（关联会话、活动会话、证据 Artifact、审查关联与声明该需求的 Delivery Slice 修订）。
+      2. 在 `workbench/delivery-slice-facts.ts`、`workbench/board-goals.ts`、`engine/model-task.ts`、`status/task-status-snapshot.ts`、`panel/task-query.ts`、`tool/panel/views.ts` 移除恒为 `false` 的 `completionDecision`/`acceptance`/`acceptedDeliverySliceRevisionIDs`/`plan.goals[].accepted` 遗留字段，并将 `claimingDeliverySliceRevisionIDs` 直接提升至 `TaskBoardRequirement`；保留 `engine/engine.sql.ts` 与 `workflow-binding-facts.ts` 中的历史 `"task_completion_decision"` 枚举兼容性以保证历史 SQLite 数据库无损可读。
+      3. 编写聚焦正向契约测试，验证 Board、Task Status 与 Panel Query 准确投影 Delivery Slice 活动/审查事实与 Requirement `claimingDeliverySliceRevisionIDs`，零硬编码 `accepted: false`。
+    - **Wave 16B（隔离 `HEAD` SDK/OpenAPI/文档同步 + Overlay UI 改造 + 中英文可见 Chromium 视觉核验）**：
+      1. 经隔离 `HEAD` 快照重生成 OpenAPI / JS SDK / 双语 API 文档。
+      2. 消费新 SDK 类型重构 `Board.tsx`、`WorkspacePanels.tsx`、`RequirementsPanel.tsx`、`GoalGroup.tsx`、`TaskProgressBar.tsx`、`project-runtime/projections.ts`、`right-dock-chat-bridge.ts`、`debug-info.ts`：
+         - 侧栏标签、面板标题徽章、环境信息卡片统一展示规范总数（如 `N` 而非永远 `0/N`）；
+         - 移除永久为 0 的 `All / Pending / Accepted` 假筛选条与 `Not accepted` / `尚未验收` 误导徽章，改以清晰本地化展示真实活动会话/证据/审查事实与关联 Delivery Slice 数量；
+         - 清理已无任何调用方的死模块（`utils/goal-state.ts`、`utils/task-scope-filter.ts`、`utils/verdict-tone.ts` 若全仓零引用）及冗余样式/过期文案键，保持 `check:i18n` 与 `check:dead-code` 零警告。
+      3. 在隔离开发服务上用可见 Chromium（`headless: false`）对含真实 Requirements、Delivery Slices 与审查关联的 Task 页面进行 EN/ZH 双语交互与截图人工核验（0 控制台错误），确认无误后将 SDK/OpenAPI/文档同步与 Wave 16B 前端变更原子提交并推送至 `origin/main`。

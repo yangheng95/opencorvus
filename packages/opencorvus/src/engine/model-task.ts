@@ -383,11 +383,7 @@ const TaskBoardRequirement = z.object({
   description: z.string(),
   type: z.enum(["explicit", "inferred", "system"]),
   priority: z.enum(["blocking", "advisory"]),
-  acceptance: z.object({
-    accepted: z.boolean(),
-    claimingDeliverySliceRevisionIDs: z.array(Identifier.schema("goal")),
-    acceptedDeliverySliceRevisionIDs: z.array(Identifier.schema("goal")),
-  }),
+  claimingDeliverySliceRevisionIDs: z.array(Identifier.schema("goal")),
 })
 
 const TaskBoardArchitect = z.object({
@@ -418,10 +414,6 @@ const TaskBoardDeliverySliceReviewAssociation = z.object({
   judgment: z.enum(["accepted", "rejected", "inconclusive"]),
 })
 
-const TaskBoardDeliverySliceAcceptance = z.object({
-  accepted: z.boolean(),
-})
-
 const TaskBoardGoal = z.object({
   goalID: z.string(),
   deliverySliceID: Identifier.schema("goal"),
@@ -435,7 +427,6 @@ const TaskBoardGoal = z.object({
   ownedPaths: z.array(z.string()),
   activity: TaskBoardDeliverySliceActivity,
   reviewAssociations: TaskBoardDeliverySliceReviewAssociation.array(),
-  acceptance: TaskBoardDeliverySliceAcceptance,
   orderIndex: z.number().int(),
   priority: z.enum(["blocking", "advisory"]),
   acceptanceSpecs: AcceptanceSpecSchema.array().optional(),

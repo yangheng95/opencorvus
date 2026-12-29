@@ -22,7 +22,6 @@ const TaskStatusGoalDetail = z.object({
   priority: z.enum(["blocking", "advisory"]),
   activity: TaskBoard.shape.goals.element.shape.activity,
   reviewAssociations: TaskBoard.shape.goals.element.shape.reviewAssociations,
-  acceptance: TaskBoard.shape.goals.element.shape.acceptance,
 })
 
 export const TaskStatusDetail = z.object({
@@ -106,7 +105,6 @@ export function taskStatusDetailFromBoard(input: unknown): TaskStatusDetail {
       priority: goal.priority,
       activity: goal.activity,
       reviewAssociations: goal.reviewAssociations,
-      acceptance: goal.acceptance,
     }),
   )
 

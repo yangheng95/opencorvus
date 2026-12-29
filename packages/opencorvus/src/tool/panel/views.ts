@@ -143,7 +143,6 @@ export async function panelQueryTaskRow(
             plan: {
               goals: board.goals.map((goal) => ({
                 title: goal.goalTitle,
-                accepted: goal.acceptance.accepted,
                 activeSessionIDs: goal.activity.activeSessionIDs,
                 reviewCount: goal.reviewAssociations.length,
               })),

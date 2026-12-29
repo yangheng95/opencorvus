@@ -52,7 +52,6 @@ export const PanelQueryTaskSummaryRow = PanelQueryTaskListRow.extend({
       goals: z.array(
         z.object({
           title: z.string(),
-          accepted: z.boolean(),
           activeSessionIDs: z.array(z.string()),
           reviewCount: z.number().int().nonnegative(),
         }),
