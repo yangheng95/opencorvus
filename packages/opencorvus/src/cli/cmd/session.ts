@@ -2,7 +2,7 @@ import { targetDirectory, validateRolloutViewSelection, SessionRolloutCommand, S
 export { targetDirectory, validateRolloutViewSelection }
 import { local, language, number, t } from "../interactive/i18n"
 import { ExitCode } from "../exit"
-import { commands } from "../command-info"
+import { commands, sessionDeleteCommand } from "../command-info"
 import { displayWidth, padCells } from "../terminal/width"
 import type { Argv } from "yargs"
 import { cmd } from "./cmd"
@@ -321,7 +321,7 @@ export function coerceDeleteSearch(raw: unknown): string | undefined {
 
 export function validateSessionDeleteSelector(args: { sessionID?: string; all?: boolean; search?: string }): void {
   if (args.sessionID && (args.all || args.search !== undefined)) {
-    throw new Error(
+    throw new CliValidationTypeError(
       local(
         "Cannot combine a session ID with --all or --search",
         "不能将指定会话标识与 --all 或 --search 同时使用",
@@ -331,8 +331,8 @@ export function validateSessionDeleteSelector(args: { sessionID?: string; all?: 
 }
 
 const SessionDeleteCommand = cmd({
-  command: "delete [sessionID]",
-  aliases: ["rm", "remove"],
+  command: sessionDeleteCommand.command,
+  aliases: [...sessionDeleteCommand.aliases],
   describe: local("delete sessions", "删除会话"),
   builder: (yargs: Argv) =>
     yargs
@@ -351,11 +351,9 @@ const SessionDeleteCommand = cmd({
         coerce: coerceDeleteSearch,
         describe: local("filter root sessions by title or id", "按标题或标识筛选根会话"),
       })
-      .option("yes", {
-        alias: "y",
-        type: "boolean",
+      .option(sessionDeleteCommand.confirmation.name, {
+        ...sessionDeleteCommand.confirmation.option,
         describe: local("skip confirmation prompt", "跳过确认"),
-        default: false,
       })
       .option("dir", targetOptions.dir)
       .check((args) => {

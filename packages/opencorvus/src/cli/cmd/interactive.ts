@@ -1,4 +1,5 @@
 import { t } from "../interactive/i18n"
+import { CliValidationTypeError } from "../error"
 import { registeredCommandNames } from "../command-info"
 import type { Options } from "../execution/run"
 
@@ -36,7 +37,7 @@ export async function interactive(args: Input, continuation = false) {
   const words = [...(args.prompt ?? []), ...(args["--"] ?? [])]
   if (args.strictCommand && words.length > 0) {
     const registered = registeredCommandNames().join(", ")
-    throw new TypeError(
+    throw new CliValidationTypeError(
       `Unknown command "${words[0]}". Pass \`opencorvus run ...\` to send a prompt, or use a registered command: ${registered}.`,
     )
   }

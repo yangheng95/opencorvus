@@ -3,6 +3,7 @@ import { Bus } from "@/bus"
 import { peerMessageReader } from "@/bus/peer-change"
 import { subscribeControlLeaseRelease } from "@/engine/control-lease"
 import { ProjectTable } from "@/project/project.sql"
+import { ProtocolStore } from "@/protocol/store"
 import { currentRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
 import { Database, NotFoundError, and, eq, sql } from "@/storage/db"
 import { isSettledReplyToUserMessage } from "./completed-reply"
@@ -16,6 +17,7 @@ import { SessionStatus } from "./status"
 
 type SessionWakeSource =
   | "event_log"
+  | "deleted"
   | "inbox"
   | "runtime_contract"
   | "status"
@@ -172,6 +174,12 @@ export namespace SessionWakeHub {
 
     if (requested.has("event_log")) {
       subscriptions.defer(SessionEventLog.subscribeWake(input.sessionID, () => input.onWake({ source: "event_log" })))
+    }
+    if (requested.has("deleted")) {
+      subscriptions.defer(ProtocolStore.subscribeEvents(
+        () => input.onWake({ source: "deleted" }),
+        { aggregate: "session", sessionID: input.sessionID, types: ["session.deleted"] },
+      ))
     }
     if (requested.has("inbox")) {
       subscriptions.defer(SessionInbox.subscribeWake(input.sessionID, () => input.onWake({ source: "inbox" })))

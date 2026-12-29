@@ -173,7 +173,8 @@ export function SessionEventRoutes() {
           let browser = true
           let computer = true
           let keepalive = false
-          let cursor = SessionEventLog.latestSeq(sessionID)
+          let cursor: number | undefined
+          let closeAfterFlush = false
           const finish = (error?: unknown) => {
             closed = true
             if (error) done.reject(error)
@@ -194,30 +195,32 @@ export function SessionEventRoutes() {
                   await stream.write(": keepalive\n\n")
                 }
               }
+              if (closeAfterFlush && !closed) finish()
             } finally {
               writing = false
             }
           }
           const check = bind(() => {
-            if (closed) return
+            if (closed || closeAfterFlush) return
             try {
+              closeAfterFlush = sessionDeletionEventID(sessionID) !== undefined
               const latest = SessionEventLog.latestSeq(sessionID)
-              if (latest <= cursor) return
-              for (const row of SessionEventLog.list(sessionID, { afterSeq: cursor, kinds: ["session_control"] })) {
-                if (row.payload.control === "browser_ownership_changed") browser = true
-                if (row.payload.control === "computer_ownership_changed") computer = true
-                cursor = Math.max(cursor, row.seq)
+              if (cursor !== undefined && latest > cursor) {
+                for (const row of SessionEventLog.list(sessionID, { afterSeq: cursor, throughSeq: latest, kinds: ["session_control"] })) {
+                  if (row.payload.control === "browser_ownership_changed") browser = true
+                  if (row.payload.control === "computer_ownership_changed") computer = true
+                }
               }
-              cursor = Math.max(cursor, latest)
-              if (browser || computer) void flush().catch(finish)
+              cursor = latest
+              if (browser || computer || closeAfterFlush) void flush().catch(finish)
             } catch (error) {
               finish(error)
             }
           })
-          const unsubscribe = SessionWakeHub.subscribe({ sessionID, sources: ["event_log", "external_db"], onWake: check })
+          const unsubscribe = SessionWakeHub.subscribe({ sessionID, sources: ["event_log", "deleted", "external_db"], onWake: check })
           const heartbeat = setInterval(
             bind(() => {
-              if (closed) return
+              if (closed || closeAfterFlush) return
               keepalive = true
               void flush().catch(finish)
             }),
@@ -227,7 +230,6 @@ export function SessionEventRoutes() {
           try {
             stream.onAbort(() => finish())
             check()
-            void flush().catch(finish)
             await done.promise
           } finally {
             clearInterval(heartbeat)

@@ -23,7 +23,7 @@ import {
   WorktreeNotGitResponse,
 } from "../error"
 import { Instance } from "@/project/instance"
-import { resolveIdempotentRequestID } from "../error-handler"
+import { requestIdentityParameters, requestIdentitySources, resolveIdempotentRequestID } from "../error-handler"
 import { archiveTranscript } from "./task-history"
 import { TaskEventStreamRoutes } from "./task-event-stream"
 
@@ -132,8 +132,10 @@ export function orchestratorReads() {
       describeRoute({
         summary: "Create a task in an implicit project",
         description:
-          "Create a concrete Git project under the user-scoped OpenCorvus data directory, then create the task in that project.",
+          "Create a Git project under the user-scoped OpenCorvus data directory, then create the task in that project. " +
+          `Supply ${requestIdentitySources}. Conflicting header or body identifiers return HTTP 400.`,
         operationId: "task.global.create",
+        parameters: requestIdentityParameters,
         responses: {
           202: {
             description: "Global task accepted with concrete project ownership",

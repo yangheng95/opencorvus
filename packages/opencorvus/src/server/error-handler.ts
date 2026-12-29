@@ -34,9 +34,23 @@ function isNamedErrorLike(err: unknown): err is NamedErrorLike {
 const MAX_EXPLICIT_REQUEST_ID_LENGTH = 200
 const IDEMPOTENT_REQUEST_ID_HEADERS = [
   "x-opencorvus-request-id",
-  "idempotency-key",
-  "x-request-id",
+  "Idempotency-Key",
+  "X-Request-Id",
 ] as const
+export const requestIdentitySources =
+  `requestID in the body or one of the supported headers (${IDEMPOTENT_REQUEST_ID_HEADERS.join(", ")})`
+export const requestIdentityParameters = IDEMPOTENT_REQUEST_ID_HEADERS.map((name) => ({
+  name,
+  in: "header" as const,
+  required: false,
+  description: "Stable request identifier for retries. All supplied request identifiers must agree.",
+  schema: {
+    type: "string" as const,
+    minLength: 1,
+    maxLength: MAX_EXPLICIT_REQUEST_ID_LENGTH,
+    pattern: "^[^,]*[^,\\s][^,]*$",
+  },
+}))
 
 export function readExplicitRequestIDHeader(
   raw: string | undefined,
@@ -198,6 +212,7 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["WorkspaceLifecyclePendingError", 409],
   ["ChildSessionConfigError", 400],
   ["SideChatSourceError", 400],
+  ["SideChatIdentityIntegrityError", 409],
   ["SessionForkReplayConflictError", 409],
   ["TaskBoundSessionForkError", 409],
   ["IncompleteSessionForkError", 409],

@@ -70,6 +70,7 @@ async function resolveWorkerBundle(): Promise<{ node: string; bundle: string; pa
   const build = await Bun.build({
     entrypoints: [path.join(import.meta.dir, "worker-entry.ts")],
     target: "node",
+    conditions: ["source"],
     format: "esm",
     metafile: true,
     external: ["playwright", "playwright-core"],

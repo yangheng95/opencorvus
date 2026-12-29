@@ -2,6 +2,7 @@ import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import z from "zod"
 import { validator } from "@/server/validator"
+import { ContinuousGoalOwnerBoundary } from "@/continuous-goal/projection"
 import {
   ContinuousGoalCreate,
   ContinuousGoalOwnerID,
@@ -24,6 +25,7 @@ const OwnerParams = z.object({
   ownerID: ContinuousGoalOwnerID.describe("Session ID for chat and mission, Task ID for task."),
 })
 const continuation = "Pausing stops new automatic turns until resumed. Completion ends the goal. In both cases already accepted work can finish and consume tokens."
+const ownerBoundaryHeader = "x-opencorvus-goal-owner-boundary"
 const response = {
   description: "Current Continuous Goal. Reaching a budget stops new automatic turns. Already accepted work can finish.",
   content: { "application/json": { schema: resolver(ContinuousGoalView.nullable()) } },
@@ -38,7 +40,16 @@ export function ContinuousGoalRoutes() {
         description:
           "Read the Continuous Goal for Chat or Work (kind chat), a Task or a Mission Session, including archived owners. Reading leaves the owner unchanged. Delivery Slices belong to the Task plan.",
         responses: {
-          200: response,
+          200: {
+            ...response,
+            headers: {
+              [ownerBoundaryHeader]: {
+                description: "Present when the owner is unavailable, archived, cancelled, or a closed Mission.",
+                required: false,
+                schema: { type: "string", enum: ContinuousGoalOwnerBoundary.options },
+              },
+            },
+          },
           ...errors(400),
           409: namedErrorResponse("Goal owner or revision conflict.", "ContinuousGoalError"),
         },
@@ -49,7 +60,7 @@ export function ContinuousGoalRoutes() {
         const { kind, ownerID: id } = c.req.valid("param")
         const owner = resolveGoalOwner({ kind, id }, { includeArchived: true })
         const boundary = goalOwnerBoundary(owner)
-        if (boundary) c.header("X-OpenCorvus-Goal-Owner-Boundary", boundary)
+        if (boundary) c.header(ownerBoundaryHeader, boundary)
         return c.json(readContinuousGoal(owner) ?? null)
       },
     )

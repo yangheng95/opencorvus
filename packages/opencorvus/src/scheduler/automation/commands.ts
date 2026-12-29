@@ -391,9 +391,8 @@ const nonProjectTargetSchema = z.discriminatedUnion("scope", [
   z.object({ scope: z.literal("global") }).strict(),
 ])
 export const AutomationTargetSchema = z.discriminatedUnion("scope", [
-  z.object({ scope: z.literal("session"), sessionId: nonBlank }).strict(),
+  ...nonProjectTargetSchema.options,
   projectTargetSchema,
-  z.object({ scope: z.literal("global") }).strict(),
 ])
 const recurrenceField = z
   .string()
@@ -422,60 +421,34 @@ function validateDefinition(input: Partial<UpdateAutomationInput>, ctx: z.Refine
     ctx.addIssue({ code: "custom", path: ["reasoningEffort"], message: "Automation reasoning effort requires an explicit model" })
   }
 }
-const createBaseFields = {
-  name: nonBlank,
-  recurrence: recurrenceField,
-  prompt: nonBlank,
-  requestID,
-}
-const createProjectDefinitionNoModel = z
-  .object({
-    ...createBaseFields,
-    target: projectTargetSchema,
-    executionMode: z.enum(["local", "worktree"]).optional(),
-  })
-  .strict()
-const createProjectDefinitionWithModel = z
-  .object({
-    ...createBaseFields,
-    target: projectTargetSchema,
-    executionMode: z.enum(["local", "worktree"]).optional(),
-    model: automationModel,
-    reasoningEffort: nonBlank.optional(),
-  })
-  .strict()
-const createLocalDefinitionNoModel = z
-  .object({
-    ...createBaseFields,
-    target: nonProjectTargetSchema,
-    executionMode: z.literal("local").optional(),
-  })
-  .strict()
-const createLocalDefinitionWithModel = z
-  .object({
-    ...createBaseFields,
-    target: nonProjectTargetSchema,
-    executionMode: z.literal("local").optional(),
-    model: automationModel,
-    reasoningEffort: nonBlank.optional(),
-  })
-  .strict()
-function toOpenApiBranchSchema(schema: z.ZodType): Record<string, unknown> {
-  const { $schema: _schema, ...rest } = z.toJSONSchema(schema) as Record<string, unknown>
-  return rest
+
+// The strict outer object owns the editable fields. These disjoint branches
+// constrain only supplied pairs. Omitted PATCH fields are checked after merging.
+function definitionBranches(complete: boolean) {
+  const targets = [
+    { target: complete ? projectTargetSchema : projectTargetSchema.optional(), executionMode: definition.shape.executionMode },
+    { target: nonProjectTargetSchema, executionMode: z.literal("local").optional() },
+  ]
+  const models = complete
+    ? [
+        { model: z.never().optional(), reasoningEffort: z.never().optional() },
+        { model: automationModel, reasoningEffort: nonBlank.optional() },
+      ]
+    : [
+        { model: z.null(), reasoningEffort: z.null().optional() },
+        { model: automationModel.optional(), reasoningEffort: nonBlank.nullable().optional() },
+      ]
+  return targets.flatMap((target) => models.map((model) => {
+    const branch = z.object({ ...target, ...model })
+    const { $schema, ...schema } = z.toJSONSchema(branch, { io: "input" })
+    return schema
+  }))
 }
 
 export const CreateAutomationBody = definition
   .extend({ requestID })
   .superRefine((input, ctx) => validateDefinition(input, ctx, true))
-  .meta({
-    oneOf: [
-      toOpenApiBranchSchema(createProjectDefinitionNoModel),
-      toOpenApiBranchSchema(createProjectDefinitionWithModel),
-      toOpenApiBranchSchema(createLocalDefinitionNoModel),
-      toOpenApiBranchSchema(createLocalDefinitionWithModel),
-    ],
-  })
+  .meta({ oneOf: definitionBranches(true) })
 const AUTOMATION_EDITABLE_KEYS = [
   "name",
   "target",
@@ -511,6 +484,7 @@ export const UpdateAutomationBody = definition
   })
   .meta({
     anyOf: AUTOMATION_EDITABLE_KEYS.map((key) => ({ required: [key] })),
+    oneOf: definitionBranches(false),
   })
 
 function invalidEffort(message: string): never {

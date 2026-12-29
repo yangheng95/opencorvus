@@ -627,8 +627,9 @@ test("physically deletes a standalone source when only another Project declares 
   await Instance.provide({
     directory: otherProject.path,
     fn: async () => {
-      await Session.create({
+      await Session.createNext({
         kind: "assistant",
+        directory: Instance.directory,
         title: "Foreign metadata is outside source ownership",
         metadata: {
           sideChat: { sourceSessionID: session.id, inheritedMessageIDs: [] },

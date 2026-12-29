@@ -17,9 +17,19 @@ export const SideChatDeleted = BusEvent.define(
   }),
 )
 
+export const SideChatIdentityIntegrityError = NamedError.create(
+  "SideChatIdentityIntegrityError",
+  z.object({ message: z.string(), issues: z.array(z.string()).optional() }),
+)
+
 export function sideChatIdentity(metadata: Record<string, unknown> | undefined) {
-  if (!metadata?.sideChat) return undefined
-  return SideChatIdentity.parse(metadata.sideChat)
+  if (metadata?.sideChat === undefined) return undefined
+  const identity = SideChatIdentity.safeParse(metadata.sideChat)
+  if (identity.success) return identity.data
+  throw new SideChatIdentityIntegrityError({
+    message: "Stored side chat identity is invalid.",
+    issues: identity.error.issues.map(issue => `${["metadata", "sideChat", ...issue.path].join(".")}: ${issue.message}`),
+  })
 }
 
 export const SideChatSourceError = NamedError.create(

@@ -17,6 +17,7 @@ import type {
 } from "./cmd/import"
 import type { InvalidNetworkOptionError } from "./network"
 import { BusyError } from "@/session/message-mutations"
+import { SessionDeletionFenceError } from "@/session/deletion-authority"
 
 export const CliInputError = NamedError.create(
   "CliInputError",
@@ -70,6 +71,12 @@ export function FormatError(input: unknown, available: ReadonlySet<string> = ful
   // yargs wraps option errors before logging starts and does not export YError.
   if (input instanceof Error && input.name === "YError") return input.message
   if (input instanceof CliValidationTypeError) return input.message
+  if (input instanceof SessionDeletionFenceError) {
+    return local(
+      "This session is being deleted or has been deleted. A deleted session ID cannot be reused or reimported. Use a new session ID.",
+      "此会话正在删除或已被删除。已删除的会话标识无法重用或重新导入，请使用新的会话标识。",
+    )
+  }
   if (input instanceof BusyError) {
     if (input.reason === "live_peer_standby") {
       const pidSuffixEn = input.ownerPid ? ` (PID ${input.ownerPid})` : ""
