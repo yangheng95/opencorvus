@@ -9,6 +9,16 @@ import type { ProjectDeletionAdmission } from "@/project/instance"
 import { Database } from "@/storage/db"
 import { Log } from "@/util/log"
 
+type UnconditionalSessionAbortHandler = (sessionID: string) => void
+const unconditionalSessionAbortHandlers = new Set<UnconditionalSessionAbortHandler>()
+
+export function registerUnconditionalSessionAbortHandler(handler: UnconditionalSessionAbortHandler) {
+  unconditionalSessionAbortHandlers.add(handler)
+  return () => {
+    unconditionalSessionAbortHandlers.delete(handler)
+  }
+}
+
 type SessionInfo = Awaited<ReturnType<typeof Session.get>>
 type PromptSession = Pick<SessionInfo, "id" | "directory">
 export type TaskAgentPromptSession = PromptSession
@@ -76,6 +86,14 @@ export function cancelSessionPromptInScope(input: {
   settleBeforeReuse: boolean
 }): SessionPromptState.CancellationReceipt | undefined {
   const handle = input.handle ?? "SessionPrompt.cancel"
+  const isUnconditionalOperatorStop =
+    !input.origin.messageID &&
+    (input.origin.source === "right_sidebar.abort" || input.origin.source === "session.abort")
+  if (isUnconditionalOperatorStop) {
+    for (const handler of unconditionalSessionAbortHandlers) {
+      handler(input.session.id)
+    }
+  }
   const retained = SessionPromptState.joinCancellationSettlement({
     sessionID: input.session.id,
     directory: input.session.directory,
@@ -310,9 +328,10 @@ function waitForPromptFinishAfterInactivity(input: {
   const observeActivity = () => {
     const status = SessionStatus.get(input.sessionID)
     const activity = SessionStatus.getActivity(input.sessionID)
+    const promptActivity = SessionPromptState.activity(input.sessionID, input.directory)
     const signature = `${status.type}:${status.type === "terminal" ? status.reason : ""}:${
       activity?.last_activity_at ?? 0
-    }`
+    }:${promptActivity?.timeUpdated ?? 0}:${promptActivity?.timeCancelled ?? 0}`
     if (signature !== lastSignature) {
       lastSignature = signature
       idleDeadline = Date.now() + input.inactivityTimeoutMs

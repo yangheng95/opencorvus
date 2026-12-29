@@ -7,6 +7,7 @@ import {
   reduceAutomationFireState,
   reduceAutomationFireFailureCount,
   type AutomationRow,
+  fireExecutionStartedAtSql,
   pendingFireCondition,
   reduceAutomationDefinition,
   eligibleRecurringRevisions,
@@ -91,7 +92,7 @@ function automationFrontierFireFactsInTransaction(
           EXISTS (SELECT 1 FROM automation_fire_attempt AS attempt WHERE attempt.fire_id=candidate.id)
           OR EXISTS (SELECT 1 FROM automation_run AS run WHERE run.fire_id=candidate.id)
         )
-      ORDER BY candidate.scheduled_due_at DESC, candidate.time_created DESC, candidate.id DESC
+      ORDER BY ${fireExecutionStartedAtSql(sql`candidate.id`, sql`candidate.time_created`)} DESC, candidate.scheduled_due_at DESC, candidate.time_created DESC, candidate.id DESC
       LIMIT 1
     )
     UNION ALL

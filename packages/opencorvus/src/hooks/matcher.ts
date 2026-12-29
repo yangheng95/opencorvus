@@ -146,11 +146,35 @@ export function resolveDeclarativeHookKind(
   return hasUrl && !hasCommand ? "http" : "command"
 }
 
+export const TOOL_MATCHED_EVENTS = new Set<DeclarativeHookEvent>([
+  "PreToolUse",
+  "PostToolUse",
+  "PostToolUseFailure",
+  "PermissionRequest",
+])
+
 const hookList = z.array(DeclarativeHookEntrySchema.meta({ ref: "DeclarativeHookEntry" })).optional()
-export const DeclarativeHookMapSchema = z.strictObject(
-  Object.fromEntries(DeclarativeHookEventSchema.options.map((event) => [event, hookList])) as
-    Record<DeclarativeHookEvent, typeof hookList>,
-)
+export const DeclarativeHookMapSchema = z
+  .strictObject(
+    Object.fromEntries(DeclarativeHookEventSchema.options.map((event) => [event, hookList])) as Record<
+      DeclarativeHookEvent,
+      typeof hookList
+    >,
+  )
+  .superRefine((hooks, ctx) => {
+    for (const [event, entries] of Object.entries(hooks) as [DeclarativeHookEvent, DeclarativeHookEntry[] | undefined][]) {
+      if (!entries || TOOL_MATCHED_EVENTS.has(event)) continue
+      entries.forEach((entry, index) => {
+        if (entry.matcher !== undefined) {
+          ctx.addIssue({
+            code: "custom",
+            path: [event, index, "matcher"],
+            message: `Hook event "${event}" does not support tool matcher "${entry.matcher}"`,
+          })
+        }
+      })
+    }
+  })
 
 export const DeclarativeHooksFileSchema = z
   .object({
@@ -171,7 +195,9 @@ export function readHookEntries(value: Record<string, unknown>, report: (event: 
     }
     hooks[event.data] = entries.flatMap((entry, index) => {
       const parsed = DeclarativeHookEntrySchema.safeParse(entry)
-      if (parsed.success) return [parsed.data]
+      if (parsed.success && (parsed.data.matcher === undefined || TOOL_MATCHED_EVENTS.has(event.data))) {
+        return [parsed.data]
+      }
       report(name, index)
       return []
     })
@@ -224,13 +250,6 @@ export function matchesTool(matcher: string | undefined, toolName: string | unde
     return matchGlobPattern(pattern, toolName)
   })
 }
-
-export const TOOL_MATCHED_EVENTS = new Set<DeclarativeHookEvent>([
-  "PreToolUse",
-  "PostToolUse",
-  "PostToolUseFailure",
-  "PermissionRequest",
-])
 
 export function hookIdentity(event: string, entry: DeclarativeHookEntry) {
   return event + ":" + (entry.name ?? entry.matcher ?? "*")

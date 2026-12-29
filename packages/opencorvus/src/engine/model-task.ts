@@ -9,6 +9,7 @@ import { TaskCancellationProjection } from "@/engine/cancellation-origin"
 import { ENGINE_ARTIFACT_KINDS } from "@/engine/engine.sql"
 import { Identifier } from "@/id/id"
 import { ChannelId } from "@/channel/catalog"
+import { validateChannelDestination } from "@opencorvus-ai/channel-config"
 import { nonBlankUntrimmedUnicodeString } from "@/util/unicode-schema"
 import { TaskTeamSnapshotSchema } from "@/engine/team-collaboration-event"
 import { Message } from "@/session/message"
@@ -35,6 +36,20 @@ const ChannelBinding = z
     payload: z.record(z.string(), z.unknown()).optional(),
   })
   .strict()
+  .superRefine((binding, ctx) => {
+    const issue = validateChannelDestination({
+      platform: binding.platform,
+      channel: binding.channel,
+      thread: binding.thread,
+    })
+    if (issue) {
+      ctx.addIssue({
+        code: "custom",
+        path: [issue.field],
+        message: issue.message,
+      })
+    }
+  })
 
 
 export const CreateTaskInputShape = z

@@ -611,6 +611,25 @@ function projectDefinition(
   )
 }
 
+/** Earliest actual execution start timestamp across physical attempts and runs. */
+export function fireExecutionStartedAtSql(fireID: ReturnType<typeof sql>, fallbackCreatedAt: ReturnType<typeof sql>) {
+  return sql`COALESCE(
+    CASE
+      WHEN (SELECT MIN(attempt.time_created) FROM automation_fire_attempt AS attempt WHERE attempt.fire_id=${fireID}) IS NOT NULL
+        AND (SELECT MIN(run.started_at) FROM automation_run AS run WHERE run.fire_id=${fireID}) IS NOT NULL
+      THEN MIN(
+        (SELECT MIN(attempt.time_created) FROM automation_fire_attempt AS attempt WHERE attempt.fire_id=${fireID}),
+        (SELECT MIN(run.started_at) FROM automation_run AS run WHERE run.fire_id=${fireID})
+      )
+      ELSE COALESCE(
+        (SELECT MIN(attempt.time_created) FROM automation_fire_attempt AS attempt WHERE attempt.fire_id=${fireID}),
+        (SELECT MIN(run.started_at) FROM automation_run AS run WHERE run.fire_id=${fireID})
+      )
+    END,
+    ${fallbackCreatedAt}
+  )`
+}
+
 export function projectAutomationInTransaction(
   db: Database.TxOrDb,
   row: typeof AutomationTable.$inferSelect,
@@ -651,7 +670,16 @@ export function projectAutomationInTransaction(
         left.createdAt - right.createdAt ||
         left.id.localeCompare(right.id),
     )
-  const latestFire = fires.filter((fire) => fire.state !== "scheduled").at(-1)
+  const latestFire = fires
+    .filter((fire) => fire.state !== "scheduled")
+    .sort(
+      (left, right) =>
+        (left.startedAt ?? left.createdAt) - (right.startedAt ?? right.createdAt) ||
+        left.scheduledDueAt - right.scheduledDueAt ||
+        left.createdAt - right.createdAt ||
+        left.id.localeCompare(right.id),
+    )
+    .at(-1)
   const currentScheduledFire = fires
     .filter((fire) => fire.origin === "scheduled" && fire.automationRevisionID === row.id && fire.state === "scheduled")
     .at(-1)
@@ -688,6 +716,7 @@ export function projectAutomationFrontierInTransaction(
       ),
     )
     .orderBy(
+      desc(fireExecutionStartedAtSql(sql`${AutomationFireTable.id}`, sql`${AutomationFireTable.time_created}`)),
       desc(AutomationFireTable.scheduled_due_at),
       desc(AutomationFireTable.time_created),
       desc(AutomationFireTable.id),

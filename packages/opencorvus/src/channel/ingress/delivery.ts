@@ -5,7 +5,11 @@ import { findInteraction } from "@/engine/store"
 import { Instance } from "@/project/instance"
 import { ProjectTable } from "@/project/project.sql"
 import { Database, and, eq } from "@/storage/db"
-import { ChannelDeliveryRejectionTable, ChannelDeliveryTable as delivery } from "../channel.sql"
+import {
+  ChannelDeliveryRejectionTable,
+  ChannelDeliveryTable as delivery,
+  ChannelIngressOutcomeTable,
+} from "../channel.sql"
 import { MessageStore } from "@/session/message-store"
 import { SessionTable, MessageTable } from "@/session/session.sql"
 import { polishText, validateChannelDestination } from "@opencorvus-ai/channel-config"
@@ -220,11 +224,31 @@ export function operateDelivery({
     const time_updated = Date.now()
     const conflict = { status: "conflict" as const, parts: [] }
     if (command.kind === "begin") {
-      const row = db.select({ occurrence: delivery.occurrence }).from(delivery).where(and(id, ready)).get()
+      const row = db
+        .select({ occurrence: delivery.occurrence, result_id: delivery.result_id })
+        .from(delivery)
+        .where(and(id, ready))
+        .get()
       if (!row) return conflict
       // The operator may have answered through another surface while disconnected.
+      // Retire both the original interaction notice (occurrence = interactionID)
+      // and repeated advisory panel_response prompts (result_id = interactionID),
+      // while preserving successful interaction_answered acknowledgements.
       const interaction = findInteraction(row.occurrence)
-      if (interaction && interaction.status !== "pending") {
+      const retiredOriginal = Boolean(interaction && interaction.status !== "pending")
+      let retiredAdvisory = false
+      if (!retiredOriginal && row.result_id) {
+        const advisoryInteraction = findInteraction(row.result_id)
+        if (advisoryInteraction && advisoryInteraction.status !== "pending") {
+          const outcome = db
+            .select({ result: ChannelIngressOutcomeTable.result })
+            .from(ChannelIngressOutcomeTable)
+            .where(eq(ChannelIngressOutcomeTable.request_id, row.occurrence))
+            .get()
+          retiredAdvisory = (outcome?.result as { kind?: unknown } | undefined)?.kind === "panel_response"
+        }
+      }
+      if (retiredOriginal || retiredAdvisory) {
         db.delete(delivery)
           .where(and(owner, eq(delivery.occurrence, row.occurrence), eq(delivery.status, "pending")))
           .run()

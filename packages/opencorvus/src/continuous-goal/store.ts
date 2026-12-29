@@ -1,3 +1,4 @@
+import { registerUnconditionalSessionAbortHandler } from "@/engine/cancellation-scope"
 import { Database, and, desc, eq, inArray, sql } from "@/storage/db"
 import { Instance } from "@/project/instance"
 import { setSessionTitleFromGoalInTransaction } from "@/session/first-message-title"
@@ -341,6 +342,8 @@ export function pauseChatContinuousGoalOnAbort(sessionID: string): boolean | und
     return true
   })
 }
+
+registerUnconditionalSessionAbortHandler(pauseChatContinuousGoalOnAbort)
 
 function renderContinuousGoalSystem(
   sessionID: string,

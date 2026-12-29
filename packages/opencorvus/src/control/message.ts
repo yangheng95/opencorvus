@@ -241,6 +241,9 @@ export namespace ControlMessage {
           const bound = identity ? bindMaterializedUserMessagePersistenceAuthority(message, {
             extra: { ...message.info.extra, controlRequest: identity }, inputFingerprint: message.inputFingerprint,
           }) : message
+          if (!reusable && input.allow_create !== false) {
+            await Instance.ensureRegistered()
+          }
           Database.immediateTransaction(db => {
             signal?.throwIfAborted()
             if (identity) {
@@ -306,8 +309,16 @@ export namespace ControlMessage {
   }
 
   export async function handle(raw: z.input<typeof ControlMessageInput>) {
-    const runResult = await run(await admit(raw))
-    if (runResult.type !== "completed") throw new Error("Non-streaming control message aborted unexpectedly")
+    const admission = await admit(raw)
+    const runResult = await run(admission)
+    if (runResult.type !== "completed") {
+      throw new ControlExecutionInterruptedError({
+        message: "Control message execution was interrupted before completion",
+        sessionID: admission.control.info.id,
+        reason: "aborted",
+        errorName: "ControlExecutionInterruptedError",
+      })
+    }
     return runResult.result
   }
 
@@ -329,7 +340,16 @@ export namespace ControlMessage {
   ) {
     if (!started) onEvent(PanelMessageStreamEvent.parse({ type: "start" }))
     const runResult = await run(admission, onEvent, options)
-    return runResult.type === "completed" ? runResult.result : undefined
+    if (runResult.type !== "completed") {
+      if (options.signal.aborted) return undefined
+      throw new ControlExecutionInterruptedError({
+        message: "Control message execution was interrupted before completion",
+        sessionID: admission.control.info.id,
+        reason: "aborted",
+        errorName: "ControlExecutionInterruptedError",
+      })
+    }
+    return runResult.result
   }
 }
 

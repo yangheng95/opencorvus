@@ -46,7 +46,7 @@ export function interactionNotice(input: {
 export function questionAnswers(payload: Record<string, unknown>, text: string) {
   if (payload.activity_reconciliation) return [[text.trim()]]
   const questions = questionsSchema.parse(payload.questions)
-  if (questions.length === 1 && !questions[0]!.multiple) return [[text.trim()]]
+  if (questions.length === 1 && !questions[0]!.multiple) return [[text]]
   const answers = z.array(Answer.min(1)).length(questions.length)
   try {
     return answers.parse(JSON.parse(text))

@@ -181,8 +181,9 @@ export namespace MemorySearch {
           WHERE memory_fts MATCH ${query} AND memory_fts.rowid = candidate.fts_rowid
         ) AS title_excerpt`
       : sql``
-    // A single match can be one of many chunks. Check the original file in the same read.
-    const coverageColumn = input.passageExcerpts && !fileResults
+    // A single match can be one of many chunks. Check the original file in the same read
+    // for both chunk and file result units so full_file vs excerpt coverage is consistent.
+    const coverageColumn = input.passageExcerpts
       ? sql`, NOT EXISTS (
           SELECT 1 FROM memory_chunk sibling
           WHERE sibling.file_id = mc.file_id AND likely(sibling.project_id = mc.project_id) AND sibling.id <> mc.id
@@ -209,7 +210,7 @@ export namespace MemorySearch {
     const final = rows.map(({ key, only_chunk, title_excerpt, excerpt, ...hit }): MemorySearchResult => {
       const content = hit.content.replace(/(?:\r?\n)+$/, "")
       const result: MemorySearchResult = { ...hit, content, scope: "project", key: key ?? undefined }
-      if (only_chunk !== undefined) result.onlyChunk = Boolean(only_chunk)
+      if (only_chunk !== undefined) result.onlyChunk = Boolean(only_chunk) && content === hit.content
       if (excerptMarkers && excerpt !== undefined) {
         if (excerpt.includes(excerptMarkers.start)) {
           // FTS5 highlights map against the persisted chunk text before display trimming.

@@ -1,6 +1,8 @@
 import { permissionDecision, permissionNotice, questionAnswers, interactionNotice } from "./interaction"
 import { type ChannelIngressEffect } from "../channel.sql"
 import { listInteractions } from "@/engine/store"
+import { validateAnswers } from "@/question/pending-lifecycle"
+import { Info as QuestionInfo } from "@/question/types"
 import z from "zod"
 import { find } from "./bindings"
 import type { ChannelIngressInput, ChannelDirectResult } from "./schema"
@@ -33,15 +35,21 @@ export function selectEffect(input: z.output<typeof ChannelIngressInput>): {
         interaction_id: pending.id,
       },
     }
-  if (pending.request_type === "question" && !questionAnswers(pending.payload, input.text))
-    return {
-      result: {
-        kind: "panel_response",
-        message: interactionNotice({ ...pending, requestType: "question" }),
-        task_id: pending.task_id,
-        interaction_id: pending.id,
-      },
+  if (pending.request_type === "question") {
+    const answers = questionAnswers(pending.payload, input.text)
+    if (!answers)
+      return {
+        result: {
+          kind: "panel_response",
+          message: interactionNotice({ ...pending, requestType: "question" }),
+          task_id: pending.task_id,
+          interaction_id: pending.id,
+        },
+      }
+    if (!pending.payload.activity_reconciliation) {
+      validateAnswers(z.array(QuestionInfo).parse(pending.payload.questions), answers, false)
     }
+  }
   return {
     effect: {
       kind: "interaction",
