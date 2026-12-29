@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
-import { MIN_SPLIT_RATIO, MAX_SPLIT_RATIO } from "../../store/right-dock"
+import { MIN_SPLIT_RATIO, MAX_SPLIT_RATIO, SPLIT_RATIO_PRECISION, quantizeSplitRatio } from "../../store/right-dock"
 import { currentUIScale } from "../../utils/layout-tokens"
 import type { RightDockProps } from "./model"
 
@@ -7,6 +7,14 @@ export type SplitRatioBounds = {
   readonly min: number
   readonly max: number
   readonly availablePx: number
+}
+
+function quantizeSplitMinBound(raw: number): number {
+  return Math.min(0.5, Math.max(MIN_SPLIT_RATIO, Math.ceil(raw * SPLIT_RATIO_PRECISION) / SPLIT_RATIO_PRECISION))
+}
+
+function quantizeSplitMaxBound(min: number, raw: number): number {
+  return Math.max(min, Math.min(MAX_SPLIT_RATIO, Math.floor(raw * SPLIT_RATIO_PRECISION) / SPLIT_RATIO_PRECISION))
 }
 
 export function clampStackedSplitRatio(
@@ -48,8 +56,8 @@ export function computePhysicalSplitBounds(
       return { min: MIN_SPLIT_RATIO, max: MAX_SPLIT_RATIO, availablePx: 0 }
     }
     const trackMin = 220 * scale
-    const min = Math.min(0.5, Math.max(MIN_SPLIT_RATIO, trackMin / available))
-    const max = Math.max(min, Math.min(MAX_SPLIT_RATIO, 1 - trackMin / available))
+    const min = quantizeSplitMinBound(trackMin / available)
+    const max = quantizeSplitMaxBound(min, 1 - trackMin / available)
     return { min, max, availablePx: available }
   }
   const totalHeight = rect.height
@@ -62,14 +70,14 @@ export function computePhysicalSplitBounds(
   }
   // Must match CSS: minmax(min(42%, calc(220px * var(--ui-scale))), var(--right-dock-split-*-fr))
   const cssTrackMin = Math.min(0.42 * totalHeight, 220 * scale)
-  const min = Math.min(0.5, Math.max(MIN_SPLIT_RATIO, cssTrackMin / available))
-  const max = Math.max(min, Math.min(MAX_SPLIT_RATIO, 1 - cssTrackMin / available))
+  const min = quantizeSplitMinBound(cssTrackMin / available)
+  const max = quantizeSplitMaxBound(min, 1 - cssTrackMin / available)
   return { min, max, availablePx: available }
 }
 
 export function clampSplitRatioToBounds(rawRatio: number, bounds: SplitRatioBounds): number {
-  if (!Number.isFinite(rawRatio)) return Math.min(bounds.max, Math.max(bounds.min, 0.5))
-  return Math.min(bounds.max, Math.max(bounds.min, rawRatio))
+  const quantized = Number.isFinite(rawRatio) ? quantizeSplitRatio(rawRatio) : 0.5
+  return Math.min(bounds.max, Math.max(bounds.min, quantized))
 }
 
 export function createSplitInteractions(

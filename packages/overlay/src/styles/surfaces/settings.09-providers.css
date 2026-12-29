@@ -384,9 +384,13 @@
 }
 .provider-auth-status {
   max-width: 100%;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  height: auto;
+  justify-content: flex-start;
+  text-align: start;
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  line-height: var(--ui-line-height-tight);
 }
 .provider-discovery-row .provider-auth-status[data-tone="accent"] {
   background: color-mix(in srgb, var(--info) 12%, var(--surface-inset));

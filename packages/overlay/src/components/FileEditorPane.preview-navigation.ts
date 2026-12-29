@@ -201,6 +201,9 @@ export function createPreviewNavigation(props: FileEditorPaneProps, state: Retur
 
   const jumpToDocumentSymbol = (symbol: DocumentSymbol) => {
     setOutlineOpen(false)
+    if (previewableFile() === "markdown") {
+      reportMarkdownSectionNavigation("found")
+    }
     if (textView() === "preview") {
       if (!switchTextView(previewableFile() === "markdown" ? "split" : "source")) return
     }

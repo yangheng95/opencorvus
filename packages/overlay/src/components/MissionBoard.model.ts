@@ -444,7 +444,12 @@ export function createMissionBoardModel(props: MissionBoardProps) {
 
   async function deleteMission(mission: MissionRecord, opener: HTMLButtonElement | undefined): Promise<void> {
     if (pendingAction() || deletion) return
-    const target = captureMissionDeletion(mission)
+    const project = projectContexts().get(projectDirectoryKey(mission.directory))
+    const target = captureMissionDeletion({
+      ...mission,
+      displayTitle: missionDisplayTitle(mission),
+      projectLabel: project?.label ?? missionDirectoryLabel(mission.directory),
+    })
     const lifetime = deletion = new AbortController()
     const current = () => mounted && !lifetime.signal.aborted && isApiAuthorityCurrent(target.authority)
     setActionError("")

@@ -421,3 +421,56 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+
+/* Keep CSV/table preview inside the pane boundary during split views and save
+   conflicts so the conflict actions and row 1 stay visible without forcing
+   outer pane scrolling below the fold. */
+.right-dock-body[data-split="true"] .file-editor-pane .file-editor-body:has(.file-editor-table-preview) {
+  min-height: calc(112px * var(--ui-scale));
+}
+
+.file-editor-pane:has(.file-editor-error) .file-editor-body:has(.file-editor-table-preview) {
+  min-height: calc(112px * var(--ui-scale));
+}
+
+@container file-editor-pane (max-height: 380px) {
+  .file-editor-pane:has(.file-editor-error) .file-editor-header {
+    padding-block: var(--ui-gap-3xs);
+    gap: 0;
+  }
+
+  .file-editor-pane:has(.file-editor-error) .file-editor-header .file-editor-meta {
+    display: none;
+  }
+
+  .file-editor-pane:has(.file-editor-error) .file-editor-text-toolbar {
+    padding-block: var(--ui-gap-3xs);
+  }
+
+  .file-editor-error.file-editor-compare-feedback {
+    padding: var(--ui-gap-xs) var(--ui-gap-sm);
+    gap: var(--ui-gap-3xs);
+    max-height: none;
+    overflow: visible;
+    font-size: var(--ui-font-caption);
+    line-height: var(--ui-line-height-tight);
+  }
+
+  .file-editor-error.file-editor-compare-feedback .oc-feedback__copy {
+    gap: var(--ui-gap-3xs);
+  }
+
+  .file-editor-error.file-editor-compare-feedback .oc-feedback__actions {
+    flex-wrap: wrap;
+    gap: var(--ui-gap-xs);
+  }
+
+  .file-editor-body:has(.file-editor-table-preview) .file-editor-table-preview .msg-artifact-table__toolbar {
+    padding: var(--ui-gap-3xs) var(--ui-gap-xs);
+    gap: var(--ui-gap-xs);
+  }
+
+  .file-editor-body:has(.file-editor-table-preview) .file-editor-table-preview .msg-artifact-table__scroll {
+    min-height: calc(68px * var(--ui-scale));
+  }
+}

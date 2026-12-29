@@ -6,8 +6,21 @@ export function captureMissionDeletion({
   directory,
   sessionID,
   title,
-}: Pick<MissionRecord, "missionID" | "directory" | "sessionID" | "title">) {
-  return Object.freeze({ authority: captureApiAuthority(), missionID, directory, sessionID, title })
+  displayTitle,
+  projectLabel,
+}: Pick<MissionRecord, "missionID" | "directory" | "sessionID" | "title"> & {
+  displayTitle?: string
+  projectLabel?: string
+}) {
+  return Object.freeze({
+    authority: captureApiAuthority(),
+    missionID,
+    directory,
+    sessionID,
+    title,
+    displayTitle: displayTitle?.trim() || title,
+    projectLabel: projectLabel?.trim() || "",
+  })
 }
 
 export type MissionDeletion = ReturnType<typeof captureMissionDeletion>

@@ -556,10 +556,22 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
                 </div>
               </Show>
             </div>
-            <span role="status" class="side-chat-status" data-connected={!creating() && connected()} data-running={running()}>
-              <span class="side-chat-status__dot" />
-              {creating() ? t("side_chat.creating") : !connected() ? t("side_chat.connecting") : running() ? t("side_chat.running") : t("side_chat.private")}
-            </span>
+            {(() => {
+              const statusLabel = () =>
+                creating()
+                  ? t("side_chat.creating")
+                  : !connected()
+                    ? t("side_chat.connecting")
+                    : running()
+                      ? t("side_chat.running")
+                      : t("side_chat.private")
+              return (
+                <span role="status" class="side-chat-status" data-connected={!creating() && connected()} data-running={running()}>
+                  <span class="side-chat-status__dot" />
+                  <span class="side-chat-status__text" title={statusLabel()}>{statusLabel()}</span>
+                </span>
+              )
+            })()}
             <Show
               when={running()}
               fallback={
