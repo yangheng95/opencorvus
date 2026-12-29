@@ -1,6 +1,7 @@
 import { For, Show, type Accessor } from "solid-js"
 import { MISSION_BOARD_LANES, type MissionBoardLane, type MissionRecord } from "../services/mission"
 import { projectDirectoryKey } from "../utils/project-directory"
+import type { DisambiguatedTitleParts } from "../utils/task-display-title"
 import { localeTag, t } from "../utils/i18n"
 import { MissionBoardCard, type MissionTask, type ProjectOption } from "./mission-card"
 import type { MissionDraftEditTarget } from "./MissionDraftEditDialog"
@@ -19,6 +20,7 @@ export function MissionBoardLanes(props: {
   canBrowse: boolean
   projects: ReadonlyMap<string, ProjectOption>
   missionDisplayTitle: (mission: MissionRecord) => string
+  missionDisplayTitleParts: (mission: MissionRecord) => DisambiguatedTitleParts
   pendingAction: Accessor<{ kind: "dispatch" | "delete"; missionID: string } | null>
   laneMissions: (lane: MissionBoardLane) => MissionRecord[]
   laneHeadings: Partial<Record<MissionBoardLane, HTMLHeadingElement>>
@@ -142,6 +144,7 @@ export function MissionBoardLanes(props: {
                       <MissionBoardCard
                         mission={mission}
                         displayTitle={props.missionDisplayTitle(mission)}
+                        displayTitleParts={props.missionDisplayTitleParts(mission)}
                         project={props.projects.get(projectDirectoryKey(mission.directory))}
                         siblingTitles={props.layout === "board" ? laneMissions(lane).map((item) => item.title) : undefined}
                         searchQuery={props.search}

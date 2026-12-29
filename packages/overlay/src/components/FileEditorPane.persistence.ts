@@ -4,7 +4,7 @@ import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from ".
 import { jsonArtifactTree } from "../services/json-artifact"
 import { parseJupyterNotebook } from "../services/jupyter-notebook"
 import {
-  bumpFileWorkbenchRevision, clearBlockedFileNavigation, fileEditorRevealRevision, fileEditorAdmissionPhase,
+  bumpFileWorkbenchRevision, clearBlockedFileNavigation, fileEditorAdmissionPhase,
   fileEditorReserved, observeFileEditorDiskChange,
 } from "../services/file-workbench"
 import { activeDirectory } from "../services/workspace"
@@ -32,7 +32,7 @@ export function createFilePersistence(
     draftRevision, isBusy, commitCell, detachedDraft, observationKey, loadedObservationKey, loadFailure,
     setAcceptedContent, setLoadedObservationKey, setError, textView, path, setTextView, bumpDraftRevision,
     setDraft, reloading, setReloading, contentTarget, previewableFile, setPendingDiskCheck, downloading, content,
-    retireDownload, setOutlineOpen, setOutlineQuery, setSaving, setLoading, setLoadFailure, revealFocusOrigin,
+    retireDownload, setOutlineOpen, setOutlineQuery, setSaving, setLoading, setLoadFailure, tabRevealRevision, revealFocusOrigin,
     originalDownloadOnly, previewImages, htmlDependencies, setPreviewRevision, advanceLoadGeneration,
     resetObservation,
   } = preview
@@ -127,7 +127,7 @@ export function createFilePersistence(
     const file = contentTarget()
     const authority = captureApiAuthority()
     const observed = observationKey()
-    const revealRevision = fileEditorRevealRevision()
+    const revealRevision = tabRevealRevision()
     const revealRequested = revealRevision !== previousRevealRevision
     const admissionActive = fileEditorAdmissionPhase() !== "idle"
     untrack(() => {
@@ -191,7 +191,7 @@ export function createFilePersistence(
         setLoading(false)
         const action = originalDownloadOnly() ? preview.refs.binaryDownloadButton : loadFailure() ? preview.refs.loadRetryButton : undefined
         if (
-          !revealRequested || fileEditorRevealRevision() !== revealRevision || fileEditorReserved() ||
+          !revealRequested || tabRevealRevision() !== revealRevision || fileEditorReserved() ||
           !action?.isConnected || !action.clientWidth || !action.clientHeight || !current()
         ) return
         const { activeElement, body } = action.ownerDocument

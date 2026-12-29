@@ -23,7 +23,7 @@ import { createFileMutations, descendantSuffix, fileQueryPath, isProjectFileForD
 export {
   type FileOperationScope, type FileEditorTarget, type FileDocumentOrigin, type OpenFileTab,
   type FileEditorNavigationOwner, type FileEditorCommitBoundary, type FileEditorCloseHandle,
-  type FileEditorClosePreparation, FileEditorAdmissionError,
+  type FileEditorClosePreparation, type FileEditorRevealState, FileEditorAdmissionError,
 } from "./file-workbench/tab-admission"
 
 export {
@@ -153,7 +153,7 @@ export const {
   fileEditorAdmissionPhase, fileEditorReserved, fileEditorNavigationBlockedTabID, fileEditorNavigationBlocked,
   clearBlockedFileNavigation, approveDestructiveDeleteTabs,
 } = admission
-const { fileEditorRevealRevision, bumpFileEditorRevealRevision } = admission
+const { fileEditorReveal, fileEditorRevealRevision, bumpFileEditorRevealRevision } = admission
 export const {
   fileEditorSplitOpenRequest, openFileEditor, openStoredDocument, openFileReference, returnToFileDocument,
   currentFileDocumentEntry, openSourceFileEditor,
@@ -322,6 +322,7 @@ export {
   recentFileTabIDs,
   fileWorkbenchRevision,
   workspaceFileChangeRevision,
+  fileEditorReveal,
   fileEditorRevealRevision,
   fileEditorDiskChangeRevision,
 }
@@ -336,7 +337,7 @@ export function revealFileTab(tabID: string): boolean {
   if (!openFileTabs().some((tab) => tab.id === tabID)) return false
   batch(() => {
     setActiveFileTabID(tabID)
-    bumpFileEditorRevealRevision()
+    bumpFileEditorRevealRevision({ tabID, split: false })
   })
   return true
 }

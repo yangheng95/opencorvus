@@ -2,7 +2,7 @@ import { createEffect, on, untrack } from "solid-js"
 import {
   activeFileTabID,
   fileEditorNavigationBlockedTabID,
-  fileEditorRevealRevision,
+  fileEditorReveal,
   selectFileTab,
 } from "./file-workbench"
 import { rightDockActiveTab } from "../store/right-dock"
@@ -19,11 +19,12 @@ export function bindRightDockFileTabSync(hooks: {
 }): void {
   createEffect(
     on(
-      fileEditorRevealRevision,
-      () => {
-        const activeID = activeFileTabID()
-        if (!activeID) return
-        hooks.onRevealFileTab(activeID)
+      fileEditorReveal,
+      (reveal) => {
+        if (reveal.revision === 0 || reveal.split) return
+        const targetID = reveal.tabID ?? activeFileTabID()
+        if (!targetID) return
+        hooks.onRevealFileTab(targetID)
       },
       { defer: true },
     ),

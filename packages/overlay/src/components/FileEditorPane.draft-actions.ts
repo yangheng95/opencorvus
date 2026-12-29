@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, 
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { showAppDialog } from "../services/app-dialog"
 import {
-  activeFileTabID, bumpFileWorkbenchRevision, uploadDroppedFiles, closeFileTab, fileEditorRevealRevision,
+  activeFileTabID, bumpFileWorkbenchRevision, uploadDroppedFiles, closeFileTab,
   fileEditorAdmissionPhase, fileEditorReserved, registerFileEditorBeforeNavigate,
   requestFileExplorerFolder, requestOpenFileDiskCheck, returnToFileDocument,
 } from "../services/file-workbench"
@@ -264,7 +264,7 @@ export function createFileDraftActions(
   const selection = createDocumentSelection(() => {
     const loaded = acceptedContent()
     return props.active() && loaded && ownsFileTarget(loaded.target) && isApiAuthorityCurrent(loaded.readerAuthority) &&
-      [props.tabID, loaded, draft(), textView(), markdownNavigation(), fileEditorRevealRevision()]
+      [props.tabID, loaded, draft(), textView(), markdownNavigation(), preview.tabRevealRevision()]
   })
   const markdownOutput = createMemo<DocumentOutputSource | undefined>(() => {
     const loaded = acceptedContent()
@@ -274,7 +274,7 @@ export function createFileDraftActions(
     const file = loaded.target
     const project = !file.attachment && !file.sourceAbsolutePath && file.directory === activeDirectory().trim()
     previewRevision()
-    fileEditorRevealRevision()
+    preview.tabRevealRevision()
     return {
       title: documentName(file.attachment?.filename ?? fileTitle()) || t("document.untitled"),
       markdown: draft(), revision: draftRevision(),

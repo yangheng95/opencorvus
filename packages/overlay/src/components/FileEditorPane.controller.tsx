@@ -19,7 +19,7 @@ export function createFileEditorPaneController(props: FileEditorPaneProps) {
     setPendingCell, contentTarget, content, loading, target, path, displayName, fileTitle, fileTitleLabel,
     pathClipboard, fileIdentityLabel, textContent, identityOf, missingLinkedSection, activeEditor,
     switchTextView, outlineOpen, setOutlineOpen, outlineQuery, setOutlineQuery, editorNavigation,
-    setEditorNavigation, setSelectionInfo, revealFocusOrigin, fileLocation, fullFileLocation,
+    setEditorNavigation, setSelectionInfo, tabRevealRevision, revealFocusOrigin, fileLocation, fullFileLocation,
     showFileLocation, folderTarget, revealRenderedDocument, toggleDocumentOutline, jumpToDocumentSymbol,
     textNavigationTarget, runTextNavigation, findInFile, replaceInFile, handleGoToLineShortcut,
     documentSymbols, filteredDocumentSymbols, htmlDependencies, downloading, setPdfNavigation,
@@ -104,7 +104,7 @@ export function createFileEditorPaneController(props: FileEditorPaneProps) {
     },
     navigation: {
       savedBaseline, outlineOpen, setOutlineOpen, outlineQuery, setOutlineQuery, editorNavigation,
-      setEditorNavigation, setSelectionInfo, revealFocusOrigin, fileLocation, fullFileLocation, showFileLocation,
+      setEditorNavigation, setSelectionInfo, tabRevealRevision, revealFocusOrigin, fileLocation, fullFileLocation, showFileLocation,
       folderTarget, revealRenderedDocument, toggleDocumentOutline, jumpToDocumentSymbol, textNavigationTarget,
       runTextNavigation, findInFile, replaceInFile, handleGoToLineShortcut, documentSymbols, filteredDocumentSymbols,
       activeBreadcrumbSymbol, returnToPreviousDocument, showContainingFolder, currentLineRefBadge,

@@ -24,7 +24,7 @@ export function MissionBoard(props: MissionBoardProps) {
   const {
     refs, search, setSearch, layout, setSelectedProjectKey, createOpen, setCreateOpen, setSavedDraftReceipt,
     pendingAction, actionError, setActionError, editingDraft, setEditingDraft, laneHeadings, projectContextID,
-    searchHintID, currentSavedDraftReceipt, missionDisplayTitle, projectContexts, editingDraftProjectLabel, projectOptions,
+    searchHintID, currentSavedDraftReceipt, missionDisplayTitle, missionDisplayTitleParts, projectContexts, editingDraftProjectLabel, projectOptions,
     selectedProject, projectDirectory, visibleMissions, hasAcceptedBoard, canBrowseSearchResults,
     searchNavigation, laneMissions, filtersActive, resetFilters, readBusy, showReadIssue, openCreateDialog,
     recordDraftSave, saveDraftEdit, refreshRead, retryRead, changeLayout, jumpToLane, dispatchMission,
@@ -234,6 +234,7 @@ export function MissionBoard(props: MissionBoardProps) {
         canBrowse={canBrowseSearchResults()} projects={projectContexts()} pendingAction={pendingAction}
         laneMissions={laneMissions} laneHeadings={laneHeadings} jumpToLane={jumpToLane}
         missionDisplayTitle={missionDisplayTitle}
+        missionDisplayTitleParts={missionDisplayTitleParts}
         viewportRef={(element) => { refs.lanesElement = element }}
         onKeyDown={searchNavigation.handleResultKeyDown}
         resetFilters={resetFilters} openCreateDialog={openCreateDialog}

@@ -121,8 +121,19 @@ interface TabAdmissionSnapshot {
   approvedRevision: number
 }
 
+export interface FileEditorRevealState {
+  readonly revision: number
+  readonly tabID: string | null
+  readonly split: boolean
+}
+
 export function createTabAdmission({ openFileTabs, fileEditorOwners, fileTargetForTab }: FileTabRegistry) {
-  const [fileEditorRevealRevision, setFileEditorRevealRevision] = createSignal(0)
+  const [fileEditorReveal, setFileEditorReveal] = createSignal<FileEditorRevealState>({
+    revision: 0,
+    tabID: null,
+    split: false,
+  })
+  const fileEditorRevealRevision = () => fileEditorReveal().revision
 
   const [blockedFileNavigation, setBlockedFileNavigation] = createSignal<{
     tabID: string
@@ -290,6 +301,7 @@ export function createTabAdmission({ openFileTabs, fileEditorOwners, fileTargetF
     authority: ApiAuthority
     boundary?: FileEditorCommitBoundary
     reveal?: boolean
+    revealTarget?: () => { tabID: string | null; split?: boolean } | null
     blockedTabID?: string
   }): Promise<boolean> {
     const blockedID = input.blockedTabID
@@ -319,7 +331,14 @@ export function createTabAdmission({ openFileTabs, fileEditorOwners, fileTargetF
       if (!result.handle.isCurrent()) return false
       batch(() => {
         result.handle.commit()
-        if (input.reveal) setFileEditorRevealRevision((value) => value + 1)
+        if (input.reveal) {
+          const target = input.revealTarget?.()
+          setFileEditorReveal((value) => ({
+            revision: value.revision + 1,
+            tabID: target ? target.tabID : null,
+            split: Boolean(target?.split),
+          }))
+        }
       })
       return true
     } finally {
@@ -327,13 +346,17 @@ export function createTabAdmission({ openFileTabs, fileEditorOwners, fileTargetF
     }
   }
 
-  function bumpFileEditorRevealRevision(): void {
-    setFileEditorRevealRevision((value) => value + 1)
+  function bumpFileEditorRevealRevision(target?: { tabID?: string | null; split?: boolean }): void {
+    setFileEditorReveal((value) => ({
+      revision: value.revision + 1,
+      tabID: target?.tabID ?? null,
+      split: Boolean(target?.split),
+    }))
   }
 
   return {
     prepareFileTabsAdmission, runTabAdmission, assertFileEditorAvailable, fileEditorReserved,
-    fileEditorAdmissionPhase, fileEditorRevealRevision, bumpFileEditorRevealRevision,
+    fileEditorAdmissionPhase, fileEditorReveal, fileEditorRevealRevision, bumpFileEditorRevealRevision,
     fileEditorNavigationBlockedTabID, fileEditorNavigationBlocked,
     clearBlockedFileNavigation, approveDestructiveDeleteTabs,
   }

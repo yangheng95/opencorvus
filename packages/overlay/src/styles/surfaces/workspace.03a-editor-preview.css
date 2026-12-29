@@ -180,14 +180,22 @@
 }
 
 @container file-editor-body (max-height: 340px) {
-  .file-editor-table-preview {
-    overflow-y: auto;
-    overflow-x: hidden;
+  .file-editor-table-preview .msg-artifact-table__toolbar {
+    padding: calc(2px * var(--ui-scale)) var(--ui-gap-xs);
+    --oc-input-height: calc(24px * var(--ui-scale));
+    --oc-button-height: calc(24px * var(--ui-scale));
+  }
+
+  .file-editor-table-preview .msg-artifact-table__footer-notes,
+  .file-editor-table-preview .msg-artifact-table__pagination {
+    padding: calc(2px * var(--ui-scale)) var(--ui-gap-xs);
+    --oc-button-height: calc(22px * var(--ui-scale));
   }
 
   .file-editor-table-preview .msg-artifact-table__scroll {
-    flex: 0 0 auto;
-    min-height: calc(136px * var(--ui-scale));
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: auto;
   }
 }
 

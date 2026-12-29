@@ -2,7 +2,6 @@ import { Match, Show, Suspense, Switch } from "solid-js"
 import {
   fileEditorAdmissionPhase,
   fileEditorReserved,
-  fileEditorRevealRevision,
   workspaceJsonTreeStateKey,
 } from "../services/file-workbench"
 import { OfficePreview } from "./OfficePreview"
@@ -58,6 +57,7 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
       setEditorNavigation,
       setSelectionInfo,
       addSelectionOrFileToChat,
+      tabRevealRevision,
       revealFocusOrigin,
       folderTarget,
       revealRenderedDocument,
@@ -158,8 +158,8 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
             target={page().target}
             resourceID={page().resourceID}
             authority={page().authority}
-            claimReturnFocus={(frame) => ownsRenderedPreview(frame) && claimPreviewFocus(frame, fileEditorRevealRevision())}
-            revealRevision={fileEditorRevealRevision()}
+            claimReturnFocus={(frame) => ownsRenderedPreview(frame) && claimPreviewFocus(frame, tabRevealRevision())}
+            revealRevision={tabRevealRevision()}
             refresh={previewRevision()}
             dependencies={htmlDependencies}
             read={readFileContent}
@@ -273,7 +273,7 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
                 value={draft()}
                 path={path()}
                 lineRange={target()?.range}
-                revealRevision={fileEditorRevealRevision()}
+                revealRevision={tabRevealRevision()}
                 revealFocusOrigin={revealFocusOrigin()}
                 ariaLabel={fileIdentityLabel()}
                 onValueChange={updateDraft}

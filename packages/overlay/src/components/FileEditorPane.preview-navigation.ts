@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import { base64ToUint8 } from "@opencorvus-ai/transport-protocol"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
-import { activeFileTabID, fileEditorRevealRevision, fileEditorReserved } from "../services/file-workbench"
+import { activeFileTabID, fileEditorReserved } from "../services/file-workbench"
 import { downloadBlob } from "../services/file-download"
 import { t } from "../utils/i18n"
 import { closeArtifactWorkspace } from "../utils/top-layer"
@@ -23,7 +23,7 @@ export function createPreviewNavigation(props: FileEditorPaneProps, state: Retur
   const {
     ownsFileTarget, draft, saving, reloading, downloading, textView, setTextView, outlineOpen, setOutlineOpen,
     setOutlineQuery, editorNavigation, setError, draftRevision, commitCell, markdownPreview, markdownNavigation,
-    setMarkdownOutlineOpen, acceptedContent, content, loading, target, revealFocusOrigin, fileTitle,
+    setMarkdownOutlineOpen, acceptedContent, content, loading, target, tabRevealRevision, revealFocusOrigin, fileTitle,
     textContent, previewableFile, tableFormat, markdownSplitVisible, previewVisible, markdownPreviewVisible,
     imageSource, pdfSource, jsonPreviewPayload, svgPreviewUrl, writable, identityOf, officeSource, zipSource,
     decodeFailureEncoding, originalDownloadFailure, downloadable,
@@ -103,7 +103,7 @@ export function createPreviewNavigation(props: FileEditorPaneProps, state: Retur
       preview && preview === jsonTreeContainer()
         ? (preview.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"], [role="treeitem"], input') ?? undefined)
         : preview
-    if (focusTarget && ownsRenderedPreview(focusTarget) && claimPreviewFocus(focusTarget, fileEditorRevealRevision())) {
+    if (focusTarget && ownsRenderedPreview(focusTarget) && claimPreviewFocus(focusTarget, tabRevealRevision())) {
       focusTarget.focus({ preventScroll: true })
     }
   })
@@ -112,10 +112,10 @@ export function createPreviewNavigation(props: FileEditorPaneProps, state: Retur
     const position = target()?.documentPosition
     const readingPosition = previewVisible() ? previewReadingPosition : undefined
     if (!fragment && !position && !readingPosition) return
-    const revision = fileEditorRevealRevision()
+    const revision = tabRevealRevision()
     return (revealSection) => {
       const preview = markdownPreview()
-      if (!preview || revision !== fileEditorRevealRevision() || !previewVisible() || !ownsRenderedPreview(preview)) return
+      if (!preview || revision !== tabRevealRevision() || !previewVisible() || !ownsRenderedPreview(preview)) return
       if (readingPosition && readingPosition === previewReadingPosition) {
         previewReadingPosition = undefined
         if (readingPosition.revealRevision === revision && readingPosition.draftRevision === draftRevision()) {
@@ -136,20 +136,20 @@ export function createPreviewNavigation(props: FileEditorPaneProps, state: Retur
   })
   const missingLinkedSection = () => {
     const miss = linkedSectionMiss()
-    return miss?.revision === fileEditorRevealRevision() && miss.text === draft()
+    return miss?.revision === tabRevealRevision() && miss.text === draft()
   }
   createEffect(() => {
     if (!markdownPreviewVisible() || !markdownNavigation()) setMarkdownOutlineOpen(false)
   })
   createEffect(() => {
-    fileEditorRevealRevision()
+    tabRevealRevision()
     if (previewFocusTarget() && resourceReady() && !fileEditorReserved()) revealPreview.schedule()
     else revealPreview.cancel()
   })
   const lazyDomPreviewActive = () =>
     Boolean((previewVisible() && (tableFormat() || previewableFile() === "notebook")) || zipSource())
   createEffect(() => {
-    const revision = fileEditorRevealRevision()
+    const revision = tabRevealRevision()
     if (!lazyDomPreviewActive() || !resourceReady() || fileEditorReserved()) return
     if (previewRevealedRevision === revision) return
     if (previewFocusTarget()) {
@@ -178,7 +178,7 @@ export function createPreviewNavigation(props: FileEditorPaneProps, state: Retur
     if (view === "source" && markdownPreviewVisible()) {
       const preview = markdownPreview()
       if (preview && ownsRenderedPreview(preview)) {
-        previewReadingPosition = { scrollTop: preview.scrollTop, revealRevision: fileEditorRevealRevision(), draftRevision: draftRevision() }
+        previewReadingPosition = { scrollTop: preview.scrollTop, revealRevision: tabRevealRevision(), draftRevision: draftRevision() }
       }
     }
     setTextView(view)

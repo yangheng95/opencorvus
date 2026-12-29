@@ -133,6 +133,11 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
 
     pane.terminal.attachCustomKeyEventHandler((event) => {
       if (event.type !== "keydown" || isImeKeyboardEvent(event)) return true
+      // Once the terminal process is no longer live (e.g., exited), release plain
+      // Tab/Shift+Tab so keyboard users traverse straight to the exit-banner controls.
+      if (event.key === "Tab" && !event.ctrlKey && !event.metaKey && !event.altKey && status() !== "running") {
+        return false
+      }
       const mod = event.ctrlKey || event.metaKey
       const key = event.key.toLowerCase()
       if (event.ctrlKey && event.shiftKey && !event.altKey && event.code === "Digit5") return false
@@ -219,6 +224,12 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
       return true
     })
     pane.terminal.open(pane.viewportHost)
+    createEffect(() => {
+      const interactive = status() === "running" || status() === "starting"
+      const textarea = pane.terminal?.textarea
+      if (!textarea) return
+      textarea.tabIndex = interactive ? 0 : -1
+    })
     createEffect(() => localizeTerminal(pane.terminal, undefined, props.split ? paneDisplayTitle() : undefined))
     applyTerminalTheme()
     stopThemeObserver = observeAppliedTheme(() => {

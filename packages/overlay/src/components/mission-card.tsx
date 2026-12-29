@@ -1,5 +1,5 @@
 import { createMemo, createUniqueId, For, Show } from "solid-js"
-import { disambiguatedTaskTitle } from "../utils/task-display-title"
+import { buildDisambiguatedTitleParts, type DisambiguatedTitleParts } from "../utils/task-display-title"
 import { missionTaskCounts, type MissionRecord, type MissionTask } from "../services/mission-board"
 import { missionSearchParts } from "../services/mission"
 import { workLedgerProject } from "../services/work-ledger"
@@ -42,6 +42,7 @@ export { missionSearchParts }
 export function MissionBoardCard(props: {
   mission: MissionRecord
   displayTitle?: string
+  displayTitleParts?: DisambiguatedTitleParts
   project: ProjectOption | undefined
   siblingTitles?: readonly string[]
   searchQuery: string
@@ -84,16 +85,22 @@ export function MissionBoardCard(props: {
     }),
   )
   const remainingTasks = createMemo(() => Math.max(0, props.mission.tasks.length - MISSION_TASK_PREVIEW_LIMIT))
+  const taskTitlePartsMap = createMemo(() => buildDisambiguatedTitleParts(props.mission.tasks))
+  const taskTitleParts = (task: MissionTask): DisambiguatedTitleParts =>
+    taskTitlePartsMap().get(task.id) ?? { base: task.title || task.id, full: task.title || task.id }
   const taskPreview = createMemo(() => {
     const tasks = props.mission.tasks
     const terms = splitSearchTerms(props.searchQuery)
     if (terms.length === 0) return tasks.slice(0, MISSION_TASK_PREVIEW_LIMIT)
-    const parentParts = missionSearchParts(props.mission, props.project?.label)
+    const parentParts = [
+      ...missionSearchParts(props.mission, props.project?.label),
+      props.displayTitleParts?.full ?? props.displayTitle ?? props.mission.title,
+    ]
     const childTerms = [...new Set(terms)].filter((term) => !matchesSearchParts(term, parentParts))
     if (childTerms.length === 0) return tasks.slice(0, MISSION_TASK_PREVIEW_LIMIT)
     return tasks
       .map((task, index) => {
-        const parts = [task.title, task.description]
+        const parts = [task.id, task.title, taskTitleParts(task).full, task.description]
         const matchCount = childTerms.filter((term) => matchesSearchParts(term, parts)).length
         return { task, index, matchCount }
       })
@@ -101,20 +108,23 @@ export function MissionBoardCard(props: {
       .slice(0, MISSION_TASK_PREVIEW_LIMIT)
       .map(({ task }) => task)
   })
-  const taskDisplayTitle = (task: MissionTask) => disambiguatedTaskTitle(task, props.mission.tasks)
   const blockedOutcome = createMemo(() => {
     const outcome = props.mission.outcome
     return outcome?.kind === "blocked" ? outcome : undefined
   })
   const summaryLines = createMemo(() => missionCardSummaryLines(props.mission, props.searchQuery))
-  const resolvedTitle = createMemo(() => props.displayTitle ?? props.mission.title)
-  const displayTitle = createMemo(() => {
-    const full = resolvedTitle()
-    const baseShort = missionCardDisplayTitle(props.mission.title, props.siblingTitles ?? [])
-    if (full === props.mission.title) return baseShort
-    const suffix = full.slice(props.mission.title.length)
-    return `${baseShort}${suffix}`
+  const resolvedTitleParts = createMemo<DisambiguatedTitleParts>(() => {
+    if (props.displayTitleParts) return props.displayTitleParts
+    const full = props.displayTitle ?? props.mission.title
+    if (full === props.mission.title) return { base: props.mission.title, full }
+    const suffix = full.slice(props.mission.title.length).trim()
+    return { base: props.mission.title, ...(suffix ? { suffix } : {}), full }
   })
+  const resolvedTitle = createMemo(() => resolvedTitleParts().full)
+  const displayTitleBase = createMemo(() =>
+    missionCardDisplayTitle(resolvedTitleParts().base, props.siblingTitles ?? []),
+  )
+  const displayTitleSuffix = createMemo(() => resolvedTitleParts().suffix)
 
   return (
     <ContextMenu.Root>
@@ -145,7 +155,17 @@ export function MissionBoardCard(props: {
             if (!props.actionBusy) props.onOpen()
           }}
         >
-          <strong id={titleID} class="mission-board-card__title">{displayTitle()}</strong>
+          <strong id={titleID} class="mission-board-card__title">
+            <span class="mission-board-card__title-base">{displayTitleBase()}</span>
+            <Show when={displayTitleSuffix()}>
+              {(suffix) => (
+                <>
+                  {" "}
+                  <span class="mission-board-card__title-suffix">{suffix()}</span>
+                </>
+              )}
+            </Show>
+          </strong>
           <span class="mission-board-card__project" title={props.mission.directory}>
             <Icon name="folder" size="compact" />
             <span id={projectNameID}>{props.project?.label}</span>
@@ -210,7 +230,8 @@ export function MissionBoardCard(props: {
             <span class="mission-board-card__tasks-label">{t("mission_board.child_tasks")}</span>
             <For each={taskPreview()}>
               {(task) => {
-                const displayTitle = () => taskDisplayTitle(task)
+                const parts = () => taskTitleParts(task)
+                const displayTitle = () => parts().full
                 return (
                 <Button
                   type="button"
@@ -232,7 +253,17 @@ export function MissionBoardCard(props: {
                     if (!props.actionBusy) props.onOpenTask(task)
                   }}
                 >
-                  <span class="mission-board-card__task-title">{displayTitle()}</span>
+                  <span class="mission-board-card__task-title">
+                    <span class="mission-board-card__task-title-base">{parts().base}</span>
+                    <Show when={parts().suffix}>
+                      {(suffix) => (
+                        <>
+                          {" "}
+                          <span class="mission-board-card__task-title-suffix">{suffix()}</span>
+                        </>
+                      )}
+                    </Show>
+                  </span>
                   <span class="mission-board-card__task-meta">
                     <Show when={task.latestTurnFailed}>
                       <Badge size="sm" tone="danger">{t("permissions.event.execution_failed")}</Badge>

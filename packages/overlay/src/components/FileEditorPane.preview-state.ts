@@ -13,7 +13,7 @@ import {
   createDocumentReads, shareResourceRead, type SharedResourceRead,
 } from "../services/shared-resource-read"
 import {
-  currentFileDocumentEntry, fileEditorDiskChangeRevision, fileEditorRevealRevision, fileEditorReserved,
+  currentFileDocumentEntry, fileEditorDiskChangeRevision, fileEditorReveal, fileEditorReserved,
   fileTargetForTab, type FileContent, type FileEditorTarget,
 } from "../services/file-workbench"
 import { classifyResource } from "../utils/resource-classification"
@@ -127,8 +127,16 @@ export function createPreviewState(props: FileEditorPaneProps) {
     authority: ReturnType<typeof captureApiAuthority>
     previewPaths?: readonly string[]
   }>()
+  // Bind explicit reveal revisions strictly to this tab so opening another file
+  // in a split pane never re-reveals or steals focus back to an existing pane.
+  const tabRevealRevision = createMemo((previous: number) => {
+    const reveal = fileEditorReveal()
+    if (reveal.revision === 0) return 0
+    if (reveal.tabID === null || reveal.tabID === props.tabID) return reveal.revision
+    return previous
+  }, 0)
   const revealFocusOrigin = createMemo(() => {
-    fileEditorRevealRevision()
+    tabRevealRevision()
     return document.activeElement
   })
   const path = createMemo(() => target()?.path ?? "")
@@ -251,7 +259,7 @@ export function createPreviewState(props: FileEditorPaneProps) {
     }
   })
   createEffect(() => {
-    fileEditorRevealRevision()
+    tabRevealRevision()
     if (target()?.range) {
       if (!fileEditorReserved() && untrack(commitCell)) setTextView("source")
     }
@@ -466,7 +474,7 @@ export function createPreviewState(props: FileEditorPaneProps) {
     imagePreviewTrigger, setImagePreviewTrigger, pdfNavigation, setPdfNavigation, jsonTreeContainer,
     setJsonTreeContainer, officeStage, setOfficeStage, contentTarget, acceptedContent, setAcceptedContent,
     content, loadedObservationKey, setLoadedObservationKey, observationKey, loading, setLoading, target,
-    pendingDiskCheck, setPendingDiskCheck, revealFocusOrigin, path, displayName, fileTitle, fileTitleLabel,
+    pendingDiskCheck, setPendingDiskCheck, tabRevealRevision, revealFocusOrigin, path, displayName, fileTitle, fileTitleLabel,
     fileLocation, fullFileLocation, pathClipboard, fileIdentityLabel, textContent, previewableFile, tableFormat,
     markdownSplitVisible, previewVisible, markdownPreviewVisible, documentSymbols, filteredDocumentSymbols,
     htmlPage, readImage, previewImages, imageSource, mediaKind, mediaSource, mediaFailure, pdfSource,

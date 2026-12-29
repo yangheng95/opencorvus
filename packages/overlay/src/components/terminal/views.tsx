@@ -42,9 +42,11 @@ export function TerminalPanel(props: TerminalPanelProps) {
     })
   }
   const minTrack = (index: 0 | 1) => {
-    if (wide() || !paneSearchOpen()[index]) return "0"
-    const both = paneSearchOpen()[0] && paneSearchOpen()[1]
-    return `min(${both ? "48%" : "68%"}, calc(88px * var(--ui-scale)))`
+    if (wide()) return "0"
+    if (paneSearchOpen()[index]) {
+      return `calc(88px * var(--ui-scale))`
+    }
+    return `calc(54px * var(--ui-scale))`
   }
 
   const pane = (index: 0 | 1) => (

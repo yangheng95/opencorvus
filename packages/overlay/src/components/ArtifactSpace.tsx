@@ -419,7 +419,7 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
                           selected={selectedID() === item().id}
                           pinBusy={pinBusy()}
                           downloadBusy={downloadBusy()}
-                          pinDisambiguator={pinDisambiguators().get(item().id)}
+                          pinDisambiguator={item().disambiguator ?? pinDisambiguators().get(item().id)}
                           onSelect={handleSelectItem}
                           onTogglePin={(entry) => void handleTogglePin(entry)}
                           onDownload={(entry) => void handleDownload(entry)}

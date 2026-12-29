@@ -464,7 +464,20 @@ body {
 }
 
 .mission-board-card__title {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.35em;
+  min-width: 0;
+  color: var(--text-strong);
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-strong);
+  line-height: var(--ui-line-height-tight);
+}
+
+.mission-board-card__title-base {
   display: -webkit-box;
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   /* Clamped text needs a break strategy: an English title carrying a URL or
    * a long path has no break opportunity, overflows the line, and is clipped
@@ -472,19 +485,16 @@ body {
    * showed in the English locale. Every other clamped block in the tree sets
    * one of these. */
   overflow-wrap: anywhere;
-  color: var(--text-strong);
-  font-size: var(--ui-font-body);
-  font-weight: var(--ui-font-weight-strong);
-  line-height: var(--ui-line-height-tight);
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
 }
 
-.mission-board-card:focus-within .mission-board-card__title {
-  display: block;
-  -webkit-line-clamp: unset;
-  line-clamp: unset;
+.mission-board-card__title-suffix {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-weight: var(--ui-font-weight-medium);
 }
 
 .mission-board-card__project {
@@ -601,6 +611,14 @@ body {
 }
 
 .mission-board-card__task-title {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.35em;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.mission-board-card__task-title-base {
   display: -webkit-box;
   flex: 1 1 auto;
   min-width: 0;
@@ -609,6 +627,13 @@ body {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
+}
+
+.mission-board-card__task-title-suffix {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-weight: var(--ui-font-weight-medium);
 }
 
 .mission-board-card__task-meta {
@@ -734,6 +759,10 @@ body {
   display: block;
   grid-column: 1 / 3;
   grid-row: 1;
+}
+
+.mission-board[data-layout="list"] .mission-board-card__title-base {
+  display: inline;
   overflow: visible;
   -webkit-line-clamp: unset;
   line-clamp: unset;
@@ -795,6 +824,10 @@ body {
 .mission-board[data-layout="list"] .mission-board-card__task-title {
   display: block;
   flex: 1 1 auto;
+}
+
+.mission-board[data-layout="list"] .mission-board-card__task-title-base {
+  display: inline;
   overflow: visible;
   -webkit-line-clamp: unset;
   line-clamp: unset;

@@ -186,6 +186,12 @@
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
 
+.terminal-panel__panes[data-wide="false"] {
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+}
+
 .terminal-panel__pane {
   container: terminal-pane / size;
   display: flex;
@@ -218,6 +224,7 @@
 }
 
 .terminal-panel__pane-header {
+  flex: 0 0 auto;
   min-height: var(--oc-density-chip-height);
   padding-inline: var(--ui-gap-md) var(--ui-gap-sm);
   color: var(--text-muted);

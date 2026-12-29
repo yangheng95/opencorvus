@@ -7,7 +7,7 @@ import { missionBoardStore, reloadMissionBoard, resolvePendingMissionDraftReceip
 import { formatErrorDetails } from "../services/diagnostics"
 import { distinctProjectDirectories } from "../services/work-ledger"
 import { projectDirectoryKey, projectDirectoryHints, projectDirectoryLabel, projectNameWithDirectoryHint } from "../utils/project-directory"
-import { buildDisambiguatedTaskTitles } from "../utils/task-display-title"
+import { buildDisambiguatedTitleParts, type DisambiguatedTitleParts } from "../utils/task-display-title"
 import { t } from "../utils/i18n"
 import { type MissionCreateRequest, type MissionManualCreateRequest } from "./MissionCreateDialog"
 import { matchesSearchTerms } from "../services/text-search"
@@ -87,21 +87,23 @@ export function createMissionBoardModel(props: MissionBoardProps) {
     if (!receipt || !isApiAuthorityCurrent(receipt.authority)) return null
     return resolvePendingMissionDraftReceipt(receipt)
   })
-  const missionDisplayTitles = createMemo(() =>
-    buildDisambiguatedTaskTitles(
+  const missionDisplayTitlePartsMap = createMemo(() =>
+    buildDisambiguatedTitleParts(
       missionBoardStore.records.map((mission) => ({ id: mission.missionID, title: mission.title })),
     ),
   )
-  const missionDisplayTitle = (mission: { missionID?: string; sessionID?: string; title: string }): string => {
+  const missionDisplayTitleParts = (mission: { missionID?: string; sessionID?: string; title: string }): DisambiguatedTitleParts => {
     if (mission.missionID) {
-      return missionDisplayTitles().get(mission.missionID) ?? mission.title
+      return missionDisplayTitlePartsMap().get(mission.missionID) ?? { base: mission.title, full: mission.title }
     }
     if (mission.sessionID) {
       const record = missionBoardStore.records.find((item) => item.sessionID === mission.sessionID)
-      if (record) return missionDisplayTitles().get(record.missionID) ?? mission.title
+      if (record) return missionDisplayTitlePartsMap().get(record.missionID) ?? { base: mission.title, full: mission.title }
     }
-    return mission.title
+    return { base: mission.title, full: mission.title }
   }
+  const missionDisplayTitle = (mission: { missionID?: string; sessionID?: string; title: string }): string =>
+    missionDisplayTitleParts(mission).full
   createEffect(() => {
     if (savedDraftReceipt() && !currentSavedDraftReceipt()) setSavedDraftReceipt(null)
   })
@@ -153,9 +155,16 @@ export function createMissionBoardModel(props: MissionBoardProps) {
     return missionBoardStore.records.filter((mission) => {
       const key = projectDirectoryKey(mission.directory)
       if (selectedKey && key !== selectedKey) return false
+      const taskTitleParts = buildDisambiguatedTitleParts(mission.tasks)
       return matchesSearchTerms(query, [
         ...missionSearchParts(mission, projects.get(key)?.label),
-        ...mission.tasks.flatMap((task) => [task.title, task.description]),
+        missionDisplayTitle(mission),
+        ...mission.tasks.flatMap((task) => [
+          task.id,
+          task.title,
+          taskTitleParts.get(task.id)?.full ?? task.title,
+          task.description,
+        ]),
       ])
     })
   })
@@ -484,7 +493,7 @@ export function createMissionBoardModel(props: MissionBoardProps) {
   return {
     refs, search, setSearch, layout, setSelectedProjectKey, createOpen, setCreateOpen, setSavedDraftReceipt,
     pendingAction, actionError, setActionError, editingDraft, setEditingDraft, laneHeadings, projectContextID,
-    searchHintID, currentSavedDraftReceipt, missionDisplayTitle, projectContexts, editingDraftProjectLabel, projectOptions,
+    searchHintID, currentSavedDraftReceipt, missionDisplayTitle, missionDisplayTitleParts, projectContexts, editingDraftProjectLabel, projectOptions,
     selectedProject, projectDirectory, visibleMissions, hasAcceptedBoard, canBrowseSearchResults,
     searchNavigation, laneMissions, filtersActive, resetFilters, readBusy, showReadIssue, openCreateDialog,
     recordDraftSave, saveDraftEdit, refreshRead, retryRead, changeLayout, jumpToLane, dispatchMission,

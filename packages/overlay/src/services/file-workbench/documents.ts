@@ -146,15 +146,18 @@ export function createFileDocuments(
         authority,
         boundary,
         reveal,
+        revealTarget: () => ({ tabID: existing.id, split: openInSplit }),
         blockedTabID: existing.id,
       })
     }
 
+    let createdID: string | null = null
     return runTabAdmission({
       affectedTabIDs: [],
       needsDecision: false,
       apply: () => {
         const id = `file:${randomUUID()}`
+        createdID = id
         setOpenFileTabs((current) => [...current, { id, target }])
         if (openInSplit) {
           if (!activeFileTabID()) setActiveFileTabID(id)
@@ -166,6 +169,7 @@ export function createFileDocuments(
       authority,
       boundary,
       reveal,
+      revealTarget: () => ({ tabID: createdID, split: openInSplit }),
     })
   }
 
@@ -215,6 +219,7 @@ export function createFileDocuments(
       authority,
       boundary,
       reveal,
+      revealTarget: () => ({ tabID: activeFileTabID(), split: false }),
       blockedTabID: tabID,
     })
   }

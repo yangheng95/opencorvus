@@ -550,14 +550,36 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item)
   min-width: 0;
 }
 
+.artifact-space-card__title-row {
+  min-width: 0;
+}
+
 .artifact-space-card__title-row strong {
-  display: block;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35em;
+  max-width: 100%;
+  min-width: 0;
   font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-strong);
   color: var(--text);
   white-space: nowrap;
   overflow: hidden;
+}
+
+.artifact-space-card__title-base {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.artifact-space-card__title-suffix {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-weight: var(--ui-font-weight-medium);
 }
 
 .artifact-space-card__meta-row {

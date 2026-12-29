@@ -313,6 +313,11 @@
   min-height: calc(72px * var(--ui-scale));
 }
 
+.file-editor-body:has(.file-editor-table-preview),
+.right-dock-body[data-split="true"] .file-editor-body:has(.file-editor-table-preview) {
+  min-height: calc(204px * var(--ui-scale));
+}
+
 .file-editor-body[data-md-split="true"] {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
