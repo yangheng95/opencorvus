@@ -501,16 +501,35 @@ export function createOfficePreview(props: {
           if (!canvas) return undefined
           const canvasRect = canvas.getBoundingClientRect()
           if (canvasRect.height <= 0) return undefined
-          const areas = active.selectionState?.areas ?? rangeContext.selection.areas
+          const selectionState = active.selectionState ?? rangeContext.selection
+          const endpoints = selectionState.areas.flatMap((area) => {
+            switch (area.kind) {
+              case "cells":
+                return [
+                  { row: area.top, col: area.left },
+                  { row: area.bottom, col: area.right },
+                ]
+              case "rows":
+                return [
+                  { row: area.firstRow, col: selectionState.activeCell.col },
+                  { row: area.lastRow, col: selectionState.activeCell.col },
+                ]
+              case "columns":
+                return [
+                  { row: selectionState.activeCell.row, col: area.firstColumn },
+                  { row: selectionState.activeCell.row, col: area.lastColumn },
+                ]
+              case "sheet":
+                return [selectionState.activeCell]
+            }
+          })
           let minTop = Infinity
           let maxBottom = -Infinity
-          for (const area of areas) {
-            for (const endpoint of [area.start, area.end]) {
-              const rect = active.getCellViewportRect(endpoint)
-              if (!rect) continue
-              minTop = Math.min(minTop, canvasRect.top + rect.y)
-              maxBottom = Math.max(maxBottom, canvasRect.top + rect.y + rect.height)
-            }
+          for (const endpoint of endpoints) {
+            const rect = active.getCellViewportRect(endpoint)
+            if (!rect) continue
+            minTop = Math.min(minTop, canvasRect.top + rect.y)
+            maxBottom = Math.max(maxBottom, canvasRect.top + rect.y + rect.height)
           }
           if (!Number.isFinite(minTop) || !Number.isFinite(maxBottom)) return undefined
           return { top: minTop, bottom: maxBottom }
