@@ -204,8 +204,8 @@ export const CreateInput = z
         "When true and `name` is supplied, return the existing worktree only when `isValid()` confirms its `.git` linkage and `git worktree list` registration. " +
           "A resumed dispatch can continue in its verified Session worktree. Conflicting or unobservable ownership is preserved and reported.",
       ),
-    taskID: Identifier.canonicalSchema("task").optional(),
-    sessionID: Identifier.canonicalSchema("session").optional(),
+    taskID: z.string().optional(),
+    sessionID: z.string().optional(),
   })
   .strict()
   .superRefine((value, context) => {
@@ -213,6 +213,21 @@ export const CreateInput = z
       context.addIssue({
         code: "custom",
         message: "Task-scoped worktrees require both taskID and sessionID",
+      })
+      return
+    }
+    if (value.taskID !== undefined && !Identifier.canonicalSchema("task").safeParse(value.taskID).success) {
+      context.addIssue({
+        code: "custom",
+        path: ["taskID"],
+        message: "Invalid taskID",
+      })
+    }
+    if (value.sessionID !== undefined && !Identifier.canonicalSchema("session").safeParse(value.sessionID).success) {
+      context.addIssue({
+        code: "custom",
+        path: ["sessionID"],
+        message: "Invalid sessionID",
       })
     }
   })
