@@ -1,9 +1,10 @@
 import { AttachmentStore } from "@/storage/attachment-store"
 import { Attachment, safeMetadata, Snapshot, sanitizeText, Entry, insertEntry } from "../project-memory-entry"
 import { Message } from "@/session/message"
+import { CompactionHandoff } from "@/session/compaction-handoff"
 import z from "zod"
 import { MessageTable, PartTable, SessionTable } from "@/session/session.sql"
-import { Database, and, eq, or, lt, desc, asc } from "@/storage/db"
+import { Database, and, eq, sql, desc, asc } from "@/storage/db"
 import { UserInputProvenance } from "../user-input-provenance"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { deriveTitle } from "@/title/derive"
@@ -48,14 +49,17 @@ function snapshot(info: Message.Info, parts: Message.Part[], projectID?: string)
   })
 }
 
-function persistedMessage(row: typeof MessageTable.$inferSelect, parts: Array<typeof PartTable.$inferSelect>) {
-  const info = Message.Info.parse({ ...row.data, id: row.id, sessionID: row.session_id })
+function persistedInfo(row: typeof MessageTable.$inferSelect) {
+  return Message.Info.parse({ ...row.data, id: row.id, sessionID: row.session_id })
+}
+
+function persistedMessage(info: Message.Info, parts: Array<typeof PartTable.$inferSelect>) {
   const parsedParts = parts.map((part) =>
     Message.Part.parse({
       ...part.data,
       id: part.id,
       messageID: part.message_id,
-      sessionID: row.session_id,
+      sessionID: info.sessionID,
     }),
   )
   return { info, parts: parsedParts }
@@ -67,32 +71,32 @@ export function previousContext(
   before?: { messageID: string; timeCreated: number },
   projectID?: string,
 ) {
-  const rows = db
-    .select()
-    .from(MessageTable)
-    .where(
-      before
-        ? and(
-            eq(MessageTable.session_id, sessionID),
-            or(
-              lt(MessageTable.time_created, before.timeCreated),
-              and(eq(MessageTable.time_created, before.timeCreated), lt(MessageTable.id, before.messageID)),
-            ),
-          )
-        : eq(MessageTable.session_id, sessionID),
-    )
-    .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
-    .limit(2)
-    .all()
-    .reverse()
-  const read = (row: typeof MessageTable.$inferSelect) => {
+  const rows: Message.Info[] = []
+  let cursor = before
+  while (rows.length < 2) {
+    const page = db.select().from(MessageTable).where(and(
+      eq(MessageTable.session_id, sessionID),
+      cursor && sql`(${MessageTable.time_created}, ${MessageTable.id}) < (${cursor.timeCreated}, ${cursor.messageID})`,
+    )).orderBy(desc(MessageTable.time_created), desc(MessageTable.id)).limit(2).all()
+    for (const row of page) {
+      const info = persistedInfo(row)
+      if (info.role === "assistant" && CompactionHandoff.isRejectedAttemptMessage(info)) continue
+      rows.push(info)
+      if (rows.length === 2) break
+    }
+    if (page.length < 2) break
+    const last = page.at(-1)!
+    cursor = { timeCreated: last.time_created, messageID: last.id }
+  }
+  rows.reverse()
+  const read = (info: Message.Info) => {
     const parts = db
       .select()
       .from(PartTable)
-      .where(eq(PartTable.message_id, row.id))
+      .where(eq(PartTable.message_id, info.id))
       .orderBy(asc(PartTable.time_created), asc(PartTable.id))
       .all()
-    return persistedMessage(row, parts)
+    return persistedMessage(info, parts)
   }
   const messages = rows.map(read)
   const context = messages.map(({ info, parts }) => snapshot(info, parts, projectID))
@@ -109,8 +113,8 @@ export function previousContext(
     .from(MessageTable)
     .where(and(eq(MessageTable.id, first.info.parentID), eq(MessageTable.session_id, sessionID)))
     .get()
-  if (!parent || parent.data.role !== "user" || parent.time_created > rows[0]!.time_created) return context
-  const request = read(parent)
+  if (!parent || parent.data.role !== "user" || parent.time_created > first.info.time.created) return context
+  const request = read(persistedInfo(parent))
   if (request.info.role !== "user" || !UserInputProvenance.read(request.info.extra)) return context
   return [snapshot(request.info, request.parts, projectID), context[empty === 0 ? 1 : 0]!]
 }

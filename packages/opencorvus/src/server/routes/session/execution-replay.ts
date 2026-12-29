@@ -1,6 +1,7 @@
 import z from "zod"
 import { Session } from "@/session"
 import { SessionInbox } from "@/session/inbox"
+import { preflightInboxAttachments } from "@/session/inbox-admission"
 import { SessionInboxRunner } from "@/session/inbox-runner"
 import { hasUndecidedStandalonePermissionWait } from "@/permission/authority-continuations"
 import { Bus } from "@/bus"
@@ -25,6 +26,7 @@ import {
   operatorStopForReply,
 } from "@/session/completed-reply"
 import { NotFoundError } from "@/storage/db"
+import { AttachmentStore } from "@/storage/attachment-store"
 import { currentRuntimeProcessOccurrence, observeRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
 import { currentControlLease } from "@/engine/control-lease"
 import { prepareUserMessage } from "@/session/prompt/parts"
@@ -386,6 +388,18 @@ function queuedOccurrence(sessionID: string, messageID: string, fingerprint: str
   return existing
 }
 
+function queuedAdmissionError(failure: SessionInbox.AdmissionFailure) {
+  if (AttachmentStore.MediaTypeConflictError.isInstance(failure)) return new AttachmentStore.MediaTypeConflictError(failure.data)
+  if (AttachmentStore.ProjectBoundaryError.isInstance(failure)) return new AttachmentStore.ProjectBoundaryError(failure.data)
+  const { name, message, data } = failure
+  if (name === NotFoundError.name) return new NotFoundError({ message })
+  if (data !== undefined) {
+    // Preserve the original named error envelope for the shared HTTP status resolver.
+    return Object.assign(new Error(message), { name, data, toObject: () => ({ name, data }) })
+  }
+  return Object.assign(new Error(message), { name })
+}
+
 export async function awaitQueuedPublicPromptReply(
   sessionID: string,
   messageID: string,
@@ -421,6 +435,14 @@ export async function awaitQueuedPublicPromptReply(
         if (!current || current.itemID !== itemID || current.disposition === "cancelled") {
           throw new PublicSessionPromptIdentityConflictError({
             sessionID, messageID, message: `Queued message ${messageID} was cancelled before execution started`,
+          })
+        }
+        if (current.disposition === "pending" && current.admissionFailure) {
+          const failure = current.admissionFailure
+          if (failure.itemID === itemID) throw queuedAdmissionError(failure)
+          throw new PublicSessionExecutionBusyError({
+            sessionID, messageID,
+            message: `Queued message ${messageID} is blocked by inbox item ${failure.itemID} (claim ${failure.claimID})`,
           })
         }
       } catch (error) {
@@ -560,6 +582,7 @@ export async function executePublicSessionPrompt(
           session.kind === "assistant" &&
           hasUndecidedStandalonePermissionWait({ projectID: session.projectID, sessionID })
         if (session.kind === "assistant" && (SessionInbox.hasPending(sessionID) || pendingStandalonePermission)) {
+          await preflightInboxAttachments(session.projectID, prompt.parts)
           const enqueued = SessionInboxRunner.enqueueAndWake({
             sessionID,
             directory: session.directory,

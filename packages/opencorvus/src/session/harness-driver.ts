@@ -166,13 +166,15 @@ export namespace SessionHarnessDriver {
                 ? SessionPromptState.promptOwner(sessionID)
                 : undefined
               const reqID = op.type === "steer" ? op.requestID ?? op.submissionID : submissionID
+              const signals = [withdraw.signal, ...(owner ? [owner] : []), ...(options?.signal ? [options.signal] : [])]
               const identity = await preflightInboxSelection(session, {
                 requestID: reqID,
+                parts: input.parts,
                 agent: op.agent,
                 model: op.model,
                 variant: op.variant,
                 wakeup: op.type === "steer" ? op.wakeup === true : true,
-              })
+              }, AbortSignal.any(signals))
               const { agentID } = identity
               // A stop or withdrawal during role resolution precedes this admission.
               options?.signal?.throwIfAborted()

@@ -11,10 +11,12 @@ import { MissingModelConfigError } from "@/config/model-resolution-error"
 import { Instance } from "@/project/instance"
 import type { Provider } from "@/provider/provider"
 import type { Message } from "@/session/message"
+import { CompactionHandoff } from "@/session/compaction-handoff"
 import { MessageStore } from "@/session/message-store"
+import { MessageTable } from "@/session/session.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { isHostRuntimeContextPart } from "@/session/runtime-context-part"
-import { Database, and, eq, gt, sql } from "@/storage/db"
+import { Database, and, desc, eq, gt, inArray, sql } from "@/storage/db"
 import { Log } from "@/util/log"
 import { mapBounded } from "@/util/queue"
 import { Token } from "@/util/token"
@@ -161,6 +163,10 @@ interface TieredRow {
   tokens: number
 }
 
+function rolloutEvidence(info: Message.Info) {
+  return info.role === "user" || (info.summary !== true && !CompactionHandoff.isRejectedAttemptMessage(info))
+}
+
 export function serializeTieredSessionRollout(input: {
   sessionID: string
   sessionTitle: string
@@ -189,8 +195,10 @@ export function serializeTieredSessionRollout(input: {
   )
   rows.push({ tier: 4, text: header, tokens: Math.max(1, Token.estimate(header)) })
 
-  for (let i = 0; i < input.messages.length; i++) {
-    const entry = input.messages[i]!
+  // Look ahead only within the evidence stream, so drafts cannot change the previous reply's label.
+  const messages = input.messages.filter(({ info }) => rolloutEvidence(info))
+  for (let i = 0; i < messages.length; i++) {
+    const entry = messages[i]!
     const info = entry.info
     if (info.role === "user") {
       if (info.copySources !== undefined) continue
@@ -225,10 +233,9 @@ export function serializeTieredSessionRollout(input: {
     }
 
     if (info.role === "assistant") {
-      if (info.summary === true) continue
       if (info.time.completed !== undefined) completedAssistantCount += 1
       const nextIsUserOrEnd =
-        i === input.messages.length - 1 || input.messages[i + 1]?.info.role === "user"
+        i === messages.length - 1 || messages[i + 1]?.info.role === "user"
       const isFinalReply = info.finish === "stop" || (info.time.completed !== undefined && nextIsUserOrEnd)
 
       const assistantTexts: string[] = []
@@ -360,10 +367,17 @@ export namespace SessionRolloutMemory {
   function loadRecentChronologicalMessages(sessionID: string, companionSessionID?: string | null) {
     const ids = companionSessionID ? [sessionID, companionSessionID] : [sessionID]
     return Database.transaction(db => {
-      const window = db.all<{ sessionID: string; messageID: string }>(sql`
-        WITH history AS (
-          SELECT id, session_id, time_created,
-            CASE WHEN json_extract(data,'$.role')='user' AND json_extract(data,'$.author')='user'
+      // Reserve the newest eligible request and delivery before applying the window limit.
+      // Scan metadata in pages and hydrate parts only for the selected messages.
+      type Key = { sessionID: string; messageID: string }
+      const anchors = new Map<string, Key>()
+      const recent: Key[] = []
+      let cursor: { time_created: number; id: string } | undefined
+      while (anchors.size < 2 || anchors.size + recent.length <= MAX_SCANNED_MESSAGES) {
+        const page = db.select({
+          row: MessageTable,
+          anchor: sql<"request" | "delivery" | null>`CASE
+            WHEN json_extract(data,'$.role')='user' AND json_extract(data,'$.author')='user'
               AND json_extract(data,'$.copySources') IS NULL AND EXISTS (
                 SELECT 1 FROM part p WHERE p.message_id=message.id AND (
                   json_extract(p.data,'$.type')='file' OR (
@@ -372,14 +386,22 @@ export namespace SessionRolloutMemory {
                   )
                 )
               ) THEN 'request'
-              WHEN json_extract(data,'$.role')='assistant' AND json_extract(data,'$.time.completed') IS NOT NULL
-                AND coalesce(json_extract(data,'$.summary'),0)=0 THEN 'delivery' END AS anchor
-          FROM message WHERE session_id IN (SELECT value FROM json_each(${JSON.stringify(ids)}))
-        ), ranked AS (
-          SELECT *,row_number() OVER (PARTITION BY anchor ORDER BY time_created DESC,id DESC) AS position FROM history
-        )
-        SELECT id messageID,session_id sessionID FROM ranked
-        ORDER BY (anchor IS NOT NULL AND position=1) DESC,time_created DESC,id DESC LIMIT ${MAX_SCANNED_MESSAGES + 1}`)
+            WHEN json_extract(data,'$.role')='assistant' AND json_extract(data,'$.time.completed') IS NOT NULL
+              THEN 'delivery' END`,
+        }).from(MessageTable).where(and(
+          inArray(MessageTable.session_id, ids),
+          cursor && sql`(${MessageTable.time_created}, ${MessageTable.id}) < (${cursor.time_created}, ${cursor.id})`,
+        )).orderBy(desc(MessageTable.time_created), desc(MessageTable.id)).limit(MAX_SCANNED_MESSAGES + 1).all()
+        for (const { row, anchor } of page) {
+          if (!rolloutEvidence(MessageStore.infoFromRow(row))) continue
+          const key = { sessionID: row.session_id, messageID: row.id }
+          if (anchor && !anchors.has(anchor)) anchors.set(anchor, key)
+          else if (recent.length <= MAX_SCANNED_MESSAGES) recent.push(key)
+        }
+        if (page.length <= MAX_SCANNED_MESSAGES) break
+        cursor = page.at(-1)?.row
+      }
+      const window = [...anchors.values(), ...recent]
       const omittedMessages = window.length > MAX_SCANNED_MESSAGES
       const selected = window.slice(0, MAX_SCANNED_MESSAGES)
       const messages = [...new Set(ids)].flatMap(id => MessageStore.matching({

@@ -59,6 +59,24 @@ export namespace SessionInbox {
       .where(and(eq(SessionInboxItemTable.session_id, sessionID), eq(SessionInboxItemTable.request_id, requestID))).get()
   }
 
+  export type AdmissionFailure = { itemID?: string; name: string; message: string; data?: unknown }
+
+  // Match the last attempt for this item, not the session-wide parked diagnostic.
+  // A new claim supersedes the old return even while that retry is still in flight.
+  function latestSettlement(events: ReturnType<typeof readEvents>, itemID: string) {
+    const claim = events.findLast(({ kind, payload }) =>
+      kind === "claimed" && Array.isArray(payload.itemIDs) && payload.itemIDs.includes(itemID))
+    if (!claim || typeof claim.payload.claimID !== "string") return
+    const claimID = claim.payload.claimID
+    const outcome = events.findLast(({ seq, kind, payload }) =>
+      seq > claim.seq && (kind === "admitted" || kind === "returned") && payload.claimID === claimID)
+    if (outcome?.kind === "admitted") return { disposition: "admitted" } as const
+    if (outcome?.payload.reason !== "failed_before_admission") return
+    const failure = outcome.payload.failure as AdmissionFailure | undefined
+    if (!failure) return
+    return { disposition: "returned", failure: { ...failure, itemID: failure.itemID ?? itemID, claimID } } as const
+  }
+
   /** A removed item has no position, but its immutable request identity is still occupied.
    * An active claim is live even between removal from the lane and message admission. */
   export function requestOccurrence(sessionID: string, requestID: string) {
@@ -69,17 +87,21 @@ export namespace SessionInbox {
       const queue = readPositions(db, sessionID, events)
       const matches = (entry: Position) => entry.id === row.id
       const occurrence = { itemID: row.id, metadata: row.metadata }
-      if (queue.nextTurn.some(matches) || queue.nextStep.some(matches)) {
-        return { ...occurrence, disposition: "pending" } as const
-      }
       if (queue.activeClaim?.items.some(matches)) return { ...occurrence, disposition: "claimed" } as const
-      // Match the claim of this item, even for batched steering inputs and
-      // returned claims. Request and admitted message identities can differ.
-      const claim = events.findLast(({ kind, payload }) =>
-        kind === "claimed" && Array.isArray(payload.itemIDs) && payload.itemIDs.includes(row.id))
-      const admitted = claim && events.some(({ kind, payload }) =>
-        kind === "admitted" && payload.claimID === claim.payload.claimID)
-      return { ...occurrence, disposition: admitted ? "admitted" : "cancelled" } as const
+      const own = latestSettlement(events, row.id)
+      if (queue.nextTurn.some(matches) || queue.nextStep.some(matches)) {
+        const head = queue.nextStep[0] ?? queue.nextTurn[0]!
+        let failure = head.id === row.id || own?.failure?.itemID === row.id
+          ? own?.failure : latestSettlement(events, head.id)?.failure
+        // The failed input in a steering batch may have been removed or retried independently.
+        if (failure && failure.itemID !== head.id && failure.itemID !== row.id) {
+          const sibling = failure.itemID
+          const pending = queue.nextTurn.some(item => item.id === sibling) || queue.nextStep.some(item => item.id === sibling)
+          failure = pending ? latestSettlement(events, sibling)?.failure : undefined
+        }
+        return { ...occurrence, disposition: "pending", admissionFailure: failure } as const
+      }
+      return { ...occurrence, disposition: own?.disposition === "admitted" ? "admitted" : "cancelled" } as const
     })
   }
 
@@ -588,7 +610,7 @@ export namespace SessionInbox {
     reason: string
     failedWakeSeq?: number
     activeExecution?: boolean
-    failure?: { name: string; message: string }
+    failure?: AdmissionFailure
   }): View | undefined {
     const active = input.activeExecution ?? isSessionActive(input.sessionID)
     const viewAfter = Database.immediateTransaction((db) => {

@@ -1,4 +1,5 @@
 import { EffectiveConfig } from "@/config/effective"
+import { NamedError } from "@opencorvus-ai/util/error"
 import { resolveSessionMessageIdentity } from "./message-identity"
 import { consumedWakeControls, reasonExtra } from "./wake-reason"
 import { conversationExecutionPrompt } from "@/chat/identity"
@@ -11,6 +12,7 @@ import {
 } from "@/mission/execution-closure"
 import { requireMissionSession } from "@/mission/session"
 import { PanelSurface } from "@/panel/capability"
+import { AttachmentStore } from "@/storage/attachment-store"
 import { Database } from "@/storage/db"
 import { Session } from "./index"
 import { SessionInbox } from "./inbox"
@@ -26,21 +28,34 @@ import type { PromptInput } from "./prompt/schema"
 import { SessionPromptOwner } from "./prompt/owner"
 import { SessionPromptState } from "./prompt/state"
 import { SessionStatus } from "./status"
+import { classifyPromptFile } from "./text-mime"
+
+/** Verify original bytes only for a new submission. Materialization opens them again at claim time. */
+export async function preflightInboxAttachments(
+  projectID: string,
+  parts: readonly SessionInbox.PartInput[],
+  signal?: AbortSignal,
+) {
+  const verify = AttachmentStore.userInputReferences(signal)
+  for (const part of parts) {
+    if (part.type !== "file" || classifyPromptFile(part, "session.inbox file part").kind !== "stored") continue
+    await verify({ projectID, url: part.url, mime: part.mime })
+  }
+}
 
 // Resolve before enqueue, then revalidate at claim through prepareUserMessage.
 // Existing request IDs go to the transactional equality/conflict check even
 // when the original selection has since disappeared from the catalog.
 export async function preflightInboxSelection(
   session: Session.Info,
-  input: { requestID?: string; agent?: string; variant?: string | null; model?: SessionInbox.ModelSelection; wakeup?: boolean },
+  input: Pick<SessionInbox.EnqueueInput, "requestID" | "agent" | "variant" | "model" | "parts"> & { wakeup?: boolean },
+  signal?: AbortSignal,
 ) {
   const layers = await EffectiveConfig.layers({ sessionID: session.id, expectedProjectID: session.projectID })
   const config = await layers.effective()
   const identity = await resolveSessionMessageIdentity({ session, requestedAgentID: input.agent, config })
-  if (
-    (input.model !== undefined || input.variant !== undefined || input.wakeup === true) &&
-    !(input.requestID && SessionInbox.hasRequest(session.id, input.requestID))
-  ) {
+  if (input.requestID && SessionInbox.hasRequest(session.id, input.requestID)) return identity
+  if (input.model !== undefined || input.variant !== undefined || input.wakeup === true) {
     await preflightUserMessageModel({
       prompt: { sessionID: session.id, model: input.model, variant: input.variant },
       config,
@@ -49,6 +64,7 @@ export async function preflightInboxSelection(
       requireAvailableModel: input.model !== undefined,
     })
   }
+  await preflightInboxAttachments(session.projectID, input.parts, signal)
   return identity
 }
 
@@ -125,6 +141,17 @@ async function prepareInboxReopen(sessionID: string, entry: SessionInbox.Entry, 
   return { reopen: { admission, controls: consumedWakeControls(reason, admission.controlID) } }
 }
 
+function admissionFailure(error: unknown, itemID: string): SessionInbox.AdmissionFailure {
+  if (error instanceof NamedError) {
+    const { name, data } = error.toObject()
+    const message = data && typeof data === "object" && "message" in data && typeof data.message === "string"
+      ? data.message : error.message
+    return { itemID, name, message, data }
+  }
+  if (error instanceof Error) return { itemID, name: error.name, message: error.message }
+  return { itemID, name: "UnknownError", message: String(error) }
+}
+
 /**
  * Claim inputs and commit the canonical messages and admission under the same
  * owner generation. Failure before commit returns the batch to next_turn.
@@ -148,6 +175,8 @@ export async function claimAndAdmitSessionInbox(input: {
   SessionStatus.markContinuingPromptGeneration(session.id, abort)
   const { claim } = claimed
   let committed = false
+  // A next_step claim can include several inputs. Attribute a part failure to its own input.
+  let admitting = claim.items[0]!
   try {
     abort.throwIfAborted()
     const promptInputs = claim.items.map((entry) => entryToPromptInput(session, entry))
@@ -159,15 +188,18 @@ export async function claimAndAdmitSessionInbox(input: {
     using _runtimeClaim = claimPreparedUserMessageRuntime(prepared[0]!)
     for (const promptInput of promptInputs.slice(1)) {
       abort.throwIfAborted()
+      admitting = claim.items[prepared.length]!
       prepared.push(await prepareUserMessage(promptInput))
     }
 
     const materialized: MaterializedUserMessage[] = []
     for (let index = 0; index < promptInputs.length; index++) {
       abort.throwIfAborted()
+      admitting = claim.items[index]!
       materialized.push(await materializeUserMessage(promptInputs[index]!, { prepared: prepared[index]!, signal: abort }))
     }
 
+    admitting = claim.items[0]!
     abort.throwIfAborted()
     Database.immediateTransaction((db) => {
       SessionPromptOwner.requireGenerationInTransaction(db, session.id, claim.ownerGeneration)
@@ -199,25 +231,13 @@ export async function claimAndAdmitSessionInbox(input: {
     return true
   } catch (error) {
     if (!committed) {
-      const failure = !abort.aborted
-        ? (() => {
-            if (error && typeof error === "object" && "name" in error && "data" in error) {
-              const rec = error as { name?: unknown; data?: { message?: unknown } }
-              if (typeof rec.name === "string" && typeof rec.data?.message === "string") {
-                return { name: rec.name, message: rec.data.message }
-              }
-            }
-            if (error instanceof Error) return { name: error.name, message: error.message }
-            return { name: "UnknownError", message: String(error) }
-          })()
-        : undefined
       SessionInbox.returnClaim({
         sessionID: session.id,
         claimID: claim.claimID,
         reason: abort.aborted ? "aborted_before_admission" : "failed_before_admission",
         failedWakeSeq: abort.aborted ? undefined : claimed.wakeSeq,
         activeExecution: error instanceof SessionPromptOwner.GenerationLostError ? undefined : !abort.aborted,
-        ...(failure ? { failure } : {}),
+        ...(!abort.aborted ? { failure: admissionFailure(error, admitting.id) } : {}),
       })
     }
     throw error

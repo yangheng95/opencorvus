@@ -21,7 +21,9 @@ import {
 import { ProjectMemory } from "@/memory/project-memory"
 import { conversationExecutionPrompt } from "@/chat/identity"
 import { resolveSessionMessageIdentity } from "@/session/message-identity"
-import { resolveIdempotentRequestID } from "@/server/error-handler"
+import { requestIdentityParameters, requestIdentitySources, resolveIdempotentRequestID } from "@/server/error-handler"
+import { AttachmentStore } from "@/storage/attachment-store"
+import { NotFoundError } from "@/storage/db"
 import { HttpEmptyQuery } from "@/server/query-schema"
 import { getActiveProjectSession } from "@/server/active-project-session"
 import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
@@ -60,8 +62,10 @@ export function SessionInboxRoutes() {
         summary: "Enqueue session inbox message",
         description:
           "Persist an interactive follow-up (next_turn) or mid-turn steering (next_step) message into the session's durable inbox and wake the driver without blocking on turn completion. " +
-          "Use requestID for idempotent inbox acceptance. The direct /message and /shell endpoints use messageID to identify a message.",
+          `For idempotent acceptance, supply ${requestIdentitySources}. All supplied headers and body.requestID must agree. ` +
+          "The direct /message and /shell endpoints use messageID to identify a message.",
         operationId: "session.inbox.enqueue",
+        parameters: requestIdentityParameters,
         responses: {
           200: {
             description: "Accepted inbox entry and updated projection",
@@ -79,11 +83,13 @@ export function SessionInboxRoutes() {
               },
             },
           },
-          ...errors(404),
           400: SessionExecutionBadRequest,
+          403: namedErrorResponse("The attachment belongs to another project", AttachmentStore.ProjectBoundaryError.Schema),
+          404: namedErrorResponse("Session or stored attachment not found", NotFoundError.Schema),
           503: ExecutionUnavailableResponse,
           409: namedErrorResponse(
-            "Inbox request identity, Mission authority or selected task project conflict",
+            "Inbox request identity, attachment media type, Mission authority or selected task project conflict",
+            AttachmentStore.MediaTypeConflictError.Schema,
             "TaskGlobalProjectBindingError",
             "SessionInboxRequestConflictError",
             "MissionSessionAuthorityError",
@@ -130,7 +136,7 @@ export function SessionInboxRoutes() {
         }
         const literalText = SessionInbox.literalText(body.parts)
         if (session.kind === "mission") {
-          await preflightInboxSelection(session, { ...body, agent: "mission" })
+          await preflightInboxSelection(session, { ...body, requestID, agent: "mission" }, c.req.raw.signal)
           const result = SessionInboxRunner.enqueueAndWake({
             sessionID,
             directory: session.directory,
@@ -176,6 +182,7 @@ export function SessionInboxRoutes() {
           config: await EffectiveConfig.effective({ sessionID }),
         })
         const port = await Plugin.openHarnessPort(sessionID)
+        // The harness preflights the assistant submission once, using the resolved header or body identity.
         const receipt = await port.submit({
           type: "steer",
           ...(requestID ? { submissionID: requestID, requestID } : {}),
@@ -188,7 +195,7 @@ export function SessionInboxRoutes() {
           ...(body.model ? { model: body.model } : {}),
           parts: body.parts as unknown as Record<string, unknown>[],
           ...(overlaid.extra ? { metadata: overlaid.extra } : {}),
-        })
+        }, { signal: c.req.raw.signal })
         const detail = receipt.detail as {
           item: SessionInbox.Entry
           view: SessionInbox.View
