@@ -26,6 +26,31 @@ function expandFoldedTurnProcessIfNeeded(
   }
 }
 
+/** Check whether a resolved navigation target is mounted and intersects the unobscured transcript. */
+export function isConversationNavigationTargetReady(
+  scroll: HTMLElement,
+  element: HTMLElement | null,
+  request: Pick<ConversationCardScrollRequest, "artifactID">,
+): boolean {
+  if (!element?.isConnected || !scroll.isConnected) return false
+  if (request.artifactID) {
+    const escaped = CSS.escape(request.artifactID)
+    const mounted =
+      element.matches(`[data-artifact-id="${escaped}"]`) ||
+      Boolean(element.querySelector(`[data-artifact-id="${escaped}"]`))
+    if (!mounted) return false
+  }
+  const viewport = scroll.getBoundingClientRect()
+  const rect = element.getBoundingClientRect()
+  if (viewport.height <= 0 || rect.height <= 0) return false
+  const style = getComputedStyle(scroll)
+  const padTop = Number.parseFloat(style.scrollPaddingTop) || 0
+  const padBottom = Number.parseFloat(style.scrollPaddingBottom) || 0
+  const visibleTop = viewport.top + padTop
+  const visibleBottom = Math.max(visibleTop + 1, viewport.bottom - padBottom)
+  return rect.bottom > visibleTop && rect.top < visibleBottom
+}
+
 /** Resolve original identities within the mounted card, including aggregated runs. */
 export function conversationNavigationTarget(
   container: HTMLElement,

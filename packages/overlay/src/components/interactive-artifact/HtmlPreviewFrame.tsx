@@ -50,6 +50,10 @@ function PreviewDocument(props: {
       const expandedWorkspace = iframeRef?.closest<HTMLElement>("[data-artifact-workspace]:popover-open")
       if (expandedWorkspace && !hasBlockingModalLayer(expandedWorkspace.ownerDocument, expandedWorkspace)) {
         expandedWorkspace.hidePopover()
+        return
+      }
+      if (iframeRef && !hasBlockingModalLayer(iframeRef.ownerDocument, iframeRef)) {
+        iframeRef.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))
       }
       return
     }

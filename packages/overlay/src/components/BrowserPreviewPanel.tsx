@@ -1,5 +1,6 @@
 import { createNativeTransitions } from "./BrowserPreviewPanel.commands"
-import { createMemo, For, Match, Show, Switch } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Match, onCleanup, Show, Switch } from "solid-js"
+import { computeBrowserPreviewFitMode } from "./BrowserPreviewPanel.controls"
 import { t } from "../utils/i18n"
 import { zoomIntent } from "../services/theme"
 import { guardNativeFormEnter, isFormSubmitShortcut, isPlainEscapeKey } from "../utils/keyboard"
@@ -125,12 +126,41 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
     })
   }
 
+  const [panelHeight, setPanelHeight] = createSignal(0)
+  const [panelNode, setPanelNode] = createSignal<HTMLElement | undefined>()
+  createEffect(() => {
+    const node = panelNode()
+    if (!node) {
+      setPanelHeight(0)
+      return
+    }
+    const measure = () => setPanelHeight(Math.round(node.clientHeight))
+    measure()
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure)
+    observer?.observe(node)
+    onCleanup(() => observer?.disconnect())
+  })
+  const fitLayout = createMemo(() =>
+    computeBrowserPreviewFitMode({
+      panelHeightPx: panelHeight(),
+      hasEvidenceSelection: Boolean(evidencePicker.selected()),
+      fixedWidthPx: resolvedSize().widthPx,
+      stageKind: stageKind(),
+      hasLiveState: Boolean(live.state()),
+    }),
+  )
+
   return (
     <section
-      ref={refs.panelElement}
+      ref={(el) => {
+        refs.panelElement = el
+        setPanelNode(el)
+      }}
       class="browser-preview-panel"
       aria-label={t("browser_preview.title")}
       data-active={String(panelActive())}
+      data-fit-mode={fitLayout().fitMode ? "true" : undefined}
+      data-compact-chrome={fitLayout().compactChrome ? "true" : undefined}
       onKeyDown={(event) => {
         if (!panelActive() || isLive() || !webEmbedHostMode() || stageKind() !== "web-iframe") return
         const intent = zoomIntent(event)
@@ -447,7 +477,12 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
           />
         </Show>
         <Show when={webEmbedHostMode() && embedFrameDiverged() && stageKind() === "web-iframe"}>
-          <div class="browser-preview-address-guidance" data-ui="browser-preview-embed-diverged" role="status">
+          <div
+            class="browser-preview-address-guidance"
+            data-ui="browser-preview-embed-diverged"
+            role="status"
+            title={t("browser_preview.embed.navigated_in_frame")}
+          >
             {t("browser_preview.embed.navigated_in_frame")}
           </div>
         </Show>

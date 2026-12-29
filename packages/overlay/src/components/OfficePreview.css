@@ -150,6 +150,28 @@
   overscroll-behavior: contain;
 }
 
+.office-preview[data-compact-find="true"] .office-preview__toolbar {
+  padding: var(--ui-gap-2xs) var(--ui-gap-sm);
+  gap: var(--ui-gap-2xs) var(--ui-gap-xs);
+}
+
+.office-preview[data-compact-find="true"] .office-preview__find-bar {
+  flex-wrap: nowrap;
+}
+
+.office-preview[data-compact-find="true"] .office-preview__find-field {
+  flex: 1 1 calc(110px * var(--ui-scale));
+}
+
+.office-preview[data-compact-find="true"] .office-preview__stage {
+  flex: 1 1 calc(112px * var(--ui-scale));
+  min-height: calc(112px * var(--ui-scale));
+}
+
+.office-preview[data-compact-find="true"][data-format="pptx"] .office-preview__stage {
+  padding: var(--ui-gap-xs);
+}
+
 .office-preview__viewport {
   width: 100%;
   height: 100%;

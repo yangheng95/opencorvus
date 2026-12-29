@@ -5,6 +5,7 @@ import { boardStore, type BoardSource } from "../../store/board"
 import { t } from "../../utils/i18n"
 import { renderedConversationCardTargetForMessage } from "../../services/tree-writer"
 import { setupAutoScroll, transcriptReadingOffset, type AutoScrollController } from "../../utils/dom-utils"
+import { isConversationNavigationTargetReady } from "../../utils/conversation-source-navigation"
 import { observeScrollableContentBelow, type ScrollOverflowObserver } from "../../utils/scroll-overflow"
 import { suppressMessageNativeTooltips } from "../../utils/message-native-tooltip"
 import {
@@ -108,7 +109,13 @@ export function createConversationController(props: ConversationProps): Conversa
   }
   const createReaderController = (
     position: MainConversationReadingPosition | undefined,
-    restoration?: { resolveTop?: () => number | null; onRestoreSettled: (restored: boolean) => void },
+    restoration?: {
+      resolveTop?: () => number | null
+      isTargetReady?: () => boolean
+      stabilizeMs?: number
+      maxWaitMs?: number
+      onRestoreSettled: (restored: boolean) => void
+    },
   ) => {
     scrollController?.cleanup()
     setTracking(position?.following ?? true)
@@ -232,16 +239,25 @@ export function createConversationController(props: ConversationProps): Conversa
         if (!owner || !ownsReader(owner) || pinnedCard()?.request !== request) return false
         const element = target()
         if (!element?.isConnected) return false
-        const offset = transcriptReadingOffset(el, element)
+        const offset = request.artifactID ? null : transcriptReadingOffset(el, element)
         let position: MainConversationReadingPosition | undefined
         const current = () => ownsReader(owner) && pinnedCard()?.request === request &&
           (!position || owner.pending === position)
         const resolveTop = () => {
-          const element = target()
-          return current() && element?.isConnected
-            ? Math.max(0, el.scrollTop + element.getBoundingClientRect().top - el.getBoundingClientRect().top - offset)
-            : null
+          const resolved = target()
+          if (!current() || !resolved?.isConnected) return null
+          const targetOffset =
+            offset !== null
+              ? offset
+              : (Number.parseFloat(getComputedStyle(el).scrollPaddingTop) || 0) + 12
+          return Math.max(
+            0,
+            el.scrollTop + resolved.getBoundingClientRect().top - el.getBoundingClientRect().top - targetOffset,
+          )
         }
+        const isTargetReady = request.artifactID
+          ? () => isConversationNavigationTargetReady(el, target(), request)
+          : undefined
         const top = resolveTop()
         if (top === null) return false
         position = { top, following: false, viewportWidth: el.clientWidth }
@@ -250,6 +266,9 @@ export function createConversationController(props: ConversationProps): Conversa
         return new Promise<boolean>((resolve) => {
           createReaderController(position, {
             resolveTop,
+            isTargetReady,
+            stabilizeMs: request.artifactID ? 900 : undefined,
+            maxWaitMs: request.artifactID ? 4500 : undefined,
             onRestoreSettled: (restored) => {
               const accepted = current()
               if (ownsReader(owner) && owner.pending === position) {

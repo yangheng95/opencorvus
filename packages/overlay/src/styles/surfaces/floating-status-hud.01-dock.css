@@ -33,17 +33,20 @@
   flex: none;
 }
 
-/* Global dock (rendered ONLY on non-composer workspace surfaces like Mission Board,
-   never overlapping Settings): centered cleanly inside the active workbench pane. */
+/* Global dock (rendered ONLY on non-composer workspace surfaces like Mission Board
+   and Artifact Space, never overlapping Settings): reserved in-flow beneath the
+   active view so intermediate scroll positions can never be covered by the pill. */
 .oc-global-dock-layer {
-  position: absolute;
-  inset-inline: var(--ui-gap-xl);
-  bottom: var(--ui-gap-lg);
+  position: relative;
+  flex: 0 0 auto;
+  width: 100%;
+  padding: var(--ui-gap-xs) var(--ui-gap-xl) var(--ui-gap-sm);
   container-type: inline-size;
   display: flex;
   justify-content: center;
   z-index: var(--ui-z-overlay);
-  pointer-events: none;
+  background: var(--chat-canvas);
+  border-top: var(--oc-border-width) solid var(--divider-soft);
 }
 
 .oc-global-dock {

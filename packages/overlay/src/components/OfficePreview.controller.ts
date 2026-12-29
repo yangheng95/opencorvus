@@ -14,6 +14,7 @@ import { localeTag, t } from "../utils/i18n"
 import type { OfficeFormat } from "../utils/office-file"
 import { ensureXlsxStylesheetForPreview } from "../services/xlsx-ooxml-compat"
 import { readSelectedCell } from "./SpreadsheetCellBar"
+import { computeOfficeStageRevealScrollTop, isCompactOfficeFindHeight } from "../utils/workbench-layout-contracts"
 
 type Viewer = Omit<DocxScrollViewer, "load"> | Omit<PptxViewer, "load"> | XlsxViewer
 
@@ -87,8 +88,11 @@ export function createOfficePreview(props: {
   source: { format: OfficeFormat; key: string; authority: ApiAuthority; read: (signal: AbortSignal) => Promise<Blob> }
 }) {
   let host!: HTMLDivElement
+  let root: HTMLElement | undefined
   let search: HTMLInputElement | undefined
   let viewer: Viewer | undefined
+  const [rootElement, setRootElement] = createSignal<HTMLElement>()
+  const [compactFind, setCompactFind] = createSignal(false)
   const [sheetMount, setSheetMount] = createSignal<HTMLElement>()
   createEffect(() => {
     const mount = sheetMount()
@@ -143,6 +147,38 @@ export function createOfficePreview(props: {
   const [result, setResult] = createSignal<{ current: number; total: number }>()
   const [findFailed, setFindFailed] = createSignal(false)
   const percent = () => new Intl.NumberFormat(localeTag(), { style: "percent" }).format(scale())
+
+  const revealStage = () => {
+    window.requestAnimationFrame(() => {
+      if (!root?.isConnected || !host?.isConnected) return
+      const containerRect = root.getBoundingClientRect()
+      const stageRect = host.getBoundingClientRect()
+      const nextTop = computeOfficeStageRevealScrollTop({
+        scrollTop: root.scrollTop,
+        clientHeight: root.clientHeight,
+        stageTop: stageRect.top,
+        stageBottom: stageRect.bottom,
+        containerTop: containerRect.top,
+        containerBottom: containerRect.bottom,
+      })
+      if (nextTop !== null) {
+        root.scrollTop = nextTop
+      }
+    })
+  }
+
+  createEffect(() => {
+    const el = rootElement()
+    if (!el || !finding()) {
+      setCompactFind(false)
+      return
+    }
+    const measure = () => setCompactFind(isCompactOfficeFindHeight(el.clientHeight))
+    measure()
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure)
+    observer?.observe(el)
+    onCleanup(() => observer?.disconnect())
+  })
 
   createEffect(() => {
     index()
@@ -533,6 +569,7 @@ export function createOfficePreview(props: {
           if (revision !== searchRevision) return
           if (first && "page" in first.location) setIndex(first.location.page)
           setResult({ current: first ? first.matchIndex + 1 : 0, total: matches.length })
+          if (first) revealStage()
         })
         .catch(() => {
           if (revision === searchRevision) setFindFailed(true)
@@ -548,6 +585,7 @@ export function createOfficePreview(props: {
       if (match && revision === searchRevision) {
         if ("page" in match.location) setIndex(match.location.page)
         setResult((r) => r && { ...r, current: match.matchIndex + 1 })
+        revealStage()
       }
     } catch {
       if (revision === searchRevision) setFindFailed(true)
@@ -557,7 +595,12 @@ export function createOfficePreview(props: {
   return {
     fit, notes, presentation, word, outline, setOutline, layout, linkError, setLinkError, overview,
     setOverview, cell, deck, retry, ready, error, partial, pageErrorID, pageDraft, setPageDraft, index, total,
-    finding, query, setQuery, result, findFailed, percent, move, zoom, openSearch, closeSearch, nextMatch,
+    finding, compactFind, query, setQuery, result, findFailed, percent, move, zoom, openSearch, closeSearch, nextMatch,
+    get root() { return root },
+    set root(value: typeof root) {
+      root = value
+      setRootElement(value)
+    },
     get host() { return host },
     set host(value: typeof host) { host = value },
     get search() { return search },

@@ -5,6 +5,8 @@ import {
 } from "../utils/browser-viewport"
 import type { createDockState } from "./BrowserPreviewPanel.dock"
 
+export { COMPACT_BROWSER_FIT_HEIGHT_PX, computeBrowserPreviewFitMode } from "../utils/workbench-layout-contracts"
+
 function resolveBrowserPreviewViewport(
   resolvedSize: { widthPx: number | null; heightPx: number | null },
   stageSize?: { width: number; height: number },

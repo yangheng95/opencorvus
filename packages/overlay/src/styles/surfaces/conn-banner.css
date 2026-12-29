@@ -252,7 +252,7 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item)
 
 body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item)
   .oc-global-dock-layer {
-  bottom: calc(var(--rail-notice-tray-clearance) + var(--ui-gap-sm));
+  padding-block-end: calc(var(--rail-notice-tray-clearance) + var(--ui-gap-sm));
 }
 
 /* Reserve bottom space above the expanded left-rail notice tray so

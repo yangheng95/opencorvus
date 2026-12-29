@@ -46,7 +46,7 @@ export function OfficePreview(
   const {
     fit, notes, presentation, word, outline, setOutline, layout, linkError, setLinkError, overview,
     setOverview, cell, deck, retry, ready, error, partial, pageErrorID, pageDraft, setPageDraft, index, total,
-    finding, query, setQuery, result, findFailed, percent, move, zoom, openSearch, closeSearch, nextMatch,
+    finding, compactFind, query, setQuery, result, findFailed, percent, move, zoom, openSearch, closeSearch, nextMatch,
   } = state
   createEffect(() => {
     props.onStageReady?.(ready() && !error() ? state.host : undefined)
@@ -55,8 +55,11 @@ export function OfficePreview(
 
   return (
     <section
+      ref={state.root}
       class="office-preview"
       data-format={props.source.format}
+      data-finding={finding() ? "true" : undefined}
+      data-compact-find={compactFind() ? "true" : undefined}
       aria-label={props.name}
       onKeyDown={(event) => {
         if (!ready() || error() || event.defaultPrevented || isImeKeyboardEvent(event)) return
@@ -299,7 +302,7 @@ export function OfficePreview(
         </Show>
       </Show>
       <div class="office-preview__stage" ref={state.host} tabindex="0" hidden={!!error()} />
-      <Show when={ready() && !error() && overview() && total() > 1 && presentation()} keyed>
+      <Show when={ready() && !error() && overview() && !compactFind() && total() > 1 && presentation()} keyed>
         {(model) => <SlideOverview model={model} current={index()} total={total()} onSelect={move} />}
       </Show>
       <Show when={ready() && !error() && notes()}>

@@ -69,6 +69,9 @@ type AutoScrollRestorePosition = {
   top: number
   layoutRoot: HTMLElement
   resolveTop?: () => number | null
+  isTargetReady?: () => boolean
+  stabilizeMs?: number
+  maxWaitMs?: number
   onRestoreSettled?: (restored: boolean) => void
 }
 
@@ -107,6 +110,8 @@ export function setupAutoScroll(el: HTMLElement, opts: AutoScrollOptions): AutoS
   let viewportHeight = el.clientHeight
   let restoreGeometry = ""
   let stableRestoreFrames = 0
+  let restoreStartedAt = performance.now()
+  let restoreStableSince: number | null = null
   let fullscreenReturnPending = false
   let fullscreenReturnViewport: { width: number; height: number } | undefined
   let observedContentElements = new Set<Element>()
@@ -146,6 +151,8 @@ export function setupAutoScroll(el: HTMLElement, opts: AutoScrollOptions): AutoS
       }
       restoreGeometry = ""
       stableRestoreFrames = 0
+      restoreStartedAt = performance.now()
+      restoreStableSince = null
       programScrollTarget = null
       inputIntent = null
       pointerScrollIntent = false
@@ -406,14 +413,30 @@ export function setupAutoScroll(el: HTMLElement, opts: AutoScrollOptions): AutoS
     programScrollTarget = el.scrollTop
     expectedTop = el.scrollTop
     if (!restoration) return false
+    const now = performance.now()
     const layout = restoration.layoutRoot.getBoundingClientRect()
-    const geometry = `${layout.width}:${layout.height}:${el.clientHeight}:${el.scrollHeight}:${restoreTop}`
-    stableRestoreFrames = geometry === restoreGeometry ? stableRestoreFrames + 1 : 0
+    const targetReady = restoration.isTargetReady ? restoration.isTargetReady() : true
+    const geometry = `${layout.width}:${layout.height}:${el.clientHeight}:${el.scrollHeight}:${restoreTop}:${targetReady}`
+    if (targetReady && geometry === restoreGeometry) {
+      stableRestoreFrames += 1
+      restoreStableSince ??= now
+    } else {
+      stableRestoreFrames = 0
+      restoreStableSince = null
+    }
     restoreGeometry = geometry
+    const stabilizeMs = restoration.stabilizeMs ?? 0
+    const settledByStability =
+      layout.width > 0 &&
+      targetReady &&
+      stableRestoreFrames >= 2 &&
+      (stabilizeMs <= 0 || (restoreStableSince !== null && now - restoreStableSince >= stabilizeMs))
+    const expired =
+      restoration.maxWaitMs !== undefined && now - restoreStartedAt >= restoration.maxWaitMs && layout.width > 0
     // A message near the end can only land at the available scroll limit.
     // Settle that same clamped position once its real layout is stable.
-    if (layout.width > 0 && stableRestoreFrames >= 2)
-      retirePositionRestore(true)
+    if (settledByStability || expired)
+      retirePositionRestore(targetReady)
     return true
   }
 
@@ -431,6 +454,8 @@ export function setupAutoScroll(el: HTMLElement, opts: AutoScrollOptions): AutoS
         restoreTop = position.top
         restoreGeometry = ""
         stableRestoreFrames = 0
+        restoreStartedAt = performance.now()
+        restoreStableSince = null
       }
     }
     syncFollowLockAttribute()

@@ -72,11 +72,15 @@ export async function renameWorkLedgerTask(
 
 export async function archiveWorkLedgerTask(row: WorkLedgerTaskRow): Promise<void> {
   const authority = captureApiAuthority()
-  await setTaskArchived({ taskID: row.id, directory: row.directory, authority }, true, {
+  const focusIntent = captureArchiveFocusIntent()
+  const receipt = await setTaskArchived({ taskID: row.id, directory: row.directory, authority }, true, {
     surface: "overlay.work_ledger",
     reason: "Operator archived the task from Work Ledger",
   })
-  if (!isApiAuthorityCurrent(authority)) return
+  if (!receipt.settled || !isApiAuthorityCurrent(authority)) return
+  if (receipt.cleanupEpoch !== undefined) {
+    scheduleArchivedComposerFocus(focusIntent, receipt.cleanupEpoch, authority, receipt.admissionSequence)
+  }
   runPostCommitUiEffect({ id: `task:archive-refresh:${row.id}`, title: t("committed.archive_task") }, () =>
     refreshWorkLedgerViews(),
   )
@@ -183,7 +187,7 @@ export function scheduleArchivedComposerFocus(
       active === intent.activeBefore
     if (!lostOrHeader) return
     const composer = document.querySelector<HTMLTextAreaElement>(
-      '#chatTextarea:not(:disabled), #solidChatComposer textarea:not(:disabled), [data-ui="chat-composer-input"]:not(:disabled)',
+      '#chatTextarea:not(:disabled), #solidChatComposer textarea:not(:disabled), [data-ui="chat-composer-input"]:not(:disabled), [data-ui="work-composer-input"]:not(:disabled)',
     )
     if (
       composer?.isConnected &&

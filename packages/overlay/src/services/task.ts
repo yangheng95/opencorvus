@@ -358,17 +358,23 @@ export async function retrySelectedTaskSelection(): Promise<void> {
 
 type TaskRecordTarget = { taskID: string; directory: string; authority?: ApiAuthority }
 
+export type TaskArchiveReceipt = {
+  settled: boolean
+  admissionSequence: number
+  cleanupEpoch?: number
+}
+
 export function setTaskArchived(
   target: TaskRecordTarget,
   archived: true,
   provenance: TaskCancellationRequestBodyValue,
-): Promise<void>
-export function setTaskArchived(target: TaskRecordTarget, archived: false): Promise<void>
+): Promise<TaskArchiveReceipt>
+export function setTaskArchived(target: TaskRecordTarget, archived: false): Promise<TaskArchiveReceipt>
 export async function setTaskArchived(
   target: TaskRecordTarget,
   archived: boolean,
   provenance?: TaskCancellationRequestBodyValue,
-): Promise<void> {
+): Promise<TaskArchiveReceipt> {
   const authority = target.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
   const taskID = target.taskID.trim()
@@ -392,6 +398,7 @@ export async function setTaskArchived(
   } satisfies Parameters<typeof apiJson>[1]
   const path = taskScopedPath(taskID, directory, "/archive")
   const selection = captureArchiveSelection({ kind: "task", taskID, directory, authority })
+  const { admissionSequence } = selection
   await settleArchiveState({
     authority,
     write: async () => {
@@ -400,9 +407,10 @@ export async function setTaskArchived(
     },
     verify: () => verifyWorkLedgerArchiveState({ kind: "task", taskID, directory, authority, archived }),
   })
-  if (!isApiAuthorityCurrent(authority)) return
+  if (!isApiAuthorityCurrent(authority)) return { settled: false, admissionSequence }
   if (archived) {
-    await reconcileRemovedTask(taskID, directory, "archive", selection)
+    const cleanupEpoch = await reconcileRemovedTask(taskID, directory, "archive", selection)
+    return { settled: true, admissionSequence, ...(cleanupEpoch !== undefined ? { cleanupEpoch } : {}) }
   } else {
     void loadTasks({ requireFresh: true, authority }).catch((error) => {
       if (!isApiAuthorityCurrent(authority)) return
@@ -415,6 +423,7 @@ export async function setTaskArchived(
         diagnosticDetails: formatErrorDetails(error),
       })
     })
+    return { settled: true, admissionSequence }
   }
 }
 
@@ -428,16 +437,19 @@ function removeTaskProjection(taskID: string, directory: string): void {
 async function reconcileRemovedTask(
   taskID: string, directory: string, operation: "archive" | "delete" | "missing",
   selection: ReturnType<typeof captureArchiveSelection>,
-): Promise<void> {
+): Promise<number | undefined> {
   try {
     removeTaskProjection(taskID, directory)
     const ownsSavedTask = selection.ownsSavedTask()
     if (selection.cleanupEpoch() !== undefined) {
-      await selectTask("", { selectionEpoch: beginWorkspaceSelection(), preserveSavedWorkspace: !ownsSavedTask })
+      const nextEpoch = beginWorkspaceSelection()
+      await selectTask("", { selectionEpoch: nextEpoch, preserveSavedWorkspace: !ownsSavedTask })
+      return nextEpoch
     } else if (ownsSavedTask) {
       setSettingsStore({ workspaceTaskID: "", workspaceDirectory: "" })
       await saveSettings({ fields: ["workspaceTaskID", "workspaceDirectory"] })
     }
+    return undefined
   } catch (error) {
     AppLog.error("task", t(operation === "missing" ? "chat.task_load_failed" : "committed.refresh"), {
       taskID,
@@ -448,6 +460,7 @@ async function reconcileRemovedTask(
       diagnosticMessage: error instanceof Error ? error.message : String(error),
       diagnosticDetails: formatErrorDetails(error),
     })
+    return undefined
   }
 }
 
