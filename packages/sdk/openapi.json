@@ -43286,6 +43286,7 @@
                                 "type": "string"
                               },
                               "mime": {
+                                "minLength": 1,
                                 "pattern": "\\S",
                                 "type": "string"
                               },
@@ -49213,6 +49214,26 @@
                     {
                       "properties": {
                         "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigInvalidError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
                           "properties": {
                             "committed": {
                               "const": true,
@@ -49254,7 +49275,7 @@
                 }
               }
             },
-            "description": "Configuration location, syntax, environment baseline or post-write reconciliation conflict"
+            "description": "Configuration location, syntax, schema, environment baseline or post-write reconciliation conflict"
           },
           "503": {
             "content": {
@@ -51786,6 +51807,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "generation": {
                     "minLength": 1,
@@ -51935,6 +51957,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
                       "$ref": "#/components/schemas/InvalidDirectoryError"
                     },
                     {
@@ -51950,7 +51975,7 @@
                 }
               }
             },
-            "description": "Invalid project directory selector"
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -58333,11 +58358,52 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ExpertSquadCatalogRevisionConflictError"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ExpertSquadCatalogRevisionConflictError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ExpertSquadCatalogConflictError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
-            "description": "The Expert Squad catalog changed; request the first page again"
+            "description": "Expert Squad catalog revision or concurrent inventory conflict"
           },
           "500": {
             "content": {
@@ -62664,6 +62730,33 @@
               }
             },
             "description": "Expert Squad not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "ExpertSquadCatalogConflictError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Expert Squad catalog changed concurrently while loading settings detail"
           },
           "500": {
             "content": {
@@ -67168,6 +67261,7 @@
                                 "type": "string"
                               },
                               "mime": {
+                                "minLength": 1,
                                 "pattern": "\\S",
                                 "type": "string"
                               },
@@ -70118,6 +70212,26 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "SessionCreateReplayConflictError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "TaskBoundSessionForkError",
                           "type": "string"
                         }
@@ -70638,12 +70752,32 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProjectConversationCreationUnavailableError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
                   ]
                 }
               }
             },
-            "description": "Accepted task creation target or draft is no longer available"
+            "description": "Accepted task creation target, session, or draft is no longer available"
           },
           "503": {
             "content": {
@@ -70730,10 +70864,12 @@
                           "type": "string"
                         },
                         "mime": {
+                          "minLength": 1,
                           "pattern": "\\S",
                           "type": "string"
                         },
                         "url": {
+                          "minLength": 1,
                           "pattern": "\\S",
                           "type": "string"
                         }
@@ -70759,6 +70895,8 @@
                     "type": "string"
                   },
                   "sessionID": {
+                    "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "source": {
@@ -70769,6 +70907,8 @@
                     "type": "string"
                   },
                   "taskID": {
+                    "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "text": {
@@ -70804,6 +70944,7 @@
                             "type": "string"
                           },
                           "mime": {
+                            "minLength": 1,
                             "pattern": "\\S",
                             "type": "string"
                           },
@@ -71015,10 +71156,47 @@
                       "type": "object"
                     },
                     {
-                      "$ref": "#/components/schemas/InvalidDirectoryError"
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "SessionInboxEditUnsupportedError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     },
                     {
-                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProjectDirectoryIntegrityError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidDirectoryError"
                     },
                     {
                       "$ref": "#/components/schemas/ProjectGitDiscoveryError"
@@ -71030,7 +71208,7 @@
                 }
               }
             },
-            "description": "Invalid gateway control message request, model configuration, or unavailable provider model"
+            "description": "Invalid control message request, archived session, missing execution directory, or unavailable provider model"
           },
           "401": {
             "content": {
@@ -71077,34 +71255,71 @@
                 }
               }
             },
-            "description": "Task not found in the current project"
+            "description": "Session or Task not found in the current project"
           },
           "409": {
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "MissionSessionAuthorityError",
+                          "type": "string"
+                        }
                       },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
                       "type": "object"
                     },
-                    "name": {
-                      "const": "ControlMessageRequestConflictError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ControlMessageRequestConflictError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ControlExecutionInterruptedError"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
-            "description": "Control message request_id conflict with different payload"
+            "description": "Mission execution authority, control request_id conflict, or local execution interruption"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlMessageOwnerDeletedError"
+                }
+              }
+            },
+            "description": "Accepted control conversation for this request_id was deleted"
           },
           "502": {
             "content": {
@@ -71114,7 +71329,7 @@
                 }
               }
             },
-            "description": "Upstream provider failed while handling gateway control message"
+            "description": "Upstream provider failed while handling control message"
           },
           "503": {
             "content": {
@@ -83133,6 +83348,26 @@
                     {
                       "properties": {
                         "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigInvalidError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
                           "properties": {
                             "committed": {
                               "const": true,
@@ -83174,7 +83409,7 @@
                 }
               }
             },
-            "description": "Non-canonical or syntactically invalid configuration file, or committed configuration with pending reconciliation"
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file, or committed configuration with pending reconciliation"
           },
           "503": {
             "content": {
@@ -83416,6 +83651,52 @@
                         "database",
                         "data",
                         "home"
+                      ],
+                      "type": "object"
+                    },
+                    "startupRecovery": {
+                      "properties": {
+                        "attempted": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "failures": {
+                          "items": {
+                            "properties": {
+                              "directory": {
+                                "type": "string"
+                              },
+                              "error": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "directory",
+                              "error"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "initialized": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "status": {
+                          "enum": [
+                            "recovering",
+                            "degraded"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "attempted",
+                        "initialized",
+                        "failures"
                       ],
                       "type": "object"
                     },
@@ -84838,6 +85119,33 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "ProviderInUseByAutomationError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Provider is still referenced by active scheduled automations"
           },
           "503": {
             "content": {
@@ -110919,10 +111227,12 @@
                               "type": "string"
                             },
                             "mime": {
+                              "minLength": 1,
                               "pattern": "\\S",
                               "type": "string"
                             },
                             "url": {
+                              "minLength": 1,
                               "pattern": "\\S",
                               "type": "string"
                             }
@@ -110948,6 +111258,8 @@
                         "type": "string"
                       },
                       "sessionID": {
+                        "minLength": 1,
+                        "pattern": "\\S",
                         "type": "string"
                       },
                       "source": {
@@ -110961,6 +111273,8 @@
                         "type": "string"
                       },
                       "taskID": {
+                        "minLength": 1,
+                        "pattern": "\\S",
                         "type": "string"
                       },
                       "text": {
@@ -110993,10 +111307,12 @@
                               "type": "string"
                             },
                             "mime": {
+                              "minLength": 1,
                               "pattern": "\\S",
                               "type": "string"
                             },
                             "url": {
+                              "minLength": 1,
                               "pattern": "\\S",
                               "type": "string"
                             }
@@ -111024,6 +111340,8 @@
                         "type": "string"
                       },
                       "sessionID": {
+                        "minLength": 1,
+                        "pattern": "\\S",
                         "type": "string"
                       },
                       "source": {
@@ -111062,6 +111380,8 @@
                         "type": "string"
                       },
                       "taskID": {
+                        "minLength": 1,
+                        "pattern": "\\S",
                         "type": "string"
                       },
                       "text": {
@@ -111097,10 +111417,12 @@
                           "type": "string"
                         },
                         "mime": {
+                          "minLength": 1,
                           "pattern": "\\S",
                           "type": "string"
                         },
                         "url": {
+                          "minLength": 1,
                           "pattern": "\\S",
                           "type": "string"
                         }
@@ -111126,6 +111448,8 @@
                     "type": "string"
                   },
                   "sessionID": {
+                    "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "source": {
@@ -111166,6 +111490,8 @@
                     "type": "string"
                   },
                   "taskID": {
+                    "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "text": {
@@ -111202,6 +111528,7 @@
                             "type": "string"
                           },
                           "mime": {
+                            "minLength": 1,
                             "pattern": "\\S",
                             "type": "string"
                           },
@@ -111465,7 +111792,7 @@
                 }
               }
             },
-            "description": "Invalid panel message request, archived session, missing execution directory, or unavailable provider model"
+            "description": "Invalid control message request, archived session, missing execution directory, or unavailable provider model"
           },
           "401": {
             "content": {
@@ -111676,10 +112003,12 @@
                               "type": "string"
                             },
                             "mime": {
+                              "minLength": 1,
                               "pattern": "\\S",
                               "type": "string"
                             },
                             "url": {
+                              "minLength": 1,
                               "pattern": "\\S",
                               "type": "string"
                             }
@@ -111705,6 +112034,8 @@
                         "type": "string"
                       },
                       "sessionID": {
+                        "minLength": 1,
+                        "pattern": "\\S",
                         "type": "string"
                       },
                       "source": {
@@ -111718,6 +112049,8 @@
                         "type": "string"
                       },
                       "taskID": {
+                        "minLength": 1,
+                        "pattern": "\\S",
                         "type": "string"
                       },
                       "text": {
@@ -111750,10 +112083,12 @@
                               "type": "string"
                             },
                             "mime": {
+                              "minLength": 1,
                               "pattern": "\\S",
                               "type": "string"
                             },
                             "url": {
+                              "minLength": 1,
                               "pattern": "\\S",
                               "type": "string"
                             }
@@ -111781,6 +112116,8 @@
                         "type": "string"
                       },
                       "sessionID": {
+                        "minLength": 1,
+                        "pattern": "\\S",
                         "type": "string"
                       },
                       "source": {
@@ -111819,6 +112156,8 @@
                         "type": "string"
                       },
                       "taskID": {
+                        "minLength": 1,
+                        "pattern": "\\S",
                         "type": "string"
                       },
                       "text": {
@@ -111854,10 +112193,12 @@
                           "type": "string"
                         },
                         "mime": {
+                          "minLength": 1,
                           "pattern": "\\S",
                           "type": "string"
                         },
                         "url": {
+                          "minLength": 1,
                           "pattern": "\\S",
                           "type": "string"
                         }
@@ -111883,6 +112224,8 @@
                     "type": "string"
                   },
                   "sessionID": {
+                    "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "source": {
@@ -111923,6 +112266,8 @@
                     "type": "string"
                   },
                   "taskID": {
+                    "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   "text": {
@@ -111994,6 +112339,7 @@
                                     "type": "string"
                                   },
                                   "mime": {
+                                    "minLength": 1,
                                     "pattern": "\\S",
                                     "type": "string"
                                   },
@@ -112287,7 +112633,7 @@
                 }
               }
             },
-            "description": "Invalid panel message request, archived session, missing execution directory, or unavailable provider model"
+            "description": "Invalid control message request, archived session, missing execution directory, or unavailable provider model"
           },
           "401": {
             "content": {
@@ -117159,6 +117505,33 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "ProviderInUseByAutomationError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Provider is still referenced by active scheduled automations"
           },
           "503": {
             "content": {

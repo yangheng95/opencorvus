@@ -5870,6 +5870,14 @@ export type PermissionRequest = {
 
 export type PermissionRuleConfig = PermissionActionConfig | PermissionObjectConfig
 
+export type PluginInitializationUnavailableError = {
+  data: {
+    code?: "PLUGIN_HOOK_TIMEOUT" | "PLUGIN_HOOK_CANCELLED"
+    message: string
+  }
+  name: "PluginInitializationUnavailableError"
+}
+
 export type ProcessExecutionInterruptedError = {
   data: {
     message: string
@@ -6341,7 +6349,11 @@ export type ProviderDiscoveryActivationResult = {
   defaultModelID?: string
   defaultModelName?: string
   issues: Array<{
-    code?: "PROVIDER_PROTOCOL_UNSUPPORTED" | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+    code?:
+      | "PROVIDER_PROTOCOL_UNSUPPORTED"
+      | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+      | "PLUGIN_HOOK_TIMEOUT"
+      | "PLUGIN_HOOK_CANCELLED"
     message: string
     modelID?: string
     phase: string
@@ -6377,7 +6389,11 @@ export type ProviderDiscoveryItem = {
 export type ProviderDiscoveryReport = {
   interruptedActivations: Array<ProviderDiscoveryActivationReceipt>
   issues: Array<{
-    code?: "PROVIDER_PROTOCOL_UNSUPPORTED" | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+    code?:
+      | "PROVIDER_PROTOCOL_UNSUPPORTED"
+      | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+      | "PLUGIN_HOOK_TIMEOUT"
+      | "PLUGIN_HOOK_CANCELLED"
     message: string
     modelID?: string
     phase: string
@@ -9973,6 +9989,10 @@ export type AppAgentsErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type AppAgentsError = AppAgentsErrors[keyof AppAgentsErrors]
@@ -10023,6 +10043,10 @@ export type QuicknoteListErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type QuicknoteListError = QuicknoteListErrors[keyof QuicknoteListErrors]
@@ -10069,6 +10093,10 @@ export type QuicknoteCreateErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type QuicknoteCreateError = QuicknoteCreateErrors[keyof QuicknoteCreateErrors]
@@ -10139,6 +10167,10 @@ export type QuicknoteDeleteErrors = {
     }
     name: "QuickNoteRevisionConflictError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type QuicknoteDeleteError = QuicknoteDeleteErrors[keyof QuicknoteDeleteErrors]
@@ -10196,6 +10228,10 @@ export type QuicknoteGetErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type QuicknoteGetError = QuicknoteGetErrors[keyof QuicknoteGetErrors]
@@ -10262,6 +10298,10 @@ export type QuicknoteUpdateErrors = {
     }
     name: "QuickNoteRevisionConflictError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type QuicknoteUpdateError = QuicknoteUpdateErrors[keyof QuicknoteUpdateErrors]
@@ -10329,6 +10369,10 @@ export type AttachmentCreateErrors = {
    * Uploaded image bytes are empty or unreadable
    */
   422: AttachmentInvalidImageError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type AttachmentCreateError = AttachmentCreateErrors[keyof AttachmentCreateErrors]
@@ -10390,6 +10434,10 @@ export type AttachmentCreateDirectoryReferenceErrors = {
    * The canonical original is already published with another media type
    */
   409: AttachmentMediaTypeConflictError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type AttachmentCreateDirectoryReferenceError =
@@ -10481,6 +10529,10 @@ export type AttachmentDeleteErrors = {
    * Attachment storage failure
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type AttachmentDeleteError = AttachmentDeleteErrors[keyof AttachmentDeleteErrors]
@@ -10665,7 +10717,11 @@ export type AuthRemoveResponses = {
    */
   200: {
     issues: Array<{
-      code?: "PROVIDER_PROTOCOL_UNSUPPORTED" | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+      code?:
+        | "PROVIDER_PROTOCOL_UNSUPPORTED"
+        | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+        | "PLUGIN_HOOK_TIMEOUT"
+        | "PLUGIN_HOOK_CANCELLED"
       message: string
       modelID?: string
       phase: string
@@ -10713,7 +10769,11 @@ export type AuthSetResponses = {
    */
   200: {
     issues: Array<{
-      code?: "PROVIDER_PROTOCOL_UNSUPPORTED" | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+      code?:
+        | "PROVIDER_PROTOCOL_UNSUPPORTED"
+        | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+        | "PLUGIN_HOOK_TIMEOUT"
+        | "PLUGIN_HOOK_CANCELLED"
       message: string
       modelID?: string
       phase: string
@@ -10766,6 +10826,10 @@ export type BrowserSessionsErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type BrowserSessionsError = BrowserSessionsErrors[keyof BrowserSessionsErrors]
@@ -10853,6 +10917,10 @@ export type BrowserOpenErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type BrowserOpenError = BrowserOpenErrors[keyof BrowserOpenErrors]
@@ -10927,6 +10995,10 @@ export type BrowserCloseErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type BrowserCloseError = BrowserCloseErrors[keyof BrowserCloseErrors]
@@ -10988,6 +11060,10 @@ export type BrowserDevtoolsErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type BrowserDevtoolsError = BrowserDevtoolsErrors[keyof BrowserDevtoolsErrors]
@@ -11089,6 +11165,10 @@ export type BrowserDevtoolsClearErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type BrowserDevtoolsClearError = BrowserDevtoolsClearErrors[keyof BrowserDevtoolsClearErrors]
@@ -11153,6 +11233,10 @@ export type BrowserEvalErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type BrowserEvalError = BrowserEvalErrors[keyof BrowserEvalErrors]
@@ -11288,6 +11372,10 @@ export type BrowserInputErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type BrowserInputError = BrowserInputErrors[keyof BrowserInputErrors]
@@ -11358,6 +11446,10 @@ export type BrowserInspectErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type BrowserInspectError = BrowserInspectErrors[keyof BrowserInspectErrors]
@@ -11453,6 +11545,10 @@ export type BrowserReturnErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type BrowserReturnError = BrowserReturnErrors[keyof BrowserReturnErrors]
@@ -11521,6 +11617,10 @@ export type BrowserScreenshotErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type BrowserScreenshotError = BrowserScreenshotErrors[keyof BrowserScreenshotErrors]
@@ -11599,6 +11699,10 @@ export type BrowserStreamErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type BrowserStreamError = BrowserStreamErrors[keyof BrowserStreamErrors]
@@ -11676,6 +11780,10 @@ export type BrowserTabsErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type BrowserTabsError = BrowserTabsErrors[keyof BrowserTabsErrors]
@@ -11752,6 +11860,10 @@ export type BrowserNewTabErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type BrowserNewTabError = BrowserNewTabErrors[keyof BrowserNewTabErrors]
@@ -11828,6 +11940,10 @@ export type BrowserAttachTabErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type BrowserAttachTabError = BrowserAttachTabErrors[keyof BrowserAttachTabErrors]
@@ -11903,6 +12019,10 @@ export type BrowserCloseTabErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type BrowserCloseTabError = BrowserCloseTabErrors[keyof BrowserCloseTabErrors]
@@ -11993,6 +12113,10 @@ export type BrowserSelectTabErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type BrowserSelectTabError = BrowserSelectTabErrors[keyof BrowserSelectTabErrors]
@@ -12067,6 +12191,10 @@ export type BrowserTakeoverErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type BrowserTakeoverError = BrowserTakeoverErrors[keyof BrowserTakeoverErrors]
@@ -12141,6 +12269,10 @@ export type BrowserViewportErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type BrowserViewportError = BrowserViewportErrors[keyof BrowserViewportErrors]
@@ -12222,6 +12354,10 @@ export type ChannelListErrors = {
         }
         name: "ConfigInvalidError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ChannelListError = ChannelListErrors[keyof ChannelListErrors]
@@ -12311,6 +12447,10 @@ export type ChannelAttachmentCreateErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ChannelAttachmentCreateError = ChannelAttachmentCreateErrors[keyof ChannelAttachmentCreateErrors]
@@ -12487,6 +12627,10 @@ export type ChannelDeliveryErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ChannelDeliveryError = ChannelDeliveryErrors[keyof ChannelDeliveryErrors]
@@ -12676,6 +12820,10 @@ export type ChannelMessageErrors = {
    * Upstream provider failed while handling channel control message
    */
   502: ControlProviderError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ChannelMessageError = ChannelMessageErrors[keyof ChannelMessageErrors]
@@ -12809,6 +12957,10 @@ export type ChannelMessageInspectErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ChannelMessageInspectError = ChannelMessageInspectErrors[keyof ChannelMessageInspectErrors]
@@ -12890,6 +13042,10 @@ export type ChannelRuntimeErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ChannelRuntimeError = ChannelRuntimeErrors[keyof ChannelRuntimeErrors]
@@ -12970,6 +13126,10 @@ export type ChannelRuntimeRestartErrors = {
         }
         name: "ProjectConfigCommittedReconcileError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ChannelRuntimeRestartError = ChannelRuntimeRestartErrors[keyof ChannelRuntimeRestartErrors]
@@ -13023,6 +13183,10 @@ export type ChatCapabilityGetErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ChatCapabilityGetError = ChatCapabilityGetErrors[keyof ChatCapabilityGetErrors]
@@ -13082,6 +13246,10 @@ export type ChatCapabilityUpdateErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ChatCapabilityUpdateError = ChatCapabilityUpdateErrors[keyof ChatCapabilityUpdateErrors]
@@ -13171,7 +13339,7 @@ export type CodingChatSessionCreateErrors = {
   /**
    * Saved Provider credentials could not be observed safely
    */
-  503: AuthReadError
+  503: AuthReadError | PluginInitializationUnavailableError
 }
 
 export type CodingChatSessionCreateError = CodingChatSessionCreateErrors[keyof CodingChatSessionCreateErrors]
@@ -13258,6 +13426,10 @@ export type CodingChatSessionDeleteErrors = {
         }
         name: "TaskCancellationIncompleteError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type CodingChatSessionDeleteError = CodingChatSessionDeleteErrors[keyof CodingChatSessionDeleteErrors]
@@ -13318,6 +13490,10 @@ export type CodingChatSessionGetErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type CodingChatSessionGetError = CodingChatSessionGetErrors[keyof CodingChatSessionGetErrors]
@@ -13382,6 +13558,10 @@ export type CodingChatSessionUpdateErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type CodingChatSessionUpdateError = CodingChatSessionUpdateErrors[keyof CodingChatSessionUpdateErrors]
@@ -13457,6 +13637,10 @@ export type CodingChatSessionAbortErrors = {
     }
     name: "TaskCancellationIncompleteError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type CodingChatSessionAbortError = CodingChatSessionAbortErrors[keyof CodingChatSessionAbortErrors]
@@ -13528,6 +13712,10 @@ export type CodingChatSessionSetArchivedErrors = {
     }
     name: "TaskCancellationIncompleteError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type CodingChatSessionSetArchivedError =
@@ -13598,6 +13786,10 @@ export type CodingChatSessionSelectionUpdateErrors = {
    * The historical task has no concrete project binding
    */
   409: TaskGlobalProjectBindingError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type CodingChatSessionSelectionUpdateError =
@@ -13664,6 +13856,10 @@ export type CodingChatSessionsListErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type CodingChatSessionsListError = CodingChatSessionsListErrors[keyof CodingChatSessionsListErrors]
@@ -13723,6 +13919,10 @@ export type CodingCliOpenErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type CodingCliOpenError = CodingCliOpenErrors[keyof CodingCliOpenErrors]
@@ -13772,6 +13972,10 @@ export type CodingCliProfilesErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type CodingCliProfilesError = CodingCliProfilesErrors[keyof CodingCliProfilesErrors]
@@ -13861,7 +14065,7 @@ export type CodingWorkSessionCreateErrors = {
   /**
    * Saved Provider credentials could not be observed safely
    */
-  503: AuthReadError
+  503: AuthReadError | PluginInitializationUnavailableError
 }
 
 export type CodingWorkSessionCreateError = CodingWorkSessionCreateErrors[keyof CodingWorkSessionCreateErrors]
@@ -13948,6 +14152,10 @@ export type CodingWorkSessionDeleteErrors = {
         }
         name: "TaskCancellationIncompleteError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type CodingWorkSessionDeleteError = CodingWorkSessionDeleteErrors[keyof CodingWorkSessionDeleteErrors]
@@ -14008,6 +14216,10 @@ export type CodingWorkSessionGetErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type CodingWorkSessionGetError = CodingWorkSessionGetErrors[keyof CodingWorkSessionGetErrors]
@@ -14072,6 +14284,10 @@ export type CodingWorkSessionUpdateErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type CodingWorkSessionUpdateError = CodingWorkSessionUpdateErrors[keyof CodingWorkSessionUpdateErrors]
@@ -14147,6 +14363,10 @@ export type CodingWorkSessionAbortErrors = {
     }
     name: "TaskCancellationIncompleteError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type CodingWorkSessionAbortError = CodingWorkSessionAbortErrors[keyof CodingWorkSessionAbortErrors]
@@ -14218,6 +14438,10 @@ export type CodingWorkSessionSetArchivedErrors = {
     }
     name: "TaskCancellationIncompleteError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type CodingWorkSessionSetArchivedError =
@@ -14288,6 +14512,10 @@ export type CodingWorkSessionSelectionUpdateErrors = {
    * The historical task has no concrete project binding
    */
   409: TaskGlobalProjectBindingError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type CodingWorkSessionSelectionUpdateError =
@@ -14354,6 +14582,10 @@ export type CodingWorkSessionsListErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type CodingWorkSessionsListError = CodingWorkSessionsListErrors[keyof CodingWorkSessionsListErrors]
@@ -14431,6 +14663,10 @@ export type CommandListErrors = {
     }
     name: "UnknownError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type CommandListError = CommandListErrors[keyof CommandListErrors]
@@ -14497,6 +14733,10 @@ export type ComputerHealthErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ComputerHealthError = ComputerHealthErrors[keyof ComputerHealthErrors]
@@ -14554,6 +14794,10 @@ export type ComputerReturnErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ComputerReturnError = ComputerReturnErrors[keyof ComputerReturnErrors]
@@ -14629,6 +14873,10 @@ export type ComputerStatusErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ComputerStatusError = ComputerStatusErrors[keyof ComputerStatusErrors]
@@ -14704,6 +14952,10 @@ export type ComputerTakeoverErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ComputerTakeoverError = ComputerTakeoverErrors[keyof ComputerTakeoverErrors]
@@ -14796,7 +15048,7 @@ export type ConfigGetErrors = {
   /**
    * Configuration file or saved Provider credentials could not be read safely
    */
-  503: AuthReadError | ConfigReadError
+  503: AuthReadError | ConfigReadError | PluginInitializationUnavailableError
 }
 
 export type ConfigGetError = ConfigGetErrors[keyof ConfigGetErrors]
@@ -14858,7 +15110,7 @@ export type ConfigUpdateErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * Configuration location, syntax, environment baseline or post-write reconciliation conflict
+   * Configuration location, syntax, schema, environment baseline or post-write reconciliation conflict
    */
   409:
     | ProjectEnvironmentConflictError
@@ -14877,6 +15129,12 @@ export type ConfigUpdateErrors = {
       }
     | {
         data: {
+          [key: string]: unknown
+        }
+        name: "ConfigInvalidError"
+      }
+    | {
+        data: {
           committed: true
           config: Config
           failures: Array<string>
@@ -14887,7 +15145,7 @@ export type ConfigUpdateErrors = {
   /**
    * Configuration file or saved Provider credentials could not be read safely
    */
-  503: AuthReadError | ConfigReadError
+  503: AuthReadError | ConfigReadError | PluginInitializationUnavailableError
 }
 
 export type ConfigUpdateError = ConfigUpdateErrors[keyof ConfigUpdateErrors]
@@ -14953,7 +15211,7 @@ export type ConfigPromptErrors = {
   /**
    * Saved Provider credentials could not be observed safely
    */
-  503: AuthReadError
+  503: AuthReadError | PluginInitializationUnavailableError
 }
 
 export type ConfigPromptError = ConfigPromptErrors[keyof ConfigPromptErrors]
@@ -15006,7 +15264,7 @@ export type ConfigProvidersErrors = {
   /**
    * Saved Provider credentials could not be observed safely
    */
-  503: AuthReadError
+  503: AuthReadError | PluginInitializationUnavailableError
 }
 
 export type ConfigProvidersError = ConfigProvidersErrors[keyof ConfigProvidersErrors]
@@ -15062,6 +15320,10 @@ export type ConfigProxyTestErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ConfigProxyTestError = ConfigProxyTestErrors[keyof ConfigProxyTestErrors]
@@ -15129,6 +15391,10 @@ export type ContinuousGoalGetErrors = {
     }
     name: "ContinuousGoalError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ContinuousGoalGetError = ContinuousGoalGetErrors[keyof ContinuousGoalGetErrors]
@@ -15232,6 +15498,10 @@ export type ContinuousGoalUpdateErrors = {
     }
     name: "ContinuousGoalError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ContinuousGoalUpdateError = ContinuousGoalUpdateErrors[keyof ContinuousGoalUpdateErrors]
@@ -15332,6 +15602,10 @@ export type ContinuousGoalCreateErrors = {
     }
     name: "ContinuousGoalError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ContinuousGoalCreateError = ContinuousGoalCreateErrors[keyof ContinuousGoalCreateErrors]
@@ -15413,6 +15687,10 @@ export type EventSubscribeErrors = {
     }
     name: "UnknownError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type EventSubscribeError = EventSubscribeErrors[keyof EventSubscribeErrors]
@@ -15459,6 +15737,10 @@ export type ExperimentalEventscheduleListErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExperimentalEventscheduleListError =
@@ -15531,6 +15813,10 @@ export type ExperimentalEventscheduleCreateErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExperimentalEventscheduleCreateError =
@@ -15590,6 +15876,10 @@ export type ExperimentalEventscheduleDeleteErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExperimentalEventscheduleDeleteError =
@@ -15654,6 +15944,10 @@ export type ExperimentalEventscheduleUpdateErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExperimentalEventscheduleUpdateError =
@@ -15715,6 +16009,10 @@ export type ExperimentalMemoryGetErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExperimentalMemoryGetError = ExperimentalMemoryGetErrors[keyof ExperimentalMemoryGetErrors]
@@ -15771,6 +16069,10 @@ export type ExperimentalProjectMemoryGetErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExperimentalProjectMemoryGetError =
@@ -15848,6 +16150,10 @@ export type ExperimentalProjectMemoryAcknowledgeNoticeErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExperimentalProjectMemoryAcknowledgeNoticeError =
@@ -15885,9 +16191,14 @@ export type ExperimentalProjectMemoryOrganizeData = {
 
 export type ExperimentalProjectMemoryOrganizeErrors = {
   /**
-   * Invalid project directory selector
+   * Bad request
    */
-  400: InvalidDirectoryError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError | DirectoryRequiredError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -15896,6 +16207,10 @@ export type ExperimentalProjectMemoryOrganizeErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExperimentalProjectMemoryOrganizeError =
@@ -15953,6 +16268,10 @@ export type ExperimentalProjectMemoryRolloutListErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExperimentalProjectMemoryRolloutListError =
@@ -16029,6 +16348,10 @@ export type ExperimentalProjectMemoryRolloutDeleteErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExperimentalProjectMemoryRolloutDeleteError =
@@ -16096,6 +16419,10 @@ export type ExperimentalProjectMemoryRolloutGetErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExperimentalProjectMemoryRolloutGetError =
@@ -16177,6 +16504,10 @@ export type ExperimentalResourceListErrors = {
     }
     name: "UnknownError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExperimentalResourceListError = ExperimentalResourceListErrors[keyof ExperimentalResourceListErrors]
@@ -16239,6 +16570,10 @@ export type ExperimentalTaskplanListErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExperimentalTaskplanListError = ExperimentalTaskplanListErrors[keyof ExperimentalTaskplanListErrors]
@@ -16289,6 +16624,10 @@ export type ToolListErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ToolListError = ToolListErrors[keyof ToolListErrors]
@@ -16338,6 +16677,10 @@ export type ToolIdsErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ToolIdsError = ToolIdsErrors[keyof ToolIdsErrors]
@@ -16382,6 +16725,10 @@ export type ExperimentalWorkspaceListErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExperimentalWorkspaceListError = ExperimentalWorkspaceListErrors[keyof ExperimentalWorkspaceListErrors]
@@ -16468,7 +16815,7 @@ export type ExperimentalWorkspaceRemoveErrors = {
   /**
    * Required ownership authority could not be observed safely
    */
-  503: WorktreeOwnershipObservationError
+  503: WorktreeOwnershipObservationError | PluginInitializationUnavailableError
 }
 
 export type ExperimentalWorkspaceRemoveError =
@@ -16549,7 +16896,7 @@ export type ExperimentalWorkspaceCreateErrors = {
   /**
    * Required ownership authority could not be observed safely
    */
-  503: WorktreeOwnershipObservationError
+  503: WorktreeOwnershipObservationError | PluginInitializationUnavailableError
 }
 
 export type ExperimentalWorkspaceCreateError =
@@ -16656,7 +17003,7 @@ export type WorktreeRemoveErrors = {
   /**
    * Required ownership authority could not be observed safely
    */
-  503: WorktreeOwnershipObservationError
+  503: WorktreeOwnershipObservationError | PluginInitializationUnavailableError
 }
 
 export type WorktreeRemoveError = WorktreeRemoveErrors[keyof WorktreeRemoveErrors]
@@ -16715,6 +17062,10 @@ export type WorktreeListErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type WorktreeListError = WorktreeListErrors[keyof WorktreeListErrors]
@@ -16796,6 +17147,10 @@ export type WorktreeCreateErrors = {
     }
     name: "WorktreeNotGitError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type WorktreeCreateError = WorktreeCreateErrors[keyof WorktreeCreateErrors]
@@ -16867,6 +17222,10 @@ export type WorktreeResetErrors = {
     }
     name: "WorktreeNotGitError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type WorktreeResetError = WorktreeResetErrors[keyof WorktreeResetErrors]
@@ -16947,7 +17306,7 @@ export type ExpertSquadCapabilitiesErrors = {
   /**
    * Saved Provider credentials could not be observed safely
    */
-  503: AuthReadError
+  503: AuthReadError | PluginInitializationUnavailableError
 }
 
 export type ExpertSquadCapabilitiesError = ExpertSquadCapabilitiesErrors[keyof ExpertSquadCapabilitiesErrors]
@@ -17091,7 +17450,7 @@ export type ExpertSquadCatalogErrors = {
   /**
    * Saved Provider credentials could not be observed safely
    */
-  503: AuthReadError
+  503: AuthReadError | PluginInitializationUnavailableError
 }
 
 export type ExpertSquadCatalogError = ExpertSquadCatalogErrors[keyof ExpertSquadCatalogErrors]
@@ -17227,6 +17586,10 @@ export type ExpertSquadConfigurationGetErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExpertSquadConfigurationGetError =
@@ -17304,6 +17667,10 @@ export type ExpertSquadConfigurationUpdateErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExpertSquadConfigurationUpdateError =
@@ -17380,6 +17747,10 @@ export type ExpertSquadDiagnosticsErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExpertSquadDiagnosticsError = ExpertSquadDiagnosticsErrors[keyof ExpertSquadDiagnosticsErrors]
@@ -17438,6 +17809,10 @@ export type ExpertSquadExportErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExpertSquadExportError = ExpertSquadExportErrors[keyof ExpertSquadExportErrors]
@@ -17527,6 +17902,10 @@ export type ExpertSquadImportExactFileErrors = {
         }
         name: "ExpertSquadReplacementSkillMountConflictError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExpertSquadImportExactFileError = ExpertSquadImportExactFileErrors[keyof ExpertSquadImportExactFileErrors]
@@ -17722,6 +18101,10 @@ export type ExpertSquadImportFileErrors = {
         }
         name: "ExpertSquadReplacementSkillMountConflictError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExpertSquadImportFileError = ExpertSquadImportFileErrors[keyof ExpertSquadImportFileErrors]
@@ -17915,6 +18298,10 @@ export type ExpertSquadImportFolderErrors = {
         }
         name: "ExpertSquadReplacementSkillMountConflictError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExpertSquadImportFolderError = ExpertSquadImportFolderErrors[keyof ExpertSquadImportFolderErrors]
@@ -18101,13 +18488,29 @@ export type ExpertSquadInspectErrors = {
     name: "NotFoundError"
   }
   /**
-   * The Expert Squad catalog changed; request the first page again
+   * Expert Squad catalog revision or concurrent inventory conflict
    */
-  409: ExpertSquadCatalogRevisionConflictError
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ExpertSquadCatalogRevisionConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ExpertSquadCatalogConflictError"
+      }
   /**
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExpertSquadInspectError = ExpertSquadInspectErrors[keyof ExpertSquadInspectErrors]
@@ -18175,6 +18578,10 @@ export type ExpertSquadInstallPayloadErrors = {
     }
     name: "ExpertSquadPackageMutationConflictError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExpertSquadInstallPayloadError = ExpertSquadInstallPayloadErrors[keyof ExpertSquadInstallPayloadErrors]
@@ -18347,6 +18754,10 @@ export type ExpertSquadInventoryStatusErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExpertSquadInventoryStatusError = ExpertSquadInventoryStatusErrors[keyof ExpertSquadInventoryStatusErrors]
@@ -18408,6 +18819,10 @@ export type ExpertSquadMarketErrors = {
    * The Expert Squad catalog changed; request the first page again
    */
   409: ExpertSquadCatalogRevisionConflictError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExpertSquadMarketError = ExpertSquadMarketErrors[keyof ExpertSquadMarketErrors]
@@ -18487,6 +18902,10 @@ export type ExpertSquadMarketDetailErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExpertSquadMarketDetailError = ExpertSquadMarketDetailErrors[keyof ExpertSquadMarketDetailErrors]
@@ -18616,6 +19035,10 @@ export type ExpertSquadMulticaPreviewErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExpertSquadMulticaPreviewError = ExpertSquadMulticaPreviewErrors[keyof ExpertSquadMulticaPreviewErrors]
@@ -18729,6 +19152,10 @@ export type ExpertSquadMulticaSquadsErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExpertSquadMulticaSquadsError = ExpertSquadMulticaSquadsErrors[keyof ExpertSquadMulticaSquadsErrors]
@@ -18816,6 +19243,10 @@ export type ExpertSquadMutationRecoveryErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExpertSquadMutationRecoveryError =
@@ -18900,6 +19331,10 @@ export type ExpertSquadReleasePayloadErrors = {
     }
     name: "ExpertSquadPackageMutationConflictError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExpertSquadReleasePayloadError = ExpertSquadReleasePayloadErrors[keyof ExpertSquadReleasePayloadErrors]
@@ -19197,6 +19632,10 @@ export type ExpertSquadRepairBundledErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExpertSquadRepairBundledError = ExpertSquadRepairBundledErrors[keyof ExpertSquadRepairBundledErrors]
@@ -19384,6 +19823,10 @@ export type ExpertSquadSearchErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExpertSquadSearchError = ExpertSquadSearchErrors[keyof ExpertSquadSearchErrors]
@@ -19449,9 +19892,22 @@ export type ExpertSquadSettingsDetailErrors = {
     name: "NotFoundError"
   }
   /**
+   * Expert Squad catalog changed concurrently while loading settings detail
+   */
+  409: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "ExpertSquadCatalogConflictError"
+  }
+  /**
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExpertSquadSettingsDetailError = ExpertSquadSettingsDetailErrors[keyof ExpertSquadSettingsDetailErrors]
@@ -19515,7 +19971,7 @@ export type ExpertSquadUninstallErrors = {
   /**
    * Saved Provider credentials could not be observed safely
    */
-  503: AuthReadError
+  503: AuthReadError | PluginInitializationUnavailableError
 }
 
 export type ExpertSquadUninstallError = ExpertSquadUninstallErrors[keyof ExpertSquadUninstallErrors]
@@ -19596,6 +20052,10 @@ export type ExpertSquadUpdateErrors = {
     }
     name: "ExpertSquadPackageMutationConflictError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExpertSquadUpdateError = ExpertSquadUpdateErrors[keyof ExpertSquadUpdateErrors]
@@ -19774,6 +20234,10 @@ export type ExpertSquadValidateFolderErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExpertSquadValidateFolderError = ExpertSquadValidateFolderErrors[keyof ExpertSquadValidateFolderErrors]
@@ -19904,6 +20368,10 @@ export type ExportSessionErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ExportSessionError = ExportSessionErrors[keyof ExportSessionErrors]
@@ -19963,6 +20431,10 @@ export type FileListErrors = {
    * File operation failed
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type FileListError = FileListErrors[keyof FileListErrors]
@@ -20026,6 +20498,10 @@ export type FileReadErrors = {
    * File operation failed
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type FileReadError = FileReadErrors[keyof FileReadErrors]
@@ -20096,6 +20572,10 @@ export type FileWriteErrors = {
    * File operation failed
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type FileWriteError = FileWriteErrors[keyof FileWriteErrors]
@@ -20156,6 +20636,10 @@ export type FileDownloadErrors = {
    * File operation failed
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type FileDownloadError = FileDownloadErrors[keyof FileDownloadErrors]
@@ -20221,6 +20705,10 @@ export type FileDeleteErrors = {
    * File operation failed
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type FileDeleteError = FileDeleteErrors[keyof FileDeleteErrors]
@@ -20290,6 +20778,10 @@ export type FileMoveErrors = {
    * File operation failed
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type FileMoveError = FileMoveErrors[keyof FileMoveErrors]
@@ -20365,6 +20857,10 @@ export type FileCreateErrors = {
    * File operation failed
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type FileCreateError = FileCreateErrors[keyof FileCreateErrors]
@@ -20430,6 +20926,10 @@ export type FileCopyErrors = {
    * File operation failed
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type FileCopyError = FileCopyErrors[keyof FileCopyErrors]
@@ -20497,6 +20997,10 @@ export type FileReplacePlanErrors = {
    * File operation failed
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type FileReplacePlanError = FileReplacePlanErrors[keyof FileReplacePlanErrors]
@@ -20556,6 +21060,10 @@ export type FileReadSourceErrors = {
    * File operation failed
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type FileReadSourceError = FileReadSourceErrors[keyof FileReadSourceErrors]
@@ -20612,6 +21120,10 @@ export type FileStatErrors = {
    * File operation failed
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type FileStatError = FileStatErrors[keyof FileStatErrors]
@@ -20666,6 +21178,10 @@ export type FileStatusErrors = {
    * File status failed
    */
   500: UnknownError | GitSourceEnumerationError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type FileStatusError = FileStatusErrors[keyof FileStatusErrors]
@@ -20733,6 +21249,10 @@ export type FileUploadErrors = {
    * File operation failed
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type FileUploadError = FileUploadErrors[keyof FileUploadErrors]
@@ -20803,6 +21323,10 @@ export type FindTextErrors = {
    * File operation failed
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type FindTextError = FindTextErrors[keyof FindTextErrors]
@@ -20879,6 +21403,10 @@ export type FindFilesErrors = {
    * File operation failed
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type FindFilesError = FindFilesErrors[keyof FindFilesErrors]
@@ -20928,6 +21456,10 @@ export type FormatterStatusErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type FormatterStatusError = FormatterStatusErrors[keyof FormatterStatusErrors]
@@ -20977,6 +21509,10 @@ export type GatewayCapabilitiesErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type GatewayCapabilitiesError = GatewayCapabilitiesErrors[keyof GatewayCapabilitiesErrors]
@@ -21239,6 +21775,10 @@ export type GatewayChannelMessageErrors = {
    * Upstream provider failed while handling channel control message
    */
   502: ControlProviderError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type GatewayChannelMessageError = GatewayChannelMessageErrors[keyof GatewayChannelMessageErrors]
@@ -22186,6 +22726,12 @@ export type GatewayControlActionErrors = {
         data: {
           [key: string]: unknown
         }
+        name: "SessionCreateReplayConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
         name: "TaskBoundSessionForkError"
       }
     | {
@@ -22315,7 +22861,7 @@ export type GatewayControlActionErrors = {
         name: "PublicSessionPromptIdentityConflictError"
       }
   /**
-   * Accepted task creation target or draft is no longer available
+   * Accepted task creation target, session, or draft is no longer available
    */
   410:
     | {
@@ -22342,6 +22888,16 @@ export type GatewayControlActionErrors = {
         }
         name: "MissionDraftCreationUnavailableError"
       }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProjectConversationCreationUnavailableError"
+      }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type GatewayControlActionError = GatewayControlActionErrors[keyof GatewayControlActionErrors]
@@ -22405,7 +22961,7 @@ export type GatewayControlMessageData = {
 
 export type GatewayControlMessageErrors = {
   /**
-   * Invalid gateway control message request, model configuration, or unavailable provider model
+   * Invalid control message request, archived session, missing execution directory, or unavailable provider model
    */
   400:
     | BadRequestError
@@ -22427,8 +22983,19 @@ export type GatewayControlMessageErrors = {
         }
         name: "MissingModelConfigError"
       }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SessionInboxEditUnsupportedError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProjectDirectoryIntegrityError"
+      }
     | InvalidDirectoryError
-    | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
     | DirectoryRequiredError
   /**
@@ -22440,7 +23007,7 @@ export type GatewayControlMessageErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * Task not found in the current project
+   * Session or Task not found in the current project
    */
   404: {
     data: {
@@ -22449,18 +23016,34 @@ export type GatewayControlMessageErrors = {
     name: "NotFoundError"
   }
   /**
-   * Control message request_id conflict with different payload
+   * Mission execution authority, control request_id conflict, or local execution interruption
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "ControlMessageRequestConflictError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissionSessionAuthorityError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ControlMessageRequestConflictError"
+      }
+    | ControlExecutionInterruptedError
   /**
-   * Upstream provider failed while handling gateway control message
+   * Accepted control conversation for this request_id was deleted
+   */
+  410: ControlMessageOwnerDeletedError
+  /**
+   * Upstream provider failed while handling control message
    */
   502: ControlProviderError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type GatewayControlMessageError = GatewayControlMessageErrors[keyof GatewayControlMessageErrors]
@@ -24563,6 +25146,10 @@ export type GatewayStatsErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type GatewayStatsError = GatewayStatsErrors[keyof GatewayStatsErrors]
@@ -24618,6 +25205,10 @@ export type GlobalAgentsListData = {
 }
 
 export type GlobalAgentsListErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -25760,6 +26351,10 @@ export type GlobalComposerReferencesData = {
 
 export type GlobalComposerReferencesErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
@@ -25922,7 +26517,7 @@ export type GlobalConfigUpdateErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * Non-canonical or syntactically invalid configuration file, or committed configuration with pending reconciliation
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file, or committed configuration with pending reconciliation
    */
   409:
     | {
@@ -25936,6 +26531,12 @@ export type GlobalConfigUpdateErrors = {
           [key: string]: unknown
         }
         name: "ConfigJsonError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigInvalidError"
       }
     | {
         data: {
@@ -26081,6 +26682,15 @@ export type GlobalHealthResponses = {
       data: string
       database: string
       home: string
+    }
+    startupRecovery?: {
+      attempted: number
+      failures: Array<{
+        directory: string
+        error: string
+      }>
+      initialized: number
+      status: "recovering" | "degraded"
     }
     version: string
   }
@@ -26361,7 +26971,11 @@ export type GlobalProvidersListResponses = {
         [key: string]: string
       }
       issues: Array<{
-        code?: "PROVIDER_PROTOCOL_UNSUPPORTED" | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+        code?:
+          | "PROVIDER_PROTOCOL_UNSUPPORTED"
+          | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+          | "PLUGIN_HOOK_TIMEOUT"
+          | "PLUGIN_HOOK_CANCELLED"
         message: string
         modelID?: string
         phase: string
@@ -26643,7 +27257,11 @@ export type GlobalProvidersModelsRefreshResponses = {
     error?: string
     fetchedAt?: number
     issues?: Array<{
-      code?: "PROVIDER_PROTOCOL_UNSUPPORTED" | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+      code?:
+        | "PROVIDER_PROTOCOL_UNSUPPORTED"
+        | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+        | "PLUGIN_HOOK_TIMEOUT"
+        | "PLUGIN_HOOK_CANCELLED"
       message: string
       modelID?: string
       phase: string
@@ -26693,7 +27311,11 @@ export type GlobalProvidersRefreshResponses = {
     error?: string
     fetchedAt?: number
     issues?: Array<{
-      code?: "PROVIDER_PROTOCOL_UNSUPPORTED" | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+      code?:
+        | "PROVIDER_PROTOCOL_UNSUPPORTED"
+        | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+        | "PLUGIN_HOOK_TIMEOUT"
+        | "PLUGIN_HOOK_CANCELLED"
       message: string
       modelID?: string
       phase: string
@@ -26727,6 +27349,15 @@ export type GlobalProvidersRemoveErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Provider is still referenced by active scheduled automations
+   */
+  409: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "ProviderInUseByAutomationError"
+  }
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -26857,7 +27488,11 @@ export type GlobalProvidersAuthExecuteResponses = {
    */
   200: {
     issues: Array<{
-      code?: "PROVIDER_PROTOCOL_UNSUPPORTED" | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+      code?:
+        | "PROVIDER_PROTOCOL_UNSUPPORTED"
+        | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+        | "PLUGIN_HOOK_TIMEOUT"
+        | "PLUGIN_HOOK_CANCELLED"
       message: string
       modelID?: string
       phase: string
@@ -27085,7 +27720,11 @@ export type GlobalProvidersOauthCallbackResponses = {
    */
   200: {
     issues: Array<{
-      code?: "PROVIDER_PROTOCOL_UNSUPPORTED" | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+      code?:
+        | "PROVIDER_PROTOCOL_UNSUPPORTED"
+        | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+        | "PLUGIN_HOOK_TIMEOUT"
+        | "PLUGIN_HOOK_CANCELLED"
       message: string
       modelID?: string
       phase: string
@@ -29426,6 +30065,10 @@ export type GlobalSkillMarketData = {
 
 export type GlobalSkillMarketErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
@@ -30915,6 +31558,10 @@ export type GoalDeleteErrors = {
         }
         name: "GoalRevisionConflictError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type GoalDeleteError = GoalDeleteErrors[keyof GoalDeleteErrors]
@@ -31002,6 +31649,10 @@ export type GoalUpdateTitleErrors = {
         }
         name: "GoalRevisionConflictError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type GoalUpdateTitleError = GoalUpdateTitleErrors[keyof GoalUpdateTitleErrors]
@@ -31069,6 +31720,10 @@ export type InstanceDisposeErrors = {
     }
     name: "OwnedPromptControllersError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type InstanceDisposeError = InstanceDisposeErrors[keyof InstanceDisposeErrors]
@@ -31141,6 +31796,10 @@ export type InteractionRejectErrors = {
    * Question abandoned by infrastructure
    */
   410: QuestionRequestAbandonedError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type InteractionRejectError = InteractionRejectErrors[keyof InteractionRejectErrors]
@@ -31238,6 +31897,10 @@ export type InteractionReplyErrors = {
    * Question abandoned by infrastructure
    */
   410: QuestionRequestAbandonedError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type InteractionReplyError = InteractionReplyErrors[keyof InteractionReplyErrors]
@@ -31431,6 +32094,10 @@ export type LogExportData = {
 
 export type LogExportErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
@@ -31459,6 +32126,10 @@ export type LogFilesData = {
 }
 
 export type LogFilesErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -31582,6 +32253,10 @@ export type LspDefinitionErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type LspDefinitionError = LspDefinitionErrors[keyof LspDefinitionErrors]
@@ -31653,6 +32328,10 @@ export type LspDiagnosticsErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type LspDiagnosticsError = LspDiagnosticsErrors[keyof LspDiagnosticsErrors]
@@ -31727,6 +32406,10 @@ export type LspHoverErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type LspHoverError = LspHoverErrors[keyof LspHoverErrors]
@@ -31793,6 +32476,10 @@ export type LspProblemsErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type LspProblemsError = LspProblemsErrors[keyof LspProblemsErrors]
@@ -32172,6 +32859,10 @@ export type McpRemoveErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type McpRemoveError = McpRemoveErrors[keyof McpRemoveErrors]
@@ -32221,6 +32912,10 @@ export type McpStatusErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type McpStatusError = McpStatusErrors[keyof McpStatusErrors]
@@ -32296,6 +32991,10 @@ export type McpAddErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type McpAddError = McpAddErrors[keyof McpAddErrors]
@@ -32365,6 +33064,10 @@ export type McpAuthRemoveErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type McpAuthRemoveError = McpAuthRemoveErrors[keyof McpAuthRemoveErrors]
@@ -32443,6 +33146,10 @@ export type McpAuthStartErrors = {
     }
     name: "UnknownError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type McpAuthStartError = McpAuthStartErrors[keyof McpAuthStartErrors]
@@ -32524,6 +33231,10 @@ export type McpAuthAuthenticateErrors = {
     }
     name: "UnknownError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type McpAuthAuthenticateError = McpAuthAuthenticateErrors[keyof McpAuthAuthenticateErrors]
@@ -32610,6 +33321,10 @@ export type McpAuthCallbackErrors = {
     }
     name: "UnknownError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type McpAuthCallbackError = McpAuthCallbackErrors[keyof McpAuthCallbackErrors]
@@ -32681,6 +33396,10 @@ export type McpConnectErrors = {
    * MCP server failed to connect
    */
   502: McpConnectionFailedError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type McpConnectError = McpConnectErrors[keyof McpConnectErrors]
@@ -32748,6 +33467,10 @@ export type McpDisconnectErrors = {
    * MCP configuration changed
    */
   409: McpConnectionConfigurationChangedError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type McpDisconnectError = McpDisconnectErrors[keyof McpDisconnectErrors]
@@ -32798,6 +33521,10 @@ export type McpDiscoveryScanErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type McpDiscoveryScanError = McpDiscoveryScanErrors[keyof McpDiscoveryScanErrors]
@@ -32847,6 +33574,10 @@ export type McpDiscoveryDismissErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type McpDiscoveryDismissError = McpDiscoveryDismissErrors[keyof McpDiscoveryDismissErrors]
@@ -32902,6 +33633,10 @@ export type McpDiscoveryImportErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type McpDiscoveryImportError = McpDiscoveryImportErrors[keyof McpDiscoveryImportErrors]
@@ -32951,6 +33686,10 @@ export type McpProjectStatusErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type McpProjectStatusError = McpProjectStatusErrors[keyof McpProjectStatusErrors]
@@ -33002,6 +33741,10 @@ export type McpToolsErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type McpToolsError = McpToolsErrors[keyof McpToolsErrors]
@@ -33200,6 +33943,10 @@ export type MissionSkillCatalogErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type MissionSkillCatalogError = MissionSkillCatalogErrors[keyof MissionSkillCatalogErrors]
@@ -33280,6 +34027,10 @@ export type MissionSkillDirectoryErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type MissionSkillDirectoryError = MissionSkillDirectoryErrors[keyof MissionSkillDirectoryErrors]
@@ -33348,6 +34099,10 @@ export type MissionSkillSettingsErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type MissionSkillSettingsError = MissionSkillSettingsErrors[keyof MissionSkillSettingsErrors]
@@ -33440,6 +34195,10 @@ export type MissionCreateDraftErrors = {
     }
     name: "MissionDraftCreationUnavailableError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type MissionCreateDraftError = MissionCreateDraftErrors[keyof MissionCreateDraftErrors]
@@ -33631,7 +34390,7 @@ export type MissionWakeErrors = {
   /**
    * Saved Provider credentials could not be observed safely
    */
-  503: AuthReadError
+  503: AuthReadError | PluginInitializationUnavailableError
 }
 
 export type MissionWakeError = MissionWakeErrors[keyof MissionWakeErrors]
@@ -33732,6 +34491,10 @@ export type MissionDeleteErrors = {
         }
         name: "MissionDeleteRetentionOwnedError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type MissionDeleteError = MissionDeleteErrors[keyof MissionDeleteErrors]
@@ -33818,6 +34581,10 @@ export type MissionAbortErrors = {
         }
         name: "MissionExecutionClosingError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type MissionAbortError = MissionAbortErrors[keyof MissionAbortErrors]
@@ -33878,6 +34645,10 @@ export type MissionActivityCursorErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type MissionActivityCursorError = MissionActivityCursorErrors[keyof MissionActivityCursorErrors]
@@ -33995,6 +34766,10 @@ export type MissionSetArchivedErrors = {
         }
         name: "MissionSessionAuthorityError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type MissionSetArchivedError = MissionSetArchivedErrors[keyof MissionSetArchivedErrors]
@@ -34159,7 +34934,7 @@ export type MissionDispatchErrors = {
   /**
    * Saved Provider credentials could not be observed safely
    */
-  503: AuthReadError
+  503: AuthReadError | PluginInitializationUnavailableError
 }
 
 export type MissionDispatchError = MissionDispatchErrors[keyof MissionDispatchErrors]
@@ -34237,6 +35012,10 @@ export type MissionEditDraftErrors = {
     }
     name: "MissionDraftEditConflictError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type MissionEditDraftError = MissionEditDraftErrors[keyof MissionEditDraftErrors]
@@ -34364,6 +35143,10 @@ export type MissionProjectArchiveErrors = {
   422: {
     message: string
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type MissionProjectArchiveError = MissionProjectArchiveErrors[keyof MissionProjectArchiveErrors]
@@ -34424,6 +35207,10 @@ export type MissionStatusErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type MissionStatusError = MissionStatusErrors[keyof MissionStatusErrors]
@@ -34688,6 +35475,10 @@ export type MissionRenameErrors = {
         }
         name: "MissionDeleteRetentionRequestedError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type MissionRenameError = MissionRenameErrors[keyof MissionRenameErrors]
@@ -34829,6 +35620,10 @@ export type PanelCapabilitiesErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type PanelCapabilitiesError = PanelCapabilitiesErrors[keyof PanelCapabilitiesErrors]
@@ -34985,6 +35780,10 @@ export type PanelKnowledgeMemoryListErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type PanelKnowledgeMemoryListError = PanelKnowledgeMemoryListErrors[keyof PanelKnowledgeMemoryListErrors]
@@ -35054,6 +35853,10 @@ export type PanelKnowledgeMemorySearchErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type PanelKnowledgeMemorySearchError = PanelKnowledgeMemorySearchErrors[keyof PanelKnowledgeMemorySearchErrors]
@@ -35136,6 +35939,10 @@ export type PanelKnowledgeMemoryDeleteErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type PanelKnowledgeMemoryDeleteError = PanelKnowledgeMemoryDeleteErrors[keyof PanelKnowledgeMemoryDeleteErrors]
@@ -35199,6 +36006,10 @@ export type PanelKnowledgeMemoryGetErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type PanelKnowledgeMemoryGetError = PanelKnowledgeMemoryGetErrors[keyof PanelKnowledgeMemoryGetErrors]
@@ -35300,7 +36111,7 @@ export type PanelMessageData = {
 
 export type PanelMessageErrors = {
   /**
-   * Invalid panel message request, archived session, missing execution directory, or unavailable provider model
+   * Invalid control message request, archived session, missing execution directory, or unavailable provider model
    */
   400:
     | BadRequestError
@@ -35379,6 +36190,10 @@ export type PanelMessageErrors = {
    * Upstream provider failed while handling control message
    */
   502: ControlProviderError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type PanelMessageError = PanelMessageErrors[keyof PanelMessageErrors]
@@ -35497,7 +36312,7 @@ export type PanelMessageStreamData = {
 
 export type PanelMessageStreamErrors = {
   /**
-   * Invalid panel message request, archived session, missing execution directory, or unavailable provider model
+   * Invalid control message request, archived session, missing execution directory, or unavailable provider model
    */
   400:
     | BadRequestError
@@ -35585,6 +36400,10 @@ export type PanelMessageStreamErrors = {
    * Upstream provider failed while handling control message
    */
   502: ControlProviderError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type PanelMessageStreamError = PanelMessageStreamErrors[keyof PanelMessageStreamErrors]
@@ -35665,9 +36484,14 @@ export type PathGetData = {
 
 export type PathGetErrors = {
   /**
-   * Invalid project directory selector
+   * Bad request
    */
-  400: InvalidDirectoryError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError | DirectoryRequiredError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -35676,6 +36500,10 @@ export type PathGetErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type PathGetError = PathGetErrors[keyof PathGetErrors]
@@ -35725,6 +36553,10 @@ export type PermissionListErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type PermissionListError = PermissionListErrors[keyof PermissionListErrors]
@@ -35774,6 +36606,10 @@ export type PermissionGrantsErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type PermissionGrantsError = PermissionGrantsErrors[keyof PermissionGrantsErrors]
@@ -35865,6 +36701,10 @@ export type PermissionRevokeErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type PermissionRevokeError = PermissionRevokeErrors[keyof PermissionRevokeErrors]
@@ -35914,6 +36754,10 @@ export type PermissionHistoryErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type PermissionHistoryError = PermissionHistoryErrors[keyof PermissionHistoryErrors]
@@ -36022,6 +36866,10 @@ export type PermissionReplyErrors = {
         }
         name: "PluginServiceNotFoundError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type PermissionReplyError = PermissionReplyErrors[keyof PermissionReplyErrors]
@@ -36077,6 +36925,10 @@ export type ProjectListErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ProjectListError = ProjectListErrors[keyof ProjectListErrors]
@@ -36170,6 +37022,10 @@ export type ProjectCurrentDeleteErrors = {
         }
         name: "WorktreeUnmergedError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ProjectCurrentDeleteError = ProjectCurrentDeleteErrors[keyof ProjectCurrentDeleteErrors]
@@ -36228,6 +37084,10 @@ export type ProjectCurrentErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ProjectCurrentError = ProjectCurrentErrors[keyof ProjectCurrentErrors]
@@ -36288,6 +37148,10 @@ export type ProjectCurrentUpdateErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ProjectCurrentUpdateError = ProjectCurrentUpdateErrors[keyof ProjectCurrentUpdateErrors]
@@ -36349,7 +37213,7 @@ export type ProjectCurrentCleanupCandidatesErrors = {
   /**
    * Required ownership authority could not be observed safely
    */
-  503: WorktreeOwnershipObservationError
+  503: WorktreeOwnershipObservationError | PluginInitializationUnavailableError
 }
 
 export type ProjectCurrentCleanupCandidatesError =
@@ -36444,6 +37308,10 @@ export type ProjectCurrentInitGitErrors = {
     }
     name: "OwnedPromptControllersError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ProjectCurrentInitGitError = ProjectCurrentInitGitErrors[keyof ProjectCurrentInitGitErrors]
@@ -36514,6 +37382,10 @@ export type ProjectCurrentPromoteAnonymousErrors = {
    * Project conversion failed
    */
   500: UnknownError | ProjectDirectoryAdmissionClosedError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ProjectCurrentPromoteAnonymousError =
@@ -36598,6 +37470,10 @@ export type ProjectCurrentWorktreesErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ProjectCurrentWorktreesError = ProjectCurrentWorktreesErrors[keyof ProjectCurrentWorktreesErrors]
@@ -36707,7 +37583,7 @@ export type ProjectWorktreeRemoveErrors = {
   /**
    * Required ownership authority could not be observed safely
    */
-  503: WorktreeOwnershipObservationError
+  503: WorktreeOwnershipObservationError | PluginInitializationUnavailableError
 }
 
 export type ProjectWorktreeRemoveError = ProjectWorktreeRemoveErrors[keyof ProjectWorktreeRemoveErrors]
@@ -36817,6 +37693,10 @@ export type ProjectDeleteErrors = {
         }
         name: "WorktreeUnmergedError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ProjectDeleteError = ProjectDeleteErrors[keyof ProjectDeleteErrors]
@@ -36889,6 +37769,10 @@ export type ProjectUpdateErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ProjectUpdateError = ProjectUpdateErrors[keyof ProjectUpdateErrors]
@@ -36938,6 +37822,10 @@ export type ProviderListErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ProviderListError = ProviderListErrors[keyof ProviderListErrors]
@@ -36954,7 +37842,11 @@ export type ProviderListResponses = {
       [key: string]: string
     }
     issues: Array<{
-      code?: "PROVIDER_PROTOCOL_UNSUPPORTED" | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+      code?:
+        | "PROVIDER_PROTOCOL_UNSUPPORTED"
+        | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+        | "PLUGIN_HOOK_TIMEOUT"
+        | "PLUGIN_HOOK_CANCELLED"
       message: string
       modelID?: string
       phase: string
@@ -37001,6 +37893,10 @@ export type ProviderAuthErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ProviderAuthError2 = ProviderAuthErrors[keyof ProviderAuthErrors]
@@ -37083,7 +37979,7 @@ export type ProviderDiscoverModelsErrors = {
   /**
    * Saved Provider credentials could not be observed safely
    */
-  503: AuthReadError
+  503: AuthReadError | PluginInitializationUnavailableError
 }
 
 export type ProviderDiscoverModelsError = ProviderDiscoverModelsErrors[keyof ProviderDiscoverModelsErrors]
@@ -37137,7 +38033,7 @@ export type ProviderDiscoveryScanErrors = {
   /**
    * Saved Provider credentials could not be observed safely
    */
-  503: AuthReadError
+  503: AuthReadError | PluginInitializationUnavailableError
 }
 
 export type ProviderDiscoveryScanError = ProviderDiscoveryScanErrors[keyof ProviderDiscoveryScanErrors]
@@ -37203,7 +38099,7 @@ export type ProviderDiscoveryActivateErrors = {
   /**
    * Saved Provider credentials could not be observed safely
    */
-  503: AuthReadError
+  503: AuthReadError | PluginInitializationUnavailableError
 }
 
 export type ProviderDiscoveryActivateError = ProviderDiscoveryActivateErrors[keyof ProviderDiscoveryActivateErrors]
@@ -37257,6 +38153,10 @@ export type ProviderDiscoveryDismissErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ProviderDiscoveryDismissError = ProviderDiscoveryDismissErrors[keyof ProviderDiscoveryDismissErrors]
@@ -37310,7 +38210,7 @@ export type ProviderModelsRefreshErrors = {
   /**
    * Saved Provider credentials could not be observed safely
    */
-  503: AuthReadError
+  503: AuthReadError | PluginInitializationUnavailableError
 }
 
 export type ProviderModelsRefreshError = ProviderModelsRefreshErrors[keyof ProviderModelsRefreshErrors]
@@ -37323,7 +38223,11 @@ export type ProviderModelsRefreshResponses = {
     error?: string
     fetchedAt?: number
     issues?: Array<{
-      code?: "PROVIDER_PROTOCOL_UNSUPPORTED" | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+      code?:
+        | "PROVIDER_PROTOCOL_UNSUPPORTED"
+        | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+        | "PLUGIN_HOOK_TIMEOUT"
+        | "PLUGIN_HOOK_CANCELLED"
       message: string
       modelID?: string
       phase: string
@@ -37376,6 +38280,10 @@ export type ProviderRefreshErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ProviderRefreshError = ProviderRefreshErrors[keyof ProviderRefreshErrors]
@@ -37388,7 +38296,11 @@ export type ProviderRefreshResponses = {
     error?: string
     fetchedAt?: number
     issues?: Array<{
-      code?: "PROVIDER_PROTOCOL_UNSUPPORTED" | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+      code?:
+        | "PROVIDER_PROTOCOL_UNSUPPORTED"
+        | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+        | "PLUGIN_HOOK_TIMEOUT"
+        | "PLUGIN_HOOK_CANCELLED"
       message: string
       modelID?: string
       phase: string
@@ -37439,9 +38351,18 @@ export type ProviderRemoveErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Provider is still referenced by active scheduled automations
+   */
+  409: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "ProviderInUseByAutomationError"
+  }
+  /**
    * Saved Provider credentials could not be observed safely
    */
-  503: AuthReadError
+  503: AuthReadError | PluginInitializationUnavailableError
 }
 
 export type ProviderRemoveError = ProviderRemoveErrors[keyof ProviderRemoveErrors]
@@ -37496,7 +38417,7 @@ export type ProviderAccountUsageErrors = {
   /**
    * Saved Provider credentials could not be observed safely
    */
-  503: AuthReadError
+  503: AuthReadError | PluginInitializationUnavailableError
 }
 
 export type ProviderAccountUsageError = ProviderAccountUsageErrors[keyof ProviderAccountUsageErrors]
@@ -37589,7 +38510,7 @@ export type ProviderAuthExecuteErrors = {
   /**
    * Saved Provider credentials could not be observed safely
    */
-  503: AuthReadError
+  503: AuthReadError | PluginInitializationUnavailableError
 }
 
 export type ProviderAuthExecuteError = ProviderAuthExecuteErrors[keyof ProviderAuthExecuteErrors]
@@ -37600,7 +38521,11 @@ export type ProviderAuthExecuteResponses = {
    */
   200: {
     issues: Array<{
-      code?: "PROVIDER_PROTOCOL_UNSUPPORTED" | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+      code?:
+        | "PROVIDER_PROTOCOL_UNSUPPORTED"
+        | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+        | "PLUGIN_HOOK_TIMEOUT"
+        | "PLUGIN_HOOK_CANCELLED"
       message: string
       modelID?: string
       phase: string
@@ -37676,6 +38601,10 @@ export type ProviderAuthPromptsErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type ProviderAuthPromptsError = ProviderAuthPromptsErrors[keyof ProviderAuthPromptsErrors]
@@ -37773,7 +38702,7 @@ export type ProviderOauthAuthorizeErrors = {
   /**
    * Saved Provider credentials could not be observed safely
    */
-  503: AuthReadError
+  503: AuthReadError | PluginInitializationUnavailableError
 }
 
 export type ProviderOauthAuthorizeError = ProviderOauthAuthorizeErrors[keyof ProviderOauthAuthorizeErrors]
@@ -37873,7 +38802,7 @@ export type ProviderOauthCallbackErrors = {
   /**
    * Saved Provider credentials could not be observed safely
    */
-  503: AuthReadError
+  503: AuthReadError | PluginInitializationUnavailableError
 }
 
 export type ProviderOauthCallbackError = ProviderOauthCallbackErrors[keyof ProviderOauthCallbackErrors]
@@ -37884,7 +38813,11 @@ export type ProviderOauthCallbackResponses = {
    */
   200: {
     issues: Array<{
-      code?: "PROVIDER_PROTOCOL_UNSUPPORTED" | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+      code?:
+        | "PROVIDER_PROTOCOL_UNSUPPORTED"
+        | "PROVIDER_PROTOCOL_AUTH_CONFLICT"
+        | "PLUGIN_HOOK_TIMEOUT"
+        | "PLUGIN_HOOK_CANCELLED"
       message: string
       modelID?: string
       phase: string
@@ -37954,7 +38887,7 @@ export type ProviderOauthCancelErrors = {
   /**
    * Saved Provider credentials could not be observed safely
    */
-  503: AuthReadError
+  503: AuthReadError | PluginInitializationUnavailableError
 }
 
 export type ProviderOauthCancelError = ProviderOauthCancelErrors[keyof ProviderOauthCancelErrors]
@@ -38026,7 +38959,7 @@ export type ProviderTestErrors = {
   /**
    * Saved Provider credentials could not be observed safely
    */
-  503: AuthReadError
+  503: AuthReadError | PluginInitializationUnavailableError
 }
 
 export type ProviderTestError = ProviderTestErrors[keyof ProviderTestErrors]
@@ -38076,6 +39009,10 @@ export type PtyListErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type PtyListError = PtyListErrors[keyof PtyListErrors]
@@ -38157,6 +39094,10 @@ export type PtyCreateErrors = {
         }
         name: "ConfigInvalidError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type PtyCreateError = PtyCreateErrors[keyof PtyCreateErrors]
@@ -38217,6 +39158,10 @@ export type PtyRemoveErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type PtyRemoveError = PtyRemoveErrors[keyof PtyRemoveErrors]
@@ -38277,6 +39222,10 @@ export type PtyGetErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type PtyGetError = PtyGetErrors[keyof PtyGetErrors]
@@ -38343,6 +39292,10 @@ export type PtyUpdateErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type PtyUpdateError = PtyUpdateErrors[keyof PtyUpdateErrors]
@@ -38408,6 +39361,10 @@ export type PtyInputErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type PtyInputError = PtyInputErrors[keyof PtyInputErrors]
@@ -38478,6 +39435,10 @@ export type PtyOutputErrors = {
     }
     name: "UnknownError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type PtyOutputError = PtyOutputErrors[keyof PtyOutputErrors]
@@ -38546,6 +39507,10 @@ export type QuestionListErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type QuestionListError = QuestionListErrors[keyof QuestionListErrors]
@@ -38615,6 +39580,10 @@ export type QuestionRejectErrors = {
    * Question request was abandoned by infrastructure and can no longer be rejected
    */
   410: QuestionRequestAbandonedError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type QuestionRejectError = QuestionRejectErrors[keyof QuestionRejectErrors]
@@ -38689,6 +39658,10 @@ export type QuestionReplyErrors = {
    * Question request was abandoned by infrastructure and can no longer be answered
    */
   410: QuestionRequestAbandonedError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type QuestionReplyError = QuestionReplyErrors[keyof QuestionReplyErrors]
@@ -38814,6 +39787,10 @@ export type SessionListErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionListError = SessionListErrors[keyof SessionListErrors]
@@ -38931,6 +39908,10 @@ export type SessionCreateErrors = {
    * Previously created session for this request ID was deleted
    */
   410: ProjectConversationCreationUnavailableError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionCreateError = SessionCreateErrors[keyof SessionCreateErrors]
@@ -39084,6 +40065,10 @@ export type SessionProvisionErrors = {
     }
     name: "WorktreeNotGitError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionProvisionError = SessionProvisionErrors[keyof SessionProvisionErrors]
@@ -39133,6 +40118,10 @@ export type SessionStatusErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionStatusError = SessionStatusErrors[keyof SessionStatusErrors]
@@ -39257,6 +40246,10 @@ export type SessionDeleteErrors = {
         }
         name: "UnknownError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionDeleteError = SessionDeleteErrors[keyof SessionDeleteErrors]
@@ -39317,6 +40310,10 @@ export type SessionGetErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionGetError = SessionGetErrors[keyof SessionGetErrors]
@@ -39404,6 +40401,10 @@ export type SessionUpdateErrors = {
         }
         name: "TaskCancellationIncompleteError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionUpdateError = SessionUpdateErrors[keyof SessionUpdateErrors]
@@ -39491,6 +40492,10 @@ export type SessionAbortErrors = {
         }
         name: "TaskCancellationIncompleteError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionAbortError = SessionAbortErrors[keyof SessionAbortErrors]
@@ -39551,6 +40556,10 @@ export type SessionChildrenErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionChildrenError = SessionChildrenErrors[keyof SessionChildrenErrors]
@@ -39707,6 +40716,10 @@ export type SessionCommandErrors = {
         }
         name: "AttachmentMediaTypeConflictError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionCommandError = SessionCommandErrors[keyof SessionCommandErrors]
@@ -39868,9 +40881,11 @@ export type SessionComposerPredictionErrors = {
   /**
    * The prediction could not be completed
    */
-  503: {
-    code: "PredictionUnavailable"
-  }
+  503:
+    | {
+        code: "PredictionUnavailable"
+      }
+    | PluginInitializationUnavailableError
 }
 
 export type SessionComposerPredictionError = SessionComposerPredictionErrors[keyof SessionComposerPredictionErrors]
@@ -39943,7 +40958,7 @@ export type SessionConfigGetErrors = {
   /**
    * Saved Provider credentials could not be observed safely
    */
-  503: AuthReadError
+  503: AuthReadError | PluginInitializationUnavailableError
 }
 
 export type SessionConfigGetError = SessionConfigGetErrors[keyof SessionConfigGetErrors]
@@ -40156,7 +41171,7 @@ export type SessionConfigUpdateErrors = {
   /**
    * Saved Provider credentials could not be observed safely
    */
-  503: AuthReadError
+  503: AuthReadError | PluginInitializationUnavailableError
 }
 
 export type SessionConfigUpdateError = SessionConfigUpdateErrors[keyof SessionConfigUpdateErrors]
@@ -40220,6 +41235,10 @@ export type SessionContextErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionContextError = SessionContextErrors[keyof SessionContextErrors]
@@ -40473,6 +41492,10 @@ export type SessionConversationErrors = {
    * The historical task has no concrete project binding
    */
   409: TaskGlobalProjectBindingError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionConversationError = SessionConversationErrors[keyof SessionConversationErrors]
@@ -41105,6 +42128,10 @@ export type SessionConversationHistoryErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionConversationHistoryError = SessionConversationHistoryErrors[keyof SessionConversationHistoryErrors]
@@ -41644,6 +42671,10 @@ export type SessionDiffErrors = {
    * Recorded snapshot comparison failed
    */
   500: SnapshotIntegrityError | UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionDiffError = SessionDiffErrors[keyof SessionDiffErrors]
@@ -41716,6 +42747,10 @@ export type SessionEventsErrors = {
     }
     name: "UnknownError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionEventsError = SessionEventsErrors[keyof SessionEventsErrors]
@@ -41840,6 +42875,10 @@ export type SessionForkErrors = {
     }
     name: "WorktreeNotGitError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionForkError = SessionForkErrors[keyof SessionForkErrors]
@@ -41900,6 +42939,10 @@ export type SessionForksErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionForksError = SessionForksErrors[keyof SessionForksErrors]
@@ -41975,6 +43018,10 @@ export type SessionHarnessStreamErrors = {
     }
     name: "UnknownError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionHarnessStreamError = SessionHarnessStreamErrors[keyof SessionHarnessStreamErrors]
@@ -42035,6 +43082,10 @@ export type SessionInboxClearErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionInboxClearError = SessionInboxClearErrors[keyof SessionInboxClearErrors]
@@ -42099,6 +43150,10 @@ export type SessionInboxGetErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionInboxGetError = SessionInboxGetErrors[keyof SessionInboxGetErrors]
@@ -42222,7 +43277,7 @@ export type SessionInboxEnqueueErrors = {
   /**
    * The runtime is temporarily closed to new executions
    */
-  503: RuntimeExecutionAdmissionClosedError
+  503: RuntimeExecutionAdmissionClosedError | PluginInitializationUnavailableError
 }
 
 export type SessionInboxEnqueueError = SessionInboxEnqueueErrors[keyof SessionInboxEnqueueErrors]
@@ -42298,7 +43353,7 @@ export type SessionInboxResumeErrors = {
   /**
    * The runtime is temporarily closed to new executions
    */
-  503: RuntimeExecutionAdmissionClosedError
+  503: RuntimeExecutionAdmissionClosedError | PluginInitializationUnavailableError
 }
 
 export type SessionInboxResumeError = SessionInboxResumeErrors[keyof SessionInboxResumeErrors]
@@ -42379,6 +43434,10 @@ export type SessionInboxRemoveErrors = {
     }
     name: "SessionInboxItemNotPendingError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionInboxRemoveError = SessionInboxRemoveErrors[keyof SessionInboxRemoveErrors]
@@ -42496,7 +43555,7 @@ export type SessionInboxUpdateErrors = {
   /**
    * The runtime is temporarily closed to new executions
    */
-  503: RuntimeExecutionAdmissionClosedError
+  503: RuntimeExecutionAdmissionClosedError | PluginInitializationUnavailableError
 }
 
 export type SessionInboxUpdateError = SessionInboxUpdateErrors[keyof SessionInboxUpdateErrors]
@@ -42647,6 +43706,10 @@ export type SessionInitErrors = {
         }
         name: "AttachmentMediaTypeConflictError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionInitError = SessionInitErrors[keyof SessionInitErrors]
@@ -42707,6 +43770,10 @@ export type SessionInstructionsErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionInstructionsError = SessionInstructionsErrors[keyof SessionInstructionsErrors]
@@ -42777,6 +43844,10 @@ export type InteractiveArtifactReadSessionArtifactErrors = {
     }
     name: "InteractiveArtifactCorruptionError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type InteractiveArtifactReadSessionArtifactError =
@@ -42858,6 +43929,10 @@ export type InteractiveArtifactEventsMcpAppErrors = {
     }
     name: "InteractiveArtifactCorruptionError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type InteractiveArtifactEventsMcpAppError =
@@ -42953,6 +44028,10 @@ export type InteractiveArtifactRequestMcpAppErrors = {
         }
         name: "UnknownError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type InteractiveArtifactRequestMcpAppError =
@@ -43021,6 +44100,10 @@ export type SessionMessagesErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionMessagesError = SessionMessagesErrors[keyof SessionMessagesErrors]
@@ -43177,7 +44260,7 @@ export type SessionPromptErrors = {
   /**
    * The runtime is temporarily closed to new executions or saved Provider credentials could not be read
    */
-  503: RuntimeExecutionAdmissionClosedError | AuthReadError
+  503: RuntimeExecutionAdmissionClosedError | AuthReadError | PluginInitializationUnavailableError
 }
 
 export type SessionPromptError = SessionPromptErrors[keyof SessionPromptErrors]
@@ -43339,6 +44422,10 @@ export type SessionDeleteMessageErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionDeleteMessageError = SessionDeleteMessageErrors[keyof SessionDeleteMessageErrors]
@@ -43406,6 +44493,10 @@ export type SessionMessageErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionMessageError = SessionMessageErrors[keyof SessionMessageErrors]
@@ -43477,6 +44568,10 @@ export type PartDeleteErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type PartDeleteError = PartDeleteErrors[keyof PartDeleteErrors]
@@ -43548,6 +44643,10 @@ export type SessionMessagePartErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionMessagePartError = SessionMessagePartErrors[keyof SessionMessagePartErrors]
@@ -43619,6 +44718,10 @@ export type PartUpdateErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type PartUpdateError = PartUpdateErrors[keyof PartUpdateErrors]
@@ -43688,6 +44791,10 @@ export type SessionNativeControlEventsErrors = {
     }
     name: "UnknownError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionNativeControlEventsError = SessionNativeControlEventsErrors[keyof SessionNativeControlEventsErrors]
@@ -43773,6 +44880,10 @@ export type SessionRewindErrors = {
    * File rewind failed
    */
   500: SessionRewindApplyError | SnapshotIntegrityError | UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionRewindError = SessionRewindErrors[keyof SessionRewindErrors]
@@ -43924,6 +45035,10 @@ export type SessionShellErrors = {
         }
         name: "PublicSessionPromptIdentityConflictError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionShellError = SessionShellErrors[keyof SessionShellErrors]
@@ -43987,6 +45102,10 @@ export type SessionSideChatsErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionSideChatsError = SessionSideChatsErrors[keyof SessionSideChatsErrors]
@@ -44062,6 +45181,10 @@ export type SessionCreateSideChatErrors = {
    * Previously forked session for this request ID was deleted
    */
   410: ProjectConversationCreationUnavailableError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionCreateSideChatError = SessionCreateSideChatErrors[keyof SessionCreateSideChatErrors]
@@ -44165,6 +45288,10 @@ export type SessionSummarizeErrors = {
    * Upstream provider failure or incomplete compaction summary
    */
   502: CompactionSummaryInvalidError | CompactionContinuationMissingError | ApiError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionSummarizeError = SessionSummarizeErrors[keyof SessionSummarizeErrors]
@@ -44228,6 +45355,10 @@ export type SessionTodoErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionTodoError = SessionTodoErrors[keyof SessionTodoErrors]
@@ -44292,6 +45423,10 @@ export type SessionTraceErrors = {
    * The historical task has no concrete project binding
    */
   409: TaskGlobalProjectBindingError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionTraceError = SessionTraceErrors[keyof SessionTraceErrors]
@@ -44371,6 +45506,10 @@ export type SessionTurnArtifactsErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionTurnArtifactsError = SessionTurnArtifactsErrors[keyof SessionTurnArtifactsErrors]
@@ -44443,6 +45582,10 @@ export type SessionUsageErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SessionUsageError = SessionUsageErrors[keyof SessionUsageErrors]
@@ -44537,6 +45680,10 @@ export type AppSkillsErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type AppSkillsError = AppSkillsErrors[keyof AppSkillsErrors]
@@ -44641,6 +45788,10 @@ export type SkillDirectoriesErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SkillDirectoriesError = SkillDirectoriesErrors[keyof SkillDirectoriesErrors]
@@ -44733,6 +45884,10 @@ export type SkillImportFileErrors = {
    * Skill installation target ownership conflict
    */
   409: SkillOwnershipError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SkillImportFileError = SkillImportFileErrors[keyof SkillImportFileErrors]
@@ -44794,6 +45949,10 @@ export type SkillInstallErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SkillInstallError = SkillInstallErrors[keyof SkillInstallErrors]
@@ -44847,6 +46006,10 @@ export type SkillInstalledErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SkillInstalledError = SkillInstalledErrors[keyof SkillInstalledErrors]
@@ -44998,6 +46161,10 @@ export type SkillIssuesErrors = {
         }
         name: "ConfigInvalidError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SkillIssuesError = SkillIssuesErrors[keyof SkillIssuesErrors]
@@ -45051,9 +46218,14 @@ export type SkillMarketData = {
 
 export type SkillMarketErrors = {
   /**
-   * Invalid project directory selector
+   * Bad request
    */
-  400: InvalidDirectoryError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError | DirectoryRequiredError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -45062,6 +46234,10 @@ export type SkillMarketErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SkillMarketError = SkillMarketErrors[keyof SkillMarketErrors]
@@ -45128,6 +46304,10 @@ export type SkillMarketDetailErrors = {
    * Upstream service failure
    */
   502: SkillMarketUpstreamError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SkillMarketDetailError = SkillMarketDetailErrors[keyof SkillMarketDetailErrors]
@@ -45210,6 +46390,10 @@ export type SkillMarketInstallErrors = {
    * Upstream service failure
    */
   502: SkillMarketUpstreamError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SkillMarketInstallError = SkillMarketInstallErrors[keyof SkillMarketInstallErrors]
@@ -45273,6 +46457,10 @@ export type SkillMarketSearchErrors = {
    * Upstream service failure
    */
   502: SkillMarketUpstreamError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SkillMarketSearchError = SkillMarketSearchErrors[keyof SkillMarketSearchErrors]
@@ -45387,6 +46575,10 @@ export type SkillSetMountOverrideErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SkillSetMountOverrideError = SkillSetMountOverrideErrors[keyof SkillSetMountOverrideErrors]
@@ -45639,6 +46831,10 @@ export type SkillBatchMountOverrideErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SkillBatchMountOverrideError = SkillBatchMountOverrideErrors[keyof SkillBatchMountOverrideErrors]
@@ -45896,6 +47092,10 @@ export type SkillMountsErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SkillMountsError = SkillMountsErrors[keyof SkillMountsErrors]
@@ -46132,6 +47332,10 @@ export type SkillPolicyErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SkillPolicyError = SkillPolicyErrors[keyof SkillPolicyErrors]
@@ -46189,6 +47393,10 @@ export type SkillRemoveErrors = {
    * Skill installation target ownership conflict
    */
   409: SkillOwnershipError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SkillRemoveError = SkillRemoveErrors[keyof SkillRemoveErrors]
@@ -46244,6 +47452,10 @@ export type SkillUpdateErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SkillUpdateError = SkillUpdateErrors[keyof SkillUpdateErrors]
@@ -46688,6 +47900,10 @@ export type SpaceSetArtifactPinErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type SpaceSetArtifactPinError = SpaceSetArtifactPinErrors[keyof SpaceSetArtifactPinErrors]
@@ -47071,6 +48287,10 @@ export type TaskCreateErrors = {
     }
     name: "WorktreeNotGitError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type TaskCreateError = TaskCreateErrors[keyof TaskCreateErrors]
@@ -47173,6 +48393,10 @@ export type TaskDeleteErrors = {
     }
     name: "UnknownError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type TaskDeleteError = TaskDeleteErrors[keyof TaskDeleteErrors]
@@ -47499,6 +48723,10 @@ export type TaskSetArchivedErrors = {
         }
         name: "TaskCancellationIncompleteError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type TaskSetArchivedError = TaskSetArchivedErrors[keyof TaskSetArchivedErrors]
@@ -47613,6 +48841,10 @@ export type TaskReadConversationArtifactErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type TaskReadConversationArtifactError =
@@ -48739,6 +49971,10 @@ export type BrowserPreviewTaskTargetErrors = {
         }
         name: "BrowserPreviewEvidenceCorruptionError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type BrowserPreviewTaskTargetError = BrowserPreviewTaskTargetErrors[keyof BrowserPreviewTaskTargetErrors]
@@ -48850,6 +50086,10 @@ export type BrowserPreviewCaptureTaskTargetErrors = {
     }
     name: "BrowserPreviewTargetCorruptionError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type BrowserPreviewCaptureTaskTargetError =
@@ -49052,6 +50292,10 @@ export type BrowserPreviewCompareTaskTargetRegionsErrors = {
     }
     name: "BrowserPreviewTargetCorruptionError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type BrowserPreviewCompareTaskTargetRegionsError =
@@ -49268,6 +50512,10 @@ export type BrowserPreviewReadTaskEvidenceErrors = {
     }
     name: "BrowserPreviewEvidenceCorruptionError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type BrowserPreviewReadTaskEvidenceError =
@@ -49357,6 +50605,10 @@ export type BrowserPreviewReadTaskEvidenceArtifactErrors = {
     }
     name: "BrowserPreviewEvidenceCorruptionError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type BrowserPreviewReadTaskEvidenceArtifactError =
@@ -49429,6 +50681,10 @@ export type BrowserPreviewReadTaskEvidenceCaptureErrors = {
     }
     name: "BrowserPreviewEvidenceCorruptionError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type BrowserPreviewReadTaskEvidenceCaptureError =
@@ -49518,6 +50774,10 @@ export type BrowserPreviewSelectTaskTargetErrors = {
     }
     name: "BrowserPreviewTargetCorruptionError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type BrowserPreviewSelectTaskTargetError =
@@ -49638,6 +50898,10 @@ export type TaskUpdateBudgetErrors = {
         }
         name: "TaskExecutionIneligibleError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type TaskUpdateBudgetError = TaskUpdateBudgetErrors[keyof TaskUpdateBudgetErrors]
@@ -49716,6 +50980,10 @@ export type TaskBuildObservationContentErrors = {
     }
     name: "UnknownError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type TaskBuildObservationContentError =
@@ -49810,6 +51078,10 @@ export type TaskCancelErrors = {
         }
         name: "TaskCancellationIncompleteError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type TaskCancelError = TaskCancelErrors[keyof TaskCancelErrors]
@@ -53290,6 +54562,10 @@ export type TaskDebugTaskRootIngressesErrors = {
    * The historical task has no concrete project binding
    */
   409: TaskGlobalProjectBindingError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type TaskDebugTaskRootIngressesError = TaskDebugTaskRootIngressesErrors[keyof TaskDebugTaskRootIngressesErrors]
@@ -53677,6 +54953,10 @@ export type TaskMessageErrors = {
         }
         name: "AttachmentMediaTypeConflictError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type TaskMessageError = TaskMessageErrors[keyof TaskMessageErrors]
@@ -54283,6 +55563,10 @@ export type TaskProjectArchiveErrors = {
   422: {
     message: string
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type TaskProjectArchiveError = TaskProjectArchiveErrors[keyof TaskProjectArchiveErrors]
@@ -54372,6 +55656,10 @@ export type TaskRewindErrors = {
         }
         name: "TaskExecutionIneligibleError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type TaskRewindError = TaskRewindErrors[keyof TaskRewindErrors]
@@ -54453,6 +55741,10 @@ export type TaskClearRewindCursorErrors = {
         }
         name: "TaskExecutionIneligibleError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type TaskClearRewindCursorError = TaskClearRewindCursorErrors[keyof TaskClearRewindCursorErrors]
@@ -54536,6 +55828,10 @@ export type TaskSessionCancelErrors = {
         }
         name: "TaskCancellationIncompleteError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type TaskSessionCancelError = TaskSessionCancelErrors[keyof TaskSessionCancelErrors]
@@ -54635,6 +55931,10 @@ export type TaskSessionOperatorSteerErrors = {
         }
         name: "OperatorSteerRequestConflictError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type TaskSessionOperatorSteerError = TaskSessionOperatorSteerErrors[keyof TaskSessionOperatorSteerErrors]
@@ -54918,6 +56218,10 @@ export type TaskUpdateTitleErrors = {
         }
         name: "TaskExecutionIneligibleError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type TaskUpdateTitleError = TaskUpdateTitleErrors[keyof TaskUpdateTitleErrors]
@@ -54982,6 +56286,10 @@ export type TaskTraceErrors = {
    * The historical task has no concrete project binding
    */
   409: TaskGlobalProjectBindingError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type TaskTraceError = TaskTraceErrors[keyof TaskTraceErrors]
@@ -55125,6 +56433,10 @@ export type TaskTurnArtifactsErrors = {
    * The historical task has no concrete project binding
    */
   409: TaskGlobalProjectBindingError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type TaskTurnArtifactsError = TaskTurnArtifactsErrors[keyof TaskTurnArtifactsErrors]
@@ -55203,6 +56515,10 @@ export type TaskTurnArtifactDetailsErrors = {
    * The historical task has no concrete project binding
    */
   409: TaskGlobalProjectBindingError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type TaskTurnArtifactDetailsError = TaskTurnArtifactDetailsErrors[keyof TaskTurnArtifactDetailsErrors]
@@ -55454,6 +56770,10 @@ export type TaskListErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type TaskListError = TaskListErrors[keyof TaskListErrors]
@@ -55581,6 +56901,10 @@ export type TerminalOpenErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type TerminalOpenError = TerminalOpenErrors[keyof TerminalOpenErrors]
@@ -55652,6 +56976,10 @@ export type TerminalProfilesErrors = {
         }
         name: "ConfigInvalidError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type TerminalProfilesError = TerminalProfilesErrors[keyof TerminalProfilesErrors]
@@ -55709,6 +57037,10 @@ export type VcsGetErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type VcsGetError = VcsGetErrors[keyof VcsGetErrors]
@@ -55773,6 +57105,10 @@ export type VcsSwitchBranchErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type VcsSwitchBranchError = VcsSwitchBranchErrors[keyof VcsSwitchBranchErrors]
@@ -55838,6 +57174,10 @@ export type VcsCreateBranchErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type VcsCreateBranchError = VcsCreateBranchErrors[keyof VcsCreateBranchErrors]
@@ -55903,6 +57243,10 @@ export type VcsBranchDeleteErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type VcsBranchDeleteError = VcsBranchDeleteErrors[keyof VcsBranchDeleteErrors]
@@ -55969,6 +57313,10 @@ export type VcsBranchesErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type VcsBranchesError = VcsBranchesErrors[keyof VcsBranchesErrors]
@@ -56035,6 +57383,10 @@ export type VcsCommitErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type VcsCommitError = VcsCommitErrors[keyof VcsCommitErrors]
@@ -56100,6 +57452,10 @@ export type VcsCommitMessageStreamErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type VcsCommitMessageStreamError = VcsCommitMessageStreamErrors[keyof VcsCommitMessageStreamErrors]
@@ -56179,6 +57535,10 @@ export type VcsDiffErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type VcsDiffError = VcsDiffErrors[keyof VcsDiffErrors]
@@ -56252,6 +57612,10 @@ export type VcsDiscardErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type VcsDiscardError = VcsDiscardErrors[keyof VcsDiscardErrors]
@@ -56312,6 +57676,10 @@ export type VcsLogErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type VcsLogError = VcsLogErrors[keyof VcsLogErrors]
@@ -56376,6 +57744,10 @@ export type VcsPushErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type VcsPushError = VcsPushErrors[keyof VcsPushErrors]
@@ -56442,6 +57814,10 @@ export type VcsReviewErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type VcsReviewError = VcsReviewErrors[keyof VcsReviewErrors]
@@ -56516,6 +57892,10 @@ export type VcsStageErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type VcsStageError = VcsStageErrors[keyof VcsStageErrors]
@@ -56578,6 +57958,10 @@ export type VcsStashesErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type VcsStashesError = VcsStashesErrors[keyof VcsStashesErrors]
@@ -56643,6 +58027,10 @@ export type VcsStashPushErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type VcsStashPushError = VcsStashPushErrors[keyof VcsStashPushErrors]
@@ -56713,6 +58101,10 @@ export type VcsStashApplyErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type VcsStashApplyError = VcsStashApplyErrors[keyof VcsStashApplyErrors]
@@ -56782,6 +58174,10 @@ export type VcsStashDropErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type VcsStashDropError = VcsStashDropErrors[keyof VcsStashDropErrors]
@@ -56844,6 +58240,10 @@ export type VcsStatusErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type VcsStatusError = VcsStatusErrors[keyof VcsStatusErrors]
@@ -56912,6 +58312,10 @@ export type VcsUnstageErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type VcsUnstageError = VcsUnstageErrors[keyof VcsUnstageErrors]
@@ -57460,6 +58864,10 @@ export type WorkLedgerSetItemPinnedErrors = {
         }
         name: "ArchivedSessionMutationError"
       }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type WorkLedgerSetItemPinnedError = WorkLedgerSetItemPinnedErrors[keyof WorkLedgerSetItemPinnedErrors]
@@ -57570,6 +58978,10 @@ export type WorkLedgerSelectionErrors = {
     }
     name: "NotFoundError"
   }
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type WorkLedgerSelectionError = WorkLedgerSelectionErrors[keyof WorkLedgerSelectionErrors]
@@ -57728,6 +59140,10 @@ export type WorkCapabilityGetErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type WorkCapabilityGetError = WorkCapabilityGetErrors[keyof WorkCapabilityGetErrors]
@@ -57787,6 +59203,10 @@ export type WorkCapabilityUpdateErrors = {
    * Internal server error
    */
   500: UnknownError
+  /**
+   * Plugin initialization temporarily unavailable
+   */
+  503: PluginInitializationUnavailableError
 }
 
 export type WorkCapabilityUpdateError = WorkCapabilityUpdateErrors[keyof WorkCapabilityUpdateErrors]
