@@ -22870,7 +22870,6 @@
                   "type": "string"
                 },
                 "temperature": {
-                  "default": false,
                   "type": "boolean"
                 },
                 "tool_call": {
