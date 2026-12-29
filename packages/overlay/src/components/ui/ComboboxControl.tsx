@@ -131,6 +131,23 @@ function ComboboxClearButton(props: {
         aria-disabled={props.readOnly || undefined}
         title={t("common.clear")}
         aria-label={t("common.clear")}
+        onKeyDown={(event) => {
+          if (
+            event.key === "Escape" &&
+            !event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.shiftKey &&
+            !props.readOnly &&
+            context.inputValue()
+          ) {
+            event.preventDefault()
+            event.stopPropagation()
+            context.setInputValue("")
+            props.onClear?.()
+            context.inputRef()?.focus({ preventScroll: true })
+          }
+        }}
         onClick={() => {
           if (props.readOnly) return
           context.setInputValue("")

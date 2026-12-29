@@ -1,6 +1,6 @@
 import { Feedback } from "../ui/Feedback"
 import { For, Show } from "solid-js"
-import { channelDocsUrl, channelInfo, ChannelId } from "../../../../channel-config/src"
+import { channelDocsUrl, channelInfo, channelRequiredFields, ChannelId } from "../../../../channel-config/src"
 import { t, getLocale } from "../../utils/i18n"
 import { appStore } from "../../store/app"
 import { formatErrorDetails } from "../../utils/error-details"
@@ -373,6 +373,11 @@ export default function ChannelsPanel(props: ChannelsPanelProps) {
 
                   const inputType = field.type === "secret" ? "password" : "text"
                   const storedSecret = () => field.type === "secret" && isStoredSecretField(field.key)
+                  const isRequired = () => {
+                    if (fieldValues().enabled === false) return false
+                    const parsed = ChannelId.safeParse(entry().id)
+                    return parsed.success && channelRequiredFields(parsed.data).some((req) => req.key === field.key)
+                  }
                   const fieldErrorMessage = () => {
                     const key = fieldValidationErrors()[field.key]
                     if (key) return t(key)
@@ -384,11 +389,16 @@ export default function ChannelsPanel(props: ChannelsPanelProps) {
                       invalid={Boolean(fieldErrorMessage())}
                       class={field.type === "secret" ? "channel-credential-field" : undefined}
                     >
-                      <TextField.Label>{t(field.labelKey)}</TextField.Label>
+                      <TextField.Label>
+                        {t(field.labelKey)}
+                        <Show when={isRequired()}> *</Show>
+                      </TextField.Label>
                       {/* Catalog examples retain their identity; product hints use the current locale. */}
                       <TextField.Input
                         type={inputType}
                         name={name}
+                        required={isRequired() && !storedSecret()}
+                        aria-required={isRequired() ? "true" : undefined}
                         data-ui="channel-field-input"
                         data-field-key={field.key}
                         data-stored-secret={storedSecret() ? "true" : undefined}

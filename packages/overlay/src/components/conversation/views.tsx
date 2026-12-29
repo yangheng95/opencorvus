@@ -1,5 +1,6 @@
 import { For, Show } from "solid-js"
 import { Portal } from "solid-js/web"
+import { appStore } from "../../store/app"
 import { boardStore } from "../../store/board"
 import { workLedgerDisambiguatedItemTitle } from "../../services/work-ledger"
 import { t } from "../../utils/i18n"
@@ -213,6 +214,7 @@ export function ConversationView(props: ConversationProps & { controller: Conver
                       class="chat-home-suggestion"
                       data-suggestion-example={item.id}
                       data-suggestion-category={item.category}
+                      disabled={!appStore.connected}
                       onClick={() => void fillHomeSuggestionPrompt(item)}
                     >
                       <span class="chat-home-suggestion-icon">
@@ -234,6 +236,7 @@ export function ConversationView(props: ConversationProps & { controller: Conver
                       size="sm"
                       tone="neutral"
                       class="chat-home-suggestion"
+                      disabled={!appStore.connected}
                     >
                       <span class="chat-home-suggestion-icon">
                         <Icon name="more-horizontal" size="medium" />
@@ -248,6 +251,7 @@ export function ConversationView(props: ConversationProps & { controller: Conver
                             <DropdownMenu.Item
                               as="button"
                               type="button"
+                              disabled={!appStore.connected}
                               onSelect={() => void fillHomeSuggestionPrompt(item)}
                             >
                               <Icon name={item.icon} size="standard" />

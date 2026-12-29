@@ -377,7 +377,7 @@ export function createMcpAddDraft(scope: Pick<ResourceScope, "selectedDirectory"
     const draft = currentDraft()
     if (!draft || !draft.open || loading()) return
     focusCloseOrigin(draft)
-    if (isUnmodifiedMcpEditDraft(draft.form)) {
+    if (!isMcpFormDirty(draft.form)) {
       discard(draft)
       return
     }
@@ -395,7 +395,11 @@ export function createMcpAddDraft(scope: Pick<ResourceScope, "selectedDirectory"
     if (loading()) return
     const draft = currentDraft()
     if (draft?.open) {
-      update(draft.form, false)
+      if (!isMcpFormDirty(draft.form)) {
+        discard(draft)
+      } else {
+        update(draft.form, false)
+      }
       return
     }
 
@@ -413,5 +417,6 @@ export function createMcpAddDraft(scope: Pick<ResourceScope, "selectedDirectory"
   return {
     currentDraft, discard, openMcpEdit, mcpForm, setMcpForm, mcpDraftError, setMcpDraftError,
     mcpDuplicateNameError, mcpArgsError, mcpDraftValid, collapseMcpAddForm, dismissMcpAddForm, toggleMcpAddForm,
+    isDraftDirty: (form: ReturnType<typeof mcpForm>) => isMcpFormDirty(form),
   }
 }

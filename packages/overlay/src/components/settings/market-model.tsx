@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createResource, createSignal, on, onCleanup } from "solid-js"
 import { feedbackText, type LocalizedFeedback, localeTag, t, tc } from "../../utils/i18n"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
+import { onAuthChange } from "../../services/api-state"
 import {
   expertSquadCatalogScopeIdentity,
   expertSquadCatalogRequestKeyForScope,
@@ -80,8 +81,28 @@ export function matchesMarketFeedbackPackage(
   return true
 }
 
+type MarketSessionSelection = {
+  scope: ExpertSquadInstallationScope
+  query: string
+  pillar: "all" | "code" | "work"
+}
+const retainedMarketSessions = new Map<string, MarketSessionSelection>()
+onAuthChange(() => {
+  retainedMarketSessions.clear()
+})
+
 export function createMarketModel() {
-  const [installationScope, setInstallationScope] = createSignal<ExpertSquadInstallationScope>("global")
+  const currentSessionKey = () => {
+    const scope = expertSquadSettingsScope()
+    return JSON.stringify([
+      captureApiAuthority().revision,
+      scope.kind === "project" ? scope.directory : "",
+    ])
+  }
+  const restoredSession = retainedMarketSessions.get(currentSessionKey())
+  const [installationScope, setInstallationScope] = createSignal<ExpertSquadInstallationScope>(
+    restoredSession?.scope ?? "global",
+  )
   const [busyAction, setBusyAction] = createSignal<BusyAction | null>(null)
   const [failure, setError] = createSignal<ScopedMarketFailure>()
   const [message, setNotice] = createSignal<ScopedMarketNotice>()
@@ -124,9 +145,16 @@ export function createMarketModel() {
       })
     })
   }
-  const [galleryQuery, setGalleryQuery] = createSignal("")
-  const [debouncedQuery, setDebouncedQuery] = createSignal("")
-  const [galleryPillar, setGalleryPillar] = createSignal<"all" | "code" | "work">("all")
+  const [galleryQuery, setGalleryQuery] = createSignal(restoredSession?.query ?? "")
+  const [debouncedQuery, setDebouncedQuery] = createSignal(restoredSession?.query ?? "")
+  const [galleryPillar, setGalleryPillar] = createSignal<"all" | "code" | "work">(restoredSession?.pillar ?? "all")
+  createEffect(() => {
+    retainedMarketSessions.set(currentSessionKey(), {
+      scope: installationScope(),
+      query: galleryQuery(),
+      pillar: galleryPillar(),
+    })
+  })
   const [catalogTotalCount, setCatalogTotalCount] = createSignal<number | null>(null)
   const [appendedEntries, setAppendedEntries] = createSignal<ExpertSquadMarketIndexItem[]>([])
   const [appendedCursor, setAppendedCursor] = createSignal<string | null | undefined>(undefined)

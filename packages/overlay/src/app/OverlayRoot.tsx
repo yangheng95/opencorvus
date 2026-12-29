@@ -29,7 +29,7 @@ import { getHostTransport } from "../services/host-transport-runtime"
 import { captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent } from "../services/api"
 import {
   openMissionWithUILifecycle, selectTaskWithUILifecycle, openGlobalComposer, selectConversationWithUILifecycle,
-  openAutomationSession, handleComposerIntentChange,
+  openAutomationSession, handleComposerIntentChangeWithEpoch,
 } from "./navigation"
 import { editMissionDraft } from "../services/mission"
 import { messageStore } from "../store/messages"
@@ -341,9 +341,13 @@ export function OverlayRoot() {
             selectionReadFailed={!!selectionReadError()}
             homeActive={homeActive()}
             launcherIntent={composerIntent()}
-            onComposerIntentChange={(intent) =>
-              runUserNavigation("composer.mode-change", () => handleComposerIntentChange(intent))
-            }
+            onComposerIntentChange={async (intent) => {
+              let epoch: number | undefined
+              await runUserNavigation("composer.mode-change", async () => {
+                epoch = await handleComposerIntentChangeWithEpoch(intent)
+              })
+              return epoch
+            }}
             acceptedSubmissionRevision={acceptedComposerSubmissionRevision()}
             activeSubagentSessionID={() =>
               rightDockOpen() && rightDockActiveTab()?.panel === "subagent" ? selectedSubagentSessionID() : ""

@@ -10,7 +10,7 @@ import { QUICK_OPEN_SHORTCUT } from "../solid/hotkey"
 import { matchesSearchTerms } from "../services/text-search"
 import { conversationExperienceIcon, conversationExperienceLabel } from "../services/conversation-experience"
 import {
-  workLedgerConversationOrdinals, workLedgerConversationTitle, workLedgerProject, type WorkLedgerChatRow,
+  workLedgerActiveRows, workLedgerConversationOrdinals, workLedgerConversationTitle, workLedgerProject, type WorkLedgerChatRow,
   type WorkLedgerMissionRow, type WorkLedgerProjectRow, type WorkLedgerRow, type WorkLedgerTaskRow,
 } from "../services/work-ledger"
 import { openConfigDialog } from "../services/config-dialog-control"
@@ -349,8 +349,10 @@ export function createPaletteCommands(
     }
 
     const ledger = ledgerRows()
+    const fullLedger = workLedgerActiveRows()
+    const ordinalSource = fullLedger.length > 0 ? fullLedger : ledger
     const distinctProjects = new Map<string, string>()
-    for (const row of ledger) {
+    for (const row of ordinalSource) {
       if (!row.directory.trim() || distinctProjects.has(row.directory)) continue
       distinctProjects.set(
         row.directory,
@@ -365,7 +367,7 @@ export function createPaletteCommands(
     const directoryHints = projectDirectoryHints(
       Array.from(distinctProjects, ([directory, name]) => ({ directory, name })),
     )
-    const conversationOrdinals = workLedgerConversationOrdinals(ledger)
+    const conversationOrdinals = workLedgerConversationOrdinals(ordinalSource)
     const taskDisplayTitles = buildDisambiguatedTaskTitles(
       ledger.filter((item): item is Extract<typeof item, { kind: "task" }> => item.kind === "task"),
     )

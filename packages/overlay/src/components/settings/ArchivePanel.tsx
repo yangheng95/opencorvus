@@ -107,6 +107,23 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
     pageViewport: archiveViewport,
     pageRow: (action) => action.closest<HTMLElement>(ARCHIVE_ROW_SELECTOR),
   })
+  const handleArchiveRowKeyDown = (event: KeyboardEvent) => {
+    if (
+      event.key === "Escape" &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.shiftKey &&
+      searchInput?.isConnected &&
+      !searchInput.disabled
+    ) {
+      event.preventDefault()
+      event.stopPropagation()
+      searchInput.focus({ preventScroll: true })
+      return
+    }
+    archiveNavigation.handleResultKeyDown(event)
+  }
 
   const recordFailure = (id: string, operation: ArchiveFailure["operation"], cause: unknown) => {
     const failure = { operation, cause }
@@ -619,7 +636,7 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
       <ArchiveResults rows={rows} query={query} loading={loading} busyID={busyID} panelFailure={panelFailure}
         canBrowseRows={canBrowseRows} canOpenRow={canOpenRow} deletionUnconfirmed={deletionUnconfirmed}
         retryRead={retryRead} headingRef={(element) => { headingElement = element }}
-        onKeyDown={archiveNavigation.handleResultKeyDown}
+        onKeyDown={handleArchiveRowKeyDown}
         onOpenItem={(row, trigger) => props.onOpenItem(row, trigger)}
         onRestore={(row, trigger) => void runRowAction(row, "restore", { trigger })}
         onDelete={confirmRowDeletion}

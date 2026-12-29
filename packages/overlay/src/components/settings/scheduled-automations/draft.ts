@@ -326,7 +326,6 @@ export function createAutomationDraft(options: {
       setDraftSessionID(activeSessionID() || rootTaskSessionID())
     }
     setScope(nextScope)
-    if (nextScope !== "project") setExecutionMode("local")
   }
 
   function recurrenceDraft() {

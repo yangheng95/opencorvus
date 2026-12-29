@@ -406,13 +406,15 @@ export function createMcpOperations(
     mcpActionRequest = owner
     const current = () => mcpActionRequest === owner && ownsMcpScope(owner)
     try {
-      if (previous) {
+      if (previous && draft.isDraftDirty(previous.form)) {
         const result = await showAppDialog({
           title: t("mission_board.unsaved.title"), message: t("mission_board.unsaved.message"),
           okLabel: t("mission_board.unsaved.discard"), okTone: "danger", cancel: true,
           kind: "warning", openingGuard: current,
         })
         if (!result.confirmed || !current() || currentDraft() !== previous) return
+      } else if (previous) {
+        draft.discard(previous)
       }
       setLoading(true)
       setNotice(undefined)

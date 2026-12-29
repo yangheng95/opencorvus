@@ -17,7 +17,7 @@ export interface ConversationProps {
   selectionReadFailed: boolean
   homeActive: boolean
   launcherIntent: ComposerIntent
-  onComposerIntentChange?: (intent: ComposerIntent) => void | Promise<void>
+  onComposerIntentChange?: (intent: ComposerIntent) => void | number | undefined | Promise<void | number | undefined>
   acceptedSubmissionRevision: number
   activeSubagentSessionID?: () => string
   onOpenSubagentConversation: (sessionID: string) => void

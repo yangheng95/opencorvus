@@ -291,17 +291,22 @@ async function applyComposerIntent(
   focusComposerInput(focusOrigin)
 }
 
-export async function handleComposerIntentChange(intent: ComposerIntent): Promise<void> {
+export async function handleComposerIntentChangeWithEpoch(intent: ComposerIntent): Promise<number | undefined> {
   const focusOrigin = document.activeElement
   const authority = captureApiAuthority()
   const admission = await requestWorkspaceSelection("project-launch")
-  if (admission.kind === "unchanged") return
+  if (admission.kind === "unchanged") return undefined
   await closeConfigDialog()
   assertApiAuthorityCurrent(authority)
   await applyComposerIntent(intent, admission.epoch, focusOrigin, authority, admission.retainedProjectFiles)
   assertApiAuthorityCurrent(authority)
   assertUserNavigationCurrent(admission.epoch)
   if (!activeDirectory()) replaceWorkspaceLocation({ kind: "launcher", ...intent })
+  return admission.epoch
+}
+
+export async function handleComposerIntentChange(intent: ComposerIntent): Promise<void> {
+  await handleComposerIntentChangeWithEpoch(intent)
 }
 
 export async function openGlobalComposer(

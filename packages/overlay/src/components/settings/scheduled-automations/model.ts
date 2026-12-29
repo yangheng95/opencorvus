@@ -461,6 +461,9 @@ export function automationFailure(error: unknown, operationKey: string): Automat
     case "InvalidAutomationRecurrenceError":
       messageKey = "automations.error.recurrence_invalid"
       break
+    case "WorktreeNotGitError":
+      messageKey = "tool.worktree_not_git"
+      break
   }
   return { messageKey, details: formatErrorDetails(error) }
 }

@@ -168,6 +168,10 @@ export function setWorkLedgerRuntimeRows(rows: readonly WorkLedgerRow[], authori
   setRuntimeProjection({ authorityRevision: authority.revision, rows: runtimeRows })
 }
 
+export function workLedgerActiveRows(): WorkLedgerRow[] {
+  return [...currentRows().values()]
+}
+
 export function workLedgerProjects(): WorkLedgerProjectRow[] {
   return [...currentRows().values()].filter((row): row is WorkLedgerProjectRow => row.kind === "project")
 }

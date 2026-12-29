@@ -182,12 +182,13 @@ export function createHomeModel(props: ConversationProps, hasItems: () => boolea
   const fillHomeSuggestionPrompt = async (item: WelcomeSuggestionItem) => {
     const value = item.prompt
     const textarea = document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")
-    if (!textarea) return
+    if (!textarea || textarea.disabled) return
     const draft = textarea.value
     const authority = captureApiAuthority()
     const scope = homeSuggestionScope()
     const ownsHome = () =>
       textarea.isConnected &&
+      !textarea.disabled &&
       homeContentActive() &&
       isApiAuthorityCurrent(authority) &&
       homeSuggestionScope() === scope &&
@@ -212,18 +213,20 @@ export function createHomeModel(props: ConversationProps, hasItems: () => boolea
       }
     }
     if (!current()) return
+    let expectedSelectionEpoch = scope.selectionEpoch
     if (!draft.trim() && item.launchMode && item.launchMode !== currentLaunchMode() && props.onComposerIntentChange) {
       const nextIntent: ComposerIntent =
         item.launchMode === "mission"
           ? { productPillar: props.launcherIntent.productPillar, conversationTarget: "mission" }
           : { productPillar: item.launchMode, conversationTarget: "chat" }
-      await props.onComposerIntentChange(nextIntent)
+      const acceptedEpoch = await props.onComposerIntentChange(nextIntent)
+      if (typeof acceptedEpoch === "number") expectedSelectionEpoch = acceptedEpoch
       const next = suggestionOwner()
-      if (!next.active || !isApiAuthorityCurrent(authority) || next.selectionEpoch !== scope.selectionEpoch ||
+      if (!next.active || !isApiAuthorityCurrent(authority) || next.selectionEpoch !== expectedSelectionEpoch ||
           next.directory !== scope.directory || next.locale !== scope.locale || next.launchMode !== item.launchMode) return
     }
     const activeTextarea = document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")
-    if (!activeTextarea) return
+    if (!activeTextarea || activeTextarea.disabled) return
     activeTextarea.value = value
     activeTextarea.dispatchEvent(new Event("input", { bubbles: true }))
     activeTextarea.focus()

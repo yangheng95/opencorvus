@@ -141,6 +141,7 @@ export function ArchiveResults(props: {
                     title={archiveActionText("archive.restore", row, rows())}
                     aria-label={archiveActionText("archive.restore", row, rows())}
                     disabled={!!busyID() || loading() || deletionUnconfirmed(row)}
+                    onKeyDown={props.onKeyDown}
                     onClick={(event) => props.onRestore(row, event.currentTarget)}
                   >
                     <Icon name="archive-restore" />
@@ -155,6 +156,7 @@ export function ArchiveResults(props: {
                     disabled={!!busyID() || loading() || deletionUnconfirmed(row)}
                     title={archiveActionText("archive.delete_permanently", row, rows())}
                     aria-label={archiveActionText("archive.delete_permanently", row, rows())}
+                    onKeyDown={props.onKeyDown}
                     onClick={(event) => props.onDelete(row, event.currentTarget)}
                   >
                     <Icon name="delete" />
