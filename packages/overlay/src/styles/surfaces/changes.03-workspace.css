@@ -1,10 +1,10 @@
 .changes-review-workspace {
-  flex: 1 1 0;
+  flex: 1 0 auto;
   min-width: 0;
-  min-height: calc(180px * var(--ui-scale));
+  min-height: calc(360px * var(--ui-scale));
   display: grid;
   grid-template-columns: minmax(0, 58fr) minmax(0, 42fr);
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(calc(180px * var(--ui-scale)), 1fr);
   overflow: hidden;
   border-top: var(--oc-border-width) solid var(--divider-soft);
 }
@@ -26,6 +26,7 @@
 }
 
 .changes-review-workspace[data-file-list-visible="false"] {
+  min-height: calc(320px * var(--ui-scale));
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
 }
@@ -165,7 +166,8 @@
   .changes-file-pane {
     grid-column: 1;
     grid-row: 1;
-    max-height: calc(120px * var(--ui-scale));
+    min-height: calc(120px * var(--ui-scale));
+    max-height: calc(160px * var(--ui-scale));
     border-left: 0;
     border-bottom: var(--oc-border-width) solid var(--divider-soft);
   }

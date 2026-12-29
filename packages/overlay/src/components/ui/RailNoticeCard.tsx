@@ -159,15 +159,45 @@ export function RailNoticeItem(props: RailNoticeItemProps): JSX.Element {
             if (!hadFocus) return
             queueMicrotask(() => {
               if (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement.isConnected) return
-              const nextTrigger = tray?.querySelector<HTMLElement>(".rail-notice-item__trigger:not(:disabled)")
-              if (nextTrigger?.isConnected) {
+              const isFocusableControl = (el: HTMLElement | null): el is HTMLElement => {
+                if (!el || !el.isConnected) return false
+                if (el.closest('[inert], [aria-hidden="true"], [hidden]')) return false
+                const rect = el.getBoundingClientRect()
+                return rect.width > 0 && rect.height > 0
+              }
+              const nextTrigger = tray?.querySelector<HTMLElement>(".rail-notice-item__trigger:not(:disabled)") ?? null
+              if (isFocusableControl(nextTrigger)) {
                 nextTrigger.focus()
                 return
               }
-              const sidebarFallback = doc.querySelector<HTMLElement>(
-                '[data-ui="work-ledger-settings"]:not(:disabled), [data-ui="work-ledger-new-chat"]:not(:disabled), [data-ui="nav-settings"]:not(:disabled), [data-ui="new-chat"]:not(:disabled), .work-ledger button:not(:disabled), .rail-nav button:not(:disabled)',
-              )
-              sidebarFallback?.focus()
+              const leftShell = doc.getElementById("leftActivityShell")
+              const railCollapsed =
+                leftShell?.dataset.collapsed === "true" ||
+                leftShell?.hasAttribute("inert") ||
+                leftShell?.getAttribute("aria-hidden") === "true"
+              const fallbackSelectors = railCollapsed
+                ? [
+                    '[data-ui="titlebar-sidebar-toggle"]:not(:disabled)',
+                    '[data-ui="work-ledger-settings"]:not(:disabled)',
+                    '[data-ui="work-ledger-new-chat"]:not(:disabled)',
+                  ]
+                : [
+                    '[data-ui="work-ledger-settings"]:not(:disabled)',
+                    '[data-ui="work-ledger-new-chat"]:not(:disabled)',
+                    '[data-ui="nav-settings"]:not(:disabled)',
+                    '[data-ui="new-chat"]:not(:disabled)',
+                    ".work-ledger button:not(:disabled)",
+                    ".rail-nav button:not(:disabled)",
+                    '[data-ui="titlebar-sidebar-toggle"]:not(:disabled)',
+                  ]
+              for (const selector of fallbackSelectors) {
+                for (const candidate of doc.querySelectorAll<HTMLElement>(selector)) {
+                  if (isFocusableControl(candidate)) {
+                    candidate.focus({ preventScroll: true })
+                    return
+                  }
+                }
+              }
             })
           }}
         >
