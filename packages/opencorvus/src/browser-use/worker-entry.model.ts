@@ -90,7 +90,8 @@ interface ManagedSession {
   cleanup?: { reason: string; tabs: Set<ManagedTab>; pending?: Promise<void> }
   disconnect?: () => void
   screencast?: Screencast
-  attachment: FifoPermitPool
+  /** Serializes creation, attachment and selection through the active-tab receipt and handoff. */
+  readonly attachment: FifoPermitPool
   sessionId: string
   ownerKey: string
   mode: BrowserMode

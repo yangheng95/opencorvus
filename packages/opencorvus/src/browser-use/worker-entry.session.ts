@@ -72,12 +72,28 @@ async function openTab(session: ManagedSession, params: BrowserSessionParams, si
         page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000, signal }),
       )
     signal.throwIfAborted()
-    requireTab(session, tab.tabId)
-    return { ...(await tabList(session, signal)), tab_id: tab.tabId }
+    const receipt = await tabList(session, signal)
+    assertSelection(session, tab, receipt, signal)
+    return { ...receipt, tab_id: tab.tabId }
   } catch (error) {
     await page.close().catch(() => {})
     throw error
   }
+}
+
+function assertSelection(
+  session: ManagedSession,
+  tab: ManagedTab,
+  receipt: Awaited<ReturnType<typeof tabList>>,
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted()
+  requireSession(session.ownerKey, session.sessionId)
+  if (requireTab(session, tab.tabId) !== tab || receipt.active_tab_id !== tab.tabId || session.tabs.activeId !== tab.tabId)
+    throw new BrowserUseError("BROWSER_REQUEST_CANCELLED", "Another tab was selected before the operation completed.", {
+      tabId: tab.tabId,
+      activeTabId: session.tabs.activeId,
+    })
 }
 
 async function handleSession(
@@ -245,20 +261,24 @@ async function handleSession(
     return tabList(session, signal)
   }
 
-  if (params.action === "new_tab") {
-    return openTab(session, params, signal)
-  }
-
-  if (params.action === "attach_tab") {
-    return session.attachment.run(() => attachRealTab(session, params, signal), signal)
-  }
-
-  if (params.action === "select") {
-    const tab = requireTab(session, params.tab_id)
-    await runPageOperation(session, tab, signal, true, () => tab.page.bringToFront())
-    signal.throwIfAborted()
-    session.tabs.select(tab)
-    return tabList(session, signal)
+  if (params.action === "new_tab" || params.action === "attach_tab" || params.action === "select") {
+    return session.attachment.run(async () => {
+      signal.throwIfAborted()
+      requireSession(ownerKey, sessionId)
+      if (params.action === "new_tab") return openTab(session, params, signal)
+      if (params.action === "attach_tab") {
+        const receipt = await attachRealTab(session, params, signal)
+        assertSelection(session, requireTab(session, receipt.tab_id), receipt, signal)
+        return receipt
+      }
+      const tab = requireTab(session, params.tab_id)
+      await runPageOperation(session, tab, signal, true, () => tab.page.bringToFront())
+      signal.throwIfAborted()
+      session.tabs.select(tab)
+      const receipt = await tabList(session, signal)
+      assertSelection(session, tab, receipt, signal)
+      return receipt
+    }, signal)
   }
 
   if (params.action === "storage") {

@@ -12,6 +12,7 @@ import {
   resolveBrowserNodeSidecarRuntime,
 } from "@/browser/runtime/node-sidecar"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
+import { processSettlementDeadline } from "@opencorvus-ai/util/process"
 import { SessionEventLog } from "@/session/event-log"
 import {
   BROWSER_RPC_TIMEOUT_MS,
@@ -25,6 +26,7 @@ import {
 } from "./protocol"
 
 const MAX_LATE_LIFECYCLE_RECEIPTS = 128
+const WORKER_SUPERVISOR_RESERVE_MS = 1_000
 const LATE_LIFECYCLE_TTL_MS = BROWSER_RPC_TIMEOUT_MS * 2
 
 type PendingCall = {
@@ -438,6 +440,7 @@ export class BrowserRuntimeHost {
 
   async takeover(browserSessionId: string, ownerSessionID: string): Promise<BrowserOwnershipState> {
     const entry = this.ownedSession(browserSessionId, ownerSessionID)
+    if (entry.state.ownership === "human" && !entry.returning) return entry.state
     const previous = entry.control
     entry.control = new AbortController()
     entry.returning = undefined
@@ -486,8 +489,7 @@ export class BrowserRuntimeHost {
     const previous = entry.control
     const control = new AbortController()
     entry.control = control
-    previous.abort(browserCancellation("BROWSER_HUMAN_TAKEOVER"))
-    entry.returning = this.request(
+    const returning = this.request(
       entry.ownerKey,
       "sync_selection",
       {
@@ -519,7 +521,10 @@ export class BrowserRuntimeHost {
         entry.returning = undefined
         if (entry.state.ownership === "human") this.followHumanSelection(browserSessionId)
       })
-    return entry.returning
+    // Abort listeners may synchronously try to bind, return or reclaim this session.
+    entry.returning = returning
+    previous.abort(browserCancellation("BROWSER_REQUEST_CANCELLED"))
+    return returning
   }
 
   private recordOwnershipEvent(state: BrowserOwnershipState): void {
@@ -626,15 +631,24 @@ export class BrowserRuntimeHost {
     await this.starting?.catch(() => undefined)
     const current = this.child
     if (!current) return
+    const deadlineAt = processSettlementDeadline()
     const failures: unknown[] = []
     try {
-      current.stdin?.end()
+      // Closing input lets the worker close its browsers. Disposing a live Windows job
+      // immediately would terminate Chromium before it can release its profiles.
+      if (current.stdin?.writable) current.stdin.end()
+      await ProcessSupervisor.awaitWithTimeout(
+        current.exited,
+        Math.max(0, deadlineAt - Date.now() - WORKER_SUPERVISOR_RESERVE_MS),
+        "Browser worker did not exit cooperatively before the cleanup deadline",
+      )
     } catch (error) {
       failures.push(error)
     }
     try {
-      await ProcessSupervisor.disposeAndWaitForExit(current, "browser runtime host worker")
+      const code = await ProcessSupervisor.disposeAndWaitForExit(current, "browser runtime host worker", { deadlineAt })
       if (this.child === current) this.child = null
+      if (code !== 0) failures.push(new Error(`Browser worker exited with code ${code} during cleanup`))
     } catch (error) {
       failures.push(error)
     }

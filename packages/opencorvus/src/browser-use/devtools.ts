@@ -20,36 +20,75 @@ export async function evaluateExpression(expression: string) {
   const elapsed = () => Math.round(performance.now() - start)
   const preview = (value: unknown) => {
     const seen = new WeakSet<object>()
-    let remaining = 8000
+    const maxChars = 8000
+    const maxEntries = 100
+    let remaining = maxChars
+    function bounded(text: string) {
+      const size = Math.min(text.length, remaining)
+      remaining -= size
+      return size === text.length ? text : text.slice(0, Math.max(0, size - 1)) + "…"
+    }
+    function property(item: object, key: string | number, depth: number) {
+      const descriptor = Object.getOwnPropertyDescriptor(item, key)
+      if (!descriptor) return bounded("<empty>")
+      return "value" in descriptor ? describe(descriptor.value, depth + 1) : bounded("[Accessor]")
+    }
     function describe(item: unknown, depth: number): unknown {
+      if (remaining <= 0) return "…"
       if (item === null || typeof item === "boolean") return item
       if (typeof item === "number" && Number.isFinite(item)) return item
-      if (typeof item !== "object") {
-        const text = (typeof item === "bigint" ? `${item}n` : String(item)).slice(0, remaining)
-        remaining -= text.length
-        return text
-      }
-      if (item instanceof Element) return `<${item.localName}${item.id ? ` id="${item.id}"` : ""}>`
-      if (item instanceof Node) return item.nodeName
-      if (item instanceof Error || item instanceof Date || item instanceof RegExp) return String(item)
+      if (typeof item !== "object") return bounded(typeof item === "bigint" ? `${item}n` : String(item))
+      if (item instanceof Element) return bounded(`<${item.localName}${item.id ? ` id="${item.id}"` : ""}>`)
+      if (item instanceof Node) return bounded(item.nodeName)
+      if (item instanceof Error || item instanceof Date || item instanceof RegExp) return bounded(String(item))
       if (seen.has(item)) return "[Circular]"
       if (depth === 6) return "…"
       seen.add(item)
-      const result: Record<string, unknown> = Object.create(null)
-      for (const key in item) {
-        if (!Object.hasOwn(item, key)) continue
-        if (remaining <= 0) break
-        const name = key.slice(0, remaining)
-        remaining -= Math.min(remaining, name.length + 4)
-        const descriptor = Object.getOwnPropertyDescriptor(item, key)
-        result[name] = descriptor && "value" in descriptor ? describe(descriptor.value, depth + 1) : "[Accessor]"
+      try {
+        if (Array.isArray(item)) {
+          const values: unknown[] = []
+          const length = item.length
+          const limit = Math.min(length, maxEntries)
+          for (let index = 0; index < limit && remaining > 0; index++) {
+            remaining--
+            values.push(property(item, index, depth))
+          }
+          if (values.length < length) values.push("…")
+          return values
+        }
+        if (item instanceof Map || item instanceof Set) {
+          const map = item instanceof Map
+          const entries = map ? Map.prototype.entries.call(item) : Set.prototype.values.call(item)
+          const values: unknown[] = []
+          for (const entry of entries) {
+            if (values.length === maxEntries || remaining <= 0) {
+              values.push("…")
+              break
+            }
+            remaining--
+            values.push(map
+              ? [describe(entry[0], depth + 1), describe(entry[1], depth + 1)]
+              : describe(entry, depth + 1))
+          }
+          return map ? { Map: values } : { Set: values }
+        }
+        const result: Record<string, unknown> = Object.create(null)
+        for (const key in item) {
+          if (!Object.hasOwn(item, key)) continue
+          if (remaining <= 0) break
+          const name = bounded(key)
+          remaining = Math.max(0, remaining - 4)
+          result[name] = property(item, key, depth)
+        }
+        return result
+      } finally {
+        seen.delete(item)
       }
-      seen.delete(item)
-      return Array.isArray(item) ? Object.values(result) : result
     }
     try {
       const result = describe(value, 0)
-      return (typeof result === "string" ? result : JSON.stringify(result)).slice(0, 8000)
+      const text = typeof result === "string" ? result : JSON.stringify(result)
+      return text.length > maxChars ? text.slice(0, maxChars - 1) + "…" : text
     } catch {
       return "[Unserializable]"
     }

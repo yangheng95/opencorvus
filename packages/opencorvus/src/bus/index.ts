@@ -46,6 +46,11 @@ export namespace Bus {
   export const subscribeAll = publication.subscribeAll
   export const subscriptionStats = publication.subscriptionStats
 
+  /** Acquire the instance dependency before registering a state that publishes on disposal. */
+  export function ensureInitialized(): void {
+    state()
+  }
+
   export type ProcessSettlementGate = durable.ProcessSettlementGate
   export const acquireProcessSettlementGate = durable.acquireProcessSettlementGate
   export const resumeDurablePublications = durable.resumeDurablePublications

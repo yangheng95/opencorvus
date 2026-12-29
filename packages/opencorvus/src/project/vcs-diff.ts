@@ -3,8 +3,11 @@ import z from "zod"
 import path from "path"
 import fs from "node:fs/promises"
 import { hostGit as git, type GitResult } from "@/util/git"
+import { joinAll } from "@/util/queue"
 import { gitSourceSnapshot } from "@/util/git-source-paths"
-import { gitSourceEntryGit } from "@/util/git-source-stage"
+import { gitSourceEntryGit, gitSourceRunner } from "@/util/git-source-stage"
+import { Global } from "@/global"
+import { removeManagedDirectoryTree } from "@opencorvus-ai/util/runtime-directories"
 import { gitSourceLinkDiffs, type GitSourceLinkDiff } from "@/util/git-source-links"
 import { NamedError } from "@opencorvus-ai/util/error"
 
@@ -353,22 +356,59 @@ export async function diffAgainstRef(
   const links = source
     ? await gitSourceLinkDiffs({ cwd, timeoutProfile: "default" }, ref, options?.context, { source })
     : new Map<string, GitSourceLinkDiff>()
-  const untracked = source?.untracked ?? []
-
-  return diffFiles(
-    cwd,
-    mergeDiffItems(
-      parseNameStatus(nameStatus).filter((item) => !links.has(item.file)),
-      untracked.filter((file) => !links.has(file)).map((file) => ({ file, code: "??", status: "added" as const })),
-      [...links]
-        .filter(([, link]) => link.changed)
-        .map(([file, link]) => ({ file, code: link.code, status: link.status })),
-    ),
-    parseNumstat(numstat),
-    base,
-    options,
-    links,
+  const tracked = parseNameStatus(nameStatus).filter((item) => !links.has(item.file))
+  const untracked = new Set(source?.untracked)
+  const replacements = new Set<string>()
+  if (!cached && ref !== "index") {
+    for (const item of tracked) {
+      if (item.code === "D" && untracked.delete(item.file)) replacements.add(item.file)
+    }
+  }
+  const items = mergeDiffItems(
+    tracked,
+    [...untracked].filter((file) => !links.has(file)).map((file) => ({ file, code: "??", status: "added" as const })),
+    [...links]
+      .filter(([, link]) => link.changed)
+      .map(([file, link]) => ({ file, code: link.code, status: link.status })),
   )
+  const stats = parseNumstat(numstat)
+  if (!replacements.size) return diffFiles(cwd, items, stats, base, options, links)
+
+  // A staged deletion hides the physical replacement from Git. Seed only a
+  // private index with the requested tree so Git can compare that entry directly.
+  const directory = await Global.createTemporaryDirectory("git-diff-")
+  try {
+    const run = gitSourceRunner({ cwd, run: gitSourceEntryGit, timeoutProfile: "default" }, path.join(directory, "index"))
+    await gitText(run(["read-tree", ref]), "vcs prepare replacement comparison")
+    return await diffFiles(cwd, items, stats, base, options, links, { files: replacements, run })
+  } finally {
+    await removeManagedDirectoryTree(directory)
+  }
+}
+
+async function diffReplacement(
+  run: ReturnType<typeof gitSourceRunner>,
+  file: string,
+  options: DiffOptions | undefined,
+  includePatch: boolean,
+) {
+  // One literal path, no renames. Git separates the raw pair and numstat
+  // with NULs, then emits one extra NUL before the optional patch.
+  const output = await gitText(run([
+    "--no-optional-locks", "diff", "--no-ext-diff", "--no-renames", "--raw", "--numstat", "-z",
+    ...(includePatch ? ["--patch", `--unified=${patchContext(options)}`] : []),
+    "--", `:(literal)${file}`,
+  ]), `vcs diff replacement for ${file}`)
+  if (!output) return
+  const split = output.indexOf("\0\0")
+  const metadata = split < 0 ? output : output.slice(0, split + 1)
+  const [raw, pathname, counts] = zeroSeparatedRecords(metadata, "vcs replacement diff")
+  const code = raw?.split(" ").at(-1)
+  if (!code || pathname !== file || !counts) throw new Error(`Invalid replacement diff for ${file}`)
+  const stat = parseNumstat(counts + "\0").get(file)
+  if (!stat) throw new Error(`vcs diff replacement numstat omitted ${file}`)
+  const rawPatch = stat.binary || split < 0 ? undefined : output.slice(split + 2)
+  return { item: { file, code, status: parseStatusCode(code) }, stat, rawPatch }
 }
 
 export async function diffWithoutHead(cwd: string, options?: DiffOptions): Promise<PhysicalFileDiff[]> {
@@ -382,6 +422,7 @@ async function diffFiles(
   base: string[],
   options?: DiffOptions,
   links = new Map<string, GitSourceLinkDiff>(),
+  replacements?: { files: ReadonlySet<string>; run: ReturnType<typeof gitSourceRunner> },
 ): Promise<PhysicalFileDiff[]> {
   const result: PhysicalFileDiff[] = []
   let total = 0
@@ -389,8 +430,12 @@ async function diffFiles(
 
   for (let index = 0; index < items.length; index += PATCH_LOAD_CONCURRENCY) {
     const batch = items.slice(index, index + PATCH_LOAD_CONCURRENCY)
-    const loaded = await Promise.all(
+    // The private comparison index must outlive every reader in the batch,
+    // including peers of an operation that failed.
+    const loaded = await joinAll(
       batch.map(async (item) => {
+        if (replacements?.files.has(item.file))
+          return diffReplacement(replacements.run, item.file, options, !aggregateCapped && options?.patch !== false)
         const linkEntry = links.get(item.file)
         if (!linkEntry && item.code === "??") {
           const entry = await untrackedEntryDiff(cwd, item.file)

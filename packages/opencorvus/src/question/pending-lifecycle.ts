@@ -97,6 +97,7 @@ function settleIfCommitted(entry: PendingQuestion): boolean {
 
 export const state = createInstanceState(
   async () => {
+    Bus.ensureInitialized()
     const pending: Record<string, PendingQuestion> = Object.create(null)
 
     return {

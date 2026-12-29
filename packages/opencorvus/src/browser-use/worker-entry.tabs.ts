@@ -1,4 +1,3 @@
-import { awaitWithAbort } from "../util/abort"
 import { sliceUtf16 } from "../util/utf8"
 import type { Frame, Dialog, Page, Request as PageRequest, CDPSession, Browser, BrowserContext } from "playwright-core"
 import type { ManagedSession, ManagedTab, PlaywrightPage, BrowserNetworkPolicy } from "./worker-entry.model"
@@ -454,26 +453,44 @@ async function nativeSelection(session: ManagedSession, signal: AbortSignal) {
 }
 
 async function syncSelection(session: ManagedSession, returning: boolean, signal: AbortSignal) {
-  await session.tabs.settled(signal)
-  const previous = session.tabs.revision
-  const selected = await awaitWithAbort(nativeSelection(session, signal), signal)
-  signal.throwIfAborted()
-  const tab = selected ?? requireTab(session)
-  const title = returning ? await awaitWithAbort(tab.page.title(), signal) : undefined
-  // Commit selection and reference invalidation together, after every
-  // asynchronous operation that could race a new owner or a closed tab.
-  signal.throwIfAborted()
-  if (session.cleanup || sessionsById.get(session.sessionId) !== session)
-    throw browserCancellation("BROWSER_SESSION_NOT_FOUND")
-  if (selected && session.tabs.revision === previous && session.tabs.get(selected.tabId) === selected) {
-    session.tabs.select(selected)
+  function checkLive() {
+    signal.throwIfAborted()
+    if (session.cleanup || sessionsById.get(session.sessionId) !== session)
+      throw browserCancellation("BROWSER_SESSION_NOT_FOUND")
   }
-  if (!returning) return {}
-  for (const page of session.tabs.values()) {
-    page.dialogPolicy = { decision: "dismiss" }
-    invalidateSnapshot(page)
+
+  async function synchronize() {
+    const current = await session.tabs.readCurrent(signal, async (revision) => {
+      checkLive()
+      if (returning) {
+        // The host has closed admission. Queue behind every page's admitted
+        // work, including operations on background tabs still being retired.
+        await Promise.all([...session.tabs.values()].map(async (tab) => {
+          const release = await tab.operations.acquire(signal)
+          release()
+        }))
+        checkLive()
+        if (session.tabs.revision !== revision) return
+      }
+      const selected = await nativeSelection(session, signal)
+      checkLive()
+      const tab = selected ?? requireTab(session)
+      const title = returning ? await tab.page.title() : undefined
+      return { revision, tab, title }
+    })
+    checkLive()
+    if (!current || current.revision !== session.tabs.revision) throw browserCancellation("BROWSER_REQUEST_CANCELLED")
+    const { tab, title } = current
+    requireTab(session, tab.tabId)
+    session.tabs.select(tab)
+    if (!returning) return {}
+    for (const page of session.tabs.values()) {
+      page.dialogPolicy = { decision: "dismiss" }
+      invalidateSnapshot(page)
+    }
+    return { selection: { url: tab.page.url(), title } }
   }
-  return { selection: session.tabs.activeId === tab.tabId ? { url: tab.page.url(), title } : undefined }
+  return returning ? session.attachment.run(synchronize, signal) : synchronize()
 }
 
 export {
