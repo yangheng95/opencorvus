@@ -33,6 +33,7 @@ import { Filesystem } from "@/util/filesystem"
 import { canonicalJSONValue } from "@/util/canonical-digest"
 import { fn } from "@opencorvus-ai/util/fn"
 import { SessionPromptState } from "./prompt/state"
+import { parseStoredOverlay } from "@/config/overlay"
 import { HostProcessingFaultError } from "@/llm/host-fault"
 import { rollbackCreatedWorktree } from "@/worktree/rollback"
 import {
@@ -626,6 +627,17 @@ export namespace Session {
       artifacts: z.array(InteractiveArtifactRecord).optional(),
       artifactPins: z.array(SessionSnapshotArtifactPin).optional(),
     }).superRefine((snapshot, ctx) => {
+      if (snapshot.info.metadata?.configOverlay !== undefined) {
+        try {
+          parseStoredOverlay(snapshot.info.metadata.configOverlay)
+        } catch (error) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["info", "metadata", "configOverlay"],
+            message: error instanceof Error ? error.message : "Invalid stored session configOverlay",
+          })
+        }
+      }
       if (snapshot.artifactPins) {
         const seenPins = new Set<string>()
         for (const [index, pin] of snapshot.artifactPins.entries()) {
@@ -640,6 +652,13 @@ export namespace Session {
         }
       }
       for (const [index, { info }] of snapshot.messages.entries()) {
+        if (info.sessionID !== snapshot.info.id) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["messages", index, "info", "sessionID"],
+            message: `Message ${info.id} does not belong to snapshot Session ${snapshot.info.id}`,
+          })
+        }
         const violation = validateSessionMessageRole({
           sessionID: snapshot.info.id,
           kind: snapshot.info.kind,

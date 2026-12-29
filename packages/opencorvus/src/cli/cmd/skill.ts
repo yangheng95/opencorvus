@@ -1,6 +1,7 @@
 import { EOL } from "os"
 import type { Argv } from "yargs"
 import { commands } from "../command-info"
+import { coerceSingleChoice } from "./attach-options"
 import { local } from "../interactive/i18n"
 import { targetOptions } from "../run-options"
 import { cmd } from "./cmd"
@@ -36,6 +37,7 @@ const SkillListCommand = cmd({
         choices: ["text", "json"] as const,
         default: "text",
         requiresArg: true,
+        coerce: coerceSingleChoice(["text", "json"] as const, "--format"),
         describe: local("output format (text or json)", "输出格式（text 或 json）"),
       })
       .option("json", {

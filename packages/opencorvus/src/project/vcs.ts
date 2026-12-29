@@ -273,9 +273,28 @@ export namespace Vcs {
         const rows = new Map((await statusRows()).map(row => [row.path, row]))
         if (action === "stage") await checkStage(directory, rows, paths, parsed.data)
         if (!paths.every(file => action === "stage" ? rows.get(file)?.unstaged : rows.get(file)?.staged)) invalidPath()
-        const command = action === "stage" ? ["add"] : await hasHead(directory)
-          ? ["reset", "-q", "HEAD"] : ["rm", "--cached", "-q"]
-        await runWrite(directory, [...command, "--pathspec-from-file=-", "--pathspec-file-nul"], paths.join("\0") + "\0")
+        if (action === "stage") {
+          const dirReplaced: string[] = []
+          const normal: string[] = []
+          for (const file of paths) {
+            const stat = await fs.lstat(path.join(directory, file)).catch(() => undefined)
+            if (stat?.isDirectory()) dirReplaced.push(file)
+            else normal.push(file)
+          }
+          if (dirReplaced.length) {
+            await runWrite(
+              directory,
+              ["rm", "--cached", "--ignore-unmatch", "-q", "--pathspec-from-file=-", "--pathspec-file-nul"],
+              dirReplaced.join("\0") + "\0",
+            )
+          }
+          if (normal.length) {
+            await runWrite(directory, ["add", "--pathspec-from-file=-", "--pathspec-file-nul"], normal.join("\0") + "\0")
+          }
+        } else {
+          const command = (await hasHead(directory)) ? ["reset", "-q", "HEAD"] : ["rm", "--cached", "-q"]
+          await runWrite(directory, [...command, "--pathspec-from-file=-", "--pathspec-file-nul"], paths.join("\0") + "\0")
+        }
       }
       return info()
     })
@@ -301,7 +320,18 @@ export namespace Vcs {
           throw changedSinceReview(file, expectedRevision, entry?.revision ?? null)
         }
         if (!entry.untracked) {
-          tracked.push({ row, entry, target: path.join(root, file) })
+          const target = path.join(root, file)
+          const existing = await fs.lstat(target).catch(() => undefined)
+          if (existing?.isDirectory()) {
+            throw new ReviewConflict({
+              reason: "file_changed",
+              target: file,
+              expected: expectedRevision,
+              current: entry.revision,
+              message: `Cannot discard tracked file ${file} while a directory occupies that path`,
+            })
+          }
+          tracked.push({ row, entry, target })
           continue
         }
         if (!input.includeUntracked) invalidPath()
@@ -331,8 +361,21 @@ export namespace Vcs {
               })
             }
             admitted = true
-            if (entry.untracked) await fs.unlink(target)
-            else await runWrite(directory, ["restore", "--worktree", "--", row.path])
+            if (entry.untracked) {
+              await fs.unlink(target)
+            } else {
+              const existing = await fs.lstat(target).catch(() => undefined)
+              if (existing?.isDirectory()) {
+                throw new ReviewConflict({
+                  reason: "file_changed",
+                  target: row.path,
+                  expected: entry.revision,
+                  current: current.revision,
+                  message: `Cannot discard tracked file ${row.path} while a directory occupies that path`,
+                })
+              }
+              await runWrite(directory, ["restore", "--worktree", "--", row.path])
+            }
             completed.push(row.path)
             completedUpdates.push({ path: row.path, event: entry.untracked ? "unlink" : "change" })
           } catch (cause) {
@@ -459,7 +502,12 @@ export namespace Vcs {
       } catch (error) {
         const afterTip = await currentStashTip(cwd)
         if (afterTip && afterTip !== beforeTip) {
-          await git(["stash", "drop", "refs/stash@{0}"], { cwd, timeoutProfile: "default" }).catch(() => undefined)
+          throw new PrerequisiteError({
+            reason: "git_operation_failed",
+            message:
+              `Stash partially created (${afterTip}) and preserved at refs/stash@{0}: ` +
+              (error instanceof Error ? error.message : String(error)),
+          })
         }
         throw error
       }

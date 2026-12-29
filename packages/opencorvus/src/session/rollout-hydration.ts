@@ -43,6 +43,7 @@ import {
   type ToolProgressFact,
 } from "./tool-part-facts"
 import { assertOrdinaryPartStorable, assertToolFactsStorable } from "./part-storage"
+import { validateSessionMessageRole } from "./message-role-invariant"
 import { TodoStore } from "./todo-store"
 
 export const SessionEventKindSchema = z.enum([
@@ -586,6 +587,28 @@ function prepareRolloutMessages(
 }
 
 export function insertRolloutMessages(db: Database.TxOrDb, prepared: ReturnType<typeof prepareRolloutMessages>) {
+  const targetSessions = new Map<string, { kind: typeof SessionTable.$inferSelect.kind; parent_id: string | null }>()
+  for (const { info } of prepared.ordered) {
+    let target = targetSessions.get(info.sessionID)
+    if (!target) {
+      const row = db
+        .select({ kind: SessionTable.kind, parent_id: SessionTable.parent_id })
+        .from(SessionTable)
+        .where(eq(SessionTable.id, info.sessionID))
+        .get()
+      if (!row) throw new NotFoundError({ message: `Session not found: ${info.sessionID}` })
+      target = row
+      targetSessions.set(info.sessionID, target)
+    }
+    const violation = validateSessionMessageRole({
+      sessionID: info.sessionID,
+      kind: target.kind,
+      parentID: target.parent_id ?? undefined,
+      role: info.role,
+      author: info.author,
+    })
+    if (violation) invalidRollout(violation)
+  }
   for (const { msg, info, parts, requests, artifacts } of prepared.ordered) {
     const { id, sessionID, orderKey: _orderKey, ...data } = info
     let initial: typeof MessageTable.$inferInsert["data"] = data

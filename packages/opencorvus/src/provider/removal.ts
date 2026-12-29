@@ -82,6 +82,7 @@ function sourceOwnsProvider(current: Config.Source, providerID: string, dependen
 async function anotherScopeStillUsesProvider(providerID: string, excludedDirectory?: string): Promise<"shared" | "unresolved" | "unused"> {
   function usesProvider(config: Config.Source) {
     return Boolean(config.provider && Object.hasOwn(config.provider, providerID)) ||
+      (config.enabled_providers ?? []).includes(providerID) ||
       activeModelReferences(config).some((ref) => ref.providerID === providerID)
   }
   // The credential is shared. Only a complete inventory can authorize destruction.

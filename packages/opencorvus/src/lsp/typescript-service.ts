@@ -222,15 +222,43 @@ function createWorkspace(
     }
     declarations = [...nextByKey.values()]
   }
+  let unresolvedProjectReferences = false
   const discoverProjectFiles = () => {
-    const project = configFile
+    unresolvedProjectReferences = false
+    const rootProject = configFile
       ? ts.parseJsonConfigFileContent(config ?? {}, ts.sys, configDirectory, settings, configFile)
       : ts.parseJsonConfigFileContent(config ?? {}, ts.sys, root, settings)
+    const visitedConfigs = new Set<string>()
+    if (configFile) visitedConfigs.add(fileKey(path.resolve(configFile)))
+    const queue: ts.ParsedCommandLine[] = [rootProject]
+    const allFileNames: string[] = []
+    while (queue.length > 0) {
+      const current = queue.shift()!
+      allFileNames.push(...current.fileNames)
+      for (const ref of current.projectReferences ?? []) {
+        const refPath = path.resolve(ts.resolveProjectReferencePath(ref))
+        const refKey = fileKey(refPath)
+        if (visitedConfigs.has(refKey)) continue
+        const rel = workspaceRelative(root, refPath)
+        if (!rel || !existsSync(refPath)) {
+          unresolvedProjectReferences = true
+          continue
+        }
+        visitedConfigs.add(refKey)
+        const read = ts.readConfigFile(refPath, ts.sys.readFile)
+        if (read.error || !read.config) {
+          unresolvedProjectReferences = true
+          continue
+        }
+        const parsed = ts.parseJsonConfigFileContent(read.config, ts.sys, path.dirname(refPath), settings, refPath)
+        queue.push(parsed)
+      }
+    }
     // Compiler roots include ambient declarations even when the reportable
     // sources have filled the workspace scan budget.
-    syncDeclarations(project.fileNames)
+    syncDeclarations(allFileNames)
     const selected = new Map<string, string>()
-    for (const name of project.fileNames) {
+    for (const name of allFileNames) {
       if (selected.size > maxFiles) break
       if (!supportsScript(name) || declaration.test(name)) continue
       const relative = workspaceRelative(root, name)
@@ -354,6 +382,9 @@ function createWorkspace(
       clearTimeout(timer)
       timer = setTimeout(() => disposeService(serviceKey), ms)
       timer.unref?.()
+    },
+    hasUnresolvedProjectReferences() {
+      return unresolvedProjectReferences
     },
     dispose() {
       clearTimeout(timer)
@@ -503,7 +534,8 @@ export async function workspaceProblems(
   const paths = options.paths ?? []
   const autoDiscover = paths.length === 0
   const candidatesByKey = new Map<string, string>()
-  const sourceList = autoDiscover ? workspace(root, options.idle).projectFiles() : paths
+  const ws = autoDiscover ? workspace(root, options.idle) : undefined
+  const sourceList = ws ? ws.projectFiles() : paths
   for (const candidate of sourceList) {
     if (autoDiscover && declaration.test(candidate)) continue
     const resolved = path.resolve(candidate)
@@ -524,7 +556,7 @@ export async function workspaceProblems(
   let totalErrors = 0
   let totalWarnings = 0
   let truncated = candidateList.length > maxFiles
-  let incomplete = truncated
+  let incomplete = truncated || Boolean(ws?.hasUnresolvedProjectReferences())
   let checked = 0
   for (const file of candidateList) {
     options.signal?.throwIfAborted()

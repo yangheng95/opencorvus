@@ -814,7 +814,8 @@ export async function createIgnoreMatcher(parentPath: string): Promise<(fullPath
       const text = await Filesystem.readText(file)
       if (text) layers.push({ prefix, matcher: ignore({ ignorecase: false }).add(text) })
     } catch (error) {
-      if (!isMissingPathError(error)) throw error
+      const code = (error as NodeJS.ErrnoException | undefined)?.code
+      if (!isMissingPathError(error) && code !== "EISDIR") throw error
     }
   }
 
