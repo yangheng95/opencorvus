@@ -128,7 +128,8 @@ export async function effectiveAcpSelection(state: Pick<ACPSessionState, "id" | 
     fn: async () => {
       const layers = await EffectiveConfig.layers({ sessionID: state.id })
       const model = await resolveAgentModelRef(state.modeId, { layers, explicitModel: state.model })
-      const variant = state.variant ?? await configuredAgentVariant(state.modeId, layers)
+      const variant =
+        state.variant === undefined ? await configuredAgentVariant(state.modeId, layers) : (state.variant ?? undefined)
       return { model, variant }
     },
   })

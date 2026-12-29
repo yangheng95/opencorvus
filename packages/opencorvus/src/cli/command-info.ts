@@ -10,7 +10,7 @@ export const commands = {
   github: { command: "github", describe: "manage GitHub agent" },
   pr: { command: "pr <number>", describe: "fetch and checkout a GitHub PR branch" },
   session: { command: "session", describe: "manage sessions" },
-  export: { command: "export [sessionID]", describe: "export session data as JSON" },
+  export: { command: "export [sessionID]", describe: "export session data as JSON, Markdown, or text" },
   import: { command: "import <file>", describe: "import session data from JSON file" },
   stats: { command: "stats", describe: "show recorded usage and costs for existing sessions" },
   auth: { command: "auth", describe: "manage credentials" },

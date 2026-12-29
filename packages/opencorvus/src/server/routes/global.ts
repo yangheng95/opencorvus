@@ -242,6 +242,7 @@ const globalRoutes = lazy(() =>
           ...errors(400, 500),
         },
       }),
+      validator("query", HttpEmptyQuery),
       async (c) => c.json(await Project.discoverFromLaunchDirectory()),
     )
     .get(
@@ -267,7 +268,7 @@ const globalRoutes = lazy(() =>
         path: z.string().trim().min(1).refine((value) => isAbsolute(Filesystem.windowsPath(value)), {
           message: "Expected an absolute server directory",
         }),
-      })),
+      }).strict()),
       async (c) => c.json({ directory: await Project.inspectWorkspaceDirectory(c.req.valid("query").path) }),
     )
     .post(
@@ -432,6 +433,7 @@ const globalRoutes = lazy(() =>
           ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "json",
         z
@@ -483,10 +485,12 @@ const globalRoutes = lazy(() =>
       }),
       validator(
         "query",
-        z.object({
-          url: z.string().trim().min(1),
-          viewerOrigin: z.string().trim().min(1).optional(),
-        }),
+        z
+          .object({
+            url: z.string().trim().min(1),
+            viewerOrigin: z.string().trim().min(1).optional(),
+          })
+          .strict(),
       ),
       async (c) => {
         const { url, viewerOrigin } = c.req.valid("query")

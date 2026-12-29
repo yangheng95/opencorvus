@@ -1,7 +1,7 @@
 import { Hono } from "hono"
 import { HTTPException } from "hono/http-exception"
 import { describeRoute, resolver } from "hono-openapi"
-import { validateOptionalJsonRequestBody, validator } from "@/server/validator"
+import { validateEmptyOptionalJsonBody, validateOptionalJsonRequestBody, validator } from "@/server/validator"
 import z from "zod"
 import {
   MailboxCursor,
@@ -18,7 +18,7 @@ import {
 } from "@/engine/mailbox"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { errors } from "../error"
-import { compoundCursor, compoundCursorDescription, decimalCursor, httpQueryLimit } from "../query-schema"
+import { HttpEmptyQuery, compoundCursor, compoundCursorDescription, decimalCursor, httpQueryLimit } from "../query-schema"
 
 const MAILBOX_CURSOR_KEYS = ["cursorCreatedAt", "cursorID"] as const
 
@@ -114,6 +114,7 @@ export const MailboxRoutes = lazy(() =>
           ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         await validateOptionalJsonRequestBody(c.req.raw, MailboxReadAllInput, {
           invalidMessage: "Mailbox read-all does not accept request parameters",
@@ -136,6 +137,7 @@ export const MailboxRoutes = lazy(() =>
           ...errors(400, 404),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", MailboxDeleteManyInput),
       async (c) => {
         try {
@@ -165,7 +167,9 @@ export const MailboxRoutes = lazy(() =>
           ...errors(400, 404),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("param", z.object({ messageID: z.string().min(1) })),
+      validateEmptyOptionalJsonBody,
       async (c) => {
         const messageID = c.req.valid("param").messageID
         try {
@@ -193,6 +197,7 @@ export const MailboxRoutes = lazy(() =>
           ...errors(400, 404),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("param", z.object({ messageID: z.string().min(1) })),
       validator("json", MailboxActionInput),
       async (c) => {

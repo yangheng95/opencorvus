@@ -8,6 +8,8 @@ import { Auth } from "@/auth"
 import { ProviderAuth } from "./auth"
 import { Config } from "@/config/config"
 import { updateGlobalConfigPatchAtomic } from "@/config/update-global"
+import { assertGlobalConfigFile } from "@/config/global"
+import { loadSourceSnapshot, readSourceSnapshot } from "@/config/generation"
 import { Global } from "@/global"
 import { Filesystem } from "@/util/filesystem"
 import { withKeyedLock } from "@/util/lock"
@@ -20,7 +22,9 @@ import { AutomationDefinitionTombstoneTable, AutomationTable } from "@/scheduler
 import { sessionNotDeletedSql } from "@/session/retention-predicate"
 
 const removalLocks = new Map<string, Promise<unknown>>()
-const ownerPath = path.join(Global.Path.data, "provider-removal-owner")
+function ownerPath() {
+  return path.join(Global.Path.data, "provider-removal-owner")
+}
 
 export const ProviderRemovalReceipt = z
   .object({
@@ -168,11 +172,14 @@ function clearRemovedProviderSessionOverlays(projectID: string, directory: strin
 }
 
 export function removalPatch(current: Config.Source, providerID: string) {
-  const patch: Config.ProjectMergePatch = {
-    provider: { [providerID]: null },
+  const patch: Config.ProjectMergePatch = {}
+  if (current.provider && Object.hasOwn(current.provider, providerID)) {
+    patch.provider = { [providerID]: null }
   }
-  const disabled = (current.disabled_providers ?? []).filter((id) => id !== providerID)
-  patch.disabled_providers = disabled.length > 0 ? disabled : null
+  if ((current.disabled_providers ?? []).includes(providerID)) {
+    const disabled = (current.disabled_providers ?? []).filter((id) => id !== providerID)
+    patch.disabled_providers = disabled.length > 0 ? disabled : null
+  }
   if (current.enabled_providers) patch.enabled_providers = current.enabled_providers.filter((id) => id !== providerID)
   const dependencies = activeModelReferences(current).filter((ref) => ref.providerID === providerID)
   const detachedPaths: string[][] = []
@@ -203,10 +210,11 @@ export async function removeProvider(input: {
       message: `Invalid providerID ${JSON.stringify(input.providerID)}: ${validatedKey.error.issues[0]?.message ?? "invalid"}`,
     })
   }
-  await fs.mkdir(path.dirname(ownerPath), { recursive: true })
-  await Filesystem.writeAtomicIfAbsent(ownerPath, "provider removal owner\n", 0o600)
-  return withKeyedLock(removalLocks, ownerPath, async () => {
-    const release = await acquireProcessLock(ownerPath, { realpath: false })
+  const lockPath = ownerPath()
+  await fs.mkdir(path.dirname(lockPath), { recursive: true })
+  await Filesystem.writeAtomicIfAbsent(lockPath, "provider removal owner\n", 0o600)
+  return withKeyedLock(removalLocks, lockPath, async () => {
+    const release = await acquireProcessLock(lockPath, { realpath: false })
     try {
       let removedReferences: string[][] = []
       let ownedInScope = false
@@ -216,8 +224,21 @@ export async function removeProvider(input: {
         ownedInScope = sourceOwnsProvider(current, input.providerID, dependencies)
         return patch
       }
-      if (input.scope === "global") await updateGlobalConfigPatchAtomic(resolve)
-      else await Config.updateProjectPatchAtomic(resolve)
+      if (input.scope === "global") {
+        const globalFile = await assertGlobalConfigFile()
+        const snapshot = await loadSourceSnapshot(await readSourceSnapshot(globalFile), { persistMigrations: false })
+        const initial = removalPatch(snapshot.config, input.providerID)
+        if (sourceOwnsProvider(snapshot.config, input.providerID, initial.dependencies)) {
+          await updateGlobalConfigPatchAtomic((_effective, currentWritable) => resolve(currentWritable))
+        }
+      } else {
+        Config.assertProjectConfigWritable()
+        const currentProject = await Config.getProject()
+        const initial = removalPatch(currentProject, input.providerID)
+        if (sourceOwnsProvider(currentProject, input.providerID, initial.dependencies)) {
+          await Config.updateProjectPatchAtomic(resolve)
+        }
+      }
 
       const currentProjectID = input.scope === "project" ? Instance.current()?.project.id : undefined
       if (currentProjectID) {
@@ -244,9 +265,10 @@ export async function removeProvider(input: {
             residue: [{ owner: "credential", message: "Stored credential inspection failed" }],
           })
         }
+        const retainedUnresolvedCredential = unresolved && hasStoredCredential
         const retainedUnownedCredential = !canDisconnect && dependency === "unused" && hasStoredCredential
         const retainedSharedCredential = dependency === "shared" && hasStoredCredential
-        const residue: Array<{ owner: "credential"; message: string }> = unresolved
+        const residue: Array<{ owner: "credential"; message: string }> = retainedUnresolvedCredential
           ? [
               {
                 owner: "credential",
@@ -271,10 +293,10 @@ export async function removeProvider(input: {
         return ProviderRemovalReceipt.parse({
           providerID: input.providerID,
           scope: input.scope,
-          status: unresolved ? "committed_with_residue" : "committed",
+          status: retainedUnresolvedCredential ? "committed_with_residue" : "committed",
           config: "committed",
           removedReferences,
-          credential: unresolved || hasStoredCredential ? "residue" : "absent",
+          credential: hasStoredCredential ? "residue" : "absent",
           residue,
         })
       }

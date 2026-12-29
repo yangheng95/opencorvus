@@ -135,7 +135,7 @@ export const GlobalProviderRoutes = lazy(() =>
           503: AuthReadUnavailableResponse,
         },
       }),
-      validator("query", z.object({ refresh: z.enum(["true", "false"]).optional() })),
+      validator("query", z.object({ refresh: z.enum(["true", "false"]).optional() }).strict()),
       async (c) => {
         const { refresh } = c.req.valid("query")
         return c.json(await ProviderDiscovery.scanForConfirmation({ scope: "global", refresh: refresh === "true" }))
@@ -238,7 +238,7 @@ export const GlobalProviderRoutes = lazy(() =>
           ...errors(400),
         },
       }),
-      validator("query", z.object({ refresh: z.enum(["true", "false"]).optional() })),
+      validator("query", z.object({ refresh: z.enum(["true", "false"]).optional() }).strict()),
       async (c) => {
         const { refresh } = c.req.valid("query")
         return c.json(await McpDiscovery.scan({ scope: "global", refresh: refresh === "true" }))
@@ -491,6 +491,7 @@ export const GlobalProviderRoutes = lazy(() =>
           503: AuthReadUnavailableResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", DiscoverProviderModelsInput),
       async (c) => {
         const result = await discoverProviderModels(c.req.valid("json"), {
@@ -560,6 +561,7 @@ export const GlobalProviderRoutes = lazy(() =>
           ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validateEmptyOptionalJsonBody,
       async (c) => {
         return c.json(await providerRefreshResponse(await Provider.refreshCatalog()))
@@ -581,6 +583,7 @@ export const GlobalProviderRoutes = lazy(() =>
           503: AuthReadUnavailableResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "param",
         z.object({
@@ -619,6 +622,7 @@ export const GlobalProviderRoutes = lazy(() =>
           503: AuthReadUnavailableResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validateEmptyOptionalJsonBody,
       async (c) => {
         return c.json(await providerRefreshResponse(await Provider.refreshModels(await Config.getGlobal())))

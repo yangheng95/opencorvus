@@ -81,6 +81,7 @@ export const ExportCommand = cmd({
         if (!args.output) process.stdout.write(text)
       },
       "identity",
+      { persistRegistration: false },
     )
   },
 })

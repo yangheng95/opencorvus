@@ -21,7 +21,8 @@ import { Flag } from "@/flag/flag"
 import { Filesystem } from "@/util/filesystem"
 import { isDesktopOrigin } from "../cors"
 import { badRequestBody, errors } from "../error"
-import { validator } from "../validator"
+import { HttpEmptyQuery } from "../query-schema"
+import { validateEmptyOptionalJsonBody, validator } from "../validator"
 
 const NativeRemoteDebuggingBrowser = z
   .strictObject({
@@ -133,6 +134,7 @@ export function BrowserExtensionRoutes() {
         operationId: "global.browserExtension.status",
         responses: statusResponses,
       }),
+      validator("query", HttpEmptyQuery),
       async (c) => c.json(await c.env.extensionRelay.bundle.exclusive(() => status(c.env.extensionRelay))),
     )
     .post(
@@ -144,6 +146,7 @@ export function BrowserExtensionRoutes() {
           "Write the unpacked extension and enable extension mode unless enableMode is false. Load the directory in Chrome or Edge.",
         responses: statusResponses,
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "json",
         z.strictObject({ enableMode: z.boolean().optional(), rotateToken: z.boolean().optional() }).optional(),
@@ -167,6 +170,7 @@ export function BrowserExtensionRoutes() {
         description: "Revoke local pairing and reset extension mode to isolated unless resetMode is false.",
         responses: statusResponses,
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", z.strictObject({ resetMode: z.boolean().optional() }).optional()),
       async (c) => {
         const relay = c.env.extensionRelay
@@ -194,6 +198,8 @@ export function BrowserExtensionRoutes() {
           ...errors(400, 500),
         },
       }),
+      validator("query", HttpEmptyQuery),
+      validateEmptyOptionalJsonBody,
       async (c) => {
         if (!(await c.env.extensionRelay.bundle.reveal()))
           return c.json(badRequestBody("Install the browser extension first."), 400)
@@ -217,6 +223,7 @@ export function BrowserExtensionRoutes() {
           ...errors(400, 500),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", z.strictObject({ browser: DetectedBrowserId.optional() }).optional()),
       async (c) => {
         const browser = await openInstalledBrowser(c.req.valid("json")?.browser)
@@ -241,6 +248,7 @@ export function BrowserExtensionRoutes() {
           ...errors(400, 500),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", z.strictObject({ rotate: z.boolean().optional() }).optional()),
       async (c) => {
         const { bundle } = c.env.extensionRelay
@@ -265,6 +273,7 @@ export function BrowserExtensionRoutes() {
           ...errors(400, 500),
         },
       }),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const { bundle } = c.env.extensionRelay
         const bytes = await bundle.exclusive(() => bundle.download())

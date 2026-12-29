@@ -2,6 +2,7 @@ import { Hono } from "hono"
 import { ComputerOwnershipInput, nativeControlPeer } from "../native-control-peer"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
+import { HttpEmptyQuery } from "../query-schema"
 import { z } from "zod"
 import { ComputerUseError, WindowIdSchema } from "@/computer-use/protocol"
 import { getComputerUseService } from "@/computer-use/service"
@@ -44,6 +45,7 @@ export function ComputerRoutes() {
           ...errors(400, 500),
         },
       }),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         try {
           return c.json(await getComputerUseService().health())
@@ -67,6 +69,7 @@ export function ComputerRoutes() {
           ...errors(400, 500),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", ComputerOwnershipInput),
       async (c) => {
         const input = c.req.valid("json")
@@ -94,6 +97,7 @@ export function ComputerRoutes() {
           ...errors(400, 500),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", ComputerOwnershipInput),
       async (c) => {
         const input = c.req.valid("json")
@@ -121,6 +125,7 @@ export function ComputerRoutes() {
           ...errors(400, 500),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", ComputerOwnershipInput),
       async (c) => {
         const input = c.req.valid("json")

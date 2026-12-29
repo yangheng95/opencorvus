@@ -77694,6 +77694,7 @@
     "/global/browser-extension/download": {
       "get": {
         "operationId": "global.browserExtension.download",
+        "parameters": [],
         "responses": {
           "200": {
             "content": {
@@ -77759,6 +77760,7 @@
       "post": {
         "description": "Write the unpacked extension and enable extension mode unless enableMode is false. Load the directory in Chrome or Edge.",
         "operationId": "global.browserExtension.install",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -77841,6 +77843,7 @@
     "/global/browser-extension/open-browser": {
       "post": {
         "operationId": "global.browserExtension.openBrowser",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -77941,6 +77944,7 @@
     "/global/browser-extension/pairing-token": {
       "post": {
         "operationId": "global.browserExtension.pairingToken",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -78033,6 +78037,7 @@
     "/global/browser-extension/reveal": {
       "post": {
         "operationId": "global.browserExtension.reveal",
+        "parameters": [],
         "responses": {
           "200": {
             "content": {
@@ -78107,6 +78112,7 @@
     "/global/browser-extension/status": {
       "get": {
         "operationId": "global.browserExtension.status",
+        "parameters": [],
         "responses": {
           "200": {
             "content": {
@@ -78172,6 +78178,7 @@
       "post": {
         "description": "Revoke local pairing and reset extension mode to isolated unless resetMode is false.",
         "operationId": "global.browserExtension.uninstall",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -80128,6 +80135,7 @@
       "get": {
         "description": "List registered OpenCorvus project directories together with projects discovered in the server launch directory and its direct children. This is a control-plane discovery route and does not require an active project directory.",
         "operationId": "global.projects.discover",
+        "parameters": [],
         "responses": {
           "200": {
             "content": {
@@ -80387,6 +80395,7 @@
       "post": {
         "description": "Fetch an explicit OpenAI-compatible model endpoint using global Provider configuration.",
         "operationId": "global.providers.discover.models",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -80789,6 +80798,7 @@
       "post": {
         "description": "Refresh live model identities for the built-in opencorvus provider from saved global credentials via /v1/models and /v1/model/info without requiring an active project or refreshing the provider registry declaration. For custom OpenAI-compatible providers, use POST /global/providers/discover-models.",
         "operationId": "global.providers.models.refresh",
+        "parameters": [],
         "responses": {
           "200": {
             "content": {
@@ -80925,6 +80935,7 @@
       "post": {
         "description": "Refresh the canonical provider catalog declaration without requiring an active project. Configured live model identities use the separate models refresh route.",
         "operationId": "global.providers.refresh",
+        "parameters": [],
         "responses": {
           "200": {
             "content": {
@@ -90439,6 +90450,7 @@
       "post": {
         "description": "Create a concrete Git project under the user-scoped OpenCorvus data directory, then create the task in that project.",
         "operationId": "task.global.create",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -93442,6 +93454,7 @@
     "/global/welcome-suggestions/refresh": {
       "post": {
         "operationId": "global.welcomeSuggestions.refresh",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -96264,6 +96277,7 @@
       "delete": {
         "description": "Append terminal delete acknowledgements for exact project mailbox item IDs while preserving their source Task and protocol history.",
         "operationId": "mailbox.deleteMany",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -96877,6 +96891,7 @@
       "patch": {
         "description": "Append read acknowledgements for every active unread item across the registered-project Mailbox.",
         "operationId": "mailbox.readAll",
+        "parameters": [],
         "responses": {
           "200": {
             "content": {

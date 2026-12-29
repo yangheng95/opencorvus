@@ -173,6 +173,7 @@ export function orchestratorReads() {
           ),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", GlobalTaskCreateInput),
       async (c) => {
         const input = c.req.valid("json")

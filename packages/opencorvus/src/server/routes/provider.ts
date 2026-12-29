@@ -107,7 +107,7 @@ export const ProviderRoutes = lazy(() =>
           503: AuthReadUnavailableResponse,
         },
       }),
-      validator("query", z.object({ refresh: z.enum(["true", "false"]).optional() })),
+      validator("query", z.object({ refresh: z.enum(["true", "false"]).optional() }).strict()),
       async (c) => {
         const { refresh } = c.req.valid("query")
         return c.json(await ProviderDiscovery.scanForConfirmation({ scope: "project", refresh: refresh === "true" }))
@@ -204,6 +204,7 @@ export const ProviderRoutes = lazy(() =>
           503: AuthReadUnavailableResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "param",
         z.object({
@@ -238,6 +239,7 @@ export const ProviderRoutes = lazy(() =>
           ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validateEmptyOptionalJsonBody,
       async (c) => {
         return c.json(await providerRefreshResponse(await Provider.refreshCatalog()))
@@ -263,6 +265,7 @@ export const ProviderRoutes = lazy(() =>
           503: AuthReadUnavailableResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validateEmptyOptionalJsonBody,
       async (c) => {
         return c.json(await providerRefreshResponse(await Provider.refreshModels()))

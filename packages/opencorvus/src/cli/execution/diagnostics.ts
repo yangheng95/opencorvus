@@ -282,7 +282,9 @@ function serverStatusHint(server: {
 }
 
 export async function status(options: Options) {
-  return options.target ? probeTarget(options.target) : withTarget(options, probeTarget, "identity")
+  return options.target
+    ? probeTarget(options.target)
+    : withTarget(options, probeTarget, "identity", { persistRegistration: false })
 }
 
 export async function probeTarget({ sdk, directory, remote }: Target) {

@@ -244,7 +244,7 @@ export abstract class AcpPromptAgent extends AcpEvents {
 
     signal.throwIfAborted()
     occurrence.directory = directory
-    const selection = { sessionID, messageID: inputMessageID, agent, directory, variant }
+    const selection = { sessionID, messageID: inputMessageID, agent, directory, variant: variant ?? undefined }
     const response = cmd
       ? await this.sdk.session.command({
           ...selection,

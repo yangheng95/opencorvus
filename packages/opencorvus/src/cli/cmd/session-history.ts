@@ -172,6 +172,7 @@ export const SessionRolloutCommand = cmd({
         }
       },
       "identity",
+      { persistRegistration: false },
     )
   },
 })
@@ -337,7 +338,7 @@ export const SessionEventsCommand = cmd({
       })) {
         process.stdout.write(JSON.stringify(event) + EOL)
       }
-    })
+    }, "runtime", { persistRegistration: false })
   },
 })
 
@@ -417,6 +418,6 @@ export const SessionContextCommand = cmd({
       } else {
         process.stdout.write(SessionContextDiagnostics.formatReport(report) + EOL)
       }
-    }, "identity")
+    }, "identity", { persistRegistration: false })
   },
 })

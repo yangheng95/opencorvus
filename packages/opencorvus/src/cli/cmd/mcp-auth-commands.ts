@@ -72,6 +72,7 @@ export const McpAuthCommand = cmd({
     const { Bus } = await import("../../bus")
     await Instance.provide({
       directory: process.cwd(),
+      persistRegistration: false,
       async fn() {
         UI.empty()
         prompts.intro(t("mcpAuth"))
@@ -221,6 +222,7 @@ const McpAuthListCommand = cmd({
     const { Instance } = await import("../../project/instance")
     await Instance.provide({
       directory: process.cwd(),
+      persistRegistration: false,
       async fn() {
         UI.empty()
         prompts.intro(t("mcpAuthTitle"))
@@ -269,6 +271,7 @@ export const McpLogoutCommand = cmd({
     const { Instance } = await import("../../project/instance")
     await Instance.provide({
       directory: process.cwd(),
+      persistRegistration: false,
       async fn() {
         UI.empty()
         prompts.intro(t("mcpLogout"))
@@ -348,6 +351,7 @@ export const McpDebugCommand = cmd({
     const { Instance } = await import("../../project/instance")
     await Instance.provide({
       directory: process.cwd(),
+      persistRegistration: false,
       async fn() {
         UI.empty()
         prompts.intro(t("mcpDebug"))

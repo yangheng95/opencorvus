@@ -30,6 +30,7 @@ export async function withTarget<T>(
   args: { attach?: string; url?: string; dir?: string },
   execute: (target: Target) => Promise<T>,
   context: "runtime" | "identity" = "runtime",
+  options?: { persistRegistration?: boolean },
 ) {
   const directory = attachDirectory(args.dir)
   const url = args.attach ?? args.url
@@ -47,6 +48,7 @@ export async function withTarget<T>(
         ),
       ),
     context,
+    options,
   )
 }
 

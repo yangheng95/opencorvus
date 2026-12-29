@@ -573,6 +573,7 @@ const SessionListCommand = cmd({
         }
       },
       "identity",
+      { persistRegistration: false },
     )
   },
 })

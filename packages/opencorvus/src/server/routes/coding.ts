@@ -1,6 +1,7 @@
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
+import { HttpEmptyQuery } from "../query-schema"
 import { CodingCli } from "@/coding-cli"
 import { SystemTerminal } from "@/system-terminal"
 import { HTTPException } from "hono/http-exception"
@@ -27,6 +28,7 @@ export function CodingRoutes() {
           ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const profiles = await CodingCli.list().catch((error) => {
           if (error instanceof CodingCli.ConfigError) {
@@ -55,6 +57,7 @@ export function CodingRoutes() {
           ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", CodingCli.OpenInput),
       async (c) => {
         const result = await CodingCli.open(c.req.valid("json")).catch((error) => {

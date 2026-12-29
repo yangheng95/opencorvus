@@ -102,6 +102,7 @@ export const StatsCommand = cmd({
           displayStats(stats, toolLimit, modelLimit)
         },
         "identity",
+        { persistRegistration: false },
       )
       return
     }

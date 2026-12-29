@@ -38,6 +38,7 @@ export const ModelsCommand = cmd({
     const resolvedDir = typeof rawDir === "string" && rawDir.trim() ? path.resolve(rawDir.trim()) : process.cwd()
     await Instance.provide({
       directory: resolvedDir,
+      persistRegistration: false,
       async fn() {
         if (args.refresh) {
           const result = await Provider.refreshCatalog()

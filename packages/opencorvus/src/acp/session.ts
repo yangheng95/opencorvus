@@ -258,7 +258,7 @@ export class ACPSessionManager {
     return session.variant
   }
 
-  setVariant(sessionId: string, variant?: string) {
+  setVariant(sessionId: string, variant?: string | null) {
     const session = this.get(sessionId)
     session.variant = variant
     this.sessions.set(sessionId, session)

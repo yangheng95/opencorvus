@@ -35,6 +35,9 @@ export const ConfigCommand = cmd({
         if (args.global && args.project) {
           throw new Error(local("Arguments global and project are mutually exclusive", "参数 global 和 project 不能同时启用"))
         }
+        if (args.global && args.dir !== undefined) {
+          throw new Error(local("Arguments global and dir are mutually exclusive", "参数 global 和 dir 不能同时启用"))
+        }
         const extra = args._.slice(1)
         if (extra.length > 0) {
           throw new Error(local(`Unexpected extra argument: ${String(extra[0])}`, `多余的参数：${String(extra[0])}`))
@@ -65,106 +68,139 @@ export const ConfigCommand = cmd({
     }
     const scope = args.global ? "global" : args.project ? "project" : "effective"
     let configPath: string | null = null
-    try {
-      await Instance.provideProjectIdentity({
-        directory: resolve(args.dir ?? "."),
-        fn: async () => {
-          const file = args.global ? Config.globalConfigFile() : Config.projectConfigFile()
-          configPath = args.global || args.project ? file : null
-          if (args.action === "path") return output(file)
-          const parsedPath = args.key !== undefined ? parseConfigPath(args.key) : undefined
-          if (args.action === "edit") {
-            const editor = process.env.VISUAL || process.env.EDITOR
-            if (!editor)
-              throw new Error(local("Set VISUAL or EDITOR to edit configuration", "请先设置 VISUAL 或 EDITOR"))
-            const { mkdir } = await import("node:fs/promises")
-            const { dirname } = await import("node:path")
-            const { spawn } = await import("node:child_process")
-            const { splitCommandArgs } = await import("../argv")
-            const [exe, ...params] = splitCommandArgs(editor)
-            await mkdir(dirname(file), { recursive: true })
-            await new Promise<void>((done, fail) => {
-              const child = spawn(exe!, [...params, file], { stdio: "inherit" })
-              child.once("error", fail)
-              child.once("exit", (code) =>
-                code === 0 ? done() : fail(new Error(local("Editor exited with code ", "编辑器退出码 ") + code)),
-              )
-            })
+    const runConfigAction = async () => {
+      const file = args.global ? Config.globalConfigFile() : Config.projectConfigFile()
+      configPath = args.global || args.project ? file : null
+      if (args.action === "path") return output(file)
+      const parsedPath = args.key !== undefined ? parseConfigPath(args.key) : undefined
+      if (args.action === "edit") {
+        const editor = process.env.VISUAL || process.env.EDITOR
+        if (!editor)
+          throw new Error(local("Set VISUAL or EDITOR to edit configuration", "请先设置 VISUAL 或 EDITOR"))
+        const { mkdir } = await import("node:fs/promises")
+        const { dirname } = await import("node:path")
+        const { spawn } = await import("node:child_process")
+        const { splitCommandArgs } = await import("../argv")
+        const [exe, ...params] = splitCommandArgs(editor)
+        await mkdir(dirname(file), { recursive: true })
+        await new Promise<void>((done, fail) => {
+          const child = spawn(exe!, [...params, file], { stdio: "inherit" })
+          child.once("error", fail)
+          child.once("exit", (code) =>
+            code === 0 ? done() : fail(new Error(local("Editor exited with code ", "编辑器退出码 ") + code)),
+          )
+        })
+      }
+      if (args.action === "set" || args.action === "unset") {
+        const targetPath = parsedPath!
+        let value: unknown = null
+        if (args.action === "set") {
+          try {
+            value = JSON.parse(args.value!)
+          } catch {
+            value = args.value
           }
-          if (args.action === "set" || args.action === "unset") {
-            const targetPath = parsedPath!
-            let value: unknown = null
-            if (args.action === "set") {
-              try {
-                value = JSON.parse(args.value!)
-              } catch {
-                value = args.value
-              }
-            }
-            const resolveMutationPatch = (source: Record<string, unknown>) => {
-              assertNoAmbiguousDottedKey(source, targetPath)
-              if (args.action === "unset" && !hasConfigPath(source, targetPath)) {
-                return {}
-              }
-              return buildConfigPatch(targetPath, value)
-            }
-            if (args.global) {
-              const { updateGlobalConfigPatchAtomic } = await import("../../config/update-global")
+        }
+        const isDeletion = args.action === "unset" || value === null
+        const resolveMutationPatch = (source: Record<string, unknown>) => {
+          assertNoAmbiguousDottedKey(source, targetPath)
+          if (isDeletion && !hasConfigPath(source, targetPath)) {
+            return {}
+          }
+          return buildConfigPatch(targetPath, value)
+        }
+        if (args.global) {
+          const { assertGlobalConfigFile } = await import("../../config/global")
+          const { loadSourceSnapshot, readSourceSnapshot } = await import("../../config/generation")
+          const { updateGlobalConfigPatchAtomic } = await import("../../config/update-global")
+          if (isDeletion) {
+            const globalFile = await assertGlobalConfigFile()
+            const snapshot = await loadSourceSnapshot(await readSourceSnapshot(globalFile), {
+              persistMigrations: false,
+            })
+            const preview = resolveMutationPatch(snapshot.config as Record<string, unknown>)
+            if (Object.keys(preview).length > 0) {
               await updateGlobalConfigPatchAtomic((_currentGlobal, currentWritable) =>
                 resolveMutationPatch(currentWritable as Record<string, unknown>),
               )
-            } else {
-              const firstKey = targetPath.segments[0]?.key
-              if (firstKey === "local_environment") {
-                const currentProject = await Config.getProject()
-                const patch = resolveMutationPatch(currentProject as Record<string, unknown>)
-                if (Object.keys(patch).length > 0) {
-                  const expectedLocalEnvironment =
-                    LocalEnvironment.optional().parse(currentProject.local_environment) ?? null
-                  await Config.updateProjectPatch(patch, undefined, expectedLocalEnvironment)
-                }
-              } else {
-                await Config.updateProjectPatchAtomic((currentProject) =>
-                  resolveMutationPatch(currentProject as Record<string, unknown>),
-                )
-              }
             }
-            return output({ path: file, key: args.key, action: args.action })
+          } else {
+            await updateGlobalConfigPatchAtomic((_currentGlobal, currentWritable) =>
+              resolveMutationPatch(currentWritable as Record<string, unknown>),
+            )
           }
-          const config = args.global
-            ? await Config.getGlobal()
-            : args.project
-              ? await Config.getProject()
-              : await Config.get()
-          if (args.action === "validate" || args.action === "edit") {
-            const { validateConfigCandidate } = await import("../../config/candidate-validation")
-            let candidate: ReturnType<typeof Config.Info.parse>
-            if (args.project) {
-              const { assertProjectOwnedConfigSource } = await import("../../config/schema")
-              const { resolveProjectCandidate } = await import("../../config/read")
-              assertProjectOwnedConfigSource(config, file, { projectOwnedSource: "project" })
-              candidate = await resolveProjectCandidate(config)
-            } else {
-              candidate = Config.Info.parse(config)
+        } else {
+          Config.assertProjectConfigWritable()
+          const firstKey = targetPath.segments[0]?.key
+          if (firstKey === "local_environment") {
+            const currentProject = await Config.getProject()
+            const patch = resolveMutationPatch(currentProject as Record<string, unknown>)
+            if (Object.keys(patch).length > 0) {
+              const expectedLocalEnvironment =
+                LocalEnvironment.optional().parse(currentProject.local_environment) ?? null
+              await Config.updateProjectPatch(patch, undefined, expectedLocalEnvironment)
             }
-            await validateConfigCandidate({
-              config: candidate,
-              root: "config",
-              projectDirectory: Instance.project.worktree,
-              projectOwnedCapabilities: !args.global,
-              providerScope: args.global ? "global" : "project",
-            })
-            return output({ valid: true, scope, path: configPath })
+          } else if (isDeletion) {
+            const currentProject = await Config.getProject()
+            const preview = resolveMutationPatch(currentProject as Record<string, unknown>)
+            if (Object.keys(preview).length > 0) {
+              await Config.updateProjectPatchAtomic((latestProject) =>
+                resolveMutationPatch(latestProject as Record<string, unknown>),
+              )
+            }
+          } else {
+            await Config.updateProjectPatchAtomic((currentProject) =>
+              resolveMutationPatch(currentProject as Record<string, unknown>),
+            )
           }
-          const data = config
-          // Redact the complete tree before selecting a leaf so get cannot expose
-          // a secret by discarding its parent key.
-          const safe = configForDisplay(data)
-          if (!parsedPath) return output(safe)
-          assertNoAmbiguousDottedKey(safe, parsedPath)
-          output(readConfigPath(safe, parsedPath))
-        },
-      })
+        }
+        return output({ path: file, key: args.key, action: args.action })
+      }
+      const config = args.global
+        ? await Config.getGlobal()
+        : args.project
+          ? await Config.getProject()
+          : await Config.get()
+      if (args.action === "validate" || args.action === "edit") {
+        const { validateConfigCandidate } = await import("../../config/candidate-validation")
+        let candidate: ReturnType<typeof Config.Info.parse>
+        if (args.project) {
+          const { assertProjectOwnedConfigSource } = await import("../../config/schema")
+          const { resolveProjectCandidate } = await import("../../config/read")
+          assertProjectOwnedConfigSource(config, file, { projectOwnedSource: "project" })
+          candidate = await resolveProjectCandidate(config)
+        } else {
+          candidate = Config.Info.parse(config)
+        }
+        await validateConfigCandidate({
+          config: candidate,
+          root: "config",
+          ...(args.global ? {} : { projectDirectory: Instance.project.worktree }),
+          projectOwnedCapabilities: !args.global,
+          providerScope: args.global ? "global" : "project",
+        })
+        return output({ valid: true, scope, path: configPath })
+      }
+      const data = config
+      // Redact the complete tree before selecting a leaf so get cannot expose
+      // a secret by discarding its parent key.
+      const safe = configForDisplay(data)
+      if (!parsedPath) return output(safe)
+      assertNoAmbiguousDottedKey(safe, parsedPath)
+      output(readConfigPath(safe, parsedPath))
+    }
+    try {
+      if (args.global) {
+        const { Global } = await import("../../global")
+        await Global.bootstrap()
+        await runConfigAction()
+      } else {
+        await Instance.provideProjectIdentity({
+          directory: resolve(args.dir ?? "."),
+          persistRegistration: false,
+          fn: runConfigAction,
+        })
+      }
     } catch (error) {
       const { FormatError } = await import("../error")
       const message = ProviderError.redactSensitiveProviderText(

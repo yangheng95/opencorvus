@@ -19,7 +19,7 @@ import { Provider } from "@/provider/provider"
 import { Instance } from "@/project/instance"
 import { AuthReadUnavailableResponse, BAD_REQUEST_SCHEMA, badRequestBody, errors, namedErrorResponse } from "@/server/error"
 import { assertActiveProjectSession } from "@/server/active-project-session"
-import { HttpCursorTime, HttpQueryBoolean, HttpQueryLimit, HttpSessionListQuery } from "@/server/query-schema"
+import { HttpCursorTime, HttpEmptyQuery, HttpQueryBoolean, HttpQueryLimit, HttpSessionListQuery } from "@/server/query-schema"
 import { Identifier } from "@/id/id"
 import { InstructionPrompt } from "@/session/instruction"
 import { SessionContextDiagnostics } from "@/session/context-diagnostics"
@@ -217,6 +217,7 @@ export function SessionQueryRoutes() {
           ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         return c.json(Session.statusInProject(Instance.project.id))
       },
@@ -238,6 +239,7 @@ export function SessionQueryRoutes() {
           503: AuthReadUnavailableResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "param",
         z.object({
@@ -280,6 +282,7 @@ export function SessionQueryRoutes() {
           ),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "param",
         z.object({
@@ -336,6 +339,7 @@ export function SessionQueryRoutes() {
           ...errors(400, 404),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
       async (c) => {
         const { sessionID } = c.req.valid("param")
@@ -357,6 +361,7 @@ export function SessionQueryRoutes() {
           ...errors(400, 404),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
       async (c) => {
         const { sessionID } = c.req.valid("param")
@@ -383,6 +388,7 @@ export function SessionQueryRoutes() {
           ...errors(400, 404),
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "param",
         z.object({

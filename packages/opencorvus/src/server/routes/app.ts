@@ -133,10 +133,12 @@ const LogFileNotFoundResponse = {
 
 const logLines = httpQueryLimit(5000)
 const logLineCount = z.pipe(logLines.in, logLines.out.default(500))
-const LogReadQuery = z.object({
-  file: Log.FileName.optional(),
-  n: logLineCount,
-})
+const LogReadQuery = z
+  .object({
+    file: Log.FileName.optional(),
+    n: logLineCount,
+  })
+  .strict()
 
 export function resetAppRouteFactoriesForOpenApi() {
   ProjectRoutes.reset()
@@ -622,9 +624,11 @@ export function AppRoutes() {
       }),
       validator(
         "query",
-        z.object({
-          n: logLineCount,
-        }),
+        z
+          .object({
+            n: logLineCount,
+          })
+          .strict(),
       ),
       async (c) => {
         const n = c.req.valid("query").n

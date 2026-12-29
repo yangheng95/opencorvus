@@ -10,7 +10,8 @@ export interface ACPSessionState {
     providerID: string
     modelID: string
   }
-  variant?: string
+  /** `undefined` inherits the active agent/config variant; `null` clears any inherited variant for the selected base model. */
+  variant?: string | null
   modeId: string
 }
 

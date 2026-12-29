@@ -3,12 +3,18 @@ import { InstanceBootstrap } from "../project/bootstrap"
 import { Instance } from "../project/instance"
 import { Server } from "../server/server"
 
-export async function bootstrap<T>(directory: string, cb: () => Promise<T>, context: "runtime" | "identity" = "runtime") {
+export async function bootstrap<T>(
+  directory: string,
+  cb: () => Promise<T>,
+  context: "runtime" | "identity" = "runtime",
+  options?: { persistRegistration?: boolean },
+) {
   Server.installInProcessClient()
+  const persistRegistration = options?.persistRegistration
   const [operation] = await Promise.allSettled([
     context === "identity"
-      ? Instance.provideProjectIdentity({ directory, fn: cb })
-      : Instance.provide({ directory, init: InstanceBootstrap, fn: cb }),
+      ? Instance.provideProjectIdentity({ directory, persistRegistration, fn: cb })
+      : Instance.provide({ directory, persistRegistration, init: InstanceBootstrap, fn: cb }),
   ])
   let settlementError: unknown
   try {

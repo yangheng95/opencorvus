@@ -162,6 +162,7 @@ export async function loadMcpListView(options: {
   const { Instance } = await import("../../project/instance")
   return Instance.provide({
     directory,
+    persistRegistration: false,
     async fn() {
       const config = await Config.get()
       const mcpServers = config.mcp ?? {}
@@ -502,6 +503,7 @@ const McpScanCommand = cmd({
     const { Instance } = await import("../../project/instance")
     await Instance.provide({
       directory: process.cwd(),
+      persistRegistration: false,
       async fn() {
         const report = await McpDiscovery.scan({ scope: "project", refresh: true })
         const importableItems = report.items.filter(isActionableMcpDiscoveryItem)

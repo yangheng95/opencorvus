@@ -293,6 +293,7 @@ const AuthLoginCommand = cmd({
     const { Instance } = await import("../../project/instance")
     await Instance.provide({
       directory: Instance.current()?.directory ?? process.cwd(),
+      persistRegistration: false,
       async fn() {
         UI.empty()
         prompts.intro(t("credentials"))
@@ -586,6 +587,7 @@ const AuthScanCommand = cmd({
     const { ProviderDiscovery } = await import("@/provider/discovery")
     await Instance.provide({
       directory: process.cwd(),
+      persistRegistration: false,
       async fn() {
         const report = await ProviderDiscovery.scan({ scope: "project", refresh: true })
         if (args.json) {

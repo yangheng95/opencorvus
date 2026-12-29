@@ -381,7 +381,7 @@ export namespace ACP {
       let variant = inherited
       if (variant && !availableVariants.includes(variant)) {
         variant = undefined
-        input.state.variant = undefined
+        if (input.state.variant !== undefined) input.state.variant = null
       }
       const base = `${model.providerID}/${model.modelID}`
       const modes = {
@@ -537,12 +537,13 @@ export namespace ACP {
       if (!selection) {
         throw RequestError.invalidParams({ configId: params.configId, value: params.value })
       }
+      const explicitVariant = selection.variant ?? null
       this.sessionManager.setModel(session.id, selection.model)
-      this.sessionManager.setVariant(session.id, selection.variant)
+      this.sessionManager.setVariant(session.id, explicitVariant)
       const effective = await effectiveAcpSelection({
         ...session,
         model: selection.model,
-        variant: selection.variant,
+        variant: explicitVariant,
       })
       const availableVariants = modelVariants(availableModels, effective.model)
       const effectiveVariant =

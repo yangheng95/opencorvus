@@ -46,6 +46,7 @@ const AgentListCommand = cmd({
         }
       },
       "identity",
+      { persistRegistration: false },
     )
   },
 })

@@ -193,7 +193,7 @@ test("project removal inventories shared model references and prunes only owned 
             .where(eq(SessionTable.id, id))
             .run(),
         )
-      const remove = async (expectedCredential: "absent" | "residue" = "absent") => {
+      const remove = async (expectedStatus: "committed" | "committed_with_residue" = "committed") => {
         update(session.id, {
           model,
           variant: "high",
@@ -209,8 +209,8 @@ test("project removal inventories shared model references and prunes only owned 
           expert_squads: { squad: { agents: { leader: { runtime: { model, variant: "high" } } } } },
         })
         const receipt = await removeProvider({ providerID, scope: "project" })
-        expect(receipt.credential).toBe(expectedCredential)
-        expect(receipt.status).toBe(expectedCredential === "residue" ? "committed_with_residue" : "committed")
+        expect(receipt.credential).toBe("residue")
+        expect(receipt.status).toBe(expectedStatus)
         expect(await Auth.get(providerID)).toMatchObject(credential)
         return receipt
       }
@@ -238,17 +238,20 @@ test("project removal inventories shared model references and prunes only owned 
       update(peerSession.id, { agent: { control: { model } } })
       await remove()
       const globalRemoval = await removeProvider({ providerID, scope: "global" })
-      expect(globalRemoval.credential).toBe("absent")
-      expect(await Auth.get(providerID)).toMatchObject(credential)
+      expect(globalRemoval.credential).toBe("removed")
+      expect(globalRemoval.status).toBe("committed")
+      expect(globalRemoval.removedReferences).toEqual([["session", peerSession.id, "configOverlay", "agent", "control", "model"]])
+      expect(await Auth.get(providerID)).toBeUndefined()
+      await Auth.set(providerID, credential)
       update(peerSession.id, {})
       snapshot.mockRejectedValue(new Error("peer snapshot unavailable"))
-      await remove("residue")
+      await remove("committed_with_residue")
       snapshot.mockResolvedValue(Config.Info.parse({}))
       {
         using global = spyOn(Config, "getGlobal").mockResolvedValue(Config.Info.parse({ model }))
-        await remove("absent")
+        await remove("committed")
         global.mockRejectedValue(new Error("global configuration unavailable"))
-        await remove("residue")
+        await remove("committed_with_residue")
       }
       update(session.id, { agent: { coding: { model } } })
       expect((await removeProvider({ providerID, scope: "project" })).credential).toBe("removed")
