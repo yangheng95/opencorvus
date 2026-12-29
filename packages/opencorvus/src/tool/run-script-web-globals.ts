@@ -156,6 +156,8 @@ export const PURE_MEMORY_WEB_GLOBALS_JS = String.raw`
           }
           this._fatal = Boolean(options && options.fatal);
           this._ignoreBOM = Boolean(options && options.ignoreBOM);
+          this._pending = new Uint8Array(0);
+          this._bomSeen = false;
         }
         get encoding() {
           return "utf-8";
@@ -166,21 +168,49 @@ export const PURE_MEMORY_WEB_GLOBALS_JS = String.raw`
         get ignoreBOM() {
           return this._ignoreBOM;
         }
-        decode(input) {
-          if (input === undefined) return "";
-          let bytes;
-          if (input instanceof Uint8Array) {
-            bytes = input;
+        decode(input, options = {}) {
+          const stream = Boolean(options && options.stream);
+          let chunk;
+          if (input === undefined) {
+            chunk = new Uint8Array(0);
+          } else if (input instanceof Uint8Array) {
+            chunk = input;
           } else if (input instanceof ArrayBuffer) {
-            bytes = new Uint8Array(input);
+            chunk = new Uint8Array(input);
           } else if (ArrayBuffer.isView(input)) {
-            bytes = new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+            chunk = new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
           } else {
             throw new TypeError("TextDecoder.decode input must be an ArrayBuffer or ArrayBufferView");
           }
+          let bytes;
+          if (this._pending.length > 0) {
+            bytes = new Uint8Array(this._pending.length + chunk.length);
+            bytes.set(this._pending, 0);
+            bytes.set(chunk, this._pending.length);
+            this._pending = new Uint8Array(0);
+          } else {
+            bytes = chunk;
+          }
           let i = 0;
-          if (!this._ignoreBOM && bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
-            i = 3;
+          if (!this._ignoreBOM && !this._bomSeen) {
+            if (stream && bytes.length > 0 && bytes.length < 3) {
+              const bom = [0xef, 0xbb, 0xbf];
+              let prefixMatch = true;
+              for (let k = 0; k < bytes.length; k++) {
+                if (bytes[k] !== bom[k]) {
+                  prefixMatch = false;
+                  break;
+                }
+              }
+              if (prefixMatch) {
+                this._pending = bytes.slice();
+                return "";
+              }
+            }
+            if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+              i = 3;
+            }
+            if (bytes.length > 0) this._bomSeen = true;
           }
           let out = "";
           const failOrReplace = () => {
@@ -188,49 +218,73 @@ export const PURE_MEMORY_WEB_GLOBALS_JS = String.raw`
             out += "\ufffd";
           };
           while (i < bytes.length) {
+            const start = i;
             const b1 = bytes[i++];
             if (b1 <= 0x7f) {
               out += String.fromCharCode(b1);
             } else if (b1 >= 0xc2 && b1 <= 0xdf) {
-              if (i >= bytes.length || (bytes[i] & 0xc0) !== 0x80) {
+              if (i >= bytes.length) {
+                if (stream) {
+                  this._pending = bytes.slice(start);
+                  break;
+                }
+                failOrReplace();
+                continue;
+              }
+              if ((bytes[i] & 0xc0) !== 0x80) {
                 failOrReplace();
                 continue;
               }
               const b2 = bytes[i++];
               out += String.fromCharCode(((b1 & 0x1f) << 6) | (b2 & 0x3f));
             } else if (b1 >= 0xe0 && b1 <= 0xef) {
+              if (i < bytes.length) {
+                const b2 = bytes[i];
+                if ((b2 & 0xc0) !== 0x80 || (b1 === 0xe0 && b2 < 0xa0) || (b1 === 0xed && b2 >= 0xa0)) {
+                  failOrReplace();
+                  continue;
+                }
+              }
               if (i + 1 >= bytes.length) {
+                if (stream) {
+                  this._pending = bytes.slice(start);
+                  break;
+                }
                 failOrReplace();
                 continue;
               }
               const b2 = bytes[i];
               const b3 = bytes[i + 1];
-              const invalid =
-                (b2 & 0xc0) !== 0x80 ||
-                (b3 & 0xc0) !== 0x80 ||
-                (b1 === 0xe0 && b2 < 0xa0) ||
-                (b1 === 0xed && b2 >= 0xa0);
-              if (invalid) {
+              if ((b3 & 0xc0) !== 0x80) {
                 failOrReplace();
                 continue;
               }
               i += 2;
               out += String.fromCharCode(((b1 & 0x0f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f));
             } else if (b1 >= 0xf0 && b1 <= 0xf4) {
+              if (i < bytes.length) {
+                const b2 = bytes[i];
+                if ((b2 & 0xc0) !== 0x80 || (b1 === 0xf0 && b2 < 0x90) || (b1 === 0xf4 && b2 >= 0x90)) {
+                  failOrReplace();
+                  continue;
+                }
+              }
+              if (i + 1 < bytes.length && (bytes[i + 1] & 0xc0) !== 0x80) {
+                failOrReplace();
+                continue;
+              }
               if (i + 2 >= bytes.length) {
+                if (stream) {
+                  this._pending = bytes.slice(start);
+                  break;
+                }
                 failOrReplace();
                 continue;
               }
               const b2 = bytes[i];
               const b3 = bytes[i + 1];
               const b4 = bytes[i + 2];
-              const invalid =
-                (b2 & 0xc0) !== 0x80 ||
-                (b3 & 0xc0) !== 0x80 ||
-                (b4 & 0xc0) !== 0x80 ||
-                (b1 === 0xf0 && b2 < 0x90) ||
-                (b1 === 0xf4 && b2 >= 0x90);
-              if (invalid) {
+              if ((b4 & 0xc0) !== 0x80) {
                 failOrReplace();
                 continue;
               }
@@ -241,6 +295,10 @@ export const PURE_MEMORY_WEB_GLOBALS_JS = String.raw`
             } else {
               failOrReplace();
             }
+          }
+          if (!stream) {
+            this._pending = new Uint8Array(0);
+            this._bomSeen = false;
           }
           return out;
         }

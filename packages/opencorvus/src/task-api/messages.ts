@@ -419,7 +419,12 @@ export async function operatorSteerAgentSession(
       operatorMessage: input.message,
     })
   } catch (error) {
-    if (OperatorSteerRequestConflictError.isInstance(error as Error)) throw error
+    if (
+      OperatorSteerRequestConflictError.isInstance(error as Error) ||
+      (error instanceof Error && error.name === "TaskExecutionIneligibleError")
+    ) {
+      throw error
+    }
     const detail = error instanceof Error ? error.message : String(error)
     throw new OperatorSteerTargetError({
       message: `operatorSteerAgentSession: ${detail}`,

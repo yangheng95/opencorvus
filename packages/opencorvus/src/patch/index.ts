@@ -41,9 +41,10 @@ export namespace Patch {
     i++
     while (i < end) {
       const header = i
-      const match = lines[i]!.match(/^\*\*\* (Add|Delete|Update) File:\s*(.+)$/)
-      if (!match || !match[2]!.trim()) return invalid(i, "unknown section or missing path")
-      file = match[2]!.trim()
+      const match = lines[i]!.match(/^\*\*\* (Add|Delete|Update) File:(?: )?(.+)$/)
+      const rawPath = match ? match[2]!.replace(/\r$/, "") : ""
+      if (!match || !rawPath.trim()) return invalid(i, "unknown section or missing path")
+      file = rawPath
       i++
       if (match[1] === "Delete") {
         hunks.push({ type: "delete", path: file })
@@ -60,8 +61,8 @@ export namespace Patch {
       }
       let move_path: string | undefined
       if (lines[i]!.startsWith("*** Move to:")) {
-        move_path = lines[i++]!.slice("*** Move to:".length).trim()
-        if (!move_path) invalid(i - 1, "missing move target")
+        move_path = lines[i++]!.slice("*** Move to:".length).replace(/^ /, "").replace(/\r$/, "")
+        if (!move_path.trim()) invalid(i - 1, "missing move target")
       }
       const chunks: UpdateFileChunk[] = []
       while (i < end && !lines[i]!.startsWith("***")) {

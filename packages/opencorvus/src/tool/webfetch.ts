@@ -77,26 +77,52 @@ const htmlToMarkdownService = (() => {
   service.addRule("gfmTable", {
     filter: "table",
     replacement(_content, node) {
+      type TableCell = {
+        textContent?: string | null
+        tagName?: string
+        getAttribute?: (name: string) => string | null
+      }
       const table = node as unknown as {
         querySelectorAll?: (selector: string) => Iterable<{
-          querySelectorAll?: (selector: string) => Iterable<{ textContent?: string | null; tagName?: string }>
+          querySelectorAll?: (selector: string) => Iterable<TableCell>
         }>
       }
       const trs = table.querySelectorAll ? Array.from(table.querySelectorAll("tr")) : []
-      const rows: string[][] = []
+      const grid: string[][] = []
+      const occupied: boolean[][] = []
+      let rowIndex = 0
       for (const tr of trs) {
         const cells = tr.querySelectorAll ? Array.from(tr.querySelectorAll("th, td")) : []
         if (cells.length === 0) continue
-        rows.push(
-          cells.map((cell) =>
-            (cell.textContent ?? "")
-              .replace(/\r?\n+/g, " ")
-              .replace(/\s+/g, " ")
-              .trim()
-              .replace(/\|/g, "\\|"),
-          ),
-        )
+        grid[rowIndex] ??= []
+        occupied[rowIndex] ??= []
+        let colIndex = 0
+        for (const cell of cells) {
+          while (occupied[rowIndex]![colIndex]) colIndex++
+          const text = (cell.textContent ?? "")
+            .replace(/\r?\n+/g, " ")
+            .replace(/\s+/g, " ")
+            .trim()
+            .replace(/\|/g, "\\|")
+          const rawRowSpan = Number.parseInt(cell.getAttribute?.("rowspan") ?? "1", 10)
+          const rawColSpan = Number.parseInt(cell.getAttribute?.("colspan") ?? "1", 10)
+          const rowSpan = Number.isFinite(rawRowSpan) && rawRowSpan > 0 ? Math.min(rawRowSpan, 100) : 1
+          const colSpan = Number.isFinite(rawColSpan) && rawColSpan > 0 ? Math.min(rawColSpan, 100) : 1
+          for (let dr = 0; dr < rowSpan; dr++) {
+            const targetRow = rowIndex + dr
+            grid[targetRow] ??= []
+            occupied[targetRow] ??= []
+            for (let dc = 0; dc < colSpan; dc++) {
+              const targetCol = colIndex + dc
+              occupied[targetRow]![targetCol] = true
+              grid[targetRow]![targetCol] = dr === 0 && dc === 0 ? text : ""
+            }
+          }
+          colIndex += colSpan
+        }
+        rowIndex++
       }
+      const rows = grid.filter((row) => row.length > 0)
       if (rows.length === 0) return ""
       const width = Math.max(...rows.map((row) => row.length))
       const pad = (row: string[]) => Array.from({ length: width }, (_, i) => row[i] ?? "")

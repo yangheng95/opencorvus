@@ -23,6 +23,7 @@ import { MessageTable, SessionTable } from "@/session/session.sql"
 import { SessionPromptState } from "@/session/prompt/state"
 import { Log } from "@/util/log"
 import { Session } from "@/session"
+import { ProtocolStore } from "@/protocol/store"
 import { assertSessionArchiveTarget } from "@/session/archive-target"
 import {
   consumeMissionPendingPromptInTransaction,
@@ -287,6 +288,23 @@ export async function closeMissionExecutionOperation(input: {
       )
     }
     if (current?.state === "closed") {
+      if (input.idempotent && input.requestID && current.requestID !== input.requestID) {
+        ProtocolStore.appendEventInTransaction({
+          kind: "event",
+          type: "mission.closure.replayed",
+          aggregate: "session",
+          aggregate_id: input.sessionID,
+          session_id: input.sessionID,
+          source: input.source,
+          correlation_id: current.operationID,
+          causation_id: current.eventID,
+          payload: {
+            missionID: input.missionID,
+            requestID: input.requestID,
+            closureEventID: current.eventID,
+          },
+        })
+      }
       return { closing: current, projectOwner: undefined }
     }
     const projectOwner = db.select({ projectID: SessionTable.project_id, directory: SessionTable.directory })

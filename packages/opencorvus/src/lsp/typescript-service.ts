@@ -198,7 +198,6 @@ function createWorkspace(
   let declarations: string[] = []
   let projectFiles: string[] = []
   let projectFilesSignature = ""
-  let projectVersion = 1
   const fileKey = (name: string) => {
     const normalized = path.normalize(name)
     return ts.sys.useCaseSensitiveFileNames ? normalized : normalized.toLowerCase()
@@ -210,7 +209,6 @@ function createWorkspace(
       if (projectFiles.length > 0) {
         projectFiles = []
         projectFilesSignature = ""
-        projectVersion += 1
       }
       return
     }
@@ -234,7 +232,6 @@ function createWorkspace(
       }
       projectFiles = [...nextProjectByKey.values()]
       projectFilesSignature = nextSignature
-      projectVersion += 1
     }
     for (const prev of declarations) {
       const key = fileKey(prev)
@@ -324,7 +321,6 @@ function createWorkspace(
     getCurrentDirectory: () => configDirectory,
     getDefaultLibFileName: (options) =>
       libDir ? path.join(libDir, ts.getDefaultLibFileName(options)) : ts.getDefaultLibFilePath(options),
-    getProjectVersion: () => String(projectVersion),
     getScriptFileNames: () => {
       const seen = new Map<string, string>()
       for (const candidate of [...files, ...projectFiles, ...declarations]) {

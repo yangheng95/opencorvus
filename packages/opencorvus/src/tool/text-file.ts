@@ -2,6 +2,7 @@ import { createReadStream } from "node:fs"
 import path from "node:path"
 import { finished } from "node:stream/promises"
 import { createTextDecoder, textEncoding } from "@opencorvus-ai/util/text-decoding"
+import { isDecodableText } from "@opencorvus-ai/util/text-mime"
 import { decodeUtf8Prefix, sliceUtf16, splitsSurrogatePair } from "../util/utf8"
 
 export const DEFAULT_TEXT_FILE_LIMIT = 2000
@@ -134,7 +135,9 @@ export function createTextFileDecoder(filepath?: string, options: { ignoreBOM?: 
   }
   return (bytes?: Uint8Array, stream = false): string => {
     if (!extensionChecked) {
-      assertTextFileExtension(filepath)
+      if (!options.mime || !isDecodableText(options.mime)) {
+        assertTextFileExtension(filepath)
+      }
       extensionChecked = true
     }
     if (decoder) return consume(bytes, stream)
