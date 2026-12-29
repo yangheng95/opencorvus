@@ -7,7 +7,8 @@ import { Bus } from "@/bus"
 import z from "zod"
 import { Identifier } from "../id/id"
 import { Database, NotFoundError, asc, eq } from "../storage/db"
-import { SessionTable, MessageTable, PartTable } from "./session.sql"
+import { SessionTable, MessageTable, PartTable, ToolPartRequestTable } from "./session.sql"
+import { compareTimelineText, requireTimelineEntityOrderKey } from "@/timeline/order"
 import { Message } from "./message"
 import { MessageStore } from "./message-store"
 import { SessionRuntimeContext } from "./runtime-context"
@@ -72,6 +73,73 @@ function initialMessageForPartWrite(info: Message.Info): Message.Info {
   return { ...assistant, time }
 }
 
+function snapshotPartTimes(
+  db: Database.TxOrDb,
+  info: Message.Info,
+  parts: readonly Message.Part[],
+  storedCreated: number | undefined,
+  copied?: ReadonlyMap<string, number>,
+) {
+  const times = new Map<string, number>()
+  if (storedCreated !== undefined) {
+    const stored = db.select({ id: PartTable.id, time: PartTable.time_created })
+      .from(PartTable).where(eq(PartTable.message_id, info.id))
+      .orderBy(asc(PartTable.time_created), asc(PartTable.id)).all()
+    if (info.role === "user" && (stored.length !== parts.length || stored.some((row, i) => row.id !== parts[i].id))) {
+      throw new mutations.ImmutableContentError(
+        `Snapshot conflicts with user Message ${info.id} part membership`,
+        "immutable_message",
+      )
+    }
+    for (const row of stored) times.set(row.id, row.time)
+    if (parts.some(part => part.type === "tool")) {
+      const tools = db.select({ id: ToolPartRequestTable.id, time: ToolPartRequestTable.time_created })
+        .from(ToolPartRequestTable).where(eq(ToolPartRequestTable.message_id, info.id)).all()
+      for (const row of tools) times.set(row.id, row.time)
+    }
+  }
+
+  // The reader merges ordinary and tool rows by (time_created, id). A descending
+  // ID needs one millisecond of separation. Reserve that space before each anchor.
+  const step = (i: number) => (i > 0 && compareTimelineText(parts[i - 1].id, parts[i].id) >= 0 ? 1 : 0)
+  const conflict = (id: string) => new mutations.ImmutableContentError(
+    `Snapshot Message ${info.id} has an invalid or conflicting orderKey for Part ${id}`,
+  )
+  let latest = Number.MAX_SAFE_INTEGER
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const { id, orderKey } = parts[i]
+    let keyed: number | undefined
+    if (orderKey !== undefined) {
+      try {
+        keyed = requireTimelineEntityOrderKey(orderKey, "part", id).timeCreated
+      } catch {
+        throw conflict(id)
+      }
+    }
+    const stored = times.get(id)
+    const copiedTime = copied?.get(id)
+    const anchor = keyed ?? copiedTime ?? stored
+    if (anchor !== undefined) {
+      if (
+        !Number.isSafeInteger(anchor) || anchor < 1 || anchor > latest ||
+        (stored !== undefined && stored !== anchor) || (copiedTime !== undefined && copiedTime !== anchor)
+      ) throw conflict(id)
+      times.set(id, anchor)
+      latest = anchor
+    }
+    latest -= step(i)
+    if (latest < 1) throw conflict(id)
+  }
+
+  // Use message creation for an unkeyed prefix, bounded by the first anchor.
+  let time = Math.min(storedCreated ?? info.time.created, latest)
+  for (const [i, part] of parts.entries()) {
+    time = times.get(part.id) ?? time + step(i)
+    times.set(part.id, time)
+  }
+  return times
+}
+
 /**
  * A new bundle needs a parent row before its parts. An existing assistant
  * needs its last streamed values before completion freezes those parts.
@@ -92,23 +160,9 @@ export function writeMessageContent(
   const existing = db.select({ sessionID: MessageTable.session_id, createdAt: MessageTable.time_created })
     .from(MessageTable).where(eq(MessageTable.id, info.id)).get()
   assertMessageOwner(info, existing)
-  if (options.snapshot && existing && info.role === "user") {
-    const storedParts = db
-      .select({ id: PartTable.id })
-      .from(PartTable)
-      .where(eq(PartTable.message_id, info.id))
-      .orderBy(asc(PartTable.time_created), asc(PartTable.id))
-      .all()
-    if (
-      storedParts.length !== parts.length ||
-      storedParts.some((stored, index) => stored.id !== parts[index]?.id)
-    ) {
-      throw new mutations.ImmutableContentError(
-        `Snapshot conflicts with user Message ${info.id} part membership`,
-        "immutable_message",
-      )
-    }
-  }
+  const partTimes = options.snapshot
+    ? snapshotPartTimes(db, info, parts, existing?.createdAt, options.copiedPartTimes)
+    : options.copiedPartTimes
   const writtenParts: Message.Part[] = []
   const write = (part: Message.Part) => {
     assertPartOwner(info, part)
@@ -119,7 +173,7 @@ export function writeMessageContent(
         snapshot: options.snapshot,
         snapshotAttachmentSizes: options.snapshotAttachmentSizes,
         copiedTool: options.copiedTools?.get(part.id),
-        copiedPartTime: options.copiedPartTimes?.get(part.id),
+        copiedPartTime: partTimes?.get(part.id),
       },
       db,
     )
@@ -158,7 +212,7 @@ export function writeMessageContent(
     if (info.role !== "assistant") throw new mutations.ImmutableContentError("Checkpoint requires a summary assistant")
     commits.writeCheckpoint(db, { info, part }, false, {
       snapshot: options.snapshot,
-      copiedPartTime: options.copiedPartTimes?.get(part.id),
+      copiedPartTime: partTimes?.get(part.id),
     })
   }
   if (options.publish) {

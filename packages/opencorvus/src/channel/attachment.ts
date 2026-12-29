@@ -3,6 +3,7 @@ import { currentRuntimeProcessOccurrence, observeRuntimeProcessOccurrence } from
 import { Identifier } from "@/id/id"
 import { Global } from "@/global"
 import { Config } from "@/config/config"
+import { parseValidMimeType } from "@/storage/attachment-names"
 import { CANONICAL_RAW_BASE64_PATTERN } from "@/util/base64"
 import { isLoopbackHost } from "@/sandbox/network-proxy"
 import { channelServiceBase } from "@opencorvus-ai/channel-config"
@@ -16,11 +17,21 @@ function attachmentRoot() {
 }
 const lifetime = 1000 * 60 * 60 * 24
 
+// RFC 9110 tokens and quoted strings, restricted to ASCII for response headers.
+// Check the wire spelling before the shared parser trims and compares parameters.
+const httpToken = /[!#$%&'*+.^_`|~0-9A-Za-z-]+/.source
+const quotedString = /"(?:[\t\x20\x21\x23-\x5b\x5d-\x7e]|\\[\t\x20-\x7e])*"/.source
+const mediaType = new RegExp(`^${httpToken}/${httpToken}(?:[ \\t]*;[ \\t]*${httpToken}=(?:${httpToken}|${quotedString}))*$`)
+const AttachmentMediaType = z.string().min(1).regex(/\S/).refine(
+  value => mediaType.test(value) && parseValidMimeType(value) !== undefined,
+  "Channel attachment mime must be an ASCII media type with valid parameters",
+)
+
 function metadataSchema(id: string) {
   return z
     .object({
       filename: z.string(),
-      mime: z.string(),
+      mime: AttachmentMediaType,
       file: z.string().refine((file) => path.basename(file) === file && file.startsWith(`${id}.`), {
         message: `Channel attachment metadata blob must be a file owned by ${id}`,
       }),
@@ -37,13 +48,6 @@ type CleanupResidue = {
   path: string
   exists: boolean | null
 }
-
-const NonBlankAttachmentText = (field: "filename" | "mime") =>
-  z
-    .string()
-    .min(1)
-    .regex(/\S/, `Channel attachment ${field} must contain non-whitespace text`)
-    .trim()
 
 const RawBase64 = z
   .string()
@@ -92,8 +96,8 @@ export namespace ChannelAttachment {
 
   export const Input = z
     .object({
-      filename: NonBlankAttachmentText("filename"),
-      mime: NonBlankAttachmentText("mime"),
+      filename: z.string().min(1).regex(/\S/, "Channel attachment filename must contain non-whitespace text").trim(),
+      mime: AttachmentMediaType,
       data: RawBase64,
     })
     .strict()

@@ -8,6 +8,7 @@ import { NamedError } from "@opencorvus-ai/util/error"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { sameMimeIdentity } from "@/storage/attachment-names"
 import type { Message } from "./message"
+import { acceptedInputMessageIDs } from "./message-schema"
 
 export const SESSION_SNAPSHOT_SCHEMA_VERSION = 1 as const
 
@@ -139,12 +140,46 @@ function decodeSnapshotBase64(encoded: string): Buffer | undefined {
   return decoded.toString("base64") === encoded ? decoded : undefined
 }
 
+function prepareSnapshotMessages(messages: Message.WithParts[]) {
+  const byID = new Map(messages.map(message => [message.info.id, message]))
+  const ordered = new Set<Message.WithParts>()
+  for (const message of messages) {
+    const { info, parts } = message
+    if (info.role === "assistant") {
+      if (info.time.completed !== undefined && info.time.completed < info.time.created) {
+        invalid(info.id, "Assistant time.completed precedes time.created")
+      }
+      for (const id of acceptedInputMessageIDs(info)) {
+        const input = byID.get(id)
+        // Partial histories can reference earlier inputs. The writer checks stored rows.
+        if (!input) continue
+        if (input.info.role !== "user" || input.info.sessionID !== info.sessionID) {
+          const field = id === info.parentID ? "parentID" : "acceptedInputMessageIDs"
+          invalid(id, `Assistant ${info.id} ${field} must reference a user message in the same session`)
+        }
+        // Acceptance freezes the user's parts, so a forward input must be written first.
+        ordered.add(input)
+      }
+    }
+    for (const part of parts) {
+      if (part.type === "tool" && part.state.status === "pending") {
+        invalid(part.id, `Message ${info.id} contains a pending tool draft`)
+      }
+    }
+    ordered.add(message)
+  }
+  // The import transaction iterates this same parsed array.
+  let index = 0
+  for (const message of ordered) messages[index++] = message
+}
+
 export async function materializeSnapshotAttachments(input: {
   projectID: string
-  messages: readonly Message.WithParts[]
+  messages: Message.WithParts[]
   attachments?: readonly SessionSnapshotAttachment[]
   artifacts?: readonly InteractiveArtifactRecord[]
 }, commit: (publish: () => void, attachmentSizes: ReadonlyMap<string, number>) => void): Promise<void> {
+  prepareSnapshotMessages(input.messages)
   const references = collectSnapshotAttachmentReferences(input.messages, input.projectID, input.artifacts)
   const inventory = new Set(references.map(ref => ref.url))
   // Rebind portable citations to the verified destination store. Never read
