@@ -170,13 +170,26 @@ const headersEntries = (headers: Headers): Array<[string, string]> => {
   return entries
 }
 
+const unicodeDirectoryHeaders = new WeakMap<Headers, string>()
+
+export const getUnicodeDirectoryHeader = (headers: unknown): string | undefined =>
+  headers instanceof Headers ? unicodeDirectoryHeaders.get(headers) : undefined
+
 export const mergeHeaders = (...headers: Array<Required<Config>["headers"] | undefined>): Headers => {
   const mergedHeaders = new Headers()
+  let pendingDirectory: string | undefined
   for (const header of headers) {
     if (!header) {
       continue
     }
 
+    if (header instanceof Headers) {
+      const inheritedDirectory = unicodeDirectoryHeaders.get(header)
+      if (inheritedDirectory !== undefined) {
+        mergedHeaders.delete("x-opencorvus-directory")
+        pendingDirectory = inheritedDirectory
+      }
+    }
     const iterator: Array<[string, unknown]> =
       header instanceof Headers
         ? headersEntries(header)
@@ -187,6 +200,24 @@ export const mergeHeaders = (...headers: Array<Required<Config>["headers"] | und
 
     for (const [key, value] of iterator) {
       const normalizedKey = key.toLowerCase()
+      if (normalizedKey === "x-opencorvus-directory") {
+        if (value === null) {
+          mergedHeaders.delete(key)
+          seenKeys.delete(normalizedKey)
+          pendingDirectory = undefined
+          continue
+        }
+        if (value !== undefined && !Array.isArray(value)) {
+          const serialized = typeof value === "object" ? JSON.stringify(value) : String(value)
+          if (/[^\x00-\xff]/.test(serialized)) {
+            mergedHeaders.delete(key)
+            seenKeys.delete(normalizedKey)
+            pendingDirectory = serialized
+            continue
+          }
+          pendingDirectory = undefined
+        }
+      }
       if (value === null) {
         mergedHeaders.delete(key)
         seenKeys.delete(normalizedKey)
@@ -208,6 +239,9 @@ export const mergeHeaders = (...headers: Array<Required<Config>["headers"] | und
         }
       }
     }
+  }
+  if (pendingDirectory !== undefined) {
+    unicodeDirectoryHeaders.set(mergedHeaders, pendingDirectory)
   }
   return mergedHeaders
 }

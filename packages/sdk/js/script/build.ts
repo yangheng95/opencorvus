@@ -419,12 +419,17 @@ export function patchGeneratedSdkHeaders(source: string): string {
   // Operations without a literal Content-Type (such as GET/DELETE with typed
   // header params like `x-opencorvus-directory`) previously spread `...params`
   // after `...options`, clobbering `options.headers` (e.g. `If-None-Match`).
-  const bareParamsPattern = /(\.\.\.options,\s*\.\.\.params,)(?!\s*headers:)/g
-  patched = patched.replace(bareParamsPattern, "$1\n      headers: mergeHeaders(options?.headers, params.headers),")
+  // Note: @hey-api/openapi-ts emits `...params` WITHOUT a trailing comma
+  // before Prettier formats the file, so match an optional comma.
+  const bareParamsPattern = /(\.\.\.options,\s*\.\.\.params),?(?=\s*\})/g
+  if ([...patched.matchAll(bareParamsPattern)].length === 0) {
+    throw new Error("SDK template bare ...options/...params pattern changed; review mergeHeaders generation")
+  }
+  patched = patched.replace(bareParamsPattern, "$1,\n      headers: mergeHeaders(options?.headers, params.headers),")
   if (/\.\.\.options\?\.headers/.test(patched)) {
     throw new Error("Unexpected remaining ...options?.headers spread in generated sdk.gen.ts")
   }
-  if (/(\.\.\.options,\s*\.\.\.params,)(?!\s*headers:)/.test(patched)) {
+  if (/(\.\.\.options,\s*\.\.\.params),?(?=\s*\})/.test(patched)) {
     throw new Error("Unexpected unmerged ...options/...params call site in generated sdk.gen.ts")
   }
   return patched
@@ -440,8 +445,30 @@ export function patchTransportTemplate(kind: "events" | "fetch" | "utils" | "req
 
   if (kind === "utils") {
     replace(
+      /export const mergeHeaders = \(/,
+      `const unicodeDirectoryHeaders = new WeakMap<Headers, string>()
+
+export const getUnicodeDirectoryHeader = (headers: unknown): string | undefined =>
+  headers instanceof Headers ? unicodeDirectoryHeaders.get(headers) : undefined
+
+export const mergeHeaders = (`,
+    )
+    replace(
+      /const mergedHeaders = new Headers\(\);?\s*for \(const header of headers\) \{/,
+      `const mergedHeaders = new Headers()
+  let pendingDirectory: string | undefined
+  for (const header of headers) {`,
+    )
+    replace(
       /const iterator = header instanceof Headers \? headersEntries\(header\) : Object\.entries\(header\);?\s*for \(const \[key, value\] of iterator\) \{\s*if \(value === null\) \{\s*mergedHeaders\.delete\(key\);?\s*\} else if \(Array\.isArray\(value\)\) \{\s*for \(const v of value\) \{\s*mergedHeaders\.append\(key, v as string\);?\s*\}\s*\} else if \(value !== undefined\) \{\s*(?:\/\/[^\n]*\n\s*)*mergedHeaders\.set\(\s*key,\s*typeof value === ['"]object['"] \? JSON\.stringify\(value\) : \(value as string\),?\s*\);?\s*\}\s*\}/,
-      `const iterator: Array<[string, unknown]> =
+      `if (header instanceof Headers) {
+      const inheritedDirectory = unicodeDirectoryHeaders.get(header)
+      if (inheritedDirectory !== undefined) {
+        mergedHeaders.delete("x-opencorvus-directory")
+        pendingDirectory = inheritedDirectory
+      }
+    }
+    const iterator: Array<[string, unknown]> =
       header instanceof Headers
         ? headersEntries(header)
         : Array.isArray(header)
@@ -451,6 +478,24 @@ export function patchTransportTemplate(kind: "events" | "fetch" | "utils" | "req
 
     for (const [key, value] of iterator) {
       const normalizedKey = key.toLowerCase()
+      if (normalizedKey === "x-opencorvus-directory") {
+        if (value === null) {
+          mergedHeaders.delete(key)
+          seenKeys.delete(normalizedKey)
+          pendingDirectory = undefined
+          continue
+        }
+        if (value !== undefined && !Array.isArray(value)) {
+          const serialized = typeof value === "object" ? JSON.stringify(value) : String(value)
+          if (/[^\\x00-\\xff]/.test(serialized)) {
+            mergedHeaders.delete(key)
+            seenKeys.delete(normalizedKey)
+            pendingDirectory = serialized
+            continue
+          }
+          pendingDirectory = undefined
+        }
+      }
       if (value === null) {
         mergedHeaders.delete(key)
         seenKeys.delete(normalizedKey)
@@ -472,6 +517,14 @@ export function patchTransportTemplate(kind: "events" | "fetch" | "utils" | "req
         }
       }
     }`,
+    )
+    replace(
+      /return mergedHeaders;?\s*\};/,
+      `if (pendingDirectory !== undefined) {
+    unicodeDirectoryHeaders.set(mergedHeaders, pendingDirectory)
+  }
+  return mergedHeaders
+};`,
     )
     return source
   }

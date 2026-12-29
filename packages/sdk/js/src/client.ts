@@ -5,7 +5,7 @@ import { encodeBasicAuthHeader } from "@opencorvus-ai/util/base64"
 import { DEFAULT_SERVER_URL } from "./defaults.js"
 import { createClient } from "./gen/client/client.gen.js"
 import { type Config } from "./gen/client/types.gen.js"
-import { mergeHeaders } from "./gen/client/utils.gen.js"
+import { getUnicodeDirectoryHeader, mergeHeaders } from "./gen/client/utils.gen.js"
 import { OpenCorvusClient as GeneratedOpenCorvusClient } from "./gen/sdk.gen.js"
 import { isTaskRecordReadRoute, routeRequiresProjectDirectory } from "./route-policy.js"
 
@@ -30,11 +30,18 @@ function headerBag(headers: Config["headers"]) {
   return mergeHeaders(headers)
 }
 
-function withDirectoryQuery(request: Request, directory: string, route: string) {
+function withDirectoryQuery(
+  request: Request,
+  fallbackDirectory: string | undefined,
+  route: string,
+  headerDirectory?: string,
+) {
   const url = new URL(request.url)
   if (!routeRequiresProjectDirectory(route, request.method) && !isTaskRecordReadRoute(route, request.method)) return request
   if (url.searchParams.has("directory")) return request
   if (request.headers.get("x-opencorvus-directory")?.trim()) return request
+  const directory = headerDirectory?.trim() ? headerDirectory : fallbackDirectory
+  if (!directory) return request
   assertWellFormedUnicode(directory, "project directory")
   url.searchParams.set("directory", directory)
   return new Request(url, request)
@@ -76,8 +83,8 @@ export function createOpenCorvusClient(input?: OpenCorvusClientConfig) {
 
   const client = createClient(config)
   client.interceptors.request.use((request, options) => withBlobContentType(request, options.body))
-  if (directory) {
-    client.interceptors.request.use((request, options) => withDirectoryQuery(request, directory, options.url))
-  }
+  client.interceptors.request.use((request, options) =>
+    withDirectoryQuery(request, directory, options.url, getUnicodeDirectoryHeader(options.headers)),
+  )
   return new OpenCorvusClient({ client })
 }
