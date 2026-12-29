@@ -7,8 +7,10 @@ import { assertApiAuthorityCurrent, captureApiAuthority, isApiAuthorityCurrent, 
 import { invalidateDailyUsageReading, invalidateSessionUsageReading } from "./usage"
 import type { StreamHandle } from "./host-transport"
 import { getHostTransport } from "./host-transport-runtime"
+import { scheduleStreamReconnect } from "./stream-reconnect"
 let globalEventStream: { handle: StreamHandle; authority: ApiAuthority } | null = null
-let globalEventRetryTimer: ReturnType<typeof setTimeout> | null = null
+let cancelGlobalEventRetry: (() => void) | null = null
+let globalEventRetryAttempts = 0
 export function dispatchGlobalEventFrame(rawData: string): void {
   let envelope: unknown
   try {
@@ -49,6 +51,11 @@ export function startRsiInbox(authority = captureApiAuthority()): void {
   const handle = transport.openStream(
     { path: "global/event", authority },
     {
+      onOpen: () => {
+        if (isApiAuthorityCurrent(authority) && handle === globalEventStream?.handle) {
+          globalEventRetryAttempts = 0
+        }
+      },
       onEvent: (data) => {
         if (!isApiAuthorityCurrent(authority) || handle !== globalEventStream?.handle) return
         dispatchGlobalEventFrame(data)
@@ -56,12 +63,18 @@ export function startRsiInbox(authority = captureApiAuthority()): void {
       onClose: (_reason, info) => {
         if (handle !== globalEventStream?.handle) return
         globalEventStream = null
-        if (globalEventRetryTimer) clearTimeout(globalEventRetryTimer)
+        cancelGlobalEventRetry?.()
+        cancelGlobalEventRetry = null
         if (info?.current === false || !isApiAuthorityCurrent(authority)) return
-        globalEventRetryTimer = setTimeout(() => {
-          globalEventRetryTimer = null
-          if (isApiAuthorityCurrent(authority)) startRsiInbox(authority)
-        }, 4_000)
+        cancelGlobalEventRetry = scheduleStreamReconnect({
+          authority,
+          attempt: globalEventRetryAttempts++,
+          baseDelayMs: 4_000,
+          reconnect: () => {
+            cancelGlobalEventRetry = null
+            if (isApiAuthorityCurrent(authority)) startRsiInbox(authority)
+          },
+        })
       },
       onError: () => {
         if (!isApiAuthorityCurrent(authority) || handle !== globalEventStream?.handle) return
@@ -75,10 +88,9 @@ export function startRsiInbox(authority = captureApiAuthority()): void {
 
 export function stopRsiInbox(): void {
   closeInbox()
-  if (globalEventRetryTimer) {
-    clearTimeout(globalEventRetryTimer)
-    globalEventRetryTimer = null
-  }
+  globalEventRetryAttempts = 0
+  cancelGlobalEventRetry?.()
+  cancelGlobalEventRetry = null
   const handle = globalEventStream?.handle
   globalEventStream = null
   if (handle) handle.close("consumer-dispose")

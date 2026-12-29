@@ -19,7 +19,7 @@ export function renderBrowserStage(model: BrowserPreviewPanelController, props: 
     browser: {
       nativePreviewError, nativePreviewSyncing, nodeSelectionEnabled, isLive, currentTarget, targetLoading,
       canRetryTarget, retryTarget, targetUrl, addressExternalOpening, targetMode, nativeBrowserName, extension,
-      isRealBrowser, realSetupMethod, live, viewportPreset, viewportRotated, resolvedSize, switchEngine,
+      isRealBrowser, realSetupMethod, live, viewportPreset, viewportRotated, resolvedSize, switchEngine, selectDockMode,
       connectRealBrowser, connectNativeRemoteBrowser, cancelLiveConnection, retryLiveConnection, fallbackToIsolated,
       fallbackToExtensionSetup, dismissLiveError, webZoomFactor, activePorts, quickUrlEntries,
     },
@@ -458,7 +458,7 @@ export function renderBrowserStage(model: BrowserPreviewPanelController, props: 
                           size="sm"
                           tone="accent"
                           data-ui="browser-preview-open-live"
-                          onClick={() => switchEngine("live", probe().finalUrl)}
+                          onClick={() => selectDockMode("isolated", probe().finalUrl)}
                         >
                           {t("browser_preview.live.open")}
                         </Button>

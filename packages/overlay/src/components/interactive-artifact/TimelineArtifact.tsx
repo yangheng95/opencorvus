@@ -8,6 +8,7 @@ import {
   computeReadableTimelineAxis,
   computeRevealTimelineWindow,
   createArtifactTimelinePresentation,
+  timelineAxisLabelClipped,
   timelineAxisMajorSampleLabel,
   timelineAxisSampleLabel,
 } from "../../services/artifact-timeline"
@@ -43,6 +44,47 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
   let fitted = true
   let fitScope: "authored" | "all" = "all"
   let lastAxisKey = ""
+  let pruneRaf = 0
+  const pruneClippedAxisLabels = () => {
+    if (!host) return
+    const panels = host.querySelectorAll<HTMLElement>(".vis-panel.vis-top, .vis-panel.vis-bottom")
+    for (const panel of panels) {
+      const panelRect = panel.getBoundingClientRect()
+      if (panelRect.width <= 0) continue
+      const labels = panel.querySelectorAll<HTMLElement>(".vis-time-axis .vis-text")
+      for (const label of labels) {
+        const text = label.textContent?.trim()
+        if (!text) {
+          label.style.removeProperty("visibility")
+          label.removeAttribute("aria-hidden")
+          continue
+        }
+        let rect = label.getBoundingClientRect()
+        if (typeof document.createRange === "function" && label.firstChild) {
+          const range = document.createRange()
+          range.selectNodeContents(label)
+          const rangeRect = range.getBoundingClientRect()
+          if (rangeRect.width > 0) rect = rangeRect
+        }
+        const clipped = timelineAxisLabelClipped(rect, panelRect, 1)
+        if (clipped) {
+          label.style.visibility = "hidden"
+          label.setAttribute("aria-hidden", "true")
+        } else {
+          label.style.removeProperty("visibility")
+          label.removeAttribute("aria-hidden")
+        }
+      }
+    }
+  }
+  const schedulePruneClippedAxisLabels = () => {
+    pruneClippedAxisLabels()
+    if (pruneRaf) cancelAnimationFrame(pruneRaf)
+    pruneRaf = requestAnimationFrame(() => {
+      pruneRaf = 0
+      pruneClippedAxisLabels()
+    })
+  }
   const measureAxisTickSpacing = (locale: string) => {
     const measureTier = (selector: string) => {
       const sampleEl = host?.querySelector<HTMLElement>(selector) ?? host
@@ -112,6 +154,7 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
       const current = timeline.getWindow()
       applyReadableAxis(current.start.getTime(), current.end.getTime())
       timeline.redraw()
+      schedulePruneClippedAxisLabels()
     }
   })
   const collectItemWidths = (): boolean => {
@@ -178,10 +221,12 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
           timeline.setWindow(refined.start, refined.end, { animation: false })
         }
       }
+      schedulePruneClippedAxisLabels()
       return
     }
     if (!viewport) {
       timeline.fit({ animation: animation && allowsMotion() })
+      schedulePruneClippedAxisLabels()
     }
   }
   const syncSelection = () => {
@@ -351,6 +396,7 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
           syncSelection()
         }
         readingOwner = owner
+        schedulePruneClippedAxisLabels()
         if (host) host.dataset.ready = "true"
       },
     }
@@ -363,6 +409,7 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
         applyReadableAxis(event.start.getTime(), event.end.getTime())
       }
       timeline?.redraw()
+      schedulePruneClippedAxisLabels()
     })
     resizeObserver = new ResizeObserver((entries) => {
       if (!timeline || !host) return
@@ -370,6 +417,7 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
       if (entries.some((entry) => entry.target === host)) {
         syncViewportHeight()
         timeline.redraw()
+        schedulePruneClippedAxisLabels()
       }
       if (!readingOwner || !center) return
       const centerWidth = Math.round(center.getBoundingClientRect().width)
@@ -379,6 +427,7 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
         else {
           const current = timeline.getWindow()
           applyReadableAxis(current.start.getTime(), current.end.getTime(), centerWidth)
+          schedulePruneClippedAxisLabels()
         }
       }
     })
@@ -388,6 +437,7 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
       const current = timeline.getWindow()
       applyReadableAxis(current.start.getTime(), current.end.getTime())
       timeline.redraw()
+      schedulePruneClippedAxisLabels()
     })
     scaleObserver.observe(document.documentElement, {
       attributes: true,
@@ -400,6 +450,10 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
   })
 
   onCleanup(() => {
+    if (pruneRaf) {
+      cancelAnimationFrame(pruneRaf)
+      pruneRaf = 0
+    }
     resizeObserver?.disconnect()
     scaleObserver?.disconnect()
     const mounted = timeline

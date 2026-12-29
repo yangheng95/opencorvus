@@ -3,9 +3,10 @@ import { projectDirectoryKey } from "../utils/project-directory"
 import { type ApiAuthority, isApiAuthorityCurrent } from "./api-state"
 import { isMissingSessionStream, STREAM_RECONNECT_DELAY_MS, type StreamHandle } from "./host-transport"
 import { getHostTransport } from "./host-transport-runtime"
+import { scheduleStreamReconnect } from "./stream-reconnect"
 
 type Subscriber = { kind: "browser" | "computer"; refresh: () => void }
-type Channel = { listeners: Set<Subscriber>; handle?: StreamHandle; retry?: ReturnType<typeof setTimeout> }
+type Channel = { listeners: Set<Subscriber>; handle?: StreamHandle; cancelRetry?: () => void; attempts: number }
 const channels = new Map<string, Channel>()
 
 /** Only mounted controls need peer invalidations. A single browser list can
@@ -20,7 +21,7 @@ export function listenNativeControlChanges(
   const directory = normalizeServerPath(path, isWindowsPath(path))
   const key = JSON.stringify([authority.revision, projectDirectoryKey(directory), sessionID])
   const existing = channels.get(key)
-  const channel: Channel = existing ?? { listeners: new Set() }
+  const channel: Channel = existing ?? { listeners: new Set(), attempts: 0 }
   channel.listeners.add(subscriber)
   if (!existing) {
     channels.set(key, channel)
@@ -30,6 +31,9 @@ export function listenNativeControlChanges(
       channel.handle = getHostTransport().openStream(
         { authority, path: `session/${encodeURIComponent(sessionID)}/native-control-events`, query: { directory } },
         {
+          onOpen() {
+            if (current()) channel.attempts = 0
+          },
           onEvent(data) {
             if (!current()) return
             const changes = JSON.parse(data)
@@ -46,8 +50,13 @@ export function listenNativeControlChanges(
                 for (const refresh of new Set([...channel.listeners].map((listener) => listener.refresh))) refresh()
                 return
               }
-              clearTimeout(channel.retry)
-              channel.retry = setTimeout(connect, STREAM_RECONNECT_DELAY_MS)
+              channel.cancelRetry?.()
+              channel.cancelRetry = scheduleStreamReconnect({
+                authority,
+                attempt: channel.attempts++,
+                baseDelayMs: STREAM_RECONNECT_DELAY_MS,
+                reconnect: connect,
+              })
             }
           },
         },
@@ -59,7 +68,7 @@ export function listenNativeControlChanges(
     channel.listeners.delete(subscriber)
     if (channel.listeners.size || channels.get(key) !== channel) return
     channels.delete(key)
-    clearTimeout(channel.retry)
+    channel.cancelRetry?.()
     channel.handle?.close("consumer-dispose")
   }
 }

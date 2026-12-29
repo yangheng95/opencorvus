@@ -1,6 +1,6 @@
-import { ErrorBoundary, For, Show, Suspense, createComponent, createMemo, createResource, createSignal } from "solid-js"
+import { ErrorBoundary, For, Show, Suspense, createComponent, createEffect, createMemo, createResource, createSignal } from "solid-js"
 import type { Component } from "solid-js"
-import { detectBundleDrift, isStaleChunkImportError, settingsLoadFailureKeys } from "../utils/bundle-drift"
+import { detectBundleDrift, isStaleChunkImportError, settingsLoadFailureKeys, shouldAutoRetrySettingsPanelLoad } from "../utils/bundle-drift"
 import { SettingsPanel, SettingsRow, SettingsSurface } from "./settings/layout"
 import { Disclosure } from "./ui/Disclosure"
 import { Button } from "./ui/Button"
@@ -58,59 +58,107 @@ const MemoryContextPanel = createSettingsPanel(async () => ({
 const DesktopUpdatePanel = createSettingsPanel(() => import("./settings/DesktopUpdatePanel"))
 const ReleaseNotesPanel = createSettingsPanel(() => import("./settings/ReleaseNotesPanel"))
 const UsagePanel = createSettingsPanel(() => import("./settings/UsagePanel"))
+async function probeSettingsBundleDrift(): Promise<boolean> {
+  const entry = document.querySelector<HTMLScriptElement>('script[type="module"][src]')
+  if (!entry) return false
+  try {
+    const response = await fetch("/ui/", { cache: "no-store", signal: AbortSignal.timeout(5000) })
+    if (response.ok) return detectBundleDrift(entry.src, await response.text())
+  } catch {
+    // A disconnected host cannot confirm drift. Keep the original import error and Retry.
+  }
+  return false
+}
+
 function createSettingsPanel<Props extends object>(load: () => Promise<{ default: Component<Props> }>): Component<Props> {
   return (props) => {
     const [retiredBundle, setRetiredBundle] = createSignal(false)
+    const [importFailed, setImportFailed] = createSignal(false)
     const failure = createMemo(() => settingsLoadFailureKeys(retiredBundle()))
+    let boundaryReset: (() => void) | undefined
+    let wasDisconnected = !appStore.connected
+    let retriedForCurrentRecovery = false
     const [panel, { refetch }] = createResource(async () => {
       try {
-        return await load()
+        const loaded = await load()
+        setImportFailed(false)
+        setRetiredBundle(false)
+        return loaded
       } catch (error) {
-        if (isStaleChunkImportError(error)) {
-          const entry = document.querySelector<HTMLScriptElement>('script[type="module"][src]')
-          if (entry) {
-            try {
-              const response = await fetch("/ui/", { cache: "no-store", signal: AbortSignal.timeout(5000) })
-              if (response.ok) setRetiredBundle(detectBundleDrift(entry.src, await response.text()))
-            } catch {
-              // A disconnected host cannot confirm drift. Keep the original import error and Retry.
-            }
-          }
+        const staleOrTransport = isStaleChunkImportError(error)
+        setImportFailed(staleOrTransport)
+        if (staleOrTransport) {
+          const drifted = await probeSettingsBundleDrift()
+          if (drifted) setRetiredBundle(true)
         }
         throw error
       }
     })
+    createEffect(() => {
+      const connected = appStore.connected
+      if (!connected) {
+        wasDisconnected = true
+        retriedForCurrentRecovery = false
+        return
+      }
+      if (
+        !shouldAutoRetrySettingsPanelLoad({
+          connected,
+          wasDisconnected,
+          hasImportFailure: importFailed(),
+          retiredBundle: retiredBundle(),
+          loading: panel.loading,
+          alreadyRetried: retriedForCurrentRecovery,
+        })
+      ) {
+        return
+      }
+      retriedForCurrentRecovery = true
+      wasDisconnected = false
+      void probeSettingsBundleDrift().then((drifted) => {
+        if (drifted) {
+          setRetiredBundle(true)
+          return
+        }
+        if (!importFailed() || !appStore.connected) return
+        void refetch()
+        boundaryReset?.()
+      })
+    })
     return (
       <ErrorBoundary
-        fallback={(error, reset) => (
-          <SettingsPanel>
-            <Feedback
-              tone="error"
-              title={t(failure().title)}
-              details={formatErrorDetails(error)}
-              actions={
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  tone="neutral"
-                  aria-disabled={panel.loading || undefined}
-                  aria-busy={panel.loading || undefined}
-                  onClick={() => {
-                    if (panel.loading) return
-                    if (retiredBundle()) return window.location.reload()
-                    void refetch()
-                    reset()
-                  }}
-                >
-                  {t(retiredBundle() ? "common.reload" : panel.loading ? "common.retrying" : "common.retry")}
-                </Button>
-              }
-            >
-              {t(failure().body)}
-            </Feedback>
-          </SettingsPanel>
-        )}
+        fallback={(error, reset) => {
+          boundaryReset = reset
+          return (
+            <SettingsPanel>
+              <Feedback
+                tone="error"
+                title={t(failure().title)}
+                details={formatErrorDetails(error)}
+                actions={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    tone="neutral"
+                    aria-disabled={panel.loading || undefined}
+                    aria-busy={panel.loading || undefined}
+                    onClick={() => {
+                      if (panel.loading) return
+                      if (retiredBundle()) return window.location.reload()
+                      void refetch()
+                      reset()
+                    }}
+                  >
+                    {t(retiredBundle() ? "common.reload" : panel.loading ? "common.retrying" : "common.retry")}
+                  </Button>
+                }
+              >
+                {t(failure().body)}
+              </Feedback>
+            </SettingsPanel>
+          )
+        }}
       >
         <Suspense
           fallback={

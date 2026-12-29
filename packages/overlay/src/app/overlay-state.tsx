@@ -14,6 +14,7 @@ import {
 } from "./composer-runtime"
 import { showRightDockForExplicitAction, scheduleRightDockReveal, openRightDockPanel } from "./dock"
 import { consumeRsiDockCloseFocusReturn } from "../services/rsi-dock-control"
+import { focusRightDockCloseTarget } from "../utils/right-dock-focus"
 import {
   activeFileTabID, openFileTabs, fileEditorSplitOpenRequest,
   fileExplorerFolderRequest, completeFileExplorerFolderRequest,
@@ -287,12 +288,7 @@ export function createOverlayState() {
         if (active && active !== document.body && active !== document.documentElement && !dock?.contains(active) && active !== resizer) {
           return
         }
-        const toggle = document.querySelector<HTMLButtonElement>('[data-ui="chat-header-right-dock-toggle"]')
-        if (toggle?.isConnected && !toggle.disabled && !toggle.closest("[inert]") && toggle.getClientRects().length) {
-          toggle.focus({ preventScroll: true })
-          return true
-        }
-        return false
+        return focusRightDockCloseTarget(dock)
       }
       if (!focusToggle()) {
         requestAnimationFrame(() => {

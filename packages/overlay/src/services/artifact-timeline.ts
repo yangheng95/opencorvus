@@ -322,6 +322,28 @@ export function computeReadableTimelineAxis(
   return undefined
 }
 
+/**
+ * Determine whether a rendered vis-timeline axis label extends outside its
+ * visible top/bottom axis panel viewport and would be clipped into partial
+ * characters (such as `:00` or a truncated month/day prefix).
+ */
+export function timelineAxisLabelClipped(
+  labelRect: { left: number; right: number },
+  panelRect: { left: number; right: number },
+  tolerancePx = 1,
+): boolean {
+  if (
+    !Number.isFinite(labelRect.left) ||
+    !Number.isFinite(labelRect.right) ||
+    !Number.isFinite(panelRect.left) ||
+    !Number.isFinite(panelRect.right) ||
+    panelRect.right <= panelRect.left
+  ) {
+    return false
+  }
+  return labelRect.left < panelRect.left - tolerancePx || labelRect.right > panelRect.right + tolerancePx
+}
+
 // Moment locale modules register globally; keep the existing default while
 // supplying each timeline with its own explicitly localized date instances.
 const defaultLocale = moment.locale()

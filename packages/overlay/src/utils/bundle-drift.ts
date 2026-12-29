@@ -6,6 +6,24 @@ export function settingsLoadFailureKeys(retiredBundle: boolean) {
     : { title: "settings.page_load_failed", body: "settings.page_load_retry" } as const
 }
 
+export function shouldAutoRetrySettingsPanelLoad(input: {
+  connected: boolean
+  wasDisconnected: boolean
+  hasImportFailure: boolean
+  retiredBundle: boolean
+  loading: boolean
+  alreadyRetried: boolean
+}): boolean {
+  return (
+    input.connected &&
+    input.wasDisconnected &&
+    input.hasImportFailure &&
+    !input.retiredBundle &&
+    !input.loading &&
+    !input.alreadyRetried
+  )
+}
+
 export function isStaleChunkImportError(error: unknown): boolean {
   if (!(error instanceof Error)) return false
   return error.name === "ChunkLoadError" ||

@@ -6,6 +6,7 @@ import { detailStamp, relativeTime } from "../utils/time"
 import { localeTag, t } from "../utils/i18n"
 import { isPlainEscapeKey, resolveClearableSearchEscape } from "../utils/keyboard"
 import { mailboxPresentation } from "../utils/mailbox-presentation"
+import { renderMarkdown } from "../utils/markdown"
 import { Avatar } from "./Avatar"
 import { Icon } from "./ui/Icon"
 import { Badge } from "./ui/Badge"
@@ -356,8 +357,16 @@ export function MailboxPanel(props: MailboxPanelProps) {
                               const presentation = createMemo(() => {
                                 const message = item()
                                 const value = mailboxPresentation(message)
-                                if (value.kind === "authored") return { summary: value.body, source: message.sourceAgentID }
+                                if (value.kind === "authored") {
+                                  return {
+                                    authored: true as const,
+                                    summary: value.preview,
+                                    markdown: value.body,
+                                    source: message.sourceAgentID,
+                                  }
+                                }
                                 return {
+                                  authored: false as const,
                                   source: value.sourceKey ? t(value.sourceKey) : message.sourceAgentID,
                                   summary: value.summary ? t(value.summary.key, value.summary.vars) : value.body,
                                   detail: value.detail,
@@ -567,9 +576,19 @@ export function MailboxPanel(props: MailboxPanelProps) {
                                     </Button>
                                   </div>
                                   <Collapsible.Content class="mailbox-item__content" role="region" aria-labelledby={triggerID}>
-                                    <div class="mailbox-item__body mailbox-item__body--expanded">
-                                      {presentation().summary}
-                                    </div>
+                                    <Show
+                                      when={presentation().authored}
+                                      fallback={
+                                        <div class="mailbox-item__body mailbox-item__body--expanded">
+                                          {presentation().summary}
+                                        </div>
+                                      }
+                                    >
+                                      <div
+                                        class="mailbox-item__body mailbox-item__body--expanded mailbox-item__markdown md-content"
+                                        innerHTML={renderMarkdown(item().body)}
+                                      />
+                                    </Show>
                                     <Show when={presentation().detail}>
                                       <div class="mailbox-item__meta">
                                         <span>{presentation().detail}</span>

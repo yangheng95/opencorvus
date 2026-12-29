@@ -20,7 +20,7 @@ type MailboxContent = Pick<MailboxItem, "sourceAgentID" | "body" | "taskTitle"> 
 }
 
 type MailboxPresentation =
-  | { kind: "authored"; body: string }
+  | { kind: "authored"; body: string; preview: string }
   | { kind: "system"; eventType: string; sourceKey?: string; body: string; summary?: LocalizedFeedback; detail?: string }
 
 const MACHINE_TASK_SETTLED_RE = /^Task\s+\S+\s+settled\b/i
@@ -81,7 +81,9 @@ function systemDetail(item: MailboxContent, summary: LocalizedFeedback | undefin
 
 export function mailboxPresentation(item: MailboxContent): MailboxPresentation {
   const { eventType, body, sourceAgentID } = item
-  if (!eventType || eventType === "mailbox.message") return { kind: "authored", body }
+  if (!eventType || eventType === "mailbox.message") {
+    return { kind: "authored", body, preview: formatMailboxDetailPreview(body) }
+  }
   const summary = systemSummary(item)
   return {
     kind: "system",
@@ -102,7 +104,6 @@ const MAILBOX_CATEGORY_KEYS = [
   "mailbox.category.progress",
   "mailbox.category.notification",
   "mailbox.category.status",
-  "mailbox.category.decision",
 ] as const
 
 const MAILBOX_SYSTEM_SUMMARY_KEYS = [

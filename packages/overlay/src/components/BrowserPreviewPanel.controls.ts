@@ -130,8 +130,8 @@ export function createBrowserControls(
     else if (url && (targetMode() === "isolated" || explicitUrl)) requestAddressNavigation(url)
     else address.focus()
   }
-  function selectDockMode(next: BrowserDockMode) {
-    const currentUrl = displayedAddress()
+  function selectDockMode(next: BrowserDockMode, explicitUrl?: string) {
+    const currentUrl = explicitUrl || displayedAddress()
     setAddressFeedback(undefined)
     setAddressDirty(false)
     setRealSetupMethod(undefined)

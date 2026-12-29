@@ -35,6 +35,11 @@ import type { HostKind } from "./host-transport"
 import { externalUrl } from "../utils/external-url"
 import { secureContextFailure } from "../utils/secure-context"
 import { concurrentConnectionChange, loadBrowserOverlaySettings, saveBrowserOverlaySettings } from "./overlay-settings-storage"
+import {
+  classifyTransportFailureLogLevel,
+  isBackendKnownOffline,
+  requestOfflineProbe,
+} from "./stream-reconnect"
 
 type TauriScope = {
   window?: Pick<typeof import("@tauri-apps/api/window"), "getCurrentWindow">
@@ -259,7 +264,17 @@ export function createTauriTransport(
                     ? "Error"
                     : typeof error,
         }
-        if (evidence.aborted) console.debug("[transport.http.failure]", JSON.stringify(evidence))
+        const level = classifyTransportFailureLogLevel({
+          origin: url.origin,
+          authorityRevision: authority.revision,
+          status: responseStatus,
+          aborted: evidence.aborted,
+          offline: isBackendKnownOffline(),
+        })
+        if (responseStatus === undefined && !evidence.aborted && !isBackendKnownOffline() && url.pathname !== "/global/health") {
+          requestOfflineProbe()
+        }
+        if (level === "debug") console.debug("[transport.http.failure]", JSON.stringify(evidence))
         else console.warn("[transport.http.failure]", JSON.stringify(evidence))
         throw error
       }

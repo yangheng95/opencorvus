@@ -30,6 +30,12 @@ import { formatErrorDetails, reportError } from "./diagnostics"
 import { t } from "../utils/i18n"
 import { retireConnectionProjections } from "./connection-projection"
 import { retireComposerModel } from "./composer-model"
+import {
+  isBackendKnownOffline,
+  notifyBackendOffline,
+  notifyBackendOnline,
+  registerOfflineProbe,
+} from "./stream-reconnect"
 
 // ── Helpers ──
 
@@ -328,11 +334,12 @@ export async function checkConnection(options: CheckConnectionOptions = {}): Pro
       managedOccurrenceId = undefined
       setAppStore({ coreVersion: "", serverPid: undefined, enginePaths: null })
       setConnectionStatus("offline")
+      notifyBackendOffline()
     })
     options.onUnavailable?.(authority, cause)
     return false
   }
-  if (!options.background || !appStore.connected) setConnectionStatus("connecting")
+  if (!options.background) setConnectionStatus("connecting")
 
   const attempts = managed ? 8 : 1
   // A busy server can take longer than the startup probe to answer during
@@ -401,6 +408,7 @@ export async function checkConnection(options: CheckConnectionOptions = {}): Pro
         setAppStore("coreVersion", typeof health.version === "string" ? health.version : "")
         setConnectionStatus("online")
       })
+      notifyBackendOnline()
       options.onHealthy?.(authority)
       return true
     } catch (e) {
@@ -413,11 +421,14 @@ export async function checkConnection(options: CheckConnectionOptions = {}): Pro
   }
 
   if (!isApiAuthorityCurrent(authority)) return false
+  const alreadyOffline = isBackendKnownOffline()
   batch(() => {
     setAppStore("coreVersion", "")
     setConnectionStatus("offline")
   })
-  console.warn("[connection] connection failed", String(lastError))
+  notifyBackendOffline()
+  if (alreadyOffline) console.debug("[connection] connection still offline", String(lastError))
+  else console.warn("[connection] connection failed", String(lastError))
   if (managed) {
     reportManagedServerFailure({ info: managedInfo, probeError: lastError })
   }
@@ -467,6 +478,10 @@ export function startConnectionMonitor(
   })
   const interval = createVisibilityInterval(tick, intervalMs)
   connectionMonitor = { interval, tick }
+  registerOfflineProbe(() => {
+    if (!isCurrent()) return
+    void tick()
+  })
   interval.start()
 }
 
@@ -480,6 +495,7 @@ export function retryBackendConnection(): Promise<void> | undefined {
  */
 export function stopConnectionMonitor(): void {
   _monitorGeneration += 1
+  registerOfflineProbe(null)
   connectionMonitor?.interval.dispose()
   connectionMonitor = null
 }

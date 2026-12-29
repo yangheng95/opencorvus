@@ -26,6 +26,7 @@ import { createSelectedTaskRecoveryScheduler } from "./selected-task-recovery"
 import { formatErrorDetails } from "./diagnostics"
 import { refreshWorkLedgerViews } from "../app/composer-runtime"
 import { isMissingSessionStream, STREAM_RECONNECT_DELAY_MS, type StreamHandle } from "./host-transport"
+import { scheduleStreamReconnect } from "./stream-reconnect"
 import { getHostTransport } from "./host-transport-runtime"
 import {
   recordConversationRecoveryAborted,
@@ -60,7 +61,8 @@ function isMissingTaskResource(error: unknown): boolean {
 }
 
 let sseHandle: StreamHandle | null = null
-let selectedStreamRetry: { timer: ReturnType<typeof setTimeout>; run: () => void } | undefined
+let selectedStreamRetry: { cancel: () => void; run: () => void } | undefined
+let selectedStreamRetryAttempts = 0
 let sseWatchdogTimer: ReturnType<typeof setTimeout> | null = null
 let sseTaskID = ""
 let selectedTaskStreamGeneration = 0
@@ -253,18 +255,30 @@ export function isSelectedTaskSSEConnected(taskID: string): boolean {
 
 function cancelSelectedStreamRetry(): void {
   if (!selectedStreamRetry) return
-  clearTimeout(selectedStreamRetry.timer)
+  selectedStreamRetry.cancel()
   selectedStreamRetry = undefined
 }
 
-function scheduleSelectedStreamRetry(action: () => void, delay: number): void {
+function scheduleSelectedStreamRetry(action: () => void, delay: number, authority = captureApiAuthority()): void {
   cancelSelectedStreamRetry()
   const run = () => {
     if (selectedStreamRetry?.run !== run) return
     cancelSelectedStreamRetry()
     action()
   }
-  selectedStreamRetry = { timer: setTimeout(run, delay), run }
+  if (delay <= 0) {
+    const timer = setTimeout(run, 0)
+    selectedStreamRetry = { cancel: () => clearTimeout(timer), run }
+    return
+  }
+  const attempt = selectedStreamRetryAttempts++
+  const cancel = scheduleStreamReconnect({
+    authority,
+    attempt,
+    baseDelayMs: delay,
+    reconnect: run,
+  })
+  selectedStreamRetry = { cancel, run }
 }
 
 export function retrySelectedStream(): void {
@@ -343,7 +357,7 @@ export function startSSE(source: BoardSource, after = 0, options: SseStartOption
           isCurrent: owns,
           restart: startSSE,
         })
-      }, STREAM_RECONNECT_DELAY_MS)
+      }, STREAM_RECONNECT_DELAY_MS, authority)
       return
     }
     scheduleSelectedStreamRetry(() => {
@@ -362,13 +376,13 @@ export function startSSE(source: BoardSource, after = 0, options: SseStartOption
           beforeRestart: liveReplayExpiredClose || dispatchFailed
             ? (restartedTaskID) => mergeLatestConversationTail(restartedTaskID, { directory, authority })
             : undefined,
-          scheduleRetry: scheduleSelectedStreamRetry,
+          scheduleRetry: (fn, ms) => scheduleSelectedStreamRetry(fn, ms, authority),
           // A restart that *fails* still backs off: at that point we no longer
           // know the server is healthy.
           retryDelayMs: STREAM_RECONNECT_DELAY_MS,
         }),
       )
-    }, liveReplayExpiredClose ? LIVE_REPLAY_REOPEN_DELAY_MS : STREAM_RECONNECT_DELAY_MS)
+    }, liveReplayExpiredClose ? LIVE_REPLAY_REOPEN_DELAY_MS : STREAM_RECONNECT_DELAY_MS, authority)
   }
   const recoverDispatch = () => {
     if (!owns() || handle !== sseHandle) return
@@ -392,6 +406,7 @@ export function startSSE(source: BoardSource, after = 0, options: SseStartOption
       onOpen: () => {
         if (!owns() || handle !== sseHandle) return
         opened = true
+        selectedStreamRetryAttempts = 0
         setSseStatus("connected")
         armWatchdog(handle)
       },
@@ -512,7 +527,8 @@ export function stopSSE() {
 // ── Unified Work Ledger change stream ──
 let workLedgerAuthority: ApiAuthority | undefined
 let workLedgerStream: StreamHandle | null = null
-let workLedgerRetryTimer: ReturnType<typeof setTimeout> | null = null
+let cancelWorkLedgerRetry: (() => void) | null = null
+let workLedgerRetryAttempts = 0
 let workLedgerWatchdog: ReturnType<typeof setTimeout> | undefined
 
 function clearWorkLedgerWatchdog() {
@@ -541,7 +557,7 @@ function dispatchMailboxRefresh(): void {
 function reconcileWorkLedgerSubscribers() {
   if (mailboxChangeHandlers.size + workLedgerChangeHandlers.size === 0) {
     closeWorkLedgerStream()
-  } else if (workLedgerAuthority && isApiAuthorityCurrent(workLedgerAuthority) && !workLedgerRetryTimer) {
+  } else if (workLedgerAuthority && isApiAuthorityCurrent(workLedgerAuthority) && !cancelWorkLedgerRetry) {
     startWorkLedgerSSE(workLedgerAuthority)
   }
 }
@@ -591,12 +607,16 @@ export function startWorkLedgerSSE(authority = captureApiAuthority()) {
     clearWorkLedgerWatchdog()
     workLedgerStream = null
     if (!current || !isApiAuthorityCurrent(authority)) return
-    const retry = setTimeout(() => {
-      if (workLedgerRetryTimer !== retry) return
-      workLedgerRetryTimer = null
-      if (isApiAuthorityCurrent(authority)) startWorkLedgerSSE(authority)
-    }, STREAM_RECONNECT_DELAY_MS)
-    workLedgerRetryTimer = retry
+    cancelWorkLedgerRetry?.()
+    cancelWorkLedgerRetry = scheduleStreamReconnect({
+      authority,
+      attempt: workLedgerRetryAttempts++,
+      baseDelayMs: STREAM_RECONNECT_DELAY_MS,
+      reconnect: () => {
+        cancelWorkLedgerRetry = null
+        if (isApiAuthorityCurrent(authority)) startWorkLedgerSSE(authority)
+      },
+    })
   }
   const armWatchdog = () => {
     if (handle !== workLedgerStream || !isApiAuthorityCurrent(authority)) return
@@ -612,7 +632,10 @@ export function startWorkLedgerSSE(authority = captureApiAuthority()) {
   const handle = transport.openStream(
     { path: "work-ledger/events", authority },
     {
-      onOpen: armWatchdog,
+      onOpen: () => {
+        if (isApiAuthorityCurrent(authority) && handle === workLedgerStream) workLedgerRetryAttempts = 0
+        armWatchdog()
+      },
       onEvent: (data) => {
         if (!isApiAuthorityCurrent(authority) || handle !== workLedgerStream) return
         let event: unknown
@@ -689,10 +712,9 @@ export function stopWorkLedgerSSE() {
 
 function closeWorkLedgerStream() {
   clearWorkLedgerWatchdog()
-  if (workLedgerRetryTimer) {
-    clearTimeout(workLedgerRetryTimer)
-    workLedgerRetryTimer = null
-  }
+  workLedgerRetryAttempts = 0
+  cancelWorkLedgerRetry?.()
+  cancelWorkLedgerRetry = null
   const handle = workLedgerStream
   workLedgerStream = null
   if (handle) handle.close("consumer-dispose")

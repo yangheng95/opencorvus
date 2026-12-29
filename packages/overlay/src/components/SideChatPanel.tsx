@@ -13,7 +13,9 @@ import { isComposerImeKeyboardEvent } from "../services/composer-keyboard"
 import {
   composerDraftText, composerQuotation, setComposerDraft, setComposerQuotation,
 } from "../services/composer-draft"
-import { isFormSubmitShortcut } from "../utils/keyboard"
+import { isFormSubmitShortcut, isPlainEscapeKey } from "../utils/keyboard"
+import { hasBlockingModalLayer } from "../utils/top-layer"
+import { closeSideChatSurface } from "../app/dock"
 import { formatErrorDetails } from "../services/diagnostics"
 import { reasoningEffortHint, reasoningEffortLabel } from "../services/reasoning-effort"
 import { pauseAutoScrollForReading } from "../utils/dom-utils"
@@ -111,7 +113,18 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
       : reasoningEffortHint(value)
 
   return (
-    <section class="side-chat-panel" aria-label={t("side_chat.title")}>
+    <section
+      class="side-chat-panel"
+      aria-label={t("side_chat.title")}
+      onKeyDown={(event) => {
+        if (event.defaultPrevented || isComposerImeKeyboardEvent(event)) return
+        if (!isPlainEscapeKey(event) || activeSlashQuery() || hasBlockingModalLayer()) return
+        const target = event.target instanceof HTMLElement ? event.target : null
+        if (target?.closest('[role="menu"], [role="listbox"], [data-expanded]')) return
+        event.preventDefault()
+        closeSideChatSurface()
+      }}
+    >
       <div class="side-chat-panel__header">
         <SelectControl<SideChatSession>
           options={sessions()}
@@ -456,6 +469,11 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
             onKeyDown={(event) => {
               if (event.defaultPrevented || isComposerImeKeyboardEvent(event)) return
               if (handleComposerSlashKeyDown(event, slashMenu)) return
+              if (isPlainEscapeKey(event) && !hasBlockingModalLayer()) {
+                event.preventDefault()
+                closeSideChatSurface()
+                return
+              }
               if (isFormSubmitShortcut(event, false)) {
                 event.preventDefault()
                 if (!submittedDraftAccepted()) void send()

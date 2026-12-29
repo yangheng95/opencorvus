@@ -15,6 +15,8 @@ import {
   type ProjectMarkup,
 } from "../services/project-html"
 import { formatErrorDetails } from "../utils/error-details"
+import { externalUrl } from "../utils/external-url"
+import { nativeOpen } from "../utils/native"
 import { projectWebResource } from "../utils/server-path"
 import type { ScriptImageKey } from "../utils/project-modules"
 import { localeTag, t } from "../utils/i18n"
@@ -122,10 +124,13 @@ export function WorkspaceHtmlPreview(props: WorkspaceHtmlPreviewProps) {
 }
 
 function WorkspaceHtmlPreviewEntry(props: WorkspaceHtmlPreviewProps) {
-  const [document, setDocument] = createSignal<string>()
+  const [mountedDoc, setMountedDoc] = createSignal<{ doc: string; gen: number }>()
+  const document = () => mountedDoc()?.doc
+  let frameGen = 0
   const [ready, setReady] = createSignal(false)
   const [loadingDependencies, setLoadingDependencies] = createSignal(false)
   const [pendingPage, setPendingPage] = createSignal<ProjectMarkup | "checking">()
+  const [externalLinkNotice, setExternalLinkNotice] = createSignal<{ href: string; openableUrl?: string }>()
   const [failure, setFailure] = createSignal<{ names: string[]; cause: unknown }>()
   const [retry, setRetry] = createSignal(0)
   let owner: FileEditorTarget | undefined
@@ -176,8 +181,13 @@ function WorkspaceHtmlPreviewEntry(props: WorkspaceHtmlPreviewProps) {
     postCurrentScheme()
   }))
 
+  function setDocument(next?: string) {
+    setMountedDoc(next !== undefined ? { doc: next, gen: ++frameGen } : undefined)
+  }
+
   function replaceDocument(page?: ProjectMarkup) {
     setPendingPage(undefined)
+    setExternalLinkNotice(undefined)
     textEdited = false
     savedScroll = undefined
     returnEntry = undefined
@@ -239,12 +249,36 @@ function WorkspaceHtmlPreviewEntry(props: WorkspaceHtmlPreviewProps) {
         setPendingPage(undefined)
         returnEntry = undefined
         for (const index of requested.keys()) releaseImage(index)
+        // If an unexpected frame navigation retired the document channel while
+        // the source page is still current, remount the original srcdoc cleanly.
+        if (!disposed && displayed) {
+          const currentPage = displayed
+          queueMicrotask(() => {
+            if (!disposed && displayed === currentPage && !channel) {
+              replaceDocument(currentPage)
+            }
+          })
+        }
       } else if (data?.textEdited === true) {
         textEdited = true
       } else if (data?.scroll && typeof data.scroll.x === "number" && typeof data.scroll.y === "number") {
         if (props.active && ready()) {
           savedScroll = { x: data.scroll.x, y: data.scroll.y }
         }
+      } else if (typeof data?.externalLink === "string") {
+        const { authority, target } = props
+        const current = () => channel === port && ready() && props.active && isApiAuthorityCurrent(authority) &&
+          owner?.directory === target.directory && owner.path === target.path
+        if (!current() || !frame?.isConnected) return
+        const href = data.externalLink.trim()
+        if (!href) return
+        let openableUrl: string | undefined
+        try {
+          openableUrl = externalUrl(href).href
+        } catch {
+          openableUrl = undefined
+        }
+        setExternalLinkNotice({ href, openableUrl })
       } else if (typeof data?.formAction === "string") {
         const source = selectedFileTarget()
         const { authority, target } = props
@@ -555,12 +589,59 @@ function WorkspaceHtmlPreviewEntry(props: WorkspaceHtmlPreviewProps) {
           </Feedback>
         )}
       </Show>
+      <Show when={props.active && ready() && externalLinkNotice()}>
+        {(notice) => (
+          <Feedback
+            class="file-editor-load-feedback"
+            tone="info"
+            data-ui="html-preview-external-link-notice"
+            actions={
+              <>
+                <Show when={notice().openableUrl}>
+                  {(url) => (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      tone="neutral"
+                      size="sm"
+                      data-ui="html-preview-open-external"
+                      onClick={() => void nativeOpen(url())}
+                    >
+                      {t("browser_preview.web.open_new_tab")}
+                    </Button>
+                  )}
+                </Show>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  tone="neutral"
+                  size="sm"
+                  data-ui="html-preview-dismiss-external"
+                  onClick={() => {
+                    setExternalLinkNotice(undefined)
+                    if (frame?.isConnected) {
+                      frame.focus({ preventScroll: true })
+                      channel?.postMessage("returnToLink")
+                    }
+                  }}
+                >
+                  {t("common.dismiss")}
+                </Button>
+              </>
+            }
+          >
+            {t("file_editor.preview_external_link", { url: notice().href })}
+          </Feedback>
+        )}
+      </Show>
       <Show when={props.active && !failure() && (!ready() || document() === undefined)}>
         <div class="file-editor-empty"><p>{t("common.loading")}</p></div>
       </Show>
-      <Show when={document() !== undefined}>
-        <iframe ref={mountFrame} class="file-editor-html-preview" inert={!props.active || !ready()} title={props.title} sandbox="allow-scripts allow-forms"
-          referrerPolicy="no-referrer" srcdoc={document()} onLoad={postCurrentScheme} />
+      <Show when={mountedDoc()} keyed>
+        {(mounted) => (
+          <iframe ref={mountFrame} class="file-editor-html-preview" inert={!props.active || !ready()} title={props.title} sandbox="allow-scripts allow-forms"
+            referrerPolicy="no-referrer" srcdoc={mounted.doc} onLoad={postCurrentScheme} />
+        )}
       </Show>
     </>
   )

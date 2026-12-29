@@ -2,6 +2,7 @@ import { createSignal } from "solid-js"
 import { isPlainObject } from "../utils/tool-payload-format"
 import { isApiAuthorityCurrent, type ApiAuthority } from "./api-state"
 import { STREAM_RECONNECT_DELAY_MS, StreamRejection, type StreamHandle } from "./host-transport"
+import { scheduleStreamReconnect } from "./stream-reconnect"
 import { getHostTransport } from "./host-transport-runtime"
 import type {
   RsiConversationMessage,
@@ -261,12 +262,19 @@ export function connectRsiConversationStream(
   let disposed = false
   let permanentFailure = false
   let handle: StreamHandle | undefined
-  let retry: ReturnType<typeof setTimeout> | undefined
+  let cancelRetry: (() => void) | undefined
+  let retryAttempts = 0
   const current = () => !disposed && isApiAuthorityCurrent(authority)
   function reconnect() {
     if (!current() || permanentFailure) return
     handlers.onConnection(false)
-    retry = setTimeout(connect, STREAM_RECONNECT_DELAY_MS)
+    cancelRetry?.()
+    cancelRetry = scheduleStreamReconnect({
+      authority,
+      attempt: retryAttempts++,
+      baseDelayMs: STREAM_RECONNECT_DELAY_MS,
+      reconnect: connect,
+    })
   }
   function connect() {
     if (!current() || permanentFailure) return
@@ -275,7 +283,10 @@ export function connectRsiConversationStream(
         { path: `global/rsi/conversations/${encodeURIComponent(correlationID)}/stream`, authority },
         {
           onOpen() {
-            if (current()) handlers.onConnection(true)
+            if (current()) {
+              retryAttempts = 0
+              handlers.onConnection(true)
+            }
           },
           onEvent(data) {
             if (!data || !data.trim() || !current()) return
@@ -325,7 +336,8 @@ export function connectRsiConversationStream(
   function dispose() {
     if (disposed) return
     disposed = true
-    clearTimeout(retry)
+    cancelRetry?.()
+    cancelRetry = undefined
     handle?.close("consumer-dispose")
   }
 }

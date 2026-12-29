@@ -8,6 +8,7 @@ import {
 } from "./api"
 import { getHostTransport } from "./host-transport-runtime"
 import { isMissingSessionStream, STREAM_RECONNECT_DELAY_MS, type StreamHandle } from "./host-transport"
+import { scheduleStreamReconnect } from "./stream-reconnect"
 import { AppLog } from "../utils/log"
 import { formatErrorDetails } from "../utils/error-details"
 import { sessionCommandBody } from "./chat"
@@ -131,7 +132,8 @@ export function connectSideChat(
   assertApiAuthorityCurrent(authority)
   let disposed = false
   let releaseReader: (() => void) | undefined
-  let retry: ReturnType<typeof setTimeout> | undefined
+  let cancelRetry: (() => void) | undefined
+  let retryAttempts = 0
   let connectionGeneration = 0
   const interactionFacts = new Map<string, InteractionData>()
   const publishPending = () => {
@@ -153,7 +155,7 @@ export function connectSideChat(
   }
   function connect() {
     if (!owns()) return
-    retry = undefined
+    cancelRetry = undefined
     const generation = ++connectionGeneration
     const current = () => generation === connectionGeneration && owns()
     let base: SubagentConversationTranscript | undefined
@@ -173,7 +175,15 @@ export function connectSideChat(
       if (reason) handle?.close(reason)
       if (!owns()) return
       if (terminal) disposed = true
-      else retry = setTimeout(connect, STREAM_RECONNECT_DELAY_MS)
+      else {
+        cancelRetry?.()
+        cancelRetry = scheduleStreamReconnect({
+          authority,
+          attempt: retryAttempts++,
+          baseDelayMs: STREAM_RECONNECT_DELAY_MS,
+          reconnect: connect,
+        })
+      }
       handlers.connection(false)
     }
     function retireMissingSession() {
@@ -248,6 +258,7 @@ export function connectSideChat(
               handlers.transcript(projectSubagentConversationLive(preparedConversation, live))
               base = preparedConversation
               if (!current()) return
+              retryAttempts = 0
               handlers.connection(true)
               if (!current()) return
               activity?.abort()
@@ -370,7 +381,8 @@ export function connectSideChat(
   connect()
   return () => {
     disposed = true
-    if (retry) clearTimeout(retry)
+    cancelRetry?.()
+    cancelRetry = undefined
     releaseReader?.()
   }
 }

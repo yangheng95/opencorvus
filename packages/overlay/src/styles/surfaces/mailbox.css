@@ -542,6 +542,41 @@
   -webkit-line-clamp: unset;
 }
 
+.mailbox-item__markdown {
+  white-space: normal;
+  font-size: var(--ui-font-body);
+  line-height: var(--ui-line-height-normal);
+}
+
+.mailbox-item__markdown > :first-child {
+  margin-top: 0;
+}
+
+.mailbox-item__markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.mailbox-item__markdown :is(h1, h2, h3, h4) {
+  margin: var(--ui-gap-xs) 0 var(--ui-gap-3xs);
+  color: var(--text);
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-strong);
+  line-height: var(--ui-line-height-tight);
+}
+
+.mailbox-item__markdown :is(p, ul, ol, pre, blockquote) {
+  margin: 0 0 var(--ui-gap-xs);
+}
+
+.mailbox-item__markdown :is(ul, ol) {
+  padding-left: var(--ui-gap-lg);
+}
+
+.mailbox-item__markdown code {
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+}
+
 .mailbox-item[data-expanded] .mailbox-item__main > .mailbox-item__body {
   display: none;
 }

@@ -183,10 +183,13 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
         const image = !link.hasAttribute("download") &&
           ["", "_self", "_blank"].includes((link.getAttribute("target") || "").toLowerCase())
           ? imageIndex(href) : undefined
-        if (!declared && image === undefined) return
         event.preventDefault()
         if (!event.isTrusted) return
         returnLink = { link, href }
+        if (!declared && image === undefined) {
+          port1.postMessage({ externalLink: href })
+          return
+        }
         if (declared && !images.get(image)?.value?.startsWith("data:image/")) port1.postMessage({ link: index })
         else port1.postMessage({ imageLink: image })
       })

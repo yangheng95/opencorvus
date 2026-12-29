@@ -29,7 +29,8 @@ import { runUserNavigation } from "./diagnostics"
 import { type EditorLocation } from "../services/lsp"
 import { ComposerCommandError } from "../services/composer-command"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
-import { restoreRightDockFocus } from "../utils/right-dock-focus"
+import { rememberRightDockCloseOpener, restoreRightDockFocus } from "../utils/right-dock-focus"
+import { closeRightDockTab } from "./dock-close"
 
 export { resetCenterWorkbenchToPrimaryPanel, closeRightDockTab, closeRightDockTabBatch } from "./dock-close"
 
@@ -43,9 +44,46 @@ export function requestSideChat(quotation?: Quotation, prompt?: string, sourceDr
       message: "side_chat.source_required",
     })
   }
+  const dock = typeof document !== "undefined" ? document.getElementById("rightDock") : null
+  const active = typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null
+  const activeOutsideDock = active && (!dock || !dock.contains(active)) ? active : null
+  if (quotation?.messageID) {
+    const escapedID = typeof CSS !== "undefined" && typeof CSS.escape === "function"
+      ? CSS.escape(quotation.messageID)
+      : quotation.messageID.replace(/["\\]/g, "\\$&")
+    rememberRightDockCloseOpener({
+      selector: `[data-quotation-message="${escapedID}"]`,
+      fallbackSelectors: ['[data-ui="open-side-chat"]', '[data-ui="chat-header-right-dock-toggle"]'],
+    })
+  } else if (activeOutsideDock && activeOutsideDock !== document.body && activeOutsideDock !== document.documentElement) {
+    rememberRightDockCloseOpener({
+      element: activeOutsideDock,
+      selector: activeOutsideDock.matches('[data-ui="open-side-chat"]') ? '[data-ui="open-side-chat"]' : undefined,
+      fallbackSelectors: ['[data-ui="open-side-chat"]', '[data-ui="chat-header-right-dock-toggle"]'],
+    })
+  } else if (!rightDockOpen()) {
+    rememberRightDockCloseOpener({
+      selector: '[data-ui="open-side-chat"]',
+      fallbackSelectors: ['[data-ui="chat-header-right-dock-toggle"]'],
+    })
+  }
   setSideChatRequest({ source, targetSessionID, selectionEpoch: boardStore.selectEpoch, intent: quotation || prompt?.trim() ? "fork" : "open", quotation, prompt, sourceDraft })
   showRightDockForExplicitAction()
   openRightDockSingleton("side-chat")
+}
+
+export function closeSideChatSurface(): void {
+  const tabs = rightDockTabs()
+  const sideChatTab = tabs.find((tab) => tab.panel === "side-chat")
+  if (!sideChatTab) {
+    if (rightDockOpen()) setRightDockVisible(false)
+    return
+  }
+  if (tabs.length <= 1) {
+    setRightDockVisible(false)
+    return
+  }
+  void closeRightDockTab(sideChatTab.id)
 }
 
 type RightDockReveal = (view: HTMLElement) => void

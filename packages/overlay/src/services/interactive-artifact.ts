@@ -4,6 +4,7 @@ import { apiJson, captureApiAuthority, isApiAuthorityCurrent, assertApiAuthority
 import { directoryScopedPath } from "./task-path"
 import { STREAM_RECONNECT_DELAY_MS, type StreamHandle } from "./host-transport"
 import { getHostTransport } from "./host-transport-runtime"
+import { scheduleStreamReconnect } from "./stream-reconnect"
 
 export type InteractiveArtifact = InteractiveArtifactReadSessionArtifactResponses[200]
 export type InteractiveArtifactPayload = InteractiveArtifact["payload"]
@@ -165,7 +166,8 @@ type SharedMcpAppEventStream = {
   handle: StreamHandle
   subscribers: Map<symbol, McpAppEventSubscriber>
   connectedEvent?: McpAppHostEvent
-  retry?: ReturnType<typeof setTimeout>
+  cancelRetry?: () => void
+  attempts: number
 }
 
 const sharedMcpAppEventStreams = new Map<string, SharedMcpAppEventStream>()
@@ -175,7 +177,7 @@ export function retireMcpAppEventStreams(): void {
   const previous = [...sharedMcpAppEventStreams.values()]
   sharedMcpAppEventStreams.clear()
   for (const owner of previous) {
-    clearTimeout(owner.retry)
+    owner.cancelRetry?.()
     owner.connectedEvent = undefined
     owner.handle.close("superseded")
     owner.subscribers.clear()
@@ -201,7 +203,7 @@ export function openMcpAppHostEventStream(input: {
   let shared = sharedMcpAppEventStreams.get(key)
   if (shared && !isApiAuthorityCurrent(shared.authority)) {
     sharedMcpAppEventStreams.delete(key)
-    clearTimeout(shared.retry)
+    shared.cancelRetry?.()
     shared.handle.close("superseded")
     shared = undefined
   }
@@ -211,6 +213,7 @@ export function openMcpAppHostEventStream(input: {
       authority,
       subscribers,
       handle: { close() {} },
+      attempts: 0,
     }
     const connect = () => {
       if (!isApiAuthorityCurrent(authority) || sharedMcpAppEventStreams.get(key) !== next) return
@@ -230,6 +233,9 @@ export function openMcpAppHostEventStream(input: {
           query: { directory },
         },
         {
+          onOpen() {
+            if (owns()) next.attempts = 0
+          },
           onEvent(data) {
             if (!owns()) return
             let event: McpAppHostEvent
@@ -254,7 +260,7 @@ export function openMcpAppHostEventStream(input: {
             closed = true
             next.connectedEvent = undefined
             if (info?.current === false || !isApiAuthorityCurrent(authority)) {
-              clearTimeout(next.retry)
+              next.cancelRetry?.()
               if (sharedMcpAppEventStreams.get(key) === next) sharedMcpAppEventStreams.delete(key)
               return
             }
@@ -263,8 +269,13 @@ export function openMcpAppHostEventStream(input: {
                 const error = new Error(`MCP App Host event stream closed: ${reason}`)
                 for (const subscriber of [...subscribers.values()]) notifySubscriber(subscriber, { error })
               }
-              clearTimeout(next.retry)
-              next.retry = setTimeout(connect, STREAM_RECONNECT_DELAY_MS)
+              next.cancelRetry?.()
+              next.cancelRetry = scheduleStreamReconnect({
+                authority,
+                attempt: next.attempts++,
+                baseDelayMs: STREAM_RECONNECT_DELAY_MS,
+                reconnect: connect,
+              })
             }
           },
         },
@@ -294,7 +305,7 @@ export function openMcpAppHostEventStream(input: {
       closed = true
       shared!.subscribers.delete(token)
       if (shared!.subscribers.size > 0) return
-      clearTimeout(shared!.retry)
+      shared!.cancelRetry?.()
       if (sharedMcpAppEventStreams.get(key) === shared) sharedMcpAppEventStreams.delete(key)
       shared!.handle.close(initiator)
     },
