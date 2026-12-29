@@ -1,4 +1,5 @@
 import { PortableInventory } from "@opencorvus-ai/util/portable-inventory"
+import { isWellFormedUnicode } from "@opencorvus-ai/util/text-decoding"
 import { isCanonicalProjectRelativePath } from "../project-path.js"
 import {
   EXPERT_SQUAD_ASSETS_DIRECTORY,
@@ -58,7 +59,14 @@ function collectPackageFileDiagnostics(
       diagnostics.push({ path: diagnosticPath, message: error instanceof Error ? error.message : String(error) })
       continue
     }
-    if (typeof content !== "string" && !(content instanceof Uint8Array)) {
+    if (typeof content === "string") {
+      if (!isWellFormedUnicode(content)) {
+        diagnostics.push({
+          path: diagnosticPath,
+          message: "must be well-formed Unicode without unpaired UTF-16 surrogates",
+        })
+      }
+    } else if (!(content instanceof Uint8Array)) {
       diagnostics.push({ path: diagnosticPath, message: "must be text or bytes" })
     }
     const slash = relativePath.indexOf("/")
@@ -107,6 +115,9 @@ function requiredPackageText(
   if (content === undefined) throw new Error(`${context}: missing required package file ${relativePath}`)
   let text: string
   if (typeof content === "string") {
+    if (!isWellFormedUnicode(content)) {
+      throw new Error(`${context}: required package file must be well-formed Unicode without unpaired UTF-16 surrogates: ${relativePath}`)
+    }
     text = content
   } else {
     try {

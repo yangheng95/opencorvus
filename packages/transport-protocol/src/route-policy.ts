@@ -58,6 +58,7 @@ export type RequestMethod = (typeof REQUEST_METHODS)[number]
 
 const TASK_RECORD_READ_ROUTE =
   /^\/task\/[^/]+(?:\/(?:status|bindings|progress|events|brief|board|transcript|operator-model-context|interactions|conversation(?:\/(?:board|history|events|session\/[^/]+))?))?$/
+const ATTACHMENT_READ_ROUTE = /^\/attachment\/[^/]+\/[^/]+(?:\/reference)?$/
 const CHANNEL_ATTACHMENT_PUBLIC_ROUTE = /^\/channel\/attachment\/[^/]+$/
 
 export function normalizedServerRoutePath(routePath: string): string {
@@ -75,6 +76,12 @@ export function isTaskRecordReadRoute(routePath: string, method?: string): boole
   const pathOnly = normalizedServerRoutePath(routePath)
   const routeMethod = normalizedServerRouteMethod(method)
   return routeMethod === "GET" && TASK_RECORD_READ_ROUTE.test(pathOnly)
+}
+
+export function routeAcceptsOptionalProjectDirectory(routePath: string, method?: string): boolean {
+  const pathOnly = normalizedServerRoutePath(routePath)
+  const routeMethod = normalizedServerRouteMethod(method)
+  return routeMethod === "GET" && (TASK_RECORD_READ_ROUTE.test(pathOnly) || ATTACHMENT_READ_ROUTE.test(pathOnly))
 }
 
 export function routeRequiresProjectDirectory(routePath: string, method?: string): boolean {
