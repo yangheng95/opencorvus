@@ -305,7 +305,7 @@ export namespace ACP {
       directory: string,
       sessionID?: string,
       messages?: readonly SessionMessageResponse[],
-      options?: { mutableOperation?: "session.prompt" | "session.set_mode" | "session.set_config_option" },
+      options?: { requireMutable?: boolean },
     ): Promise<AcpPrimarySurface> {
       return Instance.provide({
         directory,
@@ -318,7 +318,7 @@ export namespace ACP {
                   mapAcpSessionLookupError(sessionID, "session.get", error)
                 }
                 if (!data) throw new Error(`Session ${sessionID} identity response missing`)
-                if (options?.mutableOperation) assertAcpMutableSession(data, options.mutableOperation)
+                if (options?.requireMutable) assertAcpMutableSession(data, "session.prompt")
                 else assertAcpInteractiveSession(data, "session.prompt")
                 return data
               })
@@ -496,7 +496,7 @@ export namespace ACP {
           persisted.error ?? new Error(`Session not found: ${session.id}`),
         )
       }
-      assertAcpMutableSession(persisted.data, "session.set_config_option")
+      assertAcpMutableSession(persisted.data, "session.prompt")
       const providers = await this.sdk.config
         .providers({ directory: session.cwd }, { throwOnError: true })
         .then((x) => x.data!.providers)
@@ -532,9 +532,7 @@ export namespace ACP {
 
     async setSessionMode(params: SetSessionModeRequest): Promise<SetSessionModeResponse | void> {
       const session = this.sessionManager.get(parseAcpSessionID(params.sessionId))
-      const primarySurface = await this.loadPrimarySurface(session.cwd, session.id, undefined, {
-        mutableOperation: "session.set_mode",
-      })
+      const primarySurface = await this.loadPrimarySurface(session.cwd, session.id, undefined, { requireMutable: true })
       const availableModes = selectableAcpModes(primarySurface, session.modeId)
       if (!availableModes.some((mode) => mode.id === params.modeId)) {
         throw RequestError.invalidParams({
