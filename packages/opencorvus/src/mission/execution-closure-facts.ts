@@ -117,3 +117,59 @@ export function currentMissionExecutionClosureInTransaction(
 ): MissionExecutionClosure | undefined {
   return missionExecutionBoundaryInTransaction(db, sessionID)?.closure
 }
+
+export function findMissionExecutionCloseByRequestInTransaction(
+  db: Database.TxOrDb,
+  input: {
+    sessionID: string
+    missionID: string
+    source: z.infer<typeof MissionExecutionCloseSource>
+    requestID: string
+  },
+): Extract<MissionExecutionClosure, { state: "closing" | "closed" }> | undefined {
+  const events = ProtocolEventTable
+  const rows = db
+    .select()
+    .from(events)
+    .where(
+      and(
+        eq(events.aggregate_type, "session"),
+        eq(events.aggregate_id, input.sessionID),
+        eq(events.source, input.source),
+        inArray(events.type, [
+          MISSION_EXECUTION_CLOSURE_EVENT_TYPES.closing,
+          MISSION_EXECUTION_CLOSURE_EVENT_TYPES.closed,
+        ]),
+      ),
+    )
+    .orderBy(desc(events.seq))
+    .all()
+  let closingMatch: Extract<MissionExecutionClosure, { state: "closing" }> | undefined
+  for (const row of rows) {
+    const closure = closureFromEvent(ProtocolStore.projectEvent(row))
+    if (!closure || (closure.state !== "closing" && closure.state !== "closed")) continue
+    if (closure.missionID !== input.missionID || closure.requestID !== input.requestID) continue
+    if (closure.state === "closed") return closure
+    closingMatch ??= closure
+  }
+  if (!closingMatch) return undefined
+  const settledRow = db
+    .select()
+    .from(events)
+    .where(
+      and(
+        eq(events.aggregate_type, "session"),
+        eq(events.aggregate_id, input.sessionID),
+        eq(events.type, MISSION_EXECUTION_CLOSURE_EVENT_TYPES.closed),
+        eq(events.correlation_id, closingMatch.operationID),
+      ),
+    )
+    .orderBy(desc(events.seq))
+    .limit(1)
+    .get()
+  if (settledRow) {
+    const settled = closureFromEvent(ProtocolStore.projectEvent(settledRow))
+    if (settled?.state === "closed") return settled
+  }
+  return closingMatch
+}

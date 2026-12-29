@@ -100,6 +100,8 @@ export namespace LLM {
     globalScope?: boolean
     /** Override provider usage purpose (defaults to "session"). */
     usagePurpose?: import("@/usage/usage.sql").UsagePurpose
+    /** Immutable owning project identifier captured at stream admission so usage retains project scope even without session attribution or after physical session deletion. */
+    projectID?: string
     /** Omit session/agent usage attribution for cross-project global helper calls. */
     omitSessionAttribution?: boolean
   } & (
@@ -225,6 +227,7 @@ export namespace LLM {
       input.globalScope || !input.sessionID || !Identifier.isCanonical("session", input.sessionID)
         ? undefined
         : await Session.get(input.sessionID).catch(() => undefined)
+    const projectID = input.projectID ?? current?.projectID
     const parent =
       current?.parentID && Identifier.isCanonical("session", current.parentID)
         ? await Session.get(current.parentID).catch(() => undefined)
@@ -514,8 +517,9 @@ export namespace LLM {
           abortSignal: input.abort,
           usagePurpose: input.usagePurpose ?? "session",
           usageAttribution:
-            owner || input.activity?.id
+            projectID || owner || input.activity?.id
               ? {
+                  ...(projectID ? { projectID } : {}),
                   ...(owner ? { sessionID: owner, agentID: input.agentID } : {}),
                   ...(input.activity?.id ? { providerActivityID: input.activity.id } : {}),
                 }

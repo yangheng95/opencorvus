@@ -7,6 +7,7 @@ import {
 } from "@/capability/harness-projection"
 import type { Config } from "@/config/config"
 import { ConversationCapability } from "@/conversation/capability"
+import { HostSessionMcpRuntime } from "@/mcp/host-session-runtime"
 import { currentMissionExecutionClosure } from "@/mission/execution-closure"
 import { missionVisibleExpertSquadIDs, requireMissionSession } from "@/mission/session"
 import { InstanceLifecycleContext } from "@/project/instance-lifecycle-context"
@@ -16,8 +17,8 @@ import { claimAndAdmitSessionInbox } from "@/session/inbox-admission"
 import type { Message } from "@/session/message"
 import type { SessionRuntimeContract } from "@/session/runtime-contract"
 import { SessionWakeReason } from "@/session/wake-reason"
-import { canonicalDigestSource } from "@/util/canonical-digest"
-import { capabilityRef } from "@opencorvus-ai/util/capability-ref"
+import { canonicalDigestSource, compareCanonicalStrings } from "@/util/canonical-digest"
+import { capabilityRef, CapabilityRefCodec } from "@opencorvus-ai/util/capability-ref"
 
 function isInboxEligibleSession(session: Pick<Session.Info, "kind">): boolean {
   return session.kind === "assistant" || session.kind === "mission"
@@ -133,12 +134,14 @@ export async function resolveOccurrenceHarnessGrants(input: {
   if (ConversationCapability.isAgentID(input.agentID)) {
     return ConversationCapability.harnessGrants(input.agentID, {
       config: input.config,
+      sessionID: input.session.id,
       includeMcpTools: input.includeMcpTools,
     })
   }
   if (input.agentID === "mission" && input.session.kind === "mission") {
     return (await import("@/mission-skill/runtime")).MissionSkillRuntime.harnessGrants({
       agentID: input.agentID,
+      sessionID: input.session.id,
       sessionKind: input.session.kind,
       runtime: input.agent,
       config: input.config,
@@ -146,6 +149,8 @@ export async function resolveOccurrenceHarnessGrants(input: {
     })
   }
   const mcpServerRefs = input.includeMcpTools === false ? [] : Object.keys(input.config.mcp ?? {}).sort()
+  const attachedMcpServerRefs =
+    input.includeMcpTools === false ? [] : HostSessionMcpRuntime.attachedServerGrants(input.session.id)
   const toolIDs = [...AgentToolPool.visibleToolIDs(input.agent.tools)].sort()
   return createHarnessGrantSet({
     context: { kind: "conversation", agent_id: input.agentID },
@@ -153,6 +158,7 @@ export async function resolveOccurrenceHarnessGrants(input: {
       agent_id: input.agentID,
       tool_ids: toolIDs,
       mcp_server_refs: mcpServerRefs,
+      attached_mcp_server_refs: attachedMcpServerRefs.map(CapabilityRefCodec.encode).sort(compareCanonicalStrings),
     }).sha256,
     grants: [
       ...toolIDs.map((toolID) => {
@@ -171,6 +177,11 @@ export async function resolveOccurrenceHarnessGrants(input: {
           owner_ref: "mcp-config",
           local_ref: serverID,
         }),
+        access: "discover_execute" as const,
+        descendant_scope: ["mcp_tool" as const, "mcp_prompt" as const, "mcp_resource" as const],
+      })),
+      ...attachedMcpServerRefs.map((ref) => ({
+        ref,
         access: "discover_execute" as const,
         descendant_scope: ["mcp_tool" as const, "mcp_prompt" as const, "mcp_resource" as const],
       })),

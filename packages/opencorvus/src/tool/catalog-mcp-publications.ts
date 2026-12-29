@@ -224,10 +224,20 @@ export async function publishMcpCapabilities(
 
   if (caller === "conversation" || caller === "mission") {
     const attachedServers = HostSessionMcpRuntime.attachedServerNames(input.sessionID)
+    const authorizedAttachedServers = harnessGrants
+      ? attachedServers.filter((serverID) =>
+          discoverableGrantRefs.some(
+            (ref) =>
+              ref.kind === "mcp_server" &&
+              ref.owner_ref.startsWith("host-session-mcp:") &&
+              ref.local_ref === serverID,
+          ),
+        )
+      : attachedServers
     const assignedMcpServerRefs = discoverableGrantRefs
       .filter((ref) => ref.kind === "mcp_server" && ref.owner_ref === "mcp-config")
       .map((ref) => ref.local_ref)
-    assignedMcpServerRefs.push(...attachedServers)
+    assignedMcpServerRefs.push(...authorizedAttachedServers)
     const ownerDirectory = await readOwner("project-config", () =>
       EffectiveConfig.capabilityProjectDirectory({ sessionID: input.sessionID }),
     )

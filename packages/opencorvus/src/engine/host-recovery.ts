@@ -13,7 +13,8 @@ import { findTask, listRecoverableTaskIDs } from "./store"
 import { taskRootDirectory } from "./task-directory"
 import { listGlobalMissionProcessRecoveryCandidates } from "@/mission/session"
 import { recoverMissionProcessSession } from "@/mission/process-recovery"
-import { currentMissionExecutionClosure, resumeMissionExecutionClosure } from "@/mission/execution-closure"
+import { currentMissionExecutionClosure, MissionExecutionClosingError, resumeMissionExecutionClosure } from "@/mission/execution-closure"
+import { currentControlLease } from "./control-lease"
 import { resumeMissionDeleteRetention } from "@/mission/retention"
 import { currentMissionDeleteRetentionIntent } from "@/mission/retention-facts"
 import { listPendingSchedulerProjectIDs } from "@/protocol/delivery"
@@ -138,22 +139,51 @@ function discoverStartedTaskExecutionDirectories(input?: {
   return { directories, failures }
 }
 
-async function reconcileMissionRetention(sessionID: string): Promise<boolean> {
+async function reconcileMissionRetention(sessionID: string): Promise<TaskControlScanResult | undefined> {
   const deleteIntent = currentMissionDeleteRetentionIntent(sessionID)
   if (deleteIntent) {
-    await resumeMissionDeleteRetention({ sessionID, projectID: Instance.project.id })
-    return true
+    try {
+      await resumeMissionDeleteRetention({ sessionID, projectID: Instance.project.id })
+    } catch (error) {
+      if (MissionExecutionClosingError.isInstance(error)) {
+        const ownerExpiresAt = currentControlLease("lifecycle", `mission:${sessionID}`)?.expires_at
+        log.debug("mission delete retention deferred to live lifecycle owner", {
+          sessionID,
+          missionID: error.data.missionID,
+          operationID: error.data.operationID,
+          closureEventID: error.data.closureEventID,
+        })
+        return { activated: 0, ...(ownerExpiresAt !== undefined ? { wakeAt: ownerExpiresAt } : {}) }
+      }
+      throw error
+    }
+    return { activated: 0 }
   }
   const closure = currentMissionExecutionClosure(sessionID)
   if (closure?.state === "closing") {
-    await resumeMissionExecutionClosure({ sessionID })
-    return true
+    try {
+      await resumeMissionExecutionClosure({ sessionID })
+    } catch (error) {
+      if (MissionExecutionClosingError.isInstance(error)) {
+        const ownerExpiresAt = currentControlLease("lifecycle", `mission:${sessionID}`)?.expires_at
+        log.debug("mission closure deferred to live lifecycle owner", {
+          sessionID,
+          missionID: error.data.missionID,
+          operationID: error.data.operationID,
+          closureEventID: error.data.closureEventID,
+        })
+        return { activated: 0, ...(ownerExpiresAt !== undefined ? { wakeAt: ownerExpiresAt } : {}) }
+      }
+      throw error
+    }
+    return { activated: 0 }
   }
-  return closure?.state === "closed"
+  return closure?.state === "closed" ? { activated: 0 } : undefined
 }
 
 async function scanMissionExecution(sessionID: string): Promise<TaskControlScanResult> {
-  if (await reconcileMissionRetention(sessionID)) return { activated: 0 }
+  const retention = await reconcileMissionRetention(sessionID)
+  if (retention) return retention
 
   const recovered = await Database.runOutsideContext(() => Instance.tryProvideActive({
     directory: Instance.directory,
@@ -174,7 +204,10 @@ async function scanMissionExecution(sessionID: string): Promise<TaskControlScanR
       sessionID,
       status: recovered.status,
     })
-    return { activated: 0 }
+    return {
+      activated: 0,
+      ...(recovered.status === "owned" ? { wakeAt: recovered.ownerExpiresAt } : {}),
+    }
   }
   if (recovered.status === "closure_settled") {
     log.info("mission process recovery closure settled", {

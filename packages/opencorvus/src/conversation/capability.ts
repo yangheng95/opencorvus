@@ -5,6 +5,7 @@ import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
 import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
 import { MCP } from "@/mcp"
+import { HostSessionMcpRuntime } from "@/mcp/host-session-runtime"
 import { skillDisabledReason, skillLoaderAvailable } from "@/skill/eligibility"
 import { SkillManager } from "@/skill/manager"
 import { withSkillCatalogReferenceRead } from "@/skill/reference-lock"
@@ -495,6 +496,7 @@ export namespace ConversationCapability {
     agentID: ConversationAgentID,
     input?: {
       config?: Config.Info
+      sessionID?: string
       executionToolIDs?: Iterable<string>
       executionMcpToolRefs?: Iterable<CapabilityRef>
       skillRefs?: Iterable<string>
@@ -505,6 +507,13 @@ export namespace ConversationCapability {
     const agent = await PrimaryAssistantRegistry.get(agentID, { config })
     const selectedMcpServerRefs =
       input?.includeMcpTools === false ? [] : (await resolveEffectiveMcpServers({ config, agentID })).effective_server_refs
+    const disabledMcpSet = new Set(declared(config, agentID).mcp_servers.disabled)
+    const attachedMcpServerRefs =
+      input?.includeMcpTools === false || !input?.sessionID
+        ? []
+        : HostSessionMcpRuntime.attachedServerGrants(input.sessionID).filter(
+            (ref) => !disabledMcpSet.has(ref.local_ref),
+          )
     const mcpToolRefs = [...(input?.executionMcpToolRefs ?? [])]
     for (const ref of mcpToolRefs) {
       if (ref.kind !== "mcp_tool") throw new Error(`Conversation MCP Tool Harness received ${ref.kind} reference.`)
@@ -545,6 +554,7 @@ export namespace ConversationCapability {
         tool_ids: [...toolIDs].sort(compareCanonicalStrings),
         skill_refs: skillCapabilityRefs.map(CapabilityRefCodec.encode).sort(compareCanonicalStrings),
         mcp_server_refs: [...selectedMcpServerRefs].sort(compareCanonicalStrings),
+        attached_mcp_server_refs: attachedMcpServerRefs.map(CapabilityRefCodec.encode).sort(compareCanonicalStrings),
         mcp_tool_refs: mcpToolRefs.map(CapabilityRefCodec.encode).sort(compareCanonicalStrings),
       }).sha256,
       grants: [
@@ -555,6 +565,11 @@ export namespace ConversationCapability {
         ...skillCapabilityRefs.map((ref) => ({ ref, access: "discover_execute" as const })),
         ...selectedMcpServerRefs.map((ref) => ({
           ref: capabilityRef({ kind: "mcp_server", source: "project", owner_ref: "mcp-config", local_ref: ref }),
+          access: "discover_execute" as const,
+          descendant_scope: ["mcp_tool" as const, "mcp_prompt" as const, "mcp_resource" as const],
+        })),
+        ...attachedMcpServerRefs.map((ref) => ({
+          ref,
           access: "discover_execute" as const,
           descendant_scope: ["mcp_tool" as const, "mcp_prompt" as const, "mcp_resource" as const],
         })),

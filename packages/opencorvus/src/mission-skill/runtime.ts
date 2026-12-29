@@ -10,7 +10,8 @@ import {
   type HarnessGrantSet,
 } from "@/capability/harness-projection"
 import { capabilityRef, CapabilityRefCodec } from "@opencorvus-ai/util/capability-ref"
-import { canonicalDigestSource } from "@/util/canonical-digest"
+import { canonicalDigestSource, compareCanonicalStrings } from "@/util/canonical-digest"
+import { HostSessionMcpRuntime } from "@/mcp/host-session-runtime"
 import type { Config } from "@/config/config"
 
 export namespace MissionSkillRuntime {
@@ -118,6 +119,7 @@ export namespace MissionSkillRuntime {
 
   export async function harnessGrants(input: {
     agentID: string
+    sessionID?: string
     sessionKind: string
     runtime: SessionAgentRuntime
     config: Config.Info
@@ -132,11 +134,16 @@ export namespace MissionSkillRuntime {
       availableToolNames: input.availableToolNames ?? toolIDs,
     })
     const mcpServerRefs = input.includeMcpTools === false ? [] : Object.keys(input.config.mcp ?? {}).sort()
+    const attachedMcpServerRefs =
+      input.includeMcpTools === false || !input.sessionID
+        ? []
+        : HostSessionMcpRuntime.attachedServerGrants(input.sessionID)
     return createHarnessGrantSet({
       context: { kind: "mission" },
       owner_revision: canonicalDigestSource("mission-harness-grants-v2", {
         tool_ids: [...toolIDs].sort(),
         mcp_server_refs: mcpServerRefs,
+        attached_mcp_server_refs: attachedMcpServerRefs.map(CapabilityRefCodec.encode).sort(compareCanonicalStrings),
         skills: surface.skills.map((skill) => [skill.name, skill.description, skill.enabled, skill.reason ?? null]),
       }).sha256,
       grants: [
@@ -155,6 +162,11 @@ export namespace MissionSkillRuntime {
             owner_ref: "mcp-config",
             local_ref: serverID,
           }),
+          access: "discover_execute" as const,
+          descendant_scope: ["mcp_tool" as const, "mcp_prompt" as const, "mcp_resource" as const],
+        })),
+        ...attachedMcpServerRefs.map((ref) => ({
+          ref,
           access: "discover_execute" as const,
           descendant_scope: ["mcp_tool" as const, "mcp_prompt" as const, "mcp_resource" as const],
         })),

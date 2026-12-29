@@ -39,6 +39,7 @@ import type { SessionWake } from "@/session/wake"
 import { MissionExecutionCloseProvenance } from "./execution-closure-schema"
 import {
   currentMissionExecutionClosureInTransaction,
+  findMissionExecutionCloseByRequestInTransaction,
   type MissionExecutionClosure,
 } from "./execution-closure-facts"
 import {
@@ -249,10 +250,35 @@ export async function closeMissionExecutionOperation(input: {
   source: "mission.abort" | "mission.delete" | "mission.archive"
   expectedArchivedAt?: number
   requestID: string
+  idempotent?: boolean
   provenance: z.input<typeof MissionExecutionCloseProvenance>
   signal?: AbortSignal
 }): Promise<MissionExecutionClosure> {
   const { closing, projectOwner } = Database.immediateTransaction((db) => {
+    if (input.idempotent) {
+      const prior = findMissionExecutionCloseByRequestInTransaction(db, {
+        sessionID: input.sessionID,
+        missionID: input.missionID,
+        source: input.source,
+        requestID: input.requestID,
+      })
+      if (prior) {
+        if (prior.state === "closed") {
+          return { closing: prior, projectOwner: undefined }
+        }
+        const currentForPrior = currentMissionExecutionClosureInTransaction(db, input.sessionID)
+        if (currentForPrior?.state !== "closing" || currentForPrior.operationID !== prior.operationID) {
+          return { closing: prior, projectOwner: undefined }
+        }
+        const ownerForPrior = db
+          .select({ projectID: SessionTable.project_id, directory: SessionTable.directory })
+          .from(SessionTable)
+          .where(eq(SessionTable.id, input.sessionID))
+          .get()
+        if (!ownerForPrior) throw new NotFoundError({ message: `Mission Session not found: ${input.sessionID}` })
+        return { closing: prior, projectOwner: ownerForPrior }
+      }
+    }
     assertSessionArchiveTarget(db, input.sessionID, input.expectedArchivedAt)
     const current = currentMissionExecutionClosureInTransaction(db, input.sessionID)
     if (current && current.missionID !== input.missionID) {
@@ -278,7 +304,8 @@ export async function closeMissionExecutionOperation(input: {
     return { closing, projectOwner }
   })
   if (closing.state === "closed") return closing
-  if (!projectOwner || closing.state !== "closing") throw new Error("Mission close has no canonical Project owner.")
+  if (!projectOwner) return closing
+  if (closing.state !== "closing") throw new Error("Mission close has no canonical Project owner.")
   return runWithIndependentProjectIdentity({
     directory: projectOwner.directory,
     fn: () => {

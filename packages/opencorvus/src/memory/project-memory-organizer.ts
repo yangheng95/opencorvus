@@ -687,6 +687,7 @@ export namespace ProjectMemoryOrganizer {
             agentID: "memory",
             agent: sessionRuntimeFromNativeAgent(helper),
             requestID,
+            projectID,
             usagePurpose: "project_memory",
             omitSessionAttribution: true,
             system: [],

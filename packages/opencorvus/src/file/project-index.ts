@@ -1,8 +1,36 @@
+import { NamedError } from "@opencorvus-ai/util/error"
+import z from "zod"
 import { resolveProjectIndexRuntime } from "../runtime/project-index"
 import { ProcessSupervisor } from "../shell/process-supervisor"
 import { Filesystem } from "../util/filesystem"
 
 export type ProjectIndex = { files: string[]; dirs: string[] }
+
+export const ProjectIgnorePolicyError = NamedError.create(
+  "ProjectIgnorePolicyError",
+  z.object({
+    root: z.string(),
+    detail: z.string(),
+    message: z.string(),
+  }),
+)
+
+function parseIgnorePolicyDiagnostic(diagnostic: string): { root: string; detail: string } {
+  const rootMatch = /\broot="((?:\\.|[^"\\])*)"/.exec(diagnostic)
+  const detailMatch = /\bdetail="((?:\\.|[^"\\])*)"/.exec(diagnostic)
+  const unescape = (raw: string | undefined, fallback: string) => {
+    if (raw === undefined) return fallback
+    try {
+      return JSON.parse(`"${raw}"`) as string
+    } catch {
+      return raw
+    }
+  }
+  return {
+    root: unescape(rootMatch?.[1], "."),
+    detail: unescape(detailMatch?.[1], diagnostic),
+  }
+}
 
 // Includes the tag byte, excludes the NUL terminator. This accommodates
 // even a full Windows extended-length path encoded as UTF-8.
@@ -88,6 +116,16 @@ export async function readProjectIndex(cwd: string, signal?: AbortSignal): Promi
     const [code, diagnostic] = await Promise.all([process.exited, stderr, process.outputSettled])
     signal?.throwIfAborted()
     if (code !== 0) {
+      if (code === 3) {
+        const parsed = parseIgnorePolicyDiagnostic(diagnostic)
+        throw new ProjectIgnorePolicyError({
+          root: parsed.root,
+          detail: parsed.detail,
+          message: parsed.detail
+            ? `Invalid workspace ignore policy: ${parsed.detail}`
+            : "Invalid workspace ignore policy",
+        })
+      }
       throw new Error(`Project index failed with code ${code}${diagnostic ? `: ${diagnostic}` : ""}`)
     }
   } catch (error) {

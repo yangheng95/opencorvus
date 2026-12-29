@@ -40,9 +40,9 @@ export function streamText<
     maxRetries?: never
     streamRetries?: never
     usagePurpose?: UsagePurpose
-    /** Session/Agent/Activity that owns this Provider call, so the usage ledger can be grouped by
-     *  worker and linked directly to its physical attempt. */
-    usageAttribution?: { sessionID?: string; agentID?: string; providerActivityID?: string }
+    /** Project/Session/Agent/Activity that owns this Provider call, so the usage ledger can be grouped by
+     *  project and worker and linked directly to its physical attempt even after physical session deletion. */
+    usageAttribution?: { projectID?: string; sessionID?: string; agentID?: string; providerActivityID?: string }
     onUsageRecorded?: Parameters<typeof import("@/usage").UsageLedger.record>[0]["onRecorded"]
     reservationForStep?: (step: number) => string | undefined
   },
@@ -81,6 +81,7 @@ export function streamText<
             tokens: normalized.tokens,
             costUSD: normalized.cost,
             billing: normalized.billing,
+            projectID: usageAttribution?.projectID,
             sessionID: usageAttribution?.sessionID,
             agentID: usageAttribution?.agentID,
             providerActivityID: usageAttribution?.providerActivityID,

@@ -1,5 +1,6 @@
 import { sessionExecution } from "@/application/execution"
 import { Bus } from "@/bus"
+import { deleteSessionPeerChangesInTransaction } from "@/bus/peer-change"
 import z from "zod"
 import { Identifier } from "../id/id"
 import { Database, NotFoundError, eq, and, inArray, sql } from "../storage/db"
@@ -311,6 +312,7 @@ export function deleteExactTreeInProject(
       .where(and(eq(SessionTable.project_id, input.projectID), inArray(SessionTable.id, sessionIDs)))
       .returning({ id: SessionTable.id, directory: SessionTable.directory })
       .all()
+    deleteSessionPeerChangesInTransaction(tx, { projectID: input.projectID, sessionIDs })
     for (const row of deleted) deletedDirs.set(row.id, row.directory)
     input.observePage?.({ stage: "delete", inputCount: sessionIDs.length, rowCount: deleted.length })
     deletedCount += deleted.length

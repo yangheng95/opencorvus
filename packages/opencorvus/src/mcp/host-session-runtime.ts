@@ -71,6 +71,21 @@ export namespace HostSessionMcpRuntime {
     return attachments(sessionID).map(([, entry]) => entry.attachment!.key)
   }
 
+  export function attachedServerGrants(sessionID: string): readonly CapabilityRef[] {
+    return Object.freeze(
+      attachments(sessionID)
+        .map(([, entry]) =>
+          capabilityRef({
+            kind: "mcp_server",
+            source: "project",
+            owner_ref: catalogOwnerRef(entry.owner.catalogSnapshot().owner_id),
+            local_ref: entry.attachment!.key,
+          }),
+        )
+        .sort((left, right) => compareCanonicalStrings(left.local_ref, right.local_ref)),
+    )
+  }
+
   /** Only the initializing command catalog sees the staged inventory. Publish
    * the complete set and logical ACP state in one synchronous commit. */
   export async function attachSessionServers(

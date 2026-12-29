@@ -95,6 +95,8 @@ export const ChildSessionConfigError = NamedError.create(
   }),
 )
 
+import { ArchivedSessionMutationError } from "./archive-target"
+
 export function assertConfigurableRoot(session: Info): void {
   if (session.parentID) {
     throw new ChildSessionConfigError({
@@ -167,14 +169,25 @@ type PreparedConfigOverlayMerge = {
  * overlay inside the transaction, so a prepared merge that lost a race
  * fails the caller's whole transaction instead of committing a stale view.
  */
+function assertMutableConfigOverlaySession(session: Info, rejectArchived?: boolean): void {
+  if (!rejectArchived || session.time.archived === undefined) return
+  throw new ArchivedSessionMutationError({
+    sessionID: session.id,
+    archivedAt: session.time.archived,
+    message: `Session ${session.id} is archived and cannot be modified until restored`,
+  })
+}
+
 export async function prepareConfigOverlayMergeInProject(input: {
   sessionID: string
   projectID: string
   patch: Config.Overlay | ((current: Readonly<Config.Overlay>) => Config.Overlay)
   validate?: ValidateOverlay
+  rejectArchived?: boolean
 }): Promise<PreparedConfigOverlayMerge> {
       const initialSession = Database.use((db) => readLiveInTransaction(db, input))
       assertConfigurableRoot(initialSession)
+      assertMutableConfigOverlaySession(initialSession, input.rejectArchived)
       const current = Config.parseStoredOverlay(initialSession.metadata?.configOverlay)
       const owningProject = Project.get(input.projectID)
       if (!owningProject) throw new NotFoundError({ message: `Project not found: ${input.projectID}` })
@@ -242,6 +255,7 @@ export async function prepareConfigOverlayMergeInProject(input: {
         if (!row) throw new NotFoundError({ message: `Session not found: ${input.sessionID}` })
         const session = fromRow(row)
         assertConfigurableRoot(session)
+        assertMutableConfigOverlaySession(session, input.rejectArchived)
         if (security) {
           const execution = SessionPromptOwner.activeExecutionForObservedOwnerInTransaction(db, session.id, observed)
           if (!execution.stable || execution.active) {
@@ -292,7 +306,10 @@ export async function prepareConfigOverlayMergeInProject(input: {
       }
 }
 
-const ProjectOverlayInput = MergeConfigOverlayInput.extend({ projectID: z.string().min(1) })
+const ProjectOverlayInput = MergeConfigOverlayInput.extend({
+  projectID: z.string().min(1),
+  rejectArchived: z.boolean().optional(),
+})
 
 export async function mergeConfigOverlayInProject(raw: z.input<typeof ProjectOverlayInput>, validate?: ValidateOverlay) {
   const input = ProjectOverlayInput.parse(raw)

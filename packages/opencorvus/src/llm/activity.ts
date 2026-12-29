@@ -361,9 +361,10 @@ export async function withLLMActivity<T>(
           cls === "idle" && lastHeartbeat?.kind === "first-byte"
             ? (policy.maxRetries.first_byte ?? configuredCap)
             : configuredCap
+        const attemptsStarted = attempt + 1
         if (!policy.isRetryable(cls) || attempt >= cap) {
           emitTerminal("failed", cls, err)
-          throw new LLMActivityError(cls, attempt, err)
+          throw new LLMActivityError(cls, attemptsStarted, err)
         }
 
         const providerRetryAfterMs = ProviderError.parseProviderRetryDelayMs({
@@ -380,9 +381,9 @@ export async function withLLMActivity<T>(
           emitTerminal("failed", cls, err)
           throw new LLMActivityError(
             cls,
-            attempt,
+            attemptsStarted,
             err,
-            `LLMActivity failed cls=${cls} attempts=${attempt}: provider requested retry after ${providerRetryAfterMs}ms, exceeding remaining budget ${remainingBeforeRetry}ms`,
+            `LLMActivity failed cls=${cls} attempts=${attemptsStarted}: provider requested retry after ${providerRetryAfterMs}ms, exceeding remaining budget ${remainingBeforeRetry}ms`,
           )
         }
 
@@ -415,7 +416,7 @@ export async function withLLMActivity<T>(
           } catch (retryBoundaryError) {
             requireBudget()
             emitTerminal("failed", cls, retryBoundaryError)
-            throw new LLMActivityError(cls, attempt, retryBoundaryError)
+            throw new LLMActivityError(cls, attemptsStarted, retryBoundaryError)
           }
         }
 

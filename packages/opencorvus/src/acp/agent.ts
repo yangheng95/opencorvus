@@ -10,6 +10,8 @@ import { Command } from "@/command"
 import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
 import { LoadAPIKeyError } from "ai"
+import fuzzysort from "fuzzysort"
+import { Provider } from "@/provider/provider"
 import type { OpenCorvusClient, SessionMessageResponse } from "@opencorvus-ai/sdk"
 import { log, sendUsageUpdate } from "./agent-usage"
 import { effectiveAcpSelection, resolveAcpPrimaryMode, resolvePersistedAcpPrimaryMode, decodeAcpSessionListCursor, parseAcpAbsoluteCwd, parseAcpSessionID, type AcpSessionListCursor, type AcpPrimarySurface, buildAvailableModels, modelVariants, selectableAcpModes, modelConfigOptions, buildVariantMeta } from "./agent-options"
@@ -527,6 +529,33 @@ export namespace ACP {
         const availableModels = buildAvailableModels(providers)
         const selection = availableModels.get(params.value)
         if (!selection) {
+          const slash = params.value.indexOf("/")
+          if (slash > 0 && slash < params.value.length - 1) {
+            const lastSlash = params.value.lastIndexOf("/")
+            const basePrefix = lastSlash > slash ? params.value.slice(0, lastSlash) : undefined
+            if (!basePrefix || !availableModels.has(basePrefix)) {
+              const parsed = Provider.parseModel(params.value)
+              const provider = providers.find((entry) => entry.id === parsed.providerID)
+              const candidates = provider
+                ? Object.keys(provider.models)
+                : providers.map((entry) => entry.id)
+              const suggestions = fuzzysort
+                .go(provider ? parsed.modelID : parsed.providerID, candidates, { limit: 3, threshold: -10000 })
+                .map((match) => match.target)
+              const mapped = mapAcpInvalidParamsError(
+                new Provider.ModelNotFoundError({
+                  providerID: parsed.providerID,
+                  modelID: parsed.modelID,
+                  suggestions,
+                }),
+                {
+                  configId: params.configId,
+                  value: params.value,
+                },
+              )
+              if (mapped) throw mapped
+            }
+          }
           throw RequestError.invalidParams({ configId: params.configId, value: params.value })
         }
         const explicitVariant = selection.variant ?? null

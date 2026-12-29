@@ -26,6 +26,21 @@ export function recordPeerChange(
   `)
 }
 
+export function deleteSessionPeerChangesInTransaction(
+  db: Database.TxOrDb,
+  input: { projectID: string; sessionIDs: readonly string[] },
+): void {
+  if (input.sessionIDs.length === 0) return
+  db.run(sql`
+    DELETE FROM session_peer_change
+    WHERE project_id = ${input.projectID}
+      AND session_id IN (${sql.join(
+        input.sessionIDs.map((sessionID) => sql`${sessionID}`),
+        sql`, `,
+      )})
+  `)
+}
+
 export function peerMessageReader(scope: "assistant" | Project) {
   const epoch = Database.physicalConnectionEpoch()
   // AUTOINCREMENT advances on both inserts and coalescing upserts. Physical

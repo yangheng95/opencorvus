@@ -136,6 +136,7 @@ async function closeMissionExecution(
   provenance: TaskCancellationRequestBodyValue,
   signal?: AbortSignal,
   expectedArchivedAt?: number,
+  idempotent?: boolean,
 ) {
   return closeMissionExecutionOperation({
     expectedArchivedAt,
@@ -143,6 +144,7 @@ async function closeMissionExecution(
     sessionID: session.id,
     source: handle,
     requestID,
+    idempotent,
     provenance: { kind: "request", surface: provenance.surface, reason: provenance.reason },
     signal,
   })
@@ -215,11 +217,20 @@ export function MissionRoutes() {
         const session = await missionRouteSession(missionID)
         const body = c.req.valid("json")
         const { archived } = body
-        const requestID = resolveRequestID(c)
+        const explicitRequestID = resolveIdempotentRequestID(c)
+        const requestID = explicitRequestID ?? resolveRequestID(c)
         let updated: Awaited<ReturnType<typeof Session.get>> | undefined
         while (!updated) {
           const closure = archived
-            ? await closeMissionExecution(session, "mission.archive", requestID, body, c.req.raw.signal)
+            ? await closeMissionExecution(
+                session,
+                "mission.archive",
+                requestID,
+                body,
+                c.req.raw.signal,
+                undefined,
+                Boolean(explicitRequestID),
+              )
             : currentMissionExecutionClosure(session.id)
           if (archived && (!closure || closure.state !== "closed")) {
             throw new MissionSessionAuthorityError({
@@ -273,12 +284,15 @@ export function MissionRoutes() {
       validator("json", TaskCancellationRequestBody),
       async (c) => {
         const session = await missionRouteSession(c.req.valid("param").missionID)
+        const explicitRequestID = resolveIdempotentRequestID(c)
         await closeMissionExecution(
           session,
           "mission.abort",
-          resolveRequestID(c),
+          explicitRequestID ?? resolveRequestID(c),
           c.req.valid("json"),
           c.req.raw.signal,
+          undefined,
+          Boolean(explicitRequestID),
         )
         return c.json(true)
       },
@@ -336,9 +350,18 @@ export function MissionRoutes() {
         if (session.projectID !== project.id) throw new NotFoundError({ message: `Mission not found: ${missionID}` })
         const expectedArchivedAt = query.expectedArchivedAt ?? body.expectedArchivedAt
         assertArchiveTarget(expectedArchivedAt, session.time.archived)
-        const requestID = resolveRequestID(c)
+        const explicitRequestID = resolveIdempotentRequestID(c)
+        const requestID = explicitRequestID ?? resolveRequestID(c)
         while (true) {
-          const closure = await closeMissionExecution(session, "mission.delete", requestID, body, c.req.raw.signal, expectedArchivedAt)
+          const closure = await closeMissionExecution(
+            session,
+            "mission.delete",
+            requestID,
+            body,
+            c.req.raw.signal,
+            expectedArchivedAt,
+            Boolean(explicitRequestID),
+          )
           if (closure.state !== "closed") throw new Error(`Mission ${missionID} delete close did not settle`)
           const requested = await requestMissionDeleteRetention({
             expectedArchivedAt,

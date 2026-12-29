@@ -300,7 +300,7 @@ export function SessionQueryRoutes() {
           return c.json(badRequestBody("Session security requires an active standalone assistant root"), 400)
         }
         const { session, effective } = await withSessionConfigReferences(() =>
-          Session.mergeConfigOverlayInProject({ sessionID, projectID, patch }, async (base, config) => {
+          Session.mergeConfigOverlayInProject({ sessionID, projectID, patch, rejectArchived: true }, async (base, config) => {
             await validateSessionConfigBase(base)
             await validateConfigModelReferences(config, "configOverlay", "project", !!patch.variant)
             try {

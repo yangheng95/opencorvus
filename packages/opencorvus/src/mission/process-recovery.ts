@@ -487,16 +487,28 @@ export async function recoverMissionProcessSession(
       if (receipt.messageID !== identity.wakeMessageID) {
         throw new Error(`Mission process recovery wake identity changed for ${sessionID}`)
       }
-      await receipt.activation
-      // Recovery bounds the handoff to a physical Prompt owner. Once admitted,
-      // ordinary execution activity governs the reply's lifetime; caller and
-      // lease cancellation remain connected through this same signal.
-      deadline.signal.throwIfAborted()
-      deadline.clearTimeout()
-      const completion = await receipt.completion
-      deadline.signal.throwIfAborted()
-      if (!completion.ok) {
-        throw new Error(`Mission process recovery wake ${identity.wakeMessageID} failed: ${completion.error}`)
+      try {
+        await receipt.activation
+        // Recovery bounds the handoff to a physical Prompt owner. Once admitted,
+        // ordinary execution activity governs the reply's lifetime; caller and
+        // lease cancellation remain connected through this same signal.
+        deadline.signal.throwIfAborted()
+        deadline.clearTimeout()
+        const completion = await receipt.completion
+        deadline.signal.throwIfAborted()
+        if (!completion.ok) {
+          const currentClosure = currentMissionExecutionClosure(sessionID)
+          if (currentClosure?.state === "closing" || currentClosure?.state === "closed") {
+            return { status: "closure_settled", sessionID, closureEventID: currentClosure.eventID }
+          }
+          throw new Error(`Mission process recovery wake ${identity.wakeMessageID} failed: ${completion.error}`)
+        }
+      } catch (error) {
+        const currentClosure = currentMissionExecutionClosure(sessionID)
+        if (currentClosure?.state === "closing" || currentClosure?.state === "closed") {
+          return { status: "closure_settled", sessionID, closureEventID: currentClosure.eventID }
+        }
+        throw error
       }
       return {
         status: "woken",
