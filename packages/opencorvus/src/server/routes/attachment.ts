@@ -1,6 +1,7 @@
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
+import { HttpEmptyQuery } from "../query-schema"
 import { selectProjectDirectory } from "../directory"
 import { BAD_REQUEST_SCHEMA, badRequestBody, errors, namedErrorResponse } from "../error"
 import * as fs from "node:fs/promises"
@@ -33,9 +34,11 @@ const attachmentStorageFailure = {
 
 const binaryMediaType = "application/octet-stream"
 
-const AttachmentUploadQuery = z.object({
-  filename: AttachmentDownloadFilenameSchema,
-})
+const AttachmentUploadQuery = z
+  .object({
+    filename: AttachmentDownloadFilenameSchema,
+  })
+  .strict()
 
 const DirectoryReferenceInput = z.object({
   path: z.string().trim().min(1).max(32_768),
@@ -194,6 +197,7 @@ export const AttachmentRoutes = lazy(() =>
           },
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", DirectoryReferenceInput),
       async (c) => {
         const selectedPath = c.req.valid("json").path
@@ -433,7 +437,7 @@ export const AttachmentRoutes = lazy(() =>
             .enum(ATTACHMENT_IMAGE_VARIANTS)
             .optional()
             .meta({ description: "Select image-display for the published image's display representation, or image-preview / screenshot-browser-thumbnail for a derived rendition." }),
-        }),
+        }).strict(),
       ),
       validator("header", AttachmentProjectDirectoryHeader),
       async (c) => {

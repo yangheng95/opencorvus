@@ -483,6 +483,7 @@ export function SessionMessageRoutes() {
           messageID: Identifier.schema("message").meta({ description: "Message ID" }),
         }),
       ),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const params = c.req.valid("param")
         await assertActiveProjectSession(params.sessionID)
@@ -515,6 +516,7 @@ export function SessionMessageRoutes() {
           partID: Identifier.schema("part").meta({ description: "Part ID" }),
         }),
       ),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const params = c.req.valid("param")
         await assertActiveProjectSession(params.sessionID)
@@ -543,6 +545,7 @@ export function SessionMessageRoutes() {
           messageID: Identifier.schema("message").meta({ description: "Message ID" }),
         }),
       ),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const params = c.req.valid("param")
         await Session.getInProject({
@@ -573,6 +576,7 @@ export function SessionMessageRoutes() {
           partID: Identifier.schema("part").meta({ description: "Part ID" }),
         }),
       ),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const params = c.req.valid("param")
         await assertActiveProjectSession(params.sessionID)
@@ -600,6 +604,7 @@ export function SessionMessageRoutes() {
           partID: Identifier.schema("part").meta({ description: "Part ID" }),
         }),
       ),
+      validator("query", HttpEmptyQuery),
       validator("json", Message.Part),
       async (c) => {
         const params = c.req.valid("param")

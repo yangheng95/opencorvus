@@ -132,10 +132,10 @@ export function orchestratorMutations() {
       }),
       validator("param", z.object({ interactionID: Interaction.shape.id })),
       validator("query", HttpEmptyQuery),
-      validator("json", UserRejectInteractionInput.omit({ userInput: true })),
+      validator("json", UserRejectInteractionInput.omit({ userInput: true }).optional()),
       async (c) => {
         const interactionID = c.req.valid("param").interactionID
-        const input = c.req.valid("json")
+        const input = c.req.valid("json") ?? {}
         return c.json(
           await EngineService.rejectUserInteraction(interactionID, {
             ...input,

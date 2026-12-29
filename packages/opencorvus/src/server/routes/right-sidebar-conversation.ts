@@ -32,11 +32,11 @@ import {
   type ConversationExperience,
 } from "@/chat/session"
 import { AuthReadUnavailableResponse, CancellationIncompleteResponse, badRequestOrNamedErrorResponse, errors, namedErrorResponse, TaskProjectConflict } from "../error"
-import { SessionArchiveDeleteQuery, httpQueryLimit, HttpSessionPageQuery } from "../query-schema"
+import { HttpEmptyQuery, SessionArchiveDeleteQuery, httpQueryLimit, HttpSessionPageQuery } from "../query-schema"
 
 const ConversationSessionQuery = HttpSessionPageQuery.safeExtend({
   limit: httpQueryLimit(100).default(20),
-})
+}).strict()
 
 const ConversationSessionSelectionInput = z.object({
   taskID: Identifier.schema("task").nullable(),
@@ -204,6 +204,7 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
           },
         ],
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", ConversationSessionCreateInput.optional()),
       async (c) => {
         const input = c.req.valid("json")
@@ -276,6 +277,7 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
         },
       }),
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         const session = await assertRightSidebarConversationSession(c.req.valid("param").sessionID, experience)
         return c.json({ session: await sanitizeRightSidebarConversationSession(session) })
@@ -300,6 +302,7 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
         },
       }),
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
+      validator("query", HttpEmptyQuery),
       validator("json", ConversationSessionUpdateInput),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
@@ -382,6 +385,7 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
         },
       }),
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
+      validator("query", HttpEmptyQuery),
       validator("json", ConversationSessionArchiveInput),
       async (c) => {
         const session = await assertRightSidebarConversationSession(c.req.valid("param").sessionID, experience)
@@ -424,6 +428,7 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
         },
       }),
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
+      validator("query", HttpEmptyQuery),
       validator("json", ConversationAbortInput),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
@@ -470,6 +475,7 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
         },
       }),
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
+      validator("query", HttpEmptyQuery),
       validator("json", ConversationSessionSelectionInput),
       async (c) => {
         const session = await assertRightSidebarConversationSession(c.req.valid("param").sessionID, experience)

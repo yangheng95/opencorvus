@@ -78971,6 +78971,7 @@
       "post": {
         "description": "Create one dated UUID project under the OpenCorvus data directory and one right-sidebar Chat session owned by it. Reuse requestID to recover the same project and session after a lost response.",
         "operationId": "global.chat.create",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -79206,6 +79207,7 @@
       "post": {
         "description": "Create one visible global Chat, durably accept and schedule its first user message, and return canonical Session streaming coordinates. Retry the same requestID to converge on the same Chat turn.",
         "operationId": "global.chat.start",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -80520,6 +80522,7 @@
       "post": {
         "description": "Persist or restore dismissed external MCP discovery fingerprints in user-global state without requiring an active project.",
         "operationId": "global.mcp.discovery.dismiss",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -80585,6 +80588,7 @@
       "post": {
         "description": "Commit operator-confirmed external MCP server definitions into user-global OpenCorvus configuration without requiring an active project.",
         "operationId": "global.mcp.discovery.import",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -81305,6 +81309,7 @@
       "post": {
         "description": "Commit an operator-confirmed local credential or loopback local runtime into user-global credentials/configuration without requiring an active project.",
         "operationId": "global.providers.discovery.activate",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -81428,6 +81433,7 @@
       "post": {
         "description": "Persist dismissed discovery item fingerprints in user-global state without requiring an active project.",
         "operationId": "global.providers.discovery.dismiss",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -90006,6 +90012,7 @@
       "post": {
         "description": "Install a git or URL Skill source into global configuration without an active project.",
         "operationId": "global.skill.install",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -90473,6 +90480,7 @@
       "post": {
         "description": "Install exactly one candidate only when its current content matches the inspected digest.",
         "operationId": "global.skill.market.install",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -94501,6 +94509,7 @@
       "post": {
         "description": "Create one dated UUID project under the OpenCorvus data directory and one right-sidebar Work session owned by it. Reuse requestID to recover the same project and session after a lost response.",
         "operationId": "global.work.create",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -96050,6 +96059,7 @@
       "post": {
         "description": "Write one bounded ordered batch of log entries to the server logs.",
         "operationId": "app.log",
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {

@@ -432,7 +432,7 @@
 
 .browser-preview-panel[data-compact-chrome="true"] .browser-preview-address-guidance {
   font-size: var(--ui-font-caption);
-  line-height: 1.3;
+  line-height: var(--ui-line-height-tight);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -443,7 +443,7 @@
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
-  gap: var(--ui-gap-2xs);
+  gap: var(--ui-gap-3xs);
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
 }
 

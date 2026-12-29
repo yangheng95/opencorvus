@@ -257,6 +257,7 @@ export const BrowserPreviewRoutes = lazy(() =>
         },
       }),
       validator("param", z.object({ taskID: TaskIDParam })),
+      validator("query", HttpEmptyQuery),
       validator("json", BrowserPreviewTargetSelectionRequest),
       async (c) => {
         const { taskID } = c.req.valid("param")
@@ -294,6 +295,7 @@ export const BrowserPreviewRoutes = lazy(() =>
         },
       }),
       validator("param", z.object({ taskID: TaskIDParam })),
+      validator("query", HttpEmptyQuery),
       validator("json", BrowserPreviewCaptureRequest),
       async (c) => {
         const { taskID } = c.req.valid("param")
@@ -336,6 +338,7 @@ export const BrowserPreviewRoutes = lazy(() =>
         },
       }),
       validator("param", z.object({ taskID: TaskIDParam })),
+      validator("query", HttpEmptyQuery),
       validator("json", BrowserPreviewRegionComparisonRequest),
       async (c) => {
         const { taskID } = c.req.valid("param")

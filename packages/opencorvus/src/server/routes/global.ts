@@ -167,6 +167,7 @@ const globalRoutes = lazy(() =>
           400: SkillMarketInputErrorResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator("json", SkillManager.MarketInstallInput),
       async (c) => c.json(await SkillManager.installMarket(c.req.valid("json"))),
     )
@@ -213,6 +214,7 @@ const globalRoutes = lazy(() =>
           },
         },
       }),
+      validator("query", HttpEmptyQuery),
       validator(
         "json",
         SkillManager.InstallInput.extend({
@@ -443,10 +445,11 @@ const globalRoutes = lazy(() =>
             launchMode: WelcomeSuggestionLaunchModeSchema.optional(),
             force: z.boolean().optional(),
           })
-          .strict(),
+          .strict()
+          .optional(),
       ),
       async (c) => {
-        const body = c.req.valid("json")
+        const body = c.req.valid("json") ?? {}
         const refreshed = await WelcomeSuggestions.refresh({
           directory: body.directory,
           locale: body.locale,
