@@ -442,6 +442,17 @@ export type ChannelAttachmentConfigError = {
   name: "ChannelAttachmentConfigError"
 }
 
+export type ChannelBindingTargetUnavailableError = {
+  data: {
+    channel: string
+    message: string
+    platform: string
+    taskID: string
+    thread: string
+  }
+  name: "ChannelBindingTargetUnavailableError"
+}
+
 /**
  * Channel integration configuration
  */
@@ -617,6 +628,16 @@ export type ChannelIngressConflict =
       }
       name: "ChannelIngressProjectContextConflictError"
     }
+  | TaskChannelBindingProjectConflictError
+  | TaskGlobalProjectBindingError
+
+export type ChannelIngressValidationError = {
+  data: {
+    message: string
+    path: string
+  }
+  name: "ChannelIngressValidationError"
+}
 
 export type ChannelRuntimeSnapshot = {
   channels: Array<string>
@@ -8453,6 +8474,19 @@ export type TaskBoundSessionForkError = {
   name: "TaskBoundSessionForkError"
 }
 
+export type TaskChannelBindingProjectConflictError = {
+  data: {
+    activeProjectID: string
+    channel: string
+    message: string
+    platform: string
+    projectID: string
+    taskID: string
+    thread: string
+  }
+  name: "TaskChannelBindingProjectConflictError"
+}
+
 export type TaskDeleteResult =
   | {
       auditGraphRetained: true
@@ -12209,6 +12243,11 @@ export type ChannelDeliveryData = {
           kind: "begin"
         }
       | {
+          evidence: string
+          id: number
+          kind: "reject_local"
+        }
+      | {
           attempt: string
           evidence: string
           id: number
@@ -12268,9 +12307,14 @@ export type ChannelDeliveryData = {
 
 export type ChannelDeliveryErrors = {
   /**
-   * Bad request
+   * Invalid channel delivery command or destination address
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | ChannelIngressValidationError
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -12312,7 +12356,16 @@ export type ChannelDeliveryResponses = {
       resultID?: string
       thread: string
     }>
-    status: "page" | "claimed" | "conflict" | "pending" | "confirmed" | "queued" | "duplicate" | "incomplete"
+    status:
+      | "page"
+      | "claimed"
+      | "conflict"
+      | "pending"
+      | "confirmed"
+      | "rejected_local"
+      | "queued"
+      | "duplicate"
+      | "incomplete"
   }
 }
 
@@ -12383,9 +12436,32 @@ export type ChannelMessageData = {
 
 export type ChannelMessageErrors = {
   /**
-   * Bad request
+   * Invalid channel message request, destination address, attachment, or unavailable provider model
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | ChannelIngressValidationError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderModelNotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigCandidateValidationError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissingModelConfigError"
+      }
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -12395,9 +12471,46 @@ export type ChannelMessageErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * The original outcome is unknown, still processing, has a different payload, or belongs to a conflicting project occurrence.
+   * Task not found in the current project
    */
-  409: ChannelIngressConflict
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
+  /**
+   * The original outcome is unknown, still processing, has a different payload, or belongs to a conflicting project, channel binding, or control request
+   */
+  409:
+    | ChannelIngressConflict
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ControlMessageRequestConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ControlExecutionInterruptedError"
+      }
+  /**
+   * Bound task or accepted control conversation is no longer available
+   */
+  410:
+    | ChannelBindingTargetUnavailableError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ControlMessageOwnerDeletedError"
+      }
+  /**
+   * Upstream provider failed while handling channel control message
+   */
+  502: ControlProviderError
 }
 
 export type ChannelMessageError = ChannelMessageErrors[keyof ChannelMessageErrors]
@@ -20559,9 +20672,32 @@ export type GatewayChannelMessageData = {
 
 export type GatewayChannelMessageErrors = {
   /**
-   * Bad request
+   * Invalid channel message request, destination address, attachment, or unavailable provider model
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | ChannelIngressValidationError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderModelNotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigCandidateValidationError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissingModelConfigError"
+      }
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -20571,9 +20707,46 @@ export type GatewayChannelMessageErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * The original outcome is unknown, still processing, has a different payload, or belongs to a conflicting project occurrence.
+   * Task not found in the current project
    */
-  409: ChannelIngressConflict
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
+  /**
+   * The original outcome is unknown, still processing, has a different payload, or belongs to a conflicting project, channel binding, or control request
+   */
+  409:
+    | ChannelIngressConflict
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ControlMessageRequestConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ControlExecutionInterruptedError"
+      }
+  /**
+   * Bound task or accepted control conversation is no longer available
+   */
+  410:
+    | ChannelBindingTargetUnavailableError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ControlMessageOwnerDeletedError"
+      }
+  /**
+   * Upstream provider failed while handling channel control message
+   */
+  502: ControlProviderError
 }
 
 export type GatewayChannelMessageError = GatewayChannelMessageErrors[keyof GatewayChannelMessageErrors]
@@ -21648,6 +21821,34 @@ export type GatewayControlActionErrors = {
         }
         name: "PublicSessionPromptIdentityConflictError"
       }
+  /**
+   * Accepted task creation target or draft is no longer available
+   */
+  410:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskCreationAcceptedTargetUnavailableError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "GlobalCreationAcceptedTargetUnavailableError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "GlobalCreationAllocatedProjectUnavailableError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissionDraftCreationUnavailableError"
+      }
 }
 
 export type GatewayControlActionError = GatewayControlActionErrors[keyof GatewayControlActionErrors]
@@ -22328,7 +22529,7 @@ export type GatewayRsiEventsResponses = {
 export type GatewayRsiEventsResponse = GatewayRsiEventsResponses[keyof GatewayRsiEventsResponses]
 
 export type GatewayRsiEvolveData = {
-  body: {
+  body: unknown & {
     curation?: RsiCurationBrief
     expected: RsiDeploymentRef
     idempotencyKey: string
@@ -27028,7 +27229,7 @@ export type GlobalRsiEventsResponses = {
 export type GlobalRsiEventsResponse = GlobalRsiEventsResponses[keyof GlobalRsiEventsResponses]
 
 export type GlobalRsiEvolveData = {
-  body: {
+  body: unknown & {
     curation?: RsiCurationBrief
     expected: RsiDeploymentRef
     idempotencyKey: string
@@ -37027,6 +37228,9 @@ export type PtyUpdateResponse = PtyUpdateResponses[keyof PtyUpdateResponses]
 
 export type PtyInputData = {
   body: {
+    /**
+     * Terminal input data, at most 65536 UTF-16 code units
+     */
     data: string
   }
   headers?: {

@@ -1721,6 +1721,47 @@
         ],
         "type": "object"
       },
+      "ChannelBindingTargetUnavailableError": {
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "properties": {
+              "channel": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "platform": {
+                "type": "string"
+              },
+              "taskID": {
+                "type": "string"
+              },
+              "thread": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message",
+              "platform",
+              "channel",
+              "thread",
+              "taskID"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "ChannelBindingTargetUnavailableError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "ChannelConfig": {
         "additionalProperties": false,
         "description": "Channel integration configuration",
@@ -2513,8 +2554,42 @@
               "data"
             ],
             "type": "object"
+          },
+          {
+            "$ref": "#/components/schemas/TaskChannelBindingProjectConflictError"
+          },
+          {
+            "$ref": "#/components/schemas/TaskGlobalProjectBindingError"
           }
         ]
+      },
+      "ChannelIngressValidationError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message",
+              "path"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "ChannelIngressValidationError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
       },
       "ChannelRuntimeSnapshot": {
         "properties": {
@@ -30722,6 +30797,54 @@
         ],
         "type": "object"
       },
+      "TaskChannelBindingProjectConflictError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "activeProjectID": {
+                "type": "string"
+              },
+              "channel": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "platform": {
+                "type": "string"
+              },
+              "projectID": {
+                "type": "string"
+              },
+              "taskID": {
+                "type": "string"
+              },
+              "thread": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message",
+              "platform",
+              "channel",
+              "thread",
+              "taskID",
+              "projectID",
+              "activeProjectID"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "TaskChannelBindingProjectConflictError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "TaskDeleteResult": {
         "oneOf": [
           {
@@ -42035,6 +42158,30 @@
                       {
                         "additionalProperties": false,
                         "properties": {
+                          "evidence": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "id": {
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991,
+                            "type": "integer"
+                          },
+                          "kind": {
+                            "const": "reject_local",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "id",
+                          "evidence"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
                           "attempt": {
                             "minLength": 1,
                             "type": "string"
@@ -42246,6 +42393,7 @@
                         "conflict",
                         "pending",
                         "confirmed",
+                        "rejected_local",
                         "queued",
                         "duplicate",
                         "incomplete"
@@ -42272,6 +42420,9 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "$ref": "#/components/schemas/ChannelIngressValidationError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -42284,7 +42435,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid channel delivery command or destination address"
           },
           "401": {
             "content": {
@@ -42656,6 +42807,69 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "$ref": "#/components/schemas/ChannelIngressValidationError"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProviderModelNotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigCandidateValidationError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "MissingModelConfigError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -42668,7 +42882,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid channel message request, destination address, attachment, or unavailable provider model"
           },
           "401": {
             "content": {
@@ -42690,15 +42904,130 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NotFoundError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Task not found in the current project"
+          },
           "409": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ChannelIngressConflict"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ChannelIngressConflict"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ControlMessageRequestConflictError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ControlExecutionInterruptedError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
-            "description": "The original outcome is unknown, still processing, has a different payload, or belongs to a conflicting project occurrence."
+            "description": "The original outcome is unknown, still processing, has a different payload, or belongs to a conflicting project, channel binding, or control request"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ChannelBindingTargetUnavailableError"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ControlMessageOwnerDeletedError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Bound task or accepted control conversation is no longer available"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlProviderError"
+                }
+              }
+            },
+            "description": "Upstream provider failed while handling channel control message"
           }
         },
         "summary": "Handle channel message",
@@ -65029,6 +65358,69 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "$ref": "#/components/schemas/ChannelIngressValidationError"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProviderModelNotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigCandidateValidationError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "MissingModelConfigError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
                     },
                     {
@@ -65041,7 +65433,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid channel message request, destination address, attachment, or unavailable provider model"
           },
           "401": {
             "content": {
@@ -65063,15 +65455,130 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NotFoundError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Task not found in the current project"
+          },
           "409": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ChannelIngressConflict"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ChannelIngressConflict"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ControlMessageRequestConflictError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ControlExecutionInterruptedError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
-            "description": "The original outcome is unknown, still processing, has a different payload, or belongs to a conflicting project occurrence."
+            "description": "The original outcome is unknown, still processing, has a different payload, or belongs to a conflicting project, channel binding, or control request"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ChannelBindingTargetUnavailableError"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ControlMessageOwnerDeletedError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Bound task or accepted control conversation is no longer available"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlProviderError"
+                }
+              }
+            },
+            "description": "Upstream provider failed while handling channel control message"
           }
         },
         "summary": "Handle gateway channel message",
@@ -68038,6 +68545,97 @@
               }
             },
             "description": "Gateway action state, authority, or request identity conflict"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "TaskCreationAcceptedTargetUnavailableError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "GlobalCreationAcceptedTargetUnavailableError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "GlobalCreationAllocatedProjectUnavailableError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "MissionDraftCreationUnavailableError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Accepted task creation target or draft is no longer available"
           }
         },
         "summary": "Run gateway control action",
@@ -69974,6 +70572,120 @@
             "application/json": {
               "schema": {
                 "additionalProperties": false,
+                "allOf": [
+                  {
+                    "if": {
+                      "properties": {
+                        "scope": {
+                          "const": "project"
+                        }
+                      },
+                      "required": [
+                        "scope"
+                      ]
+                    },
+                    "then": {
+                      "properties": {
+                        "projectID": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "projectID"
+                      ]
+                    }
+                  },
+                  {
+                    "if": {
+                      "properties": {
+                        "scope": {
+                          "const": "global"
+                        }
+                      },
+                      "required": [
+                        "scope"
+                      ]
+                    },
+                    "then": {
+                      "properties": {
+                        "projectID": {
+                          "type": "null"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "else": {
+                      "not": {
+                        "required": [
+                          "qualification"
+                        ]
+                      }
+                    },
+                    "if": {
+                      "properties": {
+                        "mode": {
+                          "const": "qualify"
+                        }
+                      },
+                      "required": [
+                        "mode"
+                      ]
+                    },
+                    "then": {
+                      "required": [
+                        "qualification"
+                      ]
+                    }
+                  },
+                  {
+                    "else": {
+                      "not": {
+                        "required": [
+                          "skillName"
+                        ]
+                      }
+                    },
+                    "if": {
+                      "properties": {
+                        "mode": {
+                          "const": "ablate"
+                        }
+                      },
+                      "required": [
+                        "mode"
+                      ]
+                    },
+                    "then": {
+                      "required": [
+                        "skillName"
+                      ]
+                    }
+                  },
+                  {
+                    "if": {
+                      "properties": {
+                        "mode": {
+                          "const": "crystallize"
+                        }
+                      },
+                      "required": [
+                        "mode"
+                      ]
+                    },
+                    "then": {
+                      "properties": {
+                        "scope": {
+                          "const": "project"
+                        }
+                      },
+                      "required": [
+                        "scope"
+                      ]
+                    }
+                  }
+                ],
                 "properties": {
                   "curation": {
                     "$ref": "#/components/schemas/RsiCurationBrief"
@@ -84232,6 +84944,120 @@
             "application/json": {
               "schema": {
                 "additionalProperties": false,
+                "allOf": [
+                  {
+                    "if": {
+                      "properties": {
+                        "scope": {
+                          "const": "project"
+                        }
+                      },
+                      "required": [
+                        "scope"
+                      ]
+                    },
+                    "then": {
+                      "properties": {
+                        "projectID": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "projectID"
+                      ]
+                    }
+                  },
+                  {
+                    "if": {
+                      "properties": {
+                        "scope": {
+                          "const": "global"
+                        }
+                      },
+                      "required": [
+                        "scope"
+                      ]
+                    },
+                    "then": {
+                      "properties": {
+                        "projectID": {
+                          "type": "null"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "else": {
+                      "not": {
+                        "required": [
+                          "qualification"
+                        ]
+                      }
+                    },
+                    "if": {
+                      "properties": {
+                        "mode": {
+                          "const": "qualify"
+                        }
+                      },
+                      "required": [
+                        "mode"
+                      ]
+                    },
+                    "then": {
+                      "required": [
+                        "qualification"
+                      ]
+                    }
+                  },
+                  {
+                    "else": {
+                      "not": {
+                        "required": [
+                          "skillName"
+                        ]
+                      }
+                    },
+                    "if": {
+                      "properties": {
+                        "mode": {
+                          "const": "ablate"
+                        }
+                      },
+                      "required": [
+                        "mode"
+                      ]
+                    },
+                    "then": {
+                      "required": [
+                        "skillName"
+                      ]
+                    }
+                  },
+                  {
+                    "if": {
+                      "properties": {
+                        "mode": {
+                          "const": "crystallize"
+                        }
+                      },
+                      "required": [
+                        "mode"
+                      ]
+                    },
+                    "then": {
+                      "properties": {
+                        "scope": {
+                          "const": "project"
+                        }
+                      },
+                      "required": [
+                        "scope"
+                      ]
+                    }
+                  }
+                ],
                 "properties": {
                   "curation": {
                     "$ref": "#/components/schemas/RsiCurationBrief"
@@ -113690,7 +114516,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "data": {
-                    "maxLength": 65536,
+                    "description": "Terminal input data, at most 65536 UTF-16 code units",
                     "type": "string"
                   }
                 },
@@ -175937,4 +176763,3 @@
     }
   ]
 }
-

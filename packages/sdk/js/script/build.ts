@@ -424,7 +424,7 @@ export function patchTransportTemplate(kind: "events" | "fetch" | "utils" | "req
 
   if (kind === "utils") {
     replace(
-      /const iterator = header instanceof Headers \? headersEntries\(header\) : Object\.entries\(header\);?\s*for \(const \[key, value\] of iterator\) \{\s*if \(value === null\) \{\s*mergedHeaders\.delete\(key\);?\s*\} else if \(Array\.isArray\(value\)\) \{\s*for \(const v of value\) \{\s*mergedHeaders\.append\(key, v as string\);?\s*\}\s*\} else if \(value !== undefined\) \{\s*(?:\/\/[^\n]*\n\s*)*mergedHeaders\.set\(key, typeof value === ['"]object['"] \? JSON\.stringify\(value\) : \(value as string\)\);?\s*\}\s*\}/,
+      /const iterator = header instanceof Headers \? headersEntries\(header\) : Object\.entries\(header\);?\s*for \(const \[key, value\] of iterator\) \{\s*if \(value === null\) \{\s*mergedHeaders\.delete\(key\);?\s*\} else if \(Array\.isArray\(value\)\) \{\s*for \(const v of value\) \{\s*mergedHeaders\.append\(key, v as string\);?\s*\}\s*\} else if \(value !== undefined\) \{\s*(?:\/\/[^\n]*\n\s*)*mergedHeaders\.set\(\s*key,\s*typeof value === ['"]object['"] \? JSON\.stringify\(value\) : \(value as string\),?\s*\);?\s*\}\s*\}/,
       `const iterator: Array<[string, unknown]> =
       header instanceof Headers
         ? headersEntries(header)
