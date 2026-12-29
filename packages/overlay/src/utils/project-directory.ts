@@ -110,3 +110,43 @@ export function projectDirectoryHints(projects: readonly { directory: string; na
   }
   return hints
 }
+
+export function disambiguatedProjectLabel(input: {
+  directory: string
+  projects: readonly { directory: string; title?: string }[]
+  unknownName: string
+  implicitProjectName: string
+}): string {
+  const dir = input.directory.trim()
+  if (!dir) return ""
+  const targetKey = projectDirectoryKey(dir)
+  const peerByKey = new Map<string, { directory: string; name: string }>()
+  for (const row of input.projects) {
+    const rowDir = row.directory.trim()
+    if (!rowDir) continue
+    const key = projectDirectoryKey(rowDir)
+    if (!peerByKey.has(key)) {
+      peerByKey.set(key, {
+        directory: rowDir,
+        name: projectLedgerDisplayName({
+          directory: rowDir,
+          customName: row.title,
+          unknownName: input.unknownName,
+          implicitProjectName: input.implicitProjectName,
+        }),
+      })
+    }
+  }
+  const existing = peerByKey.get(targetKey)
+  const targetEntry = existing ?? {
+    directory: dir,
+    name: projectLedgerDisplayName({
+      directory: dir,
+      unknownName: input.unknownName,
+      implicitProjectName: input.implicitProjectName,
+    }),
+  }
+  if (!existing) peerByKey.set(targetKey, targetEntry)
+  const hint = projectDirectoryHints([...peerByKey.values()]).get(targetEntry.directory)
+  return projectNameWithDirectoryHint(targetEntry.name, hint)
+}

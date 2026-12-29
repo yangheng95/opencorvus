@@ -90,8 +90,10 @@ body:has(#sidebar[data-collapsed="false"]) .conn-banner {
 
 /* Reserve the measured connection banner height in the workspace header strip
    just like Settings does, so offline/reconnecting notices never obscure the
-   active conversation title or header controls on narrower viewports. */
-body:has(.conn-banner) .chat-header.oc-surface-header {
+   active conversation title, dock headers, or header controls on narrower viewports. */
+body:has(.conn-banner) .chat-header.oc-surface-header,
+body:has(.conn-banner) .right-dock-header,
+body:has(.conn-banner) .rsi-dock-header.oc-surface-header {
   margin-block-start: calc(var(--ui-conn-banner-clearance) + var(--ui-gap-md));
 }
 

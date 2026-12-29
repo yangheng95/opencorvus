@@ -223,7 +223,7 @@ export function createGenomeController() {
     return [
       {
         label: t("rsi.info.version"),
-        value: `${shortSha(pointer.activeCommit)} · #${pointer.deployment.revision.toLocaleString(locale)}`,
+        value: shortSha(pointer.activeCommit),
         mono: true,
       },
       {

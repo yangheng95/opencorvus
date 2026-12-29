@@ -52,6 +52,12 @@ export function TerminalPanel(props: TerminalPanelProps) {
       setPaneChromePx([0, 0])
       return
     }
+    const observedNodes = new WeakSet<Element>()
+    const observeNode = (node: Element | null | undefined) => {
+      if (!node || !observer || observedNodes.has(node)) return
+      observedNodes.add(node)
+      observer.observe(node)
+    }
     const measure = () => {
       if (!container.isConnected) return
       const panes = Array.from(container.children).filter((el): el is HTMLElement =>
@@ -61,19 +67,22 @@ export function TerminalPanel(props: TerminalPanelProps) {
       for (const idx of [0, 1] as const) {
         const paneEl = panes[idx]
         if (!paneEl) continue
+        observeNode(paneEl)
         const header = paneEl.querySelector<HTMLElement>(".terminal-panel__pane-header")
         const searchBar = searchFlags[idx] ? paneEl.querySelector<HTMLElement>(".terminal-panel__search-bar") : null
+        observeNode(header)
+        observeNode(searchBar)
         next[idx] = Math.ceil((header?.getBoundingClientRect().height ?? 0) + (searchBar?.getBoundingClientRect().height ?? 0))
       }
       setPaneChromePx((prev) => (prev[0] === next[0] && prev[1] === next[1] ? prev : next))
     }
     const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : undefined
     const mutation = typeof MutationObserver !== "undefined" ? new MutationObserver(measure) : undefined
-    observer?.observe(container)
+    observeNode(container)
     for (const child of Array.from(container.children)) {
       if (child.classList.contains("terminal-panel__pane")) {
-        observer?.observe(child)
-        mutation?.observe(child, { childList: true, subtree: true })
+        observeNode(child)
+        mutation?.observe(child, { childList: true, subtree: true, characterData: true })
       }
     }
     const frame = requestAnimationFrame(measure)
@@ -83,6 +92,35 @@ export function TerminalPanel(props: TerminalPanelProps) {
       mutation?.disconnect()
     })
   })
+  createEffect(() => {
+    const isSplit = split()
+    const isWide = wide()
+    const activeIndex = focused()
+    const searchFlags = paneSearchOpen()
+    const chrome = paneChromePx()
+    const container = bindings.panes
+    if (!isSplit || isWide || !container || !searchFlags[activeIndex]) return
+    void chrome[activeIndex]
+    const frame = requestAnimationFrame(() => {
+      if (!container.isConnected) return
+      const panes = Array.from(container.children).filter((el): el is HTMLElement =>
+        el.classList.contains("terminal-panel__pane"),
+      )
+      const activePane = panes[activeIndex]
+      if (!activePane) return
+      const containerRect = container.getBoundingClientRect()
+      const paneRect = activePane.getBoundingClientRect()
+      if (paneRect.bottom > containerRect.bottom) {
+        const needed = Math.ceil(paneRect.bottom - containerRect.bottom)
+        const maxWithoutClippingTop = Math.max(0, Math.floor(paneRect.top - containerRect.top))
+        const delta = paneRect.height <= containerRect.height ? needed : maxWithoutClippingTop
+        if (delta > 0) container.scrollTop += delta
+      } else if (paneRect.top < containerRect.top) {
+        container.scrollTop -= Math.ceil(containerRect.top - paneRect.top)
+      }
+    })
+    onCleanup(() => cancelAnimationFrame(frame))
+  })
   const minTrackPx = (index: 0 | 1) => {
     if (wide()) return 0
     const scale =
@@ -91,7 +129,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
         : 1
     const baseMin = (paneSearchOpen()[index] ? 88 : 54) * scale
     const measuredChrome = paneChromePx()[index]
-    const stageFloor = Math.ceil(32 * scale)
+    const stageFloor = Math.ceil(44 * scale)
     return measuredChrome > 0 ? Math.max(baseMin, measuredChrome + stageFloor) : baseMin
   }
   const minTrack = (index: 0 | 1) => {

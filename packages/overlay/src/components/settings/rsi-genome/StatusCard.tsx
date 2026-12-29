@@ -180,8 +180,8 @@ export function StatusCard(input: { model: GenomeModel; replayIsolationNotice?: 
               <Button
                 type="button"
                 size="sm"
-                variant="outline"
-                tone="neutral"
+                variant="solid"
+                tone="accent"
                 data-ui="rsi-model-settings-action"
                 onClick={() => void openConfigDialog("providers")}
               >
@@ -191,13 +191,14 @@ export function StatusCard(input: { model: GenomeModel; replayIsolationNotice?: 
             <Button
               type="button"
               size="sm"
-              variant={readiness().primaryAction === "evolve" ? "solid" : "outline"}
-              tone={readiness().primaryAction === "evolve" ? "accent" : "neutral"}
-              aria-disabled={Boolean(busyAction()) || undefined}
+              variant={!evaluationModelMissing() && readiness().primaryAction === "evolve" ? "solid" : "outline"}
+              tone={!evaluationModelMissing() && readiness().primaryAction === "evolve" ? "accent" : "neutral"}
+              disabled={evaluationModelMissing()}
+              aria-disabled={Boolean(busyAction()) || evaluationModelMissing() || undefined}
               aria-busy={Boolean(busyAction()) || undefined}
               data-ui="rsi-confirm-evolve"
               onClick={() => {
-                if (!busyAction()) void confirmEvolution()
+                if (!busyAction() && !evaluationModelMissing()) void confirmEvolution()
               }}
             >
               {readiness().primaryAction === "evolve" ? t("rsi.action.optimize_now") : t("rsi.action.check_now")}

@@ -68,6 +68,15 @@ export function compareArtifactTableDates(left: ArtifactTableCell, right: Artifa
   return compareParsedValues(a?.date.getTime(), b?.date.getTime())
 }
 
+export function matchesArtifactTableCell(
+  query: string,
+  raw: ArtifactTableCell,
+  formatted: string,
+): boolean {
+  if (!query.trim()) return false
+  return matchesSearchTerms(query, [raw, formatted])
+}
+
 export function createArtifactTablePresentation(locale: string, labels: { yes: string; no: string }) {
   const numbers = new Intl.NumberFormat(locale, { maximumSignificantDigits: 21 })
   const dates = new Intl.DateTimeFormat(locale, { dateStyle: "medium" })

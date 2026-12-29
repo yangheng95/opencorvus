@@ -59,6 +59,7 @@ export function createMemoryReads(
   let memoryLoadOwner: symbol | null = null
   let listController: AbortController | undefined
   const detailControllers = new Map<string, AbortController>()
+  const detailRequestSeqs = new Map<string, number>()
   let sourceGeneration = 0
 
   const abortListRequest = () => {
@@ -259,24 +260,30 @@ export function createMemoryReads(
   const loadMemoryDetail = async (
     fileId: string,
     retry?: { trigger: HTMLButtonElement; focusContent: () => void },
+    options?: { revalidate?: boolean },
   ) => {
     if (!filesSourceActive() || expandedFileId() !== fileId) return
     const current = detailStates()[fileId]
-    if (current && current.status !== "error") return
+    if (!options?.revalidate && current && current.status !== "error") return
     const source = captureSource()
     const { directory, authority } = source
+    const hasReadySnapshot = current?.status === "ready"
     const pending: MemoryDetailState = retry && current?.status === "error"
       ? { status: "retrying", cause: current.cause }
       : { status: "loading" }
     detailControllers.get(fileId)?.abort()
     const controller = new AbortController()
     detailControllers.set(fileId, controller)
+    const requestSeq = (detailRequestSeqs.get(fileId) ?? 0) + 1
+    detailRequestSeqs.set(fileId, requestSeq)
     const ownsDetail = () =>
-      !controller.signal.aborted && sourceMatches(source) && detailStates()[fileId] === pending
-    setDetailStates((current) => ({
-      ...current,
-      [fileId]: pending,
-    }))
+      !controller.signal.aborted && sourceMatches(source) && detailRequestSeqs.get(fileId) === requestSeq
+    if (!hasReadySnapshot) {
+      setDetailStates((state) => ({
+        ...state,
+        [fileId]: pending,
+      }))
+    }
     try {
       const data = await apiJson<PanelKnowledgeMemoryGetResponse>(
         memoryPath(`panel/knowledge/memory/${encodeURIComponent(fileId)}`, directory),
@@ -284,28 +291,51 @@ export function createMemoryReads(
       )
       if (!ownsDetail()) return
       const f = data.file
+      const refreshedExcerpt = data.content
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .find((line) => line.length > 0)
+        ?.slice(0, 220)
       const restoreFocus = retry && expandedFileId() === fileId && retry.trigger.ownerDocument.activeElement === retry.trigger
-      setDetailStates((current) => ({
-        ...current,
-        [fileId]: {
-          status: "ready",
-          detail: {
-            title: f.title,
-            scope: f.scope,
-            source: f.source,
-            timeCreated: f.timeCreated,
-            timeUpdated: f.timeUpdated,
-            content: data.content,
+      batch(() => {
+        setDetailStates((state) => ({
+          ...state,
+          [fileId]: {
+            status: "ready",
+            detail: {
+              title: f.title,
+              scope: f.scope,
+              source: f.source,
+              timeCreated: f.timeCreated,
+              timeUpdated: f.timeUpdated,
+              content: data.content,
+            },
           },
-        },
-      }))
+        }))
+        setFiles((items) =>
+          items.map((item) =>
+            item.id === fileId
+              ? {
+                  ...item,
+                  title: f.title,
+                  scope: f.scope,
+                  source: f.source,
+                  timeUpdated: f.timeUpdated,
+                  ...(item.excerpt !== undefined && refreshedExcerpt ? { excerpt: refreshedExcerpt } : {}),
+                }
+              : item,
+          ),
+        )
+      })
       if (restoreFocus) retry.focusContent()
     } catch (cause) {
       if (!ownsDetail()) return
-      setDetailStates((current) => ({
-        ...current,
-        [fileId]: { status: "error", cause },
-      }))
+      if (!hasReadySnapshot) {
+        setDetailStates((state) => ({
+          ...state,
+          [fileId]: { status: "error", cause },
+        }))
+      }
     } finally {
       if (detailControllers.get(fileId) === controller) detailControllers.delete(fileId)
     }
@@ -315,7 +345,7 @@ export function createMemoryReads(
     if (!filesSourceActive()) return
     const next = expandedFileId() === fileId ? null : fileId
     setExpandedFileId(next)
-    if (next) void loadMemoryDetail(next)
+    if (next) void loadMemoryDetail(next, undefined, { revalidate: true })
   }
 
   // The retained panel retires its source even while inactive.

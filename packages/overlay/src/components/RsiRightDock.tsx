@@ -2,13 +2,14 @@ import { createComponent, createMemo, createResource, ErrorBoundary, Show, Suspe
 import { closeRsiDock, toggleRsiDockExpanded } from "../services/rsi-dock-control"
 import { formatErrorDetails } from "../services/diagnostics"
 import { activeProjectDirectory } from "../services/project-directory"
+import { workLedgerProjects } from "../services/work-ledger"
 import { appStore } from "../store/app"
 import { messageStore } from "../store/messages"
 import { rsiDockExpanded, rsiDockOpen } from "../store/rsi-dock"
 import { rsiDockLiveStatus } from "../services/rsi-proactive-bubbles"
 import { connectionPresentation } from "../utils/connection-presentation"
 import { t } from "../utils/i18n"
-import { projectLedgerDisplayName } from "../utils/project-directory"
+import { disambiguatedProjectLabel } from "../utils/project-directory"
 import { Badge, type BadgeTone } from "./ui/Badge"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
@@ -50,8 +51,9 @@ export function RsiRightDock() {
     const scope = rsiDockLiveStatus().scope
     if (scope === "global") return t("rsi.scope.global_short")
     if (scope !== "project") return ""
-    return projectLedgerDisplayName({
+    return disambiguatedProjectLabel({
       directory: activeProjectDirectory(),
+      projects: workLedgerProjects(),
       unknownName: t("task.project.unknown"),
       implicitProjectName: t("work_ledger.implicit_project_row"),
     })

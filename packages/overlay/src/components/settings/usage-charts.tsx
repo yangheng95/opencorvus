@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createUniqueId, onCleanup } from "solid-js"
+import { For, Show, createEffect, createMemo, createSignal, createUniqueId, onCleanup } from "solid-js"
 import type { OfficialUsageSource, UsageStatistics } from "@opencorvus-ai/sdk"
 import { type KeyboardDelegate, createListState } from "@kobalte/core"
 import {
@@ -13,6 +13,7 @@ import { ListboxItem, ListboxItemDescription, ListboxRoot } from "../ui/Listbox"
 import { Tooltip } from "../ui/Tooltip"
 import { createTooltipInputPriority } from "../ui/createTooltipInputPriority"
 import { resolveUsageActivityTooltipPlacement } from "./usage-tooltip-placement"
+import { selectUsageAxisTickIndices } from "./usage-axis-ticks"
 
 const PERCENT_FRACTION_DIGITS = 1
 const PERCENT_DISPLAY_STEP = 10 ** -PERCENT_FRACTION_DIGITS
@@ -174,25 +175,69 @@ export function UsageActivityGrid(props: { data: UsageStatistics; section: () =>
     getFirstKey: () => buckets()[0]?.start.toString(),
     getLastKey: () => buckets().at(-1)?.start.toString(),
   }
+  const [visibleRange, setVisibleRange] = createSignal<{ first: number; last: number; scrollable: boolean } | null>(null)
+  const measureVisibleRange = () => {
+    const scroller = scrollElement
+    const list = buckets()
+    if (!scroller?.isConnected || list.length === 0) return
+    const scrollable = scroller.scrollWidth > scroller.clientWidth + 1
+    if (!scrollable) {
+      setVisibleRange((prev) =>
+        prev && !prev.scrollable && prev.first === 0 && prev.last === list.length - 1
+          ? prev
+          : { first: 0, last: list.length - 1, scrollable: false },
+      )
+      return
+    }
+    const viewport = scroller.getBoundingClientRect()
+    let first = -1
+    let last = -1
+    for (let i = 0; i < list.length; i += 1) {
+      const el = bucketElements.get(list[i]!.start.toString())
+      if (!el) continue
+      const rect = el.getBoundingClientRect()
+      if (rect.left >= viewport.left - 1 && rect.right <= viewport.right + 1) {
+        if (first === -1) first = i
+        last = i
+      }
+    }
+    if (first === -1 || last === -1) return
+    setVisibleRange((prev) =>
+      prev && prev.scrollable && prev.first === first && prev.last === last
+        ? prev
+        : { first, last, scrollable: true },
+    )
+  }
+
   const peak = createMemo(() => Math.max(0, ...buckets().map((bucket) => bucket.tokens.total)))
   const labels = createMemo(() => {
     const data = props.data
     const buckets = data.buckets
     if (buckets.length === 0) return []
+    const range = visibleRange()
     if (isYear()) {
       const month = new Intl.DateTimeFormat(localeTag(), { month: "short", timeZone: data.timeZone })
       const seen = new Set<string>()
+      const first = range?.scrollable ? range.first : 0
+      const last = range?.scrollable ? range.last : buckets.length - 1
       return buckets.flatMap((bucket, index) => {
         const label = month.format(bucket.start)
         if (seen.has(label)) return []
         seen.add(label)
-        return [{ index, label }]
+        if (range?.scrollable && (index < first || index > Math.max(first, last - 14))) return []
+        return [{ index, label, align: "start" as const }]
       })
     }
-    const last = buckets.length - 1
-    return [...new Set([0, Math.round(last / 3), Math.round((last * 2) / 3), last])].map((index) => ({
+    const maxTicks = range?.scrollable && scrollElement && scrollElement.clientWidth < 420 ? 3 : 4
+    return selectUsageAxisTickIndices({
+      total: buckets.length,
+      firstVisible: range?.scrollable ? range.first : 0,
+      lastVisible: range?.scrollable ? range.last : buckets.length - 1,
+      maxTicks,
+    }).map(({ index, align }) => ({
       index,
-      label: bucketLabel(data, buckets[index].start),
+      align,
+      label: bucketLabel(data, buckets[index]!.start),
     }))
   })
   const level = (tokens: number) => {
@@ -237,31 +282,50 @@ export function UsageActivityGrid(props: { data: UsageStatistics; section: () =>
         const targetScroll = bucketRect.right - viewportRect.right + scrollElement.scrollLeft + 16
         scrollElement.scrollLeft = Math.min(maxScroll, Math.max(0, targetScroll))
       }
+      measureVisibleRange()
     })
   })
 
   createEffect(() => {
     const scroller = scrollElement
-    if (!scroller || typeof ResizeObserver === "undefined") return
+    props.data.buckets
+    if (!scroller) return
+    let scrollFrame = 0
+    const scheduleMeasure = () => {
+      if (scrollFrame) return
+      scrollFrame = requestAnimationFrame(() => {
+        scrollFrame = 0
+        measureVisibleRange()
+      })
+    }
+    scheduleMeasure()
+    scroller.addEventListener("scroll", scheduleMeasure, { passive: true })
     let lastWidth = scroller.clientWidth
     let resizeFrame = 0
-    const observer = new ResizeObserver(() => {
-      if (!scroller.isConnected) return
-      const nextWidth = scroller.clientWidth
-      if (nextWidth === lastWidth) return
-      lastWidth = nextWidth
-      if (resizeFrame) cancelAnimationFrame(resizeFrame)
-      resizeFrame = requestAnimationFrame(() => {
-        resizeFrame = 0
-        if (!scroller.isConnected) return
-        const active = scroller.ownerDocument.activeElement
-        if (!(active instanceof HTMLElement) || !scroller.contains(active)) return
-        revealRenderedListRow(active, scroller)
-      })
-    })
-    observer.observe(scroller)
+    const observer =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => {
+            if (!scroller.isConnected) return
+            scheduleMeasure()
+            const nextWidth = scroller.clientWidth
+            if (nextWidth === lastWidth) return
+            lastWidth = nextWidth
+            if (resizeFrame) cancelAnimationFrame(resizeFrame)
+            resizeFrame = requestAnimationFrame(() => {
+              resizeFrame = 0
+              if (!scroller.isConnected) return
+              const active = scroller.ownerDocument.activeElement
+              if (!(active instanceof HTMLElement) || !scroller.contains(active)) return
+              revealRenderedListRow(active, scroller)
+              measureVisibleRange()
+            })
+          })
+        : undefined
+    observer?.observe(scroller)
     onCleanup(() => {
-      observer.disconnect()
+      scroller.removeEventListener("scroll", scheduleMeasure)
+      observer?.disconnect()
+      if (scrollFrame) cancelAnimationFrame(scrollFrame)
       if (resizeFrame) cancelAnimationFrame(resizeFrame)
     })
   })
@@ -366,7 +430,11 @@ export function UsageActivityGrid(props: { data: UsageStatistics; section: () =>
           />
           <div class="usage-activity__labels" aria-hidden="true">
             <For each={labels()}>
-              {(item) => <span style={{ "grid-column": String(column(item.index)) }}>{item.label}</span>}
+              {(item) => (
+                <span data-align={item.align} style={{ "grid-column": String(column(item.index)) }}>
+                  {item.label}
+                </span>
+              )}
             </For>
           </div>
         </div>

@@ -1,7 +1,9 @@
 import { formatErrorDetails } from "../../../services/diagnostics"
 import { Feedback } from "../../ui/Feedback"
-import { createEffect, createSignal, createUniqueId, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js"
 import { formatNumber, localeTag, t } from "../../../utils/i18n"
+import { workLedgerProjects } from "../../../services/work-ledger"
+import { disambiguatedProjectLabel } from "../../../utils/project-directory"
 import { expertSquadAgentCopy, expertSquadDescription } from "../../../utils/expert-squad-description"
 import { squadAgentVisual } from "../../../utils/squad-visual"
 import { Button } from "../../ui/Button"
@@ -43,6 +45,7 @@ export function InstalledDetail(input: { model: ExpertSquadModel }) {
     returnToInstalledCatalog,
     writableScopeAvailable,
     activeBusy,
+    currentScope,
     currentScopeSessionID,
     scopedCatalog,
     scopedMarket,
@@ -74,6 +77,18 @@ export function InstalledDetail(input: { model: ExpertSquadModel }) {
     selectInstalledSquadSection,
   } = input.model
   const [packageMenuOpen, setPackageMenuOpen] = createSignal(false)
+  const targetDirectory = createMemo(() => {
+    const scope = currentScope()
+    return scope.kind === "project" || scope.kind === "session" ? scope.directory : ""
+  })
+  const targetProjectLabel = createMemo(() =>
+    disambiguatedProjectLabel({
+      directory: targetDirectory(),
+      projects: workLedgerProjects(),
+      unknownName: t("task.project.unknown"),
+      implicitProjectName: t("work_ledger.implicit_project_row"),
+    }),
+  )
   createEffect(() => {
     if (activeBusy() || !detailOpen()) setPackageMenuOpen(false)
   })
@@ -255,6 +270,19 @@ export function InstalledDetail(input: { model: ExpertSquadModel }) {
                 </header>
 
                 <div class="expert-squad-selection-actions" data-ui="expert-squad-actions">
+                  <Show when={targetProjectLabel()}>
+                    {(label) => (
+                      <Badge
+                        size="sm"
+                        tone="neutral"
+                        data-ui="expert-squad-target-project"
+                        title={targetDirectory() || label()}
+                      >
+                        <Icon name="folder" size="compact" />
+                        <span>{label()}</span>
+                      </Badge>
+                    )}
+                  </Show>
                   <Show when={currentSelectedSurface() && !isSelectableInstallation(squad())}>
                     <Feedback tone="warning">
                       {t(
@@ -279,6 +307,16 @@ export function InstalledDetail(input: { model: ExpertSquadModel }) {
                       size="md"
                       tone="neutral"
                       data-ui="expert-squad-activate-project"
+                      title={
+                        targetProjectLabel()
+                          ? `${t(fixedTaskID() ? "expert_squad.activate_project_future" : "expert_squad.activate_project")} · ${targetProjectLabel()}`
+                          : undefined
+                      }
+                      aria-label={
+                        targetProjectLabel()
+                          ? `${t(fixedTaskID() ? "expert_squad.activate_project_future" : "expert_squad.activate_project")} · ${targetProjectLabel()}`
+                          : undefined
+                      }
                       disabled={
                         !scopedCatalog() ||
                         !writableScopeAvailable() ||
@@ -307,6 +345,16 @@ export function InstalledDetail(input: { model: ExpertSquadModel }) {
                         size="md"
                         tone="neutral"
                         data-ui="expert-squad-activate-session"
+                        title={
+                          targetProjectLabel()
+                            ? `${t("expert_squad.activate_session")} · ${targetProjectLabel()}`
+                            : undefined
+                        }
+                        aria-label={
+                          targetProjectLabel()
+                            ? `${t("expert_squad.activate_session")} · ${targetProjectLabel()}`
+                            : undefined
+                        }
                         disabled={
                           !scopedCatalog() ||
                           !currentScopeSessionID() ||

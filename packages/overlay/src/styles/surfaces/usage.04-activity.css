@@ -167,11 +167,13 @@
   justify-items: start;
 }
 
-.usage-activity__labels span:first-child {
+.usage-activity__labels span:first-child,
+.usage-activity__labels span[data-align="start"] {
   justify-self: start;
 }
 
-.usage-activity:not(.usage-activity--year) .usage-activity__labels span:last-child {
+.usage-activity:not(.usage-activity--year) .usage-activity__labels span:last-child,
+.usage-activity:not(.usage-activity--year) .usage-activity__labels span[data-align="end"] {
   justify-self: end;
 }
 

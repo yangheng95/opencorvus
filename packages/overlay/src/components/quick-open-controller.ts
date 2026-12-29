@@ -10,13 +10,13 @@ import { captureModalOpener, handoffClosingModalOpener } from "./ui/Dialog"
 import { reportError } from "../services/diagnostics"
 import { dialogStore } from "../store/dialog"
 import { activeDirectory } from "../services/workspace"
-import { workLedgerProject } from "../services/work-ledger"
+import { workLedgerProjects } from "../services/work-ledger"
 import { t } from "../utils/i18n"
 import { useDisclosure } from "../solid/disclosure"
 import { QUICK_OPEN_SHORTCUT, useHotkey } from "../solid/hotkey"
 import { hasBlockingModalLayer } from "../utils/top-layer"
 import { extractDocumentSymbols, filterDocumentSymbols, type DocumentSymbol } from "../utils/document-symbols"
-import { projectDirectoryKey, projectLedgerDisplayName } from "../utils/project-directory"
+import { disambiguatedProjectLabel, projectDirectoryKey } from "../utils/project-directory"
 import { parseQuickOpenQuery, rankQuickOpenCandidates, type QuickOpenCandidate } from "../utils/quick-open-query"
 
 const QUICK_OPEN_FILE_LIMIT = 80
@@ -40,16 +40,14 @@ export function createQuickOpenController() {
   const parsedQuery = createMemo(() => parseQuickOpenQuery(rawQuery()))
   const directory = createMemo(() => activeDirectory().trim())
   const scopeID = createUniqueId()
-  const activeWorkspaceLabel = createMemo(() => {
-    const dir = directory()
-    if (!dir) return ""
-    return projectLedgerDisplayName({
-      directory: dir,
-      customName: workLedgerProject(dir)?.title,
+  const activeWorkspaceLabel = createMemo(() =>
+    disambiguatedProjectLabel({
+      directory: directory(),
+      projects: workLedgerProjects(),
       unknownName: t("task.project.unknown"),
       implicitProjectName: t("work_ledger.implicit_project_row"),
-    })
-  })
+    }),
+  )
 
   const { projectScope, workspacePaths, loading, errorDetails, retry } = createQuickOpenFileSearch({
     directory,

@@ -5,6 +5,8 @@ import {
 } from "../../../services/expert-squad-selection"
 import { batch, createEffect } from "solid-js"
 import { t } from "../../../utils/i18n"
+import { workLedgerProjects } from "../../../services/work-ledger"
+import { disambiguatedProjectLabel } from "../../../utils/project-directory"
 import { formatErrorSummary } from "../../../utils/error-details"
 import {
   clearSessionExpertSquadOverride,
@@ -212,7 +214,16 @@ export function createSquadActions(scope: SquadCatalog) {
           return
         }
         if (!captured.current()) return
-        showNotice(t("expert_squad.activated_project"), "active")
+        const targetLabel = disambiguatedProjectLabel({
+          directory,
+          projects: workLedgerProjects(),
+          unknownName: t("task.project.unknown"),
+          implicitProjectName: t("work_ledger.implicit_project_row"),
+        })
+        showNotice(
+          targetLabel ? `${t("expert_squad.activated_project")} · ${targetLabel}` : t("expert_squad.activated_project"),
+          "active",
+        )
         restoreDetailFocusAfterRefresh(captured.current, trigger, hadDetailFocus)
       },
       actionScopeIdentity,

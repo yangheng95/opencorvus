@@ -310,7 +310,7 @@ export function createSquadCatalog() {
   }
 
   return {
-    ...catalogState, runInstallationContinuationAction, runDiagnosticAction, reloadCatalog, showNotice,
+    ...catalogState, currentScope, runInstallationContinuationAction, runDiagnosticAction, reloadCatalog, showNotice,
   }
 }
 

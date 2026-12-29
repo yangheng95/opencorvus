@@ -322,6 +322,9 @@ export function FileChangesView(props: FileChangesViewProps) {
           </Show>
           <div class="changes-review-content">
             <section
+              ref={(el) => {
+                refs.diffPaneEl = el
+              }}
               class="changes-diff-pane"
               aria-label={t("workspace.diff")}
               onFocusIn={pinCurrentSelection}

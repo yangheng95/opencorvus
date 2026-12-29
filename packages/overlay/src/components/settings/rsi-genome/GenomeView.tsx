@@ -1,5 +1,8 @@
 import { createMemo, Show } from "solid-js"
 import { formatErrorDetails } from "../../../services/diagnostics"
+import { appStore } from "../../../store/app"
+import { messageStore } from "../../../store/messages"
+import { connectionPresentation } from "../../../utils/connection-presentation"
 import { RsiInfoIcon } from "../RsiInfoIcon"
 import { t } from "../../../utils/i18n"
 import { Button } from "../../ui/Button"
@@ -132,9 +135,21 @@ export function GenomeView(input: { model: GenomeModel }) {
         </div>
       </div>
 
-      <Show when={overviewState().status === "refreshing" || overviewState().status === "retired"}>
+      <Show when={overviewState().status === "refreshing"}>
         <SettingsSurface>
           <Feedback>{t("rsi.loading")}</Feedback>
+        </SettingsSurface>
+      </Show>
+
+      <Show when={overviewState().status === "retired"}>
+        <SettingsSurface>
+          <Feedback tone="warning" data-ui="rsi-overview-disconnected">
+            {t(
+              connectionPresentation(appStore.connectionStatus, messageStore.sseStatus).status === "offline"
+                ? "connection.banner_backend_offline"
+                : "connection.banner_backend_connecting",
+            )}
+          </Feedback>
         </SettingsSurface>
       </Show>
 

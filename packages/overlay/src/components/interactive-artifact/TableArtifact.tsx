@@ -27,6 +27,7 @@ import {
   compareArtifactTableDates,
   compareArtifactTableNumbers,
   createArtifactTablePresentation,
+  matchesArtifactTableCell,
 } from "../../services/artifact-table"
 import { artifactTableDisplayState, setArtifactTableDisplayState } from "../../store/conversation-ui"
 import { captureApiAuthority } from "../../services/api"
@@ -375,7 +376,17 @@ export function TableArtifact(props: TableArtifactProps) {
                     {(cell) => {
                       const sourceRecord = row.index + 1
                       const column = cell.column.id
-                      const rawText = String(cell.getValue() ?? "")
+                      const rawValue = cell.getValue() as TableRow[string]
+                      const rawText = String(rawValue ?? "")
+                      const columnSpec = props.payload.columns.find((entry) => entry.id === column)
+                      const filterMatched = () => {
+                        const query = filter().trim()
+                        if (!query) return false
+                        const formatted = columnSpec
+                          ? presentation().formatCell(rawValue, columnSpec.dataType)
+                          : rawText
+                        return matchesArtifactTableCell(query, rawValue, formatted)
+                      }
                       const begin = () => editor()?.begin({ sourceRecord, column, originalValue: rawText })
                       return <td data-ui={props.selection ? "table-cell" : undefined}
                         data-source-record={props.selection ? sourceRecord : undefined}
@@ -417,7 +428,11 @@ export function TableArtifact(props: TableArtifactProps) {
                         <Show when={editor()?.active?.sourceRecord === sourceRecord && editor()?.active?.column === column}
                           fallback={
                             props.embedded ? (
-                              <div class="msg-artifact-table__cell-clamp" title={rawText}>
+                              <div
+                                class="msg-artifact-table__cell-clamp"
+                                data-filter-match={filterMatched() ? "true" : undefined}
+                                title={rawText}
+                              >
                                 {flexRender(cell.column.columnDef.cell, cell.getContext())}
                               </div>
                             ) : (

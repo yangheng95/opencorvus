@@ -365,7 +365,7 @@
   container: file-editor-source / size;
 }
 
-@container file-editor-pane (max-width: 399.98px) {
+@container file-editor-pane (max-width: 559.98px) {
   .file-editor-body[data-md-split="true"]:has(.cm-search),
   .right-dock-body[data-split="true"] .file-editor-body[data-md-split="true"]:has(.cm-search) {
     grid-template-rows:
@@ -380,7 +380,7 @@
   overflow: auto;
 }
 
-@container file-editor-pane (min-width: 400px) {
+@container file-editor-pane (min-width: 560px) {
   .file-editor-body[data-md-split="true"] {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
@@ -433,8 +433,8 @@
 
   .file-editor-pane .file-editor-body,
   .right-dock-body[data-split="true"] .file-editor-pane .file-editor-body {
-    flex: 1 1 0;
-    min-height: 0;
+    flex: 1 0 auto;
+    min-height: calc(112px * var(--ui-scale));
   }
 
   .file-editor-pane .markdown-outline {
@@ -456,11 +456,14 @@
   }
 }
 
-@container file-editor-pane (max-width: 399.98px) and (max-height: 460px) {
+@container file-editor-pane (max-width: 559.98px) and (max-height: 460px) {
   .file-editor-body[data-md-split="true"],
   .right-dock-body[data-split="true"] .file-editor-body[data-md-split="true"] {
-    min-height: 0;
-    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+    flex: 1 0 auto;
+    min-height: calc(184px * var(--ui-scale));
+    grid-template-rows:
+      minmax(calc(112px * var(--ui-scale)), 1.25fr)
+      minmax(calc(72px * var(--ui-scale)), 1fr);
   }
 
   .file-editor-body[data-md-split="true"]:has(.cm-search),
@@ -474,7 +477,7 @@
   }
 }
 
-@container file-editor-pane (max-width: 399.98px) and (max-height: 360px) {
+@container file-editor-pane (max-width: 559.98px) and (max-height: 360px) {
   .file-editor-header:has(~ .file-editor-body[data-md-split="true"] .cm-search) .file-editor-meta,
   .file-editor-header:has(~ .document-tools--find) .file-editor-meta {
     display: none;
@@ -499,11 +502,12 @@
   }
 }
 
-@container file-editor-pane (min-width: 400px) and (max-height: 460px) {
+@container file-editor-pane (min-width: 560px) and (max-height: 460px) {
   .file-editor-body[data-md-split="true"],
   .right-dock-body[data-split="true"] .file-editor-body[data-md-split="true"] {
-    min-height: 0;
-    grid-template-rows: minmax(0, 1fr);
+    flex: 1 0 auto;
+    min-height: calc(112px * var(--ui-scale));
+    grid-template-rows: minmax(calc(112px * var(--ui-scale)), 1fr);
   }
 }
 

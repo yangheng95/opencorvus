@@ -68,6 +68,7 @@ export function createFileChangesModel(props: FileChangesViewProps) {
     rowVirtualizer?: VirtualizerHandle
     filterInputEl?: HTMLInputElement
     listEl?: HTMLUListElement
+    diffPaneEl?: HTMLElement
   } = {}
   let pendingVirtualRowFocus: {
     list: HTMLUListElement
@@ -398,7 +399,24 @@ export function createFileChangesModel(props: FileChangesViewProps) {
     if (current.key !== initial.key) setSelection({ key: initial.key, origin: "automatic" })
   })
 
-  const selectRow = (row: ChangeRowModel) => setSelectedRowKey(row.key)
+  const revealDiffInStackedReview = () => {
+    const diffPane = refs.diffPaneEl
+    if (!diffPane?.isConnected) return
+    const scroller = diffPane.closest<HTMLElement>(".file-changes-body > .file-changes-view")
+    if (!scroller || scroller.scrollHeight <= scroller.clientHeight + 4) return
+    const scrollerRect = scroller.getBoundingClientRect()
+    const diffRect = diffPane.getBoundingClientRect()
+    const visibleDiffHeight = Math.min(diffRect.bottom, scrollerRect.bottom) - Math.max(diffRect.top, scrollerRect.top)
+    if (diffRect.top >= scrollerRect.bottom - 24 || visibleDiffHeight < Math.min(120, scrollerRect.height * 0.45)) {
+      const targetTop = Math.max(0, scroller.scrollTop + (diffRect.top - scrollerRect.top))
+      scroller.scrollTop = targetTop
+    }
+  }
+
+  const selectRow = (row: ChangeRowModel) => {
+    setSelectedRowKey(row.key)
+    requestAnimationFrame(revealDiffInStackedReview)
+  }
   const selectedRowPosition = createMemo(() => {
     const key = selectedRowKey()
     if (!key) return -1
