@@ -259,10 +259,28 @@ export function CommandPalette(props: CommandPaletteProps) {
     priorFocus = null
     priorFallbackFocus = null
   })
+  const SEARCH_MEMBERSHIP_SOURCE_TYPES = new Set([
+    "project.created",
+    "project.updated",
+    "project.deleted",
+    "session.created",
+    "session.deleted",
+    "task.created",
+    "task.deleted",
+    "task.archived",
+    "task.restored",
+    "mission.created",
+    "mission.deleted",
+    "mission.archived",
+    "mission.restored",
+  ])
   onCleanup(subscribeWorkLedgerChanges((event) => {
     if (disposed) return
-    const searchChanged = event.type === "work-ledger.changed" &&
-      (event.titleChanged || event.archiveUpdated || event.sourceType === "project.updated")
+    const searchChanged =
+      event.type === "work-ledger.changed" &&
+      (event.titleChanged ||
+        event.archiveUpdated ||
+        (typeof event.sourceType === "string" && SEARCH_MEMBERSHIP_SOURCE_TYPES.has(event.sourceType)))
     if (!searchChanged && event.type !== "work-ledger.connected") return
     const search = ledgerSearch
     if (!search || !ownsSearch(search)) return

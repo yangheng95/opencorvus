@@ -58,18 +58,47 @@ export function PermissionsSettingsGroup() {
   }
   const modeWriteIssue = createMemo(settingsPermissionModeWriteIssue)
   const directory = permissionOwnerDirectory
-  const modeScope = createMemo(() => appStore.connected
-    ? { directory: activeProjectDirectory(), authority: captureApiAuthority(), epoch: boardStore.selectEpoch, scope: settingsSecurityScope() }
-    : undefined)
+  type ModeScopeSnapshot = {
+    directory: string
+    authority: ReturnType<typeof captureApiAuthority>
+    epoch: number
+    scope: ReturnType<typeof settingsSecurityScope>
+  }
+  const sameModeScope = (left: ModeScopeSnapshot | undefined, right: ModeScopeSnapshot | undefined): boolean =>
+    left === right ||
+    Boolean(
+      left &&
+      right &&
+      left.directory === right.directory &&
+      left.authority.revision === right.authority.revision &&
+      left.epoch === right.epoch &&
+      left.scope === right.scope,
+    )
+  const modeScope = createMemo<ModeScopeSnapshot | undefined>(
+    () =>
+      appStore.connected
+        ? {
+            directory: activeProjectDirectory(),
+            authority: captureApiAuthority(),
+            epoch: boardStore.selectEpoch,
+            scope: settingsSecurityScope(),
+          }
+        : undefined,
+    undefined,
+    { equals: sameModeScope },
+  )
   const modeIssue = settingsPermissionModeIssue
   const [modeReload, setModeReload] = createSignal<{
-    scope: NonNullable<ReturnType<typeof modeScope>>
+    scope: ModeScopeSnapshot
     button: HTMLButtonElement
-    focused: boolean
+  }>()
+  const [pendingModeFocus, setPendingModeFocus] = createSignal<{
+    scope: ModeScopeSnapshot
+    button: HTMLButtonElement
   }>()
   const refreshingMode = () => {
     const reload = modeReload()
-    return reload !== undefined && reload.scope === modeScope()
+    return reload !== undefined && sameModeScope(reload.scope, modeScope())
   }
   let modeControl: HTMLDivElement | undefined
   let scopeControl: HTMLDivElement | undefined
@@ -77,6 +106,54 @@ export function PermissionsSettingsGroup() {
   let projectRow: HTMLDivElement | undefined
   let modeMounted = true
   onCleanup(() => { modeMounted = false })
+  createEffect(() => {
+    const pending = pendingModeFocus()
+    if (!pending) return
+    const handleFocusIn = (event: FocusEvent) => {
+      const target = event.target
+      if (!(target instanceof Node)) return
+      if (target === pending.button || modeControl?.contains(target)) return
+      if (pendingModeFocus() === pending) setPendingModeFocus(undefined)
+    }
+    document.addEventListener("focusin", handleFocusIn, true)
+    onCleanup(() => document.removeEventListener("focusin", handleFocusIn, true))
+  })
+  createEffect(() => {
+    const pending = pendingModeFocus()
+    const currentMode = mode()
+    const currentScope = modeScope()
+    if (!pending) return
+    if (!sameModeScope(pending.scope, currentScope) || !isApiAuthorityCurrent(pending.scope.authority)) {
+      setPendingModeFocus(undefined)
+      return
+    }
+    if (!currentMode) return
+    queueMicrotask(() => {
+      if (!modeMounted || pendingModeFocus() !== pending) return
+      if (!sameModeScope(pending.scope, modeScope()) || !isApiAuthorityCurrent(pending.scope.authority)) {
+        setPendingModeFocus(undefined)
+        return
+      }
+      const active = document.activeElement
+      const ownsFocus =
+        !active ||
+        active === document.body ||
+        active === document.documentElement ||
+        active === pending.button ||
+        !active.isConnected
+      if (!ownsFocus) {
+        setPendingModeFocus(undefined)
+        return
+      }
+      const radio =
+        modeControl?.querySelector<HTMLInputElement>('input[type="radio"]:checked') ??
+        modeControl?.querySelector<HTMLInputElement>('input[type="radio"]')
+      if (radio?.isConnected) {
+        radio.focus({ preventScroll: true })
+        setPendingModeFocus(undefined)
+      }
+    })
+  })
   const projectPicker = createSettingsProjectFolderPicker({
     directory,
     projectScopeTrigger: () => recordsTrigger,
@@ -85,16 +162,17 @@ export function PermissionsSettingsGroup() {
   async function refreshMode(button: HTMLButtonElement): Promise<void> {
     const scope = modeScope()
     if (!scope || mode() || refreshingMode()) return
-    const reload = { scope, button, focused: document.activeElement === button }
+    const reload = { scope, button }
     const owns = () =>
-      modeMounted && modeReload() === reload && modeScope() === scope && isApiAuthorityCurrent(scope.authority)
+      modeMounted && modeReload() === reload && sameModeScope(modeScope(), scope) && isApiAuthorityCurrent(scope.authority)
     setModeReload(reload)
+    if (document.activeElement === button) {
+      setPendingModeFocus(reload)
+    }
     try {
       await refreshPermissionMode({ reload: true, surface: "settings" })
-      if (!owns() || !reload.focused || !mode() || !modeControl?.isConnected) return
-      if (document.activeElement !== button && document.activeElement !== document.body) return
-      modeControl.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.focus()
     } catch (error) {
+      if (pendingModeFocus() === reload) setPendingModeFocus(undefined)
       if (owns()) {
         reportError({
           id: "permissions:reload",
@@ -266,10 +344,6 @@ export function PermissionsSettingsGroup() {
                 disabled={!modeScope()}
                 aria-disabled={refreshingMode() || undefined}
                 aria-busy={refreshingMode() || undefined}
-                onBlur={(event) => {
-                  const reload = modeReload()
-                  if (!mode() && reload?.button === event.currentTarget) reload.focused = false
-                }}
                 onClick={(event) => void refreshMode(event.currentTarget)}
               >
                 {t(refreshingMode() ? modeIssue() ? "common.retrying" : "common.loading" : "permissions.mode_reload")}

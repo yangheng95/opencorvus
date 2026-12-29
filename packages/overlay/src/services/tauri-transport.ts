@@ -202,11 +202,12 @@ export function createTauriTransport(
     async request<T = unknown>(input: TransportRequest): Promise<TransportResponse<T>> {
       const authority = input.authority ?? captureApiAuthority()
       assertApiAuthorityCurrent(authority)
-      const url = buildUrl(input.path, input.query)
+      const method = input.method ?? "GET"
+      const url = buildUrl(input.path, input.query, undefined, method)
       const signal = transportRequestSignal(input)
       const init: RequestInit = applyBody(
         {
-          method: input.method ?? "GET",
+          method,
           headers: { ...apiHeadersFromState(), ...(input.headers ?? {}) },
           signal,
         },

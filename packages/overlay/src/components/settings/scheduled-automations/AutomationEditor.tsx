@@ -184,14 +184,16 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
         </Button>
       </div>
     </div>
-    <Show when={!staticCanSubmit() && activeBlockerMessage()}>
-      {(message) => (
-        <p class="automation-form-blocker" role="status" aria-live="polite" data-ui="automation-form-blocker">
-          <Icon name="info-circle" size="compact" />
-          <span>{message()}</span>
-        </p>
-      )}
-    </Show>
+    <div class="automation-form-blocker-slot">
+      <Show when={!staticCanSubmit() && activeBlockerMessage()}>
+        {(message) => (
+          <p class="automation-form-blocker" role="status" aria-live="polite" data-ui="automation-form-blocker">
+            <Icon name="info-circle" size="compact" />
+            <span>{message()}</span>
+          </p>
+        )}
+      </Show>
+    </div>
 
     <fieldset class="automation-form-grid" aria-busy={busy() || undefined}>
       <TextField.Root as="label" class="automation-field-wide" invalid={nameInvalid()}>
@@ -212,11 +214,13 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
           }}
           onBlur={() => setTouchedName(true)}
         />
-        <Show when={nameInvalid()}>
-          <TextField.ErrorMessage role="alert" data-ui="automation-name-error">
-            {t("automations.validation.name_required")}
-          </TextField.ErrorMessage>
-        </Show>
+        <div class="automation-field-error-slot">
+          <Show when={nameInvalid()}>
+            <TextField.ErrorMessage role="alert" data-ui="automation-name-error">
+              {t("automations.validation.name_required")}
+            </TextField.ErrorMessage>
+          </Show>
+        </div>
       </TextField.Root>
 
       <TextField.Root>

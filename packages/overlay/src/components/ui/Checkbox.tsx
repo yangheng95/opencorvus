@@ -30,11 +30,14 @@ export function Checkbox(props: CheckboxProps): JSX.Element {
     else if (Array.isArray(local.onClick)) local.onClick[0](local.onClick[1], event)
     if (event.defaultPrevented || rest.disabled || rest.readOnly) return
     if (!inputElement || inputElement.disabled || inputElement.readOnly) return
+    const interactiveSelector =
+      'label, .oc-checkbox-control, input, a, button, textarea, select, [role="button"], [role="link"]'
+    const composedPath = typeof event.composedPath === "function" ? event.composedPath() : []
+    if (composedPath.some((node) => node instanceof Element && node.matches(interactiveSelector))) {
+      return
+    }
     const target = event.target
-    if (
-      target instanceof Element &&
-      target.closest('label, .oc-checkbox-control, input, a, button, textarea, select, [role="button"], [role="link"]')
-    ) {
+    if (target instanceof Element && target.closest(interactiveSelector)) {
       return
     }
     inputElement.click()

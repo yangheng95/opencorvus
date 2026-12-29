@@ -265,6 +265,17 @@ function previewBridgeScript(adaptive: boolean, initialScheme: "light" | "dark")
             } catch (_) {}
           }
         })
+        document.addEventListener("click", function (event) {
+          if (event.defaultPrevented || event.button !== 0) return
+          const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null
+          if (!(anchor instanceof HTMLAnchorElement)) return
+          const rawHref = (anchor.getAttribute("href") || "").trim()
+          if (!rawHref || rawHref.startsWith("#")) return
+          // Keep the authored srcdoc document mounted inside the sandboxed
+          // preview frame so same-frame external navigation cannot strip the
+          // Escape dismissal and theme/state bridge.
+          event.preventDefault()
+        }, true)
         document.addEventListener("input", postState, true)
         document.addEventListener("change", postState, true)
         document.addEventListener("toggle", postState, true)

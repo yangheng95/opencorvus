@@ -430,7 +430,7 @@
 }
 
 .file-editor-pane:has(.file-editor-error) .file-editor-body:has(.file-editor-table-preview) {
-  min-height: calc(112px * var(--ui-scale));
+  min-height: calc(168px * var(--ui-scale));
 }
 
 @container file-editor-pane (max-height: 380px) {
@@ -450,8 +450,9 @@
   .file-editor-error.file-editor-compare-feedback {
     padding: var(--ui-gap-xs) var(--ui-gap-sm);
     gap: var(--ui-gap-3xs);
-    max-height: none;
-    overflow: visible;
+    max-height: calc(108px * var(--ui-scale));
+    overflow-y: auto;
+    overscroll-behavior: contain;
     font-size: var(--ui-font-caption);
     line-height: var(--ui-line-height-tight);
   }
@@ -471,6 +472,6 @@
   }
 
   .file-editor-body:has(.file-editor-table-preview) .file-editor-table-preview .msg-artifact-table__scroll {
-    min-height: calc(68px * var(--ui-scale));
+    min-height: calc(104px * var(--ui-scale));
   }
 }

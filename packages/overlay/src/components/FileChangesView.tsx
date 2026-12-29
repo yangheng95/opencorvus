@@ -57,6 +57,27 @@ export function FileChangesView(props: FileChangesViewProps) {
     const scopeRows = hasActiveFilter() ? filteredRows() : allRows()
     return scopeRows.filter((row) => !isRowViewed(row)).length
   })
+  let reviewToolbarEl: HTMLDivElement | undefined
+
+  function runToolbarReviewAction(
+    trigger: HTMLButtonElement,
+    action: () => void,
+    counterpartSelector: string,
+  ): void {
+    const wasFocused = document.activeElement === trigger
+    action()
+    if (!wasFocused) return
+    queueMicrotask(() => {
+      if (trigger.isConnected) return
+      const active = document.activeElement
+      if (active && active !== document.body && active !== document.documentElement) return
+      const next =
+        reviewToolbarEl?.querySelector<HTMLElement>(counterpartSelector) ??
+        reviewToolbarEl?.querySelector<HTMLElement>('[data-ui="changes-hide-reviewed"] input') ??
+        reviewToolbarEl?.querySelector<HTMLElement>("button:not(:disabled)")
+      next?.focus({ preventScroll: true })
+    })
+  }
 
   return (
     <div class="file-changes-view">
@@ -103,7 +124,7 @@ export function FileChangesView(props: FileChangesViewProps) {
           </span>
         </div>
 
-        <div class="changes-review-toolbar">
+        <div class="changes-review-toolbar" ref={reviewToolbarEl}>
           <Show when={showList()}>
             <Button
               type="button"
@@ -131,6 +152,16 @@ export function FileChangesView(props: FileChangesViewProps) {
               })}
             </span>
           </span>
+          <Show when={allRows().length > 1}>
+            <Checkbox
+              class="changes-hide-reviewed-filter"
+              data-ui="changes-hide-reviewed"
+              checked={hideReviewed()}
+              onChange={setHideReviewed}
+            >
+              {t("files.hide_reviewed")}
+            </Checkbox>
+          </Show>
           <Show when={allRows().length > 1 && unreviewedTargetCount() > 0}>
             <Button
               type="button"
@@ -145,7 +176,13 @@ export function FileChangesView(props: FileChangesViewProps) {
                     })
                   : t("files.mark_all_reviewed_hint")
               }
-              onClick={markAllReviewed}
+              onClick={(event) =>
+                runToolbarReviewAction(
+                  event.currentTarget,
+                  markAllReviewed,
+                  '[data-ui="changes-reset-reviewed"]',
+                )
+              }
             >
               {hasActiveFilter()
                 ? t("files.mark_visible_reviewed", {
@@ -162,20 +199,16 @@ export function FileChangesView(props: FileChangesViewProps) {
               tone="neutral"
               data-ui="changes-reset-reviewed"
               title={t("files.reset_reviewed_hint")}
-              onClick={resetAllReviewed}
+              onClick={(event) =>
+                runToolbarReviewAction(
+                  event.currentTarget,
+                  resetAllReviewed,
+                  '[data-ui="changes-mark-all-reviewed"]',
+                )
+              }
             >
               {t("files.reset_reviewed")}
             </Button>
-          </Show>
-          <Show when={allRows().length > 1}>
-            <Checkbox
-              class="changes-hide-reviewed-filter"
-              data-ui="changes-hide-reviewed"
-              checked={hideReviewed()}
-              onChange={setHideReviewed}
-            >
-              {t("files.hide_reviewed")}
-            </Checkbox>
           </Show>
           <Show when={fileListVisible() && sharedVirtualGroup()} keyed>
             {(group) => (

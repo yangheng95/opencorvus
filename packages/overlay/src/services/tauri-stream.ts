@@ -23,9 +23,14 @@ import {
 import { StreamRejection, type RequestBody, type StreamHandle, type StreamHandlers, type StreamOpenRequest, type TransportRequest } from "./host-transport"
 import { randomUUID } from "../utils/random-id"
 
-export function buildUrl(path: string, query?: TransportRequest["query"], baseUrl?: string): URL {
-  // apiUrl already handles serverUrl + ?directory= injection.
-  const u = new URL(apiUrlFromState(path, baseUrl))
+export function buildUrl(
+  path: string,
+  query?: TransportRequest["query"],
+  baseUrl?: string,
+  method: NonNullable<TransportRequest["method"]> = "GET",
+): URL {
+  // apiUrl resolves serverUrl + method-aware ?directory= scope injection.
+  const u = new URL(apiUrlFromState(path, baseUrl, method))
   if (query) {
     for (const [k, v] of Object.entries(query)) {
       if (v === undefined || v === null) continue
@@ -63,7 +68,7 @@ export function openSocketStream(input: StreamOpenRequest, handlers: StreamHandl
   const serverUrl = getServerUrl()
   const admissionUrl = joinServerBaseUrl(serverUrl, STREAM_SOCKET_PATH)
   // The service dispatches this target internally, beneath its own origin.
-  const target = buildUrl(input.path, input.query, admissionUrl.origin)
+  const target = buildUrl(input.path, input.query, admissionUrl.origin, input.method ?? "GET")
   target.searchParams.set(STREAM_INSTANCE_QUERY_KEY, streamID)
   const dispatchTarget = target.pathname + target.search
   const requestURL = joinServerBaseUrl(serverUrl, dispatchTarget).href

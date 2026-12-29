@@ -218,6 +218,24 @@
   grid-template-columns: 1fr 1fr;
   gap: var(--ui-gap-lg);
 }
+.continuous-goal__budget-options .continuous-goal__budgets .oc-text-field {
+  --oc-text-field-surface: var(--surface);
+  --oc-text-field-border: color-mix(in srgb, var(--text-strong) 55%, transparent);
+  --oc-text-field-border-hover: color-mix(in srgb, var(--text-strong) 72%, transparent);
+}
+.continuous-goal__budget-options .continuous-goal__budgets .oc-text-field .oc-text-field__input {
+  background: var(--surface);
+  border-color: color-mix(in srgb, var(--text-strong) 55%, transparent);
+}
+.continuous-goal__budget-options .continuous-goal__budgets .oc-text-field .oc-text-field__input:hover:not(:disabled):not(:focus-visible) {
+  border-color: color-mix(in srgb, var(--text-strong) 72%, transparent);
+}
+.continuous-goal__budget-options .continuous-goal__budgets .oc-text-field .oc-text-field__input:focus-visible {
+  border-color: var(--accent);
+}
+.continuous-goal__budget-options .continuous-goal__budgets .oc-text-field[data-invalid="true"] .oc-text-field__input {
+  border-color: var(--bad);
+}
 .continuous-goal__create-intro {
   color: var(--text-soft);
   line-height: var(--ui-line-height-normal);

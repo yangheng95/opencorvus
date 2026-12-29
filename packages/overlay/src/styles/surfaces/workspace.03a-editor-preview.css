@@ -132,8 +132,7 @@
   flex: 1 1 0;
   min-height: 0;
   min-width: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
+  overflow: hidden;
   user-select: text;
   -webkit-user-select: text;
 }
@@ -161,7 +160,7 @@
 .file-editor-table-preview .msg-artifact-table__scroll {
   flex: 1 1 0;
   max-height: none;
-  min-height: calc(76px * var(--ui-scale));
+  min-height: calc(104px * var(--ui-scale));
   overscroll-behavior: contain;
 }
 
@@ -206,7 +205,7 @@
 
   .file-editor-table-preview .msg-artifact-table__scroll {
     flex: 1 1 0;
-    min-height: calc(68px * var(--ui-scale));
+    min-height: calc(104px * var(--ui-scale));
     overflow: auto;
   }
 }

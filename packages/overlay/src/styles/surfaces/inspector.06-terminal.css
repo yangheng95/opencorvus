@@ -527,9 +527,8 @@
   }
 
   .terminal-panel__search-bar {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
+    flex-wrap: wrap;
+    overflow-x: visible;
     padding: var(--ui-gap-3xs) var(--ui-gap-sm);
     gap: var(--ui-gap-3xs);
     --oc-input-height: calc(22px * var(--ui-scale));
@@ -537,12 +536,12 @@
   }
 
   .terminal-panel__search-bar > :first-child {
-    flex: 1 0 calc(140px * var(--ui-scale));
-    flex-basis: calc(140px * var(--ui-scale));
+    flex: 1 1 calc(120px * var(--ui-scale));
+    min-width: calc(96px * var(--ui-scale));
   }
 
   .terminal-panel__search-bar > :last-child {
-    margin-inline-start: 0;
+    margin-inline-start: auto;
   }
 
   .terminal-panel__stage {

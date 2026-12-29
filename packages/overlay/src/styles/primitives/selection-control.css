@@ -34,7 +34,7 @@
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--text-strong) 28%, transparent);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--text-strong) 52%, transparent);
   border-radius: calc(var(--oc-radius-sm) / 2);
   background: var(--surface-inset);
   color: var(--text-on-accent);
@@ -59,6 +59,7 @@
 
 .oc-checkbox-indicator {
   display: inline-flex;
+  pointer-events: none;
 }
 
 .oc-radio-control {
@@ -68,7 +69,7 @@
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--text-strong) 28%, transparent);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--text-strong) 52%, transparent);
   border-radius: var(--oc-radius-pill);
   background: var(--surface-inset);
   transition:
