@@ -84,7 +84,8 @@ const deleteResponses = {
   200: { description: "Project deleted", content: { "application/json": { schema: resolver(ProjectDeleteResult) } } },
   ...errors(400, 404),
   409: namedErrorResponse(
-    "Cancellation incomplete, deletion pending settlement, or worktree changes require confirmation",
+    "Project deletion already in progress, cancellation incomplete, deletion pending settlement, or worktree changes require confirmation",
+    Project.DurableAdmissionClosedError.Schema,
     "TaskCancellationIncompleteError",
     "ProjectDeletePendingError",
     "WorktreeDirtyError",
@@ -450,7 +451,6 @@ export const ProjectRoutes = lazy(() =>
           throw new NotFoundError({ message: `Project not found: ${projectID}` })
         }
         const project = await Project.update({ ...body, projectID })
-        await Instance.refresh()
         return c.json(project)
       },
     ),

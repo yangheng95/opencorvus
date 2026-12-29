@@ -464,9 +464,14 @@ export namespace Project {
     })
   }
 
-  function writeAttributes(id: string, patch: Partial<Pick<ProjectContracts.Row,
-    "time_initialized" | "time_pinned" | "name" | "icon_url" | "icon_color" | "commands" | "time_updated">>,
-    generation?: string, worktree?: string, expectedIconURL?: string | null) {
+  function writeAttributes(
+    id: string,
+    patch: Partial<Pick<ProjectContracts.Row,
+      "time_initialized" | "name" | "icon_url" | "icon_color" | "commands" | "time_updated">> | { pinned: boolean },
+    generation?: string,
+    worktree?: string,
+    expectedIconURL?: string | null,
+  ) {
     const instance = ProjectInstanceContext.tryUse()
     const expected = generation ?? (instance?.project.id === id ? instance.projectGeneration : undefined)
     return Database.immediateTransaction(db => {
@@ -479,11 +484,18 @@ export namespace Project {
         })
       }
       if (expectedIconURL !== undefined && row.icon_url !== expectedIconURL) return fromRow(row)
-      const updated = db.update(ProjectTable).set({ ...patch, time_updated: patch.time_updated ?? row.time_updated })
+      if ("pinned" in patch && patch.pinned === (row.time_pinned !== null)) return fromRow(row)
+      const changes = "pinned" in patch
+        ? { time_pinned: patch.pinned ? Date.now() : null, time_updated: row.time_updated }
+        : { ...patch, time_updated: patch.time_updated ?? row.time_updated }
+      const updated = db.update(ProjectTable).set(changes)
         .where(and(eq(ProjectTable.id, id), eq(ProjectTable.generation, row.generation), registeredProject)).returning().get()
       if (!updated) throw new NotFoundError({ message: `Project not found: ${id}` })
       const data = fromRow(updated)
       Database.effect(() => {
+        if (instance?.project.id === id && instance.projectGeneration === updated.generation) {
+          instance.project = data
+        }
         GlobalBus.emit("event", {
           directory: data.worktree,
           payload: { type: Event.Updated.type, properties: data },
@@ -848,42 +860,7 @@ export namespace Project {
       projectID: z.string(),
       pinned: z.boolean(),
     }),
-    async (input) => {
-      const instance = ProjectInstanceContext.tryUse()
-      const expected = instance?.project.id === input.projectID ? instance.projectGeneration : undefined
-      return Database.immediateTransaction((db) => {
-        const row = db
-          .select()
-          .from(ProjectTable)
-          .where(and(eq(ProjectTable.id, input.projectID), registeredProject))
-          .get()
-        if (!row) throw new NotFoundError({ message: `Project not found: ${input.projectID}` })
-        assertRegistryAdmissionOpen(db, input.projectID)
-        if (expected && row.generation !== expected) {
-          throw new DirectoryOccurrenceChangedError({
-            directory: row.worktree,
-            message: `Project ${input.projectID} occurrence changed before attribute update`,
-          })
-        }
-        const currentlyPinned = row.time_pinned !== null
-        if (currentlyPinned === input.pinned) return fromRow(row)
-        const updated = db
-          .update(ProjectTable)
-          .set({ time_pinned: input.pinned ? Date.now() : null, time_updated: row.time_updated })
-          .where(and(eq(ProjectTable.id, input.projectID), eq(ProjectTable.generation, row.generation), registeredProject))
-          .returning()
-          .get()
-        if (!updated) throw new NotFoundError({ message: `Project not found: ${input.projectID}` })
-        const data = fromRow(updated)
-        Database.effect(() => {
-          GlobalBus.emit("event", {
-            directory: data.worktree,
-            payload: { type: Event.Updated.type, properties: data },
-          })
-        })
-        return data
-      })
-    },
+    async (input) => writeAttributes(input.projectID, { pinned: input.pinned }),
   )
 
   export const addSandbox = projectSandboxes.addSandbox
