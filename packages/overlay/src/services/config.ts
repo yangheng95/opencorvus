@@ -242,7 +242,7 @@ export async function getSessionConfig(input: SessionConfigRequest, signal?: Abo
   if (!sessionID) throw new Error("getSessionConfig: sessionID is required")
   return await apiJson(
     directoryScopedPath(`session/${encodeURIComponent(sessionID)}/config`, input.directory, "getSessionConfig"),
-    { authority: input.authority, signal },
+    { authority: input.authority, signal, timeoutMilliseconds: signal ? null : undefined },
   )
 }
 

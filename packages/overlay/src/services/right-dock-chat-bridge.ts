@@ -430,27 +430,27 @@ export function formatBrowserScreenshotForChat(input: BrowserUrlChatInput & {
   return `![${label(input.filename)} · ${input.width} × ${input.height}](${link(input.attachmentUrl)})\n${source}`
 }
 
-function browserEvidence(section: string, data: object) {
+function browserEvidence(section: "console" | "network" | "elements" | "performance", data: object) {
   const { text } = truncateText(JSON.stringify(data, null, 2))
   const fence = chooseFence(text)
-  return `### DevTools · ${section}\n${fence}json\n${text}\n${fence}`
+  return `### ${t("browser_devtools.title")} · ${t(`browser_devtools.${section}`)}\n${fence}json\n${text}\n${fence}`
 }
 
 export function formatBrowserConsoleForChat(input: { url: string; entries: readonly ConsoleItem[] }) {
-  return browserEvidence("Console", { url: input.url, entries: input.entries.map(({ id, ...entry }) => entry) })
+  return browserEvidence("console", { url: input.url, entries: input.entries.map(({ id, ...entry }) => entry) })
 }
 
 export function formatBrowserNetworkForChat(input: { url: string; entries: readonly BrowserNetworkEntry[] }) {
-  return browserEvidence("Network", { url: input.url, entries: input.entries.map(({ id, ...entry }) => entry) })
+  return browserEvidence("network", { url: input.url, entries: input.entries.map(({ id, ...entry }) => entry) })
 }
 
 export function formatBrowserElementForChat(input: { url: string; element: BrowserInspectedElement; comment?: string }) {
-  const evidence = browserEvidence("Elements", { url: input.url, element: input.element })
-  return input.comment?.trim() ? `${evidence}\n\n${input.comment.trim()}` : evidence
+  const evidence = browserEvidence("elements", { url: input.url, element: input.element })
+  return input.comment?.trim() ? `${evidence}\n\n${input.comment}` : evidence
 }
 
 export function formatBrowserPerfForChat(input: BrowserUrlChatInput & { perf: BrowserPerfMetrics }) {
-  return browserEvidence("Performance", input)
+  return browserEvidence("performance", input)
 }
 
 export function formatScreenshotContextForChat(input: ScreenshotChatContextInput): string {

@@ -3,7 +3,7 @@ import { Feedback } from "./ui/Feedback"
 // Project semantic knowledge: search, inline original content, and deletion.
 // The protected Project MEMORY.MD is read separately by MemoryContextPanel.
 
-import { createMemo, onCleanup, For, Show } from "solid-js"
+import { createEffect, createMemo, onCleanup, For, Show } from "solid-js"
 import { localeTag, t } from "../utils/i18n"
 import { ApiError, apiJson } from "../services/api"
 import { createMemoryReads, type MemoryFile, type MemoryReadScope } from "./MemoryPanel.reads"
@@ -75,6 +75,23 @@ function formatDateTime(ts: number): string {
   return new Date(ts).toLocaleString(localeTag())
 }
 
+function revealMemoryStart(anchor: HTMLElement, target: Element) {
+  const viewport = anchor.closest<HTMLElement>(".config-content")
+  if (!viewport || !viewport.contains(target) || !viewport.clientHeight) return
+  const top = viewport.getBoundingClientRect().top + viewport.clientTop
+  const bottom = top + viewport.clientHeight
+  const trigger = anchor.getBoundingClientRect()
+  if (trigger.bottom <= top || trigger.top >= bottom) return
+
+  // Reveal just the first line, keeping the trigger and any preceding status or metadata in view.
+  const rect = target.getBoundingClientRect()
+  const style = getComputedStyle(target)
+  const line = parseFloat(style.lineHeight) || rect.height
+  const firstLine = rect.top + target.clientTop + parseFloat(style.paddingTop) + line
+  const delta = Math.ceil(Math.min(rect.bottom, firstLine) - bottom)
+  if (delta > 0) viewport.scrollTop += delta
+}
+
 // ── MemoryPanel ──
 
 export interface MemoryPanelProps extends MemoryReadScope {
@@ -85,6 +102,8 @@ export function MemoryPanel(props: MemoryPanelProps) {
   let listElement: HTMLDivElement | undefined
   let searchInput: HTMLInputElement | undefined
   let deleteFocusFrame = 0
+  let revealFrame = 0
+  let searchSubmission = 0
   let disposed = false
 
   const cancelDeleteFocusFrame = () => {
@@ -97,6 +116,7 @@ export function MemoryPanel(props: MemoryPanelProps) {
   onCleanup(() => {
     disposed = true
     cancelDeleteFocusFrame()
+    window.cancelAnimationFrame(revealFrame)
   })
 
   const {
@@ -112,6 +132,29 @@ export function MemoryPanel(props: MemoryPanelProps) {
     },
   })
 
+  const submitSearch = async () => {
+    const submission = ++searchSubmission
+    const source = captureSource()
+    const query = searchQuery().trim()
+    await doSearch(query)
+    if (disposed || !query || submission !== searchSubmission || !sourceMatches(source) || loading()) return
+    window.cancelAnimationFrame(revealFrame)
+    revealFrame = window.requestAnimationFrame(() => {
+      if (submission !== searchSubmission || !sourceMatches(source) || loading() ||
+          submittedQuery() !== query || searchQuery().trim() !== query || !searchInput || !listElement) return
+      const active = searchInput.ownerDocument.activeElement
+      if (active && active !== searchInput.ownerDocument.body && !searchInput.closest(".knowledge-toolbar")?.contains(active)) return
+      const result = listElement.querySelector(".knowledge-item-title") ?? listElement.firstElementChild
+      if (result) revealMemoryStart(searchInput, result)
+    })
+  }
+
+  const refreshAfterDelete = (source: ReturnType<typeof captureSource>) => {
+    ++searchSubmission
+    const query = submittedQuery().trim()
+    return query ? doSearch(query) : loadMemory(source)
+  }
+
   const handleDeleteInline = async (fileId: string, source = filesSource()) => {
     if (!source || !sourceMatches(source)) return
     const operationKey = deleteKey(fileId, source)
@@ -126,12 +169,7 @@ export function MemoryPanel(props: MemoryPanelProps) {
         method: "DELETE",
       })
       if (!sourceMatches(source)) return
-      const activeQuery = submittedQuery().trim()
-      if (activeQuery) {
-        await doSearch(activeQuery)
-      } else {
-        await loadMemory(source)
-      }
+      await refreshAfterDelete(source)
       if (!sourceMatches(source)) return
       discardDetail(fileId)
       if (hadRowFocus) {
@@ -153,8 +191,7 @@ export function MemoryPanel(props: MemoryPanelProps) {
       const msg = memoryDialogErrorMessage(err)
       console.error("[MemoryPanel] inline delete failed", err)
       if (protectedMemory) {
-        const activeQuery = submittedQuery().trim()
-        await (activeQuery ? doSearch(activeQuery) : loadMemory(source)).catch(() => undefined)
+        await refreshAfterDelete(source).catch(() => undefined)
         if (!sourceMatches(source)) return
         discardDetail(fileId)
       }
@@ -280,7 +317,7 @@ export function MemoryPanel(props: MemoryPanelProps) {
           onValueChange={setSearchQuery}
           onClear={handleSearchClear}
           clearDataUI="memory-search-clear"
-          onSubmit={() => void doSearch(searchQuery())}
+          onSubmit={() => void submitSearch()}
           submitDataUI="memory-search-submit"
         />
       </div>
@@ -313,7 +350,7 @@ export function MemoryPanel(props: MemoryPanelProps) {
                   : ""
                 return `${knowledgeSourceLabel(f.source)}${scoreHint}${time ? ` · ${time}` : ""}`
               }
-              const detailState = () => detailStates()[f.id]
+              const detailState = createMemo(() => detailStates()[f.id])
               const detail = () => {
                 const state = detailState()
                 return state?.status === "ready" ? state.detail : undefined
@@ -324,7 +361,24 @@ export function MemoryPanel(props: MemoryPanelProps) {
               }
               const expanded = () => expandedFileId() === f.id
               const detailElementId = () => `memory-detail-${f.id.replace(/[^A-Za-z0-9_-]/g, "-")}`
+              let expansionTrigger: HTMLButtonElement | undefined
+              let detailContainer: HTMLDivElement | undefined
               let originalContent: HTMLPreElement | undefined
+
+              createEffect(() => {
+                if (!expanded()) return
+                const status = detailState()?.status
+                if (!expansionTrigger || (status !== "ready" && status !== "error")) return
+                const trigger = expansionTrigger
+                expansionTrigger = undefined
+                window.cancelAnimationFrame(revealFrame)
+                revealFrame = window.requestAnimationFrame(() => {
+                  if (!expanded() || !filesSourceActive() || !detailContainer?.isConnected ||
+                      trigger.ownerDocument.activeElement !== trigger) return
+                  const content = status === "ready" ? originalContent : detailContainer.firstElementChild
+                  if (content) revealMemoryStart(trigger, content)
+                })
+              })
 
               return (
                 <div
@@ -347,7 +401,10 @@ export function MemoryPanel(props: MemoryPanelProps) {
                       aria-keyshortcuts={canBrowseNotes() ? "ArrowUp ArrowDown PageUp PageDown Escape" : undefined}
                       disabled={!filesSourceActive()}
                       onKeyDown={noteNavigation.handleResultKeyDown}
-                      onClick={() => toggleMemoryDetail(f.id)}
+                      onClick={(event) => {
+                        expansionTrigger = expanded() ? undefined : event.currentTarget
+                        toggleMemoryDetail(f.id)
+                      }}
                     >
                       <span class="knowledge-item-title">{f.title}</span>
                       <span class="knowledge-item-meta-row">
@@ -378,7 +435,7 @@ export function MemoryPanel(props: MemoryPanelProps) {
                     </ArmedConfirmButton>
                   </div>
                   <Show when={expanded()}>
-                    <div id={detailElementId()} class="memory-inline-detail">
+                    <div id={detailElementId()} class="memory-inline-detail" ref={detailContainer}>
                       <Show when={detailState()?.status === "loading"}>
                         <div class="loading-hint">{t("common.loading")}</div>
                       </Show>

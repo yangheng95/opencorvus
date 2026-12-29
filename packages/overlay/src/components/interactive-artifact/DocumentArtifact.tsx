@@ -77,7 +77,7 @@ export function DocumentArtifact(props: {
               if (navigation() === current()) current().revealSection(fragment)
             }} />}
         </Show>
-        <div class="msg-artifact-document" data-document-selection-root="" ref={setRegion} tabIndex={0}>
+        <div class="msg-artifact-document" data-document-selection-root="" data-workspace-initial-focus="" ref={setRegion} tabIndex={0}>
           <Show when={missingSection()}>
             <Feedback tone="info">{t("file_editor.linked_section_missing")}</Feedback>
           </Show>

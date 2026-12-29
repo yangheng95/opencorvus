@@ -1,5 +1,5 @@
 import { browserDevToolsHeight, currentUIScale } from "../utils/layout-tokens"
-import { batch, createEffect, createMemo, createSignal, For, Index, Match, onCleanup, Show, Switch, untrack } from "solid-js"
+import { batch, createEffect, createMemo, createSignal, For, Index, Match, on, onCleanup, Show, Switch, untrack } from "solid-js"
 import {
   clearBrowserDevTools, getBrowserDevTools, inspectBrowserElement, type BrowserDevToolsSnapshot,
   type BrowserInspectInput, type BrowserInspectedElement, type BrowserTarget,
@@ -39,11 +39,16 @@ export function createBrowserDevTools(input: {
   const [snapshot, setSnapshot] = createSignal<BrowserDevToolsSnapshot>()
   const [inspectMode, setInspectMode] = createSignal(false)
   const [element, setElement] = createSignal<BrowserInspectedElement>()
+  const [selector, setSelector] = createSignal("")
+  const [comment, setComment] = createSignal("")
   const [miss, setMiss] = createSignal(false)
   const [error, setError] = createSignal("")
   const [readError, setReadError] = createSignal("")
   const [evaluating, setEvaluating] = createSignal(false)
   const [evaluations, setEvaluations] = createSignal<ConsoleItem[]>([])
+  const [expression, setExpression] = createSignal("")
+  let historyIndex = 0
+  let historyDraft = ""
   const issues = createMemo(() => countDevToolsIssues(snapshot()))
   const target = createMemo(input.target)
   const tabId = createMemo(input.tabId)
@@ -57,6 +62,19 @@ export function createBrowserDevTools(input: {
   let reading: AbortController | undefined
   let inspecting: AbortController | undefined
   const message = (cause: unknown) => formatErrorSummary(cause)
+
+  function editExpression(value: string) {
+    historyIndex = 0
+    historyDraft = ""
+    setExpression(value)
+  }
+
+  function browseHistory(step: 1 | -1) {
+    const history = evaluations().filter((entry) => entry.kind === "input")
+    if (!historyIndex) historyDraft = expression()
+    historyIndex = Math.min(history.length, Math.max(0, historyIndex + step))
+    setExpression(historyIndex ? history[history.length - historyIndex].text : historyDraft)
+  }
 
   async function refresh() {
     const current = scope()
@@ -80,19 +98,28 @@ export function createBrowserDevTools(input: {
     if (!current) return
     inspecting?.abort()
     const controller = inspecting = new AbortController()
+    const initialSelector = selector()
     if (!recheck) {
       setInspectMode(false)
       setTab("elements")
       setOpen(true)
-      setElement(undefined)
-      setMiss(false)
       setError("")
     }
     try {
       const result = await inspectBrowserElement(current.connection, { ...point, tabId: current.id }, controller.signal)
       if (controller.signal.aborted || scope() !== current || result.tabId !== current.id || result.url !== current.address) return
-      setElement(result.element)
-      setMiss(!result.found)
+      const next = result.element
+      const previous = element()
+      batch(() => {
+        setMiss(!result.found)
+        // A temporary polling miss hides the selection but keeps its draft for the next recheck.
+        if (recheck && !next) return
+        if (next?.selector !== previous?.selector || next?.tag !== previous?.tag || next?.id !== previous?.id) {
+          setComment("")
+        }
+        if (next && !recheck && selector() === initialSelector) setSelector(next.selector)
+        setElement(next)
+      })
     } catch (cause) {
       if (!controller.signal.aborted) setError(message(cause))
     } finally {
@@ -106,16 +133,23 @@ export function createBrowserDevTools(input: {
     if (open() && tab() === "elements" && selector && !inspecting) void inspect({ selector }, true)
   }
 
+  // Visibility pauses polling. Only a different browser target retires unsent work.
+  createEffect(on([target, tabId, url], () => {
+    setElement(undefined)
+    setMiss(false)
+    setSelector("")
+    setComment("")
+    setEvaluations([])
+    editExpression("")
+  }))
+
   createEffect(() => {
     const current = scope()
     batch(() => {
       setSnapshot(undefined)
-      setElement(undefined)
-      setMiss(false)
       setInspectMode(false)
       setError("")
       setReadError("")
-      setEvaluations([])
       setEvaluating(false)
       if (!target()) setOpen(false)
     })
@@ -135,6 +169,7 @@ export function createBrowserDevTools(input: {
     const selected = tab()
     if (!current || evaluating() || (selected !== "network" && selected !== "console")) return
     setError("")
+    if (selected === "console") editExpression("")
     try {
       const result = await clearBrowserDevTools(current.connection, { tabId: current.id, scope: selected })
       if (scope() !== current) return
@@ -145,18 +180,20 @@ export function createBrowserDevTools(input: {
     }
   }
 
-  async function evaluate(expression: string) {
+  async function evaluate() {
     const current = scope()
-    if (!current || !expression || evaluating()) return
+    const value = expression().trim()
+    if (!current || !value || evaluating()) return
     const append = (kind: "input" | "output", text: string, ok: boolean) => {
       setEvaluations((items) => [...items.slice(-99), {
         id: randomUUID(), timestamp: Date.now(), level: ok ? "log" : "error", kind, text,
       }])
     }
     setEvaluating(true)
-    append("input", expression, true)
+    append("input", value, true)
+    editExpression("")
     try {
-      await input.evaluate(expression, (text, ok) => {
+      await input.evaluate(value, (text, ok) => {
         if (scope() === current) append("output", text, ok)
       })
     } finally {
@@ -181,11 +218,16 @@ export function createBrowserDevTools(input: {
   }
 
   return {
-    open, toggle, tab, select, scope, snapshot, issues, element, miss, inspectMode, inspect, sync, clear, evaluate,
+    open, toggle, tab, select, scope, snapshot, issues, element: () => miss() ? undefined : element(), miss, inspectMode, inspect, sync, clear, evaluate,
+    expression, editExpression, browseHistory, selector, setSelector, comment, setComment,
     evaluations, evaluating, height, bounds, resize: (next: number) => setHeight(bounds.clamp(next)),
     error: () => error() || readError(),
     togglePicker: () => setInspectMode(!inspectMode()),
-    send: (text: string) => setError(sendContextToChat(text) ? "" : t("browser_preview.live.chat_unavailable")),
+    send(text: string) {
+      const sent = sendContextToChat(text)
+      setError(sent ? "" : t("browser_preview.live.chat_unavailable"))
+      return sent
+    },
   }
 }
 
@@ -235,16 +277,21 @@ function Filters<Value extends string>(props: {
   </div>
 }
 
+function consoleSourceLabel(item: ConsoleItem) {
+  if (!item.url) return
+  const coordinates = [item.lineNumber, item.columnNumber]
+    .filter((value): value is number => value !== undefined && Number.isInteger(value) && value >= 0)
+    .map((value) => value + 1)
+  return [item.url, ...coordinates].join(":")
+}
+
 function ConsolePanel({ tools }: { tools: Tools }) {
   const [filter, setFilter] = createSignal<ConsoleFilter>("all")
   const [query, setQuery] = createSignal("")
-  const [expression, setExpression] = createSignal("")
-  const history = createMemo(() => tools.evaluations().filter((entry) => entry.kind === "input").map((entry) => entry.text))
+  const { expression } = tools
   const items = createMemo(() => filterConsoleItems(tools.snapshot(), filter(), query(), tools.evaluations()))
   const errors = createMemo(() => filterConsoleItems(tools.snapshot(), "error", "", tools.evaluations()))
   const send = (entries: ConsoleItem[]) => tools.send(formatBrowserConsoleForChat({ url: tools.scope()!.address, entries }))
-  let index = 0
-  let draft = ""
   let feed!: HTMLDivElement
   let follow = true
   createEffect(() => {
@@ -261,9 +308,9 @@ function ConsolePanel({ tools }: { tools: Tools }) {
             t(`browser_devtools.level.${item().kind ?? item().level}`)}</span>
           <div class="bd-message">{item().text}
             <Show when={item().stack}><details><summary>{t("browser_devtools.stack")}</summary>{item().stack}</details></Show>
-            <Show when={item().url}><div class="bd-url" title={item().url}>
-              {[item().url, item().lineNumber, item().columnNumber].filter((value) => value !== undefined).join(":")}
-            </div></Show>
+            <Show when={consoleSourceLabel(item())}>{(label) => (
+              <div class="bd-url" title={label()}>{label()}</div>
+            )}</Show>
           </div>
           <ToolAction icon="side-chat" label={t("browser_preview.live.send")} action={() => send([item()])} />
         </div>
@@ -276,20 +323,17 @@ function ConsolePanel({ tools }: { tools: Tools }) {
         guardNativeFormEnter(event)
       }}
       onSubmit={(event) => {
-      event.preventDefault()
-      const value = expression().trim()
-      if (!value || tools.evaluating()) return
-      index = 0
-      follow = true
-      setExpression("")
-      setFilter("all")
-      setQuery("")
-      void tools.evaluate(value)
-    }}>
+        event.preventDefault()
+        if (!expression().trim() || tools.evaluating()) return
+        follow = true
+        setFilter("all")
+        setQuery("")
+        void tools.evaluate()
+      }}>
       <span aria-hidden="true">{tools.evaluating() ? "…" : ">"}</span>
       <input data-ui="browser-devtools-repl-input" autocomplete="off" spellcheck={false} autocapitalize="off" maxlength={16000}
         value={expression()} placeholder={t("browser_devtools.repl")} aria-label={t("browser_devtools.repl")}
-        onInput={(event) => { index = 0; setExpression(event.currentTarget.value) }} onKeyDown={(event) => {
+        onInput={(event) => tools.editExpression(event.currentTarget.value)} onKeyDown={(event) => {
           if (
             isImeKeyboardEvent(event) ||
             event.altKey ||
@@ -299,9 +343,7 @@ function ConsolePanel({ tools }: { tools: Tools }) {
             (event.key !== "ArrowUp" && event.key !== "ArrowDown")
           ) return
           event.preventDefault()
-          if (!index) draft = expression()
-          index = Math.min(history().length, Math.max(0, index + (event.key === "ArrowUp" ? 1 : -1)))
-          setExpression(index ? history()[history().length - index] : draft)
+          tools.browseHistory(event.key === "ArrowUp" ? 1 : -1)
         }} />
       <Button type="submit" variant="ghost" tone="neutral" size="mini" disabled={!expression().trim()} aria-disabled={tools.evaluating() || undefined} aria-busy={tools.evaluating() || undefined}>
         {t("browser_devtools.run")}
@@ -340,14 +382,8 @@ function NetworkPanel({ tools }: { tools: Tools }) {
 }
 
 function ElementPanel({ tools }: { tools: Tools }) {
-  const [selector, setSelector] = createSignal("")
-  const [comment, setComment] = createSignal("")
+  const { selector, setSelector, comment, setComment } = tools
   const selected = createMemo(() => tools.element()?.selector)
-  createEffect(() => {
-    const value = selected()
-    if (value) setSelector(value)
-    setComment("")
-  })
   const copy = createClipboardCopy({ text: () => selected() ?? "", label: () => t("browser_devtools.copy_selector"), diagnosticID: "browser-selector" })
   const dimension = (value: number) => value.toLocaleString(localeTag(), { maximumFractionDigits: 1 })
   return <>
@@ -397,7 +433,10 @@ function ElementPanel({ tools }: { tools: Tools }) {
         <input data-ui="browser-devtools-element-comment" aria-label={t("browser_devtools.comment")} placeholder={t("browser_devtools.comment")}
           value={comment()} onInput={(event) => setComment(event.currentTarget.value)} />
         <Button type="button" variant="solid" tone="neutral" size="sm" data-ui="browser-devtools-send-element"
-          onClick={() => tools.send(formatBrowserElementForChat({ url: tools.scope()!.address, element: element(), comment: comment() }))}>
+          onClick={() => {
+            const evidence = formatBrowserElementForChat({ url: tools.scope()!.address, element: element(), comment: comment() })
+            if (tools.send(evidence)) setComment("")
+          }}>
           <Icon name="side-chat" size="compact" />{t("browser_preview.live.send")}
         </Button>
       </div>
@@ -430,36 +469,55 @@ function PerformancePanel({ tools }: { tools: Tools }) {
 export function BrowserDevToolsDrawer({ tools }: { tools: Tools }) {
   let start = 0
   let drawerEl: HTMLElement | undefined
+  const [effectiveMin, setEffectiveMin] = createSignal(tools.bounds.min)
   const [availableMax, setAvailableMax] = createSignal(tools.bounds.max)
   createEffect(() => {
     const el = drawerEl
     const panel = el?.closest<HTMLElement>(".browser-preview-panel")
-    if (!el || !panel) return
+    const stage = panel?.querySelector<HTMLElement>(".browser-preview-stage")
+    if (!el || !panel || !stage) return
+    // Responsive fit mode normally hides overflow and allows the canvas to shrink to zero.
+    const previousOverflow = panel.style.overflowY
+    const previousStageMin = stage.style.minHeight
+    panel.style.overflowY = "auto"
+    let panelBars: Element[]
+    let drawerBars: Element[]
+    const totalHeight = (bars: Element[]) => bars.reduce((sum, bar) => sum + bar.getBoundingClientRect().height, 0)
     const measure = () => {
       const panelHeight = panel.clientHeight
-      if (!Number.isFinite(panelHeight) || panelHeight <= 0) return
-      const commandHeight = panel.querySelector<HTMLElement>(".browser-preview-command-surface")?.getBoundingClientRect().height ?? 0
-      const viewportBarHeight = panel.querySelector<HTMLElement>('[data-ui="browser-preview-viewport-bar"]')?.getBoundingClientRect().height ?? 0
-      const stageFloor = Math.round(104 * currentUIScale())
-      const budget = Math.floor(panelHeight - commandHeight - viewportBarHeight - stageFloor)
-      const clampedMax = Math.max(Math.min(tools.bounds.min, Math.max(96, budget)), Math.min(tools.bounds.max, budget))
-      setAvailableMax(clampedMax)
+      if (panelHeight <= 0) return
+      const scale = currentUIScale()
+      const stageFloor = Math.ceil(104 * scale)
+      const listRow = 48 * scale
+      const floor = Math.ceil(totalHeight(drawerBars) + listRow)
+      const budget = Math.floor(panelHeight - totalHeight(panelBars) - stageFloor)
+      stage.style.minHeight = `${stageFloor}px`
+      batch(() => {
+        setEffectiveMin(Math.max(tools.bounds.min, floor))
+        setAvailableMax(Math.min(tools.bounds.max, budget))
+      })
     }
-    measure()
     const observer = new ResizeObserver(measure)
-    observer.observe(panel)
-    const commandBar = panel.querySelector<HTMLElement>(".browser-preview-command-surface")
-    if (commandBar) observer.observe(commandBar)
-    const viewportBar = panel.querySelector<HTMLElement>('[data-ui="browser-preview-viewport-bar"]')
-    if (viewportBar) observer.observe(viewportBar)
-    const mutation = new MutationObserver(measure)
+    const observeBars = () => {
+      observer.disconnect()
+      panelBars = Array.from(panel.children).filter((child) => child !== stage && child !== el)
+      drawerBars = Array.from(el.children).filter((child) => !child.classList.contains("bd-list"))
+      for (const node of [panel, ...panelBars, ...drawerBars]) observer.observe(node)
+      measure()
+    }
+    // Rebind on toolbar insertion/removal, including the Elements comment row.
+    const mutation = new MutationObserver(observeBars)
     mutation.observe(panel, { childList: true })
+    mutation.observe(el, { childList: true })
+    const selection = createMemo(() => tools.element()?.selector)
+    createEffect(on([tools.tab, selection], observeBars))
     onCleanup(() => {
       observer.disconnect()
       mutation.disconnect()
+      panel.style.overflowY = previousOverflow
+      stage.style.minHeight = previousStageMin
     })
   })
-  const effectiveMin = () => Math.min(tools.bounds.min, availableMax())
   const effectiveMax = () => Math.max(effectiveMin(), availableMax())
   const effectiveHeight = () => Math.min(Math.max(tools.height(), effectiveMin()), effectiveMax())
   const closeDrawer = () => {
@@ -480,7 +538,7 @@ export function BrowserDevToolsDrawer({ tools }: { tools: Tools }) {
     })
   }
   return <section ref={drawerEl} class="browser-devtools" data-ui="browser-devtools-drawer" aria-label={t("browser_devtools.title")}
-    style={{ height: `${effectiveHeight()}px` }}
+    style={{ height: `${effectiveHeight()}px`, "min-height": `${effectiveMin()}px` }}
     onKeyDown={(event) => {
       if (event.defaultPrevented || isImeKeyboardEvent(event)) return
       if (isPlainEscapeKey(event)) {
