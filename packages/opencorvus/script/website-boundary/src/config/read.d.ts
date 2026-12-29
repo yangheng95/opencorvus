@@ -388,7 +388,6 @@ export declare function get(): Promise<{
             release_date?: string | undefined;
             attachment?: boolean | undefined;
             reasoning?: boolean | undefined;
-            temperature?: boolean | undefined;
             tool_call?: boolean | undefined;
             interleaved?: true | {
                 field: "reasoning_content" | "reasoning_details";
@@ -439,6 +438,7 @@ export declare function get(): Promise<{
                 npm?: string | undefined;
                 api?: string | undefined;
             } | undefined;
+            temperature?: boolean | undefined;
             limit?: {
                 context?: number | undefined;
                 input?: number | undefined;
@@ -1184,7 +1184,6 @@ export declare function snapshotForProject(directory: string, globalConfigOverri
             release_date?: string | undefined;
             attachment?: boolean | undefined;
             reasoning?: boolean | undefined;
-            temperature?: boolean | undefined;
             tool_call?: boolean | undefined;
             interleaved?: true | {
                 field: "reasoning_content" | "reasoning_details";
@@ -1235,6 +1234,7 @@ export declare function snapshotForProject(directory: string, globalConfigOverri
                 npm?: string | undefined;
                 api?: string | undefined;
             } | undefined;
+            temperature?: boolean | undefined;
             limit?: {
                 context?: number | undefined;
                 input?: number | undefined;
@@ -1981,7 +1981,6 @@ export declare function readOnlyProjectSnapshot(directory: string, worktree: str
                 release_date?: string | undefined;
                 attachment?: boolean | undefined;
                 reasoning?: boolean | undefined;
-                temperature?: boolean | undefined;
                 tool_call?: boolean | undefined;
                 interleaved?: true | {
                     field: "reasoning_content" | "reasoning_details";
@@ -2032,6 +2031,7 @@ export declare function readOnlyProjectSnapshot(directory: string, worktree: str
                     npm?: string | undefined;
                     api?: string | undefined;
                 } | undefined;
+                temperature?: boolean | undefined;
                 limit?: {
                     context?: number | undefined;
                     input?: number | undefined;
@@ -2959,7 +2959,6 @@ export declare function readOnlyProjectSnapshot(directory: string, worktree: str
                         release_date?: string | undefined;
                         attachment?: boolean | undefined;
                         reasoning?: boolean | undefined;
-                        temperature?: boolean | undefined;
                         tool_call?: boolean | undefined;
                         interleaved?: true | {
                             field?: "reasoning_content" | "reasoning_details" | undefined;
@@ -3020,6 +3019,7 @@ export declare function readOnlyProjectSnapshot(directory: string, worktree: str
                             npm?: string | undefined;
                             api?: string | undefined;
                         } | undefined;
+                        temperature?: boolean | undefined;
                         limit?: {
                             context?: number | undefined;
                             input?: number | undefined;
@@ -4025,7 +4025,6 @@ export declare function getProject(): Promise<{
                     release_date?: string | undefined;
                     attachment?: boolean | undefined;
                     reasoning?: boolean | undefined;
-                    temperature?: boolean | undefined;
                     tool_call?: boolean | undefined;
                     interleaved?: true | {
                         field?: "reasoning_content" | "reasoning_details" | undefined;
@@ -4086,6 +4085,7 @@ export declare function getProject(): Promise<{
                         npm?: string | undefined;
                         api?: string | undefined;
                     } | undefined;
+                    temperature?: boolean | undefined;
                     limit?: {
                         context?: number | undefined;
                         input?: number | undefined;
@@ -4873,7 +4873,6 @@ export declare function resolveProjectCandidate(projectConfig: Source): Promise<
             release_date?: string | undefined;
             attachment?: boolean | undefined;
             reasoning?: boolean | undefined;
-            temperature?: boolean | undefined;
             tool_call?: boolean | undefined;
             interleaved?: true | {
                 field: "reasoning_content" | "reasoning_details";
@@ -4924,6 +4923,7 @@ export declare function resolveProjectCandidate(projectConfig: Source): Promise<
                 npm?: string | undefined;
                 api?: string | undefined;
             } | undefined;
+            temperature?: boolean | undefined;
             limit?: {
                 context?: number | undefined;
                 input?: number | undefined;
@@ -5669,7 +5669,6 @@ export declare function resolveGlobalCandidate(globalConfig: Source): Promise<{
             release_date?: string | undefined;
             attachment?: boolean | undefined;
             reasoning?: boolean | undefined;
-            temperature?: boolean | undefined;
             tool_call?: boolean | undefined;
             interleaved?: true | {
                 field: "reasoning_content" | "reasoning_details";
@@ -5720,6 +5719,7 @@ export declare function resolveGlobalCandidate(globalConfig: Source): Promise<{
                 npm?: string | undefined;
                 api?: string | undefined;
             } | undefined;
+            temperature?: boolean | undefined;
             limit?: {
                 context?: number | undefined;
                 input?: number | undefined;

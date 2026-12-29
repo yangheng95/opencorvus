@@ -602,7 +602,6 @@ export declare function loadSourceSnapshot({ text, revision }: SourceSnapshot, o
                         release_date?: string | undefined;
                         attachment?: boolean | undefined;
                         reasoning?: boolean | undefined;
-                        temperature?: boolean | undefined;
                         tool_call?: boolean | undefined;
                         interleaved?: true | {
                             field?: "reasoning_content" | "reasoning_details" | undefined;
@@ -663,6 +662,7 @@ export declare function loadSourceSnapshot({ text, revision }: SourceSnapshot, o
                             npm?: string | undefined;
                             api?: string | undefined;
                         } | undefined;
+                        temperature?: boolean | undefined;
                         limit?: {
                             context?: number | undefined;
                             input?: number | undefined;

@@ -764,7 +764,6 @@ export declare const Event: {
                     release_date: z.ZodOptional<z.ZodString>;
                     attachment: z.ZodOptional<z.ZodBoolean>;
                     reasoning: z.ZodOptional<z.ZodBoolean>;
-                    temperature: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
                     tool_call: z.ZodOptional<z.ZodBoolean>;
                     interleaved: z.ZodOptional<z.ZodOptional<z.ZodUnion<readonly [z.ZodLiteral<true>, z.ZodObject<{
                         field: z.ZodEnum<{
@@ -840,6 +839,7 @@ export declare const Event: {
                         npm: z.ZodOptional<z.ZodString>;
                         api: z.ZodOptional<z.ZodString>;
                     }, z.core.$strip>>>;
+                    temperature: z.ZodOptional<z.ZodBoolean>;
                     limit: z.ZodOptional<z.ZodObject<{
                         context: z.ZodOptional<z.ZodNumber>;
                         input: z.ZodOptional<z.ZodOptional<z.ZodNumber>>;
@@ -2045,7 +2045,6 @@ export declare const Event: {
                     release_date: z.ZodOptional<z.ZodString>;
                     attachment: z.ZodOptional<z.ZodBoolean>;
                     reasoning: z.ZodOptional<z.ZodBoolean>;
-                    temperature: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
                     tool_call: z.ZodOptional<z.ZodBoolean>;
                     interleaved: z.ZodOptional<z.ZodOptional<z.ZodUnion<readonly [z.ZodLiteral<true>, z.ZodObject<{
                         field: z.ZodEnum<{
@@ -2121,6 +2120,7 @@ export declare const Event: {
                         npm: z.ZodOptional<z.ZodString>;
                         api: z.ZodOptional<z.ZodString>;
                     }, z.core.$strip>>>;
+                    temperature: z.ZodOptional<z.ZodBoolean>;
                     limit: z.ZodOptional<z.ZodObject<{
                         context: z.ZodOptional<z.ZodNumber>;
                         input: z.ZodOptional<z.ZodOptional<z.ZodNumber>>;
@@ -2956,7 +2956,6 @@ export declare const Event: {
                     release_date?: string | undefined;
                     attachment?: boolean | undefined;
                     reasoning?: boolean | undefined;
-                    temperature?: boolean | undefined;
                     tool_call?: boolean | undefined;
                     interleaved?: true | {
                         field: "reasoning_content" | "reasoning_details";
@@ -3007,6 +3006,7 @@ export declare const Event: {
                         npm?: string | undefined;
                         api?: string | undefined;
                     } | undefined;
+                    temperature?: boolean | undefined;
                     limit?: {
                         context?: number | undefined;
                         input?: number | undefined;
@@ -3938,7 +3938,6 @@ export declare function parseStoredLayer(value: unknown, source: string, base?: 
                     release_date?: string | undefined;
                     attachment?: boolean | undefined;
                     reasoning?: boolean | undefined;
-                    temperature?: boolean | undefined;
                     tool_call?: boolean | undefined;
                     interleaved?: true | {
                         field?: "reasoning_content" | "reasoning_details" | undefined;
@@ -3999,6 +3998,7 @@ export declare function parseStoredLayer(value: unknown, source: string, base?: 
                         npm?: string | undefined;
                         api?: string | undefined;
                     } | undefined;
+                    temperature?: boolean | undefined;
                     limit?: {
                         context?: number | undefined;
                         input?: number | undefined;
@@ -4968,7 +4968,6 @@ export declare function load(text: string, options: ConfigPaths.ParseSource, loa
                     release_date?: string | undefined;
                     attachment?: boolean | undefined;
                     reasoning?: boolean | undefined;
-                    temperature?: boolean | undefined;
                     tool_call?: boolean | undefined;
                     interleaved?: true | {
                         field?: "reasoning_content" | "reasoning_details" | undefined;
@@ -5029,6 +5028,7 @@ export declare function load(text: string, options: ConfigPaths.ParseSource, loa
                         npm?: string | undefined;
                         api?: string | undefined;
                     } | undefined;
+                    temperature?: boolean | undefined;
                     limit?: {
                         context?: number | undefined;
                         input?: number | undefined;
@@ -5998,7 +5998,6 @@ export declare function loadParsed(data: unknown, origin: ConfigPaths.ParseSourc
                     release_date?: string | undefined;
                     attachment?: boolean | undefined;
                     reasoning?: boolean | undefined;
-                    temperature?: boolean | undefined;
                     tool_call?: boolean | undefined;
                     interleaved?: true | {
                         field?: "reasoning_content" | "reasoning_details" | undefined;
@@ -6059,6 +6058,7 @@ export declare function loadParsed(data: unknown, origin: ConfigPaths.ParseSourc
                         npm?: string | undefined;
                         api?: string | undefined;
                     } | undefined;
+                    temperature?: boolean | undefined;
                     limit?: {
                         context?: number | undefined;
                         input?: number | undefined;

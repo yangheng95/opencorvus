@@ -395,7 +395,6 @@ export declare const global: (() => Promise<{
             release_date?: string | undefined;
             attachment?: boolean | undefined;
             reasoning?: boolean | undefined;
-            temperature?: boolean | undefined;
             tool_call?: boolean | undefined;
             interleaved?: true | {
                 field: "reasoning_content" | "reasoning_details";
@@ -446,6 +445,7 @@ export declare const global: (() => Promise<{
                 npm?: string | undefined;
                 api?: string | undefined;
             } | undefined;
+            temperature?: boolean | undefined;
             limit?: {
                 context?: number | undefined;
                 input?: number | undefined;

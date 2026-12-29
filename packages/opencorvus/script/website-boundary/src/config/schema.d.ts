@@ -263,7 +263,6 @@ export declare const Provider: z.ZodObject<{
         release_date: z.ZodOptional<z.ZodString>;
         attachment: z.ZodOptional<z.ZodBoolean>;
         reasoning: z.ZodOptional<z.ZodBoolean>;
-        temperature: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         tool_call: z.ZodOptional<z.ZodBoolean>;
         interleaved: z.ZodOptional<z.ZodOptional<z.ZodUnion<readonly [z.ZodLiteral<true>, z.ZodObject<{
             field: z.ZodEnum<{
@@ -339,6 +338,7 @@ export declare const Provider: z.ZodObject<{
             npm: z.ZodOptional<z.ZodString>;
             api: z.ZodOptional<z.ZodString>;
         }, z.core.$strip>>>;
+        temperature: z.ZodOptional<z.ZodBoolean>;
         limit: z.ZodOptional<z.ZodObject<{
             context: z.ZodOptional<z.ZodNumber>;
             input: z.ZodOptional<z.ZodOptional<z.ZodNumber>>;
@@ -1128,7 +1128,6 @@ export declare const Info: z.ZodObject<{
             release_date: z.ZodOptional<z.ZodString>;
             attachment: z.ZodOptional<z.ZodBoolean>;
             reasoning: z.ZodOptional<z.ZodBoolean>;
-            temperature: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
             tool_call: z.ZodOptional<z.ZodBoolean>;
             interleaved: z.ZodOptional<z.ZodOptional<z.ZodUnion<readonly [z.ZodLiteral<true>, z.ZodObject<{
                 field: z.ZodEnum<{
@@ -1204,6 +1203,7 @@ export declare const Info: z.ZodObject<{
                 npm: z.ZodOptional<z.ZodString>;
                 api: z.ZodOptional<z.ZodString>;
             }, z.core.$strip>>>;
+            temperature: z.ZodOptional<z.ZodBoolean>;
             limit: z.ZodOptional<z.ZodObject<{
                 context: z.ZodOptional<z.ZodNumber>;
                 input: z.ZodOptional<z.ZodOptional<z.ZodNumber>>;

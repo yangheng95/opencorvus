@@ -436,7 +436,6 @@ export declare const managedSecurity: WeakMap<{
             release_date?: string | undefined;
             attachment?: boolean | undefined;
             reasoning?: boolean | undefined;
-            temperature?: boolean | undefined;
             tool_call?: boolean | undefined;
             interleaved?: true | {
                 field: "reasoning_content" | "reasoning_details";
@@ -487,6 +486,7 @@ export declare const managedSecurity: WeakMap<{
                 npm?: string | undefined;
                 api?: string | undefined;
             } | undefined;
+            temperature?: boolean | undefined;
             limit?: {
                 context?: number | undefined;
                 input?: number | undefined;
@@ -1413,7 +1413,6 @@ export declare const managedSecurity: WeakMap<{
                     release_date?: string | undefined;
                     attachment?: boolean | undefined;
                     reasoning?: boolean | undefined;
-                    temperature?: boolean | undefined;
                     tool_call?: boolean | undefined;
                     interleaved?: true | {
                         field?: "reasoning_content" | "reasoning_details" | undefined;
@@ -1474,6 +1473,7 @@ export declare const managedSecurity: WeakMap<{
                         npm?: string | undefined;
                         api?: string | undefined;
                     } | undefined;
+                    temperature?: boolean | undefined;
                     limit?: {
                         context?: number | undefined;
                         input?: number | undefined;
@@ -2266,7 +2266,6 @@ export declare function recordConfigLayer(result: Info, base: Info, source: Reco
             release_date?: string | undefined;
             attachment?: boolean | undefined;
             reasoning?: boolean | undefined;
-            temperature?: boolean | undefined;
             tool_call?: boolean | undefined;
             interleaved?: true | {
                 field: "reasoning_content" | "reasoning_details";
@@ -2317,6 +2316,7 @@ export declare function recordConfigLayer(result: Info, base: Info, source: Reco
                 npm?: string | undefined;
                 api?: string | undefined;
             } | undefined;
+            temperature?: boolean | undefined;
             limit?: {
                 context?: number | undefined;
                 input?: number | undefined;
@@ -3062,7 +3062,6 @@ export declare function copyConfigMetadata(base: Info, result: Info): {
             release_date?: string | undefined;
             attachment?: boolean | undefined;
             reasoning?: boolean | undefined;
-            temperature?: boolean | undefined;
             tool_call?: boolean | undefined;
             interleaved?: true | {
                 field: "reasoning_content" | "reasoning_details";
@@ -3113,6 +3112,7 @@ export declare function copyConfigMetadata(base: Info, result: Info): {
                 npm?: string | undefined;
                 api?: string | undefined;
             } | undefined;
+            temperature?: boolean | undefined;
             limit?: {
                 context?: number | undefined;
                 input?: number | undefined;
@@ -4130,7 +4130,6 @@ export declare function committedMutationReceipt(error: GlobalConfigCommittedRec
                     release_date?: string | undefined;
                     attachment?: boolean | undefined;
                     reasoning?: boolean | undefined;
-                    temperature?: boolean | undefined;
                     tool_call?: boolean | undefined;
                     interleaved?: true | {
                         field: "reasoning_content" | "reasoning_details";
@@ -4181,6 +4180,7 @@ export declare function committedMutationReceipt(error: GlobalConfigCommittedRec
                         npm?: string | undefined;
                         api?: string | undefined;
                     } | undefined;
+                    temperature?: boolean | undefined;
                     limit?: {
                         context?: number | undefined;
                         input?: number | undefined;

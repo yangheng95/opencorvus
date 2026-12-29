@@ -396,7 +396,6 @@ export declare const state: typeof currentProjectState & {
                         release_date?: string | undefined;
                         attachment?: boolean | undefined;
                         reasoning?: boolean | undefined;
-                        temperature?: boolean | undefined;
                         tool_call?: boolean | undefined;
                         interleaved?: true | {
                             field: "reasoning_content" | "reasoning_details";
@@ -447,6 +446,7 @@ export declare const state: typeof currentProjectState & {
                             npm?: string | undefined;
                             api?: string | undefined;
                         } | undefined;
+                        temperature?: boolean | undefined;
                         limit?: {
                             context?: number | undefined;
                             input?: number | undefined;
@@ -1374,7 +1374,6 @@ export declare const state: typeof currentProjectState & {
                                 release_date?: string | undefined;
                                 attachment?: boolean | undefined;
                                 reasoning?: boolean | undefined;
-                                temperature?: boolean | undefined;
                                 tool_call?: boolean | undefined;
                                 interleaved?: true | {
                                     field?: "reasoning_content" | "reasoning_details" | undefined;
@@ -1435,6 +1434,7 @@ export declare const state: typeof currentProjectState & {
                                     npm?: string | undefined;
                                     api?: string | undefined;
                                 } | undefined;
+                                temperature?: boolean | undefined;
                                 limit?: {
                                     context?: number | undefined;
                                     input?: number | undefined;
@@ -2120,7 +2120,6 @@ export declare function runtimeIdentity(config: Info): {
             release_date?: string | undefined;
             attachment?: boolean | undefined;
             reasoning?: boolean | undefined;
-            temperature?: boolean | undefined;
             tool_call?: boolean | undefined;
             interleaved?: true | {
                 field: "reasoning_content" | "reasoning_details";
@@ -2171,6 +2170,7 @@ export declare function runtimeIdentity(config: Info): {
                 npm?: string | undefined;
                 api?: string | undefined;
             } | undefined;
+            temperature?: boolean | undefined;
             limit?: {
                 context?: number | undefined;
                 input?: number | undefined;
@@ -3093,7 +3093,6 @@ export declare function getGlobal(): Promise<{
             release_date?: string | undefined;
             attachment?: boolean | undefined;
             reasoning?: boolean | undefined;
-            temperature?: boolean | undefined;
             tool_call?: boolean | undefined;
             interleaved?: true | {
                 field: "reasoning_content" | "reasoning_details";
@@ -3144,6 +3143,7 @@ export declare function getGlobal(): Promise<{
                 npm?: string | undefined;
                 api?: string | undefined;
             } | undefined;
+            temperature?: boolean | undefined;
             limit?: {
                 context?: number | undefined;
                 input?: number | undefined;
@@ -3890,7 +3890,6 @@ export declare function getGlobalState(): Promise<{
                 release_date?: string | undefined;
                 attachment?: boolean | undefined;
                 reasoning?: boolean | undefined;
-                temperature?: boolean | undefined;
                 tool_call?: boolean | undefined;
                 interleaved?: true | {
                     field: "reasoning_content" | "reasoning_details";
@@ -3941,6 +3940,7 @@ export declare function getGlobalState(): Promise<{
                     npm?: string | undefined;
                     api?: string | undefined;
                 } | undefined;
+                temperature?: boolean | undefined;
                 limit?: {
                     context?: number | undefined;
                     input?: number | undefined;

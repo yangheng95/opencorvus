@@ -389,7 +389,6 @@ export declare function writeGlobalMutation(patch: unknown | ((existing: Source)
             release_date?: string | undefined;
             attachment?: boolean | undefined;
             reasoning?: boolean | undefined;
-            temperature?: boolean | undefined;
             tool_call?: boolean | undefined;
             interleaved?: true | {
                 field: "reasoning_content" | "reasoning_details";
@@ -440,6 +439,7 @@ export declare function writeGlobalMutation(patch: unknown | ((existing: Source)
                 npm?: string | undefined;
                 api?: string | undefined;
             } | undefined;
+            temperature?: boolean | undefined;
             limit?: {
                 context?: number | undefined;
                 input?: number | undefined;
@@ -1186,7 +1186,6 @@ export declare function writeGlobal(config: Info): Promise<{
             release_date?: string | undefined;
             attachment?: boolean | undefined;
             reasoning?: boolean | undefined;
-            temperature?: boolean | undefined;
             tool_call?: boolean | undefined;
             interleaved?: true | {
                 field: "reasoning_content" | "reasoning_details";
@@ -1237,6 +1236,7 @@ export declare function writeGlobal(config: Info): Promise<{
                 npm?: string | undefined;
                 api?: string | undefined;
             } | undefined;
+            temperature?: boolean | undefined;
             limit?: {
                 context?: number | undefined;
                 input?: number | undefined;
@@ -1982,7 +1982,6 @@ export declare function updateGlobalPatch(patch: ProjectMergePatch): Promise<{
             release_date?: string | undefined;
             attachment?: boolean | undefined;
             reasoning?: boolean | undefined;
-            temperature?: boolean | undefined;
             tool_call?: boolean | undefined;
             interleaved?: true | {
                 field: "reasoning_content" | "reasoning_details";
@@ -2033,6 +2032,7 @@ export declare function updateGlobalPatch(patch: ProjectMergePatch): Promise<{
                 npm?: string | undefined;
                 api?: string | undefined;
             } | undefined;
+            temperature?: boolean | undefined;
             limit?: {
                 context?: number | undefined;
                 input?: number | undefined;
@@ -2778,7 +2778,6 @@ export declare function updateGlobalPatchAtomic(resolve: (currentGlobal: Info, c
             release_date?: string | undefined;
             attachment?: boolean | undefined;
             reasoning?: boolean | undefined;
-            temperature?: boolean | undefined;
             tool_call?: boolean | undefined;
             interleaved?: true | {
                 field: "reasoning_content" | "reasoning_details";
@@ -2829,6 +2828,7 @@ export declare function updateGlobalPatchAtomic(resolve: (currentGlobal: Info, c
                 npm?: string | undefined;
                 api?: string | undefined;
             } | undefined;
+            temperature?: boolean | undefined;
             limit?: {
                 context?: number | undefined;
                 input?: number | undefined;

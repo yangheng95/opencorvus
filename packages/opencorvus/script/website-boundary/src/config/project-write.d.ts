@@ -809,7 +809,6 @@ export declare function writeProjectPatch(patch: ProjectMergePatch | ((currentPr
                         release_date?: string | undefined;
                         attachment?: boolean | undefined;
                         reasoning?: boolean | undefined;
-                        temperature?: boolean | undefined;
                         tool_call?: boolean | undefined;
                         interleaved?: true | {
                             field?: "reasoning_content" | "reasoning_details" | undefined;
@@ -870,6 +869,7 @@ export declare function writeProjectPatch(patch: ProjectMergePatch | ((currentPr
                             npm?: string | undefined;
                             api?: string | undefined;
                         } | undefined;
+                        temperature?: boolean | undefined;
                         limit?: {
                             context?: number | undefined;
                             input?: number | undefined;
@@ -1657,7 +1657,6 @@ export declare function writeProjectPatch(patch: ProjectMergePatch | ((currentPr
                 release_date?: string | undefined;
                 attachment?: boolean | undefined;
                 reasoning?: boolean | undefined;
-                temperature?: boolean | undefined;
                 tool_call?: boolean | undefined;
                 interleaved?: true | {
                     field: "reasoning_content" | "reasoning_details";
@@ -1708,6 +1707,7 @@ export declare function writeProjectPatch(patch: ProjectMergePatch | ((currentPr
                     npm?: string | undefined;
                     api?: string | undefined;
                 } | undefined;
+                temperature?: boolean | undefined;
                 limit?: {
                     context?: number | undefined;
                     input?: number | undefined;
@@ -2692,7 +2692,6 @@ export declare function updateProjectPatch(patch: ProjectMergePatch, validate?: 
             release_date?: string | undefined;
             attachment?: boolean | undefined;
             reasoning?: boolean | undefined;
-            temperature?: boolean | undefined;
             tool_call?: boolean | undefined;
             interleaved?: true | {
                 field: "reasoning_content" | "reasoning_details";
@@ -2743,6 +2742,7 @@ export declare function updateProjectPatch(patch: ProjectMergePatch, validate?: 
                 npm?: string | undefined;
                 api?: string | undefined;
             } | undefined;
+            temperature?: boolean | undefined;
             limit?: {
                 context?: number | undefined;
                 input?: number | undefined;
@@ -3673,7 +3673,6 @@ export declare function updateProjectPatchAtomic(resolve: (currentProject: Sourc
                         release_date?: string | undefined;
                         attachment?: boolean | undefined;
                         reasoning?: boolean | undefined;
-                        temperature?: boolean | undefined;
                         tool_call?: boolean | undefined;
                         interleaved?: true | {
                             field?: "reasoning_content" | "reasoning_details" | undefined;
@@ -3734,6 +3733,7 @@ export declare function updateProjectPatchAtomic(resolve: (currentProject: Sourc
                             npm?: string | undefined;
                             api?: string | undefined;
                         } | undefined;
+                        temperature?: boolean | undefined;
                         limit?: {
                             context?: number | undefined;
                             input?: number | undefined;
@@ -4521,7 +4521,6 @@ export declare function updateProjectPatchAtomic(resolve: (currentProject: Sourc
                 release_date?: string | undefined;
                 attachment?: boolean | undefined;
                 reasoning?: boolean | undefined;
-                temperature?: boolean | undefined;
                 tool_call?: boolean | undefined;
                 interleaved?: true | {
                     field: "reasoning_content" | "reasoning_details";
@@ -4572,6 +4571,7 @@ export declare function updateProjectPatchAtomic(resolve: (currentProject: Sourc
                     npm?: string | undefined;
                     api?: string | undefined;
                 } | undefined;
+                temperature?: boolean | undefined;
                 limit?: {
                     context?: number | undefined;
                     input?: number | undefined;
@@ -5318,7 +5318,6 @@ export declare function update(config: Info): Promise<{
             release_date?: string | undefined;
             attachment?: boolean | undefined;
             reasoning?: boolean | undefined;
-            temperature?: boolean | undefined;
             tool_call?: boolean | undefined;
             interleaved?: true | {
                 field: "reasoning_content" | "reasoning_details";
@@ -5369,6 +5368,7 @@ export declare function update(config: Info): Promise<{
                 npm?: string | undefined;
                 api?: string | undefined;
             } | undefined;
+            temperature?: boolean | undefined;
             limit?: {
                 context?: number | undefined;
                 input?: number | undefined;

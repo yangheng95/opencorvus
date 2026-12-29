@@ -498,7 +498,6 @@ export declare function previewOverlayUpdate(base: Info, current: Overlay, patch
                 release_date?: string | undefined;
                 attachment?: boolean | undefined;
                 reasoning?: boolean | undefined;
-                temperature?: boolean | undefined;
                 tool_call?: boolean | undefined;
                 interleaved?: true | {
                     field: "reasoning_content" | "reasoning_details";
@@ -549,6 +548,7 @@ export declare function previewOverlayUpdate(base: Info, current: Overlay, patch
                     npm?: string | undefined;
                     api?: string | undefined;
                 } | undefined;
+                temperature?: boolean | undefined;
                 limit?: {
                     context?: number | undefined;
                     input?: number | undefined;

@@ -391,7 +391,6 @@ declare function loadStateOnce(options?: LoadStateOptions): Promise<{
                 release_date?: string | undefined;
                 attachment?: boolean | undefined;
                 reasoning?: boolean | undefined;
-                temperature?: boolean | undefined;
                 tool_call?: boolean | undefined;
                 interleaved?: true | {
                     field: "reasoning_content" | "reasoning_details";
@@ -442,6 +441,7 @@ declare function loadStateOnce(options?: LoadStateOptions): Promise<{
                     npm?: string | undefined;
                     api?: string | undefined;
                 } | undefined;
+                temperature?: boolean | undefined;
                 limit?: {
                     context?: number | undefined;
                     input?: number | undefined;
@@ -1369,7 +1369,6 @@ declare function loadStateOnce(options?: LoadStateOptions): Promise<{
                         release_date?: string | undefined;
                         attachment?: boolean | undefined;
                         reasoning?: boolean | undefined;
-                        temperature?: boolean | undefined;
                         tool_call?: boolean | undefined;
                         interleaved?: true | {
                             field?: "reasoning_content" | "reasoning_details" | undefined;
@@ -1430,6 +1429,7 @@ declare function loadStateOnce(options?: LoadStateOptions): Promise<{
                             npm?: string | undefined;
                             api?: string | undefined;
                         } | undefined;
+                        temperature?: boolean | undefined;
                         limit?: {
                             context?: number | undefined;
                             input?: number | undefined;
@@ -2256,7 +2256,6 @@ export declare const stateSource: import("../project/state").State.Accessor<Prom
                 release_date?: string | undefined;
                 attachment?: boolean | undefined;
                 reasoning?: boolean | undefined;
-                temperature?: boolean | undefined;
                 tool_call?: boolean | undefined;
                 interleaved?: true | {
                     field: "reasoning_content" | "reasoning_details";
@@ -2307,6 +2306,7 @@ export declare const stateSource: import("../project/state").State.Accessor<Prom
                     npm?: string | undefined;
                     api?: string | undefined;
                 } | undefined;
+                temperature?: boolean | undefined;
                 limit?: {
                     context?: number | undefined;
                     input?: number | undefined;
@@ -3234,7 +3234,6 @@ export declare const stateSource: import("../project/state").State.Accessor<Prom
                         release_date?: string | undefined;
                         attachment?: boolean | undefined;
                         reasoning?: boolean | undefined;
-                        temperature?: boolean | undefined;
                         tool_call?: boolean | undefined;
                         interleaved?: true | {
                             field?: "reasoning_content" | "reasoning_details" | undefined;
@@ -3295,6 +3294,7 @@ export declare const stateSource: import("../project/state").State.Accessor<Prom
                             npm?: string | undefined;
                             api?: string | undefined;
                         } | undefined;
+                        temperature?: boolean | undefined;
                         limit?: {
                             context?: number | undefined;
                             input?: number | undefined;
