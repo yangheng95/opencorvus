@@ -5599,6 +5599,13 @@ export type NostrChannelConfig = {
   relays?: string
 }
 
+export type NotFoundError = {
+  data: {
+    message: string
+  }
+  name: "NotFoundError"
+}
+
 export type OAuth = {
   access: string
   accountId?: string
@@ -10093,6 +10100,10 @@ export type QuicknoteCreateErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Project not found
+   */
+  404: NotFoundError
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -37098,7 +37109,7 @@ export type ProjectCurrentDeleteErrors = {
     name: "NotFoundError"
   }
   /**
-   * Cancellation incomplete or worktree changes require confirmation
+   * Cancellation incomplete, deletion pending settlement, or worktree changes require confirmation
    */
   409:
     | {
@@ -37106,6 +37117,12 @@ export type ProjectCurrentDeleteErrors = {
           [key: string]: unknown
         }
         name: "TaskCancellationIncompleteError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProjectDeletePendingError"
       }
     | {
         data: {
@@ -37769,7 +37786,7 @@ export type ProjectDeleteErrors = {
     name: "NotFoundError"
   }
   /**
-   * Cancellation incomplete or worktree changes require confirmation
+   * Cancellation incomplete, deletion pending settlement, or worktree changes require confirmation
    */
   409:
     | {
@@ -37777,6 +37794,12 @@ export type ProjectDeleteErrors = {
           [key: string]: unknown
         }
         name: "TaskCancellationIncompleteError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProjectDeletePendingError"
       }
     | {
         data: {
