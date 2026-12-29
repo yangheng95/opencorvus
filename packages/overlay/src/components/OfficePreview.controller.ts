@@ -489,18 +489,19 @@ export function createOfficePreview(props: {
       if (signal.aborted || !active || !ready()) return
       if ("sheetIndex" in active) {
         const context = active.getSelectionContext({ maxCells: 100, maxTextCharacters: 8000 })
-        const selected =
+        const rangeContext =
           context?.kind === "range" && context.sheetIndex === active.sheetIndex && context.selection.areas.length
-            ? spreadsheetSelection(props.name, context)
+            ? context
             : undefined
+        const selected = rangeContext ? spreadsheetSelection(props.name, rangeContext) : undefined
         setCell(selected ? readSelectedCell(selected) : undefined)
         const getSpreadsheetSelectionRect = () => {
-          if (signal.aborted || active.sheetIndex !== context?.sheetIndex) return undefined
+          if (!rangeContext || signal.aborted || active.sheetIndex !== rangeContext.sheetIndex) return undefined
           const canvas = host.querySelector("canvas")
           if (!canvas) return undefined
           const canvasRect = canvas.getBoundingClientRect()
           if (canvasRect.height <= 0) return undefined
-          const areas = active.selectionState?.areas ?? context.selection.areas
+          const areas = active.selectionState?.areas ?? rangeContext.selection.areas
           let minTop = Infinity
           let maxBottom = -Infinity
           for (const area of areas) {

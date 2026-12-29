@@ -36,7 +36,7 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     errorSummary, enqueueInput, setSearchResults, search, hasSelection, handleSelectionChange, scrolledUp, setScrolledUp,
     adjustTerminalFontSize, resetTerminalFontSize, runCommandInTerminal, copiedSelection, currentDirectory,
     shortDirectory, activeProfile, resolvedTitle, paneDisplayTitle, updateScrollState, applyTerminalTheme, fitScheduler, openRename,
-    finishRename, outputOwner, sendTerminalToChat, copyTerminalSelection, retrySession, startSession,
+    finishRename, outputOwner, sendTerminalToChat, copyTerminalSelection, retrySession, startSession, replaceSession,
   } = createPaneSession(props)
   let searchResultsSub: IDisposable | undefined
   let dataInputSub: IDisposable | undefined
@@ -405,7 +405,7 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     sendTerminalToChat,
     outputOwner,
     copyTerminalSelection,
-    startSession, retrySession, truncationNotice,
+    startSession, replaceSession, retrySession, truncationNotice,
     statusLabel,
     bindings,
   }
