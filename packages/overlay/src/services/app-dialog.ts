@@ -199,6 +199,90 @@ function ownsDialog(completion: AppDialogCompletion): boolean {
   return activeDialog === completion && dialogStore.app.open && dialogStore.app.epoch === completion.epoch
 }
 
+let pointerFallthroughCleanup: (() => void) | undefined
+
+/**
+ * Suppress trailing multi-click events (`detail >= 2` / `dblclick`) that arrive
+ * immediately after a pointer click dismisses AppDialog so the second click of
+ * a rapid double-click on Confirm/Delete never falls through onto underlying
+ * controls behind the modal. A fresh deliberate single click (`detail <= 1`)
+ * clears the guard immediately and proceeds normally.
+ */
+export function armAppDialogPointerGuard(event?: MouseEvent | PointerEvent): void {
+  if (typeof window === "undefined") return
+  if (event && event.detail < 1) return
+  pointerFallthroughCleanup?.()
+  const armedAt = Date.now()
+  const originX = event?.clientX
+  const originY = event?.clientY
+  const isNearOrigin = (candidate: Event, radius = 48): boolean => {
+    if (originX === undefined || originY === undefined || !(candidate instanceof MouseEvent)) return true
+    return Math.hypot(candidate.clientX - originX, candidate.clientY - originY) <= radius
+  }
+  let suppressingMultiClick = false
+  const teardown = () => {
+    if (pointerFallthroughCleanup !== teardown) return
+    pointerFallthroughCleanup = undefined
+    window.clearTimeout(timer)
+    for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "dblclick"] as const) {
+      window.removeEventListener(type, handle, true)
+    }
+  }
+  const handle = (candidate: Event) => {
+    if (candidate.type === "dblclick") {
+      if (isNearOrigin(candidate)) {
+        candidate.preventDefault()
+        candidate.stopImmediatePropagation()
+      }
+      teardown()
+      return
+    }
+    if (candidate.type === "pointerdown") {
+      // W3C PointerEvent.detail is always 0 even on multi-click sequences; never
+      // tear down on pointerdown near the dismissal point before mousedown
+      // reports the real click count.
+      if (!isNearOrigin(candidate)) {
+        teardown()
+        return
+      }
+      if (Date.now() - armedAt <= 350 && isNearOrigin(candidate, 16)) {
+        candidate.preventDefault()
+        candidate.stopImmediatePropagation()
+      }
+      return
+    }
+    if (candidate.type === "pointerup") {
+      if (suppressingMultiClick && isNearOrigin(candidate)) {
+        candidate.preventDefault()
+        candidate.stopImmediatePropagation()
+      }
+      return
+    }
+    const detail = candidate instanceof UIEvent ? candidate.detail : 0
+    if (candidate.type === "mousedown") {
+      if (detail >= 2 && isNearOrigin(candidate)) {
+        suppressingMultiClick = true
+        candidate.preventDefault()
+        candidate.stopImmediatePropagation()
+        return
+      }
+      teardown()
+      return
+    }
+    if ((detail >= 2 || suppressingMultiClick) && isNearOrigin(candidate)) {
+      candidate.preventDefault()
+      candidate.stopImmediatePropagation()
+      return
+    }
+    if (candidate.type === "click") teardown()
+  }
+  const timer = window.setTimeout(teardown, 500)
+  pointerFallthroughCleanup = teardown
+  for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "dblclick"] as const) {
+    window.addEventListener(type, handle, true)
+  }
+}
+
 async function completeAppDialog(completion: AppDialogCompletion, confirmed: boolean, value: string | null): Promise<void> {
   if (!ownsDialog(completion)) return
   activeDialog = null

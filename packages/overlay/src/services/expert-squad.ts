@@ -60,7 +60,7 @@ export type ExpertSquadUpdateResult = ExpertSquadUpdateResponse
 export async function repairObsoleteBundledExpertSquads(directory: string, authority: ApiAuthority): Promise<ExpertSquadRepairBundledResponse> {
   return apiJson<ExpertSquadRepairBundledResponse>(
     directoryScopedPath("expert-squad/repair-bundled", directory, "repairObsoleteBundledExpertSquads"),
-    serverSettledRequest({ method: "POST", body: JSON.stringify({}), authority }),
+    serverSettledRequest({ method: "POST", authority }),
   )
 }
 

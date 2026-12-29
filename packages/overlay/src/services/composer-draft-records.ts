@@ -338,28 +338,37 @@ export function mutateComposerDrafts<T>(
     return Promise.reject(error)
   }
   const transaction = owner.tail.then(async () => {
-    if (draftStorage !== owner) throw new DOMException("Draft owner retired", "AbortError")
-    const db = await (owner.database ??= owner.open())
-    if (draftStorage !== owner) throw new DOMException("Draft owner retired", "AbortError")
-    const result = await db.write(records => {
-      for (const [id, edit] of pendingDraftPreviews) {
-        if (id >= editID) break
-        records = edit(records).records
-      }
-      return mutate(records)
-    })
+    let result: { records: ComposerDraftRecords; value: T }
+    try {
+      if (draftStorage !== owner) throw new DOMException("Draft owner retired", "AbortError")
+      const db = await (owner.database ??= owner.open())
+      if (draftStorage !== owner) throw new DOMException("Draft owner retired", "AbortError")
+      result = await db.write(records => {
+        for (const [id, edit] of pendingDraftPreviews) {
+          if (id >= editID) break
+          records = edit(records).records
+        }
+        return mutate(records)
+      })
+    } catch (cause) {
+      if (draftStorage !== owner) throw cause
+      closeDraftRecord(owner)
+      setComposerDraftsReady(false)
+      throw new DraftPersistenceError(key, editID, cause)
+    }
     for (const id of pendingDraftPreviews.keys()) if (id <= editID) pendingDraftPreviews.delete(id)
     if (draftStorage !== owner) throw new DOMException("Draft owner retired", "AbortError")
-    publishCommittedDrafts(result.records)
     setComposerDraftsReady(true)
     setDraftPersistenceError(undefined)
     owner.channel.postMessage(null)
+    // Reactive subscriber exceptions must never close a healthy IndexedDB handle
+    // or misreport a committed write as a draft-storage failure.
+    try {
+      publishCommittedDrafts(result.records)
+    } catch (publicationError) {
+      console.error("[composer-draft] subscriber publication failed after commit", publicationError)
+    }
     return result.value
-  }).catch(cause => {
-    if (draftStorage !== owner) throw cause
-    closeDraftRecord(owner)
-    setComposerDraftsReady(false)
-    throw new DraftPersistenceError(key, editID, cause)
   })
   // Later writes retry earlier pending edits in order, in the same transaction.
   owner.tail = transaction.then(() => undefined, reportDraftFailure)

@@ -15,7 +15,13 @@ import { FloatingStatusHud } from "./FloatingStatusHud"
 import { QueueDock } from "./QueueDock"
 import { busyEnterBehavior } from "../store/session-inbox"
 import { appStore } from "../store/app"
-import { refreshActiveComposerModelFromSession } from "../services/composer-model"
+import {
+  clearComposerSelectionWriteIssue,
+  composerSelectionWriteIssue,
+  refreshActiveComposerModelFromSession,
+  retryComposerSelectionWrite,
+} from "../services/composer-model"
+import { clearComposerStopIssue, composerStopIssue } from "../services/chat"
 import { composerMentionDirectiveRanges, ComposerMentionDirectiveError } from "../services/composer-mention"
 import { ComposerCommandError, slashOptionRunsOnEnter } from "../services/composer-command"
 import { hasMoreExpertSquads } from "../services/composer-expert-squad-catalog"
@@ -122,6 +128,96 @@ export function ChatComposer(props: ChatComposerProps) {
             }
           >
             {t("chat.model_config_failed_inline")}
+          </Feedback>
+        )}
+      </Show>
+      <Show when={composerSelectionWriteIssue()}>
+        {(issue) => (
+          <Feedback
+            tone="error"
+            data-ui="composer-model-write-error"
+            title={t(issue().kind === "variant" ? "reasoning.label" : "chat.run_control_save_failed")}
+            details={
+              issue().attemptedValue
+                ? `${issue().attemptedValue}\n\n${formatErrorDetails(issue().error)}`
+                : formatErrorDetails(issue().error)
+            }
+            actions={
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  tone="neutral"
+                  data-ui="composer-model-write-error-retry"
+                  aria-disabled={issue().retrying || undefined}
+                  aria-busy={issue().retrying || undefined}
+                  onClick={() => {
+                    if (!issue().retrying) void retryComposerSelectionWrite(issue())
+                  }}
+                >
+                  {t(issue().retrying ? "common.retrying" : "common.retry")}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  tone="neutral"
+                  data-ui="composer-model-write-error-dismiss"
+                  onClick={() => clearComposerSelectionWriteIssue(issue())}
+                >
+                  {t("common.dismiss")}
+                </Button>
+              </>
+            }
+          >
+            {t("chat.run_control_save_failed_inline")}
+          </Feedback>
+        )}
+      </Show>
+      <Show when={composerStopIssue()}>
+        {(issue) => (
+          <Feedback
+            tone="error"
+            data-ui="composer-stop-error"
+            title={t(
+              issue().scope === "mission"
+                ? "chat.stop_mission"
+                : issue().scope === "task"
+                  ? "chat.stop_task"
+                  : "chat.stop_conversation",
+            )}
+            details={formatErrorDetails(issue().cause)}
+            actions={
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  tone="neutral"
+                  data-ui="composer-stop-error-retry"
+                  aria-disabled={issue().retrying || undefined}
+                  aria-busy={issue().retrying || undefined}
+                  onClick={() => {
+                    if (!issue().retrying) issue().retry()
+                  }}
+                >
+                  {t(issue().retrying ? "common.retrying" : "common.retry")}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  tone="neutral"
+                  data-ui="composer-stop-error-dismiss"
+                  onClick={() => clearComposerStopIssue(issue().scopeKey)}
+                >
+                  {t("common.dismiss")}
+                </Button>
+              </>
+            }
+          >
+            {t("chat.stop_unconfirmed")}
           </Feedback>
         )}
       </Show>

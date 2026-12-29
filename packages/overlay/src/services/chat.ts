@@ -1,3 +1,4 @@
+import { createSignal } from "solid-js"
 import type { PromptAttachment } from "./attachment-reference"
 import type { TaskMessageResponse } from "@opencorvus-ai/sdk"
 import { t } from "../utils/i18n"
@@ -36,6 +37,31 @@ import type { SessionInboxLane } from "../store/session-inbox"
 import { type SessionSendResult, type PanelMetadata, promptSessionMessage } from "./chat.session"
 
 export { promptSessionMessage, sessionCommandBody, panelSlashCommand } from "./chat.session"
+
+export interface ComposerStopIssue {
+  scopeKey: string
+  scope: "conversation" | "mission" | "task"
+  cause: unknown
+  retrying: boolean
+  retry: () => void
+}
+
+const [composerStopIssueSignal, setComposerStopIssueSignal] = createSignal<ComposerStopIssue | null>(null)
+
+export function composerStopIssue(): ComposerStopIssue | null {
+  return composerStopIssueSignal()
+}
+
+export function setComposerStopIssue(issue: ComposerStopIssue | null): void {
+  setComposerStopIssueSignal(issue)
+}
+
+export function clearComposerStopIssue(scopeKey?: string): void {
+  const current = composerStopIssueSignal()
+  if (!current) return
+  if (scopeKey !== undefined && current.scopeKey !== scopeKey) return
+  setComposerStopIssueSignal(null)
+}
 
 // ── Chat Service ──
 // Responsibilities:

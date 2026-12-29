@@ -1,5 +1,5 @@
 import { projectDirectoryKey } from "../utils/project-directory"
-import { batch } from "solid-js"
+import { batch, createSignal } from "solid-js"
 import { appStore, setAppStore } from "../store/app"
 import { activeSessionID, activeTaskID, boardStore, rootTaskSessionID } from "../store/board"
 import { getSessionConfig, patchSessionConfig, type SessionConfigResponse } from "./config"
@@ -54,6 +54,41 @@ export type ComposerModelProjectionResult =
 
 let modelProjection: AbortController | undefined
 let composerModelSelectionGeneration = 0
+
+export interface ComposerSelectionWriteIssue {
+  scopeKey: string
+  kind: "model" | "variant"
+  attemptedValue: string
+  selection: Selection
+  error: unknown
+  retrying: boolean
+}
+
+const [composerSelectionWriteIssueSignal, setComposerSelectionWriteIssueSignal] =
+  createSignal<ComposerSelectionWriteIssue | null>(null)
+
+export function composerSelectionWriteIssue(): ComposerSelectionWriteIssue | null {
+  return composerSelectionWriteIssueSignal()
+}
+
+export function clearComposerSelectionWriteIssue(expected?: ComposerSelectionWriteIssue): void {
+  const current = composerSelectionWriteIssueSignal()
+  if (!current) return
+  if (expected && current !== expected) return
+  setComposerSelectionWriteIssueSignal(null)
+}
+
+export async function retryComposerSelectionWrite(expected?: ComposerSelectionWriteIssue): Promise<void> {
+  const current = composerSelectionWriteIssueSignal()
+  if (!current || current.retrying) return
+  if (expected && current !== expected) return
+  setComposerSelectionWriteIssueSignal({ ...current, retrying: true })
+  try {
+    await selectComposerSelection(current.selection)
+  } catch {
+    // selectComposerSelection records the refreshed error state for the composer.
+  }
+}
 
 function targetKey(target: ComposerModelSessionTarget): string {
   return `${target.directory.trim()}\u0000${target.sessionID.trim()}`
@@ -131,6 +166,7 @@ export function clearComposerModelProjection(): void {
     setAppStore("composerInheritedVariant", "")
     setAppStore("composerModelLoading", false)
     setAppStore("composerModelIssue", null)
+    setComposerSelectionWriteIssueSignal(null)
   })
 }
 
@@ -149,6 +185,7 @@ export function captureStartupComposerModel() {
  * falling back to the connection-wide preference for fresh drafts. */
 export function restoreDraftComposerModel(directory?: string): void {
   beginComposerModelProjection()
+  setComposerSelectionWriteIssueSignal(null)
   const targetDirectory = directory ?? settingsStore.directory
   const key = workspaceComposerDraftKey("", "", targetDirectory)
   retireStagedDraftModel(key)
@@ -226,6 +263,9 @@ export async function projectComposerModelFromSession(
     setAppStore("composerInheritedVariant", result.status === "ready" ? projectedVariant.inherited : "")
     setAppStore("composerModelLoading", false)
     setAppStore("composerModelIssue", result.status === "failed" ? { error: result.error, retrying: false } : null)
+    if (result.status === "ready" || result.status === "failed") {
+      setComposerSelectionWriteIssueSignal(null)
+    }
   })
   if (result.status === "failed") {
     reportError({
@@ -326,6 +366,8 @@ async function selectComposerSelection(selection: Selection) {
   const queue: SelectionQueue = selectionQueues.get(key) ?? { tail: Promise.resolve() }
   selectionQueues.set(key, queue)
   const variant = appStore.composerVariant
+  const issueKind: "model" | "variant" = "variant" in selection ? "variant" : "model"
+  const attemptedValue = "variant" in selection ? (selection.variant ?? "") : selection.model
   // Only a server receipt or a canonical read can change a persisted projection.
   // A later click can supersede publication, but must still follow this write.
   const write = async () => {
@@ -342,7 +384,17 @@ async function selectComposerSelection(selection: Selection) {
       // intact. No optimistic value has been installed in the composer.
       if (error instanceof ApiError && error.status === 400 && !(owns() && signal.aborted)) {
         if (!queue.confirmed) {
-          if (owns()) setAppStore("composerModelLoading", false)
+          if (owns()) {
+            setAppStore("composerModelLoading", false)
+            setComposerSelectionWriteIssueSignal({
+              scopeKey: key,
+              kind: issueKind,
+              attemptedValue,
+              selection,
+              error,
+              retrying: false,
+            })
+          }
           throw error
         }
         saved = queue.confirmed
@@ -360,6 +412,7 @@ async function selectComposerSelection(selection: Selection) {
         if (owns()) {
           beginComposerModelProjection()
           setAppStore({ composerModelLoading: false, composerModelIssue: { error, retrying: false } })
+          setComposerSelectionWriteIssueSignal(null)
         }
         throw failure?.error ?? error
       }
@@ -374,9 +427,23 @@ async function selectComposerSelection(selection: Selection) {
       beginComposerModelProjection()
       const model = normalizedModel(saved.config.model)
       const { explicit, inherited } = projectSessionVariant(saved)
-      setAppStore({
-        composerModel: model, composerVariant: explicit, composerInheritedVariant: inherited,
-        composerModelLoading: false, composerModelIssue: null,
+      batch(() => {
+        setAppStore({
+          composerModel: model, composerVariant: explicit, composerInheritedVariant: inherited,
+          composerModelLoading: false, composerModelIssue: null,
+        })
+        if (failure && !confirmsSelection(saved, diff)) {
+          setComposerSelectionWriteIssueSignal({
+            scopeKey: key,
+            kind: issueKind,
+            attemptedValue,
+            selection,
+            error: failure.error,
+            retrying: false,
+          })
+        } else {
+          setComposerSelectionWriteIssueSignal(null)
+        }
       })
       if (queue.selectedModel || queue.selectedVariant) {
         await rememberComposerSelection({

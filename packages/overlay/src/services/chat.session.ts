@@ -100,6 +100,7 @@ export async function promptSessionMessage(input: {
       ? { kind: "mission", missionID: mission.missionID, directory: mission.directory }
       : { kind: "session", sessionID: input.sessionID, directory: input.directory },
   }
+  let dispatched = false
   try {
     setConnectionStatus("online")
     setChatRequest(request)
@@ -118,6 +119,7 @@ export async function promptSessionMessage(input: {
         signal: controller.signal,
         composerDraftKey: input.composerDraftKey,
         onDispatch: (messageID) => {
+          dispatched = true
           input.onDispatch?.()
           setChatRequest({ ...request, messageID, composerDraftKey: input.composerDraftKey })
         },
@@ -143,6 +145,7 @@ export async function promptSessionMessage(input: {
     assertApiAuthorityCurrent(authority)
     if (controller.signal.aborted) throw controller.signal.reason ?? new DOMException("Chat request aborted", "AbortError")
     if (!ownsProjection()) throw new DOMException("Chat request source superseded", "AbortError")
+    dispatched = true
     input.onDispatch?.()
     setChatRequest({ ...request, messageID, composerDraftKey: input.composerDraftKey, onAccepted: input.onAccepted })
     const accepted = projectedConversationMessageFacts([input.sessionID]).find((message) => message.id === messageID && message.role === "user")
@@ -166,11 +169,18 @@ export async function promptSessionMessage(input: {
     return result
   } catch (error) {
     if (error instanceof ApiAuthorityChangedError) throw error
-    // A locally aborted request is the successful completion of the operator's
-    // explicit Stop action. The durable Mission/Task/Session cancellation is
-    // dispatched by stopChatRequest; do not surface that local transport abort
-    // as a second, contradictory send failure.
-    if (controller.signal.aborted) return undefined
+    // Pre-dispatch cancellation must propagate as AbortError so the composer
+    // cancels cleanly without hitting the post-dispatch invariant error.
+    // Once dispatched, a locally aborted request is the successful completion
+    // of the operator's explicit Stop action.
+    if (controller.signal.aborted) {
+      if (!dispatched) {
+        throw controller.signal.reason instanceof DOMException && controller.signal.reason.name === "AbortError"
+          ? controller.signal.reason
+          : new DOMException("Chat request aborted", "AbortError")
+      }
+      return undefined
+    }
     throw error
   } finally {
     clearDispatchedSessionReceipt(request.requestID)
@@ -232,6 +242,7 @@ async function commandSessionMessage(input: SessionCommandContent & {
     target: { kind: "session", sessionID: input.sessionID, directory: input.directory },
   }
   let messageID: string | undefined
+  let dispatched = false
   try {
     setConnectionStatus("online")
     const execution = workLedgerSessionExecution(input.sessionID)
@@ -252,6 +263,7 @@ async function commandSessionMessage(input: SessionCommandContent & {
     assertApiAuthorityCurrent(authority)
     if (controller.signal.aborted) throw controller.signal.reason ?? new DOMException("Chat request aborted", "AbortError")
     if (!ownsProjection()) throw new DOMException("Chat request source superseded", "AbortError")
+    dispatched = true
     input.onDispatch?.()
     dispatch({ messageID, composerDraftKey: input.composerDraftKey, onAccepted: input.onAccepted })
     const accepted = projectedConversationMessageFacts([input.sessionID]).find(
@@ -276,7 +288,14 @@ async function commandSessionMessage(input: SessionCommandContent & {
     return result
   } catch (error) {
     if (error instanceof ApiAuthorityChangedError) throw error
-    if (controller.signal.aborted) return undefined
+    if (controller.signal.aborted) {
+      if (!dispatched) {
+        throw controller.signal.reason instanceof DOMException && controller.signal.reason.name === "AbortError"
+          ? controller.signal.reason
+          : new DOMException("Chat request aborted", "AbortError")
+      }
+      return undefined
+    }
     if (
       error instanceof ApiError &&
       error.status >= 400 &&

@@ -150,6 +150,11 @@
   color: var(--bad);
 }
 
+.oc-text-field[data-variant="search"] {
+  --oc-text-field-border: color-mix(in srgb, var(--text-muted) 82%, var(--surface));
+  --oc-text-field-border-hover: var(--text-soft);
+}
+
 .oc-text-field[data-variant="search"],
 .oc-text-field[data-variant="group"] {
   display: flex;
@@ -185,7 +190,7 @@
 }
 
 .oc-text-field[data-variant="search"]:focus-within {
-  border-color: var(--border-hover);
+  border-color: var(--oc-text-field-border-hover);
   background: var(--surface-strong);
   box-shadow: var(--oc-control-focus-shadow);
 }

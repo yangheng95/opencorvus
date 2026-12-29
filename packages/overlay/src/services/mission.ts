@@ -28,7 +28,7 @@ import {
   TaskCancellationRequestBody,
   type TaskCancellationRequestBody as TaskCancellationRequestBodyValue,
 } from "@opencorvus-ai/transport-protocol"
-import { apiJson, ApiError, assertApiAuthorityCurrent, captureApiAuthority, serverSettledRequest, type ApiAuthority } from "./api"
+import { apiJson, ApiError, assertApiAuthorityCurrent, captureApiAuthority, isApiAuthorityCurrent, serverSettledRequest, type ApiAuthority } from "./api"
 import { matchesArchiveState, settleArchiveState, requestDeletion, type ArchiveDeletionOptions } from "./archive-state"
 import { settleMutationReceipt } from "./mutation-receipt"
 import { loadWorkLedgerSelection, verifyWorkLedgerArchiveState } from "./work-ledger"
@@ -427,17 +427,48 @@ export async function renameMission(target: MissionActionTarget, title: string):
   })
 }
 
+function isMissionAbortClosingError(error: unknown, missionID: string): boolean {
+  if (!(error instanceof ApiError) || error.status !== 409) return false
+  if (!error.body || typeof error.body !== "object") return false
+  const body = error.body as { name?: unknown; data?: { missionID?: unknown; source?: unknown } }
+  if (body.name !== "MissionExecutionClosingError") return false
+  const data = body.data
+  if (!data || typeof data !== "object") return false
+  if (data.source !== "mission.abort") return false
+  return typeof data.missionID !== "string" || data.missionID === missionID
+}
+
 export async function abortMission(
   target: MissionActionTarget,
   provenance: TaskCancellationRequestBodyValue,
 ): Promise<boolean> {
   const body = TaskCancellationRequestBody.parse(provenance)
-  return (await apiJson(missionActionPath(target, "/abort"), {
-    authority: target.authority,
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  })) as boolean
+  try {
+    return (await apiJson(missionActionPath(target, "/abort"), {
+      authority: target.authority,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    })) as boolean
+  } catch (error) {
+    if (!isMissionAbortClosingError(error, target.missionID)) throw error
+    // The Mission stop was durably recorded as closing and is awaiting lease
+    // handoff; poll briefly so callers refresh directly into the settled state
+    // instead of displaying a contradictory retry failure dialog.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      if (target.authority && !isApiAuthorityCurrent(target.authority)) return true
+      try {
+        const status = await apiJson<MissionStatusResponse>(missionActionPath(target, "/status"), {
+          authority: target.authority,
+        })
+        if (status.status !== "running") return true
+      } catch {
+        break
+      }
+    }
+    return true
+  }
 }
 
 export async function deleteMission(

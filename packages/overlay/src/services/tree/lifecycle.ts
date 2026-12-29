@@ -79,6 +79,15 @@ function projectSessionStatus(event: ConversationEvent): ProjectedSessionStatus 
     throw new Error(`agent.execution.lifecycle unknown status shape: ${JSON.stringify(status)}`)
   }
   const projected: ProjectedSessionStatus = { sessionID, inputMessageID, cardStatus }
+  if (status?.type === "retry") {
+    const attempt = Number(status.attempt)
+    const next = Number(status.next)
+    projected.retry = {
+      attempt: Number.isFinite(attempt) && attempt > 0 ? Math.trunc(attempt) : 1,
+      message: typeof status.message === "string" ? status.message.trim() : "",
+      next: Number.isFinite(next) && next > 0 ? next : 0,
+    }
+  }
   if (status?.type === "terminal") {
     projected.terminalReason = terminalCardProjection(status).terminalReason
     projected.timeCompleted = eventEmittedAt(event, "agent.execution.lifecycle terminal")
@@ -104,6 +113,7 @@ export function applyProjectedSessionStatus(cardID: string, projected: Projected
     return
   }
   setCardTreeStore("cards", cardID, "status", projected.cardStatus)
+  setCardTreeStore("cards", cardID, "retry", projected.retry)
   if (projected.terminalReason) {
     setCardTreeStore("cards", cardID, "terminalReason", projected.terminalReason)
   }

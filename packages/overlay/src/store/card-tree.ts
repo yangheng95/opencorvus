@@ -136,6 +136,12 @@ export interface CardUsage {
   models: CardModelUsage[]
 }
 
+export interface CardRetryState {
+  attempt: number
+  message: string
+  next: number
+}
+
 /** CardNode is the fundamental unit of the conversation tree. Child
  *  relationships are ALWAYS stored as ids, never inline objects; the renderer
  *  dereferences through `cardTreeStore.cards[id]`. This indirection is what makes targeted
@@ -201,6 +207,8 @@ export interface CardNode {
   round?: number
   /** Optional attempt metadata supplied by the owning event. */
   attempt?: number
+  /** Active provider retry backoff metadata when session status is `retry`. */
+  retry?: CardRetryState
   /** Inline leaves — text / reasoning / tool / patch / file / subtask / boundary /
    *  interaction-question / interaction-permission. Tool parts that are "promoted"
    *  become their own CardNode instead (with `toolPart` populated). */

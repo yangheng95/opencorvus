@@ -297,26 +297,50 @@
 
 @container file-editor-body (height < 240px) {
   .file-editor-code {
-    overflow: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .file-editor-code .file-editor-view {
+    flex: 1 0 auto;
+    min-height: 0;
+    overflow: visible;
+  }
+
+  .file-editor-language {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+    column-gap: var(--ui-gap-xs);
+  }
+
+  .file-editor-language .file-editor-search-feedback {
+    flex: 0 0 auto;
+    max-block-size: none;
+    white-space: nowrap;
   }
 
   .file-editor-code .cm-editor {
-    flex: 1 1 0;
-    height: 100%;
-    min-height: 0;
+    flex: 1 0 auto;
+    height: auto;
+    min-height: 100%;
   }
 
   .right-dock-body[data-split="true"] .file-editor-code .cm-scroller,
   .file-editor-code .cm-scroller {
-    min-height: clamp(calc(24px * var(--ui-scale)), 28%, calc(42px * var(--ui-scale)));
+    min-height: calc(36px * var(--ui-scale));
+  }
+
+  .file-editor-code .cm-content {
+    padding: var(--ui-gap-xs) var(--ui-gap-sm);
   }
 
   .file-editor-code .cm-panels:has(.cm-search) {
-    flex: 0 1 auto;
-    min-height: min(calc(46px * var(--ui-scale)), 68%);
-    max-height: min(72%, max(calc(46px * var(--ui-scale)), calc(100% - calc(26px * var(--ui-scale)))));
-    overflow-y: auto;
-    overscroll-behavior: contain;
+    flex: 0 0 auto;
+    min-height: auto;
+    max-height: none;
+    overflow-y: visible;
   }
 }
 
@@ -417,9 +441,17 @@
 .file-editor-error {
   flex: 0 0 auto;
   min-height: 0;
-  max-height: 45%;
+  max-height: min(38%, calc(190px * var(--ui-scale)));
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+.file-editor-pane:has(.file-editor-error) .file-editor-body:has(.file-editor-code) {
+  min-height: calc(132px * var(--ui-scale));
+}
+
+.file-editor-pane:has(.file-editor-error) .file-editor-code .file-editor-view {
+  min-height: calc(84px * var(--ui-scale));
 }
 
 /* Keep CSV/table preview inside the pane boundary during split views and save

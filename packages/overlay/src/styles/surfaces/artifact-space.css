@@ -998,22 +998,22 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item):not(:
 }
 
 .artifact-space-inspector__body:has(> .artifact-space-inspector__renderer .msg-artifact[data-artifact-renderer="Table"]) > .artifact-space-inspector__renderer {
-  flex: 1 1 0;
-  min-height: calc(180px * var(--ui-scale));
-  overflow: hidden;
+  flex: 1 0 auto;
+  min-height: max(calc(240px * var(--ui-scale)), min-content);
+  overflow: visible;
 }
 
 .artifact-space-inspector__renderer > .msg-artifact-slot:has(> .msg-artifact[data-artifact-renderer="Table"]) {
   display: flex;
   flex-direction: column;
-  flex: 1 1 0;
+  flex: 1 0 auto;
   min-height: 0;
 }
 
 .artifact-space-inspector__renderer .msg-artifact[data-artifact-renderer="Table"]:not(:popover-open) {
   display: flex;
   flex-direction: column;
-  flex: 1 1 0;
+  flex: 1 0 auto;
   min-height: 0;
   margin: 0;
 }
@@ -1029,9 +1029,9 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item):not(:
 .artifact-space-inspector__renderer .msg-artifact[data-artifact-renderer="Table"]:not(:popover-open) > .msg-artifact__body {
   display: flex;
   flex-direction: column;
-  flex: 1 1 0;
+  flex: 1 0 auto;
   min-height: 0;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .artifact-space-inspector__renderer .msg-artifact[data-artifact-renderer="Table"]:not(:popover-open) .msg-artifact-table__toolbar {
@@ -1045,9 +1045,9 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item):not(:
 }
 
 .artifact-space-inspector__renderer .msg-artifact[data-artifact-renderer="Table"]:not(:popover-open) .msg-artifact-table__scroll {
-  flex: 1 1 0;
+  flex: 1 1 calc(120px * var(--ui-scale));
   min-height: calc(64px * var(--ui-scale));
-  max-height: none;
+  max-height: clamp(calc(120px * var(--ui-scale)), 45vh, calc(420px * var(--ui-scale)));
   overflow: auto;
 }
 

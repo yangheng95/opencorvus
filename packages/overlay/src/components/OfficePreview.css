@@ -156,19 +156,19 @@
 }
 
 .office-preview[data-compact-find="true"] .office-preview__find-bar {
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
 }
 
 .office-preview[data-compact-find="true"] .office-preview__find-field {
-  flex: 1 1 0;
-  min-width: calc(72px * var(--ui-scale));
+  flex: 1 1 calc(180px * var(--ui-scale));
+  min-width: min(100%, calc(160px * var(--ui-scale)));
   max-width: 100%;
 }
 
 .office-preview[data-compact-find="true"] .office-preview__find-field .oc-text-field__input {
-  flex: 1 1 0;
-  min-width: 0;
-  width: 0;
+  flex: 1 1 auto;
+  min-width: 6ch;
+  width: auto;
 }
 
 .office-preview[data-compact-find="true"] .office-preview__find-status {

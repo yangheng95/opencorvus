@@ -57,7 +57,13 @@ import { conversationAgentRecordsForSource } from "../store/conversation-agents"
 import { runningConversationInputs } from "../utils/agent-activity"
 import { composerStopScope, createComposerStopOwner } from "../services/composer-stop"
 import { captureTranscriptActionFollow } from "../utils/dom-utils"
-import { stopChatRequest, canComposeChat } from "../services/chat"
+import {
+  stopChatRequest,
+  canComposeChat,
+  clearComposerStopIssue,
+  composerStopIssue,
+  setComposerStopIssue,
+} from "../services/chat"
 import { cancelTask } from "../services/task"
 import { taskOwningDirectory } from "../services/task-directory"
 import { abortMission } from "../services/mission"
@@ -432,34 +438,49 @@ export function createSelectionState() {
   }
   const stopTarget = createMemo(() => composerStopScope(captureApiAuthority().revision, activeDirectory(), boardStore.selectedSource))
   const stopOwner = createComposerStopOwner(stopTarget)
-  createEffect(on(stopTarget, stopOwner.retire, { defer: true }))
+  createEffect(on(stopTarget, () => {
+    stopOwner.retire()
+    clearComposerStopIssue()
+  }, { defer: true }))
   function composerStop(
     scope: ComposerStopAction["scope"],
     stop: (owns: () => boolean) => Promise<void | boolean>,
   ): ComposerStopAction {
     const target = stopTarget()
-    return {
-      scope,
-      run: () => {
-        void runMainAsync("chat.stop", async () => {
-          const operation = stopOwner.begin(target)
-          if (!operation) return
-          try {
-            const viewport = document.getElementById("chatScroll")
-            const follow =
-              viewport?.getClientRects().length && primaryWorkspaceSurface() === "conversation"
-                ? captureTranscriptActionFollow(viewport)
-                : undefined
-            const accepted = await stop(operation.owns)
-            if (accepted !== false && operation.owns() && primaryWorkspaceSurface() === "conversation") follow?.()
-          } catch (error) {
-            if (operation.owns()) throw error
-          } finally {
-            operation.finish()
+    const run = () => {
+      void runMainAsync("chat.stop", async () => {
+        const operation = stopOwner.begin(target)
+        if (!operation) return
+        const existing = composerStopIssue()
+        if (existing && existing.scopeKey === target) {
+          setComposerStopIssue({ ...existing, retrying: true })
+        }
+        try {
+          const viewport = document.getElementById("chatScroll")
+          const follow =
+            viewport?.getClientRects().length && primaryWorkspaceSurface() === "conversation"
+              ? captureTranscriptActionFollow(viewport)
+              : undefined
+          const accepted = await stop(operation.owns)
+          if (operation.owns()) clearComposerStopIssue(target)
+          if (accepted !== false && operation.owns() && primaryWorkspaceSurface() === "conversation") follow?.()
+        } catch (error) {
+          if (operation.owns()) {
+            setComposerStopIssue({
+              scopeKey: target,
+              scope,
+              cause: error,
+              retrying: false,
+              retry: run,
+            })
+            throw error
           }
-        })
-      },
+        } finally {
+          operation.finish()
+        }
+      })
     }
+    return { scope, run }
   }
   const composerStopAction = createMemo((): ComposerStopAction | undefined => {
     const request = messageStore.chatRequest
@@ -518,6 +539,9 @@ export function createSelectionState() {
         if (owns()) refreshWorkLedgerViews({ sessionID })
       }
     })
+  })
+  createEffect(() => {
+    if (!composerStopAction()) clearComposerStopIssue()
   })
   const selectionUnavailable = () => !!boardStore.selectedSource && !selectedItem()
   const selectedArchived = () => selectedItem()?.archived !== undefined

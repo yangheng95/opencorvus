@@ -133,7 +133,7 @@
   justify-content: center;
   padding: 0;
   border-radius: var(--oc-radius-xs);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--text-muted) 45%, var(--border));
+  border: var(--oc-border-width) solid var(--text-muted);
   background: var(--surface);
   color: transparent;
   cursor: pointer;
@@ -146,6 +146,12 @@
 .change-row__viewed:is(:hover, :focus-visible) {
   border-color: color-mix(in srgb, var(--good) 65%, var(--border));
   color: color-mix(in srgb, var(--good) 60%, transparent);
+}
+
+.change-row__viewed:focus-visible {
+  box-shadow: var(--oc-control-focus-shadow);
+  outline: var(--oc-border-width) solid var(--accent);
+  outline-offset: var(--oc-border-width);
 }
 
 .change-row__viewed[data-viewed="true"] {

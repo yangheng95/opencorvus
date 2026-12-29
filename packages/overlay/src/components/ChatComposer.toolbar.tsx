@@ -40,6 +40,7 @@ export function ChatComposerToolbar(input: {
   let alternateStop: HTMLButtonElement | undefined
   let pendingStopFocus: HTMLButtonElement | undefined
   let stopFocusFrame = 0
+  let stopRequiresFreshClick = false
   onCleanup(() => {
     if (stopFocusFrame) window.cancelAnimationFrame(stopFocusFrame)
     stopFocusFrame = 0
@@ -48,6 +49,7 @@ export function ChatComposerToolbar(input: {
     const primary = stopMode()
     const active = busy()
     const alternate = active && !primary
+    if (!primary) stopRequiresFreshClick = false
     const retired = previous.alternate && !alternate ? alternateStop
       : previous.primary && !primary ? sendStopButtonRef : undefined
     if (retired) {
@@ -303,11 +305,18 @@ export function ChatComposerToolbar(input: {
             aria-busy={(stopMode() && stopping()) || undefined}
             title={sendTitle()}
             aria-label={sendAriaLabel()}
+            onPointerDown={(e) => {
+              if (stopMode() && e.detail <= 1) stopRequiresFreshClick = false
+            }}
             onClick={(e) => {
               if (stopMode()) {
                 e.preventDefault()
+                if (stopRequiresFreshClick && e.detail > 1) return
+                stopRequiresFreshClick = false
                 if (document.activeElement === e.currentTarget) pendingStopFocus = e.currentTarget
                 if (!stopping()) props.stopAction?.run()
+              } else if (e.detail >= 1) {
+                stopRequiresFreshClick = true
               }
             }}
           >

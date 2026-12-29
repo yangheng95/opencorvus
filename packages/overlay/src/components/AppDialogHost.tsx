@@ -1,6 +1,6 @@
 import { Show, createEffect, createSignal, on } from "solid-js"
 import { dialogStore, setDialogStore } from "../store/dialog"
-import { dismissAppDialog, settleAppDialog } from "../services/app-dialog"
+import { armAppDialogPointerGuard, dismissAppDialog, settleAppDialog } from "../services/app-dialog"
 import { t } from "../utils/i18n"
 import { formatErrorSummary } from "../utils/error-details"
 import { isFormSubmitShortcut } from "../utils/keyboard"
@@ -142,8 +142,9 @@ export function AppDialogHost() {
               tone="neutral"
               aria-disabled={(dialogStore.app.submitting && !dialogStore.app.cancelWhileSubmitting) || undefined}
               aria-busy={(dialogStore.app.submitting && !dialogStore.app.cancelWhileSubmitting) || undefined}
-              onClick={() => {
+              onClick={(event: MouseEvent) => {
                 if (dialogStore.app.submitting && !dialogStore.app.cancelWhileSubmitting) return
+                armAppDialogPointerGuard(event)
                 void settleAppDialog(false, dialogStore.app.epoch)
               }}
             >
@@ -159,8 +160,11 @@ export function AppDialogHost() {
             tone={dialogStore.app.okTone || "accent"}
             aria-disabled={dialogStore.app.submitting || undefined}
             aria-busy={dialogStore.app.submitting || undefined}
-            onClick={() => {
-              if (!dialogStore.app.submitting) void confirm()
+            onClick={(event: MouseEvent) => {
+              if (!dialogStore.app.submitting) {
+                armAppDialogPointerGuard(event)
+                void confirm()
+              }
             }}
           >
             {dialogStore.app.submitting
