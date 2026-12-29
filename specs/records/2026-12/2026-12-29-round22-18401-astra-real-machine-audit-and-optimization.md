@@ -104,16 +104,20 @@ All 4 independent read-only Astra real-machine slices ran against isolated `OPEN
 3. `5eafaa525` — `fix(overlay): remediate Round 22 Slice EV bilingual multi-zoom desktop UI defects (EV-01..EV-08)` (12 files; `artifact-timeline.ts`, `TimelineArtifact.tsx`, `PresentationArtifact.css`, `tab-overflow.ts`, `artifact-space.css`, `messages.07-tables-charts-diff.css`, `messages.09-maps-notebooks.css`, `messages.10-dashboard-timeline-network.css`, `mission-board.01-board.css`, `mission-board.02-drafts-create.css`, `workspace.02-editor-shell.css`, `workspace.03b-editor-code.css`).
 4. `bd75d4e3d` — `fix(opencorvus): use static NotFoundError import in permission route for api:routes-check` (1 file).
 5. `b8b585eda` — `chore(sdk,docs): sync clean-HEAD OpenAPI, JS SDK, and bilingual API reference for Round 22 (ES-04, ES-09, ET-02, EU-08, EU-10)` (4 files generated from clean `HEAD` snapshot without mixing dirty peer working-tree changes).
+6. `00f9f44a9` — `docs(specs): archive Round 22 Astra real-machine audit and optimization record (Slices ES-EV)` (3 files: this spec + `specs/README.md` + `specs/records/2026-12/README.md`).
+7. `cee36eb52` — `fix(opencorvus): route ET-01 dead-owner takeover through acquireControlLease for control-lease-owners` (5 files: routes out-of-transaction `isProcessBoundLeaseOwnerDead` through `acquireControlLease({ shouldSupersedeActive })` so `control-lease-owners` passes cleanly with all 21 owners and 23 acquire sites explicitly declared).
 
 ### Verified Test & Static Gate Results
 - `packages/util`: `bun test test/entry-basename.test.ts` — **33/33 pass (`51 expect()`)**.
 - `packages/opencorvus`:
   - `bun test --timeout 60000 test/harness-round22-18401-remediation.test.ts` — **13/13 pass (`71 expect()`)**.
   - `bun test --timeout 60000 test/control-lease-settlement.test.ts test/mission-process-recovery.test.ts` — **22/22 pass (`85 expect()`)**.
+  - Combined re-verification after `cee36eb52`: **35/35 pass (`156 expect()`)**.
   - Regression checks: `test/runtime/extension-host.test.ts` (7/7 pass), `test/scheduler-recurrence-contract.test.ts` (4/4 pass), `test/server/project-promotion-error-contracts.test.ts` (6/6 pass).
   - `bun run typecheck` (`tsc --noEmit`) — **0 errors**.
+  - `bun run check:control-lease-owners` — **ok** (21 owners, 23 acquire sites, all declared).
   - `bun run check:database-migrations` — **ok** (OCV2 v44, 44 steps, 120 mappings, 292 indexes, 132 FKs).
-  - `bun run check:module-topology` — **ok** (2169 modules, 13114 static edges, **0 static/server cycles**).
+  - `bun run check:module-topology` — **ok** (2171 modules, 13143 static edges, **0 static/server cycles**, 11 clean imports passed).
   - `bun run api:routes-check -- --treeish HEAD` & `bun run docs:check -- --treeish HEAD` — verified clean on synced `HEAD` (`b8b585eda`).
 - `packages/sdk/js`: `bun run typecheck` (**0 errors**) + `bun test test/round22-eu08-remediation.test.ts test/round20-unicode-directory-headers.test.ts test/round16-bo-sdk-body.test.ts` (**10/10 pass, `56 expect()`**).
 - `packages/overlay`: `bun run check:css-tokens` (**15,895 refs valid, 0 violations**), `bun run build` (**built cleanly**, `renderer public surface check passed`).
