@@ -4641,6 +4641,15 @@ export type InvalidAutomationRecurrenceError = {
   name: "InvalidAutomationRecurrenceError"
 }
 
+export type InvalidDirectoryError = {
+  data: {
+    message: string
+    reason: "windows-path-on-posix" | "posix-path-on-windows"
+    value: string
+  }
+  name: "InvalidDirectoryError"
+}
+
 export type JsonSchema = {
   [key: string]: unknown
 }
@@ -9836,6 +9845,13 @@ export type Worktree = {
   }
 }
 
+export type WorktreeCreateFailedError = {
+  data: {
+    message: string
+  }
+  name: "WorktreeCreateFailedError"
+}
+
 export type WorktreeCreateInput = {
   name?: string
   /**
@@ -9925,7 +9941,7 @@ export type AppAgentsData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -9943,7 +9959,12 @@ export type AppAgentsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -9969,7 +9990,7 @@ export type QuicknoteListData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -9988,7 +10009,12 @@ export type QuicknoteListErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -10014,7 +10040,7 @@ export type QuicknoteCreateData = {
   body: CreateQuickNoteRequest
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -10029,7 +10055,12 @@ export type QuicknoteCreateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -10055,7 +10086,7 @@ export type QuicknoteDeleteData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -10076,7 +10107,12 @@ export type QuicknoteDeleteErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -10120,7 +10156,7 @@ export type QuicknoteGetData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -10137,7 +10173,12 @@ export type QuicknoteGetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -10172,7 +10213,7 @@ export type QuicknoteUpdateData = {
   body: UpdateQuickNoteRequest
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -10189,7 +10230,12 @@ export type QuicknoteUpdateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -10233,7 +10279,7 @@ export type AttachmentCreateData = {
   body: globalThis.Blob | globalThis.File
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -10252,7 +10298,12 @@ export type AttachmentCreateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -10303,7 +10354,7 @@ export type AttachmentCreateDirectoryReferenceData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -10321,7 +10372,12 @@ export type AttachmentCreateDirectoryReferenceErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -10361,7 +10417,7 @@ export type AttachmentDeleteData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -10382,7 +10438,12 @@ export type AttachmentDeleteErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Missing or invalid server operator HTTP Basic credentials
    */
@@ -10437,7 +10498,7 @@ export type AttachmentGetData = {
   body?: never
   headers?: {
     /**
-     * Optional project directory boundary selector header. When supplied, reads targeting another project return 403 AttachmentProjectBoundaryError.
+     * Optional project directory boundary selector header. When supplied, reads targeting another project return 403 AttachmentProjectBoundaryError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -10471,6 +10532,9 @@ export type AttachmentGetErrors = {
     | {
         message: string
       }
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -10508,7 +10572,7 @@ export type AttachmentReferenceData = {
   body?: never
   headers?: {
     /**
-     * Optional project directory boundary selector header. When supplied, reads targeting another project return 403 AttachmentProjectBoundaryError.
+     * Optional project directory boundary selector header. When supplied, reads targeting another project return 403 AttachmentProjectBoundaryError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -10529,7 +10593,7 @@ export type AttachmentReferenceErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError
+  400: BadRequestError | InvalidDirectoryError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -10665,7 +10729,7 @@ export type BrowserSessionsData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -10684,7 +10748,12 @@ export type BrowserSessionsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -10738,7 +10807,7 @@ export type BrowserOpenData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -10759,9 +10828,10 @@ export type BrowserOpenErrors = {
   400:
     | BadRequestError
     | BrowserOperationError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -10817,7 +10887,7 @@ export type BrowserCloseData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -10841,9 +10911,10 @@ export type BrowserCloseErrors = {
   400:
     | BadRequestError
     | BrowserOperationError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -10876,7 +10947,7 @@ export type BrowserDevtoolsData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -10901,9 +10972,10 @@ export type BrowserDevtoolsErrors = {
   400:
     | BadRequestError
     | BrowserOperationError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -10977,7 +11049,7 @@ export type BrowserDevtoolsClearData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -11001,9 +11073,10 @@ export type BrowserDevtoolsClearErrors = {
   400:
     | BadRequestError
     | BrowserOperationError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -11040,7 +11113,7 @@ export type BrowserEvalData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -11064,9 +11137,10 @@ export type BrowserEvalErrors = {
   400:
     | BadRequestError
     | BrowserOperationError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -11174,7 +11248,7 @@ export type BrowserInputData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -11198,9 +11272,10 @@ export type BrowserInputErrors = {
   400:
     | BadRequestError
     | BrowserOperationError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -11235,7 +11310,7 @@ export type BrowserInputResponses = {
 export type BrowserInputResponse = BrowserInputResponses[keyof BrowserInputResponses]
 
 export type BrowserInspectData = {
-  body?: {
+  body: {
     selector?: string
     tabId?: string
     x?: number
@@ -11243,7 +11318,7 @@ export type BrowserInspectData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -11267,9 +11342,10 @@ export type BrowserInspectErrors = {
   400:
     | BadRequestError
     | BrowserOperationError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -11337,7 +11413,7 @@ export type BrowserReturnData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -11361,9 +11437,10 @@ export type BrowserReturnErrors = {
   400:
     | BadRequestError
     | BrowserOperationError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -11404,7 +11481,7 @@ export type BrowserScreenshotData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -11428,9 +11505,10 @@ export type BrowserScreenshotErrors = {
   400:
     | BadRequestError
     | BrowserOperationError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -11472,7 +11550,7 @@ export type BrowserStreamData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -11496,9 +11574,10 @@ export type BrowserStreamErrors = {
   400:
     | BadRequestError
     | BrowserOperationError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -11557,7 +11636,7 @@ export type BrowserTabsData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -11581,9 +11660,10 @@ export type BrowserTabsErrors = {
   400:
     | BadRequestError
     | BrowserOperationError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -11632,7 +11712,7 @@ export type BrowserNewTabData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -11656,9 +11736,10 @@ export type BrowserNewTabErrors = {
   400:
     | BadRequestError
     | BrowserOperationError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -11707,7 +11788,7 @@ export type BrowserAttachTabData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -11731,9 +11812,10 @@ export type BrowserAttachTabErrors = {
   400:
     | BadRequestError
     | BrowserOperationError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -11780,7 +11862,7 @@ export type BrowserCloseTabData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -11805,9 +11887,10 @@ export type BrowserCloseTabErrors = {
   400:
     | BadRequestError
     | BrowserOperationError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -11869,7 +11952,7 @@ export type BrowserSelectTabData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -11894,9 +11977,10 @@ export type BrowserSelectTabErrors = {
   400:
     | BadRequestError
     | BrowserOperationError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -11943,7 +12027,7 @@ export type BrowserTakeoverData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -11967,9 +12051,10 @@ export type BrowserTakeoverErrors = {
   400:
     | BadRequestError
     | BrowserOperationError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -12016,7 +12101,7 @@ export type BrowserViewportData = {
       }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -12040,9 +12125,10 @@ export type BrowserViewportErrors = {
   400:
     | BadRequestError
     | BrowserOperationError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -12082,7 +12168,7 @@ export type ChannelListData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -12100,7 +12186,12 @@ export type ChannelListErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -12187,7 +12278,7 @@ export type ChannelAttachmentCreateData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -12208,9 +12299,10 @@ export type ChannelAttachmentCreateErrors = {
   400:
     | BadRequestError
     | ChannelAttachmentConfigError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -12362,7 +12454,7 @@ export type ChannelDeliveryData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -12383,9 +12475,10 @@ export type ChannelDeliveryErrors = {
   400:
     | BadRequestError
     | ChannelIngressValidationError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -12491,7 +12584,7 @@ export type ChannelMessageData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -12530,9 +12623,10 @@ export type ChannelMessageErrors = {
         }
         name: "MissingModelConfigError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -12639,7 +12733,7 @@ export type ChannelMessageInspectData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -12692,7 +12786,12 @@ export type ChannelMessageInspectErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -12759,7 +12858,7 @@ export type ChannelRuntimeData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -12777,7 +12876,12 @@ export type ChannelRuntimeErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -12803,7 +12907,7 @@ export type ChannelRuntimeRestartData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -12821,7 +12925,12 @@ export type ChannelRuntimeRestartErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -12878,7 +12987,7 @@ export type ChatCapabilityGetData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -12896,7 +13005,12 @@ export type ChatCapabilityGetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -12926,7 +13040,7 @@ export type ChatCapabilityUpdateData = {
   body: ConversationCapabilityUpdate
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -12952,9 +13066,10 @@ export type ChatCapabilityUpdateErrors = {
         }
         name: "ProjectConfigDisabledError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -12989,7 +13104,7 @@ export type CodingChatSessionCreateData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
     /**
@@ -13033,9 +13148,10 @@ export type CodingChatSessionCreateErrors = {
         }
         name: "ConfigCandidateValidationError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -13075,7 +13191,7 @@ export type CodingChatSessionDeleteData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -13096,7 +13212,12 @@ export type CodingChatSessionDeleteErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -13154,7 +13275,7 @@ export type CodingChatSessionGetData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -13174,7 +13295,12 @@ export type CodingChatSessionGetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -13213,7 +13339,7 @@ export type CodingChatSessionUpdateData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -13233,7 +13359,12 @@ export type CodingChatSessionUpdateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -13274,7 +13405,7 @@ export type CodingChatSessionAbortData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -13294,7 +13425,12 @@ export type CodingChatSessionAbortErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -13340,7 +13476,7 @@ export type CodingChatSessionSetArchivedData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -13360,7 +13496,12 @@ export type CodingChatSessionSetArchivedErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -13410,7 +13551,7 @@ export type CodingChatSessionSelectionUpdateData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -13430,7 +13571,12 @@ export type CodingChatSessionSelectionUpdateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -13473,7 +13619,7 @@ export type CodingChatSessionsListData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -13504,7 +13650,12 @@ export type CodingChatSessionsListErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -13540,7 +13691,7 @@ export type CodingCliOpenData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -13558,7 +13709,12 @@ export type CodingCliOpenErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -13584,7 +13740,7 @@ export type CodingCliProfilesData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -13602,7 +13758,12 @@ export type CodingCliProfilesErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -13633,7 +13794,7 @@ export type CodingWorkSessionCreateData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
     /**
@@ -13677,9 +13838,10 @@ export type CodingWorkSessionCreateErrors = {
         }
         name: "ConfigCandidateValidationError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -13719,7 +13881,7 @@ export type CodingWorkSessionDeleteData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -13740,7 +13902,12 @@ export type CodingWorkSessionDeleteErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -13798,7 +13965,7 @@ export type CodingWorkSessionGetData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -13818,7 +13985,12 @@ export type CodingWorkSessionGetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -13857,7 +14029,7 @@ export type CodingWorkSessionUpdateData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -13877,7 +14049,12 @@ export type CodingWorkSessionUpdateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -13918,7 +14095,7 @@ export type CodingWorkSessionAbortData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -13938,7 +14115,12 @@ export type CodingWorkSessionAbortErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -13984,7 +14166,7 @@ export type CodingWorkSessionSetArchivedData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -14004,7 +14186,12 @@ export type CodingWorkSessionSetArchivedErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -14054,7 +14241,7 @@ export type CodingWorkSessionSelectionUpdateData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -14074,7 +14261,12 @@ export type CodingWorkSessionSelectionUpdateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -14117,7 +14309,7 @@ export type CodingWorkSessionsListData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -14148,7 +14340,12 @@ export type CodingWorkSessionsListErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -14180,7 +14377,7 @@ export type CommandListData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -14202,7 +14399,12 @@ export type CommandListErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -14258,7 +14460,7 @@ export type ComputerHealthData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -14279,9 +14481,10 @@ export type ComputerHealthErrors = {
   400:
     | BadRequestError
     | ComputerOperationError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -14314,7 +14517,7 @@ export type ComputerReturnData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -14335,9 +14538,10 @@ export type ComputerReturnErrors = {
   400:
     | BadRequestError
     | ComputerOperationError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -14388,7 +14592,7 @@ export type ComputerStatusData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -14409,9 +14613,10 @@ export type ComputerStatusErrors = {
   400:
     | BadRequestError
     | ComputerOperationError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -14462,7 +14667,7 @@ export type ComputerTakeoverData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -14483,9 +14688,10 @@ export type ComputerTakeoverErrors = {
   400:
     | BadRequestError
     | ComputerOperationError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -14533,7 +14739,7 @@ export type ConfigGetData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -14551,7 +14757,12 @@ export type ConfigGetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -14608,7 +14819,7 @@ export type ConfigUpdateData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -14634,9 +14845,10 @@ export type ConfigUpdateErrors = {
         }
         name: "ProviderModelNotFoundError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -14693,7 +14905,7 @@ export type ConfigPromptData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -14715,7 +14927,12 @@ export type ConfigPromptErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -14754,7 +14971,7 @@ export type ConfigProvidersData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -14772,7 +14989,12 @@ export type ConfigProvidersErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -14807,7 +15029,7 @@ export type ConfigProxyTestData = {
   body: NetworkProxyTestRequest
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -14828,9 +15050,10 @@ export type ConfigProxyTestErrors = {
   400:
     | BadRequestError
     | NetworkProxyTestResponse
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -14856,7 +15079,7 @@ export type ContinuousGoalGetData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -14883,7 +15106,12 @@ export type ContinuousGoalGetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -14954,7 +15182,7 @@ export type ContinuousGoalUpdateData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -14981,7 +15209,12 @@ export type ContinuousGoalUpdateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -15049,7 +15282,7 @@ export type ContinuousGoalCreateData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -15076,7 +15309,12 @@ export type ContinuousGoalCreateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -15139,7 +15377,7 @@ export type EventSubscribeData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -15155,9 +15393,9 @@ export type EventSubscribeData = {
 
 export type EventSubscribeErrors = {
   /**
-   * Bad request or missing project directory
+   * Invalid project directory selector
    */
-  400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400: InvalidDirectoryError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -15192,7 +15430,7 @@ export type ExperimentalEventscheduleListData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -15207,7 +15445,12 @@ export type ExperimentalEventscheduleListErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -15246,7 +15489,7 @@ export type ExperimentalEventscheduleCreateData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -15267,9 +15510,10 @@ export type ExperimentalEventscheduleCreateErrors = {
   400:
     | BadRequestError
     | EventJobValidationError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -15306,7 +15550,7 @@ export type ExperimentalEventscheduleDeleteData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -15323,7 +15567,12 @@ export type ExperimentalEventscheduleDeleteErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -15364,7 +15613,7 @@ export type ExperimentalEventscheduleUpdateData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -15384,9 +15633,10 @@ export type ExperimentalEventscheduleUpdateErrors = {
   400:
     | BadRequestError
     | EventJobValidationError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -15423,7 +15673,7 @@ export type ExperimentalMemoryGetData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -15442,7 +15692,12 @@ export type ExperimentalMemoryGetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -15483,7 +15738,7 @@ export type ExperimentalProjectMemoryGetData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -15502,7 +15757,12 @@ export type ExperimentalProjectMemoryGetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -15556,7 +15816,7 @@ export type ExperimentalProjectMemoryAcknowledgeNoticeData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -15574,7 +15834,12 @@ export type ExperimentalProjectMemoryAcknowledgeNoticeErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -15604,7 +15869,7 @@ export type ExperimentalProjectMemoryOrganizeData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -15620,9 +15885,9 @@ export type ExperimentalProjectMemoryOrganizeData = {
 
 export type ExperimentalProjectMemoryOrganizeErrors = {
   /**
-   * Bad request or missing project directory
+   * Invalid project directory selector
    */
-  400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400: InvalidDirectoryError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -15654,7 +15919,7 @@ export type ExperimentalProjectMemoryRolloutListData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -15674,7 +15939,12 @@ export type ExperimentalProjectMemoryRolloutListErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -15725,7 +15995,7 @@ export type ExperimentalProjectMemoryRolloutDeleteData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -15745,7 +16015,12 @@ export type ExperimentalProjectMemoryRolloutDeleteErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -15776,7 +16051,7 @@ export type ExperimentalProjectMemoryRolloutGetData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -15798,7 +16073,12 @@ export type ExperimentalProjectMemoryRolloutGetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -15858,7 +16138,7 @@ export type ExperimentalResourceListData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -15874,7 +16154,12 @@ export type ExperimentalResourceListErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -15912,7 +16197,7 @@ export type ExperimentalTaskplanListData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -15931,7 +16216,12 @@ export type ExperimentalTaskplanListErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -15967,7 +16257,7 @@ export type ToolListData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -15985,7 +16275,12 @@ export type ToolListErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -16011,7 +16306,7 @@ export type ToolIdsData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -16029,7 +16324,12 @@ export type ToolIdsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -16055,7 +16355,7 @@ export type ExperimentalWorkspaceListData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -16071,9 +16371,9 @@ export type ExperimentalWorkspaceListData = {
 
 export type ExperimentalWorkspaceListErrors = {
   /**
-   * Bad request or missing project directory
+   * Invalid project directory selector
    */
-  400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400: InvalidDirectoryError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -16100,7 +16400,7 @@ export type ExperimentalWorkspaceRemoveData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -16120,7 +16420,12 @@ export type ExperimentalWorkspaceRemoveErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -16185,7 +16490,7 @@ export type ExperimentalWorkspaceCreateData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -16205,7 +16510,12 @@ export type ExperimentalWorkspaceCreateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -16259,7 +16569,7 @@ export type WorktreeRemoveData = {
   body: WorktreeRemoveInput
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -16277,7 +16587,12 @@ export type WorktreeRemoveErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -16373,7 +16688,7 @@ export type WorktreeListData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -16389,9 +16704,9 @@ export type WorktreeListData = {
 
 export type WorktreeListErrors = {
   /**
-   * Bad request or missing project directory
+   * Invalid project directory selector
    */
-  400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400: InvalidDirectoryError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -16417,7 +16732,7 @@ export type WorktreeCreateData = {
   body?: WorktreeCreateInput
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -16435,7 +16750,13 @@ export type WorktreeCreateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | WorktreeCreateFailedError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -16492,7 +16813,7 @@ export type WorktreeResetData = {
   body: WorktreeResetInput
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -16510,7 +16831,12 @@ export type WorktreeResetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -16558,7 +16884,7 @@ export type ExpertSquadCapabilitiesData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -16593,9 +16919,10 @@ export type ExpertSquadCapabilitiesErrors = {
         }
         name: "SkillMountReferenceError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -16712,7 +17039,7 @@ export type ExpertSquadCatalogData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -16734,7 +17061,12 @@ export type ExpertSquadCatalogErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -16855,7 +17187,7 @@ export type ExpertSquadConfigurationGetData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -16883,9 +17215,10 @@ export type ExpertSquadConfigurationGetErrors = {
         }
         name: "ExpertSquadPackageError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -16933,7 +17266,7 @@ export type ExpertSquadConfigurationUpdateData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -16959,9 +17292,10 @@ export type ExpertSquadConfigurationUpdateErrors = {
         }
         name: "ExpertSquadPackageError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -17003,7 +17337,7 @@ export type ExpertSquadDiagnosticsData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -17026,9 +17360,10 @@ export type ExpertSquadDiagnosticsErrors = {
   400:
     | BadRequestError
     | ExpertSquadCatalogCursorInvalidError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -17065,7 +17400,7 @@ export type ExpertSquadExportData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -17091,9 +17426,10 @@ export type ExpertSquadExportErrors = {
         }
         name: "ExpertSquadPackageError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -17137,7 +17473,7 @@ export type ExpertSquadImportExactFileData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -17163,9 +17499,10 @@ export type ExpertSquadImportExactFileErrors = {
         }
         name: "ExpertSquadPackageError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -17331,7 +17668,7 @@ export type ExpertSquadImportFileData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -17357,9 +17694,10 @@ export type ExpertSquadImportFileErrors = {
         }
         name: "ExpertSquadPackageError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -17523,7 +17861,7 @@ export type ExpertSquadImportFolderData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -17549,9 +17887,10 @@ export type ExpertSquadImportFolderErrors = {
         }
         name: "ExpertSquadPackageError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -17711,7 +18050,7 @@ export type ExpertSquadInspectData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -17740,9 +18079,10 @@ export type ExpertSquadInspectErrors = {
   400:
     | BadRequestError
     | ExpertSquadCatalogCursorInvalidError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -17788,7 +18128,7 @@ export type ExpertSquadInstallPayloadData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -17814,9 +18154,10 @@ export type ExpertSquadInstallPayloadErrors = {
         }
         name: "ExpertSquadPackageError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -17970,7 +18311,7 @@ export type ExpertSquadInventoryStatusData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -17988,7 +18329,12 @@ export type ExpertSquadInventoryStatusErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -18019,7 +18365,7 @@ export type ExpertSquadMarketData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -18046,9 +18392,10 @@ export type ExpertSquadMarketErrors = {
     | BadRequestError
     | ExpertSquadCatalogCursorInvalidError
     | ExpertSquadPackageError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -18092,7 +18439,7 @@ export type ExpertSquadMarketDetailData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -18119,9 +18466,10 @@ export type ExpertSquadMarketDetailErrors = {
         }
         name: "ExpertSquadPackageError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -18230,7 +18578,7 @@ export type ExpertSquadMulticaPreviewData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -18256,9 +18604,10 @@ export type ExpertSquadMulticaPreviewErrors = {
         }
         name: "ExpertSquadPackageError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -18342,7 +18691,7 @@ export type ExpertSquadMulticaSquadsData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -18368,9 +18717,10 @@ export type ExpertSquadMulticaSquadsErrors = {
         }
         name: "ExpertSquadPackageError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -18420,7 +18770,7 @@ export type ExpertSquadMutationRecoveryData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -18443,7 +18793,12 @@ export type ExpertSquadMutationRecoveryErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -18498,7 +18853,7 @@ export type ExpertSquadReleasePayloadData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -18524,9 +18879,10 @@ export type ExpertSquadReleasePayloadErrors = {
         }
         name: "ExpertSquadPackageError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -18803,7 +19159,7 @@ export type ExpertSquadRepairBundledData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -18829,9 +19185,10 @@ export type ExpertSquadRepairBundledErrors = {
         }
         name: "ExpertSquadPackageError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -18984,7 +19341,7 @@ export type ExpertSquadSearchData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -19007,9 +19364,10 @@ export type ExpertSquadSearchErrors = {
   400:
     | BadRequestError
     | ExpertSquadCatalogCursorInvalidError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -19043,7 +19401,7 @@ export type ExpertSquadSettingsDetailData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -19067,7 +19425,12 @@ export type ExpertSquadSettingsDetailErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -19111,7 +19474,7 @@ export type ExpertSquadUninstallData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -19137,9 +19500,10 @@ export type ExpertSquadUninstallErrors = {
         }
         name: "ExpertSquadPackageError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -19185,7 +19549,7 @@ export type ExpertSquadUpdateData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -19211,9 +19575,10 @@ export type ExpertSquadUpdateErrors = {
         }
         name: "ExpertSquadPackageError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -19371,7 +19736,7 @@ export type ExpertSquadValidateFolderData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -19397,9 +19762,10 @@ export type ExpertSquadValidateFolderErrors = {
         }
         name: "ExpertSquadPackageError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -19495,7 +19861,7 @@ export type ExportSessionData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -19515,7 +19881,12 @@ export type ExportSessionErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -19550,7 +19921,7 @@ export type FileListData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -19572,9 +19943,10 @@ export type FileListErrors = {
   400:
     | BadRequestError
     | FileInvalidPathError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -19608,7 +19980,7 @@ export type FileReadData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -19634,9 +20006,10 @@ export type FileReadErrors = {
   400:
     | BadRequestError
     | FileInvalidPathError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -19678,7 +20051,7 @@ export type FileWriteData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -19699,9 +20072,10 @@ export type FileWriteErrors = {
   400:
     | BadRequestError
     | FileInvalidPathError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -19739,7 +20113,7 @@ export type FileDownloadData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -19762,9 +20136,10 @@ export type FileDownloadErrors = {
   400:
     | BadRequestError
     | FileInvalidPathError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -19798,7 +20173,7 @@ export type FileDeleteData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -19822,9 +20197,10 @@ export type FileDeleteErrors = {
   400:
     | BadRequestError
     | FileInvalidPathError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -19869,7 +20245,7 @@ export type FileMoveData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -19890,9 +20266,10 @@ export type FileMoveErrors = {
   400:
     | BadRequestError
     | FileInvalidPathError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -19943,7 +20320,7 @@ export type FileCreateData = {
       }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -19964,9 +20341,10 @@ export type FileCreateErrors = {
   400:
     | BadRequestError
     | FileInvalidPathError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -20007,7 +20385,7 @@ export type FileCopyData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -20028,9 +20406,10 @@ export type FileCopyErrors = {
   400:
     | BadRequestError
     | FileInvalidPathError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -20072,7 +20451,7 @@ export type FileReplacePlanData = {
   body: FileReplaceRequest
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -20094,9 +20473,10 @@ export type FileReplacePlanErrors = {
     | BadRequestError
     | RipgrepInvalidQueryError
     | FileInvalidPathError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -20134,7 +20514,7 @@ export type FileReadSourceData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -20156,9 +20536,10 @@ export type FileReadSourceErrors = {
   400:
     | BadRequestError
     | FileInvalidPathError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -20194,7 +20575,7 @@ export type FileStatData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -20215,9 +20596,10 @@ export type FileStatErrors = {
   400:
     | BadRequestError
     | FileInvalidPathError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -20247,7 +20629,7 @@ export type FileStatusData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -20268,9 +20650,10 @@ export type FileStatusErrors = {
   400:
     | BadRequestError
     | FileInvalidPathError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -20307,7 +20690,7 @@ export type FileUploadData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -20330,9 +20713,10 @@ export type FileUploadErrors = {
     | FileUploadInvalidTargetError
     | FileUploadInvalidNameError
     | FileUploadInvalidContentError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -20370,7 +20754,7 @@ export type FindTextData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -20399,9 +20783,10 @@ export type FindTextErrors = {
     | BadRequestError
     | RipgrepInvalidQueryError
     | FileInvalidPathError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -20451,7 +20836,7 @@ export type FindFilesData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -20476,7 +20861,12 @@ export type FindFilesErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -20506,7 +20896,7 @@ export type FormatterStatusData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -20524,7 +20914,12 @@ export type FormatterStatusErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -20550,7 +20945,7 @@ export type GatewayCapabilitiesData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -20568,7 +20963,12 @@ export type GatewayCapabilitiesErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -20718,7 +21118,7 @@ export type GatewayChannelMessageData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -20786,9 +21186,10 @@ export type GatewayChannelMessageErrors = {
         }
         name: "MissingModelConfigError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -21634,7 +22035,7 @@ export type GatewayControlActionData = {
       }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -21744,6 +22145,7 @@ export type GatewayControlActionErrors = {
         }
         name: "ExpertSquadCatalogCursorInvalidError"
       }
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
@@ -21987,7 +22389,7 @@ export type GatewayControlMessageData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -22025,9 +22427,10 @@ export type GatewayControlMessageErrors = {
         }
         name: "MissingModelConfigError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -22185,7 +22588,7 @@ export type GatewayRsiAssetResponses = {
 export type GatewayRsiAssetResponse = GatewayRsiAssetResponses[keyof GatewayRsiAssetResponses]
 
 export type GatewayRsiEditAssetData = {
-  body:
+  body?:
     | {
         content: string | null
         expected: RsiDeploymentRef
@@ -22276,7 +22679,7 @@ export type GatewayRsiEditAssetResponses = {
 export type GatewayRsiEditAssetResponse = GatewayRsiEditAssetResponses[keyof GatewayRsiEditAssetResponses]
 
 export type GatewayRsiResolveBudgetData = {
-  body:
+  body?:
     | {
         action: "settle_uncertain" | "acknowledge_overrun"
         callID: string
@@ -22647,7 +23050,7 @@ export type GatewayRsiEventsResponses = {
 export type GatewayRsiEventsResponse = GatewayRsiEventsResponses[keyof GatewayRsiEventsResponses]
 
 export type GatewayRsiEvolveData = {
-  body:
+  body?:
     | (unknown & {
         curation?: RsiCurationBrief
         expected: RsiDeploymentRef
@@ -23234,7 +23637,7 @@ export type GatewayRsiOperationResponses = {
 export type GatewayRsiOperationResponse = GatewayRsiOperationResponses[keyof GatewayRsiOperationResponses]
 
 export type GatewayRsiCancelOperationData = {
-  body:
+  body?:
     | {
         expected: RsiDeploymentRef
         idempotencyKey: string
@@ -23625,7 +24028,7 @@ export type GatewayRsiOverviewResponses = {
 export type GatewayRsiOverviewResponse = GatewayRsiOverviewResponses[keyof GatewayRsiOverviewResponses]
 
 export type GatewayRsiUpdatePolicyData = {
-  body:
+  body?:
     | (unknown & {
         allowBuiltinToolEvolution?: boolean
         allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
@@ -23722,7 +24125,7 @@ export type GatewayRsiUpdatePolicyResponses = {
 export type GatewayRsiUpdatePolicyResponse = GatewayRsiUpdatePolicyResponses[keyof GatewayRsiUpdatePolicyResponses]
 
 export type GatewayRsiPromoteData = {
-  body:
+  body?:
     | {
         candidateCommit: string
         expected: RsiDeploymentRef
@@ -23799,7 +24202,7 @@ export type GatewayRsiPromoteResponses = {
 export type GatewayRsiPromoteResponse = GatewayRsiPromoteResponses[keyof GatewayRsiPromoteResponses]
 
 export type GatewayRsiRevertData = {
-  body:
+  body?:
     | {
         expected: RsiDeploymentRef
         idempotencyKey: string
@@ -23876,7 +24279,7 @@ export type GatewayRsiRevertResponses = {
 export type GatewayRsiRevertResponse = GatewayRsiRevertResponses[keyof GatewayRsiRevertResponses]
 
 export type GatewayRsiRollbackData = {
-  body:
+  body?:
     | {
         expected: RsiDeploymentRef
         idempotencyKey: string
@@ -24039,7 +24442,7 @@ export type GatewayRsiSkillsResponses = {
 export type GatewayRsiSkillsResponse = GatewayRsiSkillsResponses[keyof GatewayRsiSkillsResponses]
 
 export type GatewayRsiSkillActionData = {
-  body:
+  body?:
     | {
         action: "promote_global" | "archive"
         expected: RsiDeploymentRef
@@ -24121,7 +24524,7 @@ export type GatewayStatsData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -24137,7 +24540,12 @@ export type GatewayStatsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -27018,7 +27426,7 @@ export type GlobalRsiAssetResponses = {
 export type GlobalRsiAssetResponse = GlobalRsiAssetResponses[keyof GlobalRsiAssetResponses]
 
 export type GlobalRsiEditAssetData = {
-  body:
+  body?:
     | {
         content: string | null
         expected: RsiDeploymentRef
@@ -27109,7 +27517,7 @@ export type GlobalRsiEditAssetResponses = {
 export type GlobalRsiEditAssetResponse = GlobalRsiEditAssetResponses[keyof GlobalRsiEditAssetResponses]
 
 export type GlobalRsiResolveBudgetData = {
-  body:
+  body?:
     | {
         action: "settle_uncertain" | "acknowledge_overrun"
         callID: string
@@ -27480,7 +27888,7 @@ export type GlobalRsiEventsResponses = {
 export type GlobalRsiEventsResponse = GlobalRsiEventsResponses[keyof GlobalRsiEventsResponses]
 
 export type GlobalRsiEvolveData = {
-  body:
+  body?:
     | (unknown & {
         curation?: RsiCurationBrief
         expected: RsiDeploymentRef
@@ -28066,7 +28474,7 @@ export type GlobalRsiOperationResponses = {
 export type GlobalRsiOperationResponse = GlobalRsiOperationResponses[keyof GlobalRsiOperationResponses]
 
 export type GlobalRsiCancelOperationData = {
-  body:
+  body?:
     | {
         expected: RsiDeploymentRef
         idempotencyKey: string
@@ -28457,7 +28865,7 @@ export type GlobalRsiOverviewResponses = {
 export type GlobalRsiOverviewResponse = GlobalRsiOverviewResponses[keyof GlobalRsiOverviewResponses]
 
 export type GlobalRsiUpdatePolicyData = {
-  body:
+  body?:
     | (unknown & {
         allowBuiltinToolEvolution?: boolean
         allowedModules?: Array<"prompt" | "skill" | "micro_tool" | "hook" | "meta" | "expert_squad">
@@ -28554,7 +28962,7 @@ export type GlobalRsiUpdatePolicyResponses = {
 export type GlobalRsiUpdatePolicyResponse = GlobalRsiUpdatePolicyResponses[keyof GlobalRsiUpdatePolicyResponses]
 
 export type GlobalRsiPromoteData = {
-  body:
+  body?:
     | {
         candidateCommit: string
         expected: RsiDeploymentRef
@@ -28631,7 +29039,7 @@ export type GlobalRsiPromoteResponses = {
 export type GlobalRsiPromoteResponse = GlobalRsiPromoteResponses[keyof GlobalRsiPromoteResponses]
 
 export type GlobalRsiRevertData = {
-  body:
+  body?:
     | {
         expected: RsiDeploymentRef
         idempotencyKey: string
@@ -28708,7 +29116,7 @@ export type GlobalRsiRevertResponses = {
 export type GlobalRsiRevertResponse = GlobalRsiRevertResponses[keyof GlobalRsiRevertResponses]
 
 export type GlobalRsiRollbackData = {
-  body:
+  body?:
     | {
         expected: RsiDeploymentRef
         idempotencyKey: string
@@ -28871,7 +29279,7 @@ export type GlobalRsiSkillsResponses = {
 export type GlobalRsiSkillsResponse = GlobalRsiSkillsResponses[keyof GlobalRsiSkillsResponses]
 
 export type GlobalRsiSkillActionData = {
-  body:
+  body?:
     | {
         action: "promote_global" | "archive"
         expected: RsiDeploymentRef
@@ -30440,7 +30848,7 @@ export type GoalDeleteData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -30460,7 +30868,12 @@ export type GoalDeleteErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -30522,7 +30935,7 @@ export type GoalUpdateTitleData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -30542,7 +30955,12 @@ export type GoalUpdateTitleErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -30602,7 +31020,7 @@ export type InstanceDisposeData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -30620,7 +31038,12 @@ export type InstanceDisposeErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -30657,7 +31080,7 @@ export type InteractionRejectData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -30681,9 +31104,10 @@ export type InteractionRejectErrors = {
     | BadRequestError
     | QuestionAnswerValidationError
     | PermissionDecisionIneligibleError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -30752,7 +31176,7 @@ export type InteractionReplyData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -30777,9 +31201,10 @@ export type InteractionReplyErrors = {
     | QuestionAnswerValidationError
     | PermissionDecisionIneligibleError
     | ConfigCandidateValidationError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -31113,7 +31538,7 @@ export type LspDefinitionData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -31131,7 +31556,12 @@ export type LspDefinitionErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -31179,7 +31609,7 @@ export type LspDiagnosticsData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -31197,7 +31627,12 @@ export type LspDiagnosticsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -31248,7 +31683,7 @@ export type LspHoverData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -31266,7 +31701,12 @@ export type LspHoverErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -31309,7 +31749,7 @@ export type LspProblemsData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -31327,7 +31767,12 @@ export type LspProblemsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -31668,7 +32113,7 @@ export type McpRemoveData = {
   body: McpRemoveConfiguredInput
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -31694,9 +32139,10 @@ export type McpRemoveErrors = {
         }
         name: "ProjectConfigDisabledError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -31735,7 +32181,7 @@ export type McpStatusData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -31753,7 +32199,12 @@ export type McpStatusErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -31793,7 +32244,7 @@ export type McpAddData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -31825,9 +32276,10 @@ export type McpAddErrors = {
         }
         name: "ConfigCandidateValidationError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -31860,7 +32312,7 @@ export type McpAuthRemoveData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -31878,7 +32330,12 @@ export type McpAuthRemoveErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -31924,7 +32381,7 @@ export type McpAuthStartData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -31942,7 +32399,12 @@ export type McpAuthStartErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -32000,7 +32462,7 @@ export type McpAuthAuthenticateData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -32018,7 +32480,12 @@ export type McpAuthAuthenticateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -32079,7 +32546,7 @@ export type McpAuthCallbackData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -32105,9 +32572,10 @@ export type McpAuthCallbackErrors = {
         }
         name: "MCPOAuthStateError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -32156,7 +32624,7 @@ export type McpConnectData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -32174,7 +32642,12 @@ export type McpConnectErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -32222,7 +32695,7 @@ export type McpDisconnectData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -32240,7 +32713,12 @@ export type McpDisconnectErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -32279,7 +32757,7 @@ export type McpDiscoveryScanData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -32298,7 +32776,12 @@ export type McpDiscoveryScanErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -32324,7 +32807,7 @@ export type McpDiscoveryDismissData = {
   body: McpDiscoveryDismissInput
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -32342,7 +32825,12 @@ export type McpDiscoveryDismissErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -32368,7 +32856,7 @@ export type McpDiscoveryImportData = {
   body: McpDiscoveryImportInput
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -32394,9 +32882,10 @@ export type McpDiscoveryImportErrors = {
         }
         name: "McpDiscoveryTargetNotFoundError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -32422,7 +32911,7 @@ export type McpProjectStatusData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -32440,7 +32929,12 @@ export type McpProjectStatusErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -32468,7 +32962,7 @@ export type McpToolsData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -32486,7 +32980,12 @@ export type McpToolsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -32644,7 +33143,7 @@ export type MissionSkillCatalogData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -32666,7 +33165,12 @@ export type MissionSkillCatalogErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -32719,7 +33223,7 @@ export type MissionSkillDirectoryData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -32741,7 +33245,12 @@ export type MissionSkillDirectoryErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -32782,7 +33291,7 @@ export type MissionSkillSettingsData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -32804,7 +33313,12 @@ export type MissionSkillSettingsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -32867,7 +33381,7 @@ export type MissionCreateDraftData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -32888,9 +33402,10 @@ export type MissionCreateDraftErrors = {
   400:
     | BadRequestError
     | MissionVisibleExpertSquadCatalogError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -33017,7 +33532,7 @@ export type MissionWakeData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -33052,9 +33567,10 @@ export type MissionWakeErrors = {
         name: "MissionExpertSquadSnapshotMismatchError"
       }
     | MissionVisibleExpertSquadCatalogError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -33141,7 +33657,7 @@ export type MissionDeleteData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -33162,7 +33678,12 @@ export type MissionDeleteErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -33230,7 +33751,7 @@ export type MissionAbortData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -33250,7 +33771,12 @@ export type MissionAbortErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -33301,7 +33827,7 @@ export type MissionActivityCursorData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -33321,7 +33847,12 @@ export type MissionActivityCursorErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -33384,7 +33915,7 @@ export type MissionSetArchivedData = {
       }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -33404,7 +33935,12 @@ export type MissionSetArchivedErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -33533,7 +34069,7 @@ export type MissionDispatchData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -33563,9 +34099,10 @@ export type MissionDispatchErrors = {
         }
         name: "ConfigCandidateValidationError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -33640,7 +34177,7 @@ export type MissionEditDraftData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -33660,7 +34197,12 @@ export type MissionEditDraftErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -33765,7 +34307,7 @@ export type MissionProjectArchiveData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -33785,7 +34327,12 @@ export type MissionProjectArchiveErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -33826,7 +34373,7 @@ export type MissionStatusData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -33846,7 +34393,12 @@ export type MissionStatusErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -34063,7 +34615,7 @@ export type MissionRenameData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -34083,7 +34635,12 @@ export type MissionRenameErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -34201,7 +34758,7 @@ export type PanelCapabilitiesData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -34250,7 +34807,12 @@ export type PanelCapabilitiesErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -34383,7 +34945,7 @@ export type PanelKnowledgeMemoryListData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -34401,7 +34963,12 @@ export type PanelKnowledgeMemoryListErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -34447,7 +35014,7 @@ export type PanelKnowledgeMemorySearchData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -34465,7 +35032,12 @@ export type PanelKnowledgeMemorySearchErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -34513,7 +35085,7 @@ export type PanelKnowledgeMemoryDeleteData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -34533,7 +35105,12 @@ export type PanelKnowledgeMemoryDeleteErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -34571,7 +35148,7 @@ export type PanelKnowledgeMemoryGetData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -34591,7 +35168,12 @@ export type PanelKnowledgeMemoryGetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -34694,7 +35276,7 @@ export type PanelMessageData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -34744,8 +35326,9 @@ export type PanelMessageErrors = {
         }
         name: "ProjectDirectoryIntegrityError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -34890,7 +35473,7 @@ export type PanelMessageStreamData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -34940,8 +35523,9 @@ export type PanelMessageStreamErrors = {
         }
         name: "ProjectDirectoryIntegrityError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -35057,7 +35641,7 @@ export type PathGetData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -35073,9 +35657,9 @@ export type PathGetData = {
 
 export type PathGetErrors = {
   /**
-   * Bad request or missing project directory
+   * Invalid project directory selector
    */
-  400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400: InvalidDirectoryError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -35101,7 +35685,7 @@ export type PermissionListData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -35119,7 +35703,12 @@ export type PermissionListErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -35145,7 +35734,7 @@ export type PermissionGrantsData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -35163,7 +35752,12 @@ export type PermissionGrantsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -35220,7 +35814,7 @@ export type PermissionRevokeData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -35240,7 +35834,12 @@ export type PermissionRevokeErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -35275,7 +35874,7 @@ export type PermissionHistoryData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -35293,7 +35892,12 @@ export type PermissionHistoryErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -35354,7 +35958,7 @@ export type PermissionReplyData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -35382,9 +35986,10 @@ export type PermissionReplyErrors = {
         }
         name: "PermissionDecisionIneligibleError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -35432,7 +36037,7 @@ export type ProjectListData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -35450,7 +36055,12 @@ export type ProjectListErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -35489,7 +36099,7 @@ export type ProjectCurrentDeleteData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -35507,7 +36117,12 @@ export type ProjectCurrentDeleteErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -35564,7 +36179,7 @@ export type ProjectCurrentData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -35582,7 +36197,12 @@ export type ProjectCurrentErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -35619,7 +36239,7 @@ export type ProjectCurrentUpdateData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -35637,7 +36257,12 @@ export type ProjectCurrentUpdateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -35672,7 +36297,7 @@ export type ProjectCurrentCleanupCandidatesData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -35690,7 +36315,12 @@ export type ProjectCurrentCleanupCandidatesErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -35756,7 +36386,7 @@ export type ProjectCurrentInitGitData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -35774,7 +36404,12 @@ export type ProjectCurrentInitGitErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -35821,7 +36456,7 @@ export type ProjectCurrentPromoteAnonymousData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -35842,9 +36477,10 @@ export type ProjectCurrentPromoteAnonymousErrors = {
   400:
     | BadRequestError
     | AnonymousProjectPromotionError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -35889,7 +36525,7 @@ export type ProjectCurrentWorktreesData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -35921,6 +36557,7 @@ export type ProjectCurrentWorktreesErrors = {
         }
         name: "WorktreeRemoveFailedError"
       }
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
@@ -35970,7 +36607,7 @@ export type ProjectWorktreeRemoveData = {
   body: WorktreeRemoveInput
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -36002,6 +36639,7 @@ export type ProjectWorktreeRemoveErrors = {
         }
         name: "WorktreeRemoveFailedError"
       }
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
@@ -36106,7 +36744,7 @@ export type ProjectDeleteData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -36126,7 +36764,12 @@ export type ProjectDeleteErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -36195,7 +36838,7 @@ export type ProjectUpdateData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -36215,7 +36858,12 @@ export type ProjectUpdateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -36250,7 +36898,7 @@ export type ProviderListData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -36268,7 +36916,12 @@ export type ProviderListErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -36308,7 +36961,7 @@ export type ProviderAuthData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -36326,7 +36979,12 @@ export type ProviderAuthErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -36381,7 +37039,7 @@ export type ProviderDiscoverModelsData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -36402,9 +37060,10 @@ export type ProviderDiscoverModelsErrors = {
   400:
     | BadRequestError
     | DiscoverProviderModelsResult
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -36434,7 +37093,7 @@ export type ProviderDiscoveryScanData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -36453,7 +37112,12 @@ export type ProviderDiscoveryScanErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -36486,7 +37150,7 @@ export type ProviderDiscoveryActivateData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -36512,9 +37176,10 @@ export type ProviderDiscoveryActivateErrors = {
         }
         name: "ProviderDiscoveryTargetNotFoundError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -36552,7 +37217,7 @@ export type ProviderDiscoveryDismissData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -36570,7 +37235,12 @@ export type ProviderDiscoveryDismissErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -36597,7 +37267,7 @@ export type ProviderModelsRefreshData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -36615,7 +37285,12 @@ export type ProviderModelsRefreshErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -36661,7 +37336,7 @@ export type ProviderRefreshData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -36679,7 +37354,12 @@ export type ProviderRefreshErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -36716,7 +37396,7 @@ export type ProviderRemoveData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -36736,7 +37416,12 @@ export type ProviderRemoveErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -36766,7 +37451,7 @@ export type ProviderAccountUsageData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -36786,7 +37471,12 @@ export type ProviderAccountUsageErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -36827,7 +37517,7 @@ export type ProviderAuthExecuteData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -36876,9 +37566,10 @@ export type ProviderAuthExecuteErrors = {
         }
         name: "ProviderAuthExecuteFailed"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -36928,7 +37619,7 @@ export type ProviderAuthPromptsData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -36965,9 +37656,10 @@ export type ProviderAuthPromptsErrors = {
         }
         name: "ProviderAuthMethodNotFound"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -37004,7 +37696,7 @@ export type ProviderOauthAuthorizeData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -37047,9 +37739,10 @@ export type ProviderOauthAuthorizeErrors = {
         }
         name: "ProviderAuthMethodAuthorizationTypeMismatch"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -37103,7 +37796,7 @@ export type ProviderOauthCallbackData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -37126,7 +37819,12 @@ export type ProviderOauthCallbackErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -37200,7 +37898,7 @@ export type ProviderOauthCancelData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -37220,7 +37918,12 @@ export type ProviderOauthCancelErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -37274,7 +37977,7 @@ export type ProviderTestData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -37300,9 +38003,10 @@ export type ProviderTestErrors = {
   400:
     | BadRequestError
     | ProviderConnectionTestResult
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -37332,7 +38036,7 @@ export type PtyListData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -37350,7 +38054,12 @@ export type PtyListErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -37384,7 +38093,7 @@ export type PtyCreateData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -37406,9 +38115,10 @@ export type PtyCreateErrors = {
     | BadRequestError
     | TerminalProfileConfigError
     | PtyCreateFailedError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -37456,7 +38166,7 @@ export type PtyRemoveData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -37476,7 +38186,12 @@ export type PtyRemoveErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -37511,7 +38226,7 @@ export type PtyGetData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -37531,7 +38246,12 @@ export type PtyGetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -37572,7 +38292,7 @@ export type PtyUpdateData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -37592,7 +38312,12 @@ export type PtyUpdateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -37632,7 +38357,7 @@ export type PtyInputData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -37652,7 +38377,12 @@ export type PtyInputErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -37687,7 +38417,7 @@ export type PtyOutputData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -37708,7 +38438,12 @@ export type PtyOutputErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -37771,7 +38506,7 @@ export type QuestionListData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -37789,7 +38524,12 @@ export type QuestionListErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -37815,7 +38555,7 @@ export type QuestionRejectData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -37838,9 +38578,10 @@ export type QuestionRejectErrors = {
   400:
     | BadRequestError
     | QuestionAnswerValidationError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -37888,7 +38629,7 @@ export type QuestionReplyData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -37911,9 +38652,10 @@ export type QuestionReplyErrors = {
   400:
     | BadRequestError
     | QuestionAnswerValidationError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -38012,7 +38754,7 @@ export type SessionListData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -38050,7 +38792,12 @@ export type SessionListErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -38109,7 +38856,7 @@ export type SessionCreateData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
     /**
@@ -38134,9 +38881,10 @@ export type SessionCreateErrors = {
   400:
     | BadRequestError
     | PublicSessionKindAuthorityError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -38158,12 +38906,7 @@ export type SessionCreateErrors = {
    * Session creation conflicts with managed ownership or an existing request ID
    */
   409:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "PublicSessionOperationAuthorityError"
-      }
+    | MissionSessionAuthorityError
     | {
         data: {
           [key: string]: unknown
@@ -38266,7 +39009,7 @@ export type SessionProvisionData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
     /**
@@ -38296,7 +39039,13 @@ export type SessionProvisionErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | WorktreeCreateFailedError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -38344,7 +39093,7 @@ export type SessionStatusData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -38362,7 +39111,12 @@ export type SessionStatusErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -38390,7 +39144,7 @@ export type SessionDeleteData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -38415,7 +39169,12 @@ export type SessionDeleteErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -38507,7 +39266,7 @@ export type SessionGetData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -38527,7 +39286,12 @@ export type SessionGetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -38567,7 +39331,7 @@ export type SessionUpdateData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -38587,7 +39351,12 @@ export type SessionUpdateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -38649,7 +39418,7 @@ export type SessionAbortData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -38669,7 +39438,12 @@ export type SessionAbortErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -38726,7 +39500,7 @@ export type SessionChildrenData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -38746,7 +39520,12 @@ export type SessionChildrenErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -38794,7 +39573,7 @@ export type SessionCommandData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -38839,9 +39618,10 @@ export type SessionCommandErrors = {
         }
         name: "MissingModelConfigError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -39028,7 +39808,7 @@ export type SessionComposerPredictionData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -39048,7 +39828,12 @@ export type SessionComposerPredictionErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -39096,7 +39881,7 @@ export type SessionConfigGetData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -39126,9 +39911,10 @@ export type SessionConfigGetErrors = {
     | ConfigCandidateValidationError
     | SkillMountReferenceError
     | ConversationCapabilityInvalidAssignmentError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -39286,7 +40072,7 @@ export type SessionConfigUpdateData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -39316,9 +40102,10 @@ export type SessionConfigUpdateErrors = {
     | ConfigCandidateValidationError
     | SkillMountReferenceError
     | ConversationCapabilityInvalidAssignmentError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -39379,7 +40166,7 @@ export type SessionContextData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -39402,7 +40189,12 @@ export type SessionContextErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -39622,7 +40414,7 @@ export type SessionConversationData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -39646,7 +40438,12 @@ export type SessionConversationErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -40252,7 +41049,7 @@ export type SessionConversationHistoryData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -40277,7 +41074,12 @@ export type SessionConversationHistoryErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -40786,7 +41588,7 @@ export type SessionDiffData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -40807,7 +41609,12 @@ export type SessionDiffErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -40846,7 +41653,7 @@ export type SessionEventsData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -40869,7 +41676,12 @@ export type SessionEventsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -40954,7 +41766,7 @@ export type SessionForkData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -40977,9 +41789,11 @@ export type SessionForkErrors = {
   400:
     | BadRequestError
     | SideChatSourceError
-    | DirectoryRequiredError
+    | WorktreeCreateFailedError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -41035,7 +41849,7 @@ export type SessionForksData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -41055,7 +41869,12 @@ export type SessionForksErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -41090,7 +41909,7 @@ export type SessionHarnessStreamData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -41116,7 +41935,12 @@ export type SessionHarnessStreamErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -41160,7 +41984,7 @@ export type SessionInboxClearData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -41180,7 +42004,12 @@ export type SessionInboxClearErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -41219,7 +42048,7 @@ export type SessionInboxGetData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -41239,7 +42068,12 @@ export type SessionInboxGetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -41288,7 +42122,7 @@ export type SessionInboxEnqueueData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -41334,9 +42168,10 @@ export type SessionInboxEnqueueErrors = {
         }
         name: "SessionInboxEditUnsupportedError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -41403,7 +42238,7 @@ export type SessionInboxResumeData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -41431,9 +42266,10 @@ export type SessionInboxResumeErrors = {
         }
         name: "SessionInboxEditUnsupportedError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -41476,7 +42312,7 @@ export type SessionInboxRemoveData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -41505,9 +42341,10 @@ export type SessionInboxRemoveErrors = {
         }
         name: "SessionInboxEditUnsupportedError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -41570,7 +42407,7 @@ export type SessionInboxUpdateData = {
       }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -41599,9 +42436,10 @@ export type SessionInboxUpdateErrors = {
         }
         name: "SessionInboxEditUnsupportedError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -41675,7 +42513,7 @@ export type SessionInitData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -41720,9 +42558,10 @@ export type SessionInitErrors = {
         }
         name: "MissingModelConfigError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -41817,7 +42656,7 @@ export type SessionInstructionsData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -41837,7 +42676,12 @@ export type SessionInstructionsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -41872,7 +42716,7 @@ export type InteractiveArtifactReadSessionArtifactData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -41893,7 +42737,12 @@ export type InteractiveArtifactReadSessionArtifactErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -41939,7 +42788,7 @@ export type InteractiveArtifactEventsMcpAppData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -41960,7 +42809,12 @@ export type InteractiveArtifactEventsMcpAppErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -42015,7 +42869,7 @@ export type InteractiveArtifactRequestMcpAppData = {
   body: McpAppHostRequest
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -42036,7 +42890,12 @@ export type InteractiveArtifactRequestMcpAppErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -42107,7 +42966,7 @@ export type SessionMessagesData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -42131,7 +42990,12 @@ export type SessionMessagesErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -42181,7 +43045,7 @@ export type SessionPromptData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -42230,9 +43094,10 @@ export type SessionPromptErrors = {
         }
         name: "SessionInboxEditUnsupportedError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -42416,7 +43281,7 @@ export type SessionDeleteMessageData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -42443,7 +43308,12 @@ export type SessionDeleteMessageErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -42478,7 +43348,7 @@ export type SessionMessageData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -42505,7 +43375,12 @@ export type SessionMessageErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -42540,7 +43415,7 @@ export type PartDeleteData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -42571,7 +43446,12 @@ export type PartDeleteErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -42606,7 +43486,7 @@ export type SessionMessagePartData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -42637,7 +43517,12 @@ export type SessionMessagePartErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -42672,7 +43557,7 @@ export type PartUpdateData = {
   body: Part
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -42703,7 +43588,12 @@ export type PartUpdateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -42738,7 +43628,7 @@ export type SessionNativeControlEventsData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -42758,7 +43648,12 @@ export type SessionNativeControlEventsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -42811,7 +43706,7 @@ export type SessionRewindData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -42834,7 +43729,12 @@ export type SessionRewindErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -42911,7 +43811,7 @@ export type SessionShellData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -42960,9 +43860,10 @@ export type SessionShellErrors = {
         }
         name: "SessionInboxEditUnsupportedError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -43035,7 +43936,7 @@ export type SessionSideChatsData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -43055,7 +43956,12 @@ export type SessionSideChatsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -43092,7 +43998,7 @@ export type SessionCreateSideChatData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -43115,9 +44021,10 @@ export type SessionCreateSideChatErrors = {
   400:
     | BadRequestError
     | SideChatSourceError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -43169,7 +44076,7 @@ export type SessionSummarizeData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -43203,9 +44110,10 @@ export type SessionSummarizeErrors = {
       }
     | ProviderModelNotFoundError
     | MissingModelConfigError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -43266,7 +44174,7 @@ export type SessionTodoData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -43289,7 +44197,12 @@ export type SessionTodoErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -43324,7 +44237,7 @@ export type SessionTraceData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -43344,7 +44257,12 @@ export type SessionTraceErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -43399,7 +44317,7 @@ export type SessionTurnArtifactsData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -43422,7 +44340,12 @@ export type SessionTurnArtifactsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -43469,7 +44392,7 @@ export type SessionUsageData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -43489,7 +44412,12 @@ export type SessionUsageErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -43569,7 +44497,7 @@ export type AppSkillsData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -43587,7 +44515,12 @@ export type AppSkillsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -43668,7 +44601,7 @@ export type SkillDirectoriesData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -43686,7 +44619,12 @@ export type SkillDirectoriesErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -43743,7 +44681,7 @@ export type SkillImportFileData = {
       }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -43771,9 +44709,10 @@ export type SkillImportFileErrors = {
       }
     | SkillImportError
     | SkillInvalidError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -43813,7 +44752,7 @@ export type SkillInstallData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -43835,9 +44774,10 @@ export type SkillInstallErrors = {
     | BadRequestError
     | SkillLocalSourceError
     | SkillInvalidError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -43867,7 +44807,7 @@ export type SkillInstalledData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -43885,7 +44825,12 @@ export type SkillInstalledErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -43991,7 +44936,7 @@ export type SkillIssuesData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -44009,7 +44954,12 @@ export type SkillIssuesErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -44077,7 +45027,7 @@ export type SkillMarketData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -44093,9 +45043,9 @@ export type SkillMarketData = {
 
 export type SkillMarketErrors = {
   /**
-   * Bad request or missing project directory
+   * Invalid project directory selector
    */
-  400: DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400: InvalidDirectoryError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -44132,7 +45082,7 @@ export type SkillMarketDetailData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -44154,9 +45104,10 @@ export type SkillMarketDetailErrors = {
   400:
     | BadRequestError
     | SkillMarketSourceUnavailableError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -44214,7 +45165,7 @@ export type SkillMarketInstallData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -44235,9 +45186,10 @@ export type SkillMarketInstallErrors = {
   400:
     | BadRequestError
     | SkillMarketSourceUnavailableError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -44275,7 +45227,7 @@ export type SkillMarketSearchData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -44295,7 +45247,12 @@ export type SkillMarketSearchErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -44362,7 +45319,7 @@ export type SkillSetMountOverrideData = {
       }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -44401,9 +45358,10 @@ export type SkillSetMountOverrideErrors = {
         }
         name: "SkillMountReferenceError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -44622,7 +45580,7 @@ export type SkillBatchMountOverrideData = {
   body: SkillBatchMountInput
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -44661,9 +45619,10 @@ export type SkillBatchMountOverrideErrors = {
         }
         name: "SkillMountReferenceError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -44873,7 +45832,7 @@ export type SkillMountsData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -44908,9 +45867,10 @@ export type SkillMountsErrors = {
         }
         name: "SkillMountReferenceError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -45132,7 +46092,7 @@ export type SkillPolicyData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -45150,7 +46110,12 @@ export type SkillPolicyErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -45179,7 +46144,7 @@ export type SkillRemoveData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -45200,9 +46165,10 @@ export type SkillRemoveErrors = {
   400:
     | BadRequestError
     | SkillMarketSourceUnavailableError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -45235,7 +46201,7 @@ export type SkillUpdateData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -45258,9 +46224,10 @@ export type SkillUpdateErrors = {
     | SkillSelectionError
     | PackageUpdateServerNotConfiguredError
     | PackageUpdateFetchError
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -45670,7 +46637,7 @@ export type SpaceSetArtifactPinData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -45690,7 +46657,12 @@ export type SpaceSetArtifactPinErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -45923,7 +46895,7 @@ export type TaskCreateData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -46001,6 +46973,7 @@ export type TaskCreateErrors = {
         }
         name: "ConfigCandidateValidationError"
       }
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
@@ -46122,7 +47095,7 @@ export type TaskDeleteData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -46143,7 +47116,12 @@ export type TaskDeleteErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -46202,10 +47180,21 @@ export type TaskDeleteResponse = TaskDeleteResponses[keyof TaskDeleteResponses]
 
 export type TaskGetData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
+     */
+    "x-opencorvus-directory"?: string
+  }
   path: {
     taskID: string
   }
-  query?: never
+  query?: {
+    /**
+     * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404.
+     */
+    directory?: string
+  }
   url: "/task/{taskID}"
 }
 
@@ -46213,7 +47202,7 @@ export type TaskGetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError
+  400: BadRequestError | InvalidDirectoryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -46437,7 +47426,7 @@ export type TaskSetArchivedData = {
       }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -46457,7 +47446,12 @@ export type TaskSetArchivedErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -46560,7 +47554,7 @@ export type TaskReadConversationArtifactData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -46580,7 +47574,12 @@ export type TaskReadConversationArtifactErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -46623,10 +47622,21 @@ export type TaskReadConversationArtifactResponse =
 
 export type TaskBindingsData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
+     */
+    "x-opencorvus-directory"?: string
+  }
   path: {
     taskID: string
   }
-  query?: never
+  query?: {
+    /**
+     * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404.
+     */
+    directory?: string
+  }
   url: "/task/{taskID}/bindings"
 }
 
@@ -46634,7 +47644,7 @@ export type TaskBindingsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError
+  400: BadRequestError | InvalidDirectoryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -46682,10 +47692,21 @@ export type TaskBindingsResponse = TaskBindingsResponses[keyof TaskBindingsRespo
 
 export type TaskBoardData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
+     */
+    "x-opencorvus-directory"?: string
+  }
   path: {
     taskID: string
   }
-  query?: never
+  query?: {
+    /**
+     * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404.
+     */
+    directory?: string
+  }
   url: "/task/{taskID}/board"
 }
 
@@ -46693,7 +47714,7 @@ export type TaskBoardErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError
+  400: BadRequestError | InvalidDirectoryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -47584,10 +48605,21 @@ export type TaskBoardResponse = TaskBoardResponses[keyof TaskBoardResponses]
 
 export type TaskBriefData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
+     */
+    "x-opencorvus-directory"?: string
+  }
   path: {
     taskID: string
   }
-  query?: never
+  query?: {
+    /**
+     * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404.
+     */
+    directory?: string
+  }
   url: "/task/{taskID}/brief"
 }
 
@@ -47595,7 +48627,7 @@ export type TaskBriefErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError
+  400: BadRequestError | InvalidDirectoryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -47640,7 +48672,7 @@ export type BrowserPreviewTaskTargetData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -47660,7 +48692,12 @@ export type BrowserPreviewTaskTargetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -47753,7 +48790,7 @@ export type BrowserPreviewCaptureTaskTargetData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -47773,7 +48810,12 @@ export type BrowserPreviewCaptureTaskTargetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -47950,7 +48992,7 @@ export type BrowserPreviewCompareTaskTargetRegionsData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -47970,7 +49012,12 @@ export type BrowserPreviewCompareTaskTargetRegionsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -48160,7 +49207,7 @@ export type BrowserPreviewReadTaskEvidenceData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -48181,7 +49228,12 @@ export type BrowserPreviewReadTaskEvidenceErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -48243,7 +49295,7 @@ export type BrowserPreviewReadTaskEvidenceArtifactData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -48265,7 +49317,12 @@ export type BrowserPreviewReadTaskEvidenceArtifactErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -48311,7 +49368,7 @@ export type BrowserPreviewReadTaskEvidenceCaptureData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -48332,7 +49389,12 @@ export type BrowserPreviewReadTaskEvidenceCaptureErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -48396,7 +49458,7 @@ export type BrowserPreviewSelectTaskTargetData = {
       }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -48416,7 +49478,12 @@ export type BrowserPreviewSelectTaskTargetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -48504,7 +49571,7 @@ export type TaskUpdateBudgetData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -48524,7 +49591,12 @@ export type TaskUpdateBudgetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -48575,7 +49647,7 @@ export type TaskBuildObservationContentData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -48600,7 +49672,12 @@ export type TaskBuildObservationContentErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -48660,7 +49737,7 @@ export type TaskCancelData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -48680,7 +49757,12 @@ export type TaskCancelErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -48861,10 +49943,20 @@ export type TaskCancelResponse = TaskCancelResponses[keyof TaskCancelResponses]
 
 export type TaskConversationData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
+     */
+    "x-opencorvus-directory"?: string
+  }
   path: {
     taskID: string
   }
   query?: {
+    /**
+     * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404.
+     */
+    directory?: string
     tail_limit?: number
   }
   url: "/task/{taskID}/conversation"
@@ -48874,7 +49966,7 @@ export type TaskConversationErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError
+  400: BadRequestError | InvalidDirectoryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -50253,10 +51345,21 @@ export type TaskConversationResponse = TaskConversationResponses[keyof TaskConve
 
 export type TaskConversationBoardData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
+     */
+    "x-opencorvus-directory"?: string
+  }
   path: {
     taskID: string
   }
-  query?: never
+  query?: {
+    /**
+     * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404.
+     */
+    directory?: string
+  }
   url: "/task/{taskID}/conversation/board"
 }
 
@@ -50264,7 +51367,7 @@ export type TaskConversationBoardErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError
+  400: BadRequestError | InvalidDirectoryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -51153,15 +52256,24 @@ export type TaskConversationBoardResponse = TaskConversationBoardResponses[keyof
 
 export type TaskConversationEventsData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
+     */
+    "x-opencorvus-directory"?: string
+  }
   path: {
     taskID: string
   }
   query?: {
+    /**
+     * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404.
+     */
+    directory?: string
     after?: number
     until?: number
     limit?: number
     since?: number
-    directory?: string
   }
   url: "/task/{taskID}/conversation/events"
 }
@@ -51170,7 +52282,7 @@ export type TaskConversationEventsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError
+  400: BadRequestError | InvalidDirectoryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -51238,10 +52350,20 @@ export type TaskConversationEventsResponse = TaskConversationEventsResponses[key
 
 export type TaskConversationHistoryData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
+     */
+    "x-opencorvus-directory"?: string
+  }
   path: {
     taskID: string
   }
   query?: {
+    /**
+     * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404.
+     */
+    directory?: string
     before?: number
     before_order_key?: string
     before_id?: string
@@ -51258,7 +52380,7 @@ export type TaskConversationHistoryErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError
+  400: BadRequestError | InvalidDirectoryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -51778,11 +52900,21 @@ export type TaskConversationHistoryResponse = TaskConversationHistoryResponses[k
 
 export type TaskConversationSessionData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
+     */
+    "x-opencorvus-directory"?: string
+  }
   path: {
     taskID: string
     sessionID: string
   }
   query?: {
+    /**
+     * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404.
+     */
+    directory?: string
     before?: number
     before_order_key?: string
     before_id?: string
@@ -51807,7 +52939,7 @@ export type TaskConversationSessionErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError
+  400: BadRequestError | InvalidDirectoryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -52103,7 +53235,7 @@ export type TaskDebugTaskRootIngressesData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -52123,7 +53255,12 @@ export type TaskDebugTaskRootIngressesErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -52235,10 +53372,20 @@ export type TaskDebugTaskRootIngressesResponse =
 
 export type TaskEventsData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
+     */
+    "x-opencorvus-directory"?: string
+  }
   path: {
     taskID: string
   }
   query?: {
+    /**
+     * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404.
+     */
+    directory?: string
     /**
      * Resume after this durable task-event sequence.
      */
@@ -52259,7 +53406,7 @@ export type TaskEventsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError
+  400: BadRequestError | InvalidDirectoryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -52305,10 +53452,21 @@ export type TaskEventsResponse = TaskEventsResponses[keyof TaskEventsResponses]
 
 export type TaskInteractionsData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
+     */
+    "x-opencorvus-directory"?: string
+  }
   path: {
     taskID: string
   }
-  query?: never
+  query?: {
+    /**
+     * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404.
+     */
+    directory?: string
+  }
   url: "/task/{taskID}/interactions"
 }
 
@@ -52316,7 +53474,7 @@ export type TaskInteractionsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError
+  400: BadRequestError | InvalidDirectoryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -52410,7 +53568,7 @@ export type TaskMessageData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -52456,9 +53614,10 @@ export type TaskMessageErrors = {
         }
         name: "ConfigCandidateValidationError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -52533,10 +53692,21 @@ export type TaskMessageResponse = TaskMessageResponses[keyof TaskMessageResponse
 
 export type TaskOperatorModelContextData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
+     */
+    "x-opencorvus-directory"?: string
+  }
   path: {
     taskID: string
   }
-  query?: never
+  query?: {
+    /**
+     * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404.
+     */
+    directory?: string
+  }
   url: "/task/{taskID}/operator-model-context"
 }
 
@@ -52564,6 +53734,7 @@ export type TaskOperatorModelContextErrors = {
         }
         name: "ConfigCandidateValidationError"
       }
+    | InvalidDirectoryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -52610,10 +53781,21 @@ export type TaskOperatorModelContextResponse =
 
 export type TaskProgressData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
+     */
+    "x-opencorvus-directory"?: string
+  }
   path: {
     taskID: string
   }
-  query?: never
+  query?: {
+    /**
+     * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404.
+     */
+    directory?: string
+  }
   url: "/task/{taskID}/progress"
 }
 
@@ -52621,7 +53803,7 @@ export type TaskProgressErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError
+  400: BadRequestError | InvalidDirectoryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -53040,7 +54222,7 @@ export type TaskProjectArchiveData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -53060,7 +54242,12 @@ export type TaskProjectArchiveErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -53118,7 +54305,7 @@ export type TaskRewindData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -53138,7 +54325,12 @@ export type TaskRewindErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -53194,7 +54386,7 @@ export type TaskClearRewindCursorData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -53214,7 +54406,12 @@ export type TaskClearRewindCursorErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -53265,7 +54462,7 @@ export type TaskSessionCancelData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -53286,7 +54483,12 @@ export type TaskSessionCancelErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -53359,7 +54561,7 @@ export type TaskSessionOperatorSteerData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -53388,9 +54590,10 @@ export type TaskSessionOperatorSteerErrors = {
         }
         name: "OperatorSteerTargetError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -53445,10 +54648,21 @@ export type TaskSessionOperatorSteerResponse =
 
 export type TaskStatusData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
+     */
+    "x-opencorvus-directory"?: string
+  }
   path: {
     taskID: string
   }
-  query?: never
+  query?: {
+    /**
+     * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404.
+     */
+    directory?: string
+  }
   url: "/task/{taskID}/status"
 }
 
@@ -53456,7 +54670,7 @@ export type TaskStatusErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError
+  400: BadRequestError | InvalidDirectoryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -53637,7 +54851,7 @@ export type TaskUpdateTitleData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -53657,7 +54871,12 @@ export type TaskUpdateTitleErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -53708,7 +54927,7 @@ export type TaskTraceData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -53728,7 +54947,12 @@ export type TaskTraceErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -53781,10 +55005,20 @@ export type TaskTraceResponse = TaskTraceResponses[keyof TaskTraceResponses]
 
 export type TaskTranscriptData = {
   body?: never
+  headers?: {
+    /**
+     * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
+     */
+    "x-opencorvus-directory"?: string
+  }
   path: {
     taskID: string
   }
   query?: {
+    /**
+     * Optional project ownership scope. An unregistered directory or a task belonging to another project returns 404.
+     */
+    directory?: string
     before?: number
     before_order_key?: string
     before_id?: string
@@ -53797,7 +55031,7 @@ export type TaskTranscriptErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError
+  400: BadRequestError | InvalidDirectoryError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -53836,7 +55070,7 @@ export type TaskTurnArtifactsData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -53856,7 +55090,12 @@ export type TaskTurnArtifactsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -53907,7 +55146,7 @@ export type TaskTurnArtifactDetailsData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -53929,7 +55168,12 @@ export type TaskTurnArtifactDetailsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -54167,7 +55411,7 @@ export type TaskListData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -54188,7 +55432,12 @@ export type TaskListErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -54292,7 +55541,7 @@ export type TerminalOpenData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -54310,7 +55559,12 @@ export type TerminalOpenErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -54336,7 +55590,7 @@ export type TerminalProfilesData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -54354,7 +55608,12 @@ export type TerminalProfilesErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -54402,7 +55661,7 @@ export type VcsGetData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -54427,6 +55686,7 @@ export type VcsGetErrors = {
         }
         name: "DirectoryRequiredError"
       }
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
@@ -54460,7 +55720,7 @@ export type VcsSwitchBranchData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -54478,7 +55738,12 @@ export type VcsSwitchBranchErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -54520,7 +55785,7 @@ export type VcsCreateBranchData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -54538,7 +55803,12 @@ export type VcsCreateBranchErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -54580,7 +55850,7 @@ export type VcsBranchDeleteData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -54598,7 +55868,12 @@ export type VcsBranchDeleteErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -54637,7 +55912,7 @@ export type VcsBranchesData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -54662,6 +55937,7 @@ export type VcsBranchesErrors = {
         }
         name: "DirectoryRequiredError"
       }
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
@@ -54706,7 +55982,7 @@ export type VcsCommitData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -54724,7 +56000,12 @@ export type VcsCommitErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -54766,7 +56047,7 @@ export type VcsCommitMessageStreamData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -54784,7 +56065,12 @@ export type VcsCommitMessageStreamErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -54836,7 +56122,7 @@ export type VcsDiffData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -54861,6 +56147,7 @@ export type VcsDiffErrors = {
         }
         name: "DirectoryRequiredError"
       }
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
@@ -54908,7 +56195,7 @@ export type VcsDiscardData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -54926,7 +56213,12 @@ export type VcsDiscardErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -54969,7 +56261,7 @@ export type VcsLogData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -54985,7 +56277,12 @@ export type VcsLogErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -55026,7 +56323,7 @@ export type VcsPushData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -55044,7 +56341,12 @@ export type VcsPushErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -55083,7 +56385,7 @@ export type VcsReviewData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -55108,6 +56410,7 @@ export type VcsReviewErrors = {
         }
         name: "DirectoryRequiredError"
       }
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
   /**
@@ -55160,7 +56463,7 @@ export type VcsStageData = {
       }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -55178,7 +56481,12 @@ export type VcsStageErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -55217,7 +56525,7 @@ export type VcsStashesData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -55235,7 +56543,12 @@ export type VcsStashesErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -55277,7 +56590,7 @@ export type VcsStashPushData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -55295,7 +56608,12 @@ export type VcsStashPushErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -55338,7 +56656,7 @@ export type VcsStashApplyData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -55356,7 +56674,12 @@ export type VcsStashApplyErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -55402,7 +56725,7 @@ export type VcsStashDropData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -55420,7 +56743,12 @@ export type VcsStashDropErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -55463,7 +56791,7 @@ export type VcsStatusData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -55481,7 +56809,12 @@ export type VcsStatusErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -55526,7 +56859,7 @@ export type VcsUnstageData = {
       }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -55544,7 +56877,12 @@ export type VcsUnstageErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -56042,7 +57380,7 @@ export type WorkLedgerSetItemPinnedData = {
   }
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -56069,7 +57407,12 @@ export type WorkLedgerSetItemPinnedErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -56175,7 +57518,7 @@ export type WorkLedgerSelectionData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -56196,7 +57539,12 @@ export type WorkLedgerSelectionErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -56336,7 +57684,7 @@ export type WorkCapabilityGetData = {
   body?: never
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -56354,7 +57702,12 @@ export type WorkCapabilityGetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -56384,7 +57737,7 @@ export type WorkCapabilityUpdateData = {
   body: ConversationCapabilityUpdate
   headers?: {
     /**
-     * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
+     * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
   }
@@ -56410,9 +57763,10 @@ export type WorkCapabilityUpdateErrors = {
         }
         name: "ProjectConfigDisabledError"
       }
-    | DirectoryRequiredError
+    | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */

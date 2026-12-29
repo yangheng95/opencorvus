@@ -165,6 +165,14 @@ export const buildClientParams = (args: ReadonlyArray<unknown>, fields: FieldsCo
     }
   }
 
+  // Fetch headers require ByteString values. Resolve the selector before
+  // constructing Headers, with an explicit query taking precedence.
+  for (const [key, value] of Object.entries(params.headers)) {
+    if (key.toLowerCase() !== "x-opencorvus-directory" || typeof value !== "string") continue
+    if (params.query.directory === undefined && !/[^\x00-\xff]/.test(value)) continue
+    params.query.directory ??= value
+    delete params.headers[key]
+  }
   stripEmptySlots(params, initialBody)
 
   return params
