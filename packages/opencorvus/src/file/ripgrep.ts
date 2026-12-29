@@ -549,7 +549,8 @@ export namespace Ripgrep {
   function hostWalkArgs(input: HostQuery) {
     const args = hostBaseArgs(input)
     const ambient = FileIgnore.shouldExcludeInternalRuntimePaths(path.resolve(input.cwd, input.path ?? "."), input.glob)
-    const patterns = input.glob ?? []
+    const rawPatterns = input.glob ?? []
+    const patterns = rawPatterns.map((pattern) => pattern.replaceAll("\\", "/"))
     // Share the ignore-aware filter used by Ripgrep.files(): positive includes narrow
     // the ignore-aware walk via --type-add or post-filtering rather than overriding .gitignore.
     const split = ambient ? patterns.findLastIndex((pattern) => !pattern.startsWith("!")) + 1 : 0

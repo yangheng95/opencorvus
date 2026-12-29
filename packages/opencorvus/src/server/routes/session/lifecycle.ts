@@ -4,6 +4,8 @@ import { SideChatSourceError } from "@/chat/side-chat-identity"
 import { describeRoute, resolver } from "hono-openapi"
 import { validateEmptyOptionalJsonBody, validateOptionalJsonRequestBody, validator } from "@/server/validator"
 import z from "zod"
+import { Config } from "@/config/config"
+import { validateConfigModelReferences } from "@/config/model-reference-validation"
 import { Session } from "@/session"
 import { Plugin } from "@/plugin"
 import { Todo } from "@/session/todo"
@@ -324,10 +326,22 @@ export function SessionLifecycleRoutes() {
         assertPublicSessionCreateAuthority(input.kind)
         const explicitRequestID = resolveIdempotentRequestID(c)
         if (input.parentID) {
+          if (input.metadata?.configOverlay !== undefined) {
+            throw new Session.ChildSessionConfigError({
+              sessionID: "pending",
+              parentID: input.parentID,
+              message: `Child session under parent ${input.parentID} cannot own a config overlay.`,
+            })
+          }
           await Session.assertLineageInProject({
             sessionID: input.parentID,
             projectID: Instance.project.id,
           })
+        } else if (input.metadata?.configOverlay !== undefined) {
+          const parsedOverlay = Config.applyOverlayPatch({}, Config.Overlay.parse(input.metadata.configOverlay))
+          const baseConfig = await Config.get()
+          const candidateConfig = Config.mergeOverlay(baseConfig, parsedOverlay)
+          await validateConfigModelReferences(candidateConfig, "configOverlay", "project", !!parsedOverlay.variant)
         }
         await Instance.ensureRegistered()
         if (!explicitRequestID) {
@@ -543,6 +557,13 @@ export function SessionLifecycleRoutes() {
           })
           .strict()
           .superRefine((body, ctx) => {
+            if (body.requestID !== undefined && body.requestID.length > 200) {
+              ctx.addIssue({
+                code: "custom",
+                path: ["requestID"],
+                message: "Too big: expected string to have <=200 characters",
+              })
+            }
             if (body.messageID && body.throughMessageID) {
               ctx.addIssue({
                 code: "custom",

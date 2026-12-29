@@ -41,7 +41,11 @@ const AttachmentUploadQuery = z
   .strict()
 
 const DirectoryReferenceInput = z.strictObject({
-  path: z.string().trim().min(1).max(32_768),
+  path: z
+    .string()
+    .min(1)
+    .max(32_768)
+    .refine((value) => value.trim().length > 0, { message: "Directory path must not be blank" }),
 })
 
 const DirectoryReference = AttachmentUploadReceipt.extend({

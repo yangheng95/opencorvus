@@ -231,7 +231,7 @@ function createWorkspace(
     syncDeclarations(project.fileNames)
     const selected = new Map<string, string>()
     for (const name of project.fileNames) {
-      if (selected.size >= maxFiles) break
+      if (selected.size > maxFiles) break
       if (!supportsScript(name) || declaration.test(name)) continue
       const relative = workspaceRelative(root, name)
       if (relative && !ignored.ignores(relative) && !/(^|\/)(node_modules|\.git|\.opencorvus)\//.test(relative)) {
@@ -535,6 +535,8 @@ export async function workspaceProblems(
     if (options.inspect) {
       summary = await options.inspect(file)
     } else {
+      await new Promise<void>((resolve) => setImmediate(resolve))
+      options.signal?.throwIfAborted()
       const items = documentDiagnostics(root, file, undefined, options.idle)
       summary = {
         diagnostics: items,

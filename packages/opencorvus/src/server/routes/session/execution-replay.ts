@@ -29,6 +29,7 @@ import { currentRuntimeProcessOccurrence, observeRuntimeProcessOccurrence } from
 import { currentControlLease } from "@/engine/control-lease"
 import { prepareUserMessage } from "@/session/prompt/parts"
 import { NamedError } from "@opencorvus-ai/util/error"
+import { canonicalWireSha256 } from "@/util/canonical-digest"
 import { createHash } from "node:crypto"
 import { SessionContext } from "@/session/context"
 
@@ -88,7 +89,7 @@ export const PublicSessionExecutionTestHooks: {
 } = {}
 
 export function publicSessionExecutionFingerprint(body: unknown): string {
-  return createHash("sha256").update(JSON.stringify(body)).digest("hex")
+  return canonicalWireSha256("public-session-execution-v1", body)
 }
 
 /**

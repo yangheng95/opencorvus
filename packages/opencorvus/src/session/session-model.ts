@@ -129,7 +129,7 @@ export function validateKindParent(input: Pick<Info, "kind" | "parentID">, ctx: 
 
 export const CreateMetadata = Info.shape.metadata.superRefine((metadata, ctx) => {
   for (const key of Object.keys(metadata ?? {})) {
-    if (key === "sideChat" || internalMetadataKey(key)) {
+    if (key === "sideChat" || key === "fork" || internalMetadataKey(key)) {
       ctx.addIssue({ code: "custom", path: [key], message: "Session metadata field is reserved for the server" })
     }
   }

@@ -335,6 +335,9 @@ export namespace Session {
   export async function prepareNext(input: PrepareNextInput) {
     const prepared = preparedNextInfo(input)
     if (input.parentID) {
+      if (prepared.metadata?.configOverlay !== undefined) {
+        assertConfigurableRoot(prepared)
+      }
       const sessionID = input.parentID
       const lineage = Database.use(db => lineageInProjectInTransaction(db, { sessionID, projectID: Instance.project.id }))
       SessionOwnership.assertParentHops(prepared.id, lineage.length)

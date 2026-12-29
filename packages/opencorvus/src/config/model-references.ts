@@ -12,16 +12,21 @@ type ModelPath =
 // Walk only model-bearing locations, never arbitrary user metadata or prompts.
 function modelLocations(input: Record<string, unknown>) {
   const locations: { path: ModelPath; model: string; variant?: string }[] = []
-  function add(path: ModelPath, node: unknown) {
-    if (!isRecord(node) || typeof node.model !== "string" || !node.model.trim()) return
-    locations.push({ path, model: node.model, ...(typeof node.variant === "string" ? { variant: node.variant } : {}) })
+  const inheritedModel = typeof input.model === "string" && input.model.trim() ? input.model : undefined
+  function add(path: ModelPath, node: unknown, fallbackModel?: string) {
+    if (!isRecord(node)) return
+    const explicitModel = typeof node.model === "string" && node.model.trim() ? node.model : undefined
+    const hasVariant = typeof node.variant === "string" && node.variant.trim().length > 0
+    const model = explicitModel ?? (hasVariant ? fallbackModel : undefined)
+    if (!model) return
+    locations.push({ path, model, ...(typeof node.variant === "string" ? { variant: node.variant } : {}) })
   }
   add(["model"], input)
   for (const key of ["habit_guard", "control"] as const) add([key, "model"], input[key])
   for (const key of ["agent", "runtime_templates"] as const) {
     const entries = input[key]
     if (!isRecord(entries)) continue
-    for (const [id, node] of Object.entries(entries)) add([key, id, "model"], node)
+    for (const [id, node] of Object.entries(entries)) add([key, id, "model"], node, inheritedModel)
   }
   if (isRecord(input.expert_squads)) {
     for (const [squadID, squad] of Object.entries(input.expert_squads)) {
@@ -32,7 +37,7 @@ function modelLocations(input: Record<string, unknown>) {
     }
   }
   if (isRecord(input.command)) {
-    for (const [id, command] of Object.entries(input.command)) add(["command", id, "model"], command)
+    for (const [id, command] of Object.entries(input.command)) add(["command", id, "model"], command, inheritedModel)
   }
   return locations
 }
