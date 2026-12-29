@@ -1,8 +1,8 @@
-import { Database, sql } from "@/storage/db"
+import { Database, and, eq, sql } from "@/storage/db"
 import { pendingRows } from "./inbox"
 import { storedEnvelope, envelopeInTransaction, writeEnvelope } from "./document-store"
 import { isOrganizerLeaseOwnerDead } from "../organizer-lease"
-import { MemoryChunkTable } from "../memory.sql"
+import { MemoryChunkTable, MemoryFileTable } from "../memory.sql"
 import type { RuntimeProcessOccurrenceObserver } from "@/runtime/process-occurrence"
 import * as SessionRolloutMemory from "../rollout-summary-facts"
 import { Bus } from "@/bus"
@@ -166,7 +166,13 @@ export function reclaimDeadOrganizerLeases(observe?: RuntimeProcessOccurrenceObs
     db
       .select({ projectID: MemoryChunkTable.project_id, content: MemoryChunkTable.content })
       .from(MemoryChunkTable)
-      .where(sql`json_extract(${MemoryChunkTable.content}, '$.organizerLease.id') IS NOT NULL`)
+      .innerJoin(MemoryFileTable, eq(MemoryFileTable.id, MemoryChunkTable.file_id))
+      .where(
+        and(
+          eq(MemoryFileTable.key, "project-memory-document"),
+          sql`CASE WHEN json_valid(${MemoryChunkTable.content}) = 1 THEN json_extract(${MemoryChunkTable.content}, '$.organizerLease.id') END IS NOT NULL`,
+        ),
+      )
       .all(),
   )
   const now = Date.now()

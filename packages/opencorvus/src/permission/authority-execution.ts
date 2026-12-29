@@ -1,4 +1,5 @@
 import { requireRequestFacts, pendingOrRequestedRequest, resumeRequest } from "./authority-continuations"
+import { existsSync } from "node:fs"
 import { isDeepStrictEqual } from "node:util"
 import { COMPUTER_PROTOCOL, computerSafetyChecks, type ComputerSafetyCheck } from "@/provider/computer-tool"
 import { hasAutomaticReplyPublication, permissionAttemptIdentity as attemptID, permissionChoices as choices, readPermissionRequestFacts, PermissionLedgerIntegrityError } from "./ledger-facts"
@@ -6,6 +7,8 @@ import { Bus } from "@/bus"
 import { EffectiveConfig } from "@/config/effective"
 import { taskIDForSession } from "@/engine/task-session-lineage"
 import { Instance } from "@/project/instance"
+import { runWithInitializedIndependentProject } from "@/project/independent-project-execution"
+import { Filesystem } from "@/util/filesystem"
 import { Database, NotFoundError, and, asc, eq, inArray, sql } from "@/storage/db"
 import { fn } from "@opencorvus-ai/util/fn"
 import { awaitWithAbort } from "@/util/abort"
@@ -384,12 +387,23 @@ export async function authorizeAndExecute<T>(
   }
 }
 
-async function replyValidated(input: Reply & { userInput?: InteractionUserInput }) {
+async function replyValidated(input: Reply & { userInput?: InteractionUserInput }): Promise<Resolution> {
   const facts = Database.use(db => readPermissionRequestFacts(db, input.requestID))
   if (!facts) throw new NotFoundError({ message: `Permission request not found: ${input.requestID}` })
   const { request, requested } = facts
   if (request.projectID !== Instance.project.id) {
     throw new PermissionLedgerIntegrityError("request_owner_conflict", request.id, [requested.id], "project_id")
+  }
+  const owner = permissionSessionOwner(request)
+  if (
+    owner &&
+    Filesystem.resolve(owner.directory) !== Filesystem.resolve(Instance.directory) &&
+    existsSync(owner.directory)
+  ) {
+    return runWithInitializedIndependentProject({
+      directory: owner.directory,
+      fn: () => replyValidated(input),
+    })
   }
   if (!request.choices.includes(input.decision)) {
     throw new PermissionDecisionIneligibleError({

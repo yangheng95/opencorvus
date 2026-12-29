@@ -16,11 +16,13 @@ export const InvalidNetworkOptionError = NamedError.create(
 const options = {
   port: {
     type: "number" as const,
+    requiresArg: true,
     describe: local("port to listen on (0 selects a free port)", "监听端口（0 表示由系统分配）"),
     defaultDescription: String(DEFAULT_SERVER_PORT),
   },
   hostname: {
     type: "string" as const,
+    requiresArg: true,
     describe: local("hostname to listen on", "监听主机名"),
     defaultDescription: DEFAULT_SERVER_HOST,
   },
@@ -34,12 +36,14 @@ const options = {
   },
   "mdns-domain": {
     type: "string" as const,
+    requiresArg: true,
     describe: local("custom domain name for mDNS service", "自定义 mDNS 服务域名"),
     defaultDescription: DEFAULT_MDNS_DOMAIN,
   },
   cors: {
     type: "string" as const,
     array: true,
+    requiresArg: true,
     describe: local("additional domains to allow for CORS", "允许跨域资源共享（CORS）的其他域名"),
     default: [] as string[],
   },
@@ -52,6 +56,13 @@ export function withNetworkOptions<T>(yargs: Argv<T>) {
 }
 
 export async function resolveNetworkOptions(args: NetworkOptions) {
+  if (args.port !== undefined && (!Number.isInteger(args.port) || args.port < 0 || args.port > 65_535)) {
+    throw new InvalidNetworkOptionError({
+      option: "--port",
+      value: String(args.port),
+      message: `Invalid --port value: ${String(args.port)} (expected an integer between 0 and 65535)`,
+    })
+  }
   const { Config } = await import("../config/config")
   const { server } = await Config.global()
   const { mdns, hostname, port } = listener(args, server)

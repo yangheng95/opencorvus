@@ -22,7 +22,12 @@ import {
 import { inspect as inspectIngress, assertCurrentOwner } from "./ingress/inspection"
 import { bindingsByTaskID as taskBindings, ChannelBindingTargetUnavailableError } from "./ingress/bindings"
 import { selectEffect } from "./ingress/effect-selection"
-import { executeMessage, toControlAttachment } from "./ingress/effect-execution"
+import {
+  executeMessage,
+  preflightChannelAttachments,
+  prepareControlMessageInput,
+  toControlAttachment,
+} from "./ingress/effect-execution"
 import { recoverAccepted } from "./ingress/effect-recovery"
 import { conversationRoot } from "./ingress/delivery"
 import { recordOutcome, findOutcome, settleOutcome, endOriginalLeaseOnError } from "./ingress/settlement"
@@ -132,6 +137,9 @@ export namespace ChannelIngress {
       )
       if (!prior) {
         assertValidDestination(input)
+        if (input.attachments.length > 0) {
+          await preflightChannelAttachments(input.attachments)
+        }
         if (input.model) {
           const parsed = Provider.parseModel(input.model)
           await Provider.getModel(parsed.providerID, parsed.modelID)
@@ -191,6 +199,10 @@ export namespace ChannelIngress {
               }
             })
           : []
+        const preparedControl =
+          selection.effect?.kind === "control"
+            ? prepareControlMessageInput(input, selection.effect, attachments, options?.defaultSource)
+            : undefined
         const row = {
           id: acceptedID,
           project_id: Instance.project.id,
@@ -218,7 +230,7 @@ export namespace ChannelIngress {
           leaseMilliseconds: 120_000,
         })
         if (!lease.acquired) throw new Error(`New Channel ingress ${row.id} already has an effect owner`)
-        return { row, created: true as const, lease: lease.lease, attachments }
+        return { row, created: true as const, lease: lease.lease, attachments, preparedControl }
       })
       assertCurrentOwner(accepted.row)
       const outcome = findOutcome(accepted.row.id)
@@ -230,7 +242,14 @@ export namespace ChannelIngress {
         assertCurrentOwner(accepted.row)
         const result = await Bus.withCausation(
           { source: CHANNEL_CAUSATION_SOURCE, occurrenceID: accepted.row.id },
-          () => executeMessage(input, accepted.row.effect!, accepted.attachments!, options?.defaultSource),
+          () =>
+            executeMessage(
+              input,
+              accepted.row.effect!,
+              accepted.attachments!,
+              options?.defaultSource,
+              accepted.preparedControl,
+            ),
         )
         afterEffectBeforeOutcome?.()
         return settleOutcome(accepted.row, result, lease, processOwner.occurrenceID)
@@ -247,6 +266,7 @@ export namespace ChannelIngress {
     platform: z.output<typeof ChannelId>
     requestID: string
   }): Promise<z.output<typeof ChannelIngressResult>> {
+    const requestID = input.requestID.trim()
     const accepted = Database.use((db) =>
       db
         .select()
@@ -255,12 +275,12 @@ export namespace ChannelIngress {
           and(
             eq(ChannelIngressAcceptedTable.project_id, Instance.project.id),
             eq(ChannelIngressAcceptedTable.platform, input.platform),
-            eq(ChannelIngressAcceptedTable.request_id, input.requestID),
+            eq(ChannelIngressAcceptedTable.request_id, requestID),
           ),
         )
         .get(),
     )
-    if (!accepted) throw new Error(`Channel ingress request not found: ${input.requestID}`)
+    if (!accepted) throw new Error(`Channel ingress request not found: ${requestID}`)
     assertCurrentOwner(accepted)
     const existing = findOutcome(accepted.id)
     if (existing) return ChannelIngressResult.parse(existing.result)

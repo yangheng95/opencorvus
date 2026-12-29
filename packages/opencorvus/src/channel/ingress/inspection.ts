@@ -11,7 +11,8 @@ import { type Accepted, CHANNEL_CAUSATION_SOURCE, ChannelIngressInspectionQuery 
 export function inspect(
   input: { platform: z.output<typeof ChannelId>; requestID: string } & z.input<typeof ChannelIngressInspectionQuery>,
 ) {
-  const { platform, requestID, ...queryInput } = input
+  const { platform, requestID: rawRequestID, ...queryInput } = input
+  const requestID = rawRequestID.trim()
   const query = ChannelIngressInspectionQuery.parse(queryInput)
   const accepted = Database.use((db) =>
     db

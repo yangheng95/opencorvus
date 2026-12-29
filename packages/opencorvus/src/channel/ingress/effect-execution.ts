@@ -1,4 +1,5 @@
-import { assertValidDataUrlBase64 } from "@/session/text-mime"
+import { parseDataUrlWithDeclaredMime } from "@/session/text-mime"
+import { validateUploadImageBytes } from "@/storage/attachment-content"
 import { EngineService } from "@/task-api"
 import { ControlMessage } from "@/control/message"
 import { ControlMessageInput } from "@/control/message-schema"
@@ -8,34 +9,53 @@ import { findInteraction } from "@/engine/store"
 import z from "zod"
 import {
   ChannelIngressResult,
+  ChannelIngressValidationError,
   type ChannelIngressInput,
   type ChannelDirectResult,
   type MessageAttachmentInput,
 } from "./schema"
 import { permissionDecision, questionAnswers } from "./interaction"
 
+export function prepareControlMessageInput(
+  input: z.output<typeof ChannelIngressInput>,
+  effect: Extract<ChannelIngressEffect, { kind: "control" }>,
+  attachments: ReturnType<typeof toControlAttachment>[],
+  defaultSource?: string,
+): z.output<typeof ControlMessageInput> {
+  const parsed = ControlMessageInput.safeParse({
+    surface: input.platform,
+    text: input.text,
+    taskID: effect.taskID,
+    model: input.model,
+    channel: input.channel,
+    thread: input.thread,
+    user_id: input.user_id,
+    request_id: input.request_id,
+    source: input.source ?? defaultSource,
+    allow_create: input.allow_create,
+    ...(attachments.length ? { attachments } : {}),
+  })
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]
+    throw new ChannelIngressValidationError({
+      path: issue?.path?.length ? issue.path.map(String).join(".") : "request_id",
+      message: issue?.message ?? "Invalid control message input",
+    })
+  }
+  return parsed.data
+}
+
 export async function executeMessage(
   input: z.output<typeof ChannelIngressInput>,
   effect: ChannelIngressEffect,
   attachments: ReturnType<typeof toControlAttachment>[],
   defaultSource?: string,
+  preparedControl?: z.output<typeof ControlMessageInput>,
 ) {
   if (effect.kind === "interaction") return ChannelIngressResult.parse(await replyInteraction(effect, input.text))
 
   const result = await ControlMessage.handle(
-    ControlMessageInput.parse({
-      surface: input.platform,
-      text: input.text,
-      taskID: effect.taskID,
-      model: input.model,
-      channel: input.channel,
-      thread: input.thread,
-      user_id: input.user_id,
-      request_id: input.request_id,
-      source: input.source ?? defaultSource,
-      allow_create: input.allow_create,
-      ...(attachments.length ? { attachments } : {}),
-    }),
+    preparedControl ?? prepareControlMessageInput(input, effect, attachments, defaultSource),
   )
   return ChannelIngressResult.parse(result)
 }
@@ -119,6 +139,35 @@ async function replyInteraction(
 export function toControlAttachment(att: z.infer<typeof MessageAttachmentInput>) {
   const url = att.data ? `data:${att.mime};base64,${att.data}` : att.url
   if (!url) throw new Error(`ChannelIngress attachment "${att.filename}" requires data or a data URL`)
-  assertValidDataUrlBase64(url, `ChannelIngress attachment "${att.filename}"`)
-  return { mime: att.mime, url, filename: att.filename }
+  const parsed = parseDataUrlWithDeclaredMime(url, att.mime, `ChannelIngress attachment "${att.filename}"`)
+  return { mime: parsed.mime, url, filename: att.filename }
+}
+
+/**
+ * Validate every channel attachment's data-URL media type, base64 payload, and
+ * readable image bytes BEFORE recording durable acceptance so malformed inputs
+ * fail deterministically without wedging the request ID in an unresolved state.
+ */
+export async function preflightChannelAttachments(
+  attachments: readonly z.infer<typeof MessageAttachmentInput>[],
+): Promise<void> {
+  for (const [index, att] of attachments.entries()) {
+    const url = att.data ? `data:${att.mime};base64,${att.data}` : att.url
+    if (!url) {
+      throw new ChannelIngressValidationError({
+        path: `attachments[${index}]`,
+        message: `ChannelIngress attachment "${att.filename}" requires data or a data URL`,
+      })
+    }
+    let parsed: ReturnType<typeof parseDataUrlWithDeclaredMime>
+    try {
+      parsed = parseDataUrlWithDeclaredMime(url, att.mime, `ChannelIngress attachment "${att.filename}"`)
+    } catch (error) {
+      throw new ChannelIngressValidationError({
+        path: `attachments[${index}]`,
+        message: error instanceof Error ? error.message : String(error),
+      })
+    }
+    await validateUploadImageBytes(parsed.bytes, parsed.mime)
+  }
 }

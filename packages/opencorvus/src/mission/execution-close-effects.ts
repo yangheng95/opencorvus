@@ -13,6 +13,9 @@ import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { Database, and, desc, eq, lt } from "@/storage/db"
 import { Identifier } from "@/id/id"
 import { Session } from "@/session"
+import { SubagentRuntime } from "@/runtime/subagent-runtime"
+import { BackgroundProcessRegistry } from "@/shell/background-registry"
+import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import { awaitWithAbort } from "@/util/abort"
 import { requireMissionSession, type MissionSession } from "./session"
 import { unansweredMissionSchedulerWakeInTransaction } from "./execution-closure-transactions"
@@ -239,6 +242,33 @@ export async function executeMissionClosingEffects(input: ClosingInput): Promise
   } as const
   const scope = { ...input, session, origin: createExecutionCancellationOrigin({ ...cause, targetSessionID: session.id }) }
   await settleMissionPrompt(scope)
+  const runtimeSettlement = await Promise.allSettled([
+    awaitWithAbort(BackgroundProcessRegistry.disposeSession(session.id, session.directory), input.signal),
+    awaitWithAbort(
+      PersistentShellRegistry.disposeSession(session.id, closure.provenance.reason, session.directory),
+      input.signal,
+    ),
+    awaitWithAbort(
+      SubagentRuntime.cancelRunningManagedRunsForParent({
+        parentSessionID: session.id,
+        reason: scope.origin.reason,
+        cancellation: scope.origin,
+      }),
+      input.signal,
+    ),
+  ])
+  const runtimeFailures = runtimeSettlement.flatMap((result) =>
+    result.status === "rejected" ? [result.reason] : [],
+  )
+  if (runtimeFailures.length > 0) {
+    throw createTaskCancellationIncomplete({
+      handle: input.closure.source,
+      cause: new AggregateError(
+        runtimeFailures,
+        `Mission ${input.closure.missionID} background runtime disposal did not converge`,
+      ),
+    })
+  }
   await settleSchedulerWakes(scope)
   await settleMissionProcessRecoveryWake(scope)
 

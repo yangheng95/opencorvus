@@ -14,7 +14,8 @@ const TELEGRAM_CHAT_ID_RE = /^-?\d+$/
 const DISCORD_SNOWFLAKE_RE = /^[1-9]\d{0,19}$/
 const DISCORD_SNOWFLAKE_MAX = 0xffff_ffff_ffff_ffffn
 const GOOGLE_CHAT_SPACE_RE = /^spaces\/[A-Za-z0-9._-]+$/
-const GOOGLE_CHAT_THREAD_RE = /^spaces\/[^/]+\/threads\/[^/]+$/
+const GOOGLE_CHAT_THREAD_RE = /^spaces\/[^/\s]+\/threads\/[^/\s]+$/
+const GOOGLE_CHAT_MESSAGE_RE = /^spaces\/[^/\s]+\/messages\/[^/\s]+$/
 
 export function parseTelegramChatId(channel: string): number {
   const trimmed = channel.trim()
@@ -68,7 +69,7 @@ export function classifyGoogleChatReplyTarget(
   if (replyTo.startsWith(`${channel}/threads/`) && GOOGLE_CHAT_THREAD_RE.test(replyTo)) {
     return "thread"
   }
-  if (replyTo.startsWith(`${channel}/messages/`)) {
+  if (replyTo.startsWith(`${channel}/messages/`) && GOOGLE_CHAT_MESSAGE_RE.test(replyTo)) {
     return "message"
   }
   throw new ChannelAddressError("googlechat", field, `Invalid Google Chat thread name: ${replyTo}`)

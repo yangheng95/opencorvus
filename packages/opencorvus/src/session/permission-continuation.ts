@@ -7,7 +7,9 @@ import { EffectiveConfig } from "@/config/effective"
 import { PermissionAuthority } from "@/permission/authority"
 import { readPermissionRequestFacts } from "@/permission/ledger-facts"
 import { Instance } from "@/project/instance"
+import { runWithInitializedIndependentProject } from "@/project/independent-project-execution"
 import { Provider } from "@/provider/provider"
+import { Filesystem } from "@/util/filesystem"
 import { Session } from "@/session"
 import { BackgroundWakeup } from "@/session/background-wakeup"
 import { Database } from "@/storage/db"
@@ -307,6 +309,12 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
     if (request.projectID !== Instance.project.id || session.projectID !== request.projectID) {
       throw new Error(`Permission continuation ${request.id} belongs to a different Project`)
     }
+    if (Filesystem.resolve(Instance.directory) !== Filesystem.resolve(session.directory)) {
+      return runWithInitializedIndependentProject({
+        directory: session.directory,
+        fn: () => resumePermissionContinuation(request, options),
+      })
+    }
     const initial = permissionInvocation(request)
     if (
       initial.assistant.time.completed !== undefined &&
@@ -435,8 +443,8 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
           if (!runtime.reconstruct) {
             // Admission is asynchronous. Until the detached loop starts, the
             // continuation still owns cleanup, even if its caller has returned.
+            let handedOff = false
             const resume = async () => {
-              let handedOff = false
               try {
                 await deps.resumeLoop(
                   { sessionID: session.id, resume_existing: true },
@@ -451,7 +459,14 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
             }
             resuming = true
             if (options?.backgroundLoop) {
-              void resume().catch((error: unknown) => {
+              void runWithInitializedIndependentProject({
+                directory: session.directory,
+                signal: abort,
+                fn: () => resume(),
+              }).catch(async (error: unknown) => {
+                if (!handedOff) {
+                  await SessionPromptState.finish(session.id, abort, session.directory).catch(() => undefined)
+                }
                 log.error("background session loop failed after permission continuation", {
                   requestID: request.id,
                   sessionID: session.id,
