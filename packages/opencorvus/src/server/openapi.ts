@@ -63,8 +63,8 @@ export async function routeInventoryApp(routes: ProjectRouteFactories): Promise<
         ...route,
         handler: describeRoute({
           ...metadata.spec,
-          ...(required !== undefined && (!body || ("content" in body && body.required === undefined))
-            ? { requestBody: { content: {}, ...body, required } }
+          ...(required === true && (!body || ("content" in body && body.required === undefined))
+            ? { requestBody: { content: {}, ...body, required: true } }
             : {}),
           ...(responses
             ? {

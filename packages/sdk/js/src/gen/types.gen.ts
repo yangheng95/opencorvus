@@ -25972,6 +25972,10 @@ export type GlobalDisposeData = {
 
 export type GlobalDisposeErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
@@ -26202,6 +26206,10 @@ export type GlobalProjectsAnonymousData = {
 }
 
 export type GlobalProjectsAnonymousErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */

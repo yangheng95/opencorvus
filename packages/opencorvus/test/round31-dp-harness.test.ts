@@ -179,14 +179,23 @@ test("DP-08/DN-06: published body presence matches empty bytes, empty objects an
   })
   expect(conflicting).toMatchObject({ status: 400, body: { error: [{ code: "custom", path: ["isolation"] }] } })
   for (const [id, route] of [["config.update", "/config"], ["global.config.update", "/global/config"]] as const) {
-    expect({ id, required: bodyRequired(id) }).toEqual({ id, required: true })
-    const empty = await request(project.path, "PATCH", route)
-    expect(empty).toMatchObject({ status: 400, body: { success: false, data: { message: "Malformed JSON in request body" } } })
-    conforms(document, id, empty)
-    const patched = await request(project.path, "PATCH", route, {})
-    expect(patched.status).toBe(200)
-    conforms(document, id, patched)
+    expect({ id, required: bodyRequired(id) }).toEqual({ id, required: false })
+    for (const input of [undefined, {}]) {
+      const patched = await request(project.path, "PATCH", route, input)
+      expect(patched.status).toBe(200)
+      conforms(document, id, patched)
+    }
+    const malformed = await Server.App().request(route, {
+      method: "PATCH", headers: { "content-type": "application/json", "x-opencorvus-directory": project.path }, body: "{bad",
+    })
+    const failure = { status: malformed.status, body: await malformed.json() }
+    expect(failure).toMatchObject({ status: 400, body: { success: false, data: { message: "Malformed JSON in request body" } } })
+    conforms(document, id, failure)
   }
+  expect({ id: "session.create", required: bodyRequired("session.create") }).toEqual({ id: "session.create", required: true })
+  const missingSessionBody = await request(project.path, "POST", "/session")
+  expect(missingSessionBody).toMatchObject({ status: 400, body: { success: false, data: { message: "Malformed JSON in request body" } } })
+  expect(operation(document, "browser.close").value.requestBody).toBeUndefined()
 }, 120_000)
 
 test("DP-08: optional route bodies still reach conversation, automation and Mission handlers", async () => {

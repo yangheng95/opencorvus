@@ -36046,10 +36046,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -37402,10 +37398,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -38120,10 +38112,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -38601,8 +38589,7 @@
                 "type": "object"
               }
             }
-          },
-          "required": false
+          }
         },
         "responses": {
           "200": {
@@ -39723,10 +39710,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -39897,8 +39880,7 @@
                 "type": "object"
               }
             }
-          },
-          "required": false
+          }
         },
         "responses": {
           "200": {
@@ -40531,8 +40513,7 @@
                 "type": "object"
               }
             }
-          },
-          "required": false
+          }
         },
         "responses": {
           "200": {
@@ -40982,10 +40963,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -41275,10 +41252,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -41488,10 +41461,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -43893,10 +43862,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -44389,8 +44354,7 @@
                 "type": "object"
               }
             }
-          },
-          "required": false
+          }
         },
         "responses": {
           "201": {
@@ -44579,10 +44543,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -46025,8 +45985,7 @@
                 "type": "object"
               }
             }
-          },
-          "required": false
+          }
         },
         "responses": {
           "201": {
@@ -46215,10 +46174,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -48493,8 +48448,7 @@
                 "type": "object"
               }
             }
-          },
-          "required": false
+          }
         },
         "responses": {
           "200": {
@@ -52645,8 +52599,7 @@
                 "type": "object"
               }
             }
-          },
-          "required": false
+          }
         },
         "responses": {
           "200": {
@@ -53257,8 +53210,7 @@
                 "$ref": "#/components/schemas/WorktreeCreateInput"
               }
             }
-          },
-          "required": false
+          }
         },
         "responses": {
           "200": {
@@ -63663,10 +63615,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -78275,10 +78223,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -79527,8 +79471,7 @@
                 "type": "object"
               }
             }
-          },
-          "required": false
+          }
         },
         "responses": {
           "200": {
@@ -80170,8 +80113,7 @@
                 "type": "object"
               }
             }
-          },
-          "required": false
+          }
         },
         "responses": {
           "200": {
@@ -80258,8 +80200,7 @@
                 "type": "object"
               }
             }
-          },
-          "required": false
+          }
         },
         "responses": {
           "200": {
@@ -80353,8 +80294,7 @@
                 "type": "object"
               }
             }
-          },
-          "required": false
+          }
         },
         "responses": {
           "200": {
@@ -80434,10 +80374,6 @@
       "post": {
         "operationId": "global.browserExtension.reveal",
         "parameters": [],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -80592,8 +80528,7 @@
                 "type": "object"
               }
             }
-          },
-          "required": false
+          }
         },
         "responses": {
           "200": {
@@ -80685,8 +80620,7 @@
                 "type": "object"
               }
             }
-          },
-          "required": false
+          }
         },
         "responses": {
           "201": {
@@ -81705,8 +81639,7 @@
                 "type": "object"
               }
             }
-          },
-          "required": false
+          }
         },
         "responses": {
           "200": {
@@ -81896,10 +81829,6 @@
         "description": "Clean up and dispose all OpenCorvus instances, releasing all resources.",
         "operationId": "global.dispose",
         "parameters": [],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -82385,10 +82314,6 @@
         "description": "Create a dated anonymous Git project under the server-owned OpenCorvus application-data directory for a connected UI without an explicit project.",
         "operationId": "global.projects.anonymous",
         "parameters": [],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "201": {
             "content": {
@@ -83238,10 +83163,6 @@
         "description": "Refresh live model identities for the built-in opencorvus provider from saved global credentials via /v1/models and /v1/model/info without requiring an active project or refreshing the provider registry declaration. For custom OpenAI-compatible providers, use POST /global/providers/discover-models.",
         "operationId": "global.providers.models.refresh",
         "parameters": [],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -83379,10 +83300,6 @@
         "description": "Refresh the canonical provider catalog declaration without requiring an active project. Configured live model identities use the separate models refresh route.",
         "operationId": "global.providers.refresh",
         "parameters": [],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -83496,10 +83413,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -84645,8 +84558,7 @@
                 "type": "object"
               }
             }
-          },
-          "required": false
+          }
         },
         "responses": {
           "200": {
@@ -96082,10 +95994,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -96873,8 +96781,7 @@
                 "type": "object"
               }
             }
-          },
-          "required": false
+          }
         },
         "responses": {
           "200": {
@@ -97092,8 +96999,7 @@
                 "type": "object"
               }
             }
-          },
-          "required": false
+          }
         },
         "responses": {
           "201": {
@@ -97332,10 +97238,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -97794,10 +97696,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -97937,8 +97835,7 @@
                 "type": "object"
               }
             }
-          },
-          "required": false
+          }
         },
         "responses": {
           "200": {
@@ -98219,8 +98116,7 @@
                 "type": "object"
               }
             }
-          },
-          "required": false
+          }
         },
         "responses": {
           "200": {
@@ -99626,8 +99522,7 @@
                 "type": "object"
               }
             }
-          },
-          "required": false
+          }
         },
         "responses": {
           "200": {
@@ -100401,10 +100296,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -108839,10 +108730,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -112687,10 +112574,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -114804,10 +114687,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -114980,10 +114859,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -115131,10 +115006,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -116513,8 +116384,7 @@
                 "type": "object"
               }
             }
-          },
-          "required": false
+          }
         },
         "responses": {
           "200": {
@@ -116936,10 +116806,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -118931,8 +118797,7 @@
                 "type": "object"
               }
             }
-          },
-          "required": false
+          }
         },
         "responses": {
           "200": {
@@ -119219,10 +119084,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -122279,8 +122140,7 @@
                 "type": "object"
               }
             }
-          },
-          "required": false
+          }
         },
         "responses": {
           "200": {
@@ -129127,8 +128987,7 @@
                 "type": "object"
               }
             }
-          },
-          "required": false
+          }
         },
         "responses": {
           "200": {
@@ -129644,10 +129503,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -130305,10 +130160,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -130493,10 +130344,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -133176,10 +133023,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -133467,10 +133310,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -170243,10 +170082,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -170434,10 +170269,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {},
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -175220,8 +175051,7 @@
                 "type": "object"
               }
             }
-          },
-          "required": false
+          }
         },
         "responses": {
           "200": {
@@ -176556,8 +176386,7 @@
                 "type": "object"
               }
             }
-          },
-          "required": false
+          }
         },
         "responses": {
           "200": {
