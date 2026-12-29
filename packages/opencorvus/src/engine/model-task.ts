@@ -8,6 +8,8 @@ import { BusEvent } from "@/bus/bus-event"
 import { TaskCancellationProjection } from "@/engine/cancellation-origin"
 import { ENGINE_ARTIFACT_KINDS } from "@/engine/engine.sql"
 import { Identifier } from "@/id/id"
+import { ChannelId } from "@/channel/catalog"
+import { nonBlankUntrimmedUnicodeString } from "@/util/unicode-schema"
 import { TaskTeamSnapshotSchema } from "@/engine/team-collaboration-event"
 import { Message } from "@/session/message"
 import { StreamRequestIdentity } from "@/session/stream-request"
@@ -25,12 +27,14 @@ export const Budget = z
   })
   .strict()
 
-const ChannelBinding = z.object({
-  platform: z.string(),
-  channel: z.string(),
-  thread: z.string(),
-  payload: z.record(z.string(), z.unknown()).optional(),
-})
+const ChannelBinding = z
+  .object({
+    platform: ChannelId,
+    channel: nonBlankUntrimmedUnicodeString(),
+    thread: nonBlankUntrimmedUnicodeString(),
+    payload: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict()
 
 
 export const CreateTaskInputShape = z

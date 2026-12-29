@@ -1,7 +1,7 @@
 import { createSignal } from "solid-js"
 import { isPlainObject } from "../utils/tool-payload-format"
 import { isApiAuthorityCurrent, type ApiAuthority } from "./api-state"
-import { STREAM_RECONNECT_DELAY_MS, type StreamHandle } from "./host-transport"
+import { STREAM_RECONNECT_DELAY_MS, StreamRejection, type StreamHandle } from "./host-transport"
 import { getHostTransport } from "./host-transport-runtime"
 import type {
   RsiConversationMessage,
@@ -235,6 +235,19 @@ export function rsiConversationSettled(status: RsiConversationSnapshot["status"]
     status === "rejected" || status === "noop"
 }
 
+export function isPermanentRsiStreamRejection(error: unknown): boolean {
+  if (!(error instanceof StreamRejection)) return false
+  if (error.responseMessage) {
+    try {
+      const parsed = JSON.parse(error.responseMessage) as { error?: { retryable?: unknown }; retryable?: unknown }
+      if (parsed?.error?.retryable === false || parsed?.retryable === false) return true
+    } catch {
+      // Non-JSON response body; fall through to HTTP status classification.
+    }
+  }
+  return error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429
+}
+
 export function connectRsiConversationStream(
   correlationID: string,
   authority: ApiAuthority,
@@ -242,19 +255,21 @@ export function connectRsiConversationStream(
     onEvent: (event: RsiConversationStreamEvent) => RsiConversationSnapshot | null | undefined
     onConnection: (connected: boolean) => void
     onError: (error: unknown) => void
+    onPermanentFailure?: (error: unknown) => void
   },
 ) {
   let disposed = false
+  let permanentFailure = false
   let handle: StreamHandle | undefined
   let retry: ReturnType<typeof setTimeout> | undefined
   const current = () => !disposed && isApiAuthorityCurrent(authority)
   function reconnect() {
-    if (!current()) return
+    if (!current() || permanentFailure) return
     handlers.onConnection(false)
     retry = setTimeout(connect, STREAM_RECONNECT_DELAY_MS)
   }
   function connect() {
-    if (!current()) return
+    if (!current() || permanentFailure) return
     try {
       const opened = getHostTransport().openStream(
         { path: `global/rsi/conversations/${encodeURIComponent(correlationID)}/stream`, authority },
@@ -276,17 +291,32 @@ export function connectRsiConversationStream(
             if (accepted && rsiConversationSettled(accepted.status)) dispose()
           },
           onError(error) {
-            if (current()) handlers.onError(error)
+            if (!current()) return
+            if (isPermanentRsiStreamRejection(error)) {
+              permanentFailure = true
+              dispose()
+              handlers.onPermanentFailure?.(error)
+              return
+            }
+            handlers.onError(error)
           },
           onClose(_reason, info) {
-            if (info?.current !== false) reconnect()
+            if (!permanentFailure && info?.current !== false) reconnect()
           },
         },
       )
       if (disposed) opened.close("consumer-dispose")
       else handle = opened
     } catch (error) {
-      if (current()) handlers.onError(error)
+      if (current()) {
+        if (isPermanentRsiStreamRejection(error)) {
+          permanentFailure = true
+          dispose()
+          handlers.onPermanentFailure?.(error)
+          return
+        }
+        handlers.onError(error)
+      }
       reconnect()
     }
   }

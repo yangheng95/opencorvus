@@ -531,17 +531,29 @@ async function replyValidated(input: Reply & { userInput?: InteractionUserInput 
   }
   const outcomeStatus =
     settled.event_type === "cancelled" || settled.event_type === "stale" ? settled.event_type : "resolved"
-  return Resolution.parse({
+  const resolution = Resolution.parse({
     request,
     decision,
     eventID: settled.id,
     outcomeStatus,
     ...(settled.reason ? { outcomeReason: settled.reason } : {}),
   })
+  resolutionWon.set(resolution, won)
+  return resolution
 }
+
+const resolutionWon = new WeakMap<Resolution, boolean>()
 
 export const reply = fn(Reply, replyValidated)
 export const replyUser = fn(UserReply, async (input) => replyValidated({ ...input, autoReply: false }))
+export const replyWithOutcome = fn(Reply, async (input) => {
+  const resolution = await replyValidated(input)
+  return { resolution, won: resolutionWon.get(resolution) === true }
+})
+export const replyUserWithOutcome = fn(UserReply, async (input) => {
+  const resolution = await replyValidated({ ...input, autoReply: false })
+  return { resolution, won: resolutionWon.get(resolution) === true }
+})
 
 export {
   requireRequest,

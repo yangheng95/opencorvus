@@ -219,6 +219,7 @@ export function isCompactionNotSmallerError(error: unknown): boolean {
 
 export function isPersistedCompactionNotSmaller(payload: Record<string, unknown> | undefined): boolean {
   if (!payload) return false
+  if (payload.outcome === "not_smaller") return true
   if (payload.error_name === "CompactionNotSmallerError") return true
   if (payload.error_name !== "CompactionSummaryInvalidError") return false
   if (payload.error_reason === "not_smaller") return true
@@ -306,7 +307,18 @@ export async function executeCompactionControl(
             controlID: input.control.id,
           }),
         })
-      : consumeCheckpoint(target, input.control, result)
+      : result.status === "no_reduction"
+        ? SessionControl.consume({
+            ...target,
+            payload: {
+              ...input.control.payload,
+              result_summary_message_id: result.summaryMessageID,
+              outcome: "not_smaller",
+              source_tokens: result.sourceTokens,
+              summary_tokens: result.summaryTokens,
+            },
+          })
+        : consumeCheckpoint(target, input.control, result)
   } catch (error) {
     // The terminal write and its handback rolled back together. Retire only this attempt.
     const handback = releaseControlLeaseOnErrorPath({ ...attempt, now: Date.now() })
@@ -453,6 +465,20 @@ export async function settledSummaryForControl(input: SummaryTarget, control = s
 }
 
 function assertControlCheckpoint(control: SessionControl.Record, summary: Message.WithParts) {
+  if (control.payload.outcome === "not_smaller") {
+    if (
+      summary.info.role !== "assistant" ||
+      summary.info.sessionID !== control.sessionID ||
+      summary.info.parentID !== control.payload.source_user_message_id ||
+      summary.info.summary === true ||
+      summary.info.error !== undefined
+    ) {
+      throw new Error(
+        `Session ${control.sessionID} summary control ${control.id} result ${summary.info.id} is not its valid no-reduction attempt`,
+      )
+    }
+    return
+  }
   if (
     summary.info.role !== "assistant" ||
     summary.info.sessionID !== control.sessionID ||

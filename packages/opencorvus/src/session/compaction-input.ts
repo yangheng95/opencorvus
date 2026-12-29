@@ -21,7 +21,15 @@ export type ProcessSuccess = {
   publishedByAttempt?: true
 }
 
-export type ProcessResult = ProcessSuccess | ProcessFailure
+export type ProcessNoReduction = {
+  status: "no_reduction"
+  disposition: "continue" | "stop"
+  summaryMessageID: string
+  sourceTokens: number
+  summaryTokens: number
+}
+
+export type ProcessResult = ProcessSuccess | ProcessNoReduction | ProcessFailure
 
 
 export function compactionInput(ops: CompactionInputTypes["operations"]) {

@@ -397,7 +397,7 @@
 
 .diff-row[data-kind="add"] .diff-gutter,
 .diff-row[data-kind="add"] .diff-code {
-  color: var(--good);
+  color: var(--diff-add-fg);
 }
 
 .diff-row[data-kind="del"] .diff-gutter,

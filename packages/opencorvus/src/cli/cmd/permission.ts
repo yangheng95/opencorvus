@@ -129,6 +129,8 @@ export function formatPermissionScopeDetails(
   return { target, continuingScope }
 }
 
+import { classifyPermissionReplyDisposition } from "@/permission/authority-contracts"
+
 interface PermissionReplyOutcome {
   status: "committed" | "cancelled" | "stale" | "conflict"
   exitCode: 0 | 1
@@ -144,18 +146,19 @@ export function classifyPermissionReplyOutcome(
     request: { id: string; toolName: string }
   },
 ): PermissionReplyOutcome {
-  if (resolution.outcomeStatus === "cancelled" || resolution.outcomeStatus === "stale") {
+  const disposition = classifyPermissionReplyDisposition(requestedDecision, resolution)
+  if (disposition === "cancelled" || disposition === "stale") {
     const label =
-      resolution.outcomeStatus === "cancelled" ? local("Cancelled", "已取消") : local("Stale", "已过期")
+      disposition === "cancelled" ? local("Cancelled", "已取消") : local("Stale", "已过期")
     const base = [label, resolution.request.toolName, resolution.request.id].join(" · ")
     const reason = resolution.outcomeReason?.trim()
     return {
-      status: resolution.outcomeStatus,
+      status: disposition,
       exitCode: 1,
       summary: reason ? `${base} (${reason})` : base,
     }
   }
-  if (resolution.decision !== requestedDecision) {
+  if (disposition === "conflict") {
     const base = [
       local("Already decided", "已有生效决定"),
       `${local("committed", "已提交")}: ${t(resolution.decision)}`,

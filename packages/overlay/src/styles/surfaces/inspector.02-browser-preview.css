@@ -247,7 +247,7 @@
   --oc-button-height: calc(28px * var(--ui-scale));
   width: calc(28px * var(--ui-scale));
   min-width: calc(28px * var(--ui-scale));
-  color: color-mix(in srgb, var(--text-muted) 78%, transparent);
+  color: var(--text-muted);
 }
 
 .browser-preview-chrome .browser-preview-browser-controls .oc-button[data-size="icon"]:not(:disabled):hover,
@@ -283,14 +283,14 @@
   --oc-button-height: var(--oc-density-chip-height);
   width: var(--oc-density-chip-height);
   min-width: var(--oc-density-chip-height);
-  color: color-mix(in srgb, var(--text-muted) 72%, transparent);
+  color: var(--text-muted);
 }
 
 .browser-preview-chrome-actions .oc-button[data-size="icon"] {
   --oc-button-height: calc(28px * var(--ui-scale));
   width: calc(28px * var(--ui-scale));
   min-width: calc(28px * var(--ui-scale));
-  color: color-mix(in srgb, var(--text-muted) 72%, transparent);
+  color: var(--text-muted);
 }
 
 .browser-preview-address-form > .oc-button[data-size="icon"] {

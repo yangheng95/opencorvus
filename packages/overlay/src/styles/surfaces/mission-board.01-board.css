@@ -725,6 +725,13 @@ body {
   padding: var(--ui-gap-md) var(--ui-gap-xl) 0;
 }
 
+.mission-board__status-navigation .oc-button:disabled,
+.mission-board__status-navigation .oc-button[aria-disabled="true"] {
+  --oc-button-color: var(--text-muted);
+
+  opacity: var(--ui-opacity-full);
+}
+
 .mission-board[data-layout="list"] .mission-board__lanes {
   display: flex;
   flex-direction: column;

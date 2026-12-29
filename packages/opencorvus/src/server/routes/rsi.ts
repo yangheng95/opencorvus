@@ -6,6 +6,7 @@ import { Hono, type Context, type MiddlewareHandler, type Next } from "hono"
 import { HTTPException } from "hono/http-exception"
 import { describeRoute, resolver } from "hono-openapi"
 import { findDuplicateJsonObjectKey } from "../json-duplicate-key"
+import { wrapQueryValidatorWithReservedKeys } from "../validator"
 import z from "zod"
 import { Instance } from "@/project/instance"
 import { Project } from "@/project/project"
@@ -152,6 +153,7 @@ function validator<T extends "json" | "query" | "param", S extends z.ZodType>(ta
         : "invalid_request"
     return handleRsiDomainError(c, new RsiDomainError(code, {}, issueMessage))
   })
+  if (target === "query") return wrapQueryValidatorWithReservedKeys(inner, schema)
   if (target !== "json") return inner
   const wrapped: MiddlewareHandler = async (c, next) => {
     let text: string

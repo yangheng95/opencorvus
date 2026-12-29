@@ -96,6 +96,19 @@ function createConversationReader() {
         dispose = connectRsiConversationStream(id, authority, {
           onConnection: (connected) => setReconnecting(!connected),
           onError: () => setReconnecting(true),
+          onPermanentFailure: () => {
+            if (!current()) return
+            setReconnecting(false)
+            void fetchRsiConversation(id, { authority, signal: controller.signal }).then(
+              (latest) => {
+                if (!current() || !matches(latest)) return
+                setSnapshot(applyRsiConversationStreamEvent(null, { type: "conversation.connected", snapshot: latest }))
+              },
+              () => {
+                if (current()) setLoadError(true)
+              },
+            )
+          },
           onEvent(event) {
             if (!current() || ("snapshot" in event && !matches(event.snapshot))) return
             setReconnecting(false)
@@ -108,12 +121,19 @@ function createConversationReader() {
       },
     )
   })
-  // The stream retires on settlement. Only the selected settled correlation
-  // needs a fresh rollback projection when another window changes deployment.
+  // The stream retires on settlement. Refresh when deployment changes on a
+  // settled view or when the stream is reconnecting while global RSI state advances.
   createEffect((previous: number | undefined) => {
     const revision = rsiRevision()
     const selected = untrack(snapshot)
-    if (previous !== undefined && revision !== previous && selected && rsiConversationSettled(selected.status)) retry()
+    if (
+      previous !== undefined &&
+      revision !== previous &&
+      selected &&
+      (rsiConversationSettled(selected.status) || untrack(reconnecting))
+    ) {
+      retry()
+    }
     return revision
   })
   const conversations = createMemo(() => {

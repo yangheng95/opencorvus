@@ -48,6 +48,7 @@ const WorkspaceRoutes = lazy(() =>
           },
           ...errors(400, 503),
           409: WorkspaceConflict,
+          412: WorktreeNotGitResponse,
         },
       }),
       validator(
@@ -77,8 +78,10 @@ const WorkspaceRoutes = lazy(() =>
             description: "Workspaces",
             content: { "application/json": { schema: resolver(z.array(Workspace.Info)) } },
           },
+          ...errors(400),
         },
       }),
+      validator("query", ProjectScopedRouteQuery),
       async (c) => {
         return c.json(Workspace.list(Instance.project))
       },
@@ -226,8 +229,10 @@ export const ExperimentalRoutes = lazy(() =>
             description: "List of worktree directories",
             content: { "application/json": { schema: resolver(z.array(z.string())) } },
           },
+          ...errors(400),
         },
       }),
+      validator("query", ProjectScopedRouteQuery),
       async (c) => {
         const sandboxes = await Project.sandboxes(Instance.project.id)
         return c.json(sandboxes)
@@ -324,6 +329,7 @@ export const ExperimentalRoutes = lazy(() =>
           ...errors(404),
         },
       }),
+      validator("query", ProjectScopedRouteQuery),
       validator("json", EventJobCreateInput),
       async (c) => {
         const body = c.req.valid("json")

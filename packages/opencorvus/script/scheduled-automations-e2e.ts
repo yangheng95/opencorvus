@@ -360,18 +360,45 @@ try {
     sessionReplay[0]?.session?.id !== session.id || sessionHistory[0]?.id !== sessionRun[0]?.id)
     findings.push("manual author replay did not return the original Fire, target run and Session after revision change")
 
+  const exhaustedAtCreation = await request("/global/automations", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      name: "exhausted at creation",
+      target: { scope: "session", sessionId: session.id },
+      recurrence: "DTSTART:20260101T000000Z\nRRULE:FREQ=DAILY;COUNT=1",
+      model: { providerID, modelID },
+      prompt: "SCHEDULED_E2E_EXHAUSTED_CREATE",
+    }),
+  })
+  const exhaustedBody = (await exhaustedAtCreation.json().catch(() => undefined)) as { name?: string } | undefined
+  if (exhaustedAtCreation.status !== 400 || exhaustedBody?.name !== "InvalidAutomationRecurrenceError") {
+    findings.push(
+      `already-exhausted recurrence creation returned ${exhaustedAtCreation.status} (${exhaustedBody?.name ?? "unknown"}) instead of 400 InvalidAutomationRecurrenceError`,
+    )
+  }
+
   const finiteAutomation = await create({
     name: "finite paused manual",
     target: { scope: "session", sessionId: session.id },
-    recurrence: "DTSTART:20260101T000000Z\nRRULE:FREQ=DAILY;COUNT=1",
+    recurrence: `${recurrence(Date.now() + 2_000)};COUNT=1`,
     model: { providerID, modelID },
     prompt: "SCHEDULED_E2E_FINITE_MANUAL",
   })
-  const finitePaused = await patchAutomation<Automation>(finiteAutomation, { status: "paused" })
+  const finiteExhausted = await waitFor(
+    "finite automation to exhaust its single scheduled occurrence",
+    async () => {
+      const row = (await json<Automation[]>("/global/automations")).find((item) => item.id === finiteAutomation.id)
+      const history = await runs(finiteAutomation.id)
+      return row && row.nextRun === null && history.some((run) => run.outcome === "succeeded") ? row : undefined
+    },
+    15_000,
+  )
+  const finitePaused = await patchAutomation<Automation>(finiteExhausted, { status: "paused" })
   const finiteRuns = await post<Run[]>(`/global/automations/${finiteAutomation.id}/run`, {})
   const finiteSettled = (await json<Automation[]>("/global/automations")).find((row) => row.id === finiteAutomation.id)
   if (
-    finiteAutomation.nextRun !== null ||
+    finiteExhausted.nextRun !== null ||
     finitePaused.status !== "paused" ||
     finiteRuns.length !== 1 ||
     finiteRuns[0]?.outcome !== "succeeded" ||

@@ -31,6 +31,7 @@ import {
   findCompactionCancelledError,
   isCompactionNotSmallerError,
   isPersistedCompactionNotSmaller,
+  summaryControlFailure,
 } from "@/session/loop-compaction-control"
 import { Provider } from "@/provider/provider"
 import { MissingModelConfigError } from "@/config/model-resolution-error"
@@ -69,6 +70,23 @@ function findCompactionSummaryInvalidError(error: unknown): InstanceType<typeof 
   while (current !== undefined && current !== null && !seen.has(current)) {
     seen.add(current)
     if (Message.CompactionSummaryInvalidError.isInstance(current)) return current
+    if (typeof current === "object" && "cause" in current) {
+      current = (current as { cause?: unknown }).cause
+      continue
+    }
+    break
+  }
+  return undefined
+}
+
+function findCompactionContinuationMissingError(
+  error: unknown,
+): InstanceType<typeof Message.CompactionContinuationMissingError> | undefined {
+  const seen = new Set<unknown>()
+  let current: unknown = error
+  while (current !== undefined && current !== null && !seen.has(current)) {
+    seen.add(current)
+    if (Message.CompactionContinuationMissingError.isInstance(current)) return current
     if (typeof current === "object" && "cause" in current) {
       current = (current as { cause?: unknown }).cause
       continue
@@ -260,31 +278,17 @@ export function SessionMessageRoutes() {
               if (isPersistedCompactionNotSmaller(persisted.payload)) {
                 return c.json(false, 200)
               }
-              if (persisted.payload.error_name === "CompactionCancelledError") {
-                const data =
-                  persisted.payload.error_data && typeof persisted.payload.error_data === "object"
-                    ? (persisted.payload.error_data as Record<string, unknown>)
-                    : {
-                        sessionID,
-                        message:
-                          typeof persisted.payload.error_message === "string"
-                            ? persisted.payload.error_message
-                            : "Compaction cancelled",
-                      }
-                return c.json({ name: CompactionCancelledError.name, data }, 409)
+              const failure = summaryControlFailure(persisted)
+              if (CompactionCancelledError.isInstance(failure)) {
+                return c.json(failure.toObject(), 409)
               }
-              if (persisted.payload.error_name === "CompactionSummaryInvalidError") {
-                const data =
-                  persisted.payload.error_data && typeof persisted.payload.error_data === "object"
-                    ? (persisted.payload.error_data as Record<string, unknown>)
-                    : {
-                        message:
-                          typeof persisted.payload.error_message === "string"
-                            ? persisted.payload.error_message
-                            : "Compaction summary invalid",
-                      }
-                return c.json({ name: "CompactionSummaryInvalidError", data }, 502)
+              if (
+                Message.CompactionSummaryInvalidError.isInstance(failure) ||
+                Message.CompactionContinuationMissingError.isInstance(failure)
+              ) {
+                return c.json(failure.toObject(), 502)
               }
+              throw failure
             }
           }
         }
@@ -394,6 +398,22 @@ export function SessionMessageRoutes() {
                 })
               }
               return { status: 502, body: invalidSummary.toObject() }
+            }
+            const missingContinuation = findCompactionContinuationMissingError(error)
+            if (missingContinuation) {
+              if (activeControlID && SessionControl.get(activeControlID)?.status === "pending") {
+                SessionControl.fail({
+                  id: activeControlID,
+                  sessionID,
+                  error: `CompactionContinuationMissingError: ${missingContinuation.data.message}`,
+                  payload: {
+                    error_name: "CompactionContinuationMissingError",
+                    error_message: missingContinuation.data.message,
+                    error_data: missingContinuation.data,
+                  },
+                })
+              }
+              return { status: 502, body: missingContinuation.toObject() }
             }
             throw error
           }

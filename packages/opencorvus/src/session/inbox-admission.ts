@@ -25,6 +25,7 @@ import {
 import type { PromptInput } from "./prompt/schema"
 import { SessionPromptOwner } from "./prompt/owner"
 import { SessionPromptState } from "./prompt/state"
+import { SessionStatus } from "./status"
 
 // Resolve before enqueue, then revalidate at claim through prepareUserMessage.
 // Existing request IDs go to the transactional equality/conflict check even
@@ -144,6 +145,7 @@ export async function claimAndAdmitSessionInbox(input: {
     resumeMissionFrom: input.resumeMissionFrom,
   })
   if (!claimed) return false
+  SessionStatus.markContinuingPromptGeneration(session.id, abort)
   const { claim } = claimed
   let committed = false
   try {

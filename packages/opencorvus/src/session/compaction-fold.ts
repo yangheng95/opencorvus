@@ -82,6 +82,10 @@ export function missingSummary(sessionID: string, assistantMessageID: string, st
   })
 }
 
+export function isSummaryNotSmaller(sourceTokens?: number, summaryTokens?: number): boolean {
+  return sourceTokens !== undefined && summaryTokens !== undefined && summaryTokens >= sourceTokens
+}
+
 export function summaryError(input: {
   sessionID: string
   assistantMessageID: string
@@ -93,12 +97,6 @@ export function summaryError(input: {
     return new Message.CompactionSummaryInvalidError({
       ...input, reason: "incomplete",
       message: `Compaction summary ended with ${input.finish ?? "unknown"}. A complete stop is required.`,
-    })
-  }
-  if (input.summaryTokens !== undefined && input.sourceTokens !== undefined && input.summaryTokens >= input.sourceTokens) {
-    return new Message.CompactionSummaryInvalidError({
-      ...input, reason: "not_smaller",
-      message: `Compaction summary did not reduce the replaced history (${input.summaryTokens} >= ${input.sourceTokens} estimated tokens).`,
     })
   }
 }

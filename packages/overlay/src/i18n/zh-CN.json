@@ -3002,7 +3002,7 @@
   "expert_squad.session_override": "会话覆盖",
   "expert_squad.effective_active": "当前生效",
   "expert_squad.directory_unavailable": "目录不可用",
-  "expert_squad.catalog_recovery_title": "Catalog 不可用",
+  "expert_squad.catalog_recovery_title": "专家团目录暂时不可用",
   "expert_squad.catalog_unavailable_hint": "检查当前项目设置后重试，或展开详情查看原因。",
   "expert_squad.disabled_connections_title": "所需连接已禁用",
   "expert_squad.disabled_connections_body": "当前生效的专家团需要 {{names}} 才能执行任务。",

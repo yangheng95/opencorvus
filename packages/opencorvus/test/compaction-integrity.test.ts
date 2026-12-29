@@ -909,22 +909,41 @@ describe("real local streaming compaction transport", () => {
                 const replay = await Message.filterCompacted(MessageStore.stream(session.id))
                 expect(replay.map(row => row.info.id)).toEqual([...original.map(row => row.info.id), summary.info.id])
                 expect(summaryTokens).toBeGreaterThan(sourceTokens)
-                expect(summary.info.error).toMatchObject({ data: { sourceTokens, summaryTokens } })
+                expect(outcome).toBe("continue")
+                expect(summary.info).toMatchObject({
+                  summary: false,
+                  finish: "stop",
+                })
+                expect(summary.info.error).toBeUndefined()
+                expect(SessionControl.get(control.id)).toMatchObject({
+                  status: "consumed",
+                  payload: {
+                    outcome: "not_smaller",
+                    source_tokens: sourceTokens,
+                    summary_tokens: summaryTokens,
+                    result_summary_message_id: summary.info.id,
+                  },
+                })
+                expect(await SessionMemory.read(session.id)).toMatchObject({
+                  sourceMessageID: stable.id,
+                  content: "Existing valid checkpoint.",
+                })
+              } else {
+                expect(outcome).toMatchObject({
+                  name: "CompactionSummaryInvalidError",
+                  cause: { name: "CompactionSummaryInvalidError", data: { reason: expected } },
+                })
+                expect(summary.info).toMatchObject({
+                  summary: false,
+                  finish: "error",
+                  error: { name: "CompactionSummaryInvalidError", data: { reason: expected } },
+                })
+                expect(SessionControl.get(control.id)?.status).toBe("failed")
+                expect(await SessionMemory.read(session.id)).toMatchObject({
+                  sourceMessageID: stable.id,
+                  content: "Existing valid checkpoint.",
+                })
               }
-              expect(outcome).toMatchObject({
-                name: "CompactionSummaryInvalidError",
-                cause: { name: "CompactionSummaryInvalidError", data: { reason: expected } },
-              })
-              expect(summary.info).toMatchObject({
-                summary: false,
-                finish: "error",
-                error: { name: "CompactionSummaryInvalidError", data: { reason: expected } },
-              })
-              expect(SessionControl.get(control.id)?.status).toBe("failed")
-              expect(await SessionMemory.read(session.id)).toMatchObject({
-                sourceMessageID: stable.id,
-                content: "Existing valid checkpoint.",
-              })
             }
           },
         })

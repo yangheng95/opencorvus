@@ -25,7 +25,7 @@ import {
 } from "@/engine/engine.sql"
 import { DecisionLogTable } from "@/decision-log/schema"
 import { interactionRowsInTransaction, projectInteractionRowInTransaction } from "@/engine/interaction-reader"
-import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
+import { attachmentNameFromUrl, parseAttachmentName } from "@opencorvus-ai/transport-protocol"
 import { REFERENCE_RE } from "./attachment-names"
 
 // Verification and the eventual database writer can be separated by several
@@ -130,15 +130,19 @@ function harvestReferences(payload: unknown, byProject: Map<string, Set<string>>
     const located = attachmentNameFromUrl(match[0])
     if (!located) continue
     const set = byProject.get(located.projectID) ?? new Set<string>()
-    set.add(match[1].toLowerCase())
+    set.add(located.name.toLowerCase())
     byProject.set(located.projectID, set)
   }
 }
 
 /**
- * Return the deduplicated set of shas that are still live, grouped by
- * project. A sha is live iff at least one legitimate durable retain
- * surfaces still references it:
+ * Return the deduplicated set of canonical blob filenames (`<sha>.<ext>`) that
+ * are still live, grouped by project. Retaining the full filename prevents a
+ * reference to `<sha>.txt` from blocking deletion of a distinct `<sha>.csv`
+ * sharing identical bytes.
+ *
+ * A blob filename is live iff at least one legitimate durable retain surface
+ * still references it:
  *
  *   • Tool outcomes and committed attachment writes in failed script progress
  *   • `part.data` and
@@ -163,7 +167,7 @@ function harvestReferences(payload: unknown, byProject: Map<string, Set<string>>
  * reference reader covers them without per-row parsing; publication metadata
  * separately retains complete canonical originals outside database rows.
  */
-export function collectReferencedShas(projectID?: string): Map<string, Set<string>> {
+export function collectReferencedNames(projectID?: string): Map<string, Set<string>> {
   const byProject = new Map<string, Set<string>>()
   Database.readSnapshot((db) => {
     const partRows = projectID
@@ -298,5 +302,22 @@ export function collectReferencedShas(projectID?: string): Map<string, Set<strin
       : db.select({ payload: EngineChannelBindingTable.payload }).from(EngineChannelBindingTable).all()
     for (const row of channelRows) harvestReferences(row.payload, byProject)
   })
+  return byProject
+}
+
+/**
+ * Derive deduplicated referenced SHA-256 digests from the single canonical
+ * filename collector so SHA-level inventory readers never run a second scan.
+ */
+export function collectReferencedShas(projectID?: string): Map<string, Set<string>> {
+  const byProject = new Map<string, Set<string>>()
+  for (const [project, names] of collectReferencedNames(projectID)) {
+    const shas = new Set<string>()
+    for (const name of names) {
+      const parsed = parseAttachmentName(name)
+      if (parsed) shas.add(parsed.sha)
+    }
+    if (shas.size > 0) byProject.set(project, shas)
+  }
   return byProject
 }

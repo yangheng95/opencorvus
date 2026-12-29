@@ -53,7 +53,12 @@ export function createInboxView<
     observeCurrent(id: string): Observation | undefined
     requestInboxWake(db: Db, id: string, revision: number, observed?: Observation): void
     pendingDeadOwnerWakeThroughInTransaction(db: Db, id: string, observed?: Observation): number
-    activeExecutionForObservedOwnerInTransaction(db: Db, id: string, observed?: Observation):
+    activeExecutionForObservedOwnerInTransaction(
+      db: Db,
+      id: string,
+      observed?: Observation,
+      options?: { activeClaimOwnerGeneration?: string },
+    ):
       { stable: false } | { stable: true; active?: { authority: { inbox_closing: boolean } } }
   }
   SessionPromptState: {
@@ -206,9 +211,19 @@ export function createInboxView<
 
   function isSessionActive(sessionID: string): boolean {
     const local = localExecution(sessionID)
-    if (local !== undefined) return local
-    const active = SessionPromptOwner.activeExecution(sessionID)
-    return !!active && !active.authority.inbox_closing
+    if (local === true) return true
+    while (true) {
+      const observed = SessionPromptOwner.observeCurrent(sessionID)
+      const attempt = Database.transaction((db) => {
+        const queue = readPositions(db, sessionID)
+        const owner = SessionPromptOwner.activeExecutionForObservedOwnerInTransaction(db, sessionID, observed, {
+          activeClaimOwnerGeneration: queue.activeClaim?.ownerGeneration,
+        })
+        if (!owner.stable) return undefined
+        return !!owner.active && !owner.active.authority.inbox_closing
+      })
+      if (attempt !== undefined) return attempt
+    }
   }
 
   /** A nested queue write releases a savepoint. Only the outer commit may
@@ -273,19 +288,21 @@ export function createInboxView<
       })
     }
     const local = localExecution(sessionID)
-    if (local !== undefined) {
+    if (local === true) {
       return Database.transaction((db) => {
         const queue = readPositions(db, sessionID)
-        return buildViewInTransaction(db, materialize(db, queue), local)
+        return buildViewInTransaction(db, materialize(db, queue), true)
       })
     }
     while (true) {
       const observed = SessionPromptOwner.observeCurrent(sessionID)
       const attempt = Database.transaction((db) => {
-        const owner = SessionPromptOwner.activeExecutionForObservedOwnerInTransaction(db, sessionID, observed)
+        const queue = readPositions(db, sessionID)
+        const owner = SessionPromptOwner.activeExecutionForObservedOwnerInTransaction(db, sessionID, observed, {
+          activeClaimOwnerGeneration: queue.activeClaim?.ownerGeneration,
+        })
         if (!owner.stable) return undefined
         const active = !!owner.active && !owner.active.authority.inbox_closing
-        const queue = readPositions(db, sessionID)
         return buildViewInTransaction(db, materialize(db, queue), active, { queue, observed })
       })
       if (attempt) return attempt

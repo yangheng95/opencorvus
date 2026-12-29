@@ -474,21 +474,22 @@ export namespace SessionHarnessDriver {
                 `Permission request ${op.requestID} belongs to session ${target.sessionID}, not ${sessionID}`,
               )
             }
-            const resolution = op.userInput
-              ? await PermissionAuthority.replyUser({
+            const { resolution, won } = op.userInput
+              ? await PermissionAuthority.replyUserWithOutcome({
                   requestID: op.requestID,
                   decision: op.decision,
                   actorID: op.actorID ?? "local-operator",
                   ...(op.message ? { message: op.message } : {}),
                   userInput: op.userInput,
                 })
-              : await PermissionAuthority.reply({
+              : await PermissionAuthority.replyWithOutcome({
                   requestID: op.requestID,
                   decision: op.decision,
                   actorID: op.actorID ?? "local-operator",
                   autoReply: op.autoReply === true,
                   ...(op.message ? { message: op.message } : {}),
                 })
+            const disposition = PermissionAuthority.classifyPermissionReplyDisposition(op.decision, resolution, won)
             return {
               submissionID,
               sessionID,
@@ -500,6 +501,7 @@ export namespace SessionHarnessDriver {
                 decision: resolution.decision,
                 eventID: resolution.eventID,
                 tool: resolution.request.toolName,
+                disposition,
                 resolution,
               },
             }

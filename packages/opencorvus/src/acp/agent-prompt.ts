@@ -11,6 +11,7 @@ import { effectiveAcpSelection, resolveAcpPrimaryMode, parseAcpSessionID, type A
 import { parseUri, isHttpUri } from "./agent-content"
 import { AcpEvents } from "./agent-events"
 import { mapAcpInvalidParamsError, type AcpInteractiveOperation, type AcpMutableOperation } from "./session"
+import { isWellFormedUnicode, LONE_SURROGATE_MESSAGE } from "@/util/unicode-schema"
 
 type PromptOccurrence = {
   inputMessageID: string
@@ -31,6 +32,12 @@ function validateBlocks({ sessionId: sessionID, prompt }: PromptRequest) {
   for (const [index, part] of prompt.entries()) {
     switch (part.type) {
       case "text":
+        if (!isWellFormedUnicode(part.text)) {
+          throw RequestError.invalidParams(
+            { sessionID, index, type: part.type, field: "text" },
+            `Invalid ACP text block at prompt index ${index}: ${LONE_SURROGATE_MESSAGE}`,
+          )
+        }
         parts.push({ type: "text", text: part.text })
         break
       case "image": {
@@ -79,6 +86,12 @@ function validateBlocks({ sessionId: sessionID, prompt }: PromptRequest) {
       case "resource": {
         const resource = part.resource
         if ("text" in resource && typeof resource.text === "string") {
+          if (!isWellFormedUnicode(resource.text)) {
+            throw RequestError.invalidParams(
+              { sessionID, index, type: part.type, field: "text", uri: resource.uri },
+              `Invalid ACP embedded resource text at prompt index ${index}: ${LONE_SURROGATE_MESSAGE}`,
+            )
+          }
           parts.push({
             type: "text",
             text: resource.text,

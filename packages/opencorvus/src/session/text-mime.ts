@@ -43,6 +43,25 @@ export function assertValidDataUrlBase64(dataUrl: string, context: string): void
   parseDataUrl(dataUrl, context)
 }
 
+/**
+ * Validate a `data:<mime>;base64,<payload>` URL against a separately declared
+ * media type in one shared boundary so every transport enforces the exact same
+ * MIME-identity and base64 rules before durable admission.
+ */
+export function parseDataUrlWithDeclaredMime(dataUrl: string, declaredMime: string, context: string) {
+  const mime = parseValidMimeType(declaredMime)
+  if (!mime) throw new Error(`Invalid attachment media type: ${declaredMime}`)
+  const data = parseDataUrl(dataUrl, context)
+  if (data.mime !== mime) throw new Error(`${context}: data URL media type ${data.mime} does not match ${mime}`)
+  return {
+    mime,
+    payload: data.payload,
+    get bytes() {
+      return data.bytes
+    },
+  }
+}
+
 export function decodeDataUrlBase64(dataUrl: string, context: string): string {
   return parseDataUrl(dataUrl, context).payload
 }
@@ -59,8 +78,7 @@ export function classifyPromptFile(part: PromptFile, context: string) {
   if (part.source?.type === "resource") return { kind: "resource", source: part.source } as const
   if (attachmentNameFromUrl(part.url)) return { kind: "stored" } as const
   if (/^data:/i.test(part.url)) {
-    const data = parseDataUrl(part.url, context)
-    if (data.mime !== mime) throw new Error(`${context}: data URL media type ${data.mime} does not match ${mime}`)
+    const data = parseDataUrlWithDeclaredMime(part.url, mime, context)
     return { kind: "data", data } as const
   }
   if (/^file:/i.test(part.url)) {

@@ -7,6 +7,7 @@ import { TaskArtifactObservationFields } from "@/engine/task-observation-schema"
 import { panelActionSchemaForAgent, PanelSurface } from "@/panel/capability"
 import { EngineService } from "@/task-api"
 import { ChannelId } from "@/channel/catalog"
+import { nonBlankUntrimmedUnicodeString } from "@/util/unicode-schema"
 
 export const PanelTaskArtifactPage = ArtifactSearchReferenceTransportPageSchema.extend({
   taskID: z.string().min(1),
@@ -26,11 +27,13 @@ export const PanelUIRequestContext = z
   .strict()
 
 export type PanelTaskBoard = Awaited<ReturnType<typeof EngineService.getBoard>>
-export const PanelChannelBindingIdentity = z.object({
-  platform: ChannelId,
-  channel: z.string().min(1),
-  thread: z.string().min(1),
-})
+export const PanelChannelBindingIdentity = z
+  .object({
+    platform: ChannelId,
+    channel: nonBlankUntrimmedUnicodeString(),
+    thread: nonBlankUntrimmedUnicodeString(),
+  })
+  .strict()
 export type PanelChannelBindingIdentity = z.infer<typeof PanelChannelBindingIdentity>
 
 export type PanelInput = z.infer<ReturnType<typeof panelActionSchemaForAgent>>

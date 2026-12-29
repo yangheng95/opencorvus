@@ -487,6 +487,7 @@ export namespace SessionPromptOwner {
     db: Database.TxOrDb,
     sessionID: string,
     observed: ObservedAuthority | undefined,
+    options?: { activeClaimOwnerGeneration?: string },
   ):
     | { stable: false }
     | {
@@ -503,7 +504,12 @@ export namespace SessionPromptOwner {
     if (!authority || !observed || observed.observation === "dead_or_reused") return { stable: true }
     const assistant = unfinishedAssistants(db, sessionID).get()
     const input = authority.active_input_message_id
-    if (!input && !assistant) return { stable: true }
+    const matchesLiveClaim = Boolean(
+      options?.activeClaimOwnerGeneration &&
+        options.activeClaimOwnerGeneration === authority.generation &&
+        !authority.inbox_closing,
+    )
+    if (!input && !assistant && !matchesLiveClaim) return { stable: true }
     const observation = activeExecutionObservationForTest
       ? activeExecutionObservationForTest(authority)
       : observed.observation

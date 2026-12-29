@@ -80,6 +80,24 @@ export const Resolution = z.object({
 })
 export type Resolution = z.infer<typeof Resolution>
 
+export const ReplyDisposition = z.enum(["committed", "replayed", "conflict", "cancelled", "stale"])
+export type ReplyDisposition = z.infer<typeof ReplyDisposition>
+
+/**
+ * Derive the caller's exact reply disposition from the single committed
+ * permission ledger winner without adding a second ledger.
+ */
+export function classifyPermissionReplyDisposition(
+  requestedDecision: Decision,
+  resolution: Pick<Resolution, "decision" | "outcomeStatus">,
+  won?: boolean,
+): ReplyDisposition {
+  if (resolution.outcomeStatus === "cancelled") return "cancelled"
+  if (resolution.outcomeStatus === "stale") return "stale"
+  if (resolution.decision !== requestedDecision) return "conflict"
+  return won === false ? "replayed" : "committed"
+}
+
 export const Reconciliation = z
   .object({
     attemptID: Identity,

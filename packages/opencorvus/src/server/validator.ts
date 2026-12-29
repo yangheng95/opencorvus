@@ -177,6 +177,38 @@ function parseOptionalEmptySchema(schema: unknown): { ok: true; data: unknown } 
   return asEmptyObject.success ? { ok: true, data: asEmptyObject.data } : { ok: false }
 }
 
+export function wrapQueryValidatorWithReservedKeys<M extends MiddlewareHandler>(
+  inner: M,
+  schema: unknown,
+): M {
+  const declaresDirectory = schemaDeclaresQueryKey(schema, "directory")
+  const declaresStreamInstance = schemaDeclaresQueryKey(schema, STREAM_INSTANCE_QUERY_KEY)
+  if (declaresDirectory && declaresStreamInstance) {
+    return inner
+  }
+  const wrapped: MiddlewareHandler = (c, next) => {
+    const stripDirectory =
+      !declaresDirectory &&
+      (routeRequiresProjectDirectory(c.req.path, c.req.method) || isTaskRecordReadRoute(c.req.path, c.req.method)) &&
+      c.req.query("directory") !== undefined
+    const stripStreamInstance =
+      !declaresStreamInstance &&
+      acceptsEventStream(c.req.header("accept")) &&
+      c.req.query(STREAM_INSTANCE_QUERY_KEY) !== undefined
+    if (stripDirectory || stripStreamInstance) {
+      const omitted = new Set<string>()
+      if (stripDirectory) omitted.add("directory")
+      if (stripStreamInstance) omitted.add(STREAM_INSTANCE_QUERY_KEY)
+      return inner(contextWithoutQueryKeys(c, omitted), next)
+    }
+    return inner(c, next)
+  }
+  for (const symbol of Object.getOwnPropertySymbols(inner)) {
+    ;(wrapped as unknown as Record<symbol, unknown>)[symbol] = (inner as unknown as Record<symbol, unknown>)[symbol]
+  }
+  return wrapped as M
+}
+
 export function validator<
   Target extends Parameters<typeof openapiValidator>[0],
   Schema extends Parameters<typeof openapiValidator>[1],
@@ -209,30 +241,5 @@ export function validator<
   if (target !== "query") {
     return inner
   }
-  const declaresDirectory = schemaDeclaresQueryKey(schema, "directory")
-  const declaresStreamInstance = schemaDeclaresQueryKey(schema, STREAM_INSTANCE_QUERY_KEY)
-  if (declaresDirectory && declaresStreamInstance) {
-    return inner
-  }
-  const wrapped: MiddlewareHandler = (c, next) => {
-    const stripDirectory =
-      !declaresDirectory &&
-      (routeRequiresProjectDirectory(c.req.path, c.req.method) || isTaskRecordReadRoute(c.req.path, c.req.method)) &&
-      c.req.query("directory") !== undefined
-    const stripStreamInstance =
-      !declaresStreamInstance &&
-      acceptsEventStream(c.req.header("accept")) &&
-      c.req.query(STREAM_INSTANCE_QUERY_KEY) !== undefined
-    if (stripDirectory || stripStreamInstance) {
-      const omitted = new Set<string>()
-      if (stripDirectory) omitted.add("directory")
-      if (stripStreamInstance) omitted.add(STREAM_INSTANCE_QUERY_KEY)
-      return inner(contextWithoutQueryKeys(c, omitted), next)
-    }
-    return inner(c, next)
-  }
-  for (const symbol of Object.getOwnPropertySymbols(inner)) {
-    ;(wrapped as unknown as Record<symbol, unknown>)[symbol] = (inner as unknown as Record<symbol, unknown>)[symbol]
-  }
-  return wrapped as typeof inner
+  return wrapQueryValidatorWithReservedKeys(inner, schema)
 }

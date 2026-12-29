@@ -491,6 +491,7 @@
 
 .right-dock-tab__close.oc-button {
   --oc-button-height: calc(20px * var(--ui-scale));
+  --oc-button-color: var(--text-muted);
 
   position: absolute;
   top: 50%;
@@ -501,15 +502,15 @@
   height: calc(20px * var(--ui-scale));
   border-radius: var(--oc-radius-pill);
   display: inline-flex;
-  opacity: var(--ui-opacity-dim);
+  opacity: var(--ui-opacity-full);
   transition:
-    opacity var(--ui-duration-fast) var(--ui-timing-standard),
+    color var(--ui-duration-fast) var(--ui-timing-standard),
     background-color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
 .right-dock-tab-shell:is(:hover, :focus-within) .right-dock-tab__close.oc-button,
 .right-dock-tab-shell:has(.right-dock-tab[data-selected]) .right-dock-tab__close.oc-button {
-  opacity: var(--ui-opacity-full);
+  --oc-button-color: var(--text-soft);
 }
 
 .right-dock-tab.oc-tab:focus-visible,

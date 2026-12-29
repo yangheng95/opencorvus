@@ -18,6 +18,7 @@ import { ChannelId } from "@/channel/catalog"
 import { ChannelRegistry } from "@/channel/registry"
 import { ChannelSupervisor } from "@/channel/supervisor"
 import { ChannelAttachment } from "@/channel/attachment"
+import { AttachmentStore } from "@/storage/attachment-store"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import {
   badRequestOrNamedErrorResponse,
@@ -59,6 +60,10 @@ export const ChannelIngressErrorResponses = {
     "Bound task or accepted control conversation is no longer available",
     ChannelBindingTargetUnavailableError.Schema,
     "ControlMessageOwnerDeletedError",
+  ),
+  422: namedErrorResponse(
+    "Invalid or unreadable image attachment",
+    AttachmentStore.InvalidImageError.Schema,
   ),
   502: namedErrorResponse(
     "Upstream provider failed while handling channel control message",

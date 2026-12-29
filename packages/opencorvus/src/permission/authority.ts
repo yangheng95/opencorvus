@@ -39,6 +39,11 @@ export namespace PermissionAuthority {
   export const authorizeAndExecute = AuthorityExecution.authorizeAndExecute
   export const reply = AuthorityExecution.reply
   export const replyUser = AuthorityExecution.replyUser
+  export const replyWithOutcome = AuthorityExecution.replyWithOutcome
+  export const replyUserWithOutcome = AuthorityExecution.replyUserWithOutcome
+  export const ReplyDisposition = AuthorityContracts.ReplyDisposition
+  export type ReplyDisposition = AuthorityContracts.ReplyDisposition
+  export const classifyPermissionReplyDisposition = AuthorityContracts.classifyPermissionReplyDisposition
   export const requireRequest = AuthorityExecution.requireRequest
   export const list = AuthorityExecution.list
   export const resumeExactContinuation = AuthorityExecution.resumeExactContinuation

@@ -160,6 +160,7 @@ export async function listOnDisk(projectID: string): Promise<
  * objects for json-mode columns). Null / undefined payloads short-circuit
  * so a nullable JSON column never costs an extra branch at every call site.
  */
+export const collectReferencedNames = retention.collectReferencedNames
 export const collectReferencedShas = retention.collectReferencedShas
 
 /**
@@ -183,7 +184,7 @@ export async function sweep(projectID: string): Promise<{
   if (files.length === 0) {
     return { deleted: 0, bytesFreed: 0, skippedYoung: 0, kept: 0, retries: [], failures: [] }
   }
-  const referenced = collectReferencedShas(projectID).get(projectID) ?? new Set<string>()
+  const referenced = collectReferencedNames(projectID).get(projectID) ?? new Set<string>()
   const now = Date.now()
   let deleted = 0
   let bytesFreed = 0
@@ -192,7 +193,7 @@ export async function sweep(projectID: string): Promise<{
   const retries: Array<{ blob: string; metadata: string; code: "EBUSY" | "EPERM" }> = []
   const failures: Array<{ blob: string; metadata: string; phase: "blob" | "metadata"; error: string }> = []
   for (const f of files) {
-    if (!f.stagingFor && referenced.has(f.sha)) {
+    if (!f.stagingFor && referenced.has(f.name.toLowerCase())) {
       kept++
       continue
     }

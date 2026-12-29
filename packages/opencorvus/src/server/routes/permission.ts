@@ -1,4 +1,5 @@
 import { PermissionAuthority } from "@/permission/authority"
+import { classifyPermissionReplyDisposition } from "@/permission/authority-contracts"
 import { Plugin } from "@/plugin"
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
@@ -14,10 +15,12 @@ export const PermissionRoutes = lazy(() =>
       "/:requestID/reply",
       describeRoute({
         summary: "Decide a pending permission request",
+        description:
+          "Commit an operator decision against the single-slot permission ledger. Idempotent winner-resolution contract: returns HTTP 200 with the authoritative winning Resolution (including outcomeStatus for resolved, cancelled, or stale requests) and sets x-opencorvus-permission-disposition to committed, replayed, conflict, cancelled, or stale.",
         operationId: "permission.reply",
         responses: {
           200: {
-            description: "Committed permission decision",
+            description: "Authoritative permission resolution (check x-opencorvus-permission-disposition for committed, replayed, conflict, cancelled, or stale)",
             content: { "application/json": { schema: resolver(PermissionAuthority.Resolution) } },
           },
           400: PermissionDecisionBadRequest,
@@ -49,7 +52,13 @@ export const PermissionRoutes = lazy(() =>
           ...(input.message ? { message: input.message } : {}),
           userInput,
         })
-        return c.json(receipt.detail?.resolution as PermissionAuthority.Resolution)
+        const resolution = receipt.detail?.resolution as PermissionAuthority.Resolution
+        const disposition =
+          typeof receipt.detail?.disposition === "string"
+            ? receipt.detail.disposition
+            : classifyPermissionReplyDisposition(input.decision, resolution)
+        c.header("x-opencorvus-permission-disposition", disposition)
+        return c.json(resolution)
       },
     )
     .get(

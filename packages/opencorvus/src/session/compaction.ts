@@ -2,7 +2,7 @@ import { isExecutionCancellationError } from "./prompt/cancellation"
 import { writeCompactionPreparation } from "./assistant-commits"
 import { MessageTable } from "./session.sql"
 import { sql } from "@/storage/db"
-import { clampMessagesToTokenBudget, missingSummary, summaryError, foldCompactionChunksBounded } from "./compaction-fold"
+import { clampMessagesToTokenBudget, isSummaryNotSmaller, missingSummary, summaryError, foldCompactionChunksBounded } from "./compaction-fold"
 import { DISPATCH_ANCHOR_REFERENCE_MAX_CHARS, userText, compactTranscriptField, renderDispatchAnchorReference, renderTranscript, createCompactionTranscript } from "./compaction-transcript"
 import * as transcriptParts from "./compaction-transcript"
 import { patchEvidence, formatDeterministicExecutionLedger } from "./compaction-ledger"
@@ -77,6 +77,7 @@ export namespace SessionCompaction {
   export interface DeterministicExecutionLedger extends ledger.DeterministicExecutionLedger {}
   export import extractDeterministicExecutionLedger = ledger.extractDeterministicExecutionLedger
   export type ProcessFailure = inputs.ProcessFailure
+  export type ProcessNoReduction = inputs.ProcessNoReduction
   export type ProcessSuccess = inputs.ProcessSuccess
   export type ProcessResult = inputs.ProcessResult
   const helpers = inputs.compactionInput(inputOperations)
@@ -265,6 +266,7 @@ export namespace SessionCompaction {
       ...marker,
       controlAttempt: input.controlAttempt && { ...input.controlAttempt, signal: abort },
     }
+    let noReduction: { sourceTokens: number; summaryTokens: number } | undefined
     const processor = SessionProcessor.create({
       assistantMessage: msg,
       compactionCheckpoint: checkpoint,
@@ -274,6 +276,7 @@ export namespace SessionCompaction {
       promptGenerationOwner: input.abort,
       beforeAssistantCompletion: async (assistant) => {
         assistant.summary = false
+        noReduction = undefined
         if (assistant.error) return
         const parts = await MessageStore.parts(assistant.id)
         if (assistant.finish === "tool-calls" || !Message.compactionContinuationTextParts(parts).some(part => part.text.trim())) {
@@ -298,6 +301,10 @@ export namespace SessionCompaction {
         if (error) {
           assistant.finish = "error"
           assistant.error = error.toObject()
+          return
+        }
+        if (isSummaryNotSmaller(sourceTokens, summaryTokens)) {
+          noReduction = { sourceTokens, summaryTokens }
           return
         }
         assistant.summary = true
@@ -517,6 +524,15 @@ export namespace SessionCompaction {
         return { status: "failed", error: input.abort.reason } satisfies ProcessFailure
       }
       return { status: "failed", error: processFailureError(processor.message.error) } satisfies ProcessFailure
+    }
+    if (noReduction) {
+      return {
+        status: "no_reduction",
+        disposition: input.auto ? "continue" : "stop",
+        summaryMessageID: processor.message.id,
+        sourceTokens: noReduction.sourceTokens,
+        summaryTokens: noReduction.summaryTokens,
+      } satisfies ProcessNoReduction
     }
     await Bus.publishAfterCommit(Event.Compacted, { sessionID: input.sessionID })
 

@@ -22,6 +22,7 @@ export namespace AttachmentStore {
   export const parseValidMimeType = parseValidAttachmentMimeType
   export type SweepDeletionOutcome = sweepOwner.SweepDeletionOutcome
   export const listOnDisk = sweepOwner.listOnDisk
+  export const collectReferencedNames = sweepOwner.collectReferencedNames
   export const collectReferencedShas = sweepOwner.collectReferencedShas
   export const sweep = sweepOwner.sweep
 
@@ -405,7 +406,7 @@ export namespace AttachmentStore {
           if (owner?.generation !== input.generation || owner.project.worktree !== input.worktree ||
               resolveAbsolute(projectID, name) !== abs || reference.url !== url) throw missing()
           Project.assertDurableAdmissionOpen(db, projectID)
-          const referenced = collectReferencedShas(projectID).get(projectID)?.has(reference.sha)
+          const referenced = collectReferencedNames(projectID).get(projectID)?.has(name.toLowerCase())
           if (referenced || binding) {
             throw new ReferencedError({
               url,
