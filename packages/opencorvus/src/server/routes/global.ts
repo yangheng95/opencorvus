@@ -2,7 +2,7 @@ import { GlobalProviderRoutes } from "./global-provider-routes"
 import { describeRoute, resolver } from "hono-openapi"
 import { isAbsolute } from "node:path"
 import { rejectDuplicateJsonObjectKeys } from "../json-duplicate-key"
-import { validator } from "@/server/validator"
+import { validateEmptyOptionalJsonBody, validator } from "@/server/validator"
 import { HttpEmptyQuery } from "../query-schema"
 import z from "zod"
 import { GlobalBus } from "@/bus/global"
@@ -289,8 +289,11 @@ const globalRoutes = lazy(() =>
               },
             },
           },
+          ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
+      validateEmptyOptionalJsonBody,
       async (c) => c.json(ImplicitProject.Anonymous.parse(await ImplicitProject.create()), 201),
     )
     .route("/", GlobalEventRoutes())
@@ -528,9 +531,12 @@ const globalRoutes = lazy(() =>
               },
             },
           },
+          ...errors(400),
           409: OwnedPromptControllersResponse,
         },
       }),
+      validator("query", HttpEmptyQuery),
+      validateEmptyOptionalJsonBody,
       async (c) => {
         const {
           ownedPromptControllersError,

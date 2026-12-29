@@ -1,4 +1,5 @@
 import { RequestError, type CancelNotification, type PromptRequest } from "@agentclientprotocol/sdk"
+import type { SessionMessageResponse } from "@opencorvus-ai/sdk"
 import { sleepAbortable } from "@/util/abort"
 import { acpCompactionResponse, acpPromptResponse, cancellationDisposition, type CancellationOutcome } from "./prompt-response"
 import { Identifier } from "../id/id"
@@ -124,7 +125,12 @@ function validateBlocks({ sessionId: sessionID, prompt }: PromptRequest) {
 }
 
 export abstract class AcpPromptAgent extends AcpEvents {
-  protected abstract loadPrimarySurface(directory: string, sessionID: string): Promise<AcpPrimarySurface>
+  protected abstract loadPrimarySurface(
+    directory: string,
+    sessionID: string,
+    messages?: readonly SessionMessageResponse[],
+    options?: { requireMutable?: boolean },
+  ): Promise<AcpPrimarySurface>
   private readonly prompts = new Map<string, PromptOccurrence>()
 
   async prompt(params: PromptRequest) {
@@ -159,7 +165,7 @@ export abstract class AcpPromptAgent extends AcpEvents {
     if (typeof modeId !== "string" || modeId.length === 0) {
       throw new Error(`ACP session ${sessionID} has no initialized primary assistant mode`)
     }
-    const primarySurface = await this.loadPrimarySurface(directory, sessionID)
+    const primarySurface = await this.loadPrimarySurface(directory, sessionID, undefined, { requireMutable: true })
     const agent = resolveAcpPrimaryMode({
       availableModes: primarySurface.availableModes,
       currentModeID: modeId,

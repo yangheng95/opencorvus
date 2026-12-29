@@ -358,6 +358,7 @@ export function GatewayRoutes() {
         },
       }),
       validator("param", z.object({ platform: ChannelId })),
+      validator("query", HttpEmptyQuery),
       // Resolve the ingress schema at registration time, after the channel import cycle.
       validator("json", ChannelIngressInput.omit({ platform: true })),
       async (c) => {
