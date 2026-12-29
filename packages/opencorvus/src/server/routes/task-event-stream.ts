@@ -141,7 +141,6 @@ export function TaskEventStreamRoutes() {
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
       validator("query", HttpTaskEventQuery),
-      validator("header", z.object({ "last-event-id": HttpEventCursor.optional() })),
       async (c) => {
         const taskID = c.req.valid("param").taskID
         // Task record reads are independent of a live Project instance.
@@ -151,7 +150,18 @@ export function TaskEventStreamRoutes() {
         if (!occurrence) throw new HTTPException(404, { message: `Task not found: ${taskID}` })
         const cursors = c.req.valid("query")
         const { after_live: afterLive = 0, after_live_epoch: afterLiveEpoch } = cursors
-        const after = Math.max(cursors.after ?? 0, c.req.valid("header")["last-event-id"] ?? 0)
+        const rawLastEventID = c.req.header("last-event-id")
+        let headerAfter = 0
+        if (rawLastEventID !== undefined) {
+          const parsedHeaderCursor = HttpEventCursor.safeParse(rawLastEventID)
+          if (!parsedHeaderCursor.success) {
+            throw new HTTPException(400, {
+              message: `Invalid Last-Event-ID header: ${parsedHeaderCursor.error.issues[0]?.message ?? "expected non-negative decimal integer"}`,
+            })
+          }
+          headerAfter = parsedHeaderCursor.data
+        }
+        const after = Math.max(cursors.after ?? 0, headerAfter)
         const actualLatestSequence = ProtocolStore.latestTaskSequence(taskID)
         if (after > actualLatestSequence) {
           throw new HTTPException(400, {
