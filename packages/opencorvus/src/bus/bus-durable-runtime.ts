@@ -10,7 +10,7 @@ import {
   BusPublicationOutboxTable,
   BusPublicationPhaseReceiptTable,
 } from "./bus.sql"
-import { Instance, runAsInstanceActivity, runOutsideInstanceContext } from "../project/instance"
+import { Instance, isInheritedLeaseOpen, runAsInstanceActivity, runOutsideInstanceContext } from "../project/instance"
 import { Identifier } from "@/id/id"
 import { acquireControlLeaseInTransaction } from "@/engine/control-lease"
 import {
@@ -454,23 +454,28 @@ function executeDurableOccurrence(id: string): Publication {
         : owner.kind !== "bound"
           ? preserveUnavailablePublication(row, owner.kind)
           : Instance.current()?.project.id === row.project_id &&
-              Instance.current()?.projectGeneration === owner.generation
+              Instance.current()?.projectGeneration === owner.generation &&
+              isInheritedLeaseOpen()
             ? runAsInstanceActivity(() => executeDurableRow(row, reservation!.signal))
             : (async () => {
-                const resumedActive = await Instance.tryProvideActive({
-                  directory: owner.directory,
-                  fn: async () => {
-                    await executeDurableRow(row, reservation!.signal)
-                    return true
-                  },
-                })
+                const resumedActive = await runOutsideInstanceContext(() =>
+                  Instance.tryProvideActive({
+                    directory: owner.directory,
+                    fn: async () => {
+                      await executeDurableRow(row, reservation!.signal)
+                      return true
+                    },
+                  }),
+                )
                 if (resumedActive) return
                 const { runWithInitializedIndependentProject } = await import("../project/independent-project-execution")
-                await runWithInitializedIndependentProject({
-                  directory: owner.directory,
-                  signal: reservation!.signal,
-                  fn: () => executeDurableRow(row, reservation!.signal),
-                })
+                await runOutsideInstanceContext(() =>
+                  runWithInitializedIndependentProject({
+                    directory: owner.directory,
+                    signal: reservation!.signal,
+                    fn: () => executeDurableRow(row, reservation!.signal),
+                  }),
+                )
               })()
     operation = serializeDurableMessageDrain(orderKey, runRow)
     reservation.settleWith(operation)

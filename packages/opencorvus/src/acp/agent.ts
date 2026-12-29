@@ -14,6 +14,7 @@ import type { OpenCorvusClient, SessionMessageResponse } from "@opencorvus-ai/sd
 import { log, sendUsageUpdate } from "./agent-usage"
 import { effectiveAcpSelection, resolveAcpPrimaryMode, resolvePersistedAcpPrimaryMode, decodeAcpSessionListCursor, parseAcpAbsoluteCwd, parseAcpSessionID, type AcpSessionListCursor, type AcpPrimarySurface, buildAvailableModels, modelVariants, selectableAcpModes, modelConfigOptions, buildVariantMeta } from "./agent-options"
 import { mapAcpInvalidParamsError, mapAcpSessionLookupError, assertAcpInteractiveSession } from "./session"
+import { parseAcpMcpServersRecord } from "./mcp-servers"
 import { isInteractivePublicSessionKind } from "@/mission/public-session-authority"
 
 import { AcpPromptAgent } from "./agent-prompt"
@@ -83,6 +84,7 @@ export namespace ACP {
 
     async newSession(params: NewSessionRequest) {
       const directory = parseAcpAbsoluteCwd(params.cwd)
+      parseAcpMcpServersRecord(params.mcpServers)
       let sessionId: string | undefined
       try {
         const primarySurface = await this.loadPrimarySurface(directory)
@@ -124,6 +126,7 @@ export namespace ACP {
     async loadSession(params: LoadSessionRequest) {
       const directory = parseAcpAbsoluteCwd(params.cwd)
       const sessionId = parseAcpSessionID(params.sessionId)
+      parseAcpMcpServersRecord(params.mcpServers)
 
       try {
         const messages = await this.loadSessionHistory(directory, sessionId)
@@ -389,36 +392,7 @@ export namespace ACP {
         currentModeId: input.state.modeId,
       }
 
-      const mcpServers: Record<string, Config.Mcp> = Object.create(null)
-      for (const server of params.mcpServers) {
-        if ("type" in server && server.type === "acp") {
-          throw RequestError.invalidParams({
-            name: server.name,
-            type: server.type,
-            message: "MCP-over-ACP transport is not supported",
-          })
-        }
-        if ("type" in server) {
-          mcpServers[server.name] = {
-            url: server.url,
-            transport: server.type === "http" ? "streamable-http" : "sse",
-            headers: server.headers.reduce<Record<string, string>>((acc, { name, value }) => {
-              acc[name] = value
-              return acc
-            }, {}),
-            type: "remote",
-          }
-        } else {
-          mcpServers[server.name] = {
-            type: "local",
-            command: [server.command, ...server.args],
-            environment: server.env.reduce<Record<string, string>>((acc, { name, value }) => {
-              acc[name] = value
-              return acc
-            }, {}),
-          }
-        }
-      }
+      const mcpServers = parseAcpMcpServersRecord(params.mcpServers)
 
       const result = {
         sessionId,

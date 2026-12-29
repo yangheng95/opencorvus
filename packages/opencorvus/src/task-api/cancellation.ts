@@ -270,9 +270,43 @@ export function createTaskCancellationService(claimLifecycleLease: ClaimLifecycl
     }
   }
 
+  const stopRetryTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  const STOP_RETRY_DELAYS_MS = [500, 1500, 3000, 5000, 5000] as const
+
+  function schedulePendingStopConvergenceRetry(taskID: string, directory: string, attempt = 0) {
+    if (attempt >= STOP_RETRY_DELAYS_MS.length) return
+    if (stopRetryTimers.has(taskID)) return
+    const delayMs = STOP_RETRY_DELAYS_MS[attempt]!
+    const timer = setTimeout(() => {
+      stopRetryTimers.delete(taskID)
+      void Instance.tryProvideActive({
+        directory,
+        fn: async () => {
+          const pending = findPendingTaskCancellationRequestEvent(taskID)
+          if (!pending) return
+          try {
+            await recoverStop(taskID, pending)
+          } catch (retryError) {
+            log.warn("pending Task stop convergence retry did not settle yet", {
+              taskID,
+              attempt: attempt + 1,
+              error: retryError instanceof Error ? retryError.message : String(retryError),
+            })
+            if (findPendingTaskCancellationRequestEvent(taskID)) {
+              schedulePendingStopConvergenceRetry(taskID, directory, attempt + 1)
+            }
+          }
+        },
+      }).catch(() => {})
+    }, delayMs)
+    timer.unref?.()
+    stopRetryTimers.set(taskID, timer)
+  }
+
   async function requestTaskCancellation(taskID: string, options: CancelTaskOptions) {
     requireTaskInCurrentProject(taskID)
     Database.transaction((db) => requireExecutableTask(db, taskID))
+    const directory = Instance.directory
     const joined = startTaskCancellationOperation(taskID, options)
     void joined.promise.catch((error) => {
       log.error("accepted Task stop convergence failed", {
@@ -280,6 +314,7 @@ export function createTaskCancellationService(claimLifecycleLease: ClaimLifecycl
         error: error instanceof Error ? error.message : String(error),
         errorName: error instanceof Error ? error.name : undefined,
       })
+      schedulePendingStopConvergenceRetry(taskID, directory, 0)
     })
     const requestEventID = await joined.requestEventID
     const pending = pendingTaskCancellationProjection(taskID)

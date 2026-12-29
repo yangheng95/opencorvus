@@ -43,6 +43,7 @@ import {
   type ToolProgressFact,
 } from "./tool-part-facts"
 import { assertOrdinaryPartStorable, assertToolFactsStorable } from "./part-storage"
+import { TodoStore } from "./todo-store"
 
 export const SessionEventKindSchema = z.enum([
   "user_input",
@@ -418,10 +419,13 @@ function prepareRolloutMessages(
       partIdMap.set(part.id, Identifier.ascending("part"))
     }
     for (const req of msg.tool_requests) {
-      if (req.outcome) {
-        if (partIdMap.has(req.outcome.id)) invalidRollout(`Duplicate outcome ${req.outcome.id}`)
-        partIdMap.set(req.outcome.id, toolOutcomePartIdentity(partIdMap.get(req.id)!))
+      if (!req.outcome) {
+        invalidRollout(
+          `Unsettled Tool request ${req.id} (${req.data.tool}) on Message ${msg.id} cannot be imported without a settled outcome`,
+        )
       }
+      if (partIdMap.has(req.outcome.id)) invalidRollout(`Duplicate outcome ${req.outcome.id}`)
+      partIdMap.set(req.outcome.id, toolOutcomePartIdentity(partIdMap.get(req.id)!))
     }
   }
 
@@ -626,6 +630,23 @@ export function insertRolloutMessages(db: Database.TxOrDb, prepared: ReturnType<
         .run()
     }
     syncMessageInTransaction(db, id)
+  }
+  if (prepared.ordered.length > 0) {
+    const chronological = [...prepared.ordered].sort(
+      (left, right) => left.msg.time_created - right.msg.time_created || compareCanonicalStrings(left.info.id, right.info.id),
+    )
+    const historical = TodoStore.extractHistoricalTodos(
+      chronological.map(({ info, parts, requests }) => rolloutEvidence(info, parts, requests)),
+    )
+    if (historical.found) {
+      const targetSessionID = chronological[0]!.info.sessionID
+      const revision = chronological.reduce((max, entry) => Math.max(max, entry.msg.time_updated), Date.now())
+      TodoStore.persistProjectionInTransaction(db, {
+        sessionID: targetSessionID,
+        revision,
+        todos: historical.todos,
+      })
+    }
   }
 }
 

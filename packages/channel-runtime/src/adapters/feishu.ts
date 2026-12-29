@@ -5,6 +5,7 @@ import type { ChannelAdapter, MessageHandler } from "../adapter"
 import { safeEqual } from "./callback-crypto"
 import { createSingleFlightTokenCache, path, type Serve } from "./http"
 import { isRecord } from "@opencorvus-ai/util/is-record"
+import { readStrictJsonRequest } from "@opencorvus-ai/util/strict-json"
 
 type Payload = {
   msg_type: "text" | "image"
@@ -195,8 +196,14 @@ export class FeishuAdapter implements ChannelAdapter {
     if (req.method === "GET") return new Response("ok")
     if (req.method !== "POST") return new Response("Method Not Allowed", { status: 405 })
 
-    // Malformed JSON → 400 below
-    const parsed: unknown = await req.json().catch(() => undefined)
+    const decoded = await readStrictJsonRequest(req)
+    if (!decoded.ok) {
+      return Response.json(
+        { error: decoded.code === "invalid_json" || decoded.code === "invalid_utf8" ? "invalid body" : decoded.message },
+        { status: 400 },
+      )
+    }
+    const parsed: unknown = decoded.value
     if (!isRecord(parsed)) return Response.json({ error: "invalid body" }, { status: 400 })
     const body = parsed as Body
 

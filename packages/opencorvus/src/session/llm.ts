@@ -522,7 +522,7 @@ export namespace LLM {
               : undefined,
           // Admission and retries can outlive the goal seen during preparation.
           onUsageRecorded:
-            !owner || input.agentID === "prediction" ? undefined : captureSessionUsageHook(owner),
+            !owner || input.agentID === "prediction" ? undefined : captureSessionUsageHook(owner, input.agentID),
           headers: requestHeaders,
           stopWhen: input.stopWhen,
           messages: requestMessages,

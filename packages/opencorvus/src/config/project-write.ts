@@ -59,58 +59,63 @@ export async function writeProjectPatch(
   options?: { literalField?: "mcp"; validate?: (candidate: Info) => Promise<void> },
 ) {
   assertProjectConfigWritable()
-  return withConfigMutationAuthority(async () => {
-    const projectDirectory = ProjectInstanceContext.use().directory
-    const target = await assertCanonicalProjectConfig()
-    await fs.mkdir(path.dirname(target), { recursive: true })
-    return writeConfigFile(target, patch, {
-      literalField: options?.literalField,
-      resolve: resolveProjectCandidate,
-      scope: "project",
-      async commit(merged, persist, explicitVariant, existing) {
-        assertProjectOwnedConfigSource(merged, target, { projectOwnedSource: "project" })
-        await state.reset()
-        const before = structuredClone(await get())
-        const candidate = await resolveProjectCandidate(merged)
-        const { validate: validateConfigCandidate } = configEffects.get()
-        await validateConfigCandidate({
-          config: candidate,
-          previousConfig: before,
-          authoredProjectSource: merged,
-          previousProjectSource: existing,
-          explicitVariant,
-          root: "config",
-          projectDirectory,
-          projectOwnedCapabilities: true,
-        })
-        await options?.validate?.(candidate)
-        await persist()
-        try {
+  if (configGenerationOwner.getStore()?.active) throw new ConfigGenerationReentrantMutationError()
+  return withMutationOwner(async () => {
+    const committed = await withConfigGenerationWrite(async () => {
+      const projectDirectory = ProjectInstanceContext.use().directory
+      const target = await assertCanonicalProjectConfig()
+      await fs.mkdir(path.dirname(target), { recursive: true })
+      return writeConfigFile(target, patch, {
+        literalField: options?.literalField,
+        resolve: resolveProjectCandidate,
+        scope: "project",
+        async commit(merged, persist, explicitVariant, existing) {
+          assertProjectOwnedConfigSource(merged, target, { projectOwnedSource: "project" })
+          await state.reset()
+          const before = structuredClone(await get())
+          const candidate = await resolveProjectCandidate(merged)
+          const { validate: validateConfigCandidate } = configEffects.get()
+          await validateConfigCandidate({
+            config: candidate,
+            previousConfig: before,
+            authoredProjectSource: merged,
+            previousProjectSource: existing,
+            explicitVariant,
+            root: "config",
+            projectDirectory,
+            projectOwnedCapabilities: true,
+          })
+          await options?.validate?.(candidate)
+          await persist()
           await resetProjectState()
           global.reset()
-          await TestHooks.beforeProjectRuntimeSettlement?.({ directory: projectDirectory, config: candidate })
-          await settleProjectRuntimeTransition({ directory: projectDirectory, before, after: candidate })
-          // Project Config writers already own the exact project identity
-          // required by assertCanonicalProjectConfig(). Re-entering the
-          // Instance here is both redundant and invalid while Project open
-          // is preparing that same Instance. Reread the source generation
-          // under the current identity so a peer write that won after our
-          // commit still receives one ordered runtime transition.
-          const current = await currentProjectState()
-          if (!runtimeConfigsEqual(current.config, candidate)) {
-            await settleProjectRuntimeTransition({
-              directory: projectDirectory,
-              before: candidate,
-              after: current.config,
-            })
-          }
-        } catch (error) {
-          if (error instanceof ProjectConfigCommittedReconcileError) throw error
-          throw new ProjectConfigCommittedReconcileError([error], candidate)
-        }
-        return { source: merged, effective: candidate }
-      },
+          return { source: merged, effective: candidate, before, projectDirectory }
+        },
+      })
     })
+    const { projectDirectory, before, effective: candidate, source } = committed
+    try {
+      await TestHooks.beforeProjectRuntimeSettlement?.({ directory: projectDirectory, config: candidate })
+      await settleProjectRuntimeTransition({ directory: projectDirectory, before, after: candidate })
+      // Project Config writers already own the exact project identity
+      // required by assertCanonicalProjectConfig(). Re-entering the
+      // Instance here is both redundant and invalid while Project open
+      // is preparing that same Instance. Reread the source generation
+      // under the current identity so a peer write that won after our
+      // commit still receives one ordered runtime transition.
+      const current = await currentProjectState()
+      if (!runtimeConfigsEqual(current.config, candidate)) {
+        await settleProjectRuntimeTransition({
+          directory: projectDirectory,
+          before: candidate,
+          after: current.config,
+        })
+      }
+    } catch (error) {
+      if (error instanceof ProjectConfigCommittedReconcileError) throw error
+      throw new ProjectConfigCommittedReconcileError([error], candidate)
+    }
+    return { source, effective: candidate }
   })
 }
 

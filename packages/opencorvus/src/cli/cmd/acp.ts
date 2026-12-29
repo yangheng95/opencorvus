@@ -84,6 +84,7 @@ export const AcpCommand = cmd({
             },
           })
           const output = acpInput(process.stdin)
+          const { wrapStrictAcpStream } = await import("@/acp/mcp-servers")
           const agent = await ACP.init({ sdk })
           let active: InstanceType<typeof ACP.Agent> | undefined
           const connection = new AgentSideConnection(
@@ -91,7 +92,7 @@ export const AcpCommand = cmd({
               active = agent.create(conn, { sdk })
               return active
             },
-            ndJsonStream(input, output),
+            wrapStrictAcpStream(ndJsonStream(input, output)),
           )
           log.info("setup connection")
           try {

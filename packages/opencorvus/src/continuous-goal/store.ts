@@ -261,7 +261,7 @@ function completedTurnContinuousGoalID(sessionID: string): string | undefined {
             eq(MessageTable.session_id, sessionID),
             sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
             sql`json_extract(${MessageTable.data}, '$.parentID') = ${latestUserRow.id}`,
-            sql`json_extract(${MessageTable.data}, '$.time.completed') >= ${entry.emittedAt}`,
+            sql`json_extract(${MessageTable.data}, '$.time.completed') IS NOT NULL`,
             sql`coalesce(json_extract(${MessageTable.data}, '$.finish'), '') NOT IN ('', 'tool-calls', 'unknown')`,
           ),
         )
@@ -393,8 +393,10 @@ export function continuousGoalSystem(sessionID?: string, toolIDs: readonly strin
 }
 
 /** Capture before streaming. The callback links the exact usage row inside its insertion transaction. */
-export function captureContinuousGoalUsage(sessionID: string): ((usageID: string) => void) | undefined {
-  const goalID = inheritedContinuousGoal(sessionID)?.id ?? completedTurnContinuousGoalID(sessionID)
+export function captureContinuousGoalUsage(sessionID: string, agentID?: string): ((usageID: string) => void) | undefined {
+  const goalID =
+    inheritedContinuousGoal(sessionID)?.id ??
+    (agentID === "memory" ? undefined : completedTurnContinuousGoalID(sessionID))
   if (!goalID) return undefined
   return (usageID) => {
     ProtocolStore.appendEventInTransaction({

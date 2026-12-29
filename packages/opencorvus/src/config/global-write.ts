@@ -19,7 +19,8 @@ import {
   currentProjectState,
   runtimeConfigsEqual,
 } from "./peers"
-import { withConfigMutationAuthority } from "./project-write"
+import { withMutationOwner } from "./project-write"
+import { configGenerationOwner, ConfigGenerationReentrantMutationError, withConfigGenerationWrite } from "./generation"
 import { writeConfigFile } from "./file"
 import { parseEffectiveConfig } from "./parse"
 
@@ -55,7 +56,11 @@ async function globalProjectDirectories(): Promise<string[]> {
   return present
 }
 
-async function commitGlobalCandidate(merged: Source, persist: (candidate: Info) => Promise<void>, explicitVariant: boolean) {
+async function commitGlobalCandidate(
+  merged: Source,
+  persist: (candidate: Info) => Promise<void>,
+  explicitVariant: boolean,
+): Promise<{ directories: string[]; transitions: GlobalProjectTransition[] }> {
   const effectiveGlobal = await resolveGlobalCandidate(merged)
   const managedSkillRoot = managedRoot()
   for (const configuredPath of effectiveGlobal.skills?.paths ?? []) {
@@ -73,13 +78,11 @@ async function commitGlobalCandidate(merged: Source, persist: (candidate: Info) 
     loaded: stateSource.inspectAll().length,
   })
   const { Instance } = await import("@/project/instance")
-  await Instance.withRetainedProjectIdentities({
+  const transitions = await Instance.withRetainedProjectIdentities({
     directories,
-    fn: async () => {
-      const transitions = await commitGlobalProjectCandidates(effectiveGlobal, merged, () => persist(effectiveGlobal), directories, explicitVariant)
-      await SkillReadDiagnostics.phase("config.global.reconcile", () => reconcileGlobalProjectTransitions(transitions))
-    },
+    fn: () => commitGlobalProjectCandidates(effectiveGlobal, merged, () => persist(effectiveGlobal), directories, explicitVariant),
   })
+  return { directories, transitions }
 }
 
 function assertProjectMcpOwnership(directory: string, before: Source, after: Source) {
@@ -236,24 +239,36 @@ export async function writeGlobalMutation(
   patch: unknown | ((existing: Source) => unknown | Promise<unknown>),
   literalField?: "mcp",
 ) {
+  if (configGenerationOwner.getStore()?.active) throw new ConfigGenerationReentrantMutationError()
   const target = await assertGlobalConfigFile()
   let committed: Info | undefined
   return SkillReadDiagnostics.phase("config.global.write", () =>
-    withConfigMutationAuthority(async () => {
-      const written = await writeConfigFile(target, patch, {
-        literalField,
-        mode: 0o600,
-        resolve: resolveGlobalCandidate,
-        scope: "global",
-        async commit(merged, persist, explicitVariant) {
-          await commitGlobalCandidate(merged, async (candidate) => {
-            await persist()
-            committed = candidate
-          }, explicitVariant)
-          return merged
-        },
+    withMutationOwner(async () => {
+      const result = await withConfigGenerationWrite(() =>
+        writeConfigFile(target, patch, {
+          literalField,
+          mode: 0o600,
+          resolve: resolveGlobalCandidate,
+          scope: "global",
+          async commit(merged, persist, explicitVariant) {
+            const settlement = await commitGlobalCandidate(
+              merged,
+              async (candidate) => {
+                await persist()
+                committed = candidate
+              },
+              explicitVariant,
+            )
+            return { written: merged, ...settlement }
+          },
+        }),
+      )
+      const { Instance } = await import("@/project/instance")
+      await Instance.withRetainedProjectIdentities({
+        directories: result.directories,
+        fn: () => SkillReadDiagnostics.phase("config.global.reconcile", () => reconcileGlobalProjectTransitions(result.transitions)),
       })
-      return parseEffectiveConfig(written, target)
+      return parseEffectiveConfig(result.written, target)
     }),
   ).catch((error: unknown) => {
     if (!committed) throw error

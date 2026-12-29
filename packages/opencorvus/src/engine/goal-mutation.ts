@@ -1,8 +1,9 @@
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { Identifier } from "@/id/id"
-import { type Database, eq } from "@/storage/db"
-import { EngineGoalTable } from "./engine.sql"
+import { type Database, and, eq } from "@/storage/db"
+import { EngineArtifactTable, EngineGoalTable } from "./engine.sql"
+import { assertEngineArtifactPayloadIdentity } from "./artifact-catalog-metadata"
 import { insertEngineArtifact } from "./artifact"
 import { type GoalRow } from "./store"
 import {
@@ -11,6 +12,7 @@ import {
   type GoalGraphMutationProducer,
 } from "./goal-graph-projection"
 import { EngineArtifactLocatorSchema, type EngineArtifactLocator } from "@opencorvus-ai/plugin/artifact-catalog"
+import { requirementIDsFromAcceptanceSpecs } from "@/requirements/traceability"
 import {
   type GoalRowInput,
   exactArtifactLocatorBinding,
@@ -29,6 +31,146 @@ export const GoalRevisionConflictError = NamedError.create(
     message: z.string(),
   }),
 )
+
+export const GoalRequirementBindingError = NamedError.create(
+  "GoalRequirementBindingError",
+  z.object({
+    taskID: z.string(),
+    code: z.enum([
+      "missing_requirement_set",
+      "ambiguous_requirement_set",
+      "unknown_requirement_ids",
+    ]),
+    requirementIDs: z.array(z.string()),
+    message: z.string(),
+  }),
+)
+
+function parseRequirementSetIDsInTransaction(row: typeof EngineArtifactTable.$inferSelect): Set<string> {
+  assertEngineArtifactPayloadIdentity({
+    id: row.id,
+    kind: row.kind,
+    payload: row.payload,
+    payloadSHA256: row.payload_sha256,
+    payloadBytes: row.payload_bytes,
+  })
+  const payload = row.payload as {
+    requirement_set?: { requirements?: Array<{ id?: unknown }> }
+    requirements?: Array<{ id?: unknown }>
+  }
+  const items = Array.isArray(payload?.requirement_set?.requirements)
+    ? payload.requirement_set.requirements
+    : Array.isArray(payload?.requirements)
+      ? payload.requirements
+      : []
+  const ids = new Set<string>()
+  for (const item of items) {
+    if (typeof item?.id === "string" && item.id.trim().length > 0) ids.add(item.id.trim())
+  }
+  return ids
+}
+
+type RequirementSetBinding = {
+  id: string | null
+  revision: number | null
+  sha256: string | null
+  row: typeof EngineArtifactTable.$inferSelect | null
+}
+
+function resolveMutationRequirementSetBinding(
+  db: Database.TxOrDb,
+  input: {
+    taskID: string
+    claimedRequirementIDs: readonly string[]
+    explicitLocator?: EngineArtifactLocator | null
+    graphLocator?: EngineArtifactLocator | null
+    priorGoal?: GoalRow
+  },
+): RequirementSetBinding {
+  const explicitOrGraphLocator = input.explicitLocator ?? input.graphLocator ?? undefined
+  let binding: RequirementSetBinding = { id: null, revision: null, sha256: null, row: null }
+
+  if (explicitOrGraphLocator) {
+    const resolved = exactArtifactLocatorBinding(db, {
+      taskID: input.taskID,
+      locator: explicitOrGraphLocator,
+      kind: "requirement_set",
+    })
+    binding = { id: resolved.id, revision: resolved.revision, sha256: resolved.sha256, row: resolved.row }
+  } else if (
+    input.priorGoal?.requirement_set_artifact_id &&
+    input.priorGoal.requirement_set_artifact_revision !== null &&
+    input.priorGoal.requirement_set_artifact_sha256
+  ) {
+    const resolved = exactArtifactLocatorBinding(db, {
+      taskID: input.taskID,
+      locator: {
+        source: "engine_artifact",
+        artifact_id: input.priorGoal.requirement_set_artifact_id,
+        catalog_revision: input.priorGoal.requirement_set_artifact_revision,
+        expected_sha256: input.priorGoal.requirement_set_artifact_sha256,
+      },
+      kind: "requirement_set",
+    })
+    binding = { id: resolved.id, revision: resolved.revision, sha256: resolved.sha256, row: resolved.row }
+  } else if (input.claimedRequirementIDs.length > 0) {
+    const rows = db
+      .select()
+      .from(EngineArtifactTable)
+      .where(and(eq(EngineArtifactTable.task_id, input.taskID), eq(EngineArtifactTable.kind, "requirement_set")))
+      .orderBy(EngineArtifactTable.time_created, EngineArtifactTable.id)
+      .all()
+    if (rows.length === 0) {
+      throw new GoalRequirementBindingError({
+        taskID: input.taskID,
+        code: "missing_requirement_set",
+        requirementIDs: [...input.claimedRequirementIDs],
+        message: `Delivery Slice claims requirement(s) [${input.claimedRequirementIDs.join(", ")}] but Task ${input.taskID} has no persisted requirement_set artifact.`,
+      })
+    }
+    if (rows.length === 1) {
+      const row = rows[0]!
+      binding = { id: row.id, revision: row.catalog_revision, sha256: row.payload_sha256, row }
+    } else {
+      const matching = rows.filter((row) => {
+        const known = parseRequirementSetIDsInTransaction(row)
+        return input.claimedRequirementIDs.every((reqID) => known.has(reqID))
+      })
+      if (matching.length === 1) {
+        const row = matching[0]!
+        binding = { id: row.id, revision: row.catalog_revision, sha256: row.payload_sha256, row }
+      } else if (matching.length > 1) {
+        throw new GoalRequirementBindingError({
+          taskID: input.taskID,
+          code: "ambiguous_requirement_set",
+          requirementIDs: [...input.claimedRequirementIDs],
+          message: `Delivery Slice claims requirement(s) [${input.claimedRequirementIDs.join(", ")}] matching ${matching.length} requirement_set artifacts in Task ${input.taskID}; specify requirementSetArtifactLocator explicitly.`,
+        })
+      } else {
+        throw new GoalRequirementBindingError({
+          taskID: input.taskID,
+          code: "unknown_requirement_ids",
+          requirementIDs: [...input.claimedRequirementIDs],
+          message: `Delivery Slice claims requirement(s) [${input.claimedRequirementIDs.join(", ")}] not satisfied by any requirement_set artifact in Task ${input.taskID}.`,
+        })
+      }
+    }
+  }
+
+  if (binding.row && input.claimedRequirementIDs.length > 0) {
+    const known = parseRequirementSetIDsInTransaction(binding.row)
+    const unknown = input.claimedRequirementIDs.filter((reqID) => !known.has(reqID))
+    if (unknown.length > 0) {
+      throw new GoalRequirementBindingError({
+        taskID: input.taskID,
+        code: "unknown_requirement_ids",
+        requirementIDs: unknown,
+        message: `Delivery Slice references unknown requirement ID(s) [${unknown.join(", ")}] outside requirement_set ${binding.id}@${binding.revision}.`,
+      })
+    }
+  }
+  return binding
+}
 
 /**
  * Derive a human-readable slug from a goal title. Display-only — goal_id
@@ -54,6 +196,7 @@ type GoalMutationContractValues = Partial<
 export type ApplyGoalGraphMutationInput = {
   taskID: string
   producer: GoalGraphMutationProducer
+  requirementSetArtifactLocator?: EngineArtifactLocator | null
   now?: number
   mutation:
     | { operation: "add"; goal: GoalRowInput }
@@ -112,11 +255,6 @@ export function applyGoalGraphMutationInTransaction(
   })
   const graphRow = graphBinding.row ?? undefined
   const graphPayload = graphRow ? parseGraphPayloadInTransaction(graphRow) : undefined
-  const requirementSet = exactArtifactLocatorBinding(db, {
-    taskID: input.taskID,
-    locator: graphPayload?.requirement_set_artifact_locator ?? undefined,
-    kind: "requirement_set",
-  })
   const nextMembership = [...currentGoalIDs]
   let goalID: string | undefined
   let supersedeOf: string | undefined
@@ -135,6 +273,14 @@ export function applyGoalGraphMutationInTransaction(
   const insertRevision = (goal: GoalRow, values: GoalMutationContractValues, reason: string) => {
     const id = Identifier.ascending("goal")
     const title = values.title ?? goal.title
+    const acceptanceSpecs = values.acceptance_specs ?? goal.acceptance_specs
+    const requirementSet = resolveMutationRequirementSetBinding(db, {
+      taskID: input.taskID,
+      claimedRequirementIDs: requirementIDsFromAcceptanceSpecs(acceptanceSpecs),
+      explicitLocator: input.requirementSetArtifactLocator,
+      graphLocator: graphPayload?.requirement_set_artifact_locator,
+      priorGoal: goal,
+    })
     db.insert(EngineGoalTable)
       .values({
         ...goal,
@@ -142,7 +288,7 @@ export function applyGoalGraphMutationInTransaction(
         title,
         slug: title === goal.title ? goal.slug : goalSlug(title),
         objective: values.objective ?? goal.objective,
-        acceptance_specs: values.acceptance_specs ?? goal.acceptance_specs,
+        acceptance_specs: acceptanceSpecs,
         owned_paths: values.owned_paths ?? goal.owned_paths,
         priority: values.priority ?? goal.priority,
         kind: values.kind ?? goal.kind,
@@ -171,6 +317,12 @@ export function applyGoalGraphMutationInTransaction(
   if (input.mutation.operation === "add") {
     const id = input.mutation.goal.goalID ?? Identifier.ascending("goal")
     if (goalsByID.has(id)) throw new Error(`GoalGraph add Goal ID already exists: ${id}`)
+    const requirementSet = resolveMutationRequirementSetBinding(db, {
+      taskID: input.taskID,
+      claimedRequirementIDs: requirementIDsFromAcceptanceSpecs(input.mutation.goal.acceptance_specs),
+      explicitLocator: input.requirementSetArtifactLocator,
+      graphLocator: graphPayload?.requirement_set_artifact_locator,
+    })
     const orderIndex = allGoals.reduce((maximum, goal) => Math.max(maximum, goal.order_index), -1) + 1
     db.insert(EngineGoalTable)
       .values({

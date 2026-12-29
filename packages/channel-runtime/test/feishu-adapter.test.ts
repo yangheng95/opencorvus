@@ -204,6 +204,7 @@ test("a delayed request belongs to its original Feishu listener", async () => {
   const request = (id: string) =>
     new Request("http://localhost/feishu", {
       method: "POST",
+      headers: { "content-type": "application/json" },
       body: JSON.stringify({
         header: { event_type: "im.message.receive_v1", token: "verify" },
         event: { message: { chat_id: "chat", message_id: id, content: '{"text":"hello"}' } },
@@ -215,8 +216,8 @@ test("a delayed request belongs to its original Feishu listener", async () => {
   await adapter.start()
   const delayed = request("old")
   const gate = Promise.withResolvers<void>()
-  const read = delayed.json.bind(delayed)
-  delayed.json = async () => {
+  const read = delayed.text.bind(delayed)
+  delayed.text = async () => {
     await gate.promise
     return read()
   }
@@ -230,5 +231,48 @@ test("a delayed request belongs to its original Feishu listener", async () => {
   expect((await pending).status).toBe(503)
   expect((await routes[1](request("new"))).status).toBe(200)
   expect(seen).toEqual(["second/new"])
+  await adapter.stop()
+})
+
+test("Feishu webhook enforces application/json media type and rejects duplicate JSON keys", async () => {
+  const routes: ServeOpts["fetch"][] = []
+  const adapter = new FeishuAdapter({
+    appId: "app",
+    appSecret: "secret",
+    verificationToken: "verify",
+    serve: ({ fetch }) => {
+      routes.push(fetch)
+      return { hostname: "localhost", port: 1, async stop() {} }
+    },
+  })
+  await adapter.start()
+
+  const textRes = await routes[0](
+    new Request("http://localhost/feishu", {
+      method: "POST",
+      headers: { "content-type": "text/plain" },
+      body: JSON.stringify({ token: "verify", challenge: "c1" }),
+    }),
+  )
+  expect(textRes.status).toBe(400)
+
+  const dupRes = await routes[0](
+    new Request("http://localhost/feishu", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: '{"token":"verify","challenge":"first","challenge":"second"}',
+    }),
+  )
+  expect(dupRes.status).toBe(400)
+
+  const validRes = await routes[0](
+    new Request("http://localhost/feishu", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ token: "verify", challenge: "ok-challenge" }),
+    }),
+  )
+  expect(validRes.status).toBe(200)
+  expect(await validRes.json()).toEqual({ challenge: "ok-challenge" })
   await adapter.stop()
 })

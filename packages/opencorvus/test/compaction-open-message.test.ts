@@ -6,6 +6,7 @@ import { Provider } from "@/provider/provider"
 import { Session } from "@/session"
 import { Message } from "@/session/message"
 import { SessionEventLog } from "@/session/event-log"
+import { RolloutImportError } from "@/session/rollout-resources"
 import { MessageStore } from "@/session/message-store"
 import { SessionCompaction } from "@/session/compaction"
 import { CompactionCoverage } from "@/session/compaction-coverage"
@@ -222,13 +223,15 @@ for (const { kind, completed } of (["assistant", "mission"] as const).flatMap((k
               }),
             ]),
           )
-          const replayed = await replay(session.id, completed && kind === "assistant")
           const model = await Provider.getModel(target.providerID, target.modelID)
-          expect(await Message.toModelMessages(replayed, model)).toEqual(modelInput)
           if (completed) {
+            const replayed = await replay(session.id, kind === "assistant")
+            expect(await Message.toModelMessages(replayed, model)).toEqual(modelInput)
             expect(requests).toHaveLength(1)
             return
           }
+          // Unsettled running tool requests are rejected at the rollout import boundary until settled (BY-04).
+          await expect(replay(session.id, false)).rejects.toThrow(RolloutImportError)
 
           await Session.updatePart({
             id: pendingID,

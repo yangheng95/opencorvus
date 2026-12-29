@@ -61,6 +61,7 @@ const {
 } = prep
 
 export {
+  isInheritedLeaseOpen,
   runOutsideInstanceContext,
   registerInstanceHealthCheck,
   runAsInstanceActivity,

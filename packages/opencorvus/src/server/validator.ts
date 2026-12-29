@@ -69,11 +69,16 @@ function contextWithoutQueryKeys(c: Context, omitted: ReadonlySet<string>): Cont
 }
 
 const fatalUtf8Decoder = new TextDecoder("utf-8", { fatal: true })
+const JSON_MEDIA_TYPE_PATTERN = /^application\/(?:[a-z0-9.+-]+\+)?json$/i
 
-export async function validateJsonRequestBody<S extends z.ZodType>(request: Request, schema: S): Promise<z.output<S>> {
+async function decodeValidatedJsonBodyText(
+  request: Request,
+  options?: { clone?: boolean; optional?: boolean },
+): Promise<{ text: string; byteLength: number }> {
+  let bytes: ArrayBuffer
   let text: string
   try {
-    const bytes = await request.arrayBuffer()
+    bytes = await (options?.clone ? request.clone() : request).arrayBuffer()
     text = fatalUtf8Decoder.decode(bytes)
   } catch (error) {
     if (error instanceof TypeError) {
@@ -83,12 +88,26 @@ export async function validateJsonRequestBody<S extends z.ZodType>(request: Requ
     }
     throw error
   }
-  const duplicateKey = text ? findDuplicateJsonObjectKey(text) : undefined
-  if (duplicateKey !== undefined) {
-    throw new HTTPException(400, {
-      res: Response.json(badRequestBody(`Duplicate JSON object key at "${duplicateKey}"`), { status: 400 }),
-    })
+  const byteLength = bytes.byteLength
+  if (byteLength > 0) {
+    const mediaType = request.headers.get("content-type")?.split(";", 1)[0]?.trim() ?? ""
+    if (!JSON_MEDIA_TYPE_PATTERN.test(mediaType)) {
+      throw new HTTPException(400, {
+        res: Response.json(badRequestBody("Request body must use Content-Type: application/json"), { status: 400 }),
+      })
+    }
+    const duplicateKey = findDuplicateJsonObjectKey(text)
+    if (duplicateKey !== undefined) {
+      throw new HTTPException(400, {
+        res: Response.json(badRequestBody(`Duplicate JSON object key at "${duplicateKey}"`), { status: 400 }),
+      })
+    }
   }
+  return { text, byteLength }
+}
+
+export async function validateJsonRequestBody<S extends z.ZodType>(request: Request, schema: S): Promise<z.output<S>> {
+  const { text } = await decodeValidatedJsonBodyText(request)
   let body: unknown
   try {
     body = JSON.parse(text)
@@ -111,26 +130,9 @@ export async function validateOptionalJsonRequestBody<S extends z.ZodType>(
   schema: S,
   options?: { defaultValue?: unknown; invalidMessage?: string },
 ): Promise<z.output<S>> {
-  let text: string
-  try {
-    const bytes = await request.arrayBuffer()
-    text = fatalUtf8Decoder.decode(bytes)
-  } catch (error) {
-    if (error instanceof TypeError) {
-      throw new HTTPException(400, {
-        res: Response.json(badRequestBody("Request body must be valid UTF-8 JSON"), { status: 400 }),
-      })
-    }
-    throw error
-  }
+  const { text, byteLength } = await decodeValidatedJsonBodyText(request, { optional: true })
   let body: unknown = options?.defaultValue ?? {}
-  if (text.length > 0) {
-    const duplicateKey = findDuplicateJsonObjectKey(text)
-    if (duplicateKey !== undefined) {
-      throw new HTTPException(400, {
-        res: Response.json(badRequestBody(`Duplicate JSON object key at "${duplicateKey}"`), { status: 400 }),
-      })
-    }
+  if (byteLength > 0) {
     try {
       body = JSON.parse(text)
     } catch {
@@ -160,8 +162,6 @@ export const validateEmptyOptionalJsonBody: MiddlewareHandler = async (c, next) 
   return next()
 }
 
-const JSON_MEDIA_TYPE_PATTERN = /^application\/(?:[a-z0-9.+-]+\+)?json$/i
-
 export function validator<
   Target extends Parameters<typeof openapiValidator>[0],
   Schema extends Parameters<typeof openapiValidator>[1],
@@ -171,28 +171,7 @@ export function validator<
   })
   if (target === "json") {
     const wrapped: MiddlewareHandler = async (c, next) => {
-      let text: string
-      let byteLength = 0
-      try {
-        const bytes = await c.req.raw.clone().arrayBuffer()
-        byteLength = bytes.byteLength
-        text = fatalUtf8Decoder.decode(bytes)
-      } catch (error) {
-        if (error instanceof TypeError) {
-          return c.json(badRequestBody("Request body must be valid UTF-8 JSON"), 400)
-        }
-        throw error
-      }
-      if (byteLength > 0) {
-        const mediaType = c.req.header("content-type")?.split(";", 1)[0]?.trim() ?? ""
-        if (!JSON_MEDIA_TYPE_PATTERN.test(mediaType)) {
-          return c.json(badRequestBody("Request body must use Content-Type: application/json"), 400)
-        }
-      }
-      const duplicateKey = text ? findDuplicateJsonObjectKey(text) : undefined
-      if (duplicateKey !== undefined) {
-        return c.json(badRequestBody(`Duplicate JSON object key at "${duplicateKey}"`), 400)
-      }
+      await decodeValidatedJsonBodyText(c.req.raw, { clone: true })
       return inner(c, next)
     }
     for (const symbol of Object.getOwnPropertySymbols(inner)) {

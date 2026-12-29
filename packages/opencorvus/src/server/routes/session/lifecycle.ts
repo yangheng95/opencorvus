@@ -673,10 +673,11 @@ export function SessionLifecycleRoutes() {
             description: "Side conversations for this source",
             content: { "application/json": { schema: resolver(Session.Info.array()) } },
           },
-          ...errors(404),
+          ...errors(400, 404),
         },
       }),
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
+      validator("query", HttpEmptyQuery),
       async (c) => c.json(await listSideChats(c.req.valid("param").sessionID)),
     )
     .post(

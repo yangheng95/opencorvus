@@ -3,7 +3,7 @@ import { withRuntimeControl, projectCatalogBinding } from "./project-connections
 import { AsyncLocalStorage } from "node:async_hooks"
 import { withKeyedLock } from "@/util/lock"
 import { Log } from "@/util/log"
-import type { Config } from "@/config/config"
+import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
 import {
@@ -324,12 +324,28 @@ export namespace HostSessionMcpRuntime {
     const ownerDirectory = owningProjectDirectory(explicitOwnerDirectory)
     const project = await owningProjectState(ownerDirectory)
     const bindings = new Map<string, ReturnType<typeof projectCatalogBinding>>()
+    const effectiveConfigs = new Map<string, Config.Info>()
     const desiredServers = new Set<string>()
+    let liveConfigCache: Config.Info | undefined
+    const getLiveConfig = async () => {
+      liveConfigCache ??= await Instance.provide({ directory: ownerDirectory, fn: () => Config.get() })
+      return liveConfigCache
+    }
     for (const serverName of selected) {
       const configured = config.mcp?.[serverName]
       if (!configured || !("type" in configured) || configured.enabled === false) continue
       if (connectionOwners().get(ownerKey(`mcp:${serverName}`, sessionID))?.attachment) continue
-      bindings.set(serverName, projectCatalogBinding(project, serverName, configured, project.projectID))
+      try {
+        bindings.set(serverName, projectCatalogBinding(project, serverName, configured, project.projectID))
+        effectiveConfigs.set(serverName, config)
+      } catch (error) {
+        if (!(error instanceof CatalogBindingStaleError)) throw error
+        const liveConfig = await getLiveConfig()
+        const liveConfigured = liveConfig.mcp?.[serverName]
+        if (!liveConfigured || !("type" in liveConfigured) || liveConfigured.enabled === false) continue
+        bindings.set(serverName, projectCatalogBinding(project, serverName, liveConfigured, project.projectID))
+        effectiveConfigs.set(serverName, liveConfig)
+      }
       if (isManuallyDisconnected(project, serverName)) continue
       desiredServers.add(serverName)
     }
@@ -338,16 +354,20 @@ export namespace HostSessionMcpRuntime {
       entry.sessionID === sessionID && entry.projectID === project.projectID && entry.serverName !== undefined &&
       !desiredServers.has(entry.serverName) && (settleUnselected || selected.includes(entry.serverName)))
     if (stale.length) await retireSessionConnections(owners, stale)
-    for (const serverName of selected) {
+    const prepareOne = async (
+      cfg: Config.Info,
+      serverName: string,
+      binding: ReturnType<typeof projectCatalogBinding> | undefined,
+    ) => {
       const runtime = await runtimeScope({
-        config,
+        config: cfg,
         sessionID,
         serverName,
-        binding: bindings.get(serverName),
+        binding,
         ownerDirectory,
         prepare: true,
       })
-      if (!runtime) continue
+      if (!runtime) return
       try {
         await inspectScopedCapabilitySnapshot(runtime.scope)
       } catch (error) {
@@ -359,13 +379,40 @@ export namespace HostSessionMcpRuntime {
           status?.status === "needs_client_registration" ||
           status?.status === "disabled"
         ) {
-          continue
+          return
         }
         throw new CatalogPreparationError(serverName, "inventory_inspection_failed", { cause: error })
       }
       runtime.assertCurrent?.()
       if (connectionOwners().get(ownerKey(`mcp:${serverName}`, sessionID))?.owner !== runtime.owner) {
         throw new CatalogBindingStaleError([`mcp.${serverName}.generation`])
+      }
+    }
+    for (const serverName of selected) {
+      const hasAttachment = Boolean(connectionOwners().get(ownerKey(`mcp:${serverName}`, sessionID))?.attachment)
+      if (!hasAttachment && !bindings.has(serverName)) continue
+      try {
+        await prepareOne(effectiveConfigs.get(serverName) ?? config, serverName, bindings.get(serverName))
+      } catch (error) {
+        if (!(error instanceof CatalogBindingStaleError)) throw error
+        // A concurrent MCP deletion or edit invalidated the pre-turn binding
+        // before model execution started. Resolve the live project catalog once:
+        // retire removed/disabled servers cleanly, or rebind once against the
+        // updated definition instead of stranding the accepted user turn.
+        const liveConfig = await Instance.provide({ directory: ownerDirectory, fn: () => Config.get() })
+        const liveConfigured = liveConfig.mcp?.[serverName]
+        if (!liveConfigured || !("type" in liveConfigured) || liveConfigured.enabled === false) {
+          const currentOwners = connectionOwners()
+          const key = ownerKey(`mcp:${serverName}`, sessionID)
+          const staleEntry = currentOwners.get(key)
+          if (staleEntry && !staleEntry.attachment) {
+            await retireSessionConnections(currentOwners, [[key, staleEntry]])
+          }
+          continue
+        }
+        if (isManuallyDisconnected(project, serverName)) continue
+        const refreshedBinding = projectCatalogBinding(project, serverName, liveConfigured, project.projectID)
+        await prepareOne(liveConfig, serverName, refreshedBinding)
       }
     }
     projectMcpRuntimeNames({

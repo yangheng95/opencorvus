@@ -167,6 +167,18 @@ export async function runLeasePreparation<T>(lease: Lease, run: () => Promise<T>
   }
 }
 
+export function isInheritedLeaseOpen(): boolean {
+  const lease = leaseContext.tryUse()
+  if (!lease) return false
+  if (lease.closed) return false
+  if (!lease.closing) return true
+  const active = lifecycleContext.tryUse()
+  if (active?.lease === lease && !active.closed) return true
+  const activity = activityContext.tryUse()
+  if (activity?.lease === lease && !activity.closed) return true
+  return false
+}
+
 export function assertInheritedLeaseOpen(lease: Lease | undefined, operation: string) {
   if (!lease) return
   if (lease.closed) throw new Error(`Cannot ${operation} through a closed instance cache lease: ${lease.key}`)

@@ -693,17 +693,31 @@ export namespace ProjectMemoryOrganizer {
         releaseLease()
         return disabled()
       }
-      const candidate = parseCandidate(candidateText)
-      checkpoint()
-      if (
-        candidate.baseRevision !== snapshot.revision ||
-        candidate.coveredOccurrenceIDs.length !== selected.occurrenceIDs.length ||
-        selected.occurrenceIDs.some((id, index) => id !== candidate.coveredOccurrenceIDs[index])
-      ) {
-        throw new Error("Project MEMORY.MD response does not cover the exact revision and selected inputs")
+      let candidate: ReturnType<typeof parseCandidate>
+      let markdown: string | null
+      try {
+        candidate = parseCandidate(candidateText)
+        checkpoint()
+        if (
+          candidate.baseRevision !== snapshot.revision ||
+          candidate.coveredOccurrenceIDs.length !== selected.occurrenceIDs.length ||
+          selected.occurrenceIDs.some((id, index) => id !== candidate.coveredOccurrenceIDs[index])
+        ) {
+          throw new Error("Project MEMORY.MD response does not cover the exact revision and selected inputs")
+        }
+        const allowEmptyMarkdown = rolloutDiff.removed.length > 0 && selected.occurrenceIDs.length === 0
+        markdown = candidateMarkdown(candidate, snapshot.markdown, allowEmptyMarkdown)
+      } catch (candidateError) {
+        if (external.aborted || lifecycle().owner.signal.aborted) throw candidateError
+        releaseLease()
+        log.warn("Project MEMORY.MD organizer rejected invalid model output; scheduled retry_wait", {
+          projectID,
+          revision: snapshot.revision,
+          error: candidateError instanceof Error ? candidateError.message : String(candidateError),
+        })
+        return { status: "retry_wait" as const, revision: snapshot.revision }
       }
       const allowEmptyMarkdown = rolloutDiff.removed.length > 0 && selected.occurrenceIDs.length === 0
-      const markdown = candidateMarkdown(candidate, snapshot.markdown, allowEmptyMarkdown)
       const candidateTokens =
         markdown === null ? snapshot.tokenCount : markdown.length > 0 ? Token.estimate(markdown + "\n") : 0
       if (candidateTokens > documentTokenLimit) {
