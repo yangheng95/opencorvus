@@ -199,7 +199,11 @@ export function createSelectionActions(
   }
 
   function contextSelectionFor(item: ExplorerSelection): ExplorerSelection[] {
-    return selectedItemPathSet().has(item.path) ? selectedItemList() : [item]
+    if (!selectedItemPathSet().has(item.path)) return [item]
+    const visible = acceptedSearchPaths()
+    if (!visible) return selectedItemList()
+    const visibleSelected = selectedItemList().filter((entry) => visible.has(entry.path))
+    return visibleSelected.length > 0 ? visibleSelected : [item]
   }
 
   function selectionCountLabel(total: number, outside: number): string {

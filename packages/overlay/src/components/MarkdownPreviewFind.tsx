@@ -86,12 +86,34 @@ export function MarkdownPreviewFind(props: {
   const [opened, setOpened] = createSignal(false)
   const [query, setQuery] = createSignal("")
   const [index, setIndex] = createSignal(0)
+  const [visibilityVersion, setVisibilityVersion] = createSignal(0)
   let input: HTMLInputElement | undefined
   let origin: HTMLElement | undefined
   const key = "md-find-" + createUniqueId().replace(/[^\w-]/g, "")
   const active = key + "-current"
+  createEffect(() => {
+    const region = props.region
+    if (!region || !opened()) return
+    let wasVisible = region.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+    const syncVisibility = () => {
+      if (!region.isConnected) return
+      const nowVisible = region.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+      if (nowVisible && !wasVisible) setVisibilityVersion((v) => v + 1)
+      wasVisible = nowVisible
+    }
+    const resizeObserver = typeof ResizeObserver !== "undefined" ? new ResizeObserver(syncVisibility) : undefined
+    resizeObserver?.observe(region)
+    const intersectionObserver =
+      typeof IntersectionObserver !== "undefined" ? new IntersectionObserver(syncVisibility) : undefined
+    intersectionObserver?.observe(region)
+    onCleanup(() => {
+      resizeObserver?.disconnect()
+      intersectionObserver?.disconnect()
+    })
+  })
   const results = createMemo(() => {
     const root = props.region
+    visibilityVersion()
     return opened() && props.revision && root ? matches(root, query()) : []
   })
   const number = createMemo(() => new Intl.NumberFormat(localeTag(), { useGrouping: false }))
@@ -151,6 +173,29 @@ export function MarkdownPreviewFind(props: {
     const selected = new Highlight(range)
     selected.priority = 1
     CSS.highlights.set(active, selected)
+    // Reveal horizontally across any inner scroll containers (e.g. wide tables) between the match and preview.
+    let horizNode: HTMLElement | null =
+      range.commonAncestorContainer instanceof HTMLElement
+        ? range.commonAncestorContainer
+        : range.commonAncestorContainer.parentElement
+    while (horizNode && (region.contains(horizNode) || horizNode === region)) {
+      if (horizNode.scrollWidth > horizNode.clientWidth + 1) {
+        const style = horizNode.ownerDocument.defaultView?.getComputedStyle(horizNode)
+        const overflowX = style?.overflowX ?? ""
+        if (overflowX === "auto" || overflowX === "scroll" || overflowX === "overlay") {
+          const hRect = horizNode.getBoundingClientRect()
+          const rRect = range.getBoundingClientRect()
+          const pad = Math.min(24, Math.max(8, (horizNode.clientWidth - rRect.width) / 4))
+          if (rRect.right > hRect.right - pad) {
+            horizNode.scrollLeft += rRect.right - (hRect.right - pad)
+          } else if (rRect.left < hRect.left + pad) {
+            horizNode.scrollLeft -= (hRect.left + pad) - rRect.left
+          }
+        }
+      }
+      if (horizNode === region) break
+      horizNode = horizNode.parentElement
+    }
     const outer = findOuterVerticalScroller(region.parentElement)
     const bounds = visibleReadableBounds(region, outer)
     const regionRect = region.getBoundingClientRect()

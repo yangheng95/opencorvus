@@ -79,6 +79,7 @@ export const RSI_CONVERSATION_HISTORY_LIMIT = 50
 function scopeQuery(input: RsiQuery) {
   const params = new URLSearchParams()
   if (input.scope) params.set("scope", input.scope)
+  if (input.scope === "global") return params
   if (input.projectID) params.set("projectID", input.projectID)
   else if (input.directory?.trim()) params.set("directory", input.directory.trim())
   return params

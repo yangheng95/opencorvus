@@ -1,12 +1,13 @@
 import type { PtyStreamEnd } from "@opencorvus-ai/transport-protocol"
 import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
+import { showAppDialog } from "../../services/app-dialog"
 import { copyText } from "../../services/clipboard"
 import { recordDetectedPorts } from "../../services/detected-ports"
 import { formatErrorDetails } from "../../services/diagnostics"
 import {
   createPtySession, lookupTerminalSession, resolveTerminalIntent, retainedTerminalState, terminalOutputRange, type TerminalIntent,
   terminalReceipt, loadTerminalProfiles, openPtyOutputStream, removePtySession,
-  renamePtySession, resolveTerminalWindowsPty, ownsTerminalInput, terminalOutputOwner, terminalStreamOutcome, type TerminalLaunch,
+  renamePtySession, resolveTerminalWindowsPty, ownsTerminalInput, ownsTerminalCommands, terminalCommandSnapshot, terminalOutputOwner, terminalStreamOutcome, type TerminalLaunch,
   type PtySessionInfo,
 } from "../../services/pty"
 import {
@@ -528,6 +529,35 @@ export function createPaneSession(props: TerminalPaneProps) {
   const ownsInput = (target: TerminalLaunch) => !state.disposed && status() === "running" &&
     ownsTerminalInput(target, state.activeSessionRef, state.sessionGeneration)
 
+  let replaceOccurrence = 0
+  async function replaceSession(
+    requestedProfileID: string | undefined,
+    options?: { clearCustomTitle?: boolean },
+  ): Promise<TerminalLaunch | undefined> {
+    const occurrence = ++replaceOccurrence
+    const current = () => !state.disposed && occurrence === replaceOccurrence
+    while (current()) {
+      const snapshot = terminalCommandSnapshot(props.tabID, props.paneIndex)
+      if (snapshot.length) {
+        const title = resolvedTitle()
+        const result = await showAppDialog({
+          kind: "warning",
+          title: t("terminal.close_running_title"),
+          message: snapshot.map(({ command }) => t("terminal.close_running_message", { title, command })).join("\n\n"),
+          cancel: true,
+          okLabel: t("terminal.close_running_confirm"),
+          okTone: "danger",
+          openingGuard: current,
+        })
+        if (!result.confirmed || !current()) return
+        if (!ownsTerminalCommands(props.tabID, snapshot, props.paneIndex)) continue
+      }
+      if (options?.clearCustomTitle) setCustomTitle("")
+      return startSession(requestedProfileID, { kind: "create" })
+    }
+    return
+  }
+
   return {
     pane, updateSession: createTerminalBinding(updateSession, retireSession), disposeSession, captureFocusOwner, restoreTerminalFocus, currentSession, ownsInput, primary, blocks, setBlocks,
     historyOpen, setHistoryOpen, operationFailure, publishReceipt, profiles, selectedProfileID, customTitle,
@@ -535,6 +565,6 @@ export function createPaneSession(props: TerminalPaneProps) {
     errorSummary, enqueueInput, setSearchResults, search, hasSelection, setHasSelection, handleSelectionChange, scrolledUp, setScrolledUp,
     adjustTerminalFontSize, resetTerminalFontSize, runCommandInTerminal, copiedSelection, currentDirectory,
     shortDirectory, activeProfile, resolvedTitle, paneDisplayTitle, updateScrollState, applyTerminalTheme, fitScheduler, openRename,
-    finishRename, outputOwner, sendTerminalToChat, copyTerminalSelection, retrySession, startSession,
+    finishRename, outputOwner, sendTerminalToChat, copyTerminalSelection, retrySession, startSession, replaceSession,
   }
 }

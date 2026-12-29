@@ -15,7 +15,7 @@ import { detectedPortsForDirectory } from "../services/detected-ports"
 import { captureApiAuthority } from "../services/api"
 import { nativeOpen } from "../utils/native"
 import {
-  isBrowserUrlBookmarked, readBrowserBookmarks, removeBrowserBookmark, toggleBrowserBookmark,
+  addBrowserBookmark, isBrowserUrlBookmarked, readBrowserBookmarks, removeBrowserBookmark, subscribeBrowserBookmarks,
 } from "../utils/browser-bookmarks"
 import { resolveLiveDockStage } from "../utils/browser-dock"
 import {
@@ -62,6 +62,7 @@ export function createBrowserCore(
   } = dock
 
   const [bookmarks, setBookmarks] = createSignal(readBrowserBookmarks())
+  onCleanup(subscribeBrowserBookmarks(setBookmarks))
   const [embedFrameDiverged, setEmbedFrameDiverged] = createSignal(false)
   let embedFrameLoadCount = 0
   let embedFrameLoadScope = ""
@@ -106,7 +107,7 @@ export function createBrowserCore(
   })
   function updateBookmarks(url: string, remove = false) {
     try {
-      setBookmarks(remove ? removeBrowserBookmark(url) : toggleBrowserBookmark(url, pageTitle()))
+      setBookmarks(remove ? removeBrowserBookmark(url) : addBrowserBookmark(url, pageTitle()))
     } catch (cause) {
       setBrowserMenuError({ key: "browser_preview.bookmark.failed", vars: { error: browserPreviewErrorMessage(cause) } })
     }

@@ -290,7 +290,7 @@ export function createBrowserNavigation(
               nativeActionsAvailable
                 ? adjustZoom(BROWSER_PREVIEW_ZOOM_STEP)
                 : adjustWebZoom(WEB_EMBED_ZOOM_STEP),
-            bookmark: () => updateBookmarks(urlActions.bookmarkUrl),
+            bookmark: () => updateBookmarks(urlActions.bookmarkUrl, isBookmarked),
             screenshot: () => void live.screenshot(),
             "copy-url": () => void chromeUrlCopy.copy(),
             "send-chat": () => {

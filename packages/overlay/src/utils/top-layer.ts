@@ -223,17 +223,21 @@ export function openArtifactWorkspace(element: HTMLElement): void {
         const active = doc.activeElement
         const first = tabbable[0]!
         const last = tabbable.at(-1)!
+        const focusAndReveal = (target: HTMLElement) => {
+          target.focus({ preventScroll: true })
+          target.scrollIntoView({ block: "nearest", inline: "nearest" })
+        }
         if (!active || !element.contains(active) || active === element) {
           event.preventDefault()
-          ;(event.shiftKey ? last : first).focus({ preventScroll: true })
+          focusAndReveal(event.shiftKey ? last : first)
           return
         }
         if (event.shiftKey && active === first) {
           event.preventDefault()
-          last.focus({ preventScroll: true })
+          focusAndReveal(last)
         } else if (!event.shiftKey && active === last) {
           event.preventDefault()
-          first.focus({ preventScroll: true })
+          focusAndReveal(first)
         }
       }
     }

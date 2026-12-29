@@ -472,10 +472,16 @@ export function createExplorerTreeSelection(
   const selectedItemPathSet = createMemo(() => new Set(selectedItems().keys()))
   const acceptedSearchPaths = createMemo(() => {
     const search = query().trim()
-    if (!search || search !== deferredQuery()) return undefined
-    const result = currentSearchResult()
-    if (!result || result.error) return undefined
-    return new Set(rows().map((row) => selectionFromRow(row).path))
+    if (search) {
+      if (search !== deferredQuery()) return undefined
+      const result = currentSearchResult()
+      if (!result || result.error) return undefined
+      return new Set(rows().map((row) => selectionFromRow(row).path))
+    }
+    if (changedOnly() && !rootError()) {
+      return new Set(rows().map((row) => selectionFromRow(row).path))
+    }
+    return undefined
   })
   const searchSelection = createMemo(() => {
     const visible = acceptedSearchPaths()

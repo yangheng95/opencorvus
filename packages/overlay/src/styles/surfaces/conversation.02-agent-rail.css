@@ -82,12 +82,19 @@
 
 .conversation-thinking__text {
   display: inline-block;
+  min-width: 0;
   white-space: nowrap;
+}
+
+.conversation-thinking[data-retry="true"] .conversation-thinking__text {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 @media (prefers-reduced-motion: no-preference) {
   /* Zero-rasterization compositor opacity breath replaces background-clip text loop. */
-  .conversation-thinking[data-status="running"] .conversation-thinking__text {
+  .conversation-thinking[data-status="running"]:not([data-retry="true"]) .conversation-thinking__text {
     color: var(--text-soft);
     animation: conversation-thinking-breath var(--ui-duration-loop-pulse) ease-in-out infinite;
   }

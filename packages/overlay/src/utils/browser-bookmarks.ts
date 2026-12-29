@@ -33,9 +33,32 @@ export function isBrowserUrlBookmarked(url: string, bookmarks: readonly BrowserB
   return bookmarks.some((item) => item.url === normalized)
 }
 
+type BookmarkListener = (items: BrowserBookmark[]) => void
+const bookmarkListeners = new Set<BookmarkListener>()
+
+export function subscribeBrowserBookmarks(listener: BookmarkListener): () => void {
+  bookmarkListeners.add(listener)
+  return () => {
+    bookmarkListeners.delete(listener)
+  }
+}
+
 function writeBookmarks(items: BrowserBookmark[], storage?: BookmarkStorage) {
   storage?.setItem(BROWSER_BOOKMARKS_STORAGE_KEY, JSON.stringify(items))
+  if (storage === undefined || storage === browserStorage()) {
+    for (const listener of bookmarkListeners) listener(items)
+  }
   return items
+}
+
+export function addBrowserBookmark(
+  raw: string, title: string, storage: BookmarkStorage | undefined = browserStorage(), createdAt = Date.now(),
+) {
+  const items = readBrowserBookmarks(storage)
+  const url = normalizeBookmarkUrl(raw)
+  if (!url) return items
+  if (isBrowserUrlBookmarked(url, items)) return items
+  return writeBookmarks([{ url, title: title.trim() || url, createdAt }, ...items], storage)
 }
 
 export function toggleBrowserBookmark(

@@ -28,7 +28,7 @@ export function PaneToolbar(input: {
     renaming, renameDraft, setRenameDraft, status, searchOpen, hasSelection, clearTerminal,
     adjustTerminalFontSize, resetTerminalFontSize, runCommandInTerminal, copiedSelection, currentDirectory,
     shortDirectory, activeProfile, resolvedTitle, openRename, finishRename, sendTerminalToChat,
-    outputOwner, copyTerminalSelection, startSession, toggleSearch, statusLabel, bindings,
+    outputOwner, copyTerminalSelection, startSession, replaceSession, toggleSearch, statusLabel, bindings,
   } = input.controller
 
   let pendingCloseFocus: "rename" | "terminal" | null = null
@@ -105,8 +105,7 @@ export function PaneToolbar(input: {
                   )}
                   onChange={(next) => {
                     if (!next || next.id === selectedProfileID()) return
-                    setCustomTitle("")
-                    void startSession(next.id, { kind: "create" })
+                    void replaceSession(next.id, { clearCustomTitle: true })
                   }}
                 />
               </Show>
@@ -458,7 +457,7 @@ export function PaneToolbar(input: {
                     class="right-dock-menu-item"
                     data-ui="terminal-restart"
                     disabled={status() === "starting"}
-                    onSelect={() => void startSession(selectedProfileID() || undefined, { kind: "create" })}
+                    onSelect={() => void replaceSession(selectedProfileID() || undefined)}
                   >
                     <Icon name="refresh" size="compact" />
                     <span>{t("terminal.restart")}</span>

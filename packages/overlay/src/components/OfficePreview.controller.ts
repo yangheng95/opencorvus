@@ -494,7 +494,31 @@ export function createOfficePreview(props: {
             ? spreadsheetSelection(props.name, context)
             : undefined
         setCell(selected ? readSelectedCell(selected) : undefined)
-        props.selection.capture(selected, host, selected ? { bottomInset: viewerBottomInset() } : undefined)
+        const getSpreadsheetSelectionRect = () => {
+          if (signal.aborted || active.sheetIndex !== context?.sheetIndex) return undefined
+          const canvas = host.querySelector("canvas")
+          if (!canvas) return undefined
+          const canvasRect = canvas.getBoundingClientRect()
+          if (canvasRect.height <= 0) return undefined
+          const areas = active.selectionState?.areas ?? context.selection.areas
+          let minTop = Infinity
+          let maxBottom = -Infinity
+          for (const area of areas) {
+            for (const endpoint of [area.start, area.end]) {
+              const rect = active.getCellViewportRect(endpoint)
+              if (!rect) continue
+              minTop = Math.min(minTop, canvasRect.top + rect.y)
+              maxBottom = Math.max(maxBottom, canvasRect.top + rect.y + rect.height)
+            }
+          }
+          if (!Number.isFinite(minTop) || !Number.isFinite(maxBottom)) return undefined
+          return { top: minTop, bottom: maxBottom }
+        }
+        props.selection.capture(
+          selected,
+          host,
+          selected ? { bottomInset: viewerBottomInset(), getSelectionRect: getSpreadsheetSelectionRect } : undefined,
+        )
         return
       }
       const context = active.getSelectionContext({ maxTextCharacters: 8000, maxRunLocators: 256 })

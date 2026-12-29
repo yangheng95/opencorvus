@@ -152,6 +152,16 @@
   flex-wrap: wrap;
 }
 
+.changes-commit-drawer > .oc-feedback .oc-feedback__actions .oc-button {
+  max-width: 100%;
+  height: auto;
+  min-height: var(--oc-button-height);
+  padding-block: var(--ui-gap-xs);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
 .changes-commit-drawer__header {
   display: flex;
   align-items: center;
