@@ -22,6 +22,7 @@ import { type createAutomationViewModel } from "./automation-view-model"
 import {
   automationDraftValidationBlockers,
   canSubmitAutomationDraft,
+  shouldShowAutomationBlocker,
   type AutomationDraftValidationBlocker,
 } from "./draft"
 
@@ -41,7 +42,7 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
     selectedTimeZoneOption, validSessionTarget, projectReadFeedback,
   } = props.view
   const {
-    refs, saving, busyAction, creating, selectedID, editDirty, returnToList, cancelForm, submitForm,
+    refs, saving, busyAction, creating, selectedID, editDirty, formDirty, returnToList, cancelForm, submitForm,
     scope, selectScope, sessionTargetID, sessionTargetTitle, missingOpenedSession, projectRead,
     projectSearch, setProjectSearch, projectChoices, selectedProjectTargets, visibleProjects,
     applyProjectSelection, name, prompt, executionMode, preset, selectRecurrencePreset, time, startDate,
@@ -84,18 +85,23 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
   const promptInvalid = () => !prompt().trim() && (touchedPrompt() || prompt().length > 0)
   const advancedRuleInvalid = () =>
     preset() === "custom" && !advancedRule().text.trim() && (touchedAdvancedRule() || advancedRule().authored)
-  const hasInteracted = () =>
-    touchedName() ||
-    touchedPrompt() ||
-    touchedAdvancedRule() ||
-    name().length > 0 ||
-    prompt().length > 0 ||
-    !calendarComplete() ||
-    editDirty()
   const activeBlockerMessage = createMemo(() => {
     const first = validationBlockers()[0]
     if (!first) return undefined
-    if (!creating() || hasInteracted()) return t(BLOCKER_MESSAGE_KEYS[first])
+    if (
+      shouldShowAutomationBlocker({
+        creating: creating(),
+        touchedName: touchedName(),
+        touchedPrompt: touchedPrompt(),
+        touchedAdvancedRule: touchedAdvancedRule(),
+        name: name(),
+        prompt: prompt(),
+        calendarComplete: calendarComplete(),
+        formDirty: formDirty(),
+      })
+    ) {
+      return t(BLOCKER_MESSAGE_KEYS[first])
+    }
     return undefined
   })
   const staticCanSubmit = () =>

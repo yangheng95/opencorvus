@@ -4,6 +4,7 @@ import {
   canonicalAutomationDraft,
   canSubmitAutomationDraft,
   isAutomationEditDirty,
+  shouldShowAutomationBlocker,
   type AutomationEditDraftSnapshot,
 } from "../src/components/settings/scheduled-automations/draft"
 
@@ -98,5 +99,27 @@ describe("scheduled automation edit dirty tracking", () => {
     }
     expect(canSubmitAutomationDraft({ ...input, dirty: false })).toBe(false)
     expect(canSubmitAutomationDraft({ ...input, dirty: true })).toBe(true)
+  })
+
+  test("reveals create validation blockers only after user interaction while keeping edit blockers immediate", () => {
+    const pristineCreate = {
+      creating: true,
+      touchedName: false,
+      touchedPrompt: false,
+      touchedAdvancedRule: false,
+      name: "",
+      prompt: "",
+      calendarComplete: true,
+      formDirty: false,
+    }
+    expect(shouldShowAutomationBlocker(pristineCreate)).toBe(false)
+    expect(shouldShowAutomationBlocker({ ...pristineCreate, formDirty: true })).toBe(true)
+    expect(shouldShowAutomationBlocker({ ...pristineCreate, touchedName: true })).toBe(true)
+    expect(shouldShowAutomationBlocker({ ...pristineCreate, touchedPrompt: true })).toBe(true)
+    expect(shouldShowAutomationBlocker({ ...pristineCreate, touchedAdvancedRule: true })).toBe(true)
+    expect(shouldShowAutomationBlocker({ ...pristineCreate, name: "Daily" })).toBe(true)
+    expect(shouldShowAutomationBlocker({ ...pristineCreate, prompt: "Summarize" })).toBe(true)
+    expect(shouldShowAutomationBlocker({ ...pristineCreate, calendarComplete: false })).toBe(true)
+    expect(shouldShowAutomationBlocker({ ...pristineCreate, creating: false })).toBe(true)
   })
 })

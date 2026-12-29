@@ -210,6 +210,7 @@ export interface ScheduledAutomationsController {
   showForm: Accessor<boolean>
   creating: Accessor<boolean>
   editDirty: Accessor<boolean>
+  formDirty: Accessor<boolean>
   displayedError: Accessor<AutomationError | null>
   initialLoadError: Accessor<AutomationError | null>
   feedbackRetryPending: Accessor<boolean>
