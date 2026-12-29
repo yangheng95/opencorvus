@@ -17,7 +17,7 @@ import { WorktreeOwnershipCriticalSection } from "@/worktree/ownership-critical-
 import { awaitWithAbort } from "@/util/abort"
 import { SessionPromptOwner } from "./owner"
 import { Database } from "@/storage/db"
-import { BusyError } from "../message-mutations"
+import { BusyError } from "../busy-error"
 
 export const IDLE_CHAT_LIMITS = { prompts: 8, messageReceipts: 128 } as const
 export type ResultMode = DirectoryResultMode

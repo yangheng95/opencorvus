@@ -4,6 +4,9 @@ import { Context } from "@/util/context"
 import { SessionPromptState } from "./prompt/state"
 import { HostProcessingFaultError } from "@/llm/host-fault"
 import { SessionPromptOwner } from "./prompt/owner"
+import { BusyError, type BusyErrorReason } from "./busy-error"
+
+export { BusyError, type BusyErrorReason }
 
 /** Explicit mutation refusal. Keep the detailed reason in host diagnostics only. */
 export class ImmutableContentError extends HostProcessingFaultError {
@@ -109,29 +112,4 @@ export function assertMutationOwner(
     return
   }
   if (external || execution?.sessionID === sessionID) assertPromptIdle(db, sessionID, observed)
-}
-
-export type BusyErrorReason = "active" | "live_peer_standby"
-
-export class BusyError extends Error {
-  readonly reason: BusyErrorReason
-  readonly ownerPid?: number
-
-  constructor(
-    public readonly sessionID: string,
-    options?: {
-      reason?: BusyErrorReason
-      ownerPid?: number
-    },
-  ) {
-    const reason = options?.reason ?? "active"
-    const ownerPid = options?.ownerPid
-    super(
-      reason === "live_peer_standby"
-        ? `Session ${sessionID} is held in idle standby by another live OpenCorvus process${ownerPid ? ` (PID ${ownerPid})` : ""}`
-        : `Session ${sessionID} is busy`,
-    )
-    this.reason = reason
-    this.ownerPid = ownerPid
-  }
 }
