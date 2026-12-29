@@ -745,12 +745,14 @@ export declare const BrowserOperatorPage: z.ZodObject<{
     tabId: z.ZodString;
     url: z.ZodString;
     title: z.ZodString;
+    navigation: z.ZodOptional<z.ZodNumber>;
 }, z.core.$strict>;
 export declare const BrowserDevToolsSnapshot: z.ZodObject<{
     sessionId: z.ZodString;
     tabId: z.ZodString;
     url: z.ZodString;
     title: z.ZodString;
+    navigation: z.ZodOptional<z.ZodNumber>;
     console: z.ZodArray<z.ZodObject<{
         level: z.ZodEnum<{
             error: "error";
@@ -808,6 +810,7 @@ export declare const BrowserInspectResult: z.ZodObject<{
     tabId: z.ZodString;
     url: z.ZodString;
     title: z.ZodString;
+    navigation: z.ZodOptional<z.ZodNumber>;
     found: z.ZodBoolean;
     element: z.ZodOptional<z.ZodObject<{
         tag: z.ZodString;
@@ -1116,6 +1119,7 @@ export declare const BrowserScreencastFrame: z.ZodObject<{
     url: z.ZodString;
     title: z.ZodString;
     timestamp: z.ZodNumber;
+    navigation: z.ZodOptional<z.ZodNumber>;
 }, z.core.$strict>;
 export interface BrowserScreencastFrameEvent {
     type: "event";
