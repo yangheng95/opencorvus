@@ -449,8 +449,10 @@ export function WorkLedgerRoutes() {
               },
             },
           },
+          ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         c.header("X-Accel-Buffering", "no")
         c.header("X-Content-Type-Options", "nosniff")

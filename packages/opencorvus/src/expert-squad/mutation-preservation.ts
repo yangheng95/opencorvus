@@ -430,6 +430,9 @@ export async function inspectExpertSquadMutationPreservation(input: {
     const bytes = Buffer.from(JSON.stringify(occurrence), "utf8")
     const offset = input.byteOffset ?? 0
     if (!Number.isSafeInteger(offset) || offset < 0) throw new Error("Invalid preservation byte offset")
+    if (offset > bytes.length || (bytes.length > 0 && offset === bytes.length)) {
+      throw new Error(`Invalid preservation byte offset ${offset}: exceeds evidence length ${bytes.length}`)
+    }
     const end = Math.min(bytes.length, offset + 4096)
     return {
       occurrenceID: input.occurrenceID,

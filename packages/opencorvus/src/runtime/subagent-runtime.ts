@@ -438,4 +438,47 @@ export namespace SubagentRuntime {
   export const waitManagedRuns = managed.waitManagedRuns
   export const bindManagedRunConsumption = managed.bindManagedRunConsumption
   export const cancelManagedRun = managed.cancelManagedRun
+
+  /**
+   * Cancels all running managed child subagent sessions owned by `parentSessionID`
+   * recursively (descendants first) so explicit `stopBackground: true` aborts
+   * terminate detached background subagents alongside background commands and shells.
+   */
+  export async function cancelRunningManagedRunsForParent(input: {
+    readonly parentSessionID: string
+    readonly reason: string
+    readonly cancellation?: Partial<ExecutionCancellationOrigin>
+  }): Promise<void> {
+    const children = managed.listRunningManagedRunsForParent(input.parentSessionID)
+    if (children.length === 0) return
+    await Promise.allSettled(
+      children.map(async (child) => {
+        await cancelRunningManagedRunsForParent({
+          parentSessionID: child.sessionID,
+          reason: input.reason,
+          cancellation: input.cancellation,
+        })
+        if (child.local) {
+          await managed.cancelManagedRun({
+            parentSessionID: input.parentSessionID,
+            sessionID: child.sessionID,
+            reason: input.reason,
+            cancellation: input.cancellation,
+          })
+          return
+        }
+        const session = await Session.get(child.sessionID).catch(() => undefined)
+        if (!session) return
+        const origin = createExecutionCancellationOrigin({
+          actor: input.cancellation?.actor ?? "user",
+          source: input.cancellation?.source ?? "session.abort",
+          surface: input.cancellation?.surface ?? "api",
+          reason: input.reason,
+          targetSessionID: session.id,
+          ...(input.cancellation?.requestID ? { requestID: input.cancellation.requestID } : {}),
+        })
+        await defaultCancelSession({ session, origin })
+      }),
+    )
+  }
 }

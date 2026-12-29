@@ -71,6 +71,7 @@ export async function installPayloadPackageSource(input: {
   loaded: ExpertSquadRegistry.EmbeddedPackage
   installationScope: ExpertSquadPackageLocations.InstallationScope
   expectedCurrentPackageDigest?: string
+  beforeReplace?: (loaded: ExpertSquadRegistry.LoadedPackage) => Promise<void>
 }): Promise<PackageMutationReceipt> {
   const sourceRoot = await Global.createTemporaryDirectory("expert-squad-payload-")
   try {
@@ -81,6 +82,7 @@ export async function installPayloadPackageSource(input: {
       installationScope: input.installationScope,
       expectedCurrentPackageDigest: input.expectedCurrentPackageDigest,
       allowUnchangedSameBytes: true,
+      beforeReplace: input.beforeReplace,
     })
   } finally {
     await rm(sourceRoot, { recursive: true, force: true })

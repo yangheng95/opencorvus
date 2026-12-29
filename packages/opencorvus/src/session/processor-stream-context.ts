@@ -29,6 +29,7 @@ export interface StreamContext extends BatchContext {
   streamParts: ReturnType<typeof createProcessorStreamParts>
   wireTools: ReturnType<typeof projectWireToolsForStream>
   stagedCalls: ReturnType<typeof createStagedCalls>["stagedCalls"]
+  retireStagedPhase1Calls: ReturnType<typeof createStagedCalls>["retireStagedPhase1Calls"]
   options?: { beforeRequest(request: LLM.PreparedRequest): Promise<boolean> }
   admit(): Promise<void> | undefined
   activePhase1ToolAdmission: Admission

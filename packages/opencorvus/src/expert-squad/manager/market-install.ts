@@ -28,6 +28,7 @@ export async function updatePackage(input: {
   installationScope: ExpertSquadPackageLocations.InstallationScope
   source: PackageUpdateClient.Source
   expectedCurrentPackageDigest: string
+  beforeReplace?: (loaded: ExpertSquadRegistry.LoadedPackage) => Promise<void>
 }): Promise<UpdateResult> {
   const id = ExpertSquadRegistry.parseID(input.id, "expert squad update id")
   if (input.source === "builtin") {
@@ -40,6 +41,7 @@ export async function updatePackage(input: {
       loaded,
       installationScope: input.installationScope,
       expectedCurrentPackageDigest: input.expectedCurrentPackageDigest,
+      beforeReplace: input.beforeReplace,
     })
     return { receipt, source: input.source }
   }
@@ -53,13 +55,20 @@ export async function updatePackage(input: {
     expectedCurrentPackageDigest: input.expectedCurrentPackageDigest,
     expectedID: id,
     expectedVersion: archive.version,
+    beforeReplace: input.beforeReplace,
   })
   return { receipt: result, source: input.source }
 }
 
 const obsoleteRepairsInFlight = new Map<string, Promise<PackageMutationReceipt | undefined>>()
 
-export async function repairObsoleteBundledPackages(input: { projectDirectory: string }) {
+export async function repairObsoleteBundledPackages(input: {
+  projectDirectory: string
+  beforeReplace?: (
+    loaded: ExpertSquadRegistry.LoadedPackage,
+    target: { id: string; installationScope: ExpertSquadPackageLocations.InstallationScope },
+  ) => Promise<void>
+}) {
   const repaired: PackageMutationReceipt[] = []
   const failures: Array<{ id: string; installationScope: "project" | "global"; message: string }> = []
   const inventory = await ExpertSquadRegistry.discoverAvailableIdentities(input.projectDirectory, {
@@ -98,6 +107,13 @@ export async function repairObsoleteBundledPackages(input: { projectDirectory: s
             installationScope: identity.location,
             source: "builtin",
             expectedCurrentPackageDigest: before.packageDigest,
+            beforeReplace: input.beforeReplace
+              ? (loaded) =>
+                  input.beforeReplace!(loaded, {
+                    id: identity.id,
+                    installationScope: identity.location,
+                  })
+              : undefined,
           })
           return result.receipt
         })()

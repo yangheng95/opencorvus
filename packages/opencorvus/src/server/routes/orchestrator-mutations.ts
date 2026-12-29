@@ -161,7 +161,7 @@ export function orchestratorMutations() {
           ...errors(400, 404),
           409: namedErrorResponse(
             "Task project or stale Delivery Slice revision conflict",
-            "TaskProjectMismatchError",
+            "TaskGlobalProjectBindingError",
             "GoalRevisionConflictError",
           ),
         },
@@ -187,7 +187,7 @@ export function orchestratorMutations() {
           ...errors(400, 404),
           409: namedErrorResponse(
             "Task project or stale Delivery Slice revision conflict",
-            "TaskProjectMismatchError",
+            "TaskGlobalProjectBindingError",
             "GoalRevisionConflictError",
           ),
         },

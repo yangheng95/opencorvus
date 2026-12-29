@@ -16,13 +16,31 @@ export const ExpertSquadPackageError = NamedError.create(
   }),
 )
 
-export const MutationRecoveryQuery = z.object({
-  id: ExpertSquadIDSchema,
-  installationScope: ExpertSquadPackageLocations.InstallationScopeSchema,
-  occurrenceID: z.string().uuid().optional(),
-  cursor: z.string().uuid().optional(),
-  byteOffset: decimalCursor(z.number().int().min(0).default(0)),
-})
+export const MutationRecoveryQuery = z
+  .object({
+    id: ExpertSquadIDSchema,
+    installationScope: ExpertSquadPackageLocations.InstallationScopeSchema,
+    occurrenceID: z.string().uuid().optional(),
+    cursor: z.string().uuid().optional(),
+    byteOffset: decimalCursor(z.number().int().min(0)).optional(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.byteOffset !== undefined && value.occurrenceID === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["byteOffset"],
+        message: "byteOffset requires occurrenceID",
+      })
+    }
+    if (value.occurrenceID !== undefined && value.cursor !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["cursor"],
+        message: "cursor cannot be combined with occurrenceID",
+      })
+    }
+  })
 export const MutationRecoveryResponse = z.union([
   z.object({
     entries: z.array(

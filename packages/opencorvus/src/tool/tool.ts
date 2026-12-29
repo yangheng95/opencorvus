@@ -91,6 +91,8 @@ export namespace Tool {
         output: string
         /** Producer-owned summary for oversized structured results. Consumed before delivery. */
         summarize?: Truncate.Options["summarize"]
+        /** Logical line count when output escapes inner newlines (e.g. shell JSON receipts). */
+        logicalLines?: number
         /** Producer-dropped prefix bytes before truncation so recovery hints stay factual. */
         earlierDroppedBytes?: number
         /** Host-only paths from completed reads, consumed after the outer preview. */
@@ -185,6 +187,7 @@ export namespace Tool {
                 direction: toolInfo.previewDirection,
                 maxBytes: toolInfo.previewMaxBytes,
                 samplePath: toolInfo.previewSamplePath,
+                ...(typeof result.logicalLines === "number" ? { logicalLines: result.logicalLines } : {}),
                 ...(earlierDroppedBytes !== undefined ? { earlierDroppedBytes } : {}),
               },
               ctx.executionSurface,
@@ -214,6 +217,7 @@ export namespace Tool {
             result = { ...result, ...preview }
           }
           if (result.summarize) delete result.summarize
+          if (result.logicalLines !== undefined) delete result.logicalLines
           if (result.earlierDroppedBytes !== undefined) delete result.earlierDroppedBytes
           if (!script && result.observedFiles && InstructionPrompt.carriesFileInstructions(id)) {
             const delivered = await InstructionPrompt.deliver(ctx, result.observedFiles, result.output)

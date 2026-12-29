@@ -31,7 +31,7 @@ import { canonicalToolPartTimeCreated } from "./tool-part-facts"
 import type { SessionProcessor } from "./processor"
 import { ProcessorConvergenceError, log } from "./processor-parts"
 
-const CHECKPOINT_OWNED_MUTATING_TOOLS = new Set(["write", "edit", "apply_patch"])
+export const CHECKPOINT_OWNED_MUTATING_TOOLS = new Set(["write", "edit", "apply_patch"])
 const PRE_EXECUTION_REJECTION_ERROR_NAMES = new Set([
   "PermissionRejectedError",
   "PermissionCorrectedError",

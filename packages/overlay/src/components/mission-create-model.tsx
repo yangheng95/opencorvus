@@ -325,7 +325,13 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     setSubmitting(false)
     invalidateSquads()
     if (title() || request()) return
-    changeProject(directories.includes(props.defaultProjectDirectory) ? props.defaultProjectDirectory : directories[0] ?? "")
+    const nextDirectory = directories.includes(props.defaultProjectDirectory)
+      ? props.defaultProjectDirectory
+      : (directories[0] ?? "")
+    if (!hasUnsavedChanges()) {
+      initialProjectDirectory = nextDirectory
+    }
+    changeProject(nextDirectory)
   }))
 
   const marketSource = createMemo(() => {

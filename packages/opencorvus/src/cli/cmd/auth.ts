@@ -12,6 +12,7 @@ import z from "zod"
 import type { Config } from "../../config/config"
 import type { Hooks } from "@opencorvus-ai/plugin"
 import { entries } from "@/util/object"
+import { findDuplicateJsonObjectKey } from "@/server/json-duplicate-key"
 
 type PluginAuth = NonNullable<Hooks["auth"]>
 type AuthPromptRuntime = Pick<typeof prompts, "select" | "text" | "password" | "isCancel" | "log" | "spinner" | "outro">
@@ -553,6 +554,15 @@ const AuthExportCommand = cmd({
  */
 export async function parseAuthImportPayload(raw: string) {
   const { Auth } = await import("../../auth")
+  const duplicateKey = findDuplicateJsonObjectKey(raw)
+  if (duplicateKey !== undefined) {
+    throw new CliInputError({
+      message: local(
+        `Invalid credentials JSON: duplicate object key ${JSON.stringify(duplicateKey)}`,
+        `凭据 JSON 无效：存在重复对象键 ${JSON.stringify(duplicateKey)}`,
+      ),
+    })
+  }
   let decoded: unknown
   try {
     decoded = JSON.parse(raw)
@@ -605,11 +615,12 @@ const AuthImportCommand = cmd({
     }),
   async handler(args) {
     const { Auth } = await import("../../auth")
+    const { decodeUtf8Text } = await import("@opencorvus-ai/util/text-decoding")
     const prompts = await import("@clack/prompts")
-    let raw: string
+    let bytes: Uint8Array
     if (args.file) {
       try {
-        raw = await fs.readFile(args.file, "utf8")
+        bytes = await fs.readFile(args.file)
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error)
         throw new CliInputError(
@@ -623,7 +634,26 @@ const AuthImportCommand = cmd({
         )
       }
     } else {
-      raw = await new Response(Bun.stdin.stream()).text()
+      bytes = new Uint8Array(await new Response(Bun.stdin.stream()).arrayBuffer())
+    }
+    let raw: string
+    try {
+      raw = decodeUtf8Text(bytes)
+    } catch (error) {
+      throw new CliInputError(
+        {
+          message: args.file
+            ? local(
+                `Invalid credentials file ${args.file}: input is not valid UTF-8 text`,
+                `凭据文件 ${args.file} 无效：输入不是有效的 UTF-8 文本`,
+              )
+            : local(
+                "Invalid credentials stdin: input is not valid UTF-8 text",
+                "标准输入凭据无效：输入不是有效的 UTF-8 文本",
+              ),
+        },
+        { cause: error },
+      )
     }
     const parsed = await parseAuthImportPayload(raw)
     const importedCount = await Auth.setMany(parsed)

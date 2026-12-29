@@ -3,7 +3,7 @@ import { ExpertSquadPackageLocations } from "@/expert-squad/locations"
 import { Instance } from "@/project/instance"
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
-import { validator } from "@/server/validator"
+import { validateEmptyOptionalJsonBody, validator } from "@/server/validator"
 import { HttpEmptyQuery } from "../query-schema"
 import z from "zod"
 import { AuthReadUnavailableResponse, errors, badRequestOrNamedErrorResponse, namedErrorResponse } from "../error"
@@ -33,7 +33,7 @@ import {
 import {
   packageRoute,
   packageConfiguration,
-  assertEmptyJsonBody,
+  assertReplacementSkillMountsCompatible,
   replacePackageReferences,
 } from "./squad-route-operations"
 
@@ -225,12 +225,19 @@ export function squadUpdates() {
         },
       }),
       validator("query", HttpEmptyQuery),
+      validateEmptyOptionalJsonBody,
       async (c) => {
-        await assertEmptyJsonBody(c.req, "Expert squad bundled repair")
         return c.json(
           await packageRoute(() =>
             ExpertSquadPackageManager.repairObsoleteBundledPackages({
               projectDirectory: Instance.project.worktree,
+              beforeReplace: (loaded, target) =>
+                assertReplacementSkillMountsCompatible({
+                  id: loaded.id,
+                  installationScope: target.installationScope,
+                  projectDirectory: Instance.project.worktree,
+                  manifest: loaded.manifest,
+                }),
             }),
           ),
         )
@@ -249,7 +256,11 @@ export function squadUpdates() {
             content: { "application/json": { schema: resolver(UpdateResult) } },
           },
           400: badRequestOrNamedErrorResponse("Expert squad update rejected", "ExpertSquadPackageError"),
-          409: namedErrorResponse("Expert squad package changed", "ExpertSquadPackageMutationConflictError"),
+          409: namedErrorResponse(
+            "Expert squad package changed or conflicts with mounted skills",
+            "ExpertSquadPackageMutationConflictError",
+            "ExpertSquadReplacementSkillMountConflictError",
+          ),
         },
       }),
       validator("query", HttpEmptyQuery),
@@ -264,6 +275,13 @@ export function squadUpdates() {
               installationScope: input.installationScope,
               source: input.source,
               expectedCurrentPackageDigest: input.expectedCurrentPackageDigest,
+              beforeReplace: (loaded) =>
+                assertReplacementSkillMountsCompatible({
+                  id: loaded.id,
+                  installationScope: input.installationScope,
+                  projectDirectory: Instance.project.worktree,
+                  manifest: loaded.manifest,
+                }),
             }),
           ),
         )
@@ -281,16 +299,22 @@ export function squadUpdates() {
             description: "Preserved mutation evidence",
             content: { "application/json": { schema: resolver(MutationRecoveryResponse) } },
           },
-          ...errors(400, 404),
+          400: badRequestOrNamedErrorResponse(
+            "Invalid mutation recovery query or byte offset",
+            "ExpertSquadPackageError",
+          ),
+          ...errors(404),
         },
       }),
       validator("query", MutationRecoveryQuery),
       async (c) =>
         c.json(
-          await ExpertSquadPackageManager.inspectMutationRecovery({
-            ...c.req.valid("query"),
-            projectDirectory: Instance.project.worktree,
-          }),
+          await packageRoute(() =>
+            ExpertSquadPackageManager.inspectMutationRecovery({
+              ...c.req.valid("query"),
+              projectDirectory: Instance.project.worktree,
+            }),
+          ),
         ),
     )
     .post(

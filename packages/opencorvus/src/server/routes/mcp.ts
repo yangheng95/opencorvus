@@ -423,6 +423,10 @@ export const McpRoutes = lazy(() => {
               "Invalid external MCP import request or unavailable target",
               "McpDiscoveryTargetNotFoundError",
             ),
+            409: namedErrorResponse(
+              "External MCP discovery target changed since scan",
+              "McpDiscoveryTargetChangedError",
+            ),
           },
         }),
         validator("query", HttpEmptyQuery),
@@ -431,7 +435,10 @@ export const McpRoutes = lazy(() => {
           try {
             return c.json(await McpDiscovery.importItems({ scope: "project", request: c.req.valid("json") }))
           } catch (error) {
-            if (McpDiscovery.TargetChangedError.isInstance(error) || McpDiscovery.TargetNotFoundError.isInstance(error)) {
+            if (McpDiscovery.TargetChangedError.isInstance(error)) {
+              return c.json(error.toObject(), 409)
+            }
+            if (McpDiscovery.TargetNotFoundError.isInstance(error)) {
               return c.json(error.toObject(), 400)
             }
             throw error

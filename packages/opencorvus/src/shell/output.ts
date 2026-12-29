@@ -310,7 +310,7 @@ export class ShellOutputAccumulator {
     }
   }
 
-  async readFullResult(): Promise<{ text: string; droppedBytes: number }> {
+  async readFullStreams(): Promise<{ stdout: string; stderr: string; droppedBytes: number }> {
     if (!this.ended) this.end()
     const readStream = async (name: "stdout" | "stderr") => {
       const value = this.streams[name]
@@ -335,10 +335,33 @@ export class ShellOutputAccumulator {
     }
     try {
       const [stdout, stderr] = await Promise.all([readStream("stdout"), readStream("stderr")])
-      const text = stdout.text || stderr.text ? JSON.stringify({ stdout: stdout.text, stderr: stderr.text }, null, 2) : ""
-      return { text, droppedBytes: stdout.droppedBytes + stderr.droppedBytes }
+      return {
+        stdout: stdout.text,
+        stderr: stderr.text,
+        droppedBytes: stdout.droppedBytes + stderr.droppedBytes,
+      }
     } finally {
       await this.cleanupSpill()
+    }
+  }
+
+  async readFullResult(): Promise<{ text: string; droppedBytes: number }> {
+    const { stdout, stderr, droppedBytes } = await this.readFullStreams()
+    const text = stdout || stderr ? JSON.stringify({ stdout, stderr }, null, 2) : ""
+    return { text, droppedBytes }
+  }
+
+  get streamsResult(): { stdout: string; stderr: string } {
+    const formatStream = (name: "stdout" | "stderr") => {
+      const s = this.streams[name]
+      const text = this.renderStreamText(s)
+      return s.droppedBytes > 0
+        ? `[... ${s.droppedBytes} bytes truncated from earlier ${name} ...]\n${text}`
+        : text
+    }
+    return {
+      stdout: formatStream("stdout"),
+      stderr: formatStream("stderr"),
     }
   }
 
@@ -353,15 +376,7 @@ export class ShellOutputAccumulator {
   }
 
   get result(): string {
-    const formatStream = (name: "stdout" | "stderr") => {
-      const s = this.streams[name]
-      const text = this.renderStreamText(s)
-      return s.droppedBytes > 0
-        ? `[... ${s.droppedBytes} bytes truncated from earlier ${name} ...]\n${text}`
-        : text
-    }
-    const stdout = formatStream("stdout")
-    const stderr = formatStream("stderr")
+    const { stdout, stderr } = this.streamsResult
     return stdout || stderr ? JSON.stringify({ stdout, stderr }, null, 2) : ""
   }
 }

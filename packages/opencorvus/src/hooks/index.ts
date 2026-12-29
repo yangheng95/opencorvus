@@ -512,7 +512,8 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
         ? (out.stopControl as StopHookControlOutput)
         : undefined
     const appendFeedback = (text: string) => {
-      projectFeedback(`<hook-feedback hook="${escapeHtml(hookName)}">\n${text}\n</hook-feedback>`)
+      const safeText = ProviderError.redactSensitiveProviderText(text)
+      projectFeedback(`<hook-feedback hook="${escapeHtml(hookName)}">\n${safeText}\n</hook-feedback>`)
     }
 
     const handleHookBlock = (reason: string, causeClass: DeclarativeHookBlockCauseClass = "policy"): "recorded" | "observed" => {

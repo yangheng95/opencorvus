@@ -19,8 +19,8 @@ import { updateGlobalConfigPatchAtomic } from "@/config/update-global"
 import { BASE_EXPERT_SQUAD_ID } from "@/expert-squad/builtin"
 import { ExpertSquadIDSchema } from "@/expert-squad/id"
 import { taskPackageRevisionForSession } from "@/engine/task-package-projection"
-import { findDuplicateJsonObjectKey } from "../json-duplicate-key"
-import { ExpertSquadPackageError, CatalogQuery, ReleasePayloadInput } from "./squad-route-contracts"
+import { NotFoundError } from "@/storage/db"
+import { ExpertSquadPackageError, CatalogQuery } from "./squad-route-contracts"
 
 export async function resolvedCatalog(query: z.output<typeof CatalogQuery>) {
   if (query.sessionID !== undefined) await assertActiveProjectSession(query.sessionID)
@@ -42,7 +42,7 @@ export async function packageRoute<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run()
   } catch (error) {
-    if (Auth.findReadError(error)) throw error
+    if (Auth.findReadError(error) || error instanceof NotFoundError) throw error
     if (
       error instanceof ExpertSquadPackageError ||
       error instanceof ExpertSquadCatalogCursorInvalidError ||
@@ -204,38 +204,4 @@ export async function replacePackageReferences(input: {
     })
   }
   return replaced
-}
-
-export async function assertEmptyJsonBody(
-  input: {
-    header: (name: string) => string | undefined
-    text: () => Promise<string>
-  },
-  label = "Expert squad payload release",
-) {
-  const raw = (await input.text()).trim()
-  if (raw.length === 0) return
-  const duplicateKey = findDuplicateJsonObjectKey(raw)
-  if (duplicateKey !== undefined) {
-    throw new ExpertSquadPackageError({
-      message: `${label} rejected duplicate JSON object key at "${duplicateKey}"`,
-    })
-  }
-  let body: unknown
-  try {
-    body = JSON.parse(raw)
-  } catch (error) {
-    throw new ExpertSquadPackageError(
-      {
-        message: `${label} requires an empty body or valid empty JSON object`,
-      },
-      { cause: error },
-    )
-  }
-  const parsed = ReleasePayloadInput.safeParse(body)
-  if (!parsed.success) {
-    throw new ExpertSquadPackageError({
-      message: `${label} does not accept request body fields`,
-    })
-  }
 }

@@ -11,6 +11,7 @@ import { waitForBackgroundReadiness } from "@/shell/timeout"
 import { ProcessOutput } from "@/shell/process-output"
 import type { Tool } from "./tool"
 import type { ToolExecutionDeadline } from "./execution-deadline"
+import { prepareShellToolOutput } from "./bash-command"
 
 export interface ExecuteBashPtyInput {
   deadline: ToolExecutionDeadline
@@ -223,7 +224,7 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
     }
     if (ptyExited || termination) await disposePty()
     if (ptyExited) liveOutput.end()
-    const capturedResult = liveOutput.result
+    const capturedStreams = liveOutput.streamsResult
     const capturedBytes = liveOutput.outputBytes
     if (!ptyExited) {
       handedOffToBackground = true
@@ -244,13 +245,18 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
         ]
     if (termination === "timeout") metaLines.push("background PTY exceeded lease before readiness window")
     if (termination === "cancelled") metaLines.push("background PTY aborted before readiness window")
-    const formatted = shellResultOutput(capturedResult, ptyExited ? ptyExitCode : null, metaLines)
+    const prepared = prepareShellToolOutput({
+      stdout: capturedStreams.stdout,
+      stderr: capturedStreams.stderr,
+      exitCode: ptyExited ? ptyExitCode : null,
+      details: metaLines,
+    })
     return {
       title: description,
       metadata: {
         refused: false as boolean,
         command,
-        output: shellMetadataOutput(formatted),
+        output: shellMetadataOutput(prepared.output),
         output_bytes: capturedBytes,
         exit: ptyExited ? ptyExitCode : null,
         ...(termination && { termination }),
@@ -262,7 +268,9 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
         shell_id: null as string | null,
         description,
       },
-      output: formatted,
+      output: prepared.output,
+      logicalLines: prepared.logicalLines,
+      summarize: prepared.summarize,
     }
   }
 
@@ -280,16 +288,21 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
         `background process lease timeout: ${backgroundLease} ms`,
         `use the 'process' tool with action='output' (wait_ms), action='input' (stdin/keystrokes), or action='stop' and process_id='${bgID}'`,
       ]
-      const capturedResult = liveOutput.result
+      const capturedStreams = liveOutput.streamsResult
       const capturedBytes = liveOutput.outputBytes
       liveOutput.detach()
-      const formatted = shellResultOutput(capturedResult, null, yieldMeta)
+      const prepared = prepareShellToolOutput({
+        stdout: capturedStreams.stdout,
+        stderr: capturedStreams.stderr,
+        exitCode: null,
+        details: yieldMeta,
+      })
       return {
         title: description,
         metadata: {
           refused: false as boolean,
           command,
-          output: shellMetadataOutput(formatted),
+          output: shellMetadataOutput(prepared.output),
           output_bytes: capturedBytes,
           exit: null as number | null,
           pid: ptyInfo.pid ?? null,
@@ -300,24 +313,32 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
           shell_id: null as string | null,
           description,
         },
-        output: formatted,
+        output: prepared.output,
+        logicalLines: prepared.logicalLines,
+        summarize: prepared.summarize,
       }
     }
 
     if (!ptyExited) termination = deadline.signal.reason === deadline.timeoutReason ? "timeout" : "cancelled"
     await disposePty()
     liveOutput.end()
-    const captured = await liveOutput.readFullResult()
+    const captured = await liveOutput.readFullStreams()
     const metaLines: string[] = ["tty: true (xterm-256color)"]
     if (termination === "timeout") metaLines.push("PTY command exceeded its deadline before handoff")
     if (termination === "cancelled") metaLines.push("User aborted the command")
-    const formatted = shellResultOutput(captured.text, ptyExitCode, metaLines)
+    const prepared = prepareShellToolOutput({
+      stdout: captured.stdout,
+      stderr: captured.stderr,
+      exitCode: ptyExitCode,
+      details: metaLines,
+      earlierDroppedBytes: captured.droppedBytes > 0 ? captured.droppedBytes : undefined,
+    })
     return {
       title: description,
       metadata: {
         refused: false as boolean,
         command,
-        output: shellMetadataOutput(formatted),
+        output: shellMetadataOutput(prepared.output),
         output_bytes: liveOutput.outputBytes,
         exit: ptyExitCode,
         ...(termination && { termination }),
@@ -330,7 +351,9 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
         description,
       },
       ...(captured.droppedBytes > 0 ? { earlierDroppedBytes: captured.droppedBytes } : {}),
-      output: formatted,
+      output: prepared.output,
+      logicalLines: prepared.logicalLines,
+      summarize: prepared.summarize,
     }
   }
 
@@ -348,17 +371,23 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
     await disposePty()
   }
   liveOutput.end()
-  const captured = await liveOutput.readFullResult()
+  const captured = await liveOutput.readFullStreams()
   const ptyMeta: string[] = ["tty: true (xterm-256color)"]
   if (termination === "timeout") ptyMeta.push(`bash tool terminated PTY command after exceeding timeout ${timeout} ms`)
   if (termination === "cancelled") ptyMeta.push("User aborted the command")
-  const formatted = shellResultOutput(captured.text, ptyExitCode, ptyMeta)
+  const prepared = prepareShellToolOutput({
+    stdout: captured.stdout,
+    stderr: captured.stderr,
+    exitCode: ptyExitCode,
+    details: ptyMeta,
+    earlierDroppedBytes: captured.droppedBytes > 0 ? captured.droppedBytes : undefined,
+  })
   return {
     title: description,
     metadata: {
       refused: false as boolean,
       command,
-      output: shellMetadataOutput(formatted),
+      output: shellMetadataOutput(prepared.output),
       output_bytes: liveOutput.outputBytes,
       exit: ptyExitCode,
       ...(termination && { termination }),
@@ -371,6 +400,8 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
       description,
     },
     ...(captured.droppedBytes > 0 ? { earlierDroppedBytes: captured.droppedBytes } : {}),
-    output: formatted,
+    output: prepared.output,
+    logicalLines: prepared.logicalLines,
+    summarize: prepared.summarize,
   }
 }

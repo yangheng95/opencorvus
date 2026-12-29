@@ -30,6 +30,19 @@ export function base(raw: string) {
   return raw.replace(/\/+$/, "")
 }
 
+export function httpWebhookUrl(raw: string): string | undefined {
+  const trimmed = raw.trim()
+  if (!trimmed) return undefined
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    return undefined
+  }
+  if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || !parsed.hostname) return undefined
+  return parsed.toString()
+}
+
 export function setBoundedMapEntry<K, V>(map: Map<K, V>, key: K, value: V, maxSize: number): void {
   if (map.has(key)) map.delete(key)
   map.set(key, value)

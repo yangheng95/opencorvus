@@ -1,5 +1,8 @@
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
+import { validator } from "@/server/validator"
+import { errors } from "../error"
+import { HttpEmptyQuery } from "../query-schema"
 import { sseEncodingResponses, createSerializedSSEWriter, streamGlobalSSE } from "../sse"
 import z from "zod"
 import { BusEvent } from "@/bus/bus-event"
@@ -131,8 +134,10 @@ export function GlobalEventRoutes() {
               },
             },
           },
+          ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         log.info("global event connected")
         c.header("X-Accel-Buffering", "no")

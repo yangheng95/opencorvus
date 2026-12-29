@@ -15667,9 +15667,14 @@ export type EventSubscribeData = {
 
 export type EventSubscribeErrors = {
   /**
-   * Invalid project directory selector
+   * Bad request
    */
-  400: InvalidDirectoryError | ProjectDirectoryIntegrityError | ProjectGitDiscoveryError | DirectoryRequiredError
+  400:
+    | BadRequestError
+    | InvalidDirectoryError
+    | ProjectDirectoryIntegrityError
+    | ProjectGitDiscoveryError
+    | DirectoryRequiredError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -19218,10 +19223,16 @@ export type ExpertSquadMutationRecoveryData = {
 
 export type ExpertSquadMutationRecoveryErrors = {
   /**
-   * Bad request
+   * Invalid mutation recovery query or byte offset
    */
   400:
     | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ExpertSquadPackageError"
+      }
     | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
@@ -20044,14 +20055,21 @@ export type ExpertSquadUpdateErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * Expert squad package changed
+   * Expert squad package changed or conflicts with mounted skills
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "ExpertSquadPackageMutationConflictError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ExpertSquadPackageMutationConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ExpertSquadReplacementSkillMountConflictError"
+      }
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -26615,6 +26633,10 @@ export type GlobalEventData = {
 
 export type GlobalEventErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
@@ -26652,6 +26674,10 @@ export type GlobalHealthData = {
 }
 
 export type GlobalHealthErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -26794,6 +26820,15 @@ export type GlobalMcpDiscoveryImportErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * External MCP discovery target changed since scan
+   */
+  409: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "McpDiscoveryTargetChangedError"
+  }
 }
 
 export type GlobalMcpDiscoveryImportError = GlobalMcpDiscoveryImportErrors[keyof GlobalMcpDiscoveryImportErrors]
@@ -27430,6 +27465,9 @@ export type GlobalProvidersAuthExecuteData = {
     method: number
   }
   path: {
+    /**
+     * Provider ID
+     */
     providerID: string
   }
   query?: never
@@ -27519,6 +27557,9 @@ export type GlobalProvidersAuthPromptsData = {
     method: number
   }
   path: {
+    /**
+     * Provider ID
+     */
     providerID: string
   }
   query?: never
@@ -27579,6 +27620,9 @@ export type GlobalProvidersOauthAuthorizeData = {
     method: number
   }
   path: {
+    /**
+     * Provider ID
+     */
     providerID: string
   }
   query?: never
@@ -27657,6 +27701,9 @@ export type GlobalProvidersOauthCallbackData = {
     method: number
   }
   path: {
+    /**
+     * Provider ID
+     */
     providerID: string
   }
   query?: never
@@ -27665,9 +27712,16 @@ export type GlobalProvidersOauthCallbackData = {
 
 export type GlobalProvidersOauthCallbackErrors = {
   /**
-   * Bad request
+   * Provider OAuth callback request rejected or pending flow missing
    */
-  400: BadRequestError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderAuthOauthMissing"
+      }
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -27746,6 +27800,9 @@ export type GlobalProvidersOauthCancelData = {
     method: number
   }
   path: {
+    /**
+     * Provider ID
+     */
     providerID: string
   }
   query?: never
@@ -27754,9 +27811,16 @@ export type GlobalProvidersOauthCancelData = {
 
 export type GlobalProvidersOauthCancelErrors = {
   /**
-   * Bad request
+   * Provider OAuth cancel request rejected or pending flow missing
    */
-  400: BadRequestError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderAuthOauthMissing"
+      }
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -27810,6 +27874,9 @@ export type GlobalProvidersTestData = {
       | "gitlab-workflow"
   }
   path: {
+    /**
+     * Provider ID
+     */
     providerID: string
   }
   query?: never
@@ -31550,7 +31617,7 @@ export type GoalDeleteErrors = {
         data: {
           [key: string]: unknown
         }
-        name: "TaskProjectMismatchError"
+        name: "TaskGlobalProjectBindingError"
       }
     | {
         data: {
@@ -31641,7 +31708,7 @@ export type GoalUpdateTitleErrors = {
         data: {
           [key: string]: unknown
         }
-        name: "TaskProjectMismatchError"
+        name: "TaskGlobalProjectBindingError"
       }
     | {
         data: {
@@ -33634,6 +33701,15 @@ export type McpDiscoveryImportErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * External MCP discovery target changed since scan
+   */
+  409: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "McpDiscoveryTargetChangedError"
+  }
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -35141,7 +35217,10 @@ export type MissionProjectArchiveErrors = {
    * Mission project is not a Git worktree
    */
   422: {
-    message: string
+    data: {
+      [key: string]: unknown
+    }
+    name: "ProjectArchiveUnsupportedProjectError"
   }
   /**
    * Plugin initialization temporarily unavailable
@@ -35781,6 +35860,15 @@ export type PanelKnowledgeMemoryListErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Not found
+   */
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
+  /**
    * Plugin initialization temporarily unavailable
    */
   503: PluginInitializationUnavailableError
@@ -35853,6 +35941,15 @@ export type PanelKnowledgeMemorySearchErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Not found
+   */
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -38754,10 +38851,16 @@ export type ProviderOauthCallbackData = {
 
 export type ProviderOauthCallbackErrors = {
   /**
-   * Bad request
+   * Provider OAuth callback request rejected or pending flow missing
    */
   400:
     | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderAuthOauthMissing"
+      }
     | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
@@ -38844,6 +38947,9 @@ export type ProviderOauthCancelData = {
     "x-opencorvus-directory"?: string
   }
   path: {
+    /**
+     * Provider ID
+     */
     providerID: string
   }
   query?: {
@@ -38857,10 +38963,16 @@ export type ProviderOauthCancelData = {
 
 export type ProviderOauthCancelErrors = {
   /**
-   * Bad request
+   * Provider OAuth cancel request rejected or pending flow missing
    */
   400:
     | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderAuthOauthMissing"
+      }
     | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
@@ -55562,7 +55674,10 @@ export type TaskProjectArchiveErrors = {
    * Task project is not a Git worktree
    */
   422: {
-    message: string
+    data: {
+      [key: string]: unknown
+    }
+    name: "ProjectArchiveUnsupportedProjectError"
   }
   /**
    * Plugin initialization temporarily unavailable
@@ -58671,6 +58786,10 @@ export type WorkLedgerEventsData = {
 }
 
 export type WorkLedgerEventsErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */

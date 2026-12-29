@@ -437,3 +437,24 @@ export async function cancelManagedRun(input: {
   const snapshot = snapshotsOf([entry])[0]!
   return { snapshot, cancelled: requested && snapshot.status === "aborted" && entry.handle.cancellationReason !== undefined }
 }
+
+export function listRunningManagedRunsForParent(
+  parentSessionID: string,
+): Array<{ readonly sessionID: string; readonly local: boolean }> {
+  const store = managedSubagentStore()
+  const localRunning = new Map<string, ManagedSubagentEntry>()
+  for (const childID of store.byParentID.get(parentSessionID) ?? []) {
+    const entry = store.bySessionID.get(childID)
+    if (entry?.parentSessionID === parentSessionID && entry.status === "running") {
+      localRunning.set(childID, entry)
+    }
+  }
+  const persistedRunning = readPersistedManagedRuns(parentSessionID, undefined, {
+    includeRunning: true,
+    local: localRunning,
+  }).filter((run) => run.status === "running" && !localRunning.has(run.sessionID))
+  return [
+    ...[...localRunning.keys()].map((sessionID) => ({ sessionID, local: true })),
+    ...persistedRunning.map((run) => ({ sessionID: run.sessionID, local: false })),
+  ]
+}

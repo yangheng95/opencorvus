@@ -586,7 +586,7 @@ export namespace UsageStats {
   /** A fork owns only requests made under its own identity. */
   export function forSession(sessionID: string) {
     const { rows, interrupted } = Database.use((db) => ({
-      rows: effectiveReceipts(db, [sessionID]),
+      rows: effectiveReceipts(db, [sessionID]).filter((row) => row.purpose !== "project_memory"),
       interrupted: countInterruptedAttemptsForSession(db, sessionID),
     }))
     const summary = totalsFor(rows.map(fromLedgerRow))

@@ -49,6 +49,10 @@
   padding: 0 var(--ui-gap-3xs);
 }
 
+.chat-attachments:has(> .chat-attachment-item) {
+  min-block-size: calc(36px * var(--ui-scale));
+}
+
 .chat-attachments:has(> :nth-child(4)) {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(174px * var(--ui-scale))), 1fr));
@@ -315,7 +319,8 @@
   border-radius: var(--oc-radius-2xl);
   background: var(--surface);
   box-shadow: var(--shadow-composer);
-  flex-shrink: 0;
+  flex: 0 1 auto;
+  min-height: 0;
   transition:
     border-color var(--ui-duration-base) ease,
     box-shadow var(--ui-duration-base) ease;

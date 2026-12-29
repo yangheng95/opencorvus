@@ -37,10 +37,6 @@ import { resolveIdempotentRequestID } from "../error-handler"
 import { MissionDurableActivityCursorSchema, readMissionDurableActivity } from "@/engine/durable-activity"
 import { HttpEmptyQuery, HttpSessionListQuery } from "../query-schema"
 
-const ProjectArchiveUnsupportedProjectResponse = z.object({
-  message: z.string(),
-})
-
 const MissionDraftInput = z
   .object({
     requestID: nonBlankTrimmedString(200, "Mission draft requestID requires text").optional(),
@@ -235,14 +231,10 @@ export function missionDraftRoutes() {
               },
             },
           },
-          422: {
-            description: "Mission project is not a Git worktree",
-            content: {
-              "application/json": {
-                schema: resolver(ProjectArchiveUnsupportedProjectResponse),
-              },
-            },
-          },
+          422: namedErrorResponse(
+            "Mission project is not a Git worktree",
+            "ProjectArchiveUnsupportedProjectError",
+          ),
           ...errors(400, 404),
         },
       }),
@@ -274,8 +266,8 @@ export function missionDraftRoutes() {
             },
           })
         } catch (error) {
-          if (error instanceof ProjectArchiveUnsupportedProjectError) {
-            return c.json({ message: error.message }, 422)
+          if (ProjectArchiveUnsupportedProjectError.isInstance(error)) {
+            return c.json(error.toObject(), 422)
           }
           throw error
         }

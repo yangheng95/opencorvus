@@ -20,7 +20,10 @@ import { requireTimelineEntityOrderKey } from "@/timeline/order"
 import { Filesystem } from "@/util/filesystem"
 import { Session } from "./index"
 import { RewindPreviewStaleError, SessionRewindApplyError } from "./fork-errors"
-import { isUncheckpointedWorkspaceMutatingToolPart } from "./processor-tool-state"
+import {
+  CHECKPOINT_OWNED_MUTATING_TOOLS,
+  isUncheckpointedWorkspaceMutatingToolPart,
+} from "./processor-tool-state"
 
 const SessionRewindFileOperationSchema = z.object({
   path: z.string(),
@@ -149,6 +152,31 @@ function priorRewindHistory(
   return { priorBoundaries: boundaries, priorRestores: restores }
 }
 
+function extractCheckpointOwnedToolPaths(
+  tool: string,
+  input: unknown,
+  worktree: string,
+): string[] {
+  const results: string[] = []
+  if (!input || typeof input !== "object" || Array.isArray(input)) return results
+  const record = input as Record<string, unknown>
+  const pushPath = (raw: unknown) => {
+    if (typeof raw !== "string" || !raw.trim()) return
+    results.push(FileCheckpoints.displayPath(path.resolve(worktree, raw.trim()), worktree))
+  }
+  if (tool === "write" || tool === "edit") {
+    pushPath(record.filePath)
+    return results
+  }
+  if (tool === "apply_patch" && typeof record.patchText === "string") {
+    for (const line of record.patchText.split(/\r?\n/)) {
+      const header = /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/.exec(line)
+      if (header?.[1]) pushPath(header[1])
+    }
+  }
+  return results
+}
+
 async function planRewind(sessionID: string, targetMessageID: string, inspectPending: boolean): Promise<SessionRewindPlan> {
   const { project, directory, worktree } = ProjectInstanceContext.use()
   const session = await Session.assertLineageInProject({ sessionID, projectID: project.id })
@@ -181,17 +209,51 @@ async function planRewind(sessionID: string, targetMessageID: string, inspectPen
   const gitPaths = new Map<string, string>()
   const offsets = new Map<string, number>()
   let patchCount = 0
+  let hasMissingCheckpointOwnedMutation = false
   for (const msg of local) {
     const boundaries: MutationBoundary[] = []
+    const msgCheckpoints = byMessage.get(msg.info.id) ?? []
+    const msgCoveredKeys = new Set<string>()
+    for (const record of msgCheckpoints) {
+      for (const file of record.files) {
+        msgCoveredKeys.add(Filesystem.normalizeForCompare(file.filePath))
+      }
+    }
     for (const part of msg.parts) {
-      if (part.type === "patch" && part.uncheckpointedFiles?.length) {
-        for (const file of part.uncheckpointedFiles) uncheckpointedObserved.add(file)
+      if (part.type === "patch") {
+        for (const file of part.files) {
+          msgCoveredKeys.add(Filesystem.normalizeForCompare(path.resolve(worktree, file)))
+        }
+        if (part.uncheckpointedFiles?.length) {
+          for (const file of part.uncheckpointedFiles) uncheckpointedObserved.add(file)
+        }
       }
       if (part.type !== "step-start" && part.type !== "step-finish" && part.type !== "patch") continue
       const { timeCreated: time } = requireTimelineEntityOrderKey(part.orderKey, "part", part.id)
       boundaries.push({ ...part, time })
     }
-    for (const { checkpoints, patch, to } of FileCheckpoints.mutationBatches(boundaries, byMessage.get(msg.info.id) ?? [])) {
+    for (const part of msg.parts) {
+      if (
+        part.type !== "tool" ||
+        part.state.status !== "completed" ||
+        !CHECKPOINT_OWNED_MUTATING_TOOLS.has(part.tool)
+      ) {
+        continue
+      }
+      const targetPaths = extractCheckpointOwnedToolPaths(part.tool, part.state.input, worktree)
+      if (targetPaths.length === 0) {
+        if (msgCoveredKeys.size === 0) hasMissingCheckpointOwnedMutation = true
+        continue
+      }
+      for (const display of targetPaths) {
+        const key = Filesystem.normalizeForCompare(path.resolve(worktree, display))
+        if (!msgCoveredKeys.has(key)) {
+          uncheckpointedObserved.add(display)
+          hasMissingCheckpointOwnedMutation = true
+        }
+      }
+    }
+    for (const { checkpoints, patch, to } of FileCheckpoints.mutationBatches(boundaries, msgCheckpoints)) {
       // Per-tool checkpoints capture exact tool-scoped before/after hashes.
       // Never discard them in favor of the closing step Git tree, which can absorb
       // concurrent sibling-session writes between tool completion and step-finish.
@@ -240,6 +302,7 @@ async function planRewind(sessionID: string, targetMessageID: string, inspectPen
     .filter((file) => !affectedFiles.has(file))
     .sort()
   const hasUncheckpointedWorkspaceMutation =
+    hasMissingCheckpointOwnedMutation ||
     uncheckpointedFiles.length > 0 ||
     local.some((msg) =>
       msg.parts.some((part) => part.type === "tool" && isUncheckpointedWorkspaceMutatingToolPart(part)),

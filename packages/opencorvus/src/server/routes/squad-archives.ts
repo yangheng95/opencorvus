@@ -2,7 +2,7 @@ import { ExpertSquadPackageManager } from "@/expert-squad/manager"
 import { Instance } from "@/project/instance"
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
-import { validator } from "@/server/validator"
+import { validateEmptyOptionalJsonBody, validator } from "@/server/validator"
 import z from "zod"
 import { badRequestOrNamedErrorResponse, namedErrorResponse } from "../error"
 import { ExpertSquadRegistry } from "@/expert-squad/registry"
@@ -16,7 +16,7 @@ import {
   ExportResult,
   ExportInput,
 } from "./squad-route-contracts"
-import { packageRoute, assertEmptyJsonBody, assertReplacementSkillMountsCompatible } from "./squad-route-operations"
+import { packageRoute, assertReplacementSkillMountsCompatible } from "./squad-route-operations"
 
 export function squadArchives() {
   return new Hono()
@@ -41,8 +41,8 @@ export function squadArchives() {
         },
       }),
       validator("query", z.object({}).strict()),
+      validateEmptyOptionalJsonBody,
       async (c) => {
-        await assertEmptyJsonBody(c.req, "Expert squad payload release")
         return c.json(
           await packageRoute(() =>
             ExpertSquadPackageManager.releasePayloadPackages({

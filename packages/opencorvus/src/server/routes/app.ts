@@ -706,8 +706,10 @@ export function AppRoutes() {
               },
             },
           },
+          ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
       async (c) => {
         log.info("event connected")
         const directory = Instance.directory

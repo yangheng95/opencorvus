@@ -1,4 +1,4 @@
-import { providerReceipt, providerFailure } from "../adapter"
+import { nonBlankExternalID, providerReceipt, providerFailure } from "../adapter"
 import {
   classifyGoogleChatReplyTarget,
   parseGoogleChatServiceAccountJson,
@@ -187,10 +187,28 @@ export class GoogleChatAdapter implements ChannelAdapter {
     const body = parsed as Body
     if (body.type !== "MESSAGE") return Response.json({ ok: true })
 
-    const channel = body.space?.name
-    const message = body.message?.name
-    const user = body.message?.sender?.name
-    const thread = body.message?.thread?.name ?? message
+    if (
+      (body.space !== undefined && !isRecord(body.space)) ||
+      (body.message !== undefined && !isRecord(body.message)) ||
+      (body.message?.sender !== undefined && !isRecord(body.message.sender)) ||
+      (body.message?.thread !== undefined && !isRecord(body.message.thread)) ||
+      (body.space?.name !== undefined && typeof body.space.name !== "string") ||
+      (body.message?.name !== undefined && typeof body.message.name !== "string") ||
+      (body.message?.sender?.name !== undefined && typeof body.message.sender.name !== "string") ||
+      (body.message?.thread?.name !== undefined && typeof body.message.thread.name !== "string")
+    ) {
+      return Response.json({ error: "invalid body" }, { status: 400 })
+    }
+
+    const channel = nonBlankExternalID(body.space?.name)
+    const message = nonBlankExternalID(body.message?.name)
+    const user = nonBlankExternalID(body.message?.sender?.name)
+    const explicitThread =
+      body.message?.thread?.name !== undefined ? nonBlankExternalID(body.message.thread.name) : undefined
+    if (body.message?.thread?.name !== undefined && !explicitThread) {
+      return Response.json({ error: "invalid body" }, { status: 400 })
+    }
+    const thread = explicitThread ?? message
     const { argumentText, text: messageText } = body.message ?? {}
     if (
       (argumentText !== undefined && typeof argumentText !== "string") ||
@@ -198,7 +216,7 @@ export class GoogleChatAdapter implements ChannelAdapter {
     ) {
       return Response.json({ error: "invalid body" }, { status: 400 })
     }
-    const text = (argumentText ?? messageText ?? "").trim()
+    const text = argumentText?.trim() || messageText?.trim() || ""
     if (!channel || !message || !thread || !user || !text) return Response.json({ ok: true })
 
     const failure = await admit({

@@ -7,7 +7,7 @@ import {
 import { ListenerOwner, type Admit } from "./listener-owner"
 import { randomBytes } from "node:crypto"
 import { ReplyPendingError, type ReplyDestination, type ChannelAdapter, type MessageHandler } from "../adapter"
-import { path, setBoundedMapEntry, type Serve } from "./http"
+import { httpWebhookUrl, path, setBoundedMapEntry, type Serve } from "./http"
 import { isRecord } from "@opencorvus-ai/util/is-record"
 import {
   callbackSignature,
@@ -64,7 +64,11 @@ export class DingTalkAdapter implements ChannelAdapter {
     this.host = opts.host ?? webhookDefaults.dingtalk.host
     this.port = opts.port ?? webhookDefaults.dingtalk.port
     this.hook = path(opts.path, webhookDefaults.dingtalk.path)
-    this.defaultWebhook = opts.defaultWebhook
+    if (opts.defaultWebhook !== undefined) {
+      const normalized = httpWebhookUrl(opts.defaultWebhook)
+      if (!normalized) throw new Error("DingTalk defaultWebhook must be a valid http:// or https:// URL")
+      this.defaultWebhook = normalized
+    }
     this.listener = new ListenerOwner(opts.serve)
   }
 
@@ -238,7 +242,11 @@ export class DingTalkAdapter implements ChannelAdapter {
     const thread = body.msgId?.trim()
     const text = (body.text?.content ?? "").trim()
     if (!channel || !user || !thread || !text) return this.encryptedResponse("success", url)
-    const nextWebhook = body.sessionWebhook?.trim()
+    let nextWebhook: string | undefined
+    if (body.sessionWebhook !== undefined && body.sessionWebhook.trim().length > 0) {
+      nextWebhook = httpWebhookUrl(body.sessionWebhook)
+      if (!nextWebhook) return Response.json({ error: "invalid body" }, { status: 400 })
+    }
     const nextExpiresAt = body.sessionWebhookExpiredTime
     const failure = await admit(
       {

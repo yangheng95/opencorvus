@@ -31,6 +31,8 @@ export namespace Truncate {
   export interface Options {
     maxLines?: number
     maxBytes?: number
+    /** Logical line count when the serialized body escapes inner newlines (e.g. shell JSON receipts). */
+    logicalLines?: number
     direction?: "head" | "tail" | "both"
     /** Ordered sample in a JSON header separated from the observed body by a blank line. */
     samplePath?: readonly [string, ...string[]]
@@ -427,7 +429,9 @@ export namespace Truncate {
     const direction = options.direction ?? "tail"
     const totalBytes = Buffer.byteLength(text, "utf-8")
 
-    if (totalBytes <= maxBytes && !exceedsLineLimit(text, maxLines)) {
+    const exceedsLines =
+      options.logicalLines !== undefined ? options.logicalLines > maxLines : exceedsLineLimit(text, maxLines)
+    if (totalBytes <= maxBytes && !exceedsLines) {
       return { content: text, truncated: false }
     }
 

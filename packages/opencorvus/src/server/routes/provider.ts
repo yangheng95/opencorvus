@@ -31,6 +31,14 @@ import {
 } from "../provider-refresh"
 import { ProviderAccountUsage } from "../../provider/account-usage"
 
+const ProviderIDParam = z.object({
+  providerID: z
+    .string()
+    .min(1)
+    .regex(/\S/, "providerID must contain non-whitespace characters")
+    .meta({ description: "Provider ID" }),
+})
+
 export const ProviderRoutes = lazy(() =>
   new Hono()
     .get(
@@ -371,12 +379,7 @@ export const ProviderRoutes = lazy(() =>
         },
       }),
       validator("query", HttpEmptyQuery),
-      validator(
-        "param",
-        z.object({
-          providerID: z.string().meta({ description: "Provider ID" }),
-        }),
-      ),
+      validator("param", ProviderIDParam),
       validator("json", ProviderConnectionTestInput.optional()),
       async (c) => {
         const result = await testProviderConnection(c.req.valid("param").providerID, c.req.valid("json")?.modelID, {
@@ -412,12 +415,7 @@ export const ProviderRoutes = lazy(() =>
         },
       }),
       validator("query", HttpEmptyQuery),
-      validator(
-        "param",
-        z.object({
-          providerID: z.string().meta({ description: "Provider ID" }),
-        }),
-      ),
+      validator("param", ProviderIDParam),
       validator("json", ProviderAuthMethodInput),
       async (c) => {
         const providerID = c.req.valid("param").providerID
@@ -452,12 +450,7 @@ export const ProviderRoutes = lazy(() =>
         },
       }),
       validator("query", HttpEmptyQuery),
-      validator(
-        "param",
-        z.object({
-          providerID: z.string().meta({ description: "Provider ID" }),
-        }),
-      ),
+      validator("param", ProviderIDParam),
       validator("json", ProviderAuthMethodInput),
       async (c) => {
         const providerID = c.req.valid("param").providerID
@@ -496,12 +489,7 @@ export const ProviderRoutes = lazy(() =>
         },
       }),
       validator("query", HttpEmptyQuery),
-      validator(
-        "param",
-        z.object({
-          providerID: z.string().meta({ description: "Provider ID" }),
-        }),
-      ),
+      validator("param", ProviderIDParam),
       validator("json", ProviderAuthMethodInput),
       async (c) => {
         const providerID = c.req.valid("param").providerID
@@ -525,7 +513,10 @@ export const ProviderRoutes = lazy(() =>
             description: "Pending authorization released",
             content: { "application/json": { schema: resolver(ProviderAuth.Cancellation) } },
           },
-          ...errors(400),
+          400: badRequestOrNamedErrorResponse(
+            "Provider OAuth cancel request rejected or pending flow missing",
+            "ProviderAuthOauthMissing",
+          ),
           409: badRequestOrNamedErrorResponse(
             "Provider OAuth exchange is already active",
             "ProviderAuthOAuthExchangeActiveError",
@@ -534,7 +525,7 @@ export const ProviderRoutes = lazy(() =>
         },
       }),
       validator("query", HttpEmptyQuery),
-      validator("param", z.object({ providerID: z.string() })),
+      validator("param", ProviderIDParam),
       validator("json", z.object({ method: ProviderAuthMethodIndex, flowID: ProviderOAuthFlowStore.FlowID }).strict()),
       async (c) => {
         const { providerID } = c.req.valid("param")
@@ -557,7 +548,10 @@ export const ProviderRoutes = lazy(() =>
               },
             },
           },
-          ...errors(400),
+          400: badRequestOrNamedErrorResponse(
+            "Provider OAuth callback request rejected or pending flow missing",
+            "ProviderAuthOauthMissing",
+          ),
           409: badRequestOrNamedErrorResponse(
             "Provider OAuth callback occurrence conflicts with the current credential or settlement",
             "ProviderCredentialExchangeReplacedError",
@@ -569,12 +563,7 @@ export const ProviderRoutes = lazy(() =>
         },
       }),
       validator("query", HttpEmptyQuery),
-      validator(
-        "param",
-        z.object({
-          providerID: z.string().meta({ description: "Provider ID" }),
-        }),
-      ),
+      validator("param", ProviderIDParam),
       validator(
         "json",
         z

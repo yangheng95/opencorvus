@@ -92,8 +92,10 @@ const globalRoutes = lazy(() =>
               },
             },
           },
+          ...errors(400),
         },
       }),
+      validator("query", HttpEmptyQuery),
       async (c) => c.json(await serverHealth()),
     )
     .get(

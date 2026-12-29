@@ -83,6 +83,7 @@ export function readExplicitRequestIDHeader(
 export function resolveIdempotentRequestID(
   c: { req: { header(name: string): string | undefined } },
   bodyRequestID?: string,
+  sourceLabel = "requestID body",
 ): string | undefined {
   const candidates: Array<{ source: string; value: string }> = []
   for (const headerName of IDEMPOTENT_REQUEST_ID_HEADERS) {
@@ -93,10 +94,10 @@ export function resolveIdempotentRequestID(
   if (normalizedBody !== undefined) {
     if (!isWellFormedUnicode(normalizedBody)) {
       throw new HTTPException(400, {
-        message: `requestID body: ${LONE_SURROGATE_MESSAGE}`,
+        message: `${sourceLabel}: ${LONE_SURROGATE_MESSAGE}`,
       })
     }
-    candidates.push({ source: "requestID body", value: normalizedBody })
+    candidates.push({ source: sourceLabel, value: normalizedBody })
   }
   const first = candidates[0]
   if (!first) return undefined

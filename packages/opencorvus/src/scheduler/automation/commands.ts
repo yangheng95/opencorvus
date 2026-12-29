@@ -18,7 +18,7 @@ import { type ScheduleToolCausation, type AutomationDefinitionWriteSource } from
 import { Database, NotFoundError, and, eq, or } from "@/storage/db"
 import { AutomationDefinitionTombstoneTable, AutomationFireTable, AutomationProjectTargetTable, AutomationTable } from "../automation.sql"
 import { targetForRevision, definitionReceiptInTransaction, view } from "./views"
-import { Recurrence } from "../recurrence"
+import { InvalidAutomationRecurrenceError, Recurrence } from "../recurrence"
 import { isWellFormedUnicode, LONE_SURROGATE_MESSAGE, nonBlankUnicodeString } from "@/util/unicode-schema"
 import { assertScheduledToolOccurrenceInTransaction, scheduledToolOccurrenceConflict } from "../tool-occurrence"
 import { Identifier } from "@/id/id"
@@ -156,6 +156,12 @@ async function createAutomation(
   const recurrence = Recurrence.normalize(input.recurrence)
   const now = Date.now()
   const firstEligibleAt = Recurrence.nextRun(recurrence, now)
+  if (firstEligibleAt === null) {
+    throw new InvalidAutomationRecurrenceError({
+      message: "Active automation recurrence has no future eligible run times",
+      recurrence,
+    })
+  }
   return Database.immediateTransaction((tx) => {
     const accepted = readAccepted(tx)
     if (accepted) return accepted
@@ -319,6 +325,12 @@ async function updateAutomation(
   const recurrence = Recurrence.normalize(next.recurrence)
   const committedAt = Date.now()
   const firstEligibleAt = next.status === "active" ? Recurrence.nextRun(recurrence, committedAt) : null
+  if (next.status === "active" && firstEligibleAt === null) {
+    throw new InvalidAutomationRecurrenceError({
+      message: "Active automation recurrence has no future eligible run times",
+      recurrence,
+    })
+  }
   return Database.immediateTransaction((tx) => {
     const accepted = readAccepted(tx)
     if (accepted) return accepted

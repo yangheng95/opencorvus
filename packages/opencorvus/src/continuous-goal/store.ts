@@ -394,9 +394,8 @@ export function continuousGoalSystem(sessionID?: string, toolIDs: readonly strin
 
 /** Capture before streaming. The callback links the exact usage row inside its insertion transaction. */
 export function captureContinuousGoalUsage(sessionID: string, agentID?: string): ((usageID: string) => void) | undefined {
-  const goalID =
-    inheritedContinuousGoal(sessionID)?.id ??
-    (agentID === "memory" ? undefined : completedTurnContinuousGoalID(sessionID))
+  if (agentID === "memory") return undefined
+  const goalID = inheritedContinuousGoal(sessionID)?.id ?? completedTurnContinuousGoalID(sessionID)
   if (!goalID) return undefined
   return (usageID) => {
     ProtocolStore.appendEventInTransaction({

@@ -11,7 +11,7 @@ import { writeScope } from "./external-directory"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import { BackgroundWakeup } from "@/session/background-wakeup"
 import { ShellOutputAccumulator, shellMetadataOutput } from "@/shell/output"
-import { createBashSpawnDiagnostics } from "./bash-command"
+import { createBashSpawnDiagnostics, prepareShellToolOutput } from "./bash-command"
 import { createBashNetwork } from "./bash-network"
 
 export type BashOutputObserver = (input: { stream: "stdout" | "stderr"; chunk: string; output: string }) => void
@@ -224,17 +224,18 @@ export async function runPersistentBash(shellID: string, context: PersistentCont
       resultMetadata.push("Command cancelled because the persistent shell session closed")
     }
   }
-  const formattedOutput = shellResultOutput(
-    res.stdout || res.stderr ? JSON.stringify({ stdout: res.stdout, stderr: res.stderr }, null, 2) : "",
-    res.exitCode,
-    resultMetadata,
-  )
+  const prepared = prepareShellToolOutput({
+    stdout: res.stdout,
+    stderr: res.stderr,
+    exitCode: res.exitCode,
+    details: resultMetadata,
+  })
   return {
     title: params.description,
     metadata: {
       refused: false as boolean,
       command: params.command,
-      output: shellMetadataOutput(formattedOutput),
+      output: shellMetadataOutput(prepared.output),
       output_bytes: Buffer.byteLength(res.stdout, "utf8") + Buffer.byteLength(res.stderr, "utf8"),
       exit: res.exitCode,
       ...(termination && { termination }),
@@ -248,6 +249,8 @@ export async function runPersistentBash(shellID: string, context: PersistentCont
       ...(stop ? { stoppedPersistentShellID: shellID } : {}),
       description: params.description,
     },
-    output: formattedOutput,
+    output: prepared.output,
+    logicalLines: prepared.logicalLines,
+    summarize: prepared.summarize,
   }
 }

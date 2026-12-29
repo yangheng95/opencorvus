@@ -609,7 +609,12 @@ async function revertFiles(
       })
       continue
     }
-    if (file.resumeBefore) prior.resumed = file
+    if (file.resumeBefore) {
+      prior.resumed = file
+    } else {
+      // A subsequent edit advances the chain past any earlier rewind boundary.
+      prior.resumed = undefined
+    }
     if (file.restoredFrom) {
       const restoredHash = file.restoredFrom.existedBefore ? file.restoredFrom.beforeHash : undefined
       prior.continuous &&=

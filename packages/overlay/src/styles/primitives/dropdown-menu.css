@@ -3,10 +3,15 @@
   display: grid;
   align-content: start;
   gap: var(--ui-gap-3xs);
-  max-block-size: calc(var(--kb-popper-content-available-height, 100vh) - var(--ui-gap-lg));
+  max-block-size: min(
+    calc(var(--kb-popper-content-available-height, 100vh) - var(--ui-titlebar-height) - var(--ui-gap-lg)),
+    calc(100dvh - var(--ui-titlebar-height) - var(--ui-gap-xl))
+  );
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
   padding: var(--ui-gap-sm);
   border: var(--ui-focused-popup-border);
   border-radius: var(--oc-radius-medium);
@@ -15,6 +20,23 @@
   color: var(--text-strong);
   box-shadow: var(--ui-focused-popup-shadow);
   z-index: calc(var(--ui-z-dialog) + 1);
+}
+
+.oc-menu::-webkit-scrollbar {
+  width: calc(6px * var(--ui-scale));
+}
+
+.oc-menu::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.oc-menu::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: var(--oc-radius-pill);
+}
+
+.oc-menu::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
 }
 
 .oc-menu-item {

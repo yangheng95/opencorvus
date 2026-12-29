@@ -82,6 +82,11 @@ export namespace ProviderError {
         "$1<redacted>",
       )
       .replace(/\b((?:bearer|basic)\s+)[A-Za-z0-9._~+/=-]+/gi, "$1<redacted>")
+      .replace(/\bsk-ant-[A-Za-z0-9_-]{16,}\b/g, "<redacted>")
+      .replace(/\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}\b/g, "<redacted>")
+      .replace(/\bgh[pousr]_[A-Za-z0-9]{20,}\b/g, "<redacted>")
+      .replace(/\bgithub_pat_[A-Za-z0-9_]{20,}\b/g, "<redacted>")
+      .replace(/\bAKIA[0-9A-Z]{16}\b/g, "<redacted>")
   }
 
   function redactSensitiveProviderValueAtField(

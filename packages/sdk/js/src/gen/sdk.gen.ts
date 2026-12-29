@@ -17727,7 +17727,7 @@ export class Session4 extends HeyApiClient {
   /**
    * Abort session
    *
-   * Abort an active session's ongoing AI processing and foreground command execution. Detached background processes and persistent shells remain running unless stopBackground is true.
+   * Abort an active session's ongoing AI processing and foreground command execution. Detached background processes, persistent shells, and background subagents remain running unless stopBackground is true.
    */
   public abort<ThrowOnError extends boolean = false>(
     parameters: {

@@ -213,7 +213,11 @@ export function createSessionFork({
           })
         }
         const targetMsg = msgs[targetIndex]!
-        if (targetMsg.info.role === "assistant" && targetMsg.info.time.completed === undefined) {
+        if (
+          targetMsg.info.role === "assistant" &&
+          targetMsg.info.copySources === undefined &&
+          targetMsg.info.time.completed === undefined
+        ) {
           throw new IncompleteSessionForkError({
             sessionID: input.sessionID,
             messageID: targetMsg.info.id,

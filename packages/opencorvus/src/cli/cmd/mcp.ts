@@ -8,7 +8,7 @@ import { commands, mcpScanCommand } from "../command-info"
 import { ExitCode } from "../exit"
 import { importMcpDiscoveryBatches, isActionableMcpDiscoveryItem, mcpDiscoveryTarget } from "@opencorvus-ai/transport-protocol"
 import { cmd } from "./cmd"
-import { coerceSingleString, serverAddress } from "./attach-options"
+import { coerceOptionalSingleChoice, coerceSingleString, serverAddress } from "./attach-options"
 import { attachDirectory } from "./attach"
 import { UI } from "../ui"
 import type { MCP } from "../../mcp"
@@ -492,6 +492,7 @@ const McpScanCommand = cmd({
       .option("scope", {
         type: "string",
         choices: ["global", "project"] as const,
+        coerce: coerceOptionalSingleChoice(["global", "project"] as const, "--scope"),
         describe: local(
           "target configuration scope when importing (defaults to source recommendation)",
           "导入的目标范围（默认使用来源建议）",

@@ -27,10 +27,6 @@ import { requestIdentityParameters, requestIdentitySources, resolveIdempotentReq
 import { archiveTranscript } from "./task-history"
 import { TaskEventStreamRoutes } from "./task-event-stream"
 
-const ProjectArchiveUnsupportedProjectResponse = z.object({
-  message: z.string(),
-})
-
 const TaskBindingList = z.array(
   z.object({
     id: z.string(),
@@ -293,14 +289,10 @@ export function orchestratorReads() {
               },
             },
           },
-          422: {
-            description: "Task project is not a Git worktree",
-            content: {
-              "application/json": {
-                schema: resolver(ProjectArchiveUnsupportedProjectResponse),
-              },
-            },
-          },
+          422: namedErrorResponse(
+            "Task project is not a Git worktree",
+            "ProjectArchiveUnsupportedProjectError",
+          ),
           ...errors(400, 404),
           409: TaskProjectConflict,
         },
@@ -325,8 +317,8 @@ export function orchestratorReads() {
             },
           })
         } catch (error) {
-          if (error instanceof ProjectArchiveUnsupportedProjectError) {
-            return c.json({ message: error.message }, 422)
+          if (ProjectArchiveUnsupportedProjectError.isInstance(error)) {
+            return c.json(error.toObject(), 422)
           }
           throw error
         }

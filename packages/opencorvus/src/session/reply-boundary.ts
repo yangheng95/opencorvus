@@ -9,7 +9,7 @@ import { TOOL_RESULT_CONTROL_METADATA_KEY, toolResultControl } from "./tool-resu
 const DELIVERY_NON_TEXT_PART_TYPES = [
   "tool",
   "file",
-  "interactive_artifact",
+  "interactive-artifact",
   "patch",
   "source-url",
   "source-document",
@@ -62,7 +62,7 @@ function deliveryEvidencePartExistsSql(messageID: SQL): SQL {
       WHERE reply_delivery_part.message_id = ${messageID}
         AND (
           (json_extract(reply_delivery_part.data, '$.type') = 'text'
-            AND length(trim(coalesce(json_extract(reply_delivery_part.data, '$.text'), ''))) > 0)
+            AND length(trim(coalesce(json_extract(reply_delivery_part.data, '$.text'), ''), char(9, 10, 11, 12, 13, 32))) > 0)
           OR json_extract(reply_delivery_part.data, '$.type') IN (${nonTextTypes})
         )
     )

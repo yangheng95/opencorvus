@@ -7,6 +7,8 @@ import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Filesystem } from "@/util/filesystem"
 import { gitSourcePaths } from "@/util/git-source-paths"
 import { hostGit } from "@/util/git"
+import { NamedError } from "@opencorvus-ai/util/error"
+import z from "zod"
 import { requireTask } from "./store"
 
 export type ProjectArchive = {
@@ -15,12 +17,12 @@ export type ProjectArchive = {
   fileCount: number
 }
 
-export class ProjectArchiveUnsupportedProjectError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = "ProjectArchiveUnsupportedProjectError"
-  }
-}
+export const ProjectArchiveUnsupportedProjectError = NamedError.create(
+  "ProjectArchiveUnsupportedProjectError",
+  z.object({
+    message: z.string(),
+  }),
+)
 
 type TaskExecutionFlow = {
   manifest: Record<string, unknown>
@@ -258,7 +260,7 @@ async function buildProjectArchive(input: {
   addExecutionFlow: (zip: ZipWriter<Blob>, fileCount: number) => Promise<void>
 }): Promise<ProjectArchive> {
   if (!Project.isGitRepo(input.project.worktree)) {
-    throw new ProjectArchiveUnsupportedProjectError(input.unsupportedProjectMessage)
+    throw new ProjectArchiveUnsupportedProjectError({ message: input.unsupportedProjectMessage })
   }
   const files = await listGitIncludedFiles(input.project.worktree)
   const zip = new ZipWriter(new BlobWriter("application/zip"))

@@ -360,10 +360,16 @@ export async function runStreamAttempt(run: LLMActivityRun, ctx: StreamContext) 
               if (existingStaged) {
                 const reconciled = reconcileToolRequestFact(toolRequestData(existingStaged), toolRequestData(candidate))
                 if (reconciled.kind === "conflict") {
-                  throw new Session.ImmutableContentError(
-                    `Tool request Part ${existingStaged.id} conflicts with its immutable request fact — ${reconciled.description}`,
-                    "immutable_tool_request",
+                  pendingBatchToolCalls.clear()
+                  await ctx.retireStagedPhase1Calls(
+                    `Provider stream emitted conflicting duplicate tool call ID ${JSON.stringify(value.toolCallId)}`,
                   )
+                  throw new StreamProviderError({
+                    type: "protocol_error",
+                    code: "duplicate_tool_call_id",
+                    message: `Provider stream emitted conflicting duplicate tool call ID ${JSON.stringify(value.toolCallId)} (${reconciled.description})`,
+                    isRetryable: false,
+                  })
                 }
                 if (existingStaged.metadata === undefined && requestMetadata !== undefined) {
                   call.request = candidate

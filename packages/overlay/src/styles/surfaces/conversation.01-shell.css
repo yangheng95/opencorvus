@@ -93,11 +93,16 @@
     var(--conversation-message-start-inset)
     minmax(0, 1fr)
     calc(var(--conversation-message-end-inset) + var(--ui-chat-scrollbar-gutter-x));
+  grid-template-rows: minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
   box-sizing: border-box;
   pointer-events: none;
   background: transparent;
+}
+
+#solidChatComposer:has(> .memory-banner-host) {
+  grid-template-rows: auto minmax(0, 1fr);
 }
 
 #solidChatComposer:has(.composer-mention-menu) {
@@ -111,6 +116,8 @@
   pointer-events: auto;
   max-block-size: 100%;
   min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 #solidChatComposer > .memory-banner-host {
@@ -361,6 +368,7 @@
   align-self: auto;
   justify-self: auto;
   width: 100%;
+  max-block-size: none;
   min-width: 0;
   z-index: var(--ui-z-raised);
   display: flex;
@@ -382,6 +390,7 @@
   grid-row: auto;
   width: 100%;
   max-width: 100%;
+  max-block-size: none;
   margin: 0;
 }
 

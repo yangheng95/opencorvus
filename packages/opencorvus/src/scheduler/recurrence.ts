@@ -50,11 +50,12 @@ export namespace Recurrence {
     rule: string,
     property: string,
     prefix: string,
-  ): { prefix: string; hasTimeZone: boolean; valueType?: "DATE" | "DATE-TIME" } {
+  ): { prefix: string; hasTimeZone: boolean; tzid?: string; valueType?: "DATE" | "DATE-TIME" } {
     const params = prefix.split(";").slice(1)
     if (params.length === 0) return { prefix: property, hasTimeZone: false }
     const canonicalParams: string[] = []
     let hasTimeZone = false
+    let tzid: string | undefined
     let valueType: "DATE" | "DATE-TIME" | undefined
     for (const param of params) {
       const eq = param.indexOf("=")
@@ -66,6 +67,7 @@ export namespace Recurrence {
         if (hasTimeZone) invalid(rule, `Duplicate TZID parameter on ${property}`)
         assertTimeZone(rule, paramValue)
         hasTimeZone = true
+        tzid = paramValue
         canonicalParams.push(`TZID=${paramValue}`)
       } else if (key === "VALUE") {
         if (valueType !== undefined) invalid(rule, `Duplicate VALUE parameter on ${property}`)
@@ -85,7 +87,7 @@ export namespace Recurrence {
     if (hasTimeZone && valueType === "DATE") {
       invalid(rule, `${property} cannot combine TZID with VALUE=DATE`)
     }
-    return { prefix: `${property};${canonicalParams.join(";")}`, hasTimeZone, valueType }
+    return { prefix: `${property};${canonicalParams.join(";")}`, hasTimeZone, tzid, valueType }
   }
 
   function parseRaw(rule: string) {
@@ -106,20 +108,33 @@ export namespace Recurrence {
       const property = prefix.split(";")[0]!.toUpperCase()
       const value = line.slice(separator + 1)
       if (["DTSTART", "RDATE", "EXDATE"].includes(property)) {
-        const { prefix: canonicalPrefix, hasTimeZone, valueType } = canonicalDatePropertyPrefix(rule, property, prefix)
+        const { prefix: canonicalPrefix, hasTimeZone, tzid, valueType } = canonicalDatePropertyPrefix(
+          rule,
+          property,
+          prefix,
+        )
         const canonicalDates: string[] = []
         for (const date of value.split(",")) {
           const upperDate = date.toUpperCase()
           if (hasTimeZone && upperDate.endsWith("Z")) {
             invalid(rule, `${property} cannot combine TZID with UTC Z suffix: ${date}`)
           }
-          if (valueType === "DATE" && !/^\d{8}$/.test(upperDate)) {
-            invalid(rule, `${property} with VALUE=DATE requires YYYYMMDD date values: ${date}`)
+          if (valueType === "DATE") {
+            if (!/^\d{8}$/.test(upperDate)) {
+              invalid(rule, `${property} with VALUE=DATE requires YYYYMMDD date values: ${date}`)
+            }
+          } else {
+            if (!/^\d{8}T\d{6}Z?$/.test(upperDate)) {
+              invalid(
+                rule,
+                `${property} requires YYYYMMDDTHHMMSS[Z] date-time values (use VALUE=DATE for date-only values): ${date}`,
+              )
+            }
+            if (!hasTimeZone && !upperDate.endsWith("Z")) {
+              invalid(rule, `${property} requires an anchored date-time with TZID or UTC Z suffix: ${date}`)
+            }
           }
-          if ((valueType === "DATE-TIME" || property === "DTSTART" || hasTimeZone) && !/^\d{8}T\d{6}Z?$/.test(upperDate)) {
-            invalid(rule, `${property} requires YYYYMMDDTHHMMSS[Z] date-time values: ${date}`)
-          }
-          assertCalendarDate(rule, upperDate, property)
+          assertCalendarDate(rule, upperDate, property, property === "DTSTART" ? tzid : undefined)
           canonicalDates.push(upperDate)
         }
         canonicalLines.push(`${canonicalPrefix}:${canonicalDates.join(",")}`)
@@ -589,7 +604,7 @@ export namespace Recurrence {
     return lines.filter((line, index) => index === first || !DTSTART_PATTERN.test(line)).join("\n")
   }
 
-  function assertCalendarDate(rule: string, value: string, property = "calendar date") {
+  function assertCalendarDate(rule: string, value: string, property = "calendar date", timeZone?: string) {
     const match = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})Z?)?$/i.exec(value)
     if (!match) invalid(rule, `Invalid ${property} value: ${value}`)
     const [, year, month, day, hour = 0, minute = 0, second = 0] = match.map(Number)
@@ -597,6 +612,20 @@ export namespace Recurrence {
     date.setUTCFullYear(year!, month! - 1, day)
     if (date.getUTCFullYear() !== year || date.getUTCMonth() + 1 !== month || date.getUTCDate() !== day ||
         hour > 23 || minute > 59 || second > 59) invalid(rule, `Invalid ${property} value: ${value}`)
+    if (timeZone) {
+      const local = DateTime.fromObject({ year, month, day, hour, minute, second }, { zone: timeZone })
+      if (
+        !local.isValid ||
+        local.year !== year ||
+        local.month !== month ||
+        local.day !== day ||
+        local.hour !== hour ||
+        local.minute !== minute ||
+        local.second !== second
+      ) {
+        invalid(rule, `Nonexistent local ${property} in timezone ${timeZone}: ${value}`)
+      }
+    }
   }
 
   function assertTimeZone(rule: string, timeZone: string): void {

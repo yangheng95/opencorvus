@@ -107,6 +107,29 @@ export function undecidedToolRequests(input: { projectID: string; sessionID: str
   })
 }
 
+/**
+ * Standalone (non-Task, non-Mission) permission-bearing tool calls that must
+ * survive interrupted-assistant startup reconciliation: either still awaiting an
+ * operator decision, or already authorized (`allowed_once` / `grant_created` /
+ * `grant_used`) and ready for `resumeApprovedContinuations()` to replay.
+ */
+export function recoverableStandalonePermissionToolRequests(input: {
+  projectID: string
+  sessionID: string
+  messageID: string
+}) {
+  return requestedRows(input, "recoverable").flatMap((row) => {
+    const facts = requestFacts(row)
+    if (facts.request.parentToolCallID) return []
+    const undecided = !facts.authority && !facts.retirement && !facts.start && !facts.outcome
+    const authorizedContinuation =
+      Boolean(facts.authority) &&
+      ALLOWING_PERMISSION_EVENTS.has(facts.authority!.event_type) &&
+      continuationReady(facts)
+    return undecided || authorizedContinuation ? [{ callID: row.tool_call_id, tool: row.tool_name }] : []
+  })
+}
+
 const ALLOWING_PERMISSION_EVENTS = new Set(["allowed_once", "grant_created", "grant_used"])
 
 /**

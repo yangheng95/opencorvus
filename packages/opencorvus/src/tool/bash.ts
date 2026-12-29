@@ -46,6 +46,7 @@ import {
   resolveStaticPathArg,
   createBashSpawnDiagnostics,
   failedCommandDiagnostic,
+  prepareShellToolOutput,
 } from "./bash-command"
 import { prepareSandboxLaunch } from "@/shell/sandbox-launch"
 
@@ -488,19 +489,24 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           )
         if (termination === "cancelled") resultMetadata.push("background process aborted before readiness window")
         if (exited) liveOutput.end()
-        const capturedResult = liveOutput.result
+        const capturedStreams = liveOutput.streamsResult
         const capturedBytes = liveOutput.outputBytes
         if (!exited) {
           handedOffToBackground = true
           liveOutput.detach()
         }
-        const finalOutput = shellResultOutput(capturedResult, exited ? exitCode : null, resultMetadata)
+        const prepared = prepareShellToolOutput({
+          stdout: capturedStreams.stdout,
+          stderr: capturedStreams.stderr,
+          exitCode: exited ? exitCode : null,
+          details: resultMetadata,
+        })
         return {
           title: params.description,
           metadata: {
             refused: false as boolean,
             command: params.command,
-            output: shellMetadataOutput(finalOutput),
+            output: shellMetadataOutput(prepared.output),
             output_bytes: capturedBytes,
             exit: exited ? exitCode : null,
             ...(termination && { termination }),
@@ -512,7 +518,9 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
             shell_id: null as string | null,
             description: params.description,
           },
-          output: finalOutput,
+          output: prepared.output,
+          logicalLines: prepared.logicalLines,
+          summarize: prepared.summarize,
         }
       }
       if (handoffMs !== undefined) {
@@ -531,17 +539,22 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
             `background process lease timeout: ${backgroundLease} ms`,
             `use the 'process' tool with action='output' (wait_ms), action='input' (stdin), or action='stop' and process_id='${backgroundProcessID}'`,
           ]
-          const capturedResult = liveOutput.result
+          const capturedStreams = liveOutput.streamsResult
           const capturedBytes = liveOutput.outputBytes
           handedOffToBackground = true
           liveOutput.detach()
-          const finalOutput = shellResultOutput(capturedResult, null, yieldMetadata)
+          const prepared = prepareShellToolOutput({
+            stdout: capturedStreams.stdout,
+            stderr: capturedStreams.stderr,
+            exitCode: null,
+            details: yieldMetadata,
+          })
           return {
             title: params.description,
             metadata: {
               refused: false as boolean,
               command: params.command,
-              output: shellMetadataOutput(finalOutput),
+              output: shellMetadataOutput(prepared.output),
               output_bytes: capturedBytes,
               exit: null as number | null,
               pid: supervisor.pid ?? null,
@@ -552,7 +565,9 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
               shell_id: null as string | null,
               description: params.description,
             },
-            output: finalOutput,
+            output: prepared.output,
+            logicalLines: prepared.logicalLines,
+            summarize: prepared.summarize,
           }
         }
 
@@ -579,20 +594,26 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           throw ProcessSupervisor.combineFailures("Bash yield-settled disposal failed", cleanupErrors)
         }
         liveOutput.end()
-        const capturedBeforeHandoff = await liveOutput.readFullResult()
+        const capturedBeforeHandoff = await liveOutput.readFullStreams()
         const resultMetadata: string[] = []
         if (sandboxEscalated) {
           resultMetadata.push("sandbox_permissions: escalated")
         }
         if (termination === "timeout") resultMetadata.push("command timed out before background handoff")
         if (termination === "cancelled") resultMetadata.push("User aborted the command")
-        const finalOutput = shellResultOutput(capturedBeforeHandoff.text, exitCode, resultMetadata)
+        const prepared = prepareShellToolOutput({
+          stdout: capturedBeforeHandoff.stdout,
+          stderr: capturedBeforeHandoff.stderr,
+          exitCode,
+          details: resultMetadata,
+          earlierDroppedBytes: capturedBeforeHandoff.droppedBytes > 0 ? capturedBeforeHandoff.droppedBytes : undefined,
+        })
         return {
           title: params.description,
           metadata: {
             refused: false as boolean,
             command: params.command,
-            output: shellMetadataOutput(finalOutput),
+            output: shellMetadataOutput(prepared.output),
             output_bytes: liveOutput.outputBytes,
             exit: exitCode,
             ...(termination && { termination }),
@@ -608,7 +629,9 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           ...(capturedBeforeHandoff.droppedBytes > 0
             ? { earlierDroppedBytes: capturedBeforeHandoff.droppedBytes }
             : {}),
-          output: finalOutput,
+          output: prepared.output,
+          logicalLines: prepared.logicalLines,
+          summarize: prepared.summarize,
         }
       }
 
@@ -659,8 +682,11 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         }
       }
       liveOutput.end()
-      const captured = await liveOutput.readFullResult()
-      const capturedResult = captured.text
+      const captured = await liveOutput.readFullStreams()
+      const capturedResult =
+        captured.stdout || captured.stderr
+          ? JSON.stringify({ stdout: captured.stdout, stderr: captured.stderr }, null, 2)
+          : ""
 
       const resultMetadata: string[] = []
       if (sandboxEscalated) {
@@ -679,14 +705,20 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         resultMetadata.push("User aborted the command")
       }
 
-      const finalOutput = shellResultOutput(capturedResult, exitCode, resultMetadata)
+      const prepared = prepareShellToolOutput({
+        stdout: captured.stdout,
+        stderr: captured.stderr,
+        exitCode,
+        details: resultMetadata,
+        earlierDroppedBytes: captured.droppedBytes > 0 ? captured.droppedBytes : undefined,
+      })
 
       return {
         title: params.description,
         metadata: {
           refused: false as boolean,
           command: params.command,
-          output: shellMetadataOutput(finalOutput),
+          output: shellMetadataOutput(prepared.output),
           output_bytes: liveOutput.outputBytes,
           exit: exitCode,
           ...(termination && { termination }),
@@ -700,7 +732,9 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           description: params.description,
         },
         ...(captured.droppedBytes > 0 ? { earlierDroppedBytes: captured.droppedBytes } : {}),
-        output: finalOutput,
+        output: prepared.output,
+        logicalLines: prepared.logicalLines,
+        summarize: prepared.summarize,
       }
     },
   }

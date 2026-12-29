@@ -185,7 +185,18 @@ const QueryCommand = cmd({
     const { Database: BunDatabase } = await import("bun:sqlite")
     const { acquireDatabaseGuard } = await import("../../storage/db-lifecycle")
     using guard = acquireDatabaseGuard(Database.Path(), false)
-    const db = new BunDatabase(Database.Path(), { readonly: true, safeIntegers: true })
+    let db: InstanceType<typeof BunDatabase>
+    try {
+      db = new BunDatabase(Database.Path(), { readonly: true, safeIntegers: true })
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "SQLITE_CANTOPEN") {
+        throw new CliInputError(
+          { message: `Database file does not exist or cannot be opened at ${Database.Path()} (SQLITE_CANTOPEN)` },
+          { cause: error },
+        )
+      }
+      throw error
+    }
     let columns: string[] = []
     let rows: unknown[][] = []
     let failure: unknown

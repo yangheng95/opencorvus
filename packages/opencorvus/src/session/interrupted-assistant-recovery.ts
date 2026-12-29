@@ -11,7 +11,10 @@ import {
 import { createExactOrchestratorTool } from "@/orchestrator/tools"
 import { sendSchedulerMessage } from "@/protocol/scheduler-message"
 import { recoverScheduledToolPart } from "@/scheduler/tool-recovery"
-import { permissionRecoveryDisposition, undecidedToolRequests } from "@/permission/authority-continuations"
+import {
+  permissionRecoveryDisposition,
+  recoverableStandalonePermissionToolRequests,
+} from "@/permission/authority-continuations"
 import { Session } from "@/session"
 import { Instance } from "@/project/instance"
 import { Message } from "@/session/message"
@@ -199,10 +202,17 @@ export async function terminalizeRecoveredIncompleteAssistant(
     )
     interruption.name = "ProcessExecutionInterruptedError"
     const taskID = taskIDForSession(sessionID)
-    // A standalone invocation waiting for a decision has no execution to interrupt.
-    const undecided = taskID || session.kind === "mission" ? [] : undecidedToolRequests({
-      projectID: Instance.project.id, sessionID, messageID: candidate.info.id,
-    })
+    // A standalone invocation waiting for a decision or holding an approved
+    // unexecuted continuation must survive startup reconciliation so
+    // `resumeApprovedContinuations()` can resume it unless explicitly cancelled.
+    const undecided =
+      taskID || session.kind === "mission" || options?.cancelled !== undefined
+        ? []
+        : recoverableStandalonePermissionToolRequests({
+            projectID: Instance.project.id,
+            sessionID,
+            messageID: candidate.info.id,
+          })
     const awaitingDecision = (part: Message.ToolPart) =>
       undecided.some(request => request.callID === part.callID && request.tool === part.tool)
     let waiting = false

@@ -67,12 +67,14 @@ export function orchestratorArtifacts() {
       ),
       validator(
         "query",
-        z.object({
-          file: z.string().min(1),
-          side: z.enum(["before", "after"]),
-          offset: decimalCursor(z.number().int().nonnegative().default(0)),
-          length: decimalCursor(z.number().int().positive().max(BUILD_OBSERVATION_CONTENT_CHUNK_BYTES)),
-        }),
+        z
+          .object({
+            file: z.string().min(1),
+            side: z.enum(["before", "after"]),
+            offset: decimalCursor(z.number().int().nonnegative().default(0)),
+            length: decimalCursor(z.number().int().positive().max(BUILD_OBSERVATION_CONTENT_CHUNK_BYTES)),
+          })
+          .strict(),
       ),
       async (c) => {
         const { taskID, artifactID } = c.req.valid("param")

@@ -347,10 +347,13 @@ export async function discoverProviderModels(
         body: { ok: false, models: [], count: 0, error: `GET ${modelsURL} did not return JSON.` },
       }
     }
-    const payload = json as { data?: unknown; models?: unknown }
-    const rawItems = Array.isArray(payload.data)
+    const payload =
+      json !== null && typeof json === "object" && !Array.isArray(json)
+        ? (json as { data?: unknown; models?: unknown })
+        : undefined
+    const rawItems = Array.isArray(payload?.data)
       ? payload.data
-      : google && Array.isArray(payload.models)
+      : google && Array.isArray(payload?.models)
         ? payload.models
         : undefined
     if (!rawItems) {

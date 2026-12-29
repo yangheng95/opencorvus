@@ -18,6 +18,7 @@ import { SessionPromptState } from "./prompt/state"
 import { SessionStatus } from "./status"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
+import { SubagentRuntime } from "@/runtime/subagent-runtime"
 
 const log = Log.create({ service: "session.inbox" })
 
@@ -408,6 +409,11 @@ export namespace SessionInboxRunner {
       await Promise.all([
         BackgroundProcessRegistry.disposeSession(input.session.id, input.session.directory),
         PersistentShellRegistry.disposeSession(input.session.id, "session aborted", input.session.directory),
+        SubagentRuntime.cancelRunningManagedRunsForParent({
+          parentSessionID: input.session.id,
+          reason: input.origin.reason,
+          cancellation: input.origin,
+        }),
       ])
     }
     SessionInbox.recoverDeadOwnerClaim(input.session.id)

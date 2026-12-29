@@ -400,7 +400,7 @@ export function GlobalAutomationRoutes() {
       validateEmptyOptionalJsonBody,
       (c) => {
         const { expectedRevisionId, requestID: queryRequestID } = c.req.valid("query")
-        const requestID = resolveIdempotentRequestID(c, queryRequestID)
+        const requestID = resolveIdempotentRequestID(c, queryRequestID, "requestID query")
         return c.json(AutomationService.remove(c.req.param("id"), expectedRevisionId, requestID))
       },
     )

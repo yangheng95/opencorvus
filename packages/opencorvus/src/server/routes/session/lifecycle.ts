@@ -617,7 +617,7 @@ export function SessionLifecycleRoutes() {
       describeRoute({
         summary: "Abort session",
         description:
-          "Abort an active session's ongoing AI processing and foreground command execution. Detached background processes and persistent shells remain running unless stopBackground is true.",
+          "Abort an active session's ongoing AI processing and foreground command execution. Detached background processes, persistent shells, and background subagents remain running unless stopBackground is true.",
         operationId: "session.abort",
         requestBody: {
           required: false,

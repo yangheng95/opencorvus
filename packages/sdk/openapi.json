@@ -50723,6 +50723,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
                       "$ref": "#/components/schemas/InvalidDirectoryError"
                     },
                     {
@@ -50738,7 +50741,7 @@
                 }
               }
             },
-            "description": "Invalid project directory selector"
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -60666,7 +60669,6 @@
             "in": "query",
             "name": "byteOffset",
             "schema": {
-              "default": 0,
               "maximum": 9007199254740991,
               "minimum": 0,
               "type": "integer"
@@ -60783,6 +60785,26 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ExpertSquadPackageError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
                       "$ref": "#/components/schemas/InvalidDirectoryError"
                     },
                     {
@@ -60798,7 +60820,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid mutation recovery query or byte offset"
           },
           "401": {
             "content": {
@@ -63580,28 +63602,52 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ExpertSquadPackageMutationConflictError",
+                          "type": "string"
+                        }
                       },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
                       "type": "object"
                     },
-                    "name": {
-                      "const": "ExpertSquadPackageMutationConflictError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ExpertSquadReplacementSkillMountConflictError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
-            "description": "Expert squad package changed"
+            "description": "Expert squad package changed or conflicts with mounted skills"
           },
           "503": {
             "content": {
@@ -83525,6 +83571,7 @@
       "get": {
         "description": "Subscribe to global events from the OpenCorvus system using server-sent events.",
         "operationId": "global.event",
+        "parameters": [],
         "responses": {
           "200": {
             "content": {
@@ -83535,6 +83582,16 @@
               }
             },
             "description": "Event stream"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -83597,6 +83654,7 @@
       "get": {
         "description": "Read database availability, server version and the runtime-resolved database, data and home paths without opening SQLite.",
         "operationId": "global.health",
+        "parameters": [],
         "responses": {
           "200": {
             "content": {
@@ -83714,6 +83772,16 @@
               }
             },
             "description": "Health information"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           },
           "401": {
             "content": {
@@ -83958,6 +84026,33 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "McpDiscoveryTargetChangedError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "External MCP discovery target changed since scan"
           }
         },
         "summary": "Import discovered external MCP servers into global configuration",
@@ -85250,10 +85345,13 @@
         "operationId": "global.providers.auth.execute",
         "parameters": [
           {
+            "description": "Provider ID",
             "in": "path",
             "name": "providerID",
             "required": true,
             "schema": {
+              "minLength": 1,
+              "pattern": "\\S",
               "type": "string"
             }
           }
@@ -85486,10 +85584,13 @@
         "operationId": "global.providers.auth.prompts",
         "parameters": [
           {
+            "description": "Provider ID",
             "in": "path",
             "name": "providerID",
             "required": true,
             "schema": {
+              "minLength": 1,
+              "pattern": "\\S",
               "type": "string"
             }
           }
@@ -85630,10 +85731,13 @@
         "operationId": "global.providers.oauth.authorize",
         "parameters": [
           {
+            "description": "Provider ID",
             "in": "path",
             "name": "providerID",
             "required": true,
             "schema": {
+              "minLength": 1,
+              "pattern": "\\S",
               "type": "string"
             }
           }
@@ -85835,10 +85939,13 @@
         "operationId": "global.providers.oauth.callback",
         "parameters": [
           {
+            "description": "Provider ID",
             "in": "path",
             "name": "providerID",
             "required": true,
             "schema": {
+              "minLength": 1,
+              "pattern": "\\S",
               "type": "string"
             }
           }
@@ -85933,11 +86040,35 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BadRequestError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProviderAuthOauthMissing",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Provider OAuth callback request rejected or pending flow missing"
           },
           "401": {
             "content": {
@@ -86079,10 +86210,13 @@
         "operationId": "global.providers.oauth.cancel",
         "parameters": [
           {
+            "description": "Provider ID",
             "in": "path",
             "name": "providerID",
             "required": true,
             "schema": {
+              "minLength": 1,
+              "pattern": "\\S",
               "type": "string"
             }
           }
@@ -86129,11 +86263,35 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BadRequestError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProviderAuthOauthMissing",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Provider OAuth cancel request rejected or pending flow missing"
           },
           "401": {
             "content": {
@@ -86215,10 +86373,13 @@
         "operationId": "global.providers.test",
         "parameters": [
           {
+            "description": "Provider ID",
             "in": "path",
             "name": "providerID",
             "required": true,
             "schema": {
+              "minLength": 1,
+              "pattern": "\\S",
               "type": "string"
             }
           }
@@ -99092,7 +99253,7 @@
                           "type": "object"
                         },
                         "name": {
-                          "const": "TaskProjectMismatchError",
+                          "const": "TaskGlobalProjectBindingError",
                           "type": "string"
                         }
                       },
@@ -99344,7 +99505,7 @@
                           "type": "object"
                         },
                         "name": {
-                          "const": "TaskProjectMismatchError",
+                          "const": "TaskGlobalProjectBindingError",
                           "type": "string"
                         }
                       },
@@ -104254,6 +104415,33 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "McpDiscoveryTargetChangedError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "External MCP discovery target changed since scan"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -108710,12 +108898,21 @@
               "application/json": {
                 "schema": {
                   "properties": {
-                    "message": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "ProjectArchiveUnsupportedProjectError",
                       "type": "string"
                     }
                   },
                   "required": [
-                    "message"
+                    "name",
+                    "data"
                   ],
                   "type": "object"
                 }
@@ -110603,6 +110800,33 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NotFoundError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not found"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -110802,6 +111026,33 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NotFoundError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not found"
           },
           "503": {
             "content": {
@@ -117707,6 +117958,8 @@
             "name": "providerID",
             "required": true,
             "schema": {
+              "minLength": 1,
+              "pattern": "\\S",
               "type": "string"
             }
           }
@@ -117981,6 +118234,8 @@
             "name": "providerID",
             "required": true,
             "schema": {
+              "minLength": 1,
+              "pattern": "\\S",
               "type": "string"
             }
           }
@@ -118166,6 +118421,8 @@
             "name": "providerID",
             "required": true,
             "schema": {
+              "minLength": 1,
+              "pattern": "\\S",
               "type": "string"
             }
           }
@@ -118409,6 +118666,8 @@
             "name": "providerID",
             "required": true,
             "schema": {
+              "minLength": 1,
+              "pattern": "\\S",
               "type": "string"
             }
           }
@@ -118510,6 +118769,26 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProviderAuthOauthMissing",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
                       "$ref": "#/components/schemas/InvalidDirectoryError"
                     },
                     {
@@ -118525,7 +118804,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Provider OAuth callback request rejected or pending flow missing"
           },
           "401": {
             "content": {
@@ -118692,10 +118971,13 @@
             }
           },
           {
+            "description": "Provider ID",
             "in": "path",
             "name": "providerID",
             "required": true,
             "schema": {
+              "minLength": 1,
+              "pattern": "\\S",
               "type": "string"
             }
           }
@@ -118747,6 +119029,26 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProviderAuthOauthMissing",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
                       "$ref": "#/components/schemas/InvalidDirectoryError"
                     },
                     {
@@ -118762,7 +119064,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Provider OAuth cancel request rejected or pending flow missing"
           },
           "401": {
             "content": {
@@ -118874,6 +119176,8 @@
             "name": "providerID",
             "required": true,
             "schema": {
+              "minLength": 1,
+              "pattern": "\\S",
               "type": "string"
             }
           }
@@ -122444,7 +122748,7 @@
     },
     "/session/{sessionID}/abort": {
       "post": {
-        "description": "Abort an active session's ongoing AI processing and foreground command execution. Detached background processes and persistent shells remain running unless stopBackground is true.",
+        "description": "Abort an active session's ongoing AI processing and foreground command execution. Detached background processes, persistent shells, and background subagents remain running unless stopBackground is true.",
         "operationId": "session.abort",
         "parameters": [
           {
@@ -173197,12 +173501,21 @@
               "application/json": {
                 "schema": {
                   "properties": {
-                    "message": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "ProjectArchiveUnsupportedProjectError",
                       "type": "string"
                     }
                   },
                   "required": [
-                    "message"
+                    "name",
+                    "data"
                   ],
                   "type": "object"
                 }
@@ -182241,6 +182554,7 @@
       "get": {
         "description": "Unified Work Ledger Server-Sent Events (SSE) stream. Generic Mission, Chat, Work, Task, and Project changes tell clients to refetch /work-ledger. Conversation handoffs carry exact caller and target lineage. Side chat membership changes identify the source whose list needs to refresh.",
         "operationId": "workLedger.events",
+        "parameters": [],
         "responses": {
           "200": {
             "content": {
@@ -182665,6 +182979,16 @@
               }
             },
             "description": "Work Ledger change stream"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           },
           "401": {
             "content": {

@@ -1,8 +1,8 @@
-import { providerReceipt, providerFailure, requiredProviderID } from "../adapter"
+import { nonBlankExternalID, providerReceipt, providerFailure, requiredProviderID } from "../adapter"
 import { webhookDefaults } from "@opencorvus-ai/channel-config"
 import { ListenerOwner, type Admit } from "./listener-owner"
 import { ReplyPendingError, type ReplyDestination, type ChannelAdapter, type MessageHandler } from "../adapter"
-import { base, createSingleFlightTokenCache, path, setBoundedMapEntry, type Serve } from "./http"
+import { base, createSingleFlightTokenCache, httpWebhookUrl, path, setBoundedMapEntry, type Serve } from "./http"
 import { isRecord } from "@opencorvus-ai/util/is-record"
 import { MSTeamsActivityAuth } from "./msteams-auth"
 
@@ -154,8 +154,9 @@ export class MSTeamsAdapter implements ChannelAdapter {
         })
       }
       if (!res.ok) throw await providerFailure(res, "MS Teams send")
-      const data = (await res.json()) as { id?: string }
-      return data.id
+      const data: unknown = await res.json()
+      if (!isRecord(data)) throw new Error("MS Teams send returned a non-object acknowledgement body")
+      return typeof data.id === "string" ? data.id : undefined
     }
   }
 
@@ -174,21 +175,38 @@ export class MSTeamsAdapter implements ChannelAdapter {
     }
     if (body.type !== "message") return Response.json({ ok: true })
 
-    const channel = body.conversation?.id
-    const serviceUrl = body.serviceUrl
-    const user = body.from?.id
-    const thread = body.replyToId ?? body.id
+    if (
+      (body.conversation !== undefined && !isRecord(body.conversation)) ||
+      (body.from !== undefined && !isRecord(body.from)) ||
+      (body.id !== undefined && typeof body.id !== "string") ||
+      (body.conversation?.id !== undefined && typeof body.conversation.id !== "string") ||
+      (body.from?.id !== undefined && typeof body.from.id !== "string") ||
+      (body.serviceUrl !== undefined && typeof body.serviceUrl !== "string") ||
+      (body.replyToId !== undefined && typeof body.replyToId !== "string")
+    ) {
+      return Response.json({ error: "invalid body" }, { status: 400 })
+    }
+
+    const id = nonBlankExternalID(body.id)
+    const channel = nonBlankExternalID(body.conversation?.id)
+    const rawServiceUrl = nonBlankExternalID(body.serviceUrl)
+    const serviceUrl = rawServiceUrl ? httpWebhookUrl(rawServiceUrl) : undefined
+    if (rawServiceUrl && !serviceUrl) return Response.json({ error: "invalid body" }, { status: 400 })
+    const user = nonBlankExternalID(body.from?.id)
+    const replyToId = body.replyToId !== undefined ? nonBlankExternalID(body.replyToId) : undefined
+    if (body.replyToId !== undefined && !replyToId) return Response.json({ error: "invalid body" }, { status: 400 })
+    const thread = replyToId ?? id
     const text = typeof body.text === "string" ? body.text.trim() : ""
-    if (!body.id || !channel || !serviceUrl || !user || !thread || !text) return Response.json({ ok: true })
+    if (!id || !channel || !serviceUrl || !user || !thread || !text) return Response.json({ ok: true })
     if (user === this.appId) return Response.json({ ok: true })
 
     const failure = await admit(
       {
-        id: body.id,
+        id,
         platform: this.platform,
         channel,
         thread,
-        replyTo: body.id,
+        replyTo: id,
         user,
         text,
       },
