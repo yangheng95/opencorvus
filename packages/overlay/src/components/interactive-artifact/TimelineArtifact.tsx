@@ -266,6 +266,25 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
     fitScope = position?.fitScope ?? (props.payload.viewport ? "authored" : "all")
     const viewport = restoreCustomWindow ?? (fitScope === "authored" ? props.payload.viewport : undefined)
     let lastCenterWidth = 0
+    let lastHostHeight = 0
+    const syncViewportHeight = () => {
+      if (!timeline || !host) return
+      const expanded = Boolean(host.closest("[data-artifact-workspace]:popover-open"))
+      if (!expanded) {
+        if (lastHostHeight !== 0) {
+          lastHostHeight = 0
+          timeline.setOptions({ minHeight: 280, maxHeight: 520 })
+        }
+        return
+      }
+      const cs = getComputedStyle(host)
+      const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0)
+      const available = Math.floor(host.clientHeight - padY)
+      if (available > 120 && Math.abs(available - lastHostHeight) >= 2) {
+        lastHostHeight = available
+        timeline.setOptions({ minHeight: Math.min(200, available), maxHeight: available })
+      }
+    }
     const { items, groups } = data()
     const timestamps = props.payload.items.flatMap((item) => {
       const start = Date.parse(item.start)
@@ -307,6 +326,7 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
       zoomMax,
       onInitialDrawComplete: () => {
         if (!timeline) return
+        syncViewportHeight()
         if (!restoreCustomWindow) fitAll(false, fitScope)
         const center = host?.querySelector<HTMLElement>(".vis-panel.vis-center")
         if (center) {
@@ -335,6 +355,7 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
       if (!timeline || !host) return
       const center = host.querySelector<HTMLElement>(".vis-panel.vis-center")
       if (entries.some((entry) => entry.target === host)) {
+        syncViewportHeight()
         timeline.redraw()
       }
       if (!readingOwner || !center) return

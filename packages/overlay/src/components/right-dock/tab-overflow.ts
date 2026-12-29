@@ -38,9 +38,13 @@ export function createTabOverflow(props: RightDockProps, bindings: {
       ? Number.parseFloat(getComputedStyle(firstPinned).minWidth) || regularMinWidth
       : regularMinWidth
     const activeEl = activeKey ? tabEls.find((el) => el.dataset.tab === activeKey) : undefined
+    // `.right-dock-tab-strip` sets `min-width: var(--right-dock-active-width)`, so
+    // its computed `minWidth` resolves the scaled active tab token even before
+    // Kobalte commits `[data-selected]` on the newly activated tab shell.
+    const tokenActiveMinWidth = Number.parseFloat(stripStyle.minWidth) || 136
     const activeMinWidth = activeEl
-      ? Math.max(regularMinWidth, Number.parseFloat(getComputedStyle(activeEl).minWidth) || 136)
-      : Math.max(regularMinWidth, 136)
+      ? Math.max(regularMinWidth, tokenActiveMinWidth, Number.parseFloat(getComputedStyle(activeEl).minWidth) || 0)
+      : Math.max(regularMinWidth, tokenActiveMinWidth)
     const minWidthByTab = new Map<string, number>()
     for (const el of tabEls) {
       const id = el.dataset.tab
@@ -83,12 +87,13 @@ export function createTabOverflow(props: RightDockProps, bindings: {
     const allTabsMinimumWidth =
       tabEls.reduce((sum, el) => sum + widthForTab(el.dataset.tab, el.dataset.pinned === "true"), 0) +
       Math.max(0, tabEls.length - 1) * gap
-    if (allTabsMinimumWidth <= fullStripWidth) {
+    const stripClipped = hidden().size === 0 && strip.scrollWidth > strip.clientWidth + 1
+    if (!stripClipped && allTabsMinimumWidth <= fullStripWidth) {
       commitHidden(new Set<string>())
       return
     }
 
-    const budget = effectiveAvail - (moreShown ? 0 : overflowControlWidth)
+    const budget = Math.floor(effectiveAvail) - (moreShown ? 0 : Math.ceil(overflowControlWidth))
     const order = props.tabs()
     const lastKey = order[order.length - 1]?.id ?? null
     const visible = new Set<string>()
@@ -214,7 +219,10 @@ export function createTabOverflow(props: RightDockProps, bindings: {
   const tabLabel = (tab: RightDockTab) => tabLabels().get(tab.id) ?? tabTitle(tab)
 
   createEffect(() => {
-    props.tabs()
+    const currentTabs = props.tabs()
+    for (const tab of currentTabs) {
+      props.badgeForTab?.(tab)
+    }
     props.dirtyFileCount?.()
     const activeID = props.open() ? props.active() : null
     if (activeID && hidden().has(activeID)) {
@@ -225,6 +233,20 @@ export function createTabOverflow(props: RightDockProps, bindings: {
     props.expanded()
     scheduleReflow()
   })
+
+  if (typeof MutationObserver !== "undefined") {
+    const mo = new MutationObserver(() => scheduleReflow())
+    createEffect(() => {
+      if (bindings.stripEl) {
+        mo.observe(bindings.stripEl, {
+          subtree: true,
+          attributes: true,
+          attributeFilter: ["data-selected", "data-has-text"],
+        })
+      }
+    })
+    onCleanup(() => mo.disconnect())
+  }
 
   if (typeof ResizeObserver !== "undefined") {
     const ro = new ResizeObserver(() => scheduleReflow())

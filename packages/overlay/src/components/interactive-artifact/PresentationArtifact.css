@@ -1,10 +1,13 @@
 .msg-artifact-presentation {
+  /* Reveal.js renders into a fixed 960x540 logical stage scaled by CSS transform,
+     so clamp internal stage sizing to avoid double-scaling overflow at 160% zoom. */
+  --presentation-stage-scale: min(var(--ui-scale), 1.1);
   --r-background-color: var(--surface);
   --r-main-font: var(--font);
-  --r-main-font-size: calc(23px * var(--ui-scale));
+  --r-main-font-size: calc(22px * var(--presentation-stage-scale));
   --r-main-color: var(--text);
-  --r-block-margin: calc(10px * var(--ui-scale));
-  --r-heading-margin: 0 0 calc(14px * var(--ui-scale)) 0;
+  --r-block-margin: calc(10px * var(--presentation-stage-scale));
+  --r-heading-margin: 0 0 calc(12px * var(--presentation-stage-scale)) 0;
   --r-heading-font: var(--font);
   --r-heading-color: var(--text-strong);
   --r-heading-line-height: 1.16;
@@ -57,25 +60,27 @@
 .msg-artifact-presentation .slides .msg-artifact-presentation__slide {
   box-sizing: border-box;
   height: 100%;
-  padding: calc(40px * var(--ui-scale)) calc(56px * var(--ui-scale));
+  padding: calc(34px * var(--presentation-stage-scale)) calc(48px * var(--presentation-stage-scale));
   overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--session-scrollbar-track);
   color: var(--r-main-color);
   background: var(--surface);
   align-content: start;
 }
 
 .msg-artifact-presentation[data-narrow="true"] {
-  --r-main-font-size: calc(20px * var(--ui-scale));
-  --r-heading-margin: 0 0 calc(10px * var(--ui-scale)) 0;
-  --r-block-margin: calc(8px * var(--ui-scale));
+  --r-main-font-size: calc(19px * var(--presentation-stage-scale));
+  --r-heading-margin: 0 0 calc(10px * var(--presentation-stage-scale)) 0;
+  --r-block-margin: calc(8px * var(--presentation-stage-scale));
 }
 
 .msg-artifact-presentation[data-narrow="true"] .slides .msg-artifact-presentation__slide {
-  padding: calc(20px * var(--ui-scale)) calc(24px * var(--ui-scale));
+  padding: calc(20px * var(--presentation-stage-scale)) calc(24px * var(--presentation-stage-scale));
 }
 
 .msg-artifact-presentation[data-compact="true"] .slides .msg-artifact-presentation__slide {
-  padding: calc(14px * var(--ui-scale)) calc(18px * var(--ui-scale));
+  padding: calc(14px * var(--presentation-stage-scale)) calc(18px * var(--presentation-stage-scale));
 }
 
 .msg-artifact-presentation .slides .msg-artifact-presentation__slide[data-rendered-slide="true"] {

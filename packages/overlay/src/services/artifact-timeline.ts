@@ -22,7 +22,7 @@ export function artifactTimelineData(
     start: item.start,
     ...("end" in item ? { end: item.end } : {}),
     type: item.kind,
-    style: item.color ? `background-color:${item.color};border-color:${item.color}` : undefined,
+    style: item.color ? `--timeline-item-color:${item.color}` : undefined,
   }))
   return { items, groups }
 }

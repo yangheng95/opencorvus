@@ -406,6 +406,22 @@
   }
 }
 
+@media (max-height: 780px) {
+  .mission-create-form {
+    gap: var(--ui-gap-md);
+    padding-bottom: var(--ui-gap-sm);
+  }
+
+  .mission-create-form__request textarea {
+    min-height: min(calc(112px * var(--ui-scale)), 15dvh);
+  }
+
+  .mission-create-form__context {
+    padding: var(--ui-gap-md);
+    gap: var(--ui-gap-sm);
+  }
+}
+
 .sidebar-codex-action-trailing {
   display: inline-flex;
   grid-column: 3;

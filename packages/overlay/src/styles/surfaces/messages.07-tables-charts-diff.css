@@ -1,19 +1,39 @@
 .msg-artifact-table {
   width: 100%;
   min-width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   color: var(--text);
   font-size: var(--ui-font-body);
+}
+
+.msg-artifact-table thead {
+  position: sticky;
+  z-index: var(--ui-z-sticky);
+  top: calc(-1 * var(--ui-gap-3xs));
 }
 
 .msg-artifact-table th {
   position: sticky;
   z-index: var(--ui-z-sticky);
-  top: 0;
-  padding: 0;
+  top: calc(-1 * var(--ui-gap-3xs));
+  padding: var(--ui-gap-3xs) 0 0;
   border-bottom: var(--oc-border-width) solid var(--border);
   background: var(--surface-satin);
+  background-clip: padding-box;
   text-align: left;
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Table"] > .msg-artifact__body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Table"] .msg-artifact-table__scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none;
 }
 
 .msg-artifact-table th.msg-artifact-table__action-col {

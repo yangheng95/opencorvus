@@ -136,18 +136,55 @@
   border-color: var(--border-strong);
 }
 
-.msg-artifact-timeline .vis-item.vis-point .vis-item-content {
-  background: var(--surface);
-  border-radius: var(--oc-radius-soft);
-  padding: 0 var(--ui-gap-xs);
-}
-
 .msg-artifact-timeline .vis-item {
-  border-color: var(--accent);
+  --timeline-item-color: var(--accent);
+  border-color: color-mix(in srgb, var(--timeline-item-color) 62%, var(--border));
   color: var(--text-strong);
   border-radius: var(--oc-radius-soft);
-  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  background: color-mix(in srgb, var(--timeline-item-color) 15%, var(--surface));
   box-shadow: var(--shadow-pill);
+}
+
+.msg-artifact-timeline .vis-item.vis-point {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.msg-artifact-timeline .vis-item.vis-dot,
+.msg-artifact-timeline .vis-item.vis-point .vis-dot {
+  border-color: var(--timeline-item-color);
+  background-color: var(--timeline-item-color);
+}
+
+.msg-artifact-timeline .vis-item.vis-point .vis-item-content {
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  border-radius: var(--oc-radius-soft);
+  padding: 0 var(--ui-gap-xs);
+  color: var(--text-strong);
+}
+
+.msg-artifact-timeline .vis-item.vis-background {
+  border: 0;
+  border-inline-start: calc(2px * var(--ui-scale)) solid color-mix(in srgb, var(--timeline-item-color) 52%, transparent);
+  border-radius: 0;
+  background: color-mix(in srgb, var(--timeline-item-color) 10%, transparent);
+  box-shadow: none;
+}
+
+.msg-artifact-timeline .vis-item.vis-background .vis-item-content {
+  position: absolute;
+  top: auto;
+  right: var(--ui-gap-xs);
+  bottom: var(--ui-gap-3xs);
+  left: auto;
+  padding: 0 var(--ui-gap-xs);
+  border-radius: var(--oc-radius-xs);
+  background: color-mix(in srgb, var(--surface) 84%, transparent);
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-tight);
+  pointer-events: none;
 }
 
 .msg-artifact-timeline .vis-item.vis-range .vis-item-content {
@@ -161,7 +198,7 @@
 .msg-artifact-timeline .vis-item.vis-point.vis-selected {
   border-color: var(--accent-ring);
   color: var(--text-strong);
-  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  background: color-mix(in srgb, var(--timeline-item-color) 20%, var(--surface));
   box-shadow: 0 0 0 calc(2 * var(--oc-border-width)) color-mix(in srgb, var(--accent) 40%, transparent);
 }
 

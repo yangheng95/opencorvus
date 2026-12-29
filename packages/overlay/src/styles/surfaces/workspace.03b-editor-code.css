@@ -156,7 +156,7 @@
   color: var(--text-strong);
 }
 
-@container code-editor-shell (width < 480px) {
+@container code-editor-shell (width < 42em) {
   .file-editor-language {
     flex-wrap: wrap;
     row-gap: var(--ui-gap-3xs);
@@ -181,14 +181,15 @@
   }
 }
 
-@container code-editor-shell (width < 360px) {
+@container code-editor-shell (width < 34em) {
   .file-editor-language {
     flex-wrap: wrap;
     row-gap: var(--ui-gap-3xs);
     overflow-x: visible;
   }
 
-  .file-editor-language .file-editor-status-eol {
+  .file-editor-language .file-editor-status-eol,
+  .file-editor-language .file-editor-language-name {
     display: none;
   }
 
@@ -199,11 +200,12 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
+}
 
-  .file-editor-language .file-editor-language-name {
-    flex: 0 0 auto;
-    max-width: 100%;
-  }
+.file-editor-body[data-md-split="true"] .file-editor-language {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
 
 .file-editor-status-toggle:disabled {
@@ -219,13 +221,10 @@
 }
 
 .file-editor-language-name {
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: 0 0 auto;
   margin-inline-start: auto;
   font-family: var(--mono);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .file-editor-search-feedback {
