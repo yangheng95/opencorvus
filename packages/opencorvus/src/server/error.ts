@@ -1,4 +1,7 @@
+import { ConfigCandidateValidationError } from "@/config/candidate-error"
+import { committedMutationReceipt, GlobalConfigCommittedReconcileError } from "@/config/core"
 import { Info as ConfigInfo } from "@/config/schema"
+import type { Context } from "hono"
 import { ArchiveTargetChangedError, ArchivedSessionMutationError } from "@/session/archive-target"
 import { resolver } from "hono-openapi"
 import z from "zod"
@@ -375,6 +378,32 @@ export function projectConfigWriteBadRequestResponse(
   ...extra: NamedErrorBranch[]
 ) {
   return badRequestOrNamedErrorResponse(description, "ProjectConfigDisabledError", ...extra)
+}
+
+export function globalConfigMutationBadRequestResponse(
+  description: string,
+  ...extra: NamedErrorBranch[]
+) {
+  return badRequestOrNamedErrorResponse(description, ConfigCandidateValidationError.Schema, ...extra)
+}
+
+export function globalConfigMutationConflictResponse(
+  description: string,
+  ...extra: NamedErrorBranch[]
+) {
+  return namedErrorResponse(
+    description,
+    ...STORED_CONFIG_CONFLICT_ERROR_NAMES,
+    committedConfigReceiptSchema("GlobalConfigCommittedReconcileError"),
+    ...extra,
+  )
+}
+
+export function respondGlobalConfigMutationError(c: Context, error: unknown): Response | undefined {
+  if (error instanceof GlobalConfigCommittedReconcileError) {
+    return c.json(committedMutationReceipt(error), 409)
+  }
+  return undefined
 }
 
 const OPERATOR_STEER_400_RESPONSE = badRequestOrNamedErrorResponse(

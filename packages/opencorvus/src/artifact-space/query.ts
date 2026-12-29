@@ -643,6 +643,60 @@ export function setArtifactSpacePin(input: {
   })
 }
 
+export function listSessionArtifactSpacePins(input: {
+  projectID: string
+  sessionID: string
+}): Array<{ entryID: string; pinnedAt: number }> {
+  return Database.use((db) =>
+    db
+      .all<{ entry_id: string; time_pinned: number }>(sql`
+        SELECT p.entry_id, p.time_pinned
+        FROM artifact_space_pin p
+        JOIN artifact_space_entry e
+          ON e.id = p.entry_id
+         AND e.project_id = p.project_id
+        WHERE p.project_id = ${input.projectID}
+          AND e.session_id = ${input.sessionID}
+        ORDER BY p.time_pinned DESC, p.entry_id ASC
+      `)
+      .map((row) => ({ entryID: row.entry_id, pinnedAt: row.time_pinned })),
+  )
+}
+
+export function restoreSessionArtifactSpacePinsInTransaction(
+  db: Database.TxOrDb,
+  input: {
+    projectID: string
+    sessionID: string
+    pins: readonly { entryID: string; pinnedAt: number }[]
+  },
+): void {
+  if (input.pins.length === 0) return
+  for (const pin of input.pins) {
+    const owned = db.get<{ id: string }>(sql`
+      SELECT id
+      FROM artifact_space_entry
+      WHERE id = ${pin.entryID}
+        AND project_id = ${input.projectID}
+        AND session_id = ${input.sessionID}
+      LIMIT 1
+    `)
+    if (!owned) {
+      throw new NotFoundError({
+        message: `Artifact Space pin entry ${pin.entryID} does not belong to imported session ${input.sessionID}`,
+      })
+    }
+    db.insert(ArtifactSpacePinTable)
+      .values({
+        entry_id: pin.entryID,
+        project_id: input.projectID,
+        time_pinned: pin.pinnedAt,
+      })
+      .onConflictDoNothing()
+      .run()
+  }
+}
+
 function emptyPage(): ArtifactSpacePage {
   return ArtifactSpacePage.parse({
     items: [],

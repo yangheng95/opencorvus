@@ -11,7 +11,13 @@ import {
   syncInteractiveArtifactInTransaction,
   syncToolOutcomeAttachmentsInTransaction,
 } from "./indexer"
-import { getArtifactSpaceEntry, listArtifactSpace, setArtifactSpacePin } from "./query"
+import {
+  getArtifactSpaceEntry,
+  listArtifactSpace,
+  listSessionArtifactSpacePins,
+  restoreSessionArtifactSpacePinsInTransaction,
+  setArtifactSpacePin,
+} from "./query"
 
 export const ArtifactSpace = {
   Event: {
@@ -20,6 +26,8 @@ export const ArtifactSpace = {
   list: listArtifactSpace,
   get: getArtifactSpaceEntry,
   setPin: setArtifactSpacePin,
+  listSessionPins: listSessionArtifactSpacePins,
+  restoreSessionPinsInTransaction: restoreSessionArtifactSpacePinsInTransaction,
   syncInteractiveArtifactInTransaction,
   syncToolOutcomeAttachmentsInTransaction,
   syncAssistantFilePartInTransaction,

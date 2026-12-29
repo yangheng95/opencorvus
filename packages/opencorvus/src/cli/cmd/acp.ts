@@ -1,4 +1,5 @@
 import "@/application/composition"
+import { local } from "../interactive/i18n"
 import { commands } from "../command-info"
 import path from "node:path"
 import { cmd } from "./cmd"
@@ -44,7 +45,7 @@ export const AcpCommand = cmd({
   ...commands.acp,
   builder: (yargs) => {
     return withNetworkOptions(yargs).option("cwd", {
-      describe: "working directory",
+      describe: local("working directory", "工作目录"),
       type: "string",
       requiresArg: true,
       coerce: coerceSingleString("--cwd"),

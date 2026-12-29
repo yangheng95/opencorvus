@@ -23,6 +23,15 @@ export const SessionSnapshotAttachment = z.object({
 
 export type SessionSnapshotAttachment = z.infer<typeof SessionSnapshotAttachment>
 
+export const SessionSnapshotArtifactPin = z
+  .object({
+    entryID: z.string().min(1),
+    pinnedAt: z.number().int().nonnegative(),
+  })
+  .strict()
+
+export type SessionSnapshotArtifactPin = z.infer<typeof SessionSnapshotArtifactPin>
+
 export type SnapshotAttachmentReference = {
   url: string
   projectID: string

@@ -1,4 +1,5 @@
 import crypto from "node:crypto"
+import { ArtifactSpace } from "@/artifact-space"
 import { InteractiveArtifactRecord } from "@/interactive-artifact/schema"
 import { AttachmentStore } from "../../storage/attachment-store"
 import { NotFoundError } from "../../storage/db"
@@ -7,6 +8,7 @@ import {
   SessionSnapshotAttachmentError,
   collectSnapshotAttachmentReferences,
   assertSnapshotReference,
+  type SessionSnapshotArtifactPin,
   type SessionSnapshotAttachment,
 } from "../../session/snapshot-transfer"
 import { runRequest } from "../cmd/run-client"
@@ -85,6 +87,51 @@ async function exportSnapshotAttachments(
   return attachments
 }
 
+async function exportSnapshotArtifactPins(
+  target: Target,
+  projectID: string,
+  sessionID: string,
+  signal?: AbortSignal,
+): Promise<SessionSnapshotArtifactPin[]> {
+  if (!target.remote) {
+    return ArtifactSpace.listSessionPins({ projectID, sessionID })
+  }
+  const pins: SessionSnapshotArtifactPin[] = []
+  let cursor: { pinned: boolean; time: number; name?: string; id: string } | null = null
+  for (;;) {
+    const page = await runRequest(
+      "space.listArtifacts",
+      target.sdk.space.listArtifacts(
+        {
+          projectID,
+          pinnedOnly: "true",
+          includeArchived: "true",
+          includeForkCopies: "true",
+          includeScreenshots: "true",
+          limit: 100,
+          ...(cursor
+            ? {
+                cursorPinned: cursor.pinned ? "true" : "false",
+                cursorTime: cursor.time,
+                ...(cursor.name !== undefined ? { cursorName: cursor.name } : {}),
+                cursorID: cursor.id,
+              }
+            : {}),
+        },
+        { signal },
+      ),
+    )
+    for (const item of page.items) {
+      if (item.sessionID === sessionID && item.pinned && typeof item.pinnedAt === "number") {
+        pins.push({ entryID: item.id, pinnedAt: item.pinnedAt })
+      }
+    }
+    if (!page.nextCursor) break
+    cursor = page.nextCursor
+  }
+  return pins
+}
+
 /** Serialize literal source inside a CommonMark fenced code block that cannot be closed early by embedded fences. */
 export function formatMarkdownFencedBlock(source: string, language = ""): string {
   let maxBackticks = 0
@@ -146,13 +193,17 @@ export async function exportSession(
   const jsonPayload =
     format === "json"
       ? await (async () => {
-          const attachments = await exportSnapshotAttachments(target, snapshot, info.projectID, artifacts, signal)
+          const [attachments, artifactPins] = await Promise.all([
+            exportSnapshotAttachments(target, snapshot, info.projectID, artifacts, signal),
+            exportSnapshotArtifactPins(target, info.projectID, sessionID, signal),
+          ])
           return {
             schemaVersion: SESSION_SNAPSHOT_SCHEMA_VERSION,
             info,
             messages,
             ...(attachments.length > 0 ? { attachments } : {}),
             ...(artifacts.length > 0 ? { artifacts } : {}),
+            ...(artifactPins.length > 0 ? { artifactPins } : {}),
           }
         })()
       : undefined

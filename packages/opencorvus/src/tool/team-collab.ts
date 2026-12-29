@@ -47,47 +47,95 @@ const TeamBoardItemCreateSpecInput = z
   })
   .strict()
 
-const TeamCollabInput = z
-  .object({
-    action: z
-      .enum(["roster", "send_message", "read_messages", "create_item", "claim_item", "update_item"])
-      .describe(
-        "Team collaboration action: roster (live team + board + recent messages), send_message (P2P/broadcast/orchestrator), read_messages, create_item (batch board items), claim_item (atomic lock-and-claim), update_item.",
-      ),
-    // send_message fields
-    to: TeamMessageRecipientType.optional().describe(
-      'Message recipient type for send_message: "all", "orchestrator", or "member" (default "member" when to_member/to_session_id is given).',
-    ),
-    to_member: z.string().trim().min(1).optional().describe("Target member name when sending to a teammate."),
-    to_session_id: z.string().trim().min(1).optional().describe("Optional exact target session_id for send_message."),
-    kind: TeamMessageKind.optional().describe("Message kind for send_message or filter for read_messages."),
-    subject: z.string().trim().min(1).optional().describe("Short message title for send_message."),
-    body: z.string().trim().min(1).optional().describe("Concrete coordination message body for send_message."),
-    reply_to: z.string().trim().min(1).optional().describe("Optional prior team message ID being answered."),
-    // read_messages / roster fields
-    scope: z
-      .enum(["mine", "all"])
-      .optional()
-      .describe('Message visibility scope for read_messages: "mine" (addressed to me or all, default) or "all".'),
-    after_id: z.string().trim().min(1).optional().describe("Return only messages after this team message ID."),
-    limit: numericInput(z.number().int().min(1).max(100))
-      .optional()
-      .describe("Maximum number of messages to return (default 25)."),
-    // board fields
-    items: z
-      .array(TeamBoardItemCreateSpecInput)
-      .min(1)
-      .max(20)
-      .optional()
-      .describe("Work items to add to the shared team board for create_item."),
-    item_id: z.string().trim().min(1).optional().describe("Board item_id for claim_item or update_item."),
-    status: TeamBoardItemStatus.optional().describe("Next board item status for update_item."),
-    note: z.string().trim().min(1).optional().describe("Progress, blocker, or completion note for update_item."),
-    evidence_locators: EvidenceLocatorInputListSchema.optional().describe(
-      "Optional exact typed evidence locators supporting a message or board update.",
-    ),
+export const TeamCollabInput = z
+  .discriminatedUnion("action", [
+    z
+      .object({
+        action: z
+          .literal("roster")
+          .describe("Inspect live team members, shared board state, and recent team messages."),
+        limit: numericInput(z.number().int().min(1).max(100))
+          .optional()
+          .describe("Maximum number of recent messages to include (default 25)."),
+      })
+      .strict(),
+    z
+      .object({
+        action: z
+          .literal("send_message")
+          .describe('Send a durable message to a teammate ("member"), broadcast ("all"), or "orchestrator".'),
+        to: TeamMessageRecipientType.describe(
+          'Message recipient type: "all", "orchestrator", or "member" (supply to_member or to_session_id when "member").',
+        ),
+        to_member: z.string().trim().min(1).optional().describe("Target member name when sending to a teammate."),
+        to_session_id: z
+          .string()
+          .trim()
+          .min(1)
+          .optional()
+          .describe("Optional exact target session_id when sending to a teammate."),
+        kind: TeamMessageKind.optional().describe("Message kind for send_message."),
+        subject: z.string().trim().min(1).describe("Short message title for send_message."),
+        body: z.string().trim().min(1).describe("Concrete coordination message body for send_message."),
+        reply_to: z.string().trim().min(1).optional().describe("Optional prior team message ID being answered."),
+        evidence_locators: EvidenceLocatorInputListSchema.optional().describe(
+          "Optional exact typed evidence locators supporting the message.",
+        ),
+      })
+      .strict(),
+    z
+      .object({
+        action: z
+          .literal("read_messages")
+          .describe("Read durable team messages addressed to you or across the full task channel."),
+        scope: z
+          .enum(["mine", "all"])
+          .optional()
+          .describe('Message visibility scope: "mine" (addressed to me or all, default) or "all".'),
+        after_id: z.string().trim().min(1).optional().describe("Return only messages after this team message ID."),
+        kind: TeamMessageKind.optional().describe("Optional message kind filter."),
+        limit: numericInput(z.number().int().min(1).max(100))
+          .optional()
+          .describe("Maximum number of messages to return (default 25)."),
+      })
+      .strict(),
+    z
+      .object({
+        action: z.literal("create_item").describe("Add one or more work items to the shared team board."),
+        items: z
+          .array(TeamBoardItemCreateSpecInput)
+          .min(1)
+          .max(20)
+          .describe("Work items to add to the shared team board."),
+      })
+      .strict(),
+    z
+      .object({
+        action: z.literal("claim_item").describe("Atomically lock and claim a ready shared board item."),
+        item_id: z.string().trim().min(1).describe("Board item_id to claim."),
+      })
+      .strict(),
+    z
+      .object({
+        action: z.literal("update_item").describe("Update the status, notes, and evidence of a shared board item."),
+        item_id: z.string().trim().min(1).describe("Board item_id to update."),
+        status: TeamBoardItemStatus.describe("Next board item status."),
+        note: z.string().trim().min(1).optional().describe("Progress, blocker, or completion note."),
+        evidence_locators: EvidenceLocatorInputListSchema.optional().describe(
+          "Optional exact typed evidence locators supporting the board update.",
+        ),
+      })
+      .strict(),
+  ])
+  .superRefine((input, ctx) => {
+    if (input.action === "send_message" && input.to === "member" && !input.to_member && !input.to_session_id) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["to_member"],
+        message: 'team_collab send_message with to="member" requires "to_member" or "to_session_id"',
+      })
+    }
   })
-  .strict()
 
 type TeamCollabParams = z.infer<typeof TeamCollabInput>
 
@@ -158,14 +206,6 @@ export async function executeTeamCollab(
   }
 
   if (input.action === "send_message") {
-    const recipientType =
-      input.to ?? (input.to_member || input.to_session_id ? "member" : undefined)
-    if (!recipientType) {
-      throw new Error('team_collab send_message requires "to" ("all", "orchestrator", or "member") or "to_member"')
-    }
-    if (!input.subject || !input.body) {
-      throw new Error('team_collab send_message requires both "subject" and "body"')
-    }
     const evidenceLocators = await resolveTaskEvidenceLocators({
       taskID,
       evidenceLocators: input.evidence_locators ?? [],
@@ -175,7 +215,7 @@ export async function executeTeamCollab(
       sessionID: ctx.sessionID,
       senderAgentID: ctx.agent,
       senderMemberName: actor.memberName,
-      recipientType,
+      recipientType: input.to,
       recipientMemberName: input.to_member,
       recipientSessionID: input.to_session_id,
       kind: input.kind ?? "finding",
@@ -239,9 +279,6 @@ export async function executeTeamCollab(
   }
 
   if (input.action === "create_item") {
-    if (!input.items || input.items.length === 0) {
-      throw new Error('team_collab create_item requires a non-empty "items" array')
-    }
     const created = createTeamBoardItems({
       taskID,
       sessionID: ctx.sessionID,
@@ -277,9 +314,6 @@ export async function executeTeamCollab(
   }
 
   if (input.action === "claim_item") {
-    if (!input.item_id) {
-      throw new Error('team_collab claim_item requires "item_id"')
-    }
     const claimed = claimTeamBoardItem({
       taskID,
       sessionID: ctx.sessionID,
@@ -305,9 +339,6 @@ export async function executeTeamCollab(
   }
 
   // update_item
-  if (!input.item_id || !input.status) {
-    throw new Error('team_collab update_item requires both "item_id" and "status"')
-  }
   const evidenceLocators = await resolveTaskEvidenceLocators({
     taskID,
     evidenceLocators: input.evidence_locators ?? [],

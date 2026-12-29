@@ -8,7 +8,9 @@ import { File } from "../../file"
 import { ReplacePlan, ReplaceRequest, planReplace, resolveScopedSearchPath } from "../../file/replace-plan"
 import { Ripgrep } from "../../file/ripgrep"
 import { Instance } from "../../project/instance"
-import { BAD_REQUEST_SCHEMA, errors } from "../error"
+import { BAD_REQUEST_SCHEMA, errors, namedErrorResponse } from "../error"
+import { PersistedProjectContext } from "../persisted-project-context"
+import { projectRouteAllowsRegistration } from "../project-route-context"
 import { httpQueryLimit } from "../query-schema"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { Plugin } from "../../plugin"
@@ -21,9 +23,21 @@ function fileResponse(description: string, schema: z.ZodType) {
 
 const fileMutationErrors = {
   400: fileResponse("Invalid file request", z.union([BAD_REQUEST_SCHEMA, File.InvalidPathError.Schema])),
-  404: fileResponse("File entry not found", File.EntryNotFoundError.Schema),
+  404: namedErrorResponse(
+    "File entry or registered project not found",
+    File.EntryNotFoundError.Schema,
+    "NotFoundError",
+  ),
   409: fileResponse("File destination already exists", File.ConflictError.Schema),
   500: fileResponse("File operation failed", NamedError.Unknown.Schema),
+}
+
+async function ensureFileMutationProjectReady(routePath: string, method: string): Promise<void> {
+  if (projectRouteAllowsRegistration(routePath, method)) {
+    await Instance.ensureRegistered()
+    return
+  }
+  PersistedProjectContext.requireRegistered(Instance.directory)
 }
 
 const searchQueryErrors = {
@@ -425,6 +439,7 @@ export const FileRoutes = lazy(() =>
       initializeFileMutationPlugins,
       async (c) => {
         const input = c.req.valid("json")
+        await ensureFileMutationProjectReady(c.req.path, c.req.method)
         const content = await File.writeText(input.path, input.content, input.expectedRevision, input.expectedEntryIdentity)
         return c.json(content)
       },
@@ -452,6 +467,7 @@ export const FileRoutes = lazy(() =>
       initializeFileMutationPlugins,
       async (c) => {
         const input = c.req.valid("json")
+        await ensureFileMutationProjectReady(c.req.path, c.req.method)
         const node = await File.create(input)
         return c.json(node)
       },
@@ -479,6 +495,7 @@ export const FileRoutes = lazy(() =>
       initializeFileMutationPlugins,
       async (c) => {
         const input = c.req.valid("json")
+        await ensureFileMutationProjectReady(c.req.path, c.req.method)
         const result = await File.copy(input)
         return c.json(result)
       },
@@ -507,6 +524,7 @@ export const FileRoutes = lazy(() =>
       initializeFileMutationPlugins,
       async (c) => {
         const input = c.req.valid("json")
+        await ensureFileMutationProjectReady(c.req.path, c.req.method)
         const result = await File.move(input)
         return c.json(result)
       },
@@ -536,7 +554,9 @@ export const FileRoutes = lazy(() =>
       validateEmptyOptionalJsonBody,
       initializeFileMutationPlugins,
       async (c) => {
-        const result = await File.remove(c.req.valid("query"))
+        const input = c.req.valid("query")
+        await ensureFileMutationProjectReady(c.req.path, c.req.method)
+        const result = await File.remove(input)
         return c.json(result)
       },
     )
@@ -573,6 +593,7 @@ export const FileRoutes = lazy(() =>
       initializeFileMutationPlugins,
       async (c) => {
         const input = c.req.valid("json")
+        await ensureFileMutationProjectReady(c.req.path, c.req.method)
         const result = await File.upload(input)
         return c.json(result)
       },

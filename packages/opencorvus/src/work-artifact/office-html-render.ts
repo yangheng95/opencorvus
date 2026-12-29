@@ -1,7 +1,9 @@
+import { BrowserRuntime } from "@/browser/runtime"
 import { BROWSER_FAILURE_PRELUDE } from "@/browser/runtime/sidecar-policy"
 import { sidecarLaunchOptions } from "@/browser/runtime/sidecar-launch"
 import { runExplicitBrowserNodeSidecar, type BrowserNodeSidecarAuthority } from "@/browser/runtime/node-executor"
 import type { SessionExecutionAuthority } from "@/engine/task-session-lineage"
+import { Log } from "@/util/log"
 import z from "zod"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -485,6 +487,25 @@ const Result = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(false), error: z.string() }),
 ])
 
+const log = Log.create({ service: "office-html-render" })
+
+export function formatOfficeHtmlRenderFailure(input: { executablePath: string; rawError: string }): string {
+  const lower = input.rawError.toLowerCase()
+  const isBrowserLaunchFailure =
+    lower.includes("browsertype.launch") ||
+    lower.includes("requires a non-default data directory") ||
+    lower.includes("executable doesn't exist")
+  if (!isBrowserLaunchFailure) {
+    return `Office HTML render failed: ${input.rawError}`
+  }
+  const classified = BrowserRuntime.classifyBrowserLaunchFailure({
+    executablePath: input.executablePath,
+    rawDetail: input.rawError,
+    isolatedProfileSupplied: true,
+  })
+  return `Office HTML render failed: ${classified.message} ${classified.recoveryCommand}`
+}
+
 export async function renderOfficeHtml(
   input: {
     html: string
@@ -520,6 +541,7 @@ export async function renderOfficeHtml(
     await fs.writeFile(path.join(input.directory, "pdf-worker.mjs"), pdfWorker, options)
     if (reviewedPath && input.reviewedPreview) await fs.writeFile(reviewedPath, input.reviewedPreview, options)
   }
+  const launchOptions = await sidecarLaunchOptions(authority.kind === "task" ? authority : "host", input.timeoutMs)
   const rendered = await runExplicitBrowserNodeSidecar<unknown>(authority, {
     script: renderScript,
     payload: {
@@ -534,14 +556,26 @@ export async function renderOfficeHtml(
       pagerVersion: pagerPath ? pagedPackage.version : undefined,
       executionAuthority: undefined,
       abort: undefined,
-      launchOptions: await sidecarLaunchOptions(authority.kind === "task" ? authority : "host", input.timeoutMs),
+      launchOptions,
     },
     signal,
     inactivityTimeoutMs: Math.min(input.timeoutMs, 45_000),
     label: "Work Artifact Office HTML renderer",
   })
   const result = Result.parse(rendered.result)
-  if (!result.ok) throw new Error(`Office HTML render failed: ${result.error}`)
+  if (!result.ok) {
+    const formatted = formatOfficeHtmlRenderFailure({
+      executablePath: launchOptions.executablePath,
+      rawError: result.error,
+    })
+    if (formatted !== `Office HTML render failed: ${result.error}`) {
+      log.warn("office html browser launch failed", {
+        executablePath: launchOptions.executablePath,
+        rawError: result.error,
+      })
+    }
+    throw new Error(formatted)
+  }
   if (rendered.exitCode !== 0) throw new Error(`Office HTML renderer exited ${rendered.exitCode}`)
   return result
 }

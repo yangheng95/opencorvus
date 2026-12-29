@@ -79,11 +79,13 @@ export namespace File {
     await Instance.ensureRegistered()
     const settled = await Promise.allSettled(
       files.map(({ file, resourceID }) =>
-        Bus.publishOwned(Event.Edited, {
-          file,
-          ...(resourceID ? { resourceID } : {}),
-          processAuthority: { kind: "host", cwd: Instance.directory },
-        }),
+        Promise.resolve().then(() =>
+          Bus.publishOwned(Event.Edited, {
+            file,
+            ...(resourceID ? { resourceID } : {}),
+            processAuthority: { kind: "host", cwd: Instance.directory },
+          }),
+        ),
       ),
     )
     const failures = settled.flatMap((result, index) =>

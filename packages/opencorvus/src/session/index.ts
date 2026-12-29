@@ -1,3 +1,4 @@
+import { ArtifactSpace } from "@/artifact-space"
 import { InteractiveArtifactRecord } from "@/interactive-artifact/schema"
 import { insertInteractiveArtifactInTransaction } from "@/interactive-artifact/persist"
 import * as bundle from "./message-bundle"
@@ -47,6 +48,7 @@ import * as queries from "./session-queries"
 import * as SessionOwnership from "./ownership-reader"
 import {
   SESSION_SNAPSHOT_SCHEMA_VERSION,
+  SessionSnapshotArtifactPin,
   SessionSnapshotAttachment,
   SessionSnapshotAttachmentError,
   SessionSnapshotVersionError,
@@ -622,7 +624,21 @@ export namespace Session {
       }),
       attachments: z.array(SessionSnapshotAttachment).optional(),
       artifacts: z.array(InteractiveArtifactRecord).optional(),
+      artifactPins: z.array(SessionSnapshotArtifactPin).optional(),
     }).superRefine((snapshot, ctx) => {
+      if (snapshot.artifactPins) {
+        const seenPins = new Set<string>()
+        for (const [index, pin] of snapshot.artifactPins.entries()) {
+          if (seenPins.has(pin.entryID)) {
+            ctx.addIssue({
+              code: "custom",
+              path: ["artifactPins", index, "entryID"],
+              message: `Duplicate artifact pin entryID in session snapshot: ${pin.entryID}`,
+            })
+          }
+          seenPins.add(pin.entryID)
+        }
+      }
       for (const [index, { info }] of snapshot.messages.entries()) {
         const violation = validateSessionMessageRole({
           sessionID: snapshot.info.id,
@@ -759,6 +775,13 @@ export namespace Session {
         }
         for (const artifact of input.artifacts ?? []) {
           insertInteractiveArtifactInTransaction(db, artifact, { knownAttachmentSizes: attachmentSizes })
+        }
+        if (input.artifactPins && input.artifactPins.length > 0) {
+          ArtifactSpace.restoreSessionPinsInTransaction(db, {
+            projectID: input.info.projectID,
+            sessionID: id,
+            pins: input.artifactPins,
+          })
         }
         publish()
       }))

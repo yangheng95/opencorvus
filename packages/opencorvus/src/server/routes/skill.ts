@@ -11,6 +11,8 @@ import { PackageUpdateClient } from "@/package-update/client"
 import { SkillMount } from "@/skill/mounts"
 import { ExpertSquadIDSchema } from "@/expert-squad/id"
 import { Identifier } from "@/id/id"
+import { Instance } from "@/project/instance"
+import { SkillMarket } from "@/skill/market"
 import { assertActiveProjectSession } from "../active-project-session"
 import {
   BAD_REQUEST_SCHEMA,
@@ -18,8 +20,11 @@ import {
   StoredConfigConflictResponse,
   badRequestOrNamedErrorResponse,
   errors,
+  globalConfigMutationBadRequestResponse,
+  globalConfigMutationConflictResponse,
   namedErrorResponse,
   projectConfigWriteBadRequestResponse,
+  respondGlobalConfigMutationError,
 } from "../error"
 
 async function assertInputSessionInActiveProject(input: object): Promise<void> {
@@ -349,20 +354,28 @@ export function SkillRoutes() {
               },
             },
           },
-          400: {
-            description: "Invalid Skill source",
-            content: {
-              "application/json": {
-                schema: resolver(z.union([BAD_REQUEST_SCHEMA, SkillManager.LocalSourceError.Schema, SkillInvalidErrorSchema])),
-              },
-            },
-          },
+          400: globalConfigMutationBadRequestResponse(
+            "Invalid Skill source or global configuration validation failed",
+            SkillManager.LocalSourceError.Schema,
+            SkillInvalidErrorSchema,
+          ),
+          409: globalConfigMutationConflictResponse(
+            "Stored global configuration is invalid or committed with pending reconciliation",
+          ),
         },
       }),
       validator("query", HttpEmptyQuery),
       validator("json", ProjectSkillInstallInput),
       async (c) => {
-        return c.json(await SkillManager.install(c.req.valid("json")))
+        const input = c.req.valid("json")
+        await Instance.ensureRegistered()
+        try {
+          return c.json(await SkillManager.install(input))
+        } catch (error) {
+          const handled = respondGlobalConfigMutationError(c, error)
+          if (handled) return handled
+          throw error
+        }
       },
     )
     .post(
@@ -390,24 +403,29 @@ export function SkillRoutes() {
             },
           },
           400: projectConfigWriteBadRequestResponse(
-            "Invalid dropped Skill source/archive or project configuration disabled",
+            "Invalid dropped Skill source/archive, global configuration validation failed, or project configuration disabled",
+            ConfigCandidateValidationError.Schema,
             SkillImportError.Schema,
             SkillInvalidErrorSchema,
           ),
-          409: {
-            description: "Skill installation target ownership conflict",
-            content: {
-              "application/json": {
-                schema: resolver(SkillOwnershipErrorSchema),
-              },
-            },
-          },
+          409: globalConfigMutationConflictResponse(
+            "Skill installation target ownership conflict or stored/reconciling global configuration conflict",
+            SkillOwnershipErrorSchema,
+          ),
         },
       }),
       validator("query", HttpEmptyQuery),
       validator("json", SkillManager.ImportFileInput),
       async (c) => {
-        return c.json(await SkillManager.importFile(c.req.valid("json")))
+        const input = c.req.valid("json")
+        await Instance.ensureRegistered()
+        try {
+          return c.json(await SkillManager.importFile(input))
+        } catch (error) {
+          const handled = respondGlobalConfigMutationError(c, error)
+          if (handled) return handled
+          throw error
+        }
       },
     )
     .post(
@@ -417,15 +435,14 @@ export function SkillRoutes() {
         description: "Remove a configured skill source from global config and delete managed installs when applicable.",
         operationId: "skill.remove",
         responses: {
-          400: SkillMarketInputErrorResponse,
-          409: {
-            description: "Skill installation target ownership conflict",
-            content: {
-              "application/json": {
-                schema: resolver(SkillOwnershipErrorSchema),
-              },
-            },
-          },
+          400: globalConfigMutationBadRequestResponse(
+            "Invalid Skill Market input, unavailable source, or global configuration validation failed",
+            SkillMarket.SourceUnavailableError.Schema,
+          ),
+          409: globalConfigMutationConflictResponse(
+            "Skill installation target ownership conflict or stored/reconciling global configuration conflict",
+            SkillOwnershipErrorSchema,
+          ),
           200: {
             description: "Removed skill source",
             content: {
@@ -439,7 +456,13 @@ export function SkillRoutes() {
       validator("query", HttpEmptyQuery),
       validator("json", SkillManager.RemoveInput),
       async (c) => {
-        return c.json(await SkillManager.remove(c.req.valid("json")))
+        try {
+          return c.json(await SkillManager.remove(c.req.valid("json")))
+        } catch (error) {
+          const handled = respondGlobalConfigMutationError(c, error)
+          if (handled) return handled
+          throw error
+        }
       },
     )
     .post(
@@ -503,13 +526,24 @@ export function SkillRoutes() {
               },
             },
           },
-          ...errors(400),
+          400: globalConfigMutationBadRequestResponse(
+            "Invalid skill policy request or global configuration validation failed",
+          ),
+          409: globalConfigMutationConflictResponse(
+            "Stored global configuration is invalid or committed with pending reconciliation",
+          ),
         },
       }),
       validator("query", HttpEmptyQuery),
       validator("json", SkillManager.PolicyInput),
       async (c) => {
-        return c.json(await SkillManager.setPolicy(c.req.valid("json")))
+        try {
+          return c.json(await SkillManager.setPolicy(c.req.valid("json")))
+        } catch (error) {
+          const handled = respondGlobalConfigMutationError(c, error)
+          if (handled) return handled
+          throw error
+        }
       },
     )
 }

@@ -36,7 +36,9 @@ async function globalProjectDirectories(): Promise<string[]> {
   const candidates = [...Project.registeredDirectories()]
   await Instance.forEachActive({
     fn() {
-      if (!Project.isReplay(Instance.project.id)) candidates.push(Instance.directory)
+      if (!Project.isReplay(Instance.project.id) && Project.findByRegisteredDirectory(Instance.directory)) {
+        candidates.push(Instance.directory)
+      }
     },
   })
   const uniqueDirectories = [...new Set(candidates.map((directory) => Filesystem.resolve(directory)))]
