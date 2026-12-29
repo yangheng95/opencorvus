@@ -17848,6 +17848,14 @@
               "diagnosticID": {
                 "type": "string"
               },
+              "failureCategory": {
+                "$ref": "#/components/schemas/MCPFailureCategory"
+              },
+              "httpStatus": {
+                "maximum": 599,
+                "minimum": 100,
+                "type": "integer"
+              },
               "mcpName": {
                 "type": "string"
               },
@@ -17883,6 +17891,16 @@
           "data"
         ],
         "type": "object"
+      },
+      "MCPFailureCategory": {
+        "enum": [
+          "auth",
+          "client",
+          "server",
+          "timeout",
+          "transport"
+        ],
+        "type": "string"
       },
       "MCPRemoveConfiguredInput": {
         "additionalProperties": false,
@@ -17984,6 +18002,14 @@
         "properties": {
           "error": {
             "type": "string"
+          },
+          "failureCategory": {
+            "$ref": "#/components/schemas/MCPFailureCategory"
+          },
+          "httpStatus": {
+            "maximum": 599,
+            "minimum": 100,
+            "type": "integer"
           },
           "status": {
             "const": "failed",
@@ -50569,6 +50595,26 @@
                     {
                       "properties": {
                         "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProviderInUseByAutomationError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
                           "properties": {
                             "committed": {
                               "const": true,
@@ -50610,7 +50656,7 @@
                 }
               }
             },
-            "description": "Configuration location, syntax, schema, environment baseline or post-write reconciliation conflict"
+            "description": "Configuration location, syntax, schema, environment baseline, active scheduled automation provider dependency, or post-write reconciliation conflict"
           },
           "503": {
             "content": {
@@ -85751,6 +85797,26 @@
                     {
                       "properties": {
                         "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProviderInUseByAutomationError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
                           "properties": {
                             "committed": {
                               "const": true,
@@ -85792,7 +85858,7 @@
                 }
               }
             },
-            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file, or committed configuration with pending reconciliation"
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file, active scheduled automation provider dependency conflict, or committed configuration with pending reconciliation"
           },
           "503": {
             "content": {
@@ -123577,7 +123643,7 @@
     },
     "/question": {
       "get": {
-        "description": "Get all pending question requests across sessions in the selected project directory. Standalone question tool requests are bound to live execution and are abandoned (question.abandoned) across a cold server restart, unlike durable permission continuations.",
+        "description": "Get all pending question requests across sessions in the selected project directory. Standalone pending question tool requests survive server restart and resume upon reply or rejection; cancelled, deleted-session, non-tool, or already-failed requests are abandoned (question.abandoned).",
         "operationId": "question.list",
         "parameters": [
           {
@@ -123701,7 +123767,7 @@
     },
     "/question/{requestID}/reject": {
       "post": {
-        "description": "Reject a live pending question request from the AI assistant. Returns 410 QuestionRequestAbandonedError if the request was abandoned by infrastructure (such as cold server restart recovery or session termination).",
+        "description": "Reject a pending question request from the AI assistant (including standalone tool questions restored after server restart). Returns 410 QuestionRequestAbandonedError if the request was abandoned by infrastructure (such as session termination, abort, or failed-tool cleanup).",
         "operationId": "question.reject",
         "parameters": [
           {
@@ -123873,7 +123939,7 @@
     },
     "/question/{requestID}/reply": {
       "post": {
-        "description": "Provide answers to a live pending question request from the AI assistant. Returns 410 QuestionRequestAbandonedError if the request was abandoned by infrastructure (such as cold server restart recovery or session termination).",
+        "description": "Provide answers to a pending question request from the AI assistant (including standalone tool questions restored after server restart). Returns 410 QuestionRequestAbandonedError if the request was abandoned by infrastructure (such as session termination, abort, or failed-tool cleanup).",
         "operationId": "question.reply",
         "parameters": [
           {
@@ -125844,6 +125910,26 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "SessionDeletionFenceError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "TaskCancellationIncompleteError",
                           "type": "string"
                         }
@@ -125867,7 +125953,7 @@
                 }
               }
             },
-            "description": "Session update conflicts with Mission or Task lifecycle authority or incomplete archive cancellation"
+            "description": "Session update conflicts with Mission or Task lifecycle authority, terminal deletion fence, or incomplete archive cancellation"
           },
           "503": {
             "content": {
@@ -126964,6 +127050,26 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "SessionDeletionFenceError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "PublicSessionExecutionBusyError",
                           "type": "string"
                         }
@@ -127067,7 +127173,7 @@
                 }
               }
             },
-            "description": "Mission authority conflict, public Session execution conflict, or the command changed during template lookup"
+            "description": "Mission authority conflict, terminal deletion fence, public Session execution conflict, or the command changed during template lookup"
           },
           "502": {
             "content": {
@@ -128517,6 +128623,26 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "SessionDeletionFenceError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "TaskPromptProfileImmutableError",
                           "type": "string"
                         }
@@ -128551,7 +128677,7 @@
                 }
               }
             },
-            "description": "Active execution owns session security or Task creation owns the root expert-squad profile"
+            "description": "Active execution owns session security, session deletion fenced admission, or Task creation owns the root expert-squad profile"
           },
           "503": {
             "content": {
@@ -135433,6 +135559,30 @@
                     },
                     {
                       "$ref": "#/components/schemas/SessionForkReplayConflictError"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "properties": {
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "message"
+                          ],
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "SessionDeletionFenceError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
                   ]
                 }
@@ -137690,6 +137840,26 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "SessionDeletionFenceError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "PublicSessionExecutionBusyError",
                           "type": "string"
                         }
@@ -137793,7 +137963,7 @@
                 }
               }
             },
-            "description": "Mission authority conflict, public Session execution conflict, or the command changed during template lookup"
+            "description": "Mission authority conflict, terminal deletion fence, public Session execution conflict, or the command changed during template lookup"
           },
           "502": {
             "content": {
@@ -139541,6 +139711,26 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "SessionDeletionFenceError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "PublicSessionExecutionBusyError",
                           "type": "string"
                         }
@@ -139604,7 +139794,7 @@
                 }
               }
             },
-            "description": "Mission authority, execution, message identity or selected task project conflict"
+            "description": "Mission authority, terminal deletion fence, execution, message identity or selected task project conflict"
           },
           "502": {
             "content": {
@@ -140894,6 +141084,30 @@
                       "$ref": "#/components/schemas/SessionForkReplayConflictError"
                     },
                     {
+                      "properties": {
+                        "data": {
+                          "properties": {
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "message"
+                          ],
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "SessionDeletionFenceError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
                       "$ref": "#/components/schemas/RewindPreviewStaleError"
                     },
                     {
@@ -141296,6 +141510,26 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "SessionDeletionFenceError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "PublicSessionExecutionBusyError",
                           "type": "string"
                         }
@@ -141339,7 +141573,7 @@
                 }
               }
             },
-            "description": "Mission authority conflict, or the message identity is already bound to another public Session execution"
+            "description": "Mission authority conflict, terminal deletion fence, or the message identity is already bound to another public Session execution"
           },
           "503": {
             "content": {
@@ -141653,6 +141887,30 @@
                     },
                     {
                       "$ref": "#/components/schemas/SessionForkReplayConflictError"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "properties": {
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "message"
+                          ],
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "SessionDeletionFenceError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
                   ]
                 }
@@ -141928,6 +142186,26 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "SessionDeletionFenceError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "CompactionCancelledError",
                           "type": "string"
                         }
@@ -141951,7 +142229,7 @@
                 }
               }
             },
-            "description": "Mission or root session execution authority conflict, or compaction cancelled"
+            "description": "Mission or root session execution authority conflict, terminal deletion fence, or compaction cancelled"
           },
           "502": {
             "content": {

@@ -4767,12 +4767,16 @@ export type McpConnectionConfigurationChangedError = {
 export type McpConnectionFailedError = {
   data: {
     diagnosticID?: string
+    failureCategory?: McpFailureCategory
+    httpStatus?: number
     mcpName: string
     message: string
     status: "failed" | "disabled" | "disconnected" | "connecting" | "needs_client_registration" | "unknown"
   }
   name: "MCPConnectionFailedError"
 }
+
+export type McpFailureCategory = "auth" | "client" | "server" | "timeout" | "transport"
 
 export type McpRemoveConfiguredInput = {
   names: Array<string>
@@ -4806,6 +4810,8 @@ export type McpStatusDisconnected = {
 
 export type McpStatusFailed = {
   error: string
+  failureCategory?: McpFailureCategory
+  httpStatus?: number
   status: "failed"
 }
 
@@ -15427,7 +15433,7 @@ export type ConfigUpdateErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * Configuration location, syntax, schema, environment baseline or post-write reconciliation conflict
+   * Configuration location, syntax, schema, environment baseline, active scheduled automation provider dependency, or post-write reconciliation conflict
    */
   409:
     | ProjectEnvironmentConflictError
@@ -15449,6 +15455,12 @@ export type ConfigUpdateErrors = {
           [key: string]: unknown
         }
         name: "ConfigInvalidError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderInUseByAutomationError"
       }
     | {
         data: {
@@ -27091,7 +27103,7 @@ export type GlobalConfigUpdateErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file, or committed configuration with pending reconciliation
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file, active scheduled automation provider dependency conflict, or committed configuration with pending reconciliation
    */
   409:
     | {
@@ -27111,6 +27123,12 @@ export type GlobalConfigUpdateErrors = {
           [key: string]: unknown
         }
         name: "ConfigInvalidError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderInUseByAutomationError"
       }
     | {
         data: {
@@ -41235,7 +41253,7 @@ export type SessionUpdateErrors = {
     name: "NotFoundError"
   }
   /**
-   * Session update conflicts with Mission or Task lifecycle authority or incomplete archive cancellation
+   * Session update conflicts with Mission or Task lifecycle authority, terminal deletion fence, or incomplete archive cancellation
    */
   409:
     | {
@@ -41249,6 +41267,12 @@ export type SessionUpdateErrors = {
           [key: string]: unknown
         }
         name: "RootSessionExecutionAuthorityError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SessionDeletionFenceError"
       }
     | {
         data: {
@@ -41530,7 +41554,7 @@ export type SessionCommandErrors = {
         name: "FileNotFoundError"
       }
   /**
-   * Mission authority conflict, public Session execution conflict, or the command changed during template lookup
+   * Mission authority conflict, terminal deletion fence, public Session execution conflict, or the command changed during template lookup
    */
   409:
     | {
@@ -41544,6 +41568,12 @@ export type SessionCommandErrors = {
           [key: string]: unknown
         }
         name: "MissionSessionAuthorityError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SessionDeletionFenceError"
       }
     | {
         data: {
@@ -42017,7 +42047,7 @@ export type SessionConfigUpdateErrors = {
     name: "NotFoundError"
   }
   /**
-   * Active execution owns session security or Task creation owns the root expert-squad profile
+   * Active execution owns session security, session deletion fenced admission, or Task creation owns the root expert-squad profile
    */
   409:
     | {
@@ -42025,6 +42055,12 @@ export type SessionConfigUpdateErrors = {
           [key: string]: unknown
         }
         name: "SessionSecurityTransitionConflict"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SessionDeletionFenceError"
       }
     | {
         data: {
@@ -43740,6 +43776,12 @@ export type SessionForkErrors = {
     | TaskBoundSessionForkError
     | IncompleteSessionForkError
     | SessionForkReplayConflictError
+    | {
+        data: {
+          message: string
+        }
+        name: "SessionDeletionFenceError"
+      }
   /**
    * Previously forked session for this request ID was deleted
    */
@@ -44562,7 +44604,7 @@ export type SessionInitErrors = {
         name: "FileNotFoundError"
       }
   /**
-   * Mission authority conflict, public Session execution conflict, or the command changed during template lookup
+   * Mission authority conflict, terminal deletion fence, public Session execution conflict, or the command changed during template lookup
    */
   409:
     | {
@@ -44576,6 +44618,12 @@ export type SessionInitErrors = {
           [key: string]: unknown
         }
         name: "MissionSessionAuthorityError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SessionDeletionFenceError"
       }
     | {
         data: {
@@ -45135,7 +45183,7 @@ export type SessionPromptErrors = {
     name: "NotFoundError"
   }
   /**
-   * Mission authority, execution, message identity or selected task project conflict
+   * Mission authority, terminal deletion fence, execution, message identity or selected task project conflict
    */
   409:
     | {
@@ -45155,6 +45203,12 @@ export type SessionPromptErrors = {
           [key: string]: unknown
         }
         name: "MissionSessionAuthorityError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SessionDeletionFenceError"
       }
     | {
         data: {
@@ -45803,6 +45857,12 @@ export type SessionRewindErrors = {
     | TaskBoundSessionForkError
     | IncompleteSessionForkError
     | SessionForkReplayConflictError
+    | {
+        data: {
+          message: string
+        }
+        name: "SessionDeletionFenceError"
+      }
     | RewindPreviewStaleError
     | ArchivedSessionMutationError
     | RootSessionExecutionAuthorityError
@@ -45942,7 +46002,7 @@ export type SessionShellErrors = {
     name: "NotFoundError"
   }
   /**
-   * Mission authority conflict, or the message identity is already bound to another public Session execution
+   * Mission authority conflict, terminal deletion fence, or the message identity is already bound to another public Session execution
    */
   409:
     | {
@@ -45956,6 +46016,12 @@ export type SessionShellErrors = {
           [key: string]: unknown
         }
         name: "MissionSessionAuthorityError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SessionDeletionFenceError"
       }
     | {
         data: {
@@ -46114,6 +46180,12 @@ export type SessionCreateSideChatErrors = {
     | TaskBoundSessionForkError
     | IncompleteSessionForkError
     | SessionForkReplayConflictError
+    | {
+        data: {
+          message: string
+        }
+        name: "SessionDeletionFenceError"
+      }
   /**
    * Previously forked session for this request ID was deleted
    */
@@ -46200,7 +46272,7 @@ export type SessionSummarizeErrors = {
     name: "NotFoundError"
   }
   /**
-   * Mission or root session execution authority conflict, or compaction cancelled
+   * Mission or root session execution authority conflict, terminal deletion fence, or compaction cancelled
    */
   409:
     | {
@@ -46214,6 +46286,12 @@ export type SessionSummarizeErrors = {
           [key: string]: unknown
         }
         name: "RootSessionExecutionAuthorityError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SessionDeletionFenceError"
       }
     | {
         data: {
