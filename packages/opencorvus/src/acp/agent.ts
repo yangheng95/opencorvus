@@ -305,7 +305,7 @@ export namespace ACP {
       directory: string,
       sessionID?: string,
       messages?: readonly SessionMessageResponse[],
-      options?: { requireMutable?: boolean },
+      options?: { mutableOperation?: "session.prompt" | "session.set_mode" | "session.set_config_option" },
     ): Promise<AcpPrimarySurface> {
       return Instance.provide({
         directory,
@@ -318,7 +318,7 @@ export namespace ACP {
                   mapAcpSessionLookupError(sessionID, "session.get", error)
                 }
                 if (!data) throw new Error(`Session ${sessionID} identity response missing`)
-                if (options?.requireMutable) assertAcpMutableSession(data, "session.prompt")
+                if (options?.mutableOperation) assertAcpMutableSession(data, options.mutableOperation)
                 else assertAcpInteractiveSession(data, "session.prompt")
                 return data
               })
@@ -406,16 +406,7 @@ export namespace ACP {
 
       const preparation = Instance.provide({ directory, fn: () =>
         HostSessionMcpRuntime.attachSessionServers(sessionId, mcpServers, this.eventAbort.signal, async () => {
-          const commands = await Command.catalog(sessionId)
-          const availableCommands = commands.map(({ name, description, hints, arguments: args }): AvailableCommand => {
-            const command = { name, description: description ?? "" }
-            const placeholders = args?.map(({ name, required }) => (required ? `<${name}>` : `[${name}]`))
-            const hint = placeholders?.join(" ") ?? (hints.length > 0 ? "[arguments]" : "")
-            return hint ? { ...command, input: { hint } } : command
-          })
-          if (!availableCommands.some(({ name }) => name === "compact")) {
-            availableCommands.push({ name: "compact", description: "compact the session" })
-          }
+          const availableCommands = await this.projectAvailableCommands(sessionId)
 
           if (input.replay) {
             for (const message of input.messages ?? []) await this.processMessage(message, directory)
@@ -505,7 +496,7 @@ export namespace ACP {
           persisted.error ?? new Error(`Session not found: ${session.id}`),
         )
       }
-      assertAcpMutableSession(persisted.data, "session.prompt")
+      assertAcpMutableSession(persisted.data, "session.set_config_option")
       const providers = await this.sdk.config
         .providers({ directory: session.cwd }, { throwOnError: true })
         .then((x) => x.data!.providers)
@@ -541,7 +532,9 @@ export namespace ACP {
 
     async setSessionMode(params: SetSessionModeRequest): Promise<SetSessionModeResponse | void> {
       const session = this.sessionManager.get(parseAcpSessionID(params.sessionId))
-      const primarySurface = await this.loadPrimarySurface(session.cwd, session.id, undefined, { requireMutable: true })
+      const primarySurface = await this.loadPrimarySurface(session.cwd, session.id, undefined, {
+        mutableOperation: "session.set_mode",
+      })
       const availableModes = selectableAcpModes(primarySurface, session.modeId)
       if (!availableModes.some((mode) => mode.id === params.modeId)) {
         throw RequestError.invalidParams({

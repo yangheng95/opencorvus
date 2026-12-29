@@ -246,8 +246,12 @@ export namespace Session {
     const requestID = input.requestID.trim()
     if (!requestID) return create(parsed)
     const projectID = Instance.project.id
+    const projectGeneration = Instance.projectGeneration
     const directory = Instance.directory
-    const id = Identifier.deterministic("session", JSON.stringify(["session_create", projectID, requestID]))
+    const id = Identifier.deterministic(
+      "session",
+      JSON.stringify(["session_create", projectID, projectGeneration, requestID]),
+    )
     const intent = createIntent(parsed, directory)
     const existing = (db: Database.TxOrDb): Info | undefined => {
       if (sessionDeletionEventIDInTransaction(db, id)) {

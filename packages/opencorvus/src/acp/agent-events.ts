@@ -1,4 +1,10 @@
-import { type AgentSideConnection, type PermissionOption, type PlanEntry, type ToolCallContent } from "@agentclientprotocol/sdk"
+import {
+  type AgentSideConnection,
+  type AvailableCommand,
+  type PermissionOption,
+  type PlanEntry,
+  type ToolCallContent,
+} from "@agentclientprotocol/sdk"
 import { decodeText, TextDecodingError } from "@opencorvus-ai/util/text-decoding"
 import { isDecodableText } from "@opencorvus-ai/util/text-mime"
 import { mediaInputModality } from "@opencorvus-ai/util/mime"
@@ -7,6 +13,8 @@ import type { ACPConfig } from "./types"
 import { Todo } from "@/session"
 import { rawToolResultOutput } from "@/session/tool-result-normalization"
 import { Instance } from "@/project/instance"
+import { Command } from "@/command"
+import { Filesystem } from "@/util/filesystem"
 import { z } from "zod"
 import type { Event, OpenCorvusClient, PermissionRequest, SessionMessageResponse, ToolPart } from "@opencorvus-ai/sdk"
 import { renderToolFailureCause } from "@/session/tool-failure-cause"
@@ -119,7 +127,7 @@ export class AcpEvents {
               await this.hydrateActiveSessions()
               continue
             }
-            await this.handleEvent(payload as Event).catch((error) => {
+            await this.handleEvent(payload as Event, event.directory).catch((error) => {
               log.error("failed to handle event", { error, type: payload.type })
             })
           }
@@ -136,10 +144,59 @@ export class AcpEvents {
     }
   }
 
-  protected async handleEvent(event: Event) {
+  protected async projectAvailableCommands(sessionId: string): Promise<AvailableCommand[]> {
+    const commands = await Command.catalog(sessionId)
+    const availableCommands = commands.map(({ name, description, hints, arguments: args }): AvailableCommand => {
+      const command = { name, description: description ?? "" }
+      const placeholders = args?.map(({ name, required }) => (required ? `<${name}>` : `[${name}]`))
+      const hint = placeholders?.join(" ") ?? (hints.length > 0 ? "[arguments]" : "")
+      return hint ? { ...command, input: { hint } } : command
+    })
+    if (!availableCommands.some(({ name }) => name === "compact")) {
+      availableCommands.push({ name: "compact", description: "compact the session" })
+    }
+    return availableCommands
+  }
+
+  protected async refreshAvailableCommandsForDirectory(directory?: string): Promise<void> {
+    const normalizedDir = directory ? Filesystem.normalizeForCompare(directory) : undefined
+    const sessions = this.sessionManager.active().filter((session) => {
+      if (!this.serverAttachments.has(session.id)) return false
+      if (!normalizedDir) return true
+      return Filesystem.normalizeForCompare(session.cwd) === normalizedDir
+    })
+    for (const session of sessions) {
+      if (this.eventAbort.signal.aborted) return
+      const detach = this.serverAttachments.get(session.id)
+      if (!detach) continue
+      const availableCommands = await Instance.provide({
+        directory: session.cwd,
+        fn: () => this.projectAvailableCommands(session.id),
+      })
+      if (this.eventAbort.signal.aborted || this.serverAttachments.get(session.id) !== detach) continue
+      await this.connection
+        .sessionUpdate({
+          sessionId: session.id,
+          update: {
+            sessionUpdate: "available_commands_update",
+            availableCommands,
+          },
+        })
+        .catch((error) => {
+          log.error("failed to send available commands update", { error, sessionId: session.id })
+        })
+    }
+  }
+
+  protected async handleEvent(event: Event, directory?: string) {
     switch (event.type) {
       case "permission.asked": {
         await this.hydrateActiveSessions()
+        return
+      }
+
+      case "mcp.prompts.changed": {
+        await this.refreshAvailableCommandsForDirectory(directory)
         return
       }
 

@@ -323,6 +323,12 @@ export function SessionLifecycleRoutes() {
         const input = c.req.valid("json")
         assertPublicSessionCreateAuthority(input.kind)
         const explicitRequestID = resolveIdempotentRequestID(c)
+        if (input.parentID) {
+          await Session.assertLineageInProject({
+            sessionID: input.parentID,
+            projectID: Instance.project.id,
+          })
+        }
         await Instance.ensureRegistered()
         if (!explicitRequestID) {
           return c.json(await Session.create(input))

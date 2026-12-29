@@ -91,6 +91,7 @@ const PROJECT_PERSISTED_ROUTE_PATTERNS = [
   /^GET \/export\/session\/[^/]+$/,
   /^PATCH \/space\/artifacts\/[^/]+\/pin$/,
   /^(?:GET|POST|DELETE) \/panel\/knowledge\/memory(?:\/.*)?$/,
+  /^(?:POST|PATCH|DELETE) \/api\/v1\/notes(?:\/[^/]+)?$/,
 ]
 
 const PROJECT_IDENTITY_PROVIDER_ROUTE_KEYS = [

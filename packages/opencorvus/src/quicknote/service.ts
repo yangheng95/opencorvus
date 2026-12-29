@@ -9,6 +9,7 @@ import { unicodeSimpleCaseFold } from "@opencorvus-ai/util/unicode-search"
 import z from "zod"
 import { Identifier } from "@/id/id"
 import { ProjectInstanceContext } from "@/project/instance-context"
+import { ProjectTable } from "@/project/project.sql"
 import { QuickNoteTable } from "./quicknote.sql"
 import { extractTitle, QuickNoteContent, MAX_CONTENT_LENGTH } from "./text-processor"
 
@@ -74,7 +75,13 @@ export function createNote(input: { content: string; projectID?: string }): Crea
   const now = Date.now()
   const projectID = resolveProjectScope(input.projectID)
 
-  Database.use((db) => {
+  Database.immediateTransaction((db) => {
+    if (projectID !== null) {
+      const owner = db.select({ id: ProjectTable.id }).from(ProjectTable).where(eq(ProjectTable.id, projectID)).get()
+      if (!owner) {
+        throw new NotFoundError({ message: `Project not found: ${projectID}` })
+      }
+    }
     db.insert(QuickNoteTable)
       .values({
         id: noteId,

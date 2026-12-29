@@ -34,6 +34,11 @@ export function mapAcpInvalidParamsError(
   const canonicalOperation = typeof data?.canonicalOperation === "string" ? data.canonicalOperation : undefined
   const authorityOperation = typeof data?.operation === "string" ? data.operation : undefined
   const missionID = typeof data?.missionID === "string" ? data.missionID : undefined
+  const providerID = typeof data?.providerID === "string" ? data.providerID : undefined
+  const modelID = typeof data?.modelID === "string" ? data.modelID : undefined
+  const suggestions = Array.isArray(data?.suggestions) ? data.suggestions : undefined
+  const configPath = typeof data?.path === "string" ? data.path : undefined
+  const issues = Array.isArray(data?.issues) ? data.issues : undefined
   const status =
     httpStatus ??
     (typeof rec?.status === "number"
@@ -43,13 +48,19 @@ export function mapAcpInvalidParamsError(
         : undefined)
   const validationIssue = rec?.success === false ? structuredValidationIssueMessage(rec.error) : undefined
   const isStructuredValidationFailure = rec?.success === false && Array.isArray(rec.error)
+  const fallbackModelMessage =
+    name === "ProviderModelNotFoundError" && providerID && modelID
+      ? `Model not found: ${providerID}/${modelID}`
+      : name === "ProviderNotFoundError" && providerID
+        ? `Provider not found: ${providerID}`
+        : undefined
   const message =
     validationIssue ??
     (typeof data?.message === "string"
       ? data.message
       : typeof rec?.message === "string"
         ? rec.message
-        : undefined)
+        : fallbackModelMessage)
   if (
     isStructuredValidationFailure ||
     name === "ProjectDirectoryIntegrityError" ||
@@ -57,6 +68,10 @@ export function mapAcpInvalidParamsError(
     name === "CommandArgumentsError" ||
     name === "ValidationError" ||
     name === "ZodError" ||
+    name === "ProviderModelNotFoundError" ||
+    name === "ProviderNotFoundError" ||
+    name === "ConfigInvalidError" ||
+    name === "ConfigJsonError" ||
     name === "AttachmentInvalidImageError" ||
     name === "AttachmentMediaTypeConflictError" ||
     name === "MissionSessionAuthorityError" ||
@@ -76,6 +91,11 @@ export function mapAcpInvalidParamsError(
         ...(authorityOperation ? { authorityOperation } : {}),
         ...(canonicalOperation ? { canonicalOperation } : {}),
         ...(missionID ? { missionID } : {}),
+        ...(providerID ? { providerID } : {}),
+        ...(modelID ? { modelID } : {}),
+        ...(suggestions ? { suggestions } : {}),
+        ...(configPath ? { path: configPath } : {}),
+        ...(issues ? { issues } : {}),
       },
       message ?? (name === "ProjectDirectoryIntegrityError" ? "Invalid working directory" : "Invalid parameters"),
     )
@@ -99,11 +119,13 @@ export function assertAcpInteractiveSession(
   }
 }
 
+export type AcpMutableOperation = "session.prompt" | "session.fork" | "session.set_mode" | "session.set_config_option"
+
 export function assertAcpMutableSession(
   session: { id: string; kind: string; metadata?: Record<string, unknown>; time?: { archived?: number } },
-  operation: "session.prompt" | "session.fork" = "session.prompt",
+  operation: AcpMutableOperation = "session.prompt",
 ): void {
-  assertAcpInteractiveSession(session, operation)
+  assertAcpInteractiveSession(session, operation === "session.fork" ? "session.fork" : "session.prompt")
   if (session.time?.archived !== undefined) {
     throw RequestError.invalidParams(
       {

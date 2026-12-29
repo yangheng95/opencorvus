@@ -16,6 +16,7 @@ import { Filesystem } from "@/util/filesystem"
 import { Lock } from "@/util/lock"
 import { installTargetVersion, PLUGIN_DEPENDENCY, log } from "./core"
 import { Info, isRecord, McpLocal, Command, InvalidError } from "./schema"
+import { ConfigPaths } from "./paths"
 
 async function withDependencyInstallOwner<T>(dir: string, fn: (ownedDirectory: string) => Promise<T>): Promise<T> {
   const ownedDirectory = Filesystem.resolve(dir)
@@ -361,9 +362,37 @@ function modulePath(specifier: string): string {
  * getPluginName("oh-my-opencorvus@2.4.3") // "oh-my-opencorvus"
  * getPluginName("@scope/pkg@1.0.0") // "@scope/pkg"
  */
+function readConfiguredPluginManifest(plugin: string) {
+  const manifestPath = plugin.startsWith("file://") ? fileURLToPath(plugin) : plugin
+  try {
+    return readPluginManifest(plugin)
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      throw new InvalidError(
+        {
+          path: manifestPath,
+          issues: error.issues,
+          message: `Invalid plugin manifest ${manifestPath}`,
+        },
+        { cause: error },
+      )
+    }
+    if (error instanceof SyntaxError || error instanceof Error) {
+      throw new ConfigPaths.JsonError(
+        {
+          path: manifestPath,
+          message: error.message,
+        },
+        { cause: error },
+      )
+    }
+    throw error
+  }
+}
+
 export function getPluginName(plugin: string): string {
   if (plugin.startsWith("file://")) {
-    if (pluginFileKind(plugin) !== "module") return "service:" + readPluginManifest(plugin).manifest.serviceID
+    if (pluginFileKind(plugin) !== "module") return "service:" + readConfiguredPluginManifest(plugin).manifest.serviceID
     return path.parse(modulePath(plugin)).name
   }
   const lastAt = plugin.lastIndexOf("@")

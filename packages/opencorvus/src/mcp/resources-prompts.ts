@@ -96,7 +96,15 @@ async function fetchPromptsForClient(
     }
     return await collectMcpPromptPages(client, timeout)
   } catch (error) {
-    return failClientList(state, clientName, "prompts", error, connection)
+    if (error instanceof McpError && error.code === ErrorCode.ConnectionClosed) {
+      await markClientListFailure(state, clientName, "prompts", error, connection)
+      return []
+    }
+    log.warn("MCP prompt refresh rejected, retaining the last valid inventory", {
+      clientName,
+      error: errorMessage(error),
+    })
+    return connection ? [...connection.capabilitySnapshot.prompt_definitions] : []
   }
 }
 

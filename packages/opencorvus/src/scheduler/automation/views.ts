@@ -229,19 +229,29 @@ export function listRunsForAutomation(id: string, fireID?: string, page: History
         ? db
             .select({
               id: SessionTable.id,
+              projectID: SessionTable.project_id,
+              projectGeneration: ProjectTable.generation,
               title: SessionTable.title,
               directory: SessionTable.directory,
               kind: SessionTable.kind,
               metadata: SessionTable.metadata,
             })
             .from(SessionTable)
+            .leftJoin(ProjectTable, eq(ProjectTable.id, SessionTable.project_id))
             .where(and(inArray(SessionTable.id, runSessionIds), sessionNotDeletedSql(SessionTable.id)))
             .all()
             .map((row) => [row.id, row])
         : [],
     )
     return runs.map((run) => {
-      const session = run.session_id ? sessions.get(run.session_id) : undefined
+      const candidate = run.session_id ? sessions.get(run.session_id) : undefined
+      const session =
+        candidate &&
+        (!run.target_project_generation ||
+          (candidate.projectID === run.project_id &&
+            candidate.projectGeneration === run.target_project_generation))
+          ? candidate
+          : undefined
       return {
         id: run.id,
         automationId: run.automation_id,

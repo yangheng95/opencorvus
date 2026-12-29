@@ -15,10 +15,11 @@ import {
 } from "./contracts"
 import { randomUUID } from "node:crypto"
 import { type ScheduleToolCausation, type AutomationDefinitionWriteSource } from "./runtime-state"
-import { Database, NotFoundError, and, eq } from "@/storage/db"
+import { Database, NotFoundError, and, eq, or } from "@/storage/db"
 import { AutomationDefinitionTombstoneTable, AutomationFireTable, AutomationProjectTargetTable, AutomationTable } from "../automation.sql"
 import { targetForRevision, definitionReceiptInTransaction, view } from "./views"
 import { Recurrence } from "../recurrence"
+import { isWellFormedUnicode, LONE_SURROGATE_MESSAGE, nonBlankUnicodeString } from "@/util/unicode-schema"
 import { assertScheduledToolOccurrenceInTransaction, scheduledToolOccurrenceConflict } from "../tool-occurrence"
 import { Identifier } from "@/id/id"
 import {
@@ -159,12 +160,20 @@ async function createAutomation(
     const accepted = readAccepted(tx)
     if (accepted) return accepted
     assertTargets(tx, id)
+    const sessionProjectID =
+      input.target.scope === "session"
+        ? (tx
+            .select({ projectID: SessionTable.project_id })
+            .from(SessionTable)
+            .where(eq(SessionTable.id, input.target.sessionId))
+            .get()?.projectID ?? null)
+        : null
     tx.insert(AutomationTable)
       .values({
         id,
         definition_id: id,
         revision: 1,
-        project_id: null,
+        project_id: sessionProjectID,
         session_id: input.target.scope === "session" ? input.target.sessionId : null,
         name: input.name,
         kind: "recurring",
@@ -315,12 +324,21 @@ async function updateAutomation(
     if (accepted) return accepted
     assertTargets(tx, revisionID)
     const latest = assertMutationDefinitionInTransaction(tx, input.id, input.expectedRevisionId)
+    const sessionProjectID =
+      next.target.scope === "session"
+        ? (tx
+            .select({ projectID: SessionTable.project_id })
+            .from(SessionTable)
+            .where(eq(SessionTable.id, next.target.sessionId))
+            .get()?.projectID ?? latest.project_id ?? null)
+        : null
     tx.insert(AutomationTable)
       .values({
         ...latest,
         id: revisionID,
         definition_id: input.id,
         revision: latest.revision + 1,
+        project_id: sessionProjectID,
         name: next.name,
         kind: "recurring",
         scope: next.target.scope,
@@ -373,7 +391,7 @@ export function executionModeIssue(input: { scope?: string; executionMode?: stri
   return { code: "custom" as const, path: ["executionMode"], message }
 }
 
-const nonBlank = z.string().min(1).regex(/\S/, "Must contain non-whitespace text")
+const nonBlank = nonBlankUnicodeString({ blankMessage: "Must contain non-whitespace text" })
 export const AutomationRevisionID = nonBlank
 const automationModel = z.object({ providerID: nonBlank, modelID: nonBlank }).strict()
 const projectTargetSchema = z
@@ -397,6 +415,7 @@ export const AutomationTargetSchema = z.discriminatedUnion("scope", [
 const recurrenceField = z
   .string()
   .min(1)
+  .refine(isWellFormedUnicode, LONE_SURROGATE_MESSAGE)
   .meta({ description: "RFC 5545 recurrence string containing one anchored DTSTART (TZID or UTC Z) and an RRULE." })
 const definition = z.object({
   name: nonBlank,
@@ -774,8 +793,13 @@ export function retireProjectAutomationsInTransaction(db: Database.TxOrDb, proje
   const sessionCandidates = db
     .select({ id: AutomationTable.id, definitionID: AutomationTable.definition_id })
     .from(AutomationTable)
-    .innerJoin(SessionTable, eq(SessionTable.id, AutomationTable.session_id))
-    .where(and(eq(AutomationTable.scope, "session"), eq(SessionTable.project_id, projectID)))
+    .leftJoin(SessionTable, eq(SessionTable.id, AutomationTable.session_id))
+    .where(
+      and(
+        eq(AutomationTable.scope, "session"),
+        or(eq(AutomationTable.project_id, projectID), eq(SessionTable.project_id, projectID)),
+      ),
+    )
     .all()
   for (const { id, definitionID } of sessionCandidates) {
     if (latestAutomationDefinitionInTransaction(db, definitionID)?.id !== id) continue
