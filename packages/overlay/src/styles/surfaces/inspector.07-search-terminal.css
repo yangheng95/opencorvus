@@ -361,12 +361,6 @@
   align-self: flex-start;
 }
 
-.task-scope-filter-bar {
-  display: flex;
-  align-items: center;
-  margin-bottom: var(--ui-gap-sm);
-}
-
 .task-scope-quote-btn {
   margin-inline-start: auto;
 }
@@ -377,12 +371,6 @@
   justify-content: flex-end;
   padding-top: var(--ui-gap-xs);
   border-top: var(--oc-border-width) solid var(--divider-soft);
-}
-
-.gwg-list-shell {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ui-gap-xs);
 }
 
 .workspace-search-match__line {

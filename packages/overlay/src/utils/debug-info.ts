@@ -339,12 +339,10 @@ export function buildTaskDebugBlob(
       const n = typeof goal?.orderIndex === "number" ? goal.orderIndex + 1 : "?"
       const activity = goal?.activity
       const reviews = Array.isArray(goal?.reviewAssociations) ? goal.reviewAssociations : []
-      const accepted = goal?.acceptance?.accepted === true
       push(
         `  #${n}  ${gid}  ${debugText(goal?.goalTitle, "-", 80)}`,
         `      slice:     ${String(goal?.deliverySliceID ?? gid)}`,
         `      revision:  ${String(goal?.deliverySliceRevisionID ?? gid)}`,
-        `      accepted:  ${accepted}`,
         `      sessions:  ${Array.isArray(activity?.sessionIDs) ? activity.sessionIDs.join(", ") || "-" : "-"}`,
         `      active:    ${Array.isArray(activity?.activeSessionIDs) ? activity.activeSessionIDs.join(", ") || "-" : "-"}`,
         `      reviews:   ${reviews.map((review) => `${String(review?.artifactID ?? "?")}:${String(review?.judgment ?? "?")}`).join(", ") || "-"}`,

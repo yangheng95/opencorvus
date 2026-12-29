@@ -1,24 +1,15 @@
-/**
- * GoalGroup — per-Slice expandable summary card for the sidebar.
- *
- * The right-side Goal panel stays Slice-scoped: title, objective,
- * acceptance, and independent activity/review facts. Step-by-step executor detail belongs in
- * the conversation timeline, not duplicated here as a second Executor pane.
- */
-import { createMemo, createSignal, Show } from "solid-js"
-import { formatNumber, t } from "../utils/i18n"
+// Each disclosure shows the current delivery slice revision and its associated facts.
+import { createMemo, Show } from "solid-js"
+import { formatNumber, t, tc } from "../utils/i18n"
 import { cardExpanded, setCardExpanded } from "../store/conversation-ui"
 import type { TaskBoard } from "../store/board"
 import { formatGoalContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
-import { countAcceptanceStates, filterByAcceptance, type TaskAcceptanceFilter } from "../utils/task-scope-filter"
 import { goalCompactLabelForBoardGoal } from "../utils/goal-label"
-import { goalState, goalStateIconName } from "../utils/goal-state"
 import { StaticTextPart } from "./TextPart"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { Disclosure } from "./ui/Disclosure"
 import { ProgressiveList } from "./ui/ProgressiveList"
-import { SegmentedControl } from "./ui/SegmentedControl"
 
 type GoalProjection = TaskBoard["goals"][number]
 type AcceptanceSpec = NonNullable<GoalProjection["acceptanceSpecs"]>[number]
@@ -59,50 +50,40 @@ function formatAcceptance(spec: AcceptanceSpec, index: number): string {
   return lines.join("\n")
 }
 
-interface GoalGroupProps {
-  goal: GoalProjection
-  defaultOpen?: boolean
-}
-
-// ── Main GoalGroup ──
-
-function GoalGroup(props: GoalGroupProps) {
-  // Cards with exactly associated active Sessions default open; an explicit operator choice remains authoritative.
-  // Key is namespaced with "gwg:" so it never collides with conversation-panel keys.
+function GoalGroup(props: { goal: GoalProjection }) {
   const cardKey = () => `gwg:${props.goal.deliverySliceID}`
-  const presentationStatus = () => goalState(props.goal)
-  const defaultOpen = () => props.defaultOpen ?? props.goal.activity.activeSessionIDs.length > 0
-  const expanded = () => cardExpanded(cardKey(), defaultOpen())
-  const sliceLabel = () => goalCompactLabelForBoardGoal(props.goal, props.goal.orderIndex ?? 0)
-  const acceptance = createMemo(() => props.goal.acceptanceSpecs?.map(formatAcceptance).join("\n\n"))
-  const acceptanceLabel = () =>
-    props.goal.acceptance.accepted ? t("goal.fact.accepted") : t("goal.fact.unaccepted")
+  const activeCount = () => props.goal.activity.activeSessionIDs.length
+  const sessionCount = () => props.goal.activity.sessionIDs.length
+  const reviewCount = () => props.goal.reviewAssociations.length
+  const evidenceCount = () => props.goal.activity.evidenceArtifactIDs.length
+  const expanded = () => cardExpanded(cardKey(), activeCount() > 0)
+  const sliceLabel = () => goalCompactLabelForBoardGoal(props.goal, props.goal.orderIndex)
+  const criteria = createMemo(() => {
+    const { acceptanceSpecs } = props.goal
+    return acceptanceSpecs?.map(formatAcceptance).join("\n\n")
+  })
+  const headerFact = createMemo(() => {
+    if (activeCount() > 0) return tc("goal.fact.active_sessions", activeCount())
+    if (reviewCount() > 0) return tc("goal.fact.reviews", reviewCount())
+    if (sessionCount() > 0) return tc("goal.fact.sessions", sessionCount())
+  })
 
   return (
     <Disclosure.Root
       class="gwg task-scope-disclosure-item"
       data-delivery-slice-id={props.goal.deliverySliceID}
-      data-goal-accepted={String(props.goal.acceptance.accepted)}
-      data-presentation-status={presentationStatus()}
       animated
       size="md"
       defaultOpen={expanded()}
       onOpenChange={(open) => setCardExpanded(cardKey(), open)}
     >
       <Disclosure.Trigger class="task-scope-disclosure-trigger gwg-header" data-ui="gwg-header" indicatorPosition="end">
-        <span class="gwg-status-icon" data-status={presentationStatus()}>
-          <Icon name={goalStateIconName(presentationStatus())} size="compact" />
-        </span>
-        <Show when={sliceLabel()}>
-          <span class="gwg-revision">{sliceLabel()}</span>
-        </Show>
-        <span class="gwg-title-row">
-          <span class="gwg-title">{props.goal.goalTitle}</span>
+        <span class="gwg-revision">{sliceLabel()}</span>
+        <span class="gwg-title" title={props.goal.goalTitle}>
+          {props.goal.goalTitle}
         </span>
         <span class="gwg-header-meta">
-          <span class="gwg-execution-state" data-status={presentationStatus()}>
-            <span>{acceptanceLabel()}</span>
-          </span>
+          <Show when={headerFact()}>{(fact) => <span class="task-scope-fact">{fact()}</span>}</Show>
           <Show when={props.goal.priority === "advisory"}>
             <span class="gwg-priority-badge">{t("task_scope.requirement_priority.advisory")}</span>
           </Show>
@@ -111,29 +92,29 @@ function GoalGroup(props: GoalGroupProps) {
       <Disclosure.Content class="task-scope-disclosure-content gwg-content">
         <div class="task-scope-disclosure-content-inner gwg-body">
           <Show when={props.goal.goalObjective}>
-            <div class="gwg-objective">
-              <div class="gwg-objective-label oc-section-heading">{t("goal.field.objective")}</div>
-              <div class="gwg-objective-text">
+            <div>
+              <div class="gwg-field-label oc-section-heading">{t("goal.field.objective")}</div>
+              <div class="gwg-field-text">
                 <StaticTextPart text={props.goal.goalObjective!} />
               </div>
             </div>
           </Show>
-          <Show when={acceptance()}>
-            <div class="gwg-done-definition">
-              <div class="gwg-done-definition-label oc-section-heading">{t("goal.field.acceptance")}</div>
-              <div class="gwg-done-definition-text" style={{ "white-space": "pre-wrap", "overflow-wrap": "anywhere" }}>
-                {acceptance()}
+          <Show when={criteria()}>
+            <div>
+              <div class="gwg-field-label oc-section-heading">{t("goal.field.acceptance")}</div>
+              <div class="gwg-field-text gwg-criteria">
+                {criteria()}
               </div>
             </div>
           </Show>
-          <Show when={props.goal.activity.sessionIDs.length > 0 || props.goal.reviewAssociations.length > 0}>
-            <div class="gwg-done-definition">
-              <div class="gwg-done-definition-label oc-section-heading">{t("goal.field.facts")}</div>
-              <div class="gwg-done-definition-text">
+          <Show when={sessionCount() > 0 || evidenceCount() > 0 || reviewCount() > 0}>
+            <div>
+              <div class="gwg-field-label oc-section-heading">{t("goal.field.facts")}</div>
+              <div class="gwg-field-text">
                 {t("goal.fact.summary", {
-                  sessions: props.goal.activity.sessionIDs.length,
-                  evidence: props.goal.activity.evidenceArtifactIDs.length,
-                  reviews: props.goal.reviewAssociations.length,
+                  sessions: tc("goal.fact.sessions", sessionCount()),
+                  evidence: tc("goal.fact.evidence", evidenceCount()),
+                  reviews: tc("goal.fact.reviews", reviewCount()),
                 })}
               </div>
             </div>
@@ -149,11 +130,10 @@ function GoalGroup(props: GoalGroupProps) {
               title={t("explorer.reference_in_chat")}
               onClick={() => {
                 const formatted = formatGoalContextForChat({
-                  label: sliceLabel() || undefined,
+                  label: sliceLabel(),
                   title: props.goal.goalTitle,
                   objective: props.goal.goalObjective,
-                  acceptanceSummary: acceptance(),
-                  accepted: props.goal.acceptance.accepted,
+                  acceptanceSummary: criteria(),
                 })
                 if (formatted) sendContextToChat(formatted)
               }}
@@ -168,37 +148,10 @@ function GoalGroup(props: GoalGroupProps) {
   )
 }
 
-/** Render a list of goal projections. */
 export function GoalList(props: { goals: GoalProjection[] }) {
-  const [statusFilter, setStatusFilter] = createSignal<TaskAcceptanceFilter>("all")
-  const counts = createMemo(() => countAcceptanceStates(props.goals))
-  const visibleGoals = createMemo(() => filterByAcceptance(props.goals, statusFilter()))
-
   return (
-    <div class="gwg-list-shell">
-      <Show when={props.goals.length > 0}>
-        <div class="task-scope-filter-bar" data-ui="goals-status-filter">
-          <SegmentedControl<TaskAcceptanceFilter>
-            size="sm"
-            value={statusFilter()}
-            ariaLabel={t("task_scope.filter_status_label")}
-            options={[
-              { value: "all", label: `${t("task_scope.filter.all")} ${formatNumber(counts().all)}` },
-              { value: "pending", label: `${t("task_scope.filter.pending")} ${formatNumber(counts().pending)}` },
-              { value: "accepted", label: `${t("task_scope.filter.accepted")} ${formatNumber(counts().accepted)}` },
-            ]}
-            onChange={setStatusFilter}
-          />
-        </div>
-      </Show>
-      <Show
-        when={visibleGoals().length > 0}
-        fallback={<p class="empty-hint">{t("task_scope.filter.no_matches")}</p>}
-      >
-        <ProgressiveList items={visibleGoals()} class="task-scope-disclosure-list gwg-list" dataUi="goals-progressive-list">
-          {(goal) => <GoalGroup goal={goal} />}
-        </ProgressiveList>
-      </Show>
-    </div>
+    <ProgressiveList items={props.goals} class="task-scope-disclosure-list gwg-list" dataUi="goals-progressive-list">
+      {(goal) => <GoalGroup goal={goal} />}
+    </ProgressiveList>
   )
 }

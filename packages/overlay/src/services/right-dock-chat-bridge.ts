@@ -72,7 +72,6 @@ export interface RequirementChatContextInput {
   index: number
   id?: string
   description: string
-  accepted: boolean
 }
 
 export interface GoalChatContextInput {
@@ -80,7 +79,6 @@ export interface GoalChatContextInput {
   title: string
   objective?: string
   acceptanceSummary?: string
-  accepted: boolean
 }
 
 export type RightDockChatComposerHandler = (formattedContext: string) => unknown
@@ -472,16 +470,14 @@ export function formatRequirementContextForChat(input: RequirementChatContextInp
   const desc = input.description.trim()
   if (!desc) return ""
   const code = requirementDisplayCode(input.id, input.index)
-  const state = t(input.accepted ? "quote.accepted" : "quote.pending")
-  return `${t("quote.requirement")} [${code}] (${state}): ${desc}`
+  return `${t("quote.requirement")} [${code}]: ${desc}`
 }
 
 export function formatGoalContextForChat(input: GoalChatContextInput): string {
   const title = input.title.trim()
   if (!title) return ""
   const prefix = input.label?.trim() ? `[${input.label.trim()}] ` : ""
-  const state = t(input.accepted ? "quote.accepted" : "quote.pending")
-  const lines = [`${t("quote.goal")} ${prefix}${title} (${state})`]
+  const lines = [`${t("quote.goal")} ${prefix}${title}`]
   if (input.objective?.trim()) lines.push(`${t("quote.objective")}: ${input.objective.trim()}`)
   if (input.acceptanceSummary?.trim()) lines.push(`${t("quote.acceptance")}: ${input.acceptanceSummary.trim()}`)
   return lines.join("\n")

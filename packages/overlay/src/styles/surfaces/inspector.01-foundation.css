@@ -68,24 +68,6 @@
   font-weight: var(--ui-font-weight-strong);
   line-height: var(--ui-line-height-flat);
   font-variant-numeric: tabular-nums;
-}
-
-.task-scope-panel__badge[data-tone="accent"] {
-  color: var(--accent-fg);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-}
-
-.task-scope-panel__badge[data-tone="good"] {
-  color: var(--good);
-  background: color-mix(in srgb, var(--good) 12%, transparent);
-}
-
-.task-scope-panel__badge[data-tone="bad"] {
-  color: var(--bad);
-  background: color-mix(in srgb, var(--bad) 12%, transparent);
-}
-
-.task-scope-panel__badge[data-variant="metric"] {
   font-family: var(--mono);
 }
 

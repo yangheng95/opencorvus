@@ -304,7 +304,10 @@ export type AutomationRevisionConflictError = {
 export type AutomationRunningConflictError = {
   data: {
     automationID: string
+    fireID?: string
     message: string
+    retryAt?: number | null
+    state?: "running" | "retry_wait" | "scheduled"
   }
   name: "AutomationRunningConflictError"
 }
@@ -4640,6 +4643,16 @@ export type McpConnectionConfigurationChangedError = {
   name: "MCPConnectionConfigurationChangedError"
 }
 
+export type McpConnectionFailedError = {
+  data: {
+    diagnosticID?: string
+    mcpName: string
+    message: string
+    status: "failed" | "disabled" | "disconnected" | "connecting" | "needs_client_registration" | "unknown"
+  }
+  name: "MCPConnectionFailedError"
+}
+
 export type McpRemoveConfiguredInput = {
   names: Array<string>
 }
@@ -5726,6 +5739,8 @@ export type PermissionRequest = {
   id: PermissionIdentity
   messageID: string
   mode: PermissionMode
+  parentToolCallID?: string
+  parentToolName?: string
   policyRevision: string
   projectGrantEligible: boolean
   projectID: string
@@ -6631,6 +6646,15 @@ export type ReefChannelConfig = {
   requestPolicy?: string
 }
 
+export type RequestOriginForbiddenError = {
+  data: {
+    host?: string
+    message: string
+    origin: string
+  }
+  name: "RequestOriginForbiddenError"
+}
+
 export type ResourceSource = {
   clientName: string
   text: FilePartSourceText
@@ -7523,6 +7547,8 @@ export type SessionConversationConnectionSnapshot = {
     messageID: string
     mode: PermissionMode
     orderKey: string
+    parentToolCallID?: string
+    parentToolName?: string
     policyRevision: string
     projectGrantEligible: boolean
     projectID: string
@@ -9817,6 +9843,10 @@ export type AppAgentsErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type AppAgentsError = AppAgentsErrors[keyof AppAgentsErrors]
@@ -9858,6 +9888,10 @@ export type QuicknoteListErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type QuicknoteListError = QuicknoteListErrors[keyof QuicknoteListErrors]
@@ -9895,6 +9929,10 @@ export type QuicknoteCreateErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type QuicknoteCreateError = QuicknoteCreateErrors[keyof QuicknoteCreateErrors]
@@ -9938,6 +9976,10 @@ export type QuicknoteDeleteErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -9996,6 +10038,10 @@ export type QuicknoteGetErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -10043,6 +10089,10 @@ export type QuicknoteUpdateErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -10102,6 +10152,10 @@ export type AttachmentCreateErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * The canonical original is already published with another media type
    */
@@ -10167,6 +10221,10 @@ export type AttachmentCreateDirectoryReferenceErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * The canonical original is already published with another media type
    */
@@ -10315,7 +10373,7 @@ export type AttachmentGetErrors = {
   /**
    * Attachment belongs to another project
    */
-  403: AttachmentProjectBoundaryError
+  403: AttachmentProjectBoundaryError | RequestOriginForbiddenError
   /**
    * Unknown attachment
    */
@@ -10374,7 +10432,7 @@ export type AttachmentReferenceErrors = {
   /**
    * Attachment belongs to another project
    */
-  403: AttachmentProjectBoundaryError
+  403: AttachmentProjectBoundaryError | RequestOriginForbiddenError
   /**
    * Unknown attachment
    */
@@ -10421,6 +10479,10 @@ export type AuthRemoveErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Saved Provider credentials could not be observed safely
    */
   503: AuthReadError
@@ -10464,6 +10526,10 @@ export type AuthSetErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -10518,6 +10584,10 @@ export type BrowserSessionsErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Internal server error
    */
@@ -10591,6 +10661,10 @@ export type BrowserOpenErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -10670,6 +10744,10 @@ export type BrowserCloseErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -10725,6 +10803,10 @@ export type BrowserDevtoolsErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Internal server error
    */
@@ -10822,6 +10904,10 @@ export type BrowserDevtoolsClearErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -10880,6 +10966,10 @@ export type BrowserEvalErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Internal server error
    */
@@ -11011,6 +11101,10 @@ export type BrowserInputErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -11075,6 +11169,10 @@ export type BrowserInspectErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Internal server error
    */
@@ -11166,6 +11264,10 @@ export type BrowserReturnErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -11228,6 +11330,10 @@ export type BrowserScreenshotErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Internal server error
    */
@@ -11292,6 +11398,10 @@ export type BrowserStreamErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * No acceptable gzip or identity encoding for Server-Sent Events
    */
@@ -11374,6 +11484,10 @@ export type BrowserTabsErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -11444,6 +11558,10 @@ export type BrowserNewTabErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Internal server error
    */
@@ -11516,6 +11634,10 @@ export type BrowserAttachTabErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -11585,6 +11707,10 @@ export type BrowserCloseTabErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Internal server error
    */
@@ -11671,6 +11797,10 @@ export type BrowserSelectTabErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -11739,6 +11869,10 @@ export type BrowserTakeoverErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Internal server error
    */
@@ -11809,6 +11943,10 @@ export type BrowserViewportErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -11862,6 +12000,10 @@ export type ChannelListErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
    */
@@ -11968,6 +12110,10 @@ export type ChannelAttachmentCreateErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type ChannelAttachmentCreateError = ChannelAttachmentCreateErrors[keyof ChannelAttachmentCreateErrors]
@@ -12014,6 +12160,10 @@ export type ChannelAttachmentGetErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -12125,6 +12275,10 @@ export type ChannelDeliveryErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type ChannelDeliveryError = ChannelDeliveryErrors[keyof ChannelDeliveryErrors]
@@ -12236,6 +12390,10 @@ export type ChannelMessageErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * The original outcome is unknown, still processing, has a different payload, or belongs to a conflicting project occurrence.
    */
@@ -12356,6 +12514,10 @@ export type ChannelMessageInspectErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -12436,6 +12598,10 @@ export type ChannelRuntimeErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type ChannelRuntimeError = ChannelRuntimeErrors[keyof ChannelRuntimeErrors]
@@ -12476,6 +12642,10 @@ export type ChannelRuntimeRestartErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Non-canonical, syntactically invalid, or schema-invalid stored configuration file, or channel runtime failed to reconcile against the committed project configuration
    */
@@ -12548,6 +12718,10 @@ export type ChatCapabilityGetErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -12601,6 +12775,10 @@ export type ChatCapabilityUpdateErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Internal server error
    */
@@ -12679,6 +12857,10 @@ export type CodingChatSessionCreateErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Creation input conflicts with the accepted identity or the accepted session is being deleted
    */
   409: ProjectConversationCreationConflictError
@@ -12735,6 +12917,10 @@ export type CodingChatSessionDeleteErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -12810,6 +12996,10 @@ export type CodingChatSessionGetErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -12864,6 +13054,10 @@ export type CodingChatSessionUpdateErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -12921,6 +13115,10 @@ export type CodingChatSessionAbortErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -12983,6 +13181,10 @@ export type CodingChatSessionSetArchivedErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -13049,6 +13251,10 @@ export type CodingChatSessionSelectionUpdateErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -13119,6 +13325,10 @@ export type CodingChatSessionsListErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type CodingChatSessionsListError = CodingChatSessionsListErrors[keyof CodingChatSessionsListErrors]
@@ -13169,6 +13379,10 @@ export type CodingCliOpenErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type CodingCliOpenError = CodingCliOpenErrors[keyof CodingCliOpenErrors]
@@ -13209,6 +13423,10 @@ export type CodingCliProfilesErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type CodingCliProfilesError = CodingCliProfilesErrors[keyof CodingCliProfilesErrors]
@@ -13283,6 +13501,10 @@ export type CodingWorkSessionCreateErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Creation input conflicts with the accepted identity or the accepted session is being deleted
    */
   409: ProjectConversationCreationConflictError
@@ -13339,6 +13561,10 @@ export type CodingWorkSessionDeleteErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -13414,6 +13640,10 @@ export type CodingWorkSessionGetErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -13468,6 +13698,10 @@ export type CodingWorkSessionUpdateErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -13525,6 +13759,10 @@ export type CodingWorkSessionAbortErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -13587,6 +13825,10 @@ export type CodingWorkSessionSetArchivedErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -13653,6 +13895,10 @@ export type CodingWorkSessionSelectionUpdateErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -13723,6 +13969,10 @@ export type CodingWorkSessionsListErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type CodingWorkSessionsListError = CodingWorkSessionsListErrors[keyof CodingWorkSessionsListErrors]
@@ -13773,6 +14023,10 @@ export type CommandListErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Command changed while its template was being read
    */
@@ -13844,6 +14098,10 @@ export type ComputerHealthErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -13890,6 +14148,10 @@ export type ComputerReturnErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Internal server error
    */
@@ -13956,6 +14218,10 @@ export type ComputerStatusErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -14021,6 +14287,10 @@ export type ComputerTakeoverErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -14082,6 +14352,10 @@ export type ConfigGetErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
    */
@@ -14164,6 +14438,10 @@ export type ConfigUpdateErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Configuration location, syntax, environment baseline or post-write reconciliation conflict
    */
   409:
@@ -14239,6 +14517,10 @@ export type ConfigPromptErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -14291,6 +14573,10 @@ export type ConfigProvidersErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -14345,6 +14631,10 @@ export type ConfigProxyTestErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type ConfigProxyTestError = ConfigProxyTestErrors[keyof ConfigProxyTestErrors]
@@ -14394,6 +14684,10 @@ export type ContinuousGoalGetErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Goal owner or revision conflict.
    */
@@ -14489,6 +14783,10 @@ export type ContinuousGoalUpdateErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Goal owner, state or revision conflict.
    */
   409: {
@@ -14580,6 +14878,10 @@ export type ContinuousGoalCreateErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Goal owner or request conflict.
    */
   409: {
@@ -14657,6 +14959,10 @@ export type EventSubscribeErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * No acceptable gzip or identity encoding for Server-Sent Events
    */
   406: {
@@ -14702,6 +15008,10 @@ export type ExperimentalEventscheduleListErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type ExperimentalEventscheduleListError =
@@ -14761,6 +15071,10 @@ export type ExperimentalEventscheduleCreateErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -14810,6 +15124,10 @@ export type ExperimentalEventscheduleDeleteErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -14870,6 +15188,10 @@ export type ExperimentalEventscheduleUpdateErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -14921,6 +15243,10 @@ export type ExperimentalMemoryGetErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -14977,6 +15303,10 @@ export type ExperimentalProjectMemoryGetErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type ExperimentalProjectMemoryGetError =
@@ -15045,6 +15375,10 @@ export type ExperimentalProjectMemoryAcknowledgeNoticeErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type ExperimentalProjectMemoryAcknowledgeNoticeError =
@@ -15089,6 +15423,10 @@ export type ExperimentalProjectMemoryOrganizeErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type ExperimentalProjectMemoryOrganizeError =
@@ -15137,6 +15475,10 @@ export type ExperimentalProjectMemoryRolloutListErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type ExperimentalProjectMemoryRolloutListError =
@@ -15204,6 +15546,10 @@ export type ExperimentalProjectMemoryRolloutDeleteErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type ExperimentalProjectMemoryRolloutDeleteError =
@@ -15253,6 +15599,10 @@ export type ExperimentalProjectMemoryRolloutGetErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -15326,6 +15676,10 @@ export type ExperimentalResourceListErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * MCP resources failed
    */
   500: {
@@ -15379,6 +15733,10 @@ export type ExperimentalTaskplanListErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -15428,6 +15786,10 @@ export type ToolListErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type ToolListError = ToolListErrors[keyof ToolListErrors]
@@ -15468,6 +15830,10 @@ export type ToolIdsErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type ToolIdsError = ToolIdsErrors[keyof ToolIdsErrors]
@@ -15508,6 +15874,10 @@ export type ExperimentalWorkspaceListErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type ExperimentalWorkspaceListError = ExperimentalWorkspaceListErrors[keyof ExperimentalWorkspaceListErrors]
@@ -15551,6 +15921,10 @@ export type ExperimentalWorkspaceRemoveErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -15633,6 +16007,10 @@ export type ExperimentalWorkspaceCreateErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Workspace identity or lifecycle conflict
    */
   409:
@@ -15700,6 +16078,10 @@ export type WorktreeRemoveErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -15810,6 +16192,10 @@ export type WorktreeListErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type WorktreeListError = WorktreeListErrors[keyof WorktreeListErrors]
@@ -15850,6 +16236,10 @@ export type WorktreeCreateErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Workspace identity or lifecycle conflict
    */
@@ -15921,6 +16311,10 @@ export type WorktreeResetErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -16002,6 +16396,10 @@ export type ExpertSquadCapabilitiesErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -16137,6 +16535,10 @@ export type ExpertSquadCatalogErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Expert Squad not found
    */
@@ -16284,6 +16686,10 @@ export type ExpertSquadConfigurationGetErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type ExpertSquadConfigurationGetError =
@@ -16356,6 +16762,10 @@ export type ExpertSquadConfigurationUpdateErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type ExpertSquadConfigurationUpdateError =
@@ -16420,6 +16830,10 @@ export type ExpertSquadDiagnosticsErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * The Expert Squad catalog changed; request the first page again
    */
   409: ExpertSquadCatalogRevisionConflictError
@@ -16480,6 +16894,10 @@ export type ExpertSquadExportErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type ExpertSquadExportError = ExpertSquadExportErrors[keyof ExpertSquadExportErrors]
@@ -16548,6 +16966,10 @@ export type ExpertSquadImportExactFileErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Expert squad package changed or existing skill mounts are incompatible with replacement
    */
@@ -16739,6 +17161,10 @@ export type ExpertSquadImportFileErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Expert squad package changed or existing skill mounts are incompatible with replacement
    */
   409:
@@ -16927,6 +17353,10 @@ export type ExpertSquadImportFolderErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Expert squad package changed or existing skill mounts are incompatible with replacement
    */
   409:
@@ -17114,6 +17544,10 @@ export type ExpertSquadInspectErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Expert Squad not found
    */
   404: {
@@ -17183,6 +17617,10 @@ export type ExpertSquadInstallPayloadErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Expert squad package changed
    */
@@ -17352,6 +17790,10 @@ export type ExpertSquadInventoryStatusErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -17407,6 +17849,10 @@ export type ExpertSquadMarketErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * The Expert Squad catalog changed; request the first page again
    */
@@ -17476,6 +17922,10 @@ export type ExpertSquadMarketDetailErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Expert Squad not found
    */
@@ -17609,6 +18059,10 @@ export type ExpertSquadMulticaPreviewErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type ExpertSquadMulticaPreviewError = ExpertSquadMulticaPreviewErrors[keyof ExpertSquadMulticaPreviewErrors]
@@ -17717,6 +18171,10 @@ export type ExpertSquadMulticaSquadsErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type ExpertSquadMulticaSquadsError = ExpertSquadMulticaSquadsErrors[keyof ExpertSquadMulticaSquadsErrors]
@@ -17786,6 +18244,10 @@ export type ExpertSquadMutationRecoveryErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -17865,6 +18327,10 @@ export type ExpertSquadReleasePayloadErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Expert squad package changed
    */
@@ -18166,6 +18632,10 @@ export type ExpertSquadRepairBundledErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type ExpertSquadRepairBundledError = ExpertSquadRepairBundledErrors[keyof ExpertSquadRepairBundledErrors]
@@ -18341,6 +18811,10 @@ export type ExpertSquadSearchErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * The Expert Squad catalog changed; request the first page again
    */
   409: ExpertSquadCatalogRevisionConflictError
@@ -18394,6 +18868,10 @@ export type ExpertSquadSettingsDetailErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Expert Squad not found
    */
@@ -18462,6 +18940,10 @@ export type ExpertSquadUninstallErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -18532,6 +19014,10 @@ export type ExpertSquadUpdateErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Expert squad package changed
    */
@@ -18714,6 +19200,10 @@ export type ExpertSquadValidateFolderErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type ExpertSquadValidateFolderError = ExpertSquadValidateFolderErrors[keyof ExpertSquadValidateFolderErrors]
@@ -18827,6 +19317,10 @@ export type ExportSessionErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -18881,6 +19375,10 @@ export type FileListErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * File entry not found
    */
@@ -18939,6 +19437,10 @@ export type FileReadErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * File entry not found
    */
@@ -19001,6 +19503,10 @@ export type FileWriteErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * File entry not found
    */
   404: FileNotFoundError
@@ -19060,6 +19566,10 @@ export type FileDownloadErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * File entry not found
    */
   404: FileNotFoundError
@@ -19115,6 +19625,10 @@ export type FileDeleteErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * File entry not found
    */
@@ -19179,6 +19693,10 @@ export type FileMoveErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * File entry not found
    */
@@ -19250,6 +19768,10 @@ export type FileCreateErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * File entry not found
    */
   404: FileNotFoundError
@@ -19309,6 +19831,10 @@ export type FileCopyErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * File entry not found
    */
@@ -19372,6 +19898,10 @@ export type FileReplacePlanErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * File entry not found
    */
   404: FileNotFoundError
@@ -19430,6 +19960,10 @@ export type FileReadSourceErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * File entry not found
    */
   404: FileNotFoundError
@@ -19485,6 +20019,10 @@ export type FileStatErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * File operation failed
    */
   500: UnknownError
@@ -19533,6 +20071,10 @@ export type FileStatusErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * File status failed
    */
@@ -19591,6 +20133,10 @@ export type FileUploadErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Upload destination already exists
    */
@@ -19656,6 +20202,10 @@ export type FindTextErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Search folder path not found
    */
@@ -19728,6 +20278,10 @@ export type FindFilesErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * File operation failed
    */
   500: UnknownError
@@ -19771,6 +20325,10 @@ export type FormatterStatusErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type FormatterStatusError = FormatterStatusErrors[keyof FormatterStatusErrors]
@@ -19811,6 +20369,10 @@ export type GatewayCapabilitiesErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type GatewayCapabilitiesError = GatewayCapabilitiesErrors[keyof GatewayCapabilitiesErrors]
@@ -20004,6 +20566,10 @@ export type GatewayChannelMessageErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * The original outcome is unknown, still processing, has a different payload, or belongs to a conflicting project occurrence.
    */
@@ -20923,12 +21489,14 @@ export type GatewayControlActionErrors = {
   /**
    * Gateway action is not allowed on the gateway surface
    */
-  403: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "GatewayActionForbiddenError"
-  }
+  403:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "GatewayActionForbiddenError"
+      }
+    | RequestOriginForbiddenError
   /**
    * Task, Session, Artifact, Goal, or Expert Squad not found in the current project
    */
@@ -21173,6 +21741,10 @@ export type GatewayControlMessageErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Task not found in the current project
    */
   404: {
@@ -21266,7 +21838,7 @@ export type GatewayRsiAssetErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -21353,7 +21925,7 @@ export type GatewayRsiEditAssetErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -21423,7 +21995,7 @@ export type GatewayRsiResolveBudgetErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -21492,7 +22064,7 @@ export type GatewayRsiConversationsErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -21555,7 +22127,7 @@ export type GatewayRsiConversationErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -21618,7 +22190,7 @@ export type GatewayRsiConversationStreamErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -21702,7 +22274,7 @@ export type GatewayRsiEventsErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -21839,7 +22411,7 @@ export type GatewayRsiEvolveErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -21909,7 +22481,7 @@ export type GatewayRsiGenerationDiffErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -22017,7 +22589,7 @@ export type GatewayRsiGenerationsErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -22133,7 +22705,7 @@ export type GatewayRsiLogsErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -22233,7 +22805,7 @@ export type GatewayRsiOperationErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -22301,7 +22873,7 @@ export type GatewayRsiCancelOperationErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -22370,7 +22942,7 @@ export type GatewayRsiOverviewErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -22695,7 +23267,7 @@ export type GatewayRsiUpdatePolicyErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -22763,7 +23335,7 @@ export type GatewayRsiPromoteErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -22831,7 +23403,7 @@ export type GatewayRsiRevertErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -22899,7 +23471,7 @@ export type GatewayRsiRollbackErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -22963,7 +23535,7 @@ export type GatewayRsiSkillsErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -23054,7 +23626,7 @@ export type GatewayRsiSkillActionErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -23121,6 +23693,10 @@ export type GatewayStatsErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Project not found
    */
@@ -23189,6 +23765,10 @@ export type GlobalAgentsListErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type GlobalAgentsListError = GlobalAgentsListErrors[keyof GlobalAgentsListErrors]
@@ -23218,6 +23798,10 @@ export type GlobalAutomationsListErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type GlobalAutomationsListError = GlobalAutomationsListErrors[keyof GlobalAutomationsListErrors]
@@ -23384,6 +23968,10 @@ export type GlobalAutomationsCreateErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -23448,6 +24036,10 @@ export type GlobalAutomationsDeleteErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -23524,6 +24116,10 @@ export type GlobalAutomationsUpdateErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -23533,7 +24129,7 @@ export type GlobalAutomationsUpdateErrors = {
     name: "NotFoundError"
   }
   /**
-   * Observed definition changed, its execution is running, or the update request is bound to different inputs
+   * Observed definition changed, its execution is running or waiting in retry_wait, or the update request is bound to different inputs
    */
   409: AutomationRevisionConflictError | AutomationRunningConflictError | AutomationUpdateConflictError
   /**
@@ -23619,6 +24215,10 @@ export type GlobalAutomationsFiresErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -23685,6 +24285,10 @@ export type GlobalAutomationsRunErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -23755,6 +24359,10 @@ export type GlobalAutomationsRunsErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -23815,6 +24423,10 @@ export type GlobalBrowserExtensionDownloadErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -23853,6 +24465,10 @@ export type GlobalBrowserExtensionInstallErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -23889,6 +24505,10 @@ export type GlobalBrowserExtensionOpenBrowserErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Internal server error
    */
@@ -23930,6 +24550,10 @@ export type GlobalBrowserExtensionPairingTokenErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -23968,6 +24592,10 @@ export type GlobalBrowserExtensionRevealErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -24005,6 +24633,10 @@ export type GlobalBrowserExtensionStatusErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -24041,6 +24673,10 @@ export type GlobalBrowserExtensionUninstallErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Internal server error
    */
@@ -24093,6 +24729,10 @@ export type GlobalChatCreateErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Chat creation identity conflicts with its accepted input or target
    */
@@ -24180,6 +24820,10 @@ export type GlobalChatStartErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Global Chat start request identity is already bound to another payload
    */
   409:
@@ -24249,6 +24893,10 @@ export type GlobalComposerExpertSquadsErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * The Expert Squad catalog changed; request the first page again
    */
   409: ExpertSquadCatalogRevisionConflictError
@@ -24282,6 +24930,10 @@ export type GlobalComposerReferencesErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Internal server error
    */
@@ -24365,6 +25017,10 @@ export type GlobalConfigGetErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
    */
   409:
@@ -24429,6 +25085,10 @@ export type GlobalConfigUpdateErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Non-canonical or syntactically invalid configuration file, or committed configuration with pending reconciliation
    */
   409:
@@ -24483,6 +25143,10 @@ export type GlobalDisposeErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Owned prompt controllers prevent this operation
    */
   409: {
@@ -24517,6 +25181,10 @@ export type GlobalEventErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * No acceptable gzip or identity encoding for Server-Sent Events
    */
   406: {
@@ -24550,6 +25218,10 @@ export type GlobalHealthErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type GlobalHealthError = GlobalHealthErrors[keyof GlobalHealthErrors]
@@ -24597,6 +25269,10 @@ export type GlobalMcpDiscoveryScanErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type GlobalMcpDiscoveryScanError = GlobalMcpDiscoveryScanErrors[keyof GlobalMcpDiscoveryScanErrors]
@@ -24626,6 +25302,10 @@ export type GlobalMcpDiscoveryDismissErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type GlobalMcpDiscoveryDismissError = GlobalMcpDiscoveryDismissErrors[keyof GlobalMcpDiscoveryDismissErrors]
@@ -24663,6 +25343,10 @@ export type GlobalMcpDiscoveryImportErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type GlobalMcpDiscoveryImportError = GlobalMcpDiscoveryImportErrors[keyof GlobalMcpDiscoveryImportErrors]
@@ -24689,6 +25373,10 @@ export type GlobalProjectsAnonymousErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type GlobalProjectsAnonymousError = GlobalProjectsAnonymousErrors[keyof GlobalProjectsAnonymousErrors]
@@ -24734,6 +25422,10 @@ export type GlobalProjectsCheckDirectoryErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -24771,6 +25463,10 @@ export type GlobalProjectsDiscoverErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -24803,6 +25499,10 @@ export type GlobalProvidersListErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type GlobalProvidersListError = GlobalProvidersListErrors[keyof GlobalProvidersListErrors]
@@ -24848,6 +25548,10 @@ export type GlobalProvidersAuthErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type GlobalProvidersAuthError = GlobalProvidersAuthErrors[keyof GlobalProvidersAuthErrors]
@@ -24907,6 +25611,10 @@ export type GlobalProvidersDiscoverModelsErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Saved Provider credentials could not be observed safely
    */
   503: AuthReadError
@@ -24943,6 +25651,10 @@ export type GlobalProvidersDiscoveryScanErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -24989,6 +25701,10 @@ export type GlobalProvidersDiscoveryActivateErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Inspected provider candidate changed
    */
   409: ProviderDiscoveryStaleSelectionError
@@ -25030,6 +25746,10 @@ export type GlobalProvidersDiscoveryDismissErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type GlobalProvidersDiscoveryDismissError =
@@ -25061,6 +25781,10 @@ export type GlobalProvidersModelsRefreshErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -25112,6 +25836,10 @@ export type GlobalProvidersRefreshErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type GlobalProvidersRefreshError = GlobalProvidersRefreshErrors[keyof GlobalProvidersRefreshErrors]
@@ -25155,6 +25883,10 @@ export type GlobalProvidersRemoveErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Saved Provider credentials could not be observed safely
    */
   503: AuthReadError
@@ -25189,6 +25921,10 @@ export type GlobalProvidersAccountUsageErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -25263,6 +25999,10 @@ export type GlobalProvidersAuthExecuteErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Saved Provider credentials could not be observed safely
    */
   503: AuthReadError
@@ -25331,6 +26071,10 @@ export type GlobalProvidersAuthPromptsErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type GlobalProvidersAuthPromptsError = GlobalProvidersAuthPromptsErrors[keyof GlobalProvidersAuthPromptsErrors]
@@ -25394,6 +26138,10 @@ export type GlobalProvidersOauthAuthorizeErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Provider OAuth exchange is already active
    */
   409:
@@ -25448,6 +26196,10 @@ export type GlobalProvidersOauthCallbackErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Provider OAuth callback occurrence conflicts with the current credential or settlement
    */
@@ -25530,6 +26282,10 @@ export type GlobalProvidersOauthCancelErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Provider OAuth exchange is already active
    */
   409:
@@ -25589,6 +26345,10 @@ export type GlobalProvidersTestErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -25778,7 +26538,7 @@ export type GlobalRsiAssetErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -25865,7 +26625,7 @@ export type GlobalRsiEditAssetErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -25935,7 +26695,7 @@ export type GlobalRsiResolveBudgetErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -26004,7 +26764,7 @@ export type GlobalRsiConversationsErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -26067,7 +26827,7 @@ export type GlobalRsiConversationErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -26130,7 +26890,7 @@ export type GlobalRsiConversationStreamErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -26214,7 +26974,7 @@ export type GlobalRsiEventsErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -26351,7 +27111,7 @@ export type GlobalRsiEvolveErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -26421,7 +27181,7 @@ export type GlobalRsiGenerationDiffErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -26528,7 +27288,7 @@ export type GlobalRsiGenerationsErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -26644,7 +27404,7 @@ export type GlobalRsiLogsErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -26744,7 +27504,7 @@ export type GlobalRsiOperationErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -26812,7 +27572,7 @@ export type GlobalRsiCancelOperationErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -26881,7 +27641,7 @@ export type GlobalRsiOverviewErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -27206,7 +27966,7 @@ export type GlobalRsiUpdatePolicyErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -27274,7 +28034,7 @@ export type GlobalRsiPromoteErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -27342,7 +28102,7 @@ export type GlobalRsiRevertErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -27410,7 +28170,7 @@ export type GlobalRsiRollbackErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -27474,7 +28234,7 @@ export type GlobalRsiSkillsErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -27565,7 +28325,7 @@ export type GlobalRsiSkillActionErrors = {
   /**
    * RSI domain error
    */
-  403: RsiDomainError
+  403: RsiDomainError | RequestOriginForbiddenError
   /**
    * RSI domain error
    */
@@ -27638,6 +28398,10 @@ export type GlobalSkillInstallErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type GlobalSkillInstallError = GlobalSkillInstallErrors[keyof GlobalSkillInstallErrors]
@@ -27667,6 +28431,10 @@ export type GlobalSkillMarketErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type GlobalSkillMarketError = GlobalSkillMarketErrors[keyof GlobalSkillMarketErrors]
@@ -27709,6 +28477,10 @@ export type GlobalSkillMarketDetailErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Upstream service failure
    */
@@ -27771,6 +28543,10 @@ export type GlobalSkillMarketInstallErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Upstream service failure
    */
   502: SkillMarketUpstreamError
@@ -27815,6 +28591,10 @@ export type GlobalSkillMarketSearchErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Upstream service failure
    */
@@ -27884,6 +28664,10 @@ export type TaskGlobalListErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type TaskGlobalListError = TaskGlobalListErrors[keyof TaskGlobalListErrors]
@@ -28213,6 +28997,10 @@ export type TaskGlobalCreateErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -28348,6 +29136,10 @@ export type GlobalPrepareStreamErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Stream request body exceeds size limit
    */
   413: {
@@ -28411,6 +29203,10 @@ export type GlobalUsageErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type GlobalUsageError = GlobalUsageErrors[keyof GlobalUsageErrors]
@@ -28457,6 +29253,10 @@ export type GlobalUserMemoryGetErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type GlobalUserMemoryGetError = GlobalUserMemoryGetErrors[keyof GlobalUserMemoryGetErrors]
@@ -28513,6 +29313,10 @@ export type GlobalUserMemoryUpdateErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Personal preferences were modified concurrently
    */
@@ -28579,6 +29383,10 @@ export type GlobalUserMemoryAddNoteErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type GlobalUserMemoryAddNoteError = GlobalUserMemoryAddNoteErrors[keyof GlobalUserMemoryAddNoteErrors]
@@ -28648,6 +29456,10 @@ export type GlobalUserMemoryDeleteNoteErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type GlobalUserMemoryDeleteNoteError = GlobalUserMemoryDeleteNoteErrors[keyof GlobalUserMemoryDeleteNoteErrors]
@@ -28709,6 +29521,10 @@ export type GlobalUserMemoryOrganizeErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type GlobalUserMemoryOrganizeError = GlobalUserMemoryOrganizeErrors[keyof GlobalUserMemoryOrganizeErrors]
@@ -28772,6 +29588,10 @@ export type GlobalWebEmbedProbeErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type GlobalWebEmbedProbeError = GlobalWebEmbedProbeErrors[keyof GlobalWebEmbedProbeErrors]
@@ -28815,6 +29635,10 @@ export type GlobalWelcomeSuggestionsGetErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type GlobalWelcomeSuggestionsGetError =
@@ -28881,6 +29705,10 @@ export type GlobalWelcomeSuggestionsRefreshErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type GlobalWelcomeSuggestionsRefreshError =
@@ -28960,6 +29788,10 @@ export type GlobalWorkCreateErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Work creation identity conflicts with its accepted input or target
    */
   409:
@@ -29035,6 +29867,10 @@ export type GoalDeleteErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -29114,6 +29950,10 @@ export type GoalUpdateTitleErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -29188,6 +30028,10 @@ export type InstanceDisposeErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Owned prompt controllers prevent this operation
    */
   409: {
@@ -29246,6 +30090,10 @@ export type InteractionRejectErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -29339,6 +30187,10 @@ export type InteractionReplyErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -29409,6 +30261,10 @@ export type ServerLifecycleErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Unknown lifecycle occurrence
    */
   404: {
@@ -29446,6 +30302,10 @@ export type LogReadErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * The requested or current log file is unavailable
    */
@@ -29506,6 +30366,10 @@ export type AppLogErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -29539,6 +30403,10 @@ export type LogExportErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type LogExportError = LogExportErrors[keyof LogExportErrors]
@@ -29564,6 +30432,10 @@ export type LogFilesErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type LogFilesError = LogFilesErrors[keyof LogFilesErrors]
@@ -29605,6 +30477,10 @@ export type LogTailErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * The requested or current log file is unavailable
    */
@@ -29662,6 +30538,10 @@ export type LspDefinitionErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Internal server error
    */
@@ -29724,6 +30604,10 @@ export type LspDiagnosticsErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Internal server error
    */
@@ -29790,6 +30674,10 @@ export type LspHoverErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -29847,6 +30735,10 @@ export type LspProblemsErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -29881,6 +30773,10 @@ export type MailboxDeleteManyErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -29933,6 +30829,10 @@ export type MailboxListErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type MailboxListError = MailboxListErrors[keyof MailboxListErrors]
@@ -30047,6 +30947,10 @@ export type MailboxReadAllErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type MailboxReadAllError = MailboxReadAllErrors[keyof MailboxReadAllErrors]
@@ -30080,6 +30984,10 @@ export type MailboxDeleteErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -30127,6 +31035,10 @@ export type MailboxAcknowledgeErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -30192,6 +31104,10 @@ export type McpRemoveErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -30244,6 +31160,10 @@ export type McpStatusErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type McpStatusError = McpStatusErrors[keyof McpStatusErrors]
@@ -30314,6 +31234,10 @@ export type McpAddErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type McpAddError = McpAddErrors[keyof McpAddErrors]
@@ -30361,6 +31285,10 @@ export type McpAuthRemoveErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -30421,6 +31349,10 @@ export type McpAuthStartErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -30493,6 +31425,10 @@ export type McpAuthAuthenticateErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -30579,6 +31515,10 @@ export type McpAuthCallbackErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -30642,6 +31582,10 @@ export type McpConnectErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -30655,14 +31599,9 @@ export type McpConnectErrors = {
    */
   409: McpAuthorizationRequiredError | McpConnectionConfigurationChangedError
   /**
-   * MCP connection failed
+   * MCP server failed to connect
    */
-  500: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "UnknownError"
-  }
+  502: McpConnectionFailedError
 }
 
 export type McpConnectError = McpConnectErrors[keyof McpConnectErrors]
@@ -30708,6 +31647,10 @@ export type McpDisconnectErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -30762,6 +31705,10 @@ export type McpDiscoveryScanErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type McpDiscoveryScanError = McpDiscoveryScanErrors[keyof McpDiscoveryScanErrors]
@@ -30802,6 +31749,10 @@ export type McpDiscoveryDismissErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type McpDiscoveryDismissError = McpDiscoveryDismissErrors[keyof McpDiscoveryDismissErrors]
@@ -30852,6 +31803,10 @@ export type McpDiscoveryImportErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type McpDiscoveryImportError = McpDiscoveryImportErrors[keyof McpDiscoveryImportErrors]
@@ -30892,6 +31847,10 @@ export type McpProjectStatusErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type McpProjectStatusError = McpProjectStatusErrors[keyof McpProjectStatusErrors]
@@ -30934,6 +31893,10 @@ export type McpToolsErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type McpToolsError = McpToolsErrors[keyof McpToolsErrors]
@@ -31001,6 +31964,10 @@ export type MissionListErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type MissionListError = MissionListErrors[keyof MissionListErrors]
@@ -31107,6 +32074,10 @@ export type MissionSkillCatalogErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -31178,6 +32149,10 @@ export type MissionSkillDirectoryErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -31236,6 +32211,10 @@ export type MissionSkillSettingsErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -31318,6 +32297,10 @@ export type MissionCreateDraftErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * The draft request is already bound or its Mission is being deleted
    */
@@ -31479,6 +32462,10 @@ export type MissionWakeErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -31583,6 +32570,10 @@ export type MissionDeleteErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -31667,6 +32658,10 @@ export type MissionAbortErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -31733,6 +32728,10 @@ export type MissionActivityCursorErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -31812,6 +32811,10 @@ export type MissionSetArchivedErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -31970,6 +32973,10 @@ export type MissionDispatchErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -32060,6 +33067,10 @@ export type MissionEditDraftErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -32182,6 +33193,10 @@ export type MissionProjectArchiveErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -32238,6 +33253,10 @@ export type MissionStatusErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -32353,9 +33372,6 @@ export type MissionStatusResponses = {
         taskID: string
       }
       goals: Array<{
-        acceptance: {
-          accepted: boolean
-        }
         activity: {
           activeSessionIDs: Array<string>
           evidenceArtifactIDs: Array<string>
@@ -32378,11 +33394,7 @@ export type MissionStatusResponses = {
       priority: "critical" | "high" | "normal" | "low"
       productPillar: "code" | "work"
       requirements?: Array<{
-        acceptance: {
-          accepted: boolean
-          acceptedDeliverySliceRevisionIDs: Array<string>
-          claimingDeliverySliceRevisionIDs: Array<string>
-        }
+        claimingDeliverySliceRevisionIDs: Array<string>
         description: string
         id: string
         priority: "blocking" | "advisory"
@@ -32478,6 +33490,10 @@ export type MissionRenameErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -32628,6 +33644,10 @@ export type PanelCapabilitiesErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type PanelCapabilitiesError = PanelCapabilitiesErrors[keyof PanelCapabilitiesErrors]
@@ -32775,6 +33795,10 @@ export type PanelKnowledgeMemoryListErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type PanelKnowledgeMemoryListError = PanelKnowledgeMemoryListErrors[keyof PanelKnowledgeMemoryListErrors]
@@ -32835,6 +33859,10 @@ export type PanelKnowledgeMemorySearchErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type PanelKnowledgeMemorySearchError = PanelKnowledgeMemorySearchErrors[keyof PanelKnowledgeMemorySearchErrors]
@@ -32900,6 +33928,10 @@ export type PanelKnowledgeMemoryDeleteErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -32953,6 +33985,10 @@ export type PanelKnowledgeMemoryGetErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -33103,6 +34139,10 @@ export type PanelMessageErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Session or Task not found in the current project
    */
@@ -33296,6 +34336,10 @@ export type PanelMessageStreamErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Session or Task not found in the current project
    */
   404: {
@@ -33425,6 +34469,10 @@ export type PathGetErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type PathGetError = PathGetErrors[keyof PathGetErrors]
@@ -33465,6 +34513,10 @@ export type PermissionListErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type PermissionListError = PermissionListErrors[keyof PermissionListErrors]
@@ -33505,6 +34557,10 @@ export type PermissionGrantsErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type PermissionGrantsError = PermissionGrantsErrors[keyof PermissionGrantsErrors]
@@ -33579,6 +34635,10 @@ export type PermissionRevokeErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -33627,6 +34687,10 @@ export type PermissionHistoryErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type PermissionHistoryError = PermissionHistoryErrors[keyof PermissionHistoryErrors]
@@ -33715,6 +34779,10 @@ export type PermissionReplyErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Permission request or harness service not found
    */
   404:
@@ -33776,6 +34844,10 @@ export type ProjectListErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type ProjectListError = ProjectListErrors[keyof ProjectListErrors]
@@ -33829,6 +34901,10 @@ export type ProjectCurrentDeleteErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -33901,6 +34977,10 @@ export type ProjectCurrentErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -33952,6 +35032,10 @@ export type ProjectCurrentUpdateErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -34000,6 +35084,10 @@ export type ProjectCurrentCleanupCandidatesErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -34081,6 +35169,10 @@ export type ProjectCurrentInitGitErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -34146,6 +35238,10 @@ export type ProjectCurrentPromoteAnonymousErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -34220,6 +35316,10 @@ export type ProjectCurrentWorktreesErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -34297,6 +35397,10 @@ export type ProjectWorktreeRemoveErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -34417,6 +35521,10 @@ export type ProjectDeleteErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -34502,6 +35610,10 @@ export type ProjectUpdateErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -34550,6 +35662,10 @@ export type ProviderListErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type ProviderListError = ProviderListErrors[keyof ProviderListErrors]
@@ -34604,6 +35720,10 @@ export type ProviderAuthErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type ProviderAuthError2 = ProviderAuthErrors[keyof ProviderAuthErrors]
@@ -34679,6 +35799,10 @@ export type ProviderDiscoverModelsErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Saved Provider credentials could not be observed safely
    */
   503: AuthReadError
@@ -34723,6 +35847,10 @@ export type ProviderDiscoveryScanErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -34781,6 +35909,10 @@ export type ProviderDiscoveryActivateErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Inspected provider candidate changed
    */
   409: ProviderDiscoveryStaleSelectionError
@@ -34832,6 +35964,10 @@ export type ProviderDiscoveryDismissErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type ProviderDiscoveryDismissError = ProviderDiscoveryDismissErrors[keyof ProviderDiscoveryDismissErrors]
@@ -34873,6 +36009,10 @@ export type ProviderModelsRefreshErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -34933,6 +36073,10 @@ export type ProviderRefreshErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type ProviderRefreshError = ProviderRefreshErrors[keyof ProviderRefreshErrors]
@@ -34987,6 +36131,10 @@ export type ProviderRemoveErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Saved Provider credentials could not be observed safely
    */
   503: AuthReadError
@@ -35032,6 +36180,10 @@ export type ProviderAccountUsageErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -35121,6 +36273,10 @@ export type ProviderAuthExecuteErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Saved Provider credentials could not be observed safely
    */
   503: AuthReadError
@@ -35205,6 +36361,10 @@ export type ProviderAuthPromptsErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type ProviderAuthPromptsError = ProviderAuthPromptsErrors[keyof ProviderAuthPromptsErrors]
@@ -35284,6 +36444,10 @@ export type ProviderOauthAuthorizeErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Provider OAuth exchange is already active
    */
   409:
@@ -35356,6 +36520,10 @@ export type ProviderOauthCallbackErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Provider OAuth callback occurrence conflicts with the current credential or settlement
    */
@@ -35447,6 +36615,10 @@ export type ProviderOauthCancelErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Provider OAuth exchange is already active
    */
   409:
@@ -35525,6 +36697,10 @@ export type ProviderTestErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Saved Provider credentials could not be observed safely
    */
   503: AuthReadError
@@ -35568,6 +36744,10 @@ export type PtyListErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type PtyListError = PtyListErrors[keyof PtyListErrors]
@@ -35622,6 +36802,10 @@ export type PtyCreateErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
    */
@@ -35687,6 +36871,10 @@ export type PtyRemoveErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -35737,6 +36925,10 @@ export type PtyGetErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -35795,6 +36987,10 @@ export type PtyUpdateErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -35848,6 +37044,10 @@ export type PtyInputErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -35899,6 +37099,10 @@ export type PtyOutputErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -35976,6 +37180,10 @@ export type QuestionListErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type QuestionListError = QuestionListErrors[keyof QuestionListErrors]
@@ -36023,6 +37231,10 @@ export type QuestionRejectErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -36093,6 +37305,10 @@ export type QuestionReplyErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -36134,6 +37350,10 @@ export type ServerRestartErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * A live lifecycle occurrence owns the process
    */
@@ -36221,6 +37441,10 @@ export type SessionListErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type SessionListError = SessionListErrors[keyof SessionListErrors]
@@ -36300,6 +37524,10 @@ export type SessionCreateErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -36397,6 +37625,10 @@ export type SessionListGlobalErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type SessionListGlobalError = SessionListGlobalErrors[keyof SessionListGlobalErrors]
@@ -36452,6 +37684,10 @@ export type SessionProvisionErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Provision requestID was already used with different creation input
    */
@@ -36514,6 +37750,10 @@ export type SessionStatusErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type SessionStatusError = SessionStatusErrors[keyof SessionStatusErrors]
@@ -36563,6 +37803,10 @@ export type SessionDeleteErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -36672,6 +37916,10 @@ export type SessionGetErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -36727,6 +37975,10 @@ export type SessionUpdateErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -36806,6 +38058,10 @@ export type SessionAbortErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -36878,6 +38134,10 @@ export type SessionChildrenErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -36972,12 +38232,14 @@ export type SessionCommandErrors = {
   /**
    * A declarative hook blocked the requested operation
    */
-  403: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "DeclarativeHookBlockedError"
-  }
+  403:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "DeclarativeHookBlockedError"
+      }
+    | RequestOriginForbiddenError
   /**
    * Session, task or referenced file not found
    */
@@ -37175,6 +38437,10 @@ export type SessionComposerPredictionErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -37250,6 +38516,10 @@ export type SessionConfigGetErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -37437,6 +38707,10 @@ export type SessionConfigUpdateErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -37516,6 +38790,10 @@ export type SessionContextErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -37756,6 +39034,10 @@ export type SessionConversationErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -38048,6 +39330,8 @@ export type SessionConversationResponses = {
       messageID: string
       mode: PermissionMode
       orderKey: string
+      parentToolCallID?: string
+      parentToolName?: string
       policyRevision: string
       projectGrantEligible: boolean
       projectID: string
@@ -38381,6 +39665,10 @@ export type SessionConversationHistoryErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -38908,6 +40196,10 @@ export type SessionDiffErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Session or message not found
    */
   404: {
@@ -38965,6 +40257,10 @@ export type SessionEventsErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -39072,6 +40368,10 @@ export type SessionForkErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -39144,6 +40444,10 @@ export type SessionForksErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -39200,6 +40504,10 @@ export type SessionHarnessStreamErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -39261,6 +40569,10 @@ export type SessionInboxClearErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -39315,6 +40627,10 @@ export type SessionInboxGetErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -39409,6 +40725,10 @@ export type SessionInboxEnqueueErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -39502,6 +40822,10 @@ export type SessionInboxResumeErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -39571,6 +40895,10 @@ export type SessionInboxRemoveErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -39661,6 +40989,10 @@ export type SessionInboxUpdateErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -39781,12 +41113,14 @@ export type SessionInitErrors = {
   /**
    * A declarative hook blocked the requested operation
    */
-  403: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "DeclarativeHookBlockedError"
-  }
+  403:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "DeclarativeHookBlockedError"
+      }
+    | RequestOriginForbiddenError
   /**
    * Session, task or referenced file not found
    */
@@ -39892,6 +41226,10 @@ export type SessionInstructionsErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -39943,6 +41281,10 @@ export type InteractiveArtifactReadSessionArtifactErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -40006,6 +41348,10 @@ export type InteractiveArtifactEventsMcpAppErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -40081,12 +41427,14 @@ export type InteractiveArtifactRequestMcpAppErrors = {
   /**
    * MCP App request is outside the bound authority
    */
-  403: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "McpAppHostForbiddenError"
-  }
+  403:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "McpAppHostForbiddenError"
+      }
+    | RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -40171,6 +41519,10 @@ export type SessionMessagesErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -40271,12 +41623,14 @@ export type SessionPromptErrors = {
   /**
    * A declarative hook blocked the requested operation
    */
-  403: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "DeclarativeHookBlockedError"
-  }
+  403:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "DeclarativeHookBlockedError"
+      }
+    | RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -40478,6 +41832,10 @@ export type SessionDeleteMessageErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -40535,6 +41893,10 @@ export type SessionMessageErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -40598,6 +41960,10 @@ export type PartDeleteErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -40659,6 +42025,10 @@ export type SessionMessagePartErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -40722,6 +42092,10 @@ export type PartUpdateErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -40772,6 +42146,10 @@ export type SessionNativeControlEventsErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -40844,6 +42222,10 @@ export type SessionRewindErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -40971,12 +42353,14 @@ export type SessionShellErrors = {
   /**
    * A declarative hook blocked the requested operation
    */
-  403: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "DeclarativeHookBlockedError"
-  }
+  403:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "DeclarativeHookBlockedError"
+      }
+    | RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -41060,6 +42444,10 @@ export type SessionSideChatsErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -41117,6 +42505,10 @@ export type SessionCreateSideChatErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -41202,6 +42594,10 @@ export type SessionSummarizeErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -41282,6 +42678,10 @@ export type SessionTodoErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -41332,6 +42732,10 @@ export type SessionTraceErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Session not found or Task trace unavailable for a standalone session
    */
@@ -41407,6 +42811,10 @@ export type SessionTurnArtifactsErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -41470,6 +42878,10 @@ export type SessionUsageErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -41503,6 +42915,10 @@ export type ServerShutdownErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Supervisor identity mismatch, or a live lifecycle occurrence owns the process
    */
@@ -41559,6 +42975,10 @@ export type AppSkillsErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type AppSkillsError = AppSkillsErrors[keyof AppSkillsErrors]
@@ -41654,6 +43074,10 @@ export type SkillDirectoriesErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type SkillDirectoriesError = SkillDirectoriesErrors[keyof SkillDirectoriesErrors]
@@ -41738,6 +43162,10 @@ export type SkillImportFileErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Skill installation target ownership conflict
    */
   409: SkillOwnershipError
@@ -41797,6 +43225,10 @@ export type SkillInstallErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type SkillInstallError = SkillInstallErrors[keyof SkillInstallErrors]
@@ -41841,6 +43273,10 @@ export type SkillInstalledErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type SkillInstalledError = SkillInstalledErrors[keyof SkillInstalledErrors]
@@ -41962,6 +43398,10 @@ export type SkillIssuesErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
    */
   409:
@@ -42043,6 +43483,10 @@ export type SkillMarketErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type SkillMarketError = SkillMarketErrors[keyof SkillMarketErrors]
@@ -42100,6 +43544,10 @@ export type SkillMarketDetailErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Upstream service failure
    */
@@ -42178,6 +43626,10 @@ export type SkillMarketInstallErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Upstream service failure
    */
   502: SkillMarketUpstreamError
@@ -42231,6 +43683,10 @@ export type SkillMarketSearchErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Upstream service failure
    */
@@ -42335,6 +43791,10 @@ export type SkillSetMountOverrideErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -42591,6 +44051,10 @@ export type SkillBatchMountOverrideErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type SkillBatchMountOverrideError = SkillBatchMountOverrideErrors[keyof SkillBatchMountOverrideErrors]
@@ -42835,6 +44299,10 @@ export type SkillMountsErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -43070,6 +44538,10 @@ export type SkillPolicyErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type SkillPolicyError = SkillPolicyErrors[keyof SkillPolicyErrors]
@@ -43118,6 +44590,14 @@ export type SkillRemoveErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
+   * Skill installation target ownership conflict
+   */
+  409: SkillOwnershipError
 }
 
 export type SkillRemoveError = SkillRemoveErrors[keyof SkillRemoveErrors]
@@ -43168,6 +44648,10 @@ export type SkillUpdateErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type SkillUpdateError = SkillUpdateErrors[keyof SkillUpdateErrors]
@@ -43243,6 +44727,10 @@ export type SpaceListArtifactsErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type SpaceListArtifactsError = SpaceListArtifactsErrors[keyof SpaceListArtifactsErrors]
@@ -43421,6 +44909,10 @@ export type SpaceGetArtifactErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -43586,6 +45078,10 @@ export type SpaceSetArtifactPinErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -43895,6 +45391,10 @@ export type TaskCreateErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -44032,6 +45532,10 @@ export type TaskDeleteErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -44097,6 +45601,10 @@ export type TaskGetErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -44338,6 +45846,10 @@ export type TaskSetArchivedErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -44457,6 +45969,10 @@ export type TaskReadConversationArtifactErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -44506,6 +46022,10 @@ export type TaskBindingsErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -44561,6 +46081,10 @@ export type TaskBoardErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -44729,9 +46253,6 @@ export type TaskBoardResponses = {
       taskID: string
     }
     goals: Array<{
-      acceptance: {
-        accepted: boolean
-      }
       acceptanceSpecs?: Array<{
         /**
          * Stable spec ID, e.g. 'acc-login-3s'.
@@ -44968,11 +46489,7 @@ export type TaskBoardResponses = {
       worktree: string
     }
     requirements?: Array<{
-      acceptance: {
-        accepted: boolean
-        acceptedDeliverySliceRevisionIDs: Array<string>
-        claimingDeliverySliceRevisionIDs: Array<string>
-      }
+      claimingDeliverySliceRevisionIDs: Array<string>
       description: string
       id: string
       priority: "blocking" | "advisory"
@@ -45467,6 +46984,10 @@ export type TaskBriefErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -45527,6 +47048,10 @@ export type BrowserPreviewTaskTargetErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -45636,6 +47161,10 @@ export type BrowserPreviewCaptureTaskTargetErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -45829,6 +47358,10 @@ export type BrowserPreviewCompareTaskTargetRegionsErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -46037,6 +47570,10 @@ export type BrowserPreviewReadTaskEvidenceErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -46117,6 +47654,10 @@ export type BrowserPreviewReadTaskEvidenceArtifactErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -46179,6 +47720,10 @@ export type BrowserPreviewReadTaskEvidenceCaptureErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -46259,6 +47804,10 @@ export type BrowserPreviewSelectTaskTargetErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -46364,6 +47913,10 @@ export type TaskUpdateBudgetErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -46435,6 +47988,10 @@ export type TaskBuildObservationContentErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -46511,6 +48068,10 @@ export type TaskCancelErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -46701,6 +48262,10 @@ export type TaskConversationErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -47085,9 +48650,6 @@ export type TaskConversationResponses = {
         total: number
       }
       goals: Array<{
-        acceptance: {
-          accepted: boolean
-        }
         acceptanceSpecs?: Array<{
           /**
            * Stable spec ID, e.g. 'acc-login-3s'.
@@ -47324,11 +48886,7 @@ export type TaskConversationResponses = {
         worktree: string
       }
       requirements?: Array<{
-        acceptance: {
-          accepted: boolean
-          acceptedDeliverySliceRevisionIDs: Array<string>
-          claimingDeliverySliceRevisionIDs: Array<string>
-        }
+        claimingDeliverySliceRevisionIDs: Array<string>
         description: string
         id: string
         priority: "blocking" | "advisory"
@@ -48095,6 +49653,10 @@ export type TaskConversationBoardErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -48260,9 +49822,6 @@ export type TaskConversationBoardResponses = {
       total: number
     }
     goals: Array<{
-      acceptance: {
-        accepted: boolean
-      }
       acceptanceSpecs?: Array<{
         /**
          * Stable spec ID, e.g. 'acc-login-3s'.
@@ -48499,11 +50058,7 @@ export type TaskConversationBoardResponses = {
       worktree: string
     }
     requirements?: Array<{
-      acceptance: {
-        accepted: boolean
-        acceptedDeliverySliceRevisionIDs: Array<string>
-        claimingDeliverySliceRevisionIDs: Array<string>
-      }
+      claimingDeliverySliceRevisionIDs: Array<string>
       description: string
       id: string
       priority: "blocking" | "advisory"
@@ -49004,6 +50559,10 @@ export type TaskConversationEventsErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -49087,6 +50646,10 @@ export type TaskConversationHistoryErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -49633,6 +51196,10 @@ export type TaskConversationSessionErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -49945,6 +51512,10 @@ export type TaskDebugTaskRootIngressesErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -50077,6 +51648,10 @@ export type TaskEventsErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -50129,6 +51704,10 @@ export type TaskInteractionsErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -50268,6 +51847,10 @@ export type TaskMessageErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -50369,6 +51952,10 @@ export type TaskOperatorModelContextErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -50423,6 +52010,10 @@ export type TaskProgressErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -50445,9 +52036,6 @@ export type TaskProgressResponses = {
    */
   200: {
     goals: Array<{
-      acceptance: {
-        accepted: boolean
-      }
       acceptanceSpecs?: Array<{
         /**
          * Stable spec ID, e.g. 'acc-login-3s'.
@@ -50861,6 +52449,10 @@ export type TaskProjectArchiveErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -50935,6 +52527,10 @@ export type TaskRewindErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -51007,6 +52603,10 @@ export type TaskClearRewindCursorErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -51074,6 +52674,10 @@ export type TaskSessionCancelErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -51175,6 +52779,10 @@ export type TaskSessionOperatorSteerErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -51236,6 +52844,10 @@ export type TaskStatusErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -51317,9 +52929,6 @@ export type TaskStatusResponses = {
       taskID: string
     }
     goals: Array<{
-      acceptance: {
-        accepted: boolean
-      }
       activity: {
         activeSessionIDs: Array<string>
         evidenceArtifactIDs: Array<string>
@@ -51342,11 +52951,7 @@ export type TaskStatusResponses = {
     priority: "critical" | "high" | "normal" | "low"
     productPillar: "code" | "work"
     requirements?: Array<{
-      acceptance: {
-        accepted: boolean
-        acceptedDeliverySliceRevisionIDs: Array<string>
-        claimingDeliverySliceRevisionIDs: Array<string>
-      }
+      claimingDeliverySliceRevisionIDs: Array<string>
       description: string
       id: string
       priority: "blocking" | "advisory"
@@ -51441,6 +53046,10 @@ export type TaskUpdateTitleErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -51508,6 +53117,10 @@ export type TaskTraceErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -51573,6 +53186,10 @@ export type TaskTranscriptErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -51627,6 +53244,10 @@ export type TaskTurnArtifactsErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -51696,6 +53317,10 @@ export type TaskTurnArtifactDetailsErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -51951,6 +53576,10 @@ export type TaskListErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type TaskListError = TaskListErrors[keyof TaskListErrors]
@@ -52069,6 +53698,10 @@ export type TerminalOpenErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type TerminalOpenError = TerminalOpenErrors[keyof TerminalOpenErrors]
@@ -52109,6 +53742,10 @@ export type TerminalProfilesErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
    */
@@ -52180,6 +53817,10 @@ export type VcsGetErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -52225,6 +53866,10 @@ export type VcsSwitchBranchErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * VCS branch prerequisite is not satisfied
    */
@@ -52282,6 +53927,10 @@ export type VcsCreateBranchErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Git prerequisite is not satisfied
    */
   412: {
@@ -52337,6 +53986,10 @@ export type VcsBranchDeleteErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Local branch deletion prerequisite is not satisfied
    */
@@ -52399,6 +54052,10 @@ export type VcsBranchesErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * VCS branch prerequisite is not satisfied
    */
   412: {
@@ -52456,6 +54113,10 @@ export type VcsCommitErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * VCS commit prerequisite is not satisfied
    */
   412: {
@@ -52511,6 +54172,10 @@ export type VcsCommitMessageStreamErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * No acceptable gzip or identity encoding for Server-Sent Events
    */
@@ -52586,6 +54251,10 @@ export type VcsDiffErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * VCS diff prerequisite is not satisfied
    */
   412: {
@@ -52646,6 +54315,10 @@ export type VcsDiscardErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Reviewed Git object changed
    */
   409: VcsReviewConflictError
@@ -52701,6 +54374,10 @@ export type VcsLogErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Git prerequisite is not satisfied
    */
   412: {
@@ -52755,6 +54432,10 @@ export type VcsPushErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * VCS push prerequisite is not satisfied
    */
@@ -52816,6 +54497,10 @@ export type VcsReviewErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Cannot resolve the comparison
    */
@@ -52882,6 +54567,10 @@ export type VcsStageErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Git prerequisite is not satisfied
    */
   412: {
@@ -52934,6 +54623,10 @@ export type VcsStashesErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Git prerequisite is not satisfied
    */
@@ -52991,6 +54684,10 @@ export type VcsStashPushErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Git prerequisite is not satisfied
    */
   412: {
@@ -53047,6 +54744,10 @@ export type VcsStashApplyErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Reviewed Git object changed
    */
@@ -53108,6 +54809,10 @@ export type VcsStashDropErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Reviewed Git object changed
    */
   409: VcsReviewConflictError
@@ -53164,6 +54869,10 @@ export type VcsStatusErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Git prerequisite is not satisfied
    */
@@ -53224,6 +54933,10 @@ export type VcsUnstageErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Git prerequisite is not satisfied
    */
   412: {
@@ -53281,6 +54994,10 @@ export type WorkLedgerListErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type WorkLedgerListError = WorkLedgerListErrors[keyof WorkLedgerListErrors]
@@ -53445,6 +55162,10 @@ export type WorkLedgerListArchivedErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
 }
 
 export type WorkLedgerListArchivedError = WorkLedgerListArchivedErrors[keyof WorkLedgerListArchivedErrors]
@@ -53580,6 +55301,10 @@ export type WorkLedgerEventsErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * No acceptable gzip or identity encoding for Server-Sent Events
    */
@@ -53727,6 +55452,10 @@ export type WorkLedgerSetItemPinnedErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -53793,6 +55522,10 @@ export type WorkLedgerSetProjectPinnedErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Not found
    */
   404: {
@@ -53845,6 +55578,10 @@ export type WorkLedgerSelectionErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Not found
    */
@@ -53997,6 +55734,10 @@ export type WorkCapabilityGetErrors = {
    */
   401: UnauthorizedError
   /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -54050,6 +55791,10 @@ export type WorkCapabilityUpdateErrors = {
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
   401: UnauthorizedError
+  /**
+   * Forbidden when the request Origin header is not allowed
+   */
+  403: RequestOriginForbiddenError
   /**
    * Internal server error
    */

@@ -280,15 +280,11 @@ export function WorkspacePanels(props: { state: ReturnType<typeof createOverlayS
         }
         if (tab.panel === "goals") {
           const goals = boardStore.board?.goals
-          if (!Array.isArray(goals) || goals.length === 0) return undefined
-          const passed = goals.filter((item) => item?.acceptance?.accepted === true).length
-          return { text: `${passed}/${goals.length}` }
+          return goals && goals.length > 0 ? { text: String(goals.length) } : undefined
         }
         if (tab.panel === "requirements") {
           const reqs = boardStore.board?.requirements
-          if (!Array.isArray(reqs) || reqs.length === 0) return undefined
-          const passed = reqs.filter((item) => item?.acceptance?.accepted === true).length
-          return { text: `${passed}/${reqs.length}` }
+          return reqs && reqs.length > 0 ? { text: String(reqs.length) } : undefined
         }
         return undefined
       }}

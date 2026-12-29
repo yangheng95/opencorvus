@@ -937,3 +937,13 @@
          - 移除永久为 0 的 `All / Pending / Accepted` 假筛选条与 `Not accepted` / `尚未验收` 误导徽章，改以清晰本地化展示真实活动会话/证据/审查事实与关联 Delivery Slice 数量；
          - 清理已无任何调用方的死模块（`utils/goal-state.ts`、`utils/task-scope-filter.ts`、`utils/verdict-tone.ts` 若全仓零引用）及冗余样式/过期文案键，保持 `check:i18n` 与 `check:dead-code` 零警告。
       3. 在隔离开发服务上用可见 Chromium（`headless: false`）对含真实 Requirements、Delivery Slices 与审查关联的 Task 页面进行 EN/ZH 双语交互与截图人工核验（0 控制台错误），确认无误后将 SDK/OpenAPI/文档同步与 Wave 16B 前端变更原子提交并推送至 `origin/main`。
+- **Wave 16 最终交付与验证记录**：
+  - **Wave 16A（`b3e3d1fd6`，13 个精确文件）**：统一 4 份架构文档（`02-data.md`、`03-control.md`、`07-panel.md`、`07-panel-reactivity.md`），清理后端 Board/Status/Panel 与基准观察脚本中的硬编码 `acceptance: false` / `acceptedDeliverySliceRevisionIDs` / `completionDecision` 遗留字段，保留历史 `task_completion_decision` 数据库兼容枚举；新增 `packages/opencorvus/test/harness-wave16-f194-board-facts.test.ts`（2 pass / 10 assertions），`packages/opencorvus typecheck`、`module-topology --working-tree`（0 环）与 `check:architecture-index` 全通。
+  - **Wave 16B（隔离 `HEAD` 快照 OpenAPI / JS SDK / 双语 API 文档同步 + 16 改 3 删 Overlay 文件 + 本账本，原子提交以保证 `main` 上每个提交全仓 `typecheck` 零破坏）**：
+    - 经隔离 `HEAD` 快照重生成 `openapi.json`、`types.gen.ts` 与双语 `api.mdx`（`api:routes-check` 73 文件 14 流、`docs:check` 487 操作 29 分组、`packages/sdk/js typecheck` 全通）。
+    - Overlay 全面改用规范总数（`2`、`3` 而非永久 `0/2`、`0/3`）、真实活动/审查/关联切片计数，彻底移除永久为 0 的筛选条与 `Not accepted`/`尚未验收` 误导标签，并删除 3 个死模块（`goal-state.ts`、`task-scope-filter.ts`、`verdict-tone.ts`）。
+    - 验证：`check:i18n`（2 语种 6,098 键 0 缺失）、`packages/overlay typecheck`、Vite 生产构建（8,561 模块）、`check:renderer-surface`、`check:dead-code`（PASS）、非 UI 格式化契约测试（6 pass / 27 assertions）；隔离实机 SQLite（OCV2 `v42`，真实 3 需求 + 2 交付切片 + 视觉审查记录）在 `http://127.0.0.1:17901/ui/` 启动可见 Chromium（`headless: false`）完成 EN/ZH 双语实机交互并人工逐张核验全部 6 张截图（环境信息浮层、交付切片面板、需求面板），双语布局与计数零错位、零遗留标签（注：种子夹具写入的占位专家团摘要导致非本任务 `/expert-squad/catalog` 返回 1 条 500，与本页面与 `F-194` 渲染无关）。
+- **全量 271 项最终收口结案（271/271 = 100% 闭环）**：
+  - **基线与历次核销关闭**：44 项；
+  - **Batch 1–3 + Wave 4–16 实机根因修复交付并推送**：227 项（含 Wave 15 对 `F-57`/`F-109`/`F-53`/`F-268`/`F-43`/`F-136` 的契约诚实化与诊断补全、Wave 16 对 `F-194` 的全栈清理，以及用户明确裁决保持现行架构策略的 `F-57`/`F-109`/`F-123`/`F-136`/`F-268` 正式结案）；
+  - **非 Windows 物理宿主边界（代码与自动化契约测试已交付，待对应物理宿主复核）**：macOS Apple Developer 签名公证与 TCC 授权（`F-04`/`F-89`）、macOS Seatbelt 实机回放沙箱（`F-12`）、物理混合大小写卷（`F-152`）及 macOS/Linux 原生终端外部拉起回执（`F-127`）。

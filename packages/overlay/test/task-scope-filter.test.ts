@@ -1,45 +1,50 @@
 import { describe, expect, test } from "bun:test"
-import { setLocale } from "../src/utils/i18n"
+import { getLocale, setLocale } from "../src/utils/i18n"
 import {
   formatGoalContextForChat,
   formatRequirementContextForChat,
 } from "../src/services/right-dock-chat-bridge"
-import { countAcceptanceStates, filterByAcceptance } from "../src/utils/task-scope-filter"
 
-await setLocale("en-US")
-
-describe("task-scope-filter and chat formatting", () => {
-  const items = [
-    { id: "r1", acceptance: { accepted: true } },
-    { id: "r2", acceptance: { accepted: false } },
-    { id: "r3", acceptance: { accepted: false } },
-  ]
-
-  test("counts and filters acceptance states accurately", () => {
-    expect(countAcceptanceStates(items)).toEqual({ all: 3, pending: 2, accepted: 1 })
-    expect(filterByAcceptance(items, "all").map((item) => item.id)).toEqual(["r1", "r2", "r3"])
-    expect(filterByAcceptance(items, "pending").map((item) => item.id)).toEqual(["r2", "r3"])
-    expect(filterByAcceptance(items, "accepted").map((item) => item.id)).toEqual(["r1"])
+describe("Task scope chat formatting", () => {
+  test("formats a requirement with its board index and trimmed description", async () => {
+    await setLocale("en-US")
+    expect(
+      formatRequirementContextForChat({ index: 2, description: "  Support ignoring whitespace in diffs  " }),
+    ).toBe("Requirement [REQ 02]: Support ignoring whitespace in diffs")
   })
 
-  test("formats requirement and goal context cleanly for chat composer", () => {
+  test("keeps the slice title, objective and criteria on separate lines", async () => {
+    await setLocale("en-US")
     expect(
-      formatRequirementContextForChat({
-        index: 2,
-        description: "Support ignoring whitespace in diffs",
-        accepted: false,
+      formatGoalContextForChat({
+        label: "G1",
+        title: "Ship Phase 5",
+        objective: "Preserve the original layout",
+        acceptanceSummary: "Keep the title visible\nWrap the body text",
       }),
-    ).toBe("Requirement [REQ 02] (pending): Support ignoring whitespace in diffs")
+    ).toBe(
+      "Goal [G1] Ship Phase 5\nObjective: Preserve the original layout\nAcceptance: Keep the title visible\nWrap the body text",
+    )
+    expect(formatGoalContextForChat({ title: "  Ship Phase 5  " })).toBe("Goal Ship Phase 5")
+  })
 
-    const goal = formatGoalContextForChat({
-      label: "G1",
-      title: "Ship Phase 5",
-      objective: "Close remaining right-dock SOTA gaps",
-      acceptanceSummary: "All tests and headed screenshots pass",
-      accepted: false,
-    })
-    expect(goal).toContain("Goal [G1] Ship Phase 5 (pending)")
-    expect(goal).toContain("Objective: Close remaining right-dock SOTA gaps")
-    expect(goal).toContain("Acceptance: All tests and headed screenshots pass")
+  test("localizes the chat headers and preserves revision labels and quoted content", async () => {
+    const locale = getLocale()
+    try {
+      await setLocale("zh-CN")
+      expect(formatRequirementContextForChat({ index: 1, id: "REQ-12", description: "支持换行" })).toBe(
+        "需求 [REQ 12]: 支持换行",
+      )
+      expect(
+        formatGoalContextForChat({
+          label: "#G2·3",
+          title: "Export",
+          objective: "导出文档",
+          acceptanceSummary: "保留换行",
+        }),
+      ).toBe("目标 [#G2·3] Export\n目的: 导出文档\n验收标准: 保留换行")
+    } finally {
+      await setLocale(locale)
+    }
   })
 })

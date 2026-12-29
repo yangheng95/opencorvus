@@ -4,6 +4,7 @@ import {
   requirementDisplayCode,
 } from "../src/services/right-dock-chat-bridge"
 import type { SessionContextComposition } from "../src/services/session-context"
+import { setLocale } from "../src/utils/i18n"
 import { computeContextWindowMetrics } from "../src/utils/floating-status-telemetry"
 import { selectFallbackWorktreeOccurrenceID } from "../src/components/project-runtime/worktree-removal"
 
@@ -39,25 +40,16 @@ function baseComposition(overrides: Partial<SessionContextComposition> = {}): Se
 }
 
 describe("Round 22 Slice CX pure logic contracts", () => {
-  test("CX-02: requirementDisplayCode and formatRequirementContextForChat stay stable under acceptance filtering", () => {
+  test("CX-02: requirement citations use the numeric ID or the original board index", async () => {
+    await setLocale("en-US")
     expect(requirementDisplayCode("REQ-2", 1)).toBe("REQ 02")
     expect(requirementDisplayCode("req_12", 1)).toBe("REQ 12")
     expect(requirementDisplayCode("opaque-id", 3)).toBe("REQ 03")
 
-    const unfilteredQuote = formatRequirementContextForChat({
-      index: 2,
-      id: "REQ-2",
-      description: "Preserve citation IDs",
-      accepted: false,
-    })
-    const filteredQuote = formatRequirementContextForChat({
-      index: 1,
-      id: "REQ-2",
-      description: "Preserve citation IDs",
-      accepted: false,
-    })
-    expect(unfilteredQuote).toContain("[REQ 02]")
-    expect(filteredQuote).toBe(unfilteredQuote)
+    const requirement = { id: "REQ-2", description: "Preserve citation IDs" }
+    for (const index of [2, 1]) {
+      expect(formatRequirementContextForChat({ ...requirement, index })).toBe("Requirement [REQ 02]: Preserve citation IDs")
+    }
   })
 
   test("CX-03: computeContextWindowMetrics preserves totalTokens = sum(used categories) + freeTokens with unattributed_prefix", () => {

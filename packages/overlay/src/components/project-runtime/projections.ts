@@ -90,25 +90,23 @@ export function createRuntimeProjections(options: {
   const taskScopeShortcuts = createMemo(() => {
     if (!runtimePanelOpen()) return []
     const board = boardStore.board
-    const requirements = Array.isArray(board?.requirements) ? board.requirements : []
-    const goals = Array.isArray(board?.goals) ? board.goals : []
-    const passedRequirements = requirements.filter((item) => item?.acceptance?.accepted === true).length
-    const passedGoals = goals.filter((item) => item?.acceptance?.accepted === true).length
+    const requirements = board?.requirements
+    const goals = board?.goals
 
     const shortcuts: ProjectRuntimeToolShortcut[] = []
-    if (requirements.length > 0) {
+    if (requirements && requirements.length > 0) {
       shortcuts.push({
         id: "requirements",
         label: t("right_dock.tool.requirements"),
-        summary: `${formatNumber(passedRequirements)}/${formatNumber(requirements.length)}`,
+        summary: formatNumber(requirements.length),
         resource: false,
       })
     }
-    if (goals.length > 0) {
+    if (goals && goals.length > 0) {
       shortcuts.push({
         id: "goals",
         label: t("task_scope.goals"),
-        summary: `${formatNumber(passedGoals)}/${formatNumber(goals.length)}`,
+        summary: formatNumber(goals.length),
         resource: false,
       })
     }

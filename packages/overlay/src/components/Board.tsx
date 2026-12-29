@@ -1,14 +1,13 @@
 // ── Task-scope panel components ──
-// Solid.js components for requirements, goals, and acceptance evidence.
+// Solid.js components for requirements and delivery slices.
 // Data is read from boardStore (store/board.ts).
 
 import { type JSX, createMemo, For, Match, Show, Switch } from "solid-js"
 import { activeSessionID, activeTaskID, boardStore } from "../store/board"
 import { retrySelectedTaskSelection, selectTask } from "../services/task"
 import { workLedgerSessionExecution } from "../services/work-ledger"
-import { localeTag, t } from "../utils/i18n"
+import { formatNumber, t } from "../utils/i18n"
 import { restoreRightDockFocus } from "../utils/right-dock-focus"
-import { verdictTone } from "../utils/verdict-tone"
 import { GoalList } from "./GoalGroup"
 import { RequirementsPanel } from "./RequirementsPanel"
 import { SurfaceHeader } from "./ui/SurfaceHeader"
@@ -31,10 +30,8 @@ type TaskScopePanelID = "requirements" | "goals"
 
 interface TaskScopePanelShellProps {
   panelID: TaskScopePanelID
-  badgeId?: string
-  badgeText?: string
-  badgeTone?: string
-  badgeVariant?: "status" | "metric"
+  badgeId: string
+  badgeText: string
   children: JSX.Element
 }
 
@@ -119,12 +116,7 @@ function activeMissionContext() {
 function TaskScopePanelShell(props: TaskScopePanelShellProps) {
   const missionContext = createMemo(() => activeMissionContext())
   const badge = () => (
-    <span
-      id={props.badgeId}
-      class="task-scope-panel__badge"
-      data-tone={props.badgeTone || undefined}
-      data-variant={props.badgeVariant || "status"}
-    >
+    <span id={props.badgeId} class="task-scope-panel__badge">
       {props.badgeText}
     </span>
   )
@@ -205,71 +197,31 @@ function TaskScopePanelShell(props: TaskScopePanelShellProps) {
   )
 }
 
-function createTaskScopeProjection() {
-  const board = selectedTaskScopeBoard
-
-  const requirements = () => board()?.requirements
-  const goals = () => board()?.goals || []
-
-  return {
-    requirements,
-    goals,
-  }
-}
-
 export function RequirementsBoardPanel() {
-  const scope = createTaskScopeProjection()
+  const requirements = () => selectedTaskScopeBoard()?.requirements ?? []
   const badgeText = createMemo(() => {
-    const rs = scope.requirements() ?? []
-    if (rs.length > 0) {
-      const passed = rs.filter((r) => r.acceptance?.accepted === true).length
-      return `${passed.toLocaleString(localeTag())}/${rs.length.toLocaleString(localeTag())}`
-    }
-    return ""
-  })
-  const badgeTone = createMemo(() => {
-    const rs = scope.requirements() ?? []
-    if (rs.length === 0) return ""
-    const passed = rs.filter((r) => r.acceptance?.accepted === true).length
-    return verdictTone({ passed, failed: 0, total: rs.length })
+    const rs = requirements()
+    return rs.length > 0 ? formatNumber(rs.length) : ""
   })
 
   return (
-    <TaskScopePanelShell
-      panelID="requirements"
-      badgeId="requirementsBadge"
-      badgeText={badgeText()}
-      badgeTone={badgeTone()}
-    >
+    <TaskScopePanelShell panelID="requirements" badgeId="requirementsBadge" badgeText={badgeText()}>
       <div id="requirementsSection" class="task-scope-panel__content" data-task-scope-content="requirements">
-        <RequirementsPanel requirements={scope.requirements()} />
+        <RequirementsPanel requirements={requirements()} />
       </div>
     </TaskScopePanelShell>
   )
 }
 
 export function GoalsBoardPanel() {
-  const scope = createTaskScopeProjection()
+  const slices = () => selectedTaskScopeBoard()?.goals ?? []
   const badgeText = createMemo(() => {
-    const goals = scope.goals()
-    const passed = goals.filter((goal) => goal.acceptance.accepted).length
-    return goals.length > 0 ? `${passed.toLocaleString(localeTag())}/${goals.length.toLocaleString(localeTag())}` : ""
-  })
-  const badgeTone = createMemo(() => {
-    const goals = scope.goals()
-    if (goals.length === 0) return ""
-    const passed = goals.filter((goal) => goal.acceptance.accepted).length
-    return verdictTone({ passed, failed: 0, total: goals.length })
+    const goals = slices()
+    return goals.length > 0 ? formatNumber(goals.length) : ""
   })
 
   return (
-    <TaskScopePanelShell
-      panelID="goals"
-      badgeId="goalsBadge"
-      badgeText={badgeText()}
-      badgeTone={badgeTone()}
-      badgeVariant="metric"
-    >
+    <TaskScopePanelShell panelID="goals" badgeId="goalsBadge" badgeText={badgeText()}>
       <div
         id="goalsSection"
         class="task-scope-panel__content task-scope-panel__content--goals"
@@ -279,10 +231,10 @@ export function GoalsBoardPanel() {
           {t("task_scope.goals_description", { goalControl: t("continuous_goal.title") })}
         </p>
         <Show
-          when={scope.goals().length > 0}
+          when={slices().length > 0}
           fallback={<p class="empty-hint empty-hint--card">{t("task_scope.goals_pending")}</p>}
         >
-          <GoalList goals={scope.goals()} />
+          <GoalList goals={slices()} />
         </Show>
       </div>
     </TaskScopePanelShell>

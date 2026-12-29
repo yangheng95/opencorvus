@@ -317,16 +317,8 @@
   background: transparent;
 }
 
-/* GWG (Goal Group) card — flat shell. Status is carried by
-   the icon and header/body content, not a decorative left rail. The
-   native Disclosure owns interaction while this surface owns only Goal
-   layout and state tint. */
+/* Delivery slice disclosure, with revision, title, optional facts and chevron. */
 .gwg {
-  --gwg-surface-base: color-mix(in srgb, var(--surface-inset) 88%, transparent);
-  --gwg-surface-hover: color-mix(in srgb, var(--surface-hover) 72%, var(--surface));
-  --gwg-surface-muted: color-mix(in srgb, var(--surface) 82%, var(--surface-inset));
-  --gwg-surface-emphasis: color-mix(in srgb, var(--surface-strong) 74%, var(--surface));
-
   position: relative;
   scroll-margin-block: var(--ui-gap-lg);
   border-radius: 0;
@@ -334,14 +326,10 @@
   overflow: hidden;
 }
 
-/* GWG header bar: clickable summary row carrying the status icon,
-   goal title, and optional priority/revision tags. Status modifiers stay
-   beside the base and use the canonical theme semantics for every state. */
 .gwg > .gwg-header {
   display: grid;
   grid-template-columns:
-    calc(14px * var(--ui-scale))
-    var(--gwg-revision-column-width)
+    minmax(var(--gwg-revision-column-width), max-content)
     minmax(0, 1fr)
     auto
     calc(16px * var(--ui-scale));
@@ -360,12 +348,6 @@
   outline-offset: calc(-2px * var(--ui-scale));
 }
 
-.gwg-title-row {
-  display: flex;
-  min-width: 0;
-  align-items: baseline;
-}
-
 .gwg-header-meta {
   display: inline-flex;
   min-width: 0;
@@ -374,52 +356,22 @@
   gap: var(--ui-gap-xs);
 }
 
-/* Delivery Slice acceptance uses the same compact Icon primitive and transparent
-   14-pixel alignment slot as the Environment Goal list. */
-.gwg-status-icon {
+.task-scope-fact {
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: calc(14px * var(--ui-scale));
-  height: calc(14px * var(--ui-scale));
-  flex-shrink: 0;
-  line-height: var(--ui-line-height-flat);
-  background: transparent;
-  color: var(--text-muted);
-  box-shadow: none;
-}
-
-.gwg[data-presentation-status="accepted"] .gwg-status-icon {
-  color: var(--good);
-}
-
-.gwg-execution-state {
-  display: inline-flex;
-  flex: 0 0 auto;
   align-items: center;
   min-height: calc(18px * var(--ui-scale));
   padding: 0 var(--ui-gap-sm);
   border-radius: var(--oc-radius-pill);
-  background: var(--accent-dim);
-  color: var(--accent-fg);
+  background: var(--surface-hover);
+  color: var(--text-muted);
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-medium);
-  line-height: var(--ui-line-height-flat);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--ui-line-height-tight);
   white-space: nowrap;
 }
 
-.gwg-execution-state[data-status="accepted"] {
-  background: var(--good-dim);
-  color: var(--good);
-}
-
-.gwg-execution-state[data-status="unaccepted"] {
-  background: var(--surface-hover);
-  color: var(--text-muted);
-}
-
 .gwg-title {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -445,96 +397,47 @@
   line-height: inherit;
 }
 
-@container side-activity (max-width: 340px) {
-  .task-scope-panel .gwg-header-meta {
-    flex: 0 0 auto;
-    padding-top: var(--ui-gap-3xs);
-  }
-
-}
-
-/* GWG body opens beneath the shared summary row. The shared task-scope
-   disclosure content owns its separator, wash, and motion. */
 .gwg-body {
   display: flex;
   flex-direction: column;
-  gap: var(--ui-gap-sm);
-  padding: 0 var(--ui-gap-sm) var(--ui-gap-sm);
+  gap: var(--ui-gap-lg);
+  padding: var(--ui-gap-lg) var(--ui-gap-lg) var(--ui-gap-sm);
 }
 
-/* Objective block: Architect-written execution directive. Kept flat so
-   the GWG body does not become card-in-card chrome. */
-.gwg-objective {
-  margin-bottom: 0;
-  padding: var(--ui-gap-lg) var(--ui-gap-lg);
-  background: transparent;
-  border: 0 solid transparent;
-  border-radius: 0;
-}
-
-.gwg-objective-label {
+.gwg-field-label {
   font-weight: var(--ui-font-weight-strong);
   letter-spacing: var(--ui-letter-spacing-loose);
   color: var(--text-muted);
   margin-bottom: var(--ui-gap-xs);
 }
 
-.gwg-objective-text {
+.gwg-field-text {
   font-size: var(--ui-font-body);
   color: var(--text);
   line-height: var(--ui-line-height-reading);
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
-/* Done-definition block — Architect's success criteria for this
-   goal. Same flat chrome as the objective. */
-.gwg-done-definition {
-  margin-bottom: 0;
-  padding: var(--ui-gap-lg) var(--ui-gap-lg);
-  background: transparent;
-  border: 0 solid transparent;
-  border-radius: 0;
+.gwg-criteria {
+  white-space: pre-wrap;
 }
 
-.gwg-done-definition-label {
-  font-weight: var(--ui-font-weight-strong);
-  letter-spacing: var(--ui-letter-spacing-loose);
-  color: var(--text-muted);
-  margin-bottom: var(--ui-gap-xs);
-}
-
-.gwg-done-definition-text {
-  font-size: var(--ui-font-body);
-  color: var(--text);
-  line-height: var(--ui-line-height-reading);
-}
-
-.gwg-objective-text .msg-text,
-.gwg-objective-text .md-frozen-block,
-.gwg-done-definition-text .msg-text,
-.gwg-done-definition-text .md-frozen-block {
+.gwg-field-text .msg-text,
+.gwg-field-text .md-frozen-block {
   margin: 0;
 }
 
-.gwg-objective-text .msg-text > :first-child,
-.gwg-done-definition-text .msg-text > :first-child {
+.gwg-field-text .msg-text > :first-child {
   margin-top: 0;
 }
 
-.gwg-objective-text .msg-text > :last-child,
-.gwg-done-definition-text .msg-text > :last-child {
+.gwg-field-text .msg-text > :last-child {
   margin-bottom: 0;
 }
 
 /* Requirements panel (RequirementsPanel.tsx): each row uses the same
    task-scope disclosure rhythm as Goals, with a one-line indexed summary
    and the complete description + metadata in its animated body. */
-.req-panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ui-gap-sm);
-}
-
 .req-item {
   font-size: var(--ui-font-body);
 }
@@ -577,12 +480,7 @@
   gap: var(--ui-gap-sm);
 }
 
-/* Type / status pill family: flat dim-tinted chip carrying
-   uppercase short label. Three type variants and three status
-   variants each pull their tone from the corresponding
-   `--{semantic}-dim` / `--{semantic}` token pair. */
-.req-type,
-.req-status {
+.req-type {
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-strong);
   text-transform: uppercase;
@@ -607,16 +505,6 @@
   color: var(--text-muted);
 }
 
-.req-status[data-req-status="accepted"] {
-  background: var(--good-dim);
-  color: var(--good);
-}
-
-.req-status[data-req-status="unaccepted"] {
-  background: var(--surface-hover);
-  color: var(--text-muted);
-}
-
 .req-desc {
   min-width: 0;
   color: var(--text);
@@ -624,8 +512,6 @@
   overflow-wrap: anywhere;
 }
 
-/* Priority pill: separate from type/status because it always
-   renders with the warn-tone palette regardless of value. */
 .req-priority {
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-strong);

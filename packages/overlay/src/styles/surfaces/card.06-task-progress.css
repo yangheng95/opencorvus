@@ -163,14 +163,3 @@
   text-align: left;
   text-overflow: ellipsis;
 }
-
-/* state colours now live on the leading icon; the pill body stays neutral. */
-.task-progress .oc-button[data-ui="task-progress-pill"][data-state="accepted"] .task-progress__pill-icon {
-  color: var(--good);
-}
-.task-progress .oc-button[data-ui="task-progress-pill"][data-state="unaccepted"] .task-progress__pill-icon {
-  color: var(--text-muted);
-}
-.task-progress .oc-button[data-ui="task-progress-pill"][data-state="unaccepted"] {
-  opacity: var(--ui-opacity-dim);
-}
