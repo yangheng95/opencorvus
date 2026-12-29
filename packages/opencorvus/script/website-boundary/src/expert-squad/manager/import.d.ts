@@ -11,6 +11,7 @@ export declare function installPayloadPackageSource(input: {
     loaded: ExpertSquadRegistry.EmbeddedPackage;
     installationScope: ExpertSquadPackageLocations.InstallationScope;
     expectedCurrentPackageDigest?: string;
+    beforeReplace?: (loaded: ExpertSquadRegistry.LoadedPackage) => Promise<void>;
 }): Promise<PackageMutationReceipt>;
 export declare function releasePayloadPackages(input: {
     projectDirectory: string;
