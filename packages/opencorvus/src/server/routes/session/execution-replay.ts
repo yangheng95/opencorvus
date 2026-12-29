@@ -528,6 +528,14 @@ async function awaitStandalonePermissionWaitSettlement(
   })
 }
 
+function publicPromptReply(reply: Message.WithParts) {
+  const failure = reply.info.role === "assistant" ? reply.info.error : undefined
+  if (Message.APIError.isInstance(failure)) throw new Message.APIError(failure.data)
+  if (Message.CompactionSummaryInvalidError.isInstance(failure)) throw new Message.CompactionSummaryInvalidError(failure.data)
+  if (Message.CompactionContinuationMissingError.isInstance(failure)) throw new Message.CompactionContinuationMissingError(failure.data)
+  return reply
+}
+
 export async function executePublicSessionPrompt(
   sessionID: string,
   prompt: SessionPrompt.PromptInput,
@@ -537,7 +545,7 @@ export async function executePublicSessionPrompt(
   }
   const messageID = prompt.messageID
   const expectedIdentity = PublicSessionPromptIdentity.parse(prompt.extra?.publicSessionPromptIdentity)
-  return executePublicSessionExecution({
+  const reply = await executePublicSessionExecution({
     sessionID,
     messageID,
     fingerprint: expectedIdentity.fingerprint,
@@ -606,12 +614,8 @@ export async function executePublicSessionPrompt(
     converge: () => convergePromptTurn(sessionID, messageID),
   }).catch(error => {
     if (!(error instanceof SessionPromptReplyError)) throw error
-    // Restore named upstream failures for the public 502 response. Other business
-    // failures are represented by the durable assistant, just like direct Turns.
-    const failure = error.assistantError
-    if (Message.APIError.isInstance(failure)) throw new Message.APIError(failure.data)
-    if (Message.CompactionSummaryInvalidError.isInstance(failure)) throw new Message.CompactionSummaryInvalidError(failure.data)
-    if (Message.CompactionContinuationMissingError.isInstance(failure)) throw new Message.CompactionContinuationMissingError(failure.data)
+    // Waiters identify the exact failed assistant, even if a retry has started.
     return MessageStore.get({ sessionID, messageID: error.messageID })
   })
+  return publicPromptReply(reply)
 }

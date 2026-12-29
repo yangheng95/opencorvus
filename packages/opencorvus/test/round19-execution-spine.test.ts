@@ -245,9 +245,13 @@ test("BR-14 ACP occupancy follows the latest request while cost and effective ca
   let cap = 5000
   await using server = Bun.serve({
     hostname: "127.0.0.1", port: 0,
-    fetch: request => Response.json(new URL(request.url).pathname.endsWith("/providers")
-      ? { providers: [{ id: model.providerID, models: { [model.modelID]: catalogModel } }] }
-      : { config: { compaction: { max_context_tokens: cap } } }),
+    fetch(request) {
+      const path = new URL(request.url).pathname
+      if (path === `/session/${sessionID}/usage`) return Response.json({ costUSD: 0.35 })
+      return Response.json(path.endsWith("/providers")
+        ? { providers: [{ id: model.providerID, models: { [model.modelID]: catalogModel } }] }
+        : { config: { compaction: { max_context_tokens: cap } } })
+    },
   })
   const sdk = createOpenCorvusClient({ baseUrl: server.url.origin })
   const updates: unknown[] = []
@@ -256,7 +260,7 @@ test("BR-14 ACP occupancy follows the latest request while cost and effective ca
   cap = 9000
   await sendUsageUpdate(connection, sdk, sessionID, "/test", history)
   expect(updates).toMatchObject([5000, 7000].map(size => ({
-    sessionId: sessionID, update: { sessionUpdate: "usage_update", used: 110, size, cost: { amount: 0.2, currency: "USD" } },
+    sessionId: sessionID, update: { sessionUpdate: "usage_update", used: 110, size, cost: { amount: 0.35, currency: "USD" } },
   })))
 })
 

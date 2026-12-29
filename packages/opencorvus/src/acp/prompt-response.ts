@@ -87,6 +87,34 @@ function settledAbortedReplyForInput(
   return undefined
 }
 
+function settledFailedReplyForInput(
+  sessionID: string,
+  inputMessageID: string,
+  messages: readonly SessionMessageResponse[] | undefined,
+  error: unknown,
+): Message.WithParts | undefined {
+  if (!messages?.length) return undefined
+  const errorName =
+    error && typeof error === "object" && "name" in error && typeof (error as { name?: unknown }).name === "string"
+      ? (error as { name: string }).name
+      : undefined
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const parsed = Message.WithParts.safeParse(messages[i])
+    if (!parsed.success) continue
+    const candidate = parsed.data
+    if (
+      candidate.info.sessionID === sessionID &&
+      isSettledReplyToUserMessage(candidate, inputMessageID) &&
+      candidate.info.role === "assistant" &&
+      candidate.info.error &&
+      (errorName === undefined || candidate.info.error.name === errorName)
+    ) {
+      return candidate
+    }
+  }
+  return undefined
+}
+
 export function acpPromptResponse(input: {
   sessionID: string
   inputMessageID: string
@@ -98,8 +126,9 @@ export function acpPromptResponse(input: {
   const identity = { sessionID: input.sessionID, inputMessageID: input.inputMessageID }
   let reply: Message.WithParts | undefined
   if (input.response.error !== undefined) {
-    // Even if the prompt or abort HTTP call errored (e.g. cancellation wait timeout),
-    // consult the canonical settled reply for this exact input before failing.
+    // Even if the prompt or abort HTTP call errored (e.g. cancellation wait timeout
+    // or HTTP 502 upstream API failure), consult the canonical settled reply for
+    // this exact input before failing so finalMessageID and persisted error stay linked.
     const abortedReply = cancellation
       ? settledAbortedReplyForInput(input.sessionID, input.inputMessageID, input.messages)
       : undefined
@@ -112,15 +141,25 @@ export function acpPromptResponse(input: {
         input.response.response?.status,
       )
       if (mappedInvalid) throw mappedInvalid
-      throw RequestError.internalError(
-        {
-          ...identity,
-          error: input.response.error,
-          ...(cancellation?.error !== undefined ? { cancellationError: cancellation.error } : {}),
-          ...(cancellation?.status !== undefined ? { abortStatus: cancellation.status } : {}),
-        },
-        "OpenCorvus prompt request failed",
+      const failedReply = settledFailedReplyForInput(
+        input.sessionID,
+        input.inputMessageID,
+        input.messages,
+        input.response.error,
       )
+      if (failedReply) {
+        reply = failedReply
+      } else {
+        throw RequestError.internalError(
+          {
+            ...identity,
+            error: input.response.error,
+            ...(cancellation?.error !== undefined ? { cancellationError: cancellation.error } : {}),
+            ...(cancellation?.status !== undefined ? { abortStatus: cancellation.status } : {}),
+          },
+          "OpenCorvus prompt request failed",
+        )
+      }
     }
   } else {
     const parsed = Message.WithParts.safeParse(input.response.data)

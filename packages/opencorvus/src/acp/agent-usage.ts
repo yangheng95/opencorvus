@@ -1,7 +1,6 @@
 import { type AgentSideConnection } from "@agentclientprotocol/sdk"
 import { Log } from "../util/log"
 import type { OpenCorvusClient, SessionMessageResponse } from "@opencorvus-ai/sdk"
-import { type AssistantMessage } from "./agent-options"
 import { ContextBudget } from "@/session/context-budget"
 import { Config } from "@/config/config"
 import { Provider } from "@/provider/provider"
@@ -51,15 +50,13 @@ export async function sendUsageUpdate(
 
   if (!messages) return
 
-  const assistantMessages = messages.filter(
-    (m): m is { info: AssistantMessage; parts: SessionMessageResponse["parts"] } => m.info.role === "assistant",
+  // Copied steps still occupy context. Only session-owned receipts contribute cost.
+  const lastAssistant = messages.findLast(
+    m => m.info.role === "assistant" && m.parts.some(part => part.type === "step-finish"),
   )
-
-  // One assistant may span several requests. Only a settled step measures
-  // occupancy, whereas cost is cumulative across the entire conversation.
-  const lastAssistant = assistantMessages.findLast(m => m.parts.some(part => part.type === "step-finish"))
-  const lastRequest = lastAssistant?.parts.findLast(part => part.type === "step-finish")
-  if (!lastAssistant || !lastRequest) return
+  if (lastAssistant?.info.role !== "assistant") return
+  const lastRequest = lastAssistant.parts.findLast(part => part.type === "step-finish")
+  if (!lastRequest) return
   const msg = lastAssistant.info
   const size = await getContextLimit(sdk, sessionID, msg.providerID, msg.modelID, directory)
 
@@ -69,7 +66,13 @@ export async function sendUsageUpdate(
   }
 
   const used = ContextBudget.usageCount(lastRequest.tokens)
-  const totalCost = assistantMessages.reduce((sum, m) => sum + m.info.cost, 0)
+  let cost: { amount: number; currency: string } | undefined
+  try {
+    const { data } = await sdk.session.usage({ sessionID, directory }, { throwOnError: true })
+    if (Number.isFinite(data.costUSD) && data.costUSD >= 0) cost = { amount: data.costUSD, currency: "USD" }
+  } catch (error) {
+    log.error("failed to fetch session cost for usage update", { error })
+  }
 
   await connection
     .sessionUpdate({
@@ -78,7 +81,7 @@ export async function sendUsageUpdate(
         sessionUpdate: "usage_update",
         used,
         size,
-        cost: { amount: totalCost, currency: "USD" },
+        ...(cost && { cost }),
       },
     })
     .catch((error) => {

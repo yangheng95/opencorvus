@@ -558,6 +558,8 @@ export async function runProviderStep(
         }),
         failureOccurrence,
       )
+      // The loop settles the occurrence after the assistant is durable. An
+      // admitted stop belongs to the physical cancellation receipt instead.
       if (convergenceError || settlementFailures.length) {
         const evidence = convergenceError?.evidence
         state.convergenceFailure = ToolPersistenceConvergenceFailure.parse({
@@ -568,11 +570,8 @@ export async function runProviderStep(
             [evidence?.inspection_error, ...settlementFailures].filter(Boolean).join("\n") || undefined,
         })
         input.assistantMessage.convergenceFailure = state.convergenceFailure
-        SessionStatus.set(input.sessionID, { type: "idle" }, statusOwner)
       } else if (Message.ContextOverflowError.isInstance(error)) {
         state.needsCompaction = true
-      } else {
-        SessionStatus.set(input.sessionID, { type: "idle" }, statusOwner)
       }
     }
   }

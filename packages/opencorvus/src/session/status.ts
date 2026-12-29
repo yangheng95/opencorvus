@@ -404,6 +404,7 @@ export namespace SessionStatus {
 
   /** Publish the accepted boundary of this prompt owner's exact execution occurrence. */
   export function settleAcceptedExecutionOccurrence(sessionID: string, owner: AbortSignal): Promise<void> {
+    if (owner.aborted) return Promise.resolve()
     const occurrence = executionOccurrences[sessionID]
     if (!occurrence || occurrence.owner?.deref() !== owner) return Promise.resolve()
     return set(sessionID, { type: "idle" }, { promptGenerationOwner: owner, inputMessageID: occurrence.inputMessageID })

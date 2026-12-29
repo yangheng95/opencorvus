@@ -328,6 +328,13 @@ export function projectPersistedTaskTranscript<TInfo extends Message.Info>(
   return messages.map((message) => projectPersistedMessage(message, taskID, page))
 }
 
+export function projectPersistedSessionTranscript<TInfo extends Message.Info>(
+  messages: readonly { info: TInfo; parts: Message.Part[] }[],
+) {
+  const page = { rootSessionID: undefined, owners: transcriptIdentities(messages) }
+  return messages.map(message => projectPersistedMessage(message, undefined, page))
+}
+
 function projectPersistedMessage<TInfo extends Message.Info>(
   message: { info: TInfo; parts: Message.Part[] },
   taskID?: string,

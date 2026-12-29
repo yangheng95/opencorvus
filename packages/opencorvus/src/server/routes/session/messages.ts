@@ -8,6 +8,7 @@ import { provideInitializedProjectExecution } from "@/project/independent-projec
 import { SessionSummary } from "@/session/summary"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
+import { projectPersistedSessionMessage, projectPersistedSessionTranscript } from "@/orchestrator/protocol/message-projection"
 import { editExistingPart } from "@/session/message-row-writers"
 import { Snapshot } from "@/snapshot"
 import { badRequestBody, BAD_REQUEST_SCHEMA, errors, namedErrorResponse, SessionRewindConflict } from "@/server/error"
@@ -455,7 +456,7 @@ export function SessionMessageRoutes() {
           sessionID,
           limit: query.limit,
         })
-        return c.json(messages)
+        return c.json(projectPersistedSessionTranscript(messages))
       },
     )
     .get(
@@ -487,7 +488,7 @@ export function SessionMessageRoutes() {
       async (c) => {
         const params = c.req.valid("param")
         await assertActiveProjectSession(params.sessionID)
-        return c.json(await MessageStore.get({ sessionID: params.sessionID, messageID: params.messageID }))
+        return c.json(projectPersistedSessionMessage(await MessageStore.get(params)))
       },
     )
     .get(

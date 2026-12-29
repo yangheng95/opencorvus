@@ -244,7 +244,7 @@ describe("Round 25 Slices DI & DI-2 positive contract tests", () => {
           sessionID,
           parentID: userMsg.id,
           role: "assistant",
-          author: "assistant",
+          author: "coding",
           time: { created: Date.now() },
           modelID: "test",
           providerID: "test",

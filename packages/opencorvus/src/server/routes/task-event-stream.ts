@@ -1,7 +1,7 @@
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
-import { HttpTaskEventQuery } from "../query-schema"
+import { HttpEventCursor, HttpTaskEventQuery } from "../query-schema"
 import { sseEncodingResponses, createSerializedSSEWriter, streamGlobalSSE, sseDataFrameBytes, type SSEMetadata } from "../sse"
 import { HTTPException } from "hono/http-exception"
 import z from "zod"
@@ -141,6 +141,7 @@ export function TaskEventStreamRoutes() {
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
       validator("query", HttpTaskEventQuery),
+      validator("header", z.object({ "last-event-id": HttpEventCursor.optional() })),
       async (c) => {
         const taskID = c.req.valid("param").taskID
         // Task record reads are independent of a live Project instance.
@@ -149,7 +150,8 @@ export function TaskEventStreamRoutes() {
         const occurrence = Project.occurrence(task.project_id)
         if (!occurrence) throw new HTTPException(404, { message: `Task not found: ${taskID}` })
         const cursors = c.req.valid("query")
-        const { after = 0, after_live: afterLive = 0, after_live_epoch: afterLiveEpoch } = cursors
+        const { after_live: afterLive = 0, after_live_epoch: afterLiveEpoch } = cursors
+        const after = Math.max(cursors.after ?? 0, c.req.valid("header")["last-event-id"] ?? 0)
         const actualLatestSequence = ProtocolStore.latestTaskSequence(taskID)
         if (after > actualLatestSequence) {
           throw new HTTPException(400, {

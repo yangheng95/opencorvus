@@ -4,6 +4,7 @@ import path from "node:path"
 import { ConfigPaths } from "@/config/paths"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
+import { projectPersistedSessionTranscript } from "@/orchestrator/protocol/message-projection"
 import { Session } from "@/session"
 import { SessionControl } from "@/session/control"
 import { SessionEventLog } from "@/session/event-log"
@@ -184,7 +185,9 @@ test("a snapshot keeps distinct messages and diagnoses a repeated identity befor
   ])
   const exported = await runSnapshot(project.path, "export", info.id)
   expect(exported.exit, exported.stderr).toBe(0)
-  expect(JSON.parse(exported.stdout)).toEqual(JSON.parse(JSON.stringify({ schemaVersion: 1, info, messages })))
+  expect(JSON.parse(exported.stdout)).toEqual(
+    JSON.parse(JSON.stringify({ schemaVersion: 1, info, messages: projectPersistedSessionTranscript(messages) })),
+  )
 }, 120_000)
 
 test("session export distinguishes an invalid identifier from an unavailable session", async () => {
