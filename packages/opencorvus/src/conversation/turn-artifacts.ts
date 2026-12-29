@@ -19,6 +19,7 @@ import { SessionWake } from "@/session/wake"
 import { Instance } from "@/project/instance"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { Database, and, asc, eq, sql } from "@/storage/db"
+import { taskRewindCursor } from "@/engine/rewind"
 import { requireTask } from "@/engine/store"
 
 function exactString(value: unknown): string | undefined {
@@ -424,6 +425,8 @@ export function projectTaskTurnArtifacts(input: { taskID: string; view?: Convers
   const task = requireTask(input.taskID)
   const events = taskSettlements(task.id)
   if (!events.length) return []
+  const rewindCursor = input.view ? null : taskRewindCursor(task.id)
+  const rewindFilter = rewindCursor !== null ? sql`AND time_created <= ${rewindCursor}` : sql``
   const owners = input.view
     ? input.view.messages
         .filter((m) => m.inputMessageID !== m.messageID)
@@ -438,6 +441,7 @@ export function projectTaskTurnArtifacts(input: { taskID: string; view?: Convers
           ${assistantColumns}
         FROM message WHERE id IN (SELECT value FROM json_each(${JSON.stringify(events.map((e) => e.messageID))}))
           AND json_extract(data, '$.role') = 'assistant'
+          ${rewindFilter}
       `),
         ),
       )
@@ -463,6 +467,11 @@ export function projectTaskTurnArtifacts(input: { taskID: string; view?: Convers
 export async function readTurnArtifactDetails(taskID: string, scope: "task" | "mission", messageIDs?: readonly string[]) {
   const requested = messageIDs && new Set(messageIDs)
   const events = scope === "task" ? taskSettlements(taskID) : []
+  const rewindCursor = scope === "task" ? taskRewindCursor(taskID) : null
+  const rewindEligible =
+    scope === "task" && rewindCursor !== null
+      ? new Set(projectTaskTurnArtifacts({ taskID }).map((item) => item.messageID))
+      : undefined
   const catalog = await EngineService.readArtifactCatalog(taskID)
   const entries = catalog.entries.filter(isUserVisibleDeliverableEntry)
   function declaredOutputs(selected: ArtifactCatalogEntry[]) {
@@ -488,7 +497,9 @@ export async function readTurnArtifactDetails(taskID: string, scope: "task" | "m
       if (events[mid]!.emittedAt < entry.created_at_ms) lo = mid + 1
       else hi = mid
     }
-    if (requested && !requested.has(events[lo]?.messageID ?? "")) continue
+    const ownerMessageID = events[lo]?.messageID ?? ""
+    if (requested && !requested.has(ownerMessageID)) continue
+    if (rewindEligible && !rewindEligible.has(ownerMessageID)) continue
     const group = groups.get(lo)
     if (group) group.push(entry)
     else groups.set(lo, [entry])
@@ -497,6 +508,7 @@ export async function readTurnArtifactDetails(taskID: string, scope: "task" | "m
   const byLocator = new Map(outputs.map(output => [locatorIdentity(output.declarationLocator), output]))
   return events.flatMap((event, index) => {
     if (requested && !requested.has(event.messageID ?? "")) return []
+    if (rewindEligible && !rewindEligible.has(event.messageID ?? "")) return []
     const selected = groups.get(index) ?? []
     return event.messageID && (selected.length || catalog.providerErrors.length)
       ? [detail(event.messageID, selected, selected.flatMap(entry => byLocator.get(locatorIdentity(entry.locator)) ?? []))]

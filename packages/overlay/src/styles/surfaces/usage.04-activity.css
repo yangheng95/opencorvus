@@ -11,7 +11,7 @@
 }
 
 .usage-activity__timeline {
-  --usage-column-min: calc(12px * var(--ui-scale));
+  --usage-column-min: calc(20px * var(--ui-scale));
 
   display: grid;
   grid-template-columns: repeat(var(--usage-activity-columns), minmax(var(--usage-column-min), 1fr));
@@ -172,6 +172,7 @@
   justify-items: start;
 }
 
+.usage-activity--year .usage-activity__labels span,
 .usage-activity__labels span:first-child,
 .usage-activity__labels span[data-align="start"] {
   justify-self: start;

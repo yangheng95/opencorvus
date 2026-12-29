@@ -30,10 +30,12 @@ export function ProviderMark(props: { id: string; name: string; tone: string }) 
 
 export function ConnectionFeedback(props: { observation: ProviderTestObservation }) {
   const result = () => connectionResult(props.observation)
+  const tone = () =>
+    result()?.ok ? "success" : result()?.code === "provider_disabled" ? "warning" : "error"
   return (
     <Feedback
       class="provider-connection-feedback"
-      tone={result()?.ok ? "success" : "error"}
+      tone={tone()}
       details={connectionDetails(props.observation)}
     >
       {t(connectionSummary(props.observation))}

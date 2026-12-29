@@ -30,6 +30,7 @@ export function createBrowserDevTools(input: {
   active: () => boolean
   tabId: () => string | undefined
   url: () => string | undefined
+  navigation?: () => number | undefined
   evaluate: (expression: string, complete: (text: string, ok: boolean) => void) => Promise<void>
 }) {
   const [open, setOpen] = createSignal(false)
@@ -39,6 +40,8 @@ export function createBrowserDevTools(input: {
   const [snapshot, setSnapshot] = createSignal<BrowserDevToolsSnapshot>()
   const [inspectMode, setInspectMode] = createSignal(false)
   const [element, setElement] = createSignal<BrowserInspectedElement>()
+  const [elementNavigation, setElementNavigation] = createSignal<number | undefined>()
+  const [observedNavigation, setObservedNavigation] = createSignal<number | undefined>()
   const [selector, setSelector] = createSignal("")
   const [comment, setComment] = createSignal("")
   const [miss, setMiss] = createSignal(false)
@@ -53,6 +56,7 @@ export function createBrowserDevTools(input: {
   const target = createMemo(input.target)
   const tabId = createMemo(input.tabId)
   const url = createMemo(input.url)
+  const streamNavigation = createMemo(() => input.navigation?.())
   const scope = createMemo(() => {
     const connection = target()
     const id = tabId()
@@ -62,6 +66,30 @@ export function createBrowserDevTools(input: {
   let reading: AbortController | undefined
   let inspecting: AbortController | undefined
   const message = (cause: unknown) => formatErrorSummary(cause)
+
+  function detachDocumentWork() {
+    setElement(undefined)
+    setElementNavigation(undefined)
+    setMiss(false)
+    setSelector("")
+    setComment("")
+    setEvaluations([])
+    editExpression("")
+  }
+
+  function advanceDocumentNavigation(nextNavigation: number | undefined): boolean {
+    if (nextNavigation === undefined) return false
+    const previous = observedNavigation()
+    if (previous !== undefined && previous !== nextNavigation) {
+      batch(() => {
+        setObservedNavigation(nextNavigation)
+        detachDocumentWork()
+      })
+      return true
+    }
+    if (previous === undefined) setObservedNavigation(nextNavigation)
+    return false
+  }
 
   function editExpression(value: string) {
     historyIndex = 0
@@ -84,6 +112,7 @@ export function createBrowserDevTools(input: {
     try {
       const next = await getBrowserDevTools(current.connection, current.id, controller.signal)
       if (controller.signal.aborted || scope() !== current || next.tabId !== current.id || next.url !== current.address) return
+      advanceDocumentNavigation(next.navigation)
       setSnapshot(next)
       setReadError("")
     } catch (cause) {
@@ -108,6 +137,11 @@ export function createBrowserDevTools(input: {
     try {
       const result = await inspectBrowserElement(current.connection, { ...point, tabId: current.id }, controller.signal)
       if (controller.signal.aborted || scope() !== current || result.tabId !== current.id || result.url !== current.address) return
+      const reloaded = advanceDocumentNavigation(result.navigation)
+      if (recheck && (reloaded || (result.navigation !== undefined && elementNavigation() !== undefined && result.navigation !== elementNavigation()))) {
+        detachDocumentWork()
+        return
+      }
       const next = result.element
       const previous = element()
       batch(() => {
@@ -119,6 +153,7 @@ export function createBrowserDevTools(input: {
         }
         if (next && !recheck && selector() === initialSelector) setSelector(next.selector)
         setElement(next)
+        setElementNavigation(next ? (result.navigation ?? observedNavigation()) : undefined)
       })
     } catch (cause) {
       if (!controller.signal.aborted) setError(message(cause))
@@ -133,14 +168,14 @@ export function createBrowserDevTools(input: {
     if (open() && tab() === "elements" && selector && !inspecting) void inspect({ selector }, true)
   }
 
-  // Visibility pauses polling. Only a different browser target retires unsent work.
+  // Visibility pauses polling. A different browser target or same-URL reload retires unsent work.
   createEffect(on([target, tabId, url], () => {
-    setElement(undefined)
-    setMiss(false)
-    setSelector("")
-    setComment("")
-    setEvaluations([])
-    editExpression("")
+    setObservedNavigation(untrack(streamNavigation))
+    detachDocumentWork()
+  }))
+
+  createEffect(on(streamNavigation, (nextNav) => {
+    if (nextNav !== undefined) advanceDocumentNavigation(nextNav)
   }))
 
   createEffect(() => {
@@ -218,7 +253,7 @@ export function createBrowserDevTools(input: {
   }
 
   return {
-    open, toggle, tab, select, scope, snapshot, issues, element: () => miss() ? undefined : element(), miss, inspectMode, inspect, sync, clear, evaluate,
+    open, toggle, tab, select, scope, snapshot, issues, element: () => miss() ? undefined : element(), elementNavigation, miss, inspectMode, inspect, sync, clear, evaluate,
     expression, editExpression, browseHistory, selector, setSelector, comment, setComment,
     evaluations, evaluating, height, bounds, resize: (next: number) => setHeight(bounds.clamp(next)),
     error: () => error() || readError(),

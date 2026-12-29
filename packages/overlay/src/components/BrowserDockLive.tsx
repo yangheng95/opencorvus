@@ -47,10 +47,21 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
     const frame = live.frame()
     const bounds = imageRect()
     const element = tools.element()
+    const attachedNav = tools.elementNavigation()
     if (!bounds || !element || !frame || frame.tabId !== live.state()?.tabId || frame.url !== live.current()?.url ||
+        (frame.navigation !== undefined && attachedNav !== undefined && frame.navigation !== attachedNav) ||
         !tools.open() || tools.tab() !== "elements") return
     const box = mapViewportRectToCanvas({ rect: element.rect, imageRect: bounds, viewportWidth: frame.width, viewportHeight: frame.height })
-    if (box.width > 0 && box.height > 0) return { ...box, selector: element.selector }
+    if (box.width > 0 && box.height > 0) {
+      const labelAllowance = 24
+      const placement =
+        box.top >= labelAllowance
+          ? "above"
+          : bounds.height - (box.top + box.height) >= labelAllowance
+            ? "below"
+            : "inside"
+      return { ...box, selector: element.selector, placement }
+    }
   })
   let pendingClick: Extract<BrowserOperatorInputAction, { kind: "click" }> | undefined
   let clickTimer: ReturnType<typeof setTimeout> | undefined
@@ -303,7 +314,7 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
       <Show when={highlight()}>{(box) => (
         <div class="browser-inspect-box" data-ui="browser-live-inspect-highlight" aria-hidden="true"
           style={{ left: `${box().left}px`, top: `${box().top}px`, width: `${box().width}px`, height: `${box().height}px` }}>
-          <span data-inside={box().top < 24}>{box().selector}</span>
+          <span data-placement={box().placement}>{box().selector}</span>
         </div>
       )}</Show>
     </div>

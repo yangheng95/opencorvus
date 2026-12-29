@@ -483,8 +483,15 @@ export function TableArtifact(props: TableArtifactProps) {
           tone="neutral"
           disabled={editing()}
           aria-disabled={!table.getCanPreviousPage() || undefined}
-          onClick={() => {
-            if (!editing() && table.getCanPreviousPage()) table.previousPage()
+          onClick={(event) => {
+            if (!editing() && table.getCanPreviousPage()) {
+              const trigger = event.currentTarget
+              table.previousPage()
+              if (region) region.scrollTop = 0
+              queueMicrotask(() => {
+                if (trigger.isConnected) trigger.scrollIntoView({ block: "nearest", inline: "nearest" })
+              })
+            }
           }}
         >
           {t("artifact.table.previous")}
@@ -499,8 +506,15 @@ export function TableArtifact(props: TableArtifactProps) {
           tone="neutral"
           disabled={editing()}
           aria-disabled={!table.getCanNextPage() || undefined}
-          onClick={() => {
-            if (!editing() && table.getCanNextPage()) table.nextPage()
+          onClick={(event) => {
+            if (!editing() && table.getCanNextPage()) {
+              const trigger = event.currentTarget
+              table.nextPage()
+              if (region) region.scrollTop = 0
+              queueMicrotask(() => {
+                if (trigger.isConnected) trigger.scrollIntoView({ block: "nearest", inline: "nearest" })
+              })
+            }
           }}
         >
           {t("artifact.table.next")}

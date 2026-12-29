@@ -318,11 +318,11 @@
   min-height: calc(264px * var(--ui-scale));
 }
 
-.file-editor-body:has(.file-editor-table-preview[data-editing="true"]) {
+.file-editor-body:has(.file-editor-table-preview) {
   overflow-y: auto;
 }
 
-.right-dock-body[data-split="true"] .file-editor-body:has(.file-editor-table-preview[data-editing="true"]) .file-editor-table-preview {
+.right-dock-body[data-split="true"] .file-editor-body:has(.file-editor-table-preview) .file-editor-table-preview {
   flex: 1 0 auto;
   overflow: visible;
 }

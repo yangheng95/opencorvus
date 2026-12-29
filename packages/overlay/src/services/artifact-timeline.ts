@@ -262,24 +262,62 @@ export function timelineAxisSampleLabel(scale: TimelineAxisScale, locale: string
   }
 }
 
+export function timelineAxisMajorIntervalMs(scale: TimelineAxisScale): number | undefined {
+  switch (scale) {
+    case "minute":
+    case "hour":
+      return 86_400_000
+    case "day":
+    case "week":
+      return 28 * 86_400_000
+    case "month":
+      return 365 * 86_400_000
+    case "year":
+      return undefined
+  }
+}
+
+export function timelineAxisMajorSampleLabel(scale: TimelineAxisScale, locale: string): string {
+  const isZh = locale === "zh-CN" || locale.toLowerCase().startsWith("zh")
+  switch (scale) {
+    case "minute":
+    case "hour":
+      return isZh ? "12月30日 周三" : "Wed 30 Dec"
+    case "day":
+    case "week":
+      return isZh ? "2026年12月" : "Dec 2026"
+    case "month":
+      return isZh ? "2026年" : "2026"
+    case "year":
+      return ""
+  }
+}
+
 /**
  * Derive a readable vis-timeline `{ scale, step }` for the active time window
  * and center canvas width so narrow docks keep month/day context instead of
  * collapsing a multi-day range onto a year-only month scale, and scaled
- * localized tick labels never collide.
+ * localized minor and major tick labels never collide.
  */
 export function computeReadableTimelineAxis(
   spanMs: number,
   canvasWidth: number,
   minTickPx?: number | ((scale: TimelineAxisScale) => number),
+  minMajorTickPx?: number | ((scale: TimelineAxisScale) => number),
 ): { scale: TimelineAxisScale; step: number } | undefined {
   if (!Number.isFinite(spanMs) || spanMs <= 0 || !Number.isFinite(canvasWidth) || canvasWidth <= 0) return undefined
   for (const candidate of TIMELINE_AXIS_CANDIDATES) {
     const requested = typeof minTickPx === "function" ? minTickPx(candidate.scale) : (minTickPx ?? MIN_TIMELINE_TICK_PX)
     const threshold = Math.max(MIN_TIMELINE_TICK_PX, Number.isFinite(requested) ? requested : MIN_TIMELINE_TICK_PX)
-    if ((candidate.ms / spanMs) * canvasWidth >= threshold) {
-      return { scale: candidate.scale, step: candidate.step }
+    if ((candidate.ms / spanMs) * canvasWidth < threshold) continue
+    const majorIntervalMs = timelineAxisMajorIntervalMs(candidate.scale)
+    if (majorIntervalMs !== undefined && minMajorTickPx !== undefined) {
+      const requestedMajor = typeof minMajorTickPx === "function" ? minMajorTickPx(candidate.scale) : minMajorTickPx
+      if (Number.isFinite(requestedMajor) && requestedMajor > 0) {
+        if ((majorIntervalMs / spanMs) * canvasWidth < requestedMajor) continue
+      }
     }
+    return { scale: candidate.scale, step: candidate.step }
   }
   return undefined
 }

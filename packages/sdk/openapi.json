@@ -178462,6 +178462,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "cwd": {
                     "minLength": 1,

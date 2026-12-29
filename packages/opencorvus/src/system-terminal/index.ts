@@ -14,10 +14,12 @@ export namespace SystemTerminal {
     }),
   )
 
-  export const OpenInput = z.object({
-    cwd: z.string().min(1),
-    profileID: z.string().min(1).optional(),
-  })
+  export const OpenInput = z
+    .object({
+      cwd: z.string().min(1),
+      profileID: z.string().min(1).optional(),
+    })
+    .strict()
   export type OpenInput = z.infer<typeof OpenInput>
 
   export const OpenResponse = LaunchReceipt

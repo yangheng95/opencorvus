@@ -255,7 +255,12 @@
   font-family: var(--mono);
 }
 
-.browser-inspect-box span[data-inside="true"] {
+.browser-inspect-box span[data-placement="below"] {
+  inset-block: 100% auto;
+  margin-block-start: var(--oc-border-width);
+}
+
+.browser-inspect-box span[data-placement="inside"] {
   inset-block: 0 auto;
 }
 

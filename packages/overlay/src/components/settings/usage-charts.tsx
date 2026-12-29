@@ -103,6 +103,7 @@ function UsageBucketDetails(props: { tokens: number; interval: string }) {
 
 export function UsageActivityGrid(props: { data: UsageStatistics; section: () => HTMLElement | undefined }) {
   let scrollElement: HTMLDivElement | undefined
+  let timelineElement: HTMLDivElement | undefined
   let revealedRangeKey: string | undefined
   let revealFrame = 0
   const bucketElements = new Map<string, HTMLLIElement>()
@@ -301,6 +302,7 @@ export function UsageActivityGrid(props: { data: UsageStatistics; section: () =>
     scheduleMeasure()
     scroller.addEventListener("scroll", scheduleMeasure, { passive: true })
     let lastWidth = scroller.clientWidth
+    let lastScrollWidth = scroller.scrollWidth
     let resizeFrame = 0
     const observer =
       typeof ResizeObserver !== "undefined"
@@ -308,8 +310,10 @@ export function UsageActivityGrid(props: { data: UsageStatistics; section: () =>
             if (!scroller.isConnected) return
             scheduleMeasure()
             const nextWidth = scroller.clientWidth
-            if (nextWidth === lastWidth) return
+            const nextScrollWidth = scroller.scrollWidth
+            if (nextWidth === lastWidth && nextScrollWidth === lastScrollWidth) return
             lastWidth = nextWidth
+            lastScrollWidth = nextScrollWidth
             if (resizeFrame) cancelAnimationFrame(resizeFrame)
             resizeFrame = requestAnimationFrame(() => {
               resizeFrame = 0
@@ -322,6 +326,7 @@ export function UsageActivityGrid(props: { data: UsageStatistics; section: () =>
           })
         : undefined
     observer?.observe(scroller)
+    if (timelineElement) observer?.observe(timelineElement)
     onCleanup(() => {
       scroller.removeEventListener("scroll", scheduleMeasure)
       observer?.disconnect()
@@ -337,7 +342,7 @@ export function UsageActivityGrid(props: { data: UsageStatistics; section: () =>
       data-ui="usage-token-activity"
     >
       <div class="usage-activity__scroll" ref={scrollElement} onPointerMove={trackPointer} onPointerDown={trackPointer}>
-        <div class="usage-activity__timeline" style={{ "--usage-activity-columns": String(columnCount()) }}>
+        <div class="usage-activity__timeline" ref={timelineElement} style={{ "--usage-activity-columns": String(columnCount()) }}>
           <ListboxRoot<UsageStatistics["buckets"][number]>
             class="usage-activity__grid"
             density="default"

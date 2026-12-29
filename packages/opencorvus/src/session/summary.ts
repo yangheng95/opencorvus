@@ -5,7 +5,8 @@ import { MAX_SNAPSHOT_CAT_FILE_BATCH_BYTES } from "@/snapshot/revert"
 import { toolTextChange } from "@/tool/text-change"
 import z from "zod"
 import { Log } from "@/util/log"
-import { Session } from "."
+import { Event as SessionEvent } from "./session-config"
+import { setSummary } from "./session-mutations"
 
 import { assistantAcceptsInputSql } from "./completed-reply"
 import { MessageStore } from "./message-store"
@@ -14,12 +15,12 @@ import { Snapshot } from "@/snapshot"
 import { SavedSnapshotFileDiff } from "@/snapshot/types"
 
 import { Bus } from "@/bus"
-import { Database, sql } from "@/storage/db"
+import { Database, eq, sql } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
 import { withSharedJsonFactLock } from "@/util/process-lock"
 import { Instance } from "@/project/instance"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
-import { MessageTable, PartTable } from "./session.sql"
+import { MessageTable, PartTable, SessionEventTable, SessionTable } from "./session.sql"
 
 export namespace SessionSummary {
   const log = Log.create({ service: "session.summary" })
@@ -90,7 +91,7 @@ export namespace SessionSummary {
     }
     // Metadata describes the comparison that readers can actually reopen.
     const { sessionID, diff } = input
-    await Session.setSummary({
+    await setSummary({
       sessionID,
       summary: {
         additions: diff.reduce((sum, row) => sum + row.additions, 0),
@@ -98,7 +99,7 @@ export namespace SessionSummary {
         files: new Set(diff.map(row => row.file)).size,
       },
     }).catch(error => log.warn("Session comparison saved but summary update failed", { sessionID, error }))
-    await Bus.publishAfterCommit(Session.Event.Diff, { sessionID, diff })
+    await Bus.publishAfterCommit(SessionEvent.Diff, { sessionID, diff })
     return { stored: true }
   }
 
@@ -106,6 +107,8 @@ export namespace SessionSummary {
   // including a copySources array with no readable Parts.
   type SnapshotRow = {
     messageID: string
+    pathRoot: string | null
+    hasPredatingImportedEvent: number
     id: string
     time: number
     kind: MutationBoundary["type"] | null
@@ -114,7 +117,19 @@ export namespace SessionSummary {
   }
 
   function mutationBatches(sessionID: string, records: FileCheckpointRecord[], messageID?: string) {
-    const rows = Database.transaction(db => {
+    const worktree = Filesystem.normalizeForCompare(Instance.worktree)
+    const { rows, importedMessageIDs } = Database.transaction(db => {
+      const sessionRow = db
+        .select({ metadata: SessionTable.metadata, timeCreated: SessionTable.time_created })
+        .from(SessionTable)
+        .where(eq(SessionTable.id, sessionID))
+        .get()
+      const importedIDs = new Set(
+        Array.isArray(sessionRow?.metadata?.rolloutImportedMessageIDs)
+          ? sessionRow.metadata.rolloutImportedMessageIDs.filter((id): id is string => typeof id === "string")
+          : [],
+      )
+      const sessionCreated = sessionRow?.timeCreated ?? 0
       let scope = sql``
       if (messageID) {
         const target = MessageStore.info({ sessionID, messageID })
@@ -125,8 +140,20 @@ export namespace SessionSummary {
       }
       // Keep local assistants with no snapshot Parts, without materializing
       // transcript bodies. A checkpoint must belong to one of these messages.
-      return db.all<SnapshotRow>(sql`
-        SELECT m.id AS messageID, p.id, p.time_created AS time, json_extract(p.data, '$.type') AS kind,
+      // Exclude inherited/rollout-imported assistants, including pre-marker legacy
+      // rollout imports whose recorded path.root belongs to another worktree or
+      // whose imported assistant_turn event predates target session creation.
+      const rows = db.all<SnapshotRow>(sql`
+        SELECT m.id AS messageID,
+          CASE WHEN json_type(m.data, '$.path.root') = 'text' THEN NULLIF(json_extract(m.data, '$.path.root'), '') END AS pathRoot,
+          EXISTS (
+            SELECT 1 FROM ${SessionEventTable} se
+            WHERE se.session_id = m.session_id
+              AND se.kind = 'assistant_turn'
+              AND se.ref_id = m.id
+              AND se.time_created < ${sessionCreated}
+          ) AS hasPredatingImportedEvent,
+          p.id, p.time_created AS time, json_extract(p.data, '$.type') AS kind,
           CASE
             WHEN json_extract(p.data, '$.type') = 'patch' THEN NULLIF(json_extract(p.data, '$.hash'), '')
             WHEN json_type(p.data, '$.snapshot') = 'text' THEN NULLIF(json_extract(p.data, '$.snapshot'), '')
@@ -140,9 +167,16 @@ export namespace SessionSummary {
           ${scope}
         ORDER BY m.time_created, m.id, p.time_created, p.id
       `)
+      return { rows, importedMessageIDs: importedIDs }
+    })
+    const localRows = rows.filter((row) => {
+      if (importedMessageIDs.has(row.messageID)) return false
+      if (row.hasPredatingImportedEvent) return false
+      if (row.pathRoot && Filesystem.normalizeForCompare(row.pathRoot) !== worktree) return false
+      return true
     })
     const byMessage = Map.groupBy(records, record => record.messageID)
-    return Array.from(Map.groupBy(rows, row => row.messageID)).flatMap(([id, parts]) => {
+    return Array.from(Map.groupBy(localRows, row => row.messageID)).flatMap(([id, parts]) => {
       const boundaries: MutationBoundary[] = []
       for (const row of parts) {
         if (row.kind === "patch") {
@@ -224,11 +258,19 @@ export namespace SessionSummary {
     return diff
   }
 
-  export async function summarize({ sessionID, checkpointOwner }: { sessionID: string; checkpointOwner?: string }) {
+  export async function summarize({
+    sessionID,
+    checkpointOwner,
+    persistEmpty = false,
+  }: {
+    sessionID: string
+    checkpointOwner?: string
+    persistEmpty?: boolean
+  }) {
     const diff = await comparison(sessionID, undefined, checkpointOwner).catch(error => {
       log.warn("Session comparison failed for recorded mutations", { sessionID, error })
     })
-    if (diff?.length) await publishDiff({ sessionID, diff })
+    if (diff && (diff.length > 0 || persistEmpty)) await publishDiff({ sessionID, diff })
   }
 
   export const diff = fn(

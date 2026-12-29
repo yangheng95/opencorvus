@@ -22,6 +22,7 @@ import { HostProcessingFaultError } from "@/llm/host-fault"
 import { ArtifactSpace } from "@/artifact-space"
 import { assertSessionDeletionAdmissionInTransaction } from "./deletion-cleanup"
 import { ImmutableContentError, withExternalMutationTransaction, withoutProcessorWrites } from "./message-mutations"
+import { SessionSummary } from "./summary"
 
 export const removeMessage = fn(
   z.object({
@@ -30,6 +31,7 @@ export const removeMessage = fn(
   }),
   async (input) => {
     // CASCADE delete handles parts automatically
+    let removedRole: string | undefined
     withExternalMutationTransaction(input.sessionID, (db) => {
       assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
       const current = db
@@ -45,6 +47,7 @@ export const removeMessage = fn(
         { ...current.data, id: input.messageID, sessionID: input.sessionID } as Message.Info,
         current.timeCreated,
       )
+      removedRole = info.role
       SessionRolloutMemory.invalidateConversation(db, input.sessionID)
       ArtifactSpace.notifyRemovedForMessageInTransaction(db, input.messageID)
       const sessionOwner = db
@@ -69,6 +72,9 @@ export const removeMessage = fn(
         sessionOwner,
       )
     })
+    if (removedRole === "assistant") {
+      await SessionSummary.summarize({ sessionID: input.sessionID, persistEmpty: true })
+    }
     return input.messageID
   },
 )
@@ -135,6 +141,7 @@ export function removePartInTransaction(
     },
     sessionOwner,
   )
+  return partType
 }
 
 export const removePart = fn(
@@ -144,9 +151,13 @@ export const removePart = fn(
     partID: Identifier.schema("part"),
   }),
   async (input) => {
+    let removedPartType: string | undefined
     withExternalMutationTransaction(input.sessionID, (db) => {
-      removePartInTransaction(db, input)
+      removedPartType = removePartInTransaction(db, input)
     })
+    if (removedPartType === "patch" || removedPartType === "step-start" || removedPartType === "step-finish") {
+      await SessionSummary.summarize({ sessionID: input.sessionID, persistEmpty: true })
+    }
     return input.partID
   },
 )

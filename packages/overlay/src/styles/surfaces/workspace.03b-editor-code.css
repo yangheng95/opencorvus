@@ -335,6 +335,7 @@
     padding: var(--ui-gap-xs) var(--ui-gap-sm);
   }
 
+  .file-editor-code .file-editor-view .cm-editor .cm-panels:has(.cm-search),
   .file-editor-code .cm-panels:has(.cm-search) {
     flex: 0 0 auto;
     min-height: auto;
@@ -468,7 +469,7 @@
    and pagination bar; when resized shorter, .file-editor-pane scrolls cleanly. */
 .right-dock-body[data-split="true"] .file-editor-pane .file-editor-body:has(.file-editor-table-preview) {
   flex: 1 0 auto;
-  min-height: calc(224px * var(--ui-scale));
+  min-height: calc(256px * var(--ui-scale));
 }
 
 .file-editor-pane:has(.file-editor-error) .file-editor-body:has(.file-editor-table-preview) {
@@ -522,10 +523,14 @@
   }
 
   .file-editor-body:has(.file-editor-table-preview) .file-editor-table-preview .msg-artifact-table__toolbar .search-field {
+    flex: 0 0 calc(156px * var(--ui-scale));
     width: calc(156px * var(--ui-scale));
+    min-width: calc(156px * var(--ui-scale));
   }
 
   .file-editor-body:has(.file-editor-table-preview) .file-editor-table-preview .msg-artifact-table__scroll {
+    flex: 0 1 auto;
     min-height: calc(76px * var(--ui-scale));
+    max-height: calc(168px * var(--ui-scale));
   }
 }

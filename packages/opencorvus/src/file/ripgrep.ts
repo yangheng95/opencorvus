@@ -677,12 +677,27 @@ export namespace Ripgrep {
     }
   }
 
+  async function validateEmptyScopePattern(input: HostQuery): Promise<void> {
+    if (input.fixedStrings === true) return
+    const probeArgs = ["--no-config", "--crlf"]
+    if (input.caseSensitive === false) probeArgs.push("--ignore-case")
+    if (input.wholeWord === true) probeArgs.push("--word-regexp")
+    probeArgs.push("--", input.pattern, "-")
+    for await (const _record of search({ ...input, owner: "host" }, probeArgs, "")) {
+      // Empty stdin has zero matches; this validates regex syntax and size limits via ripgrep itself.
+    }
+  }
+
   export async function searchHost(input: HostQuery) {
     if (input.limit !== undefined && (!Number.isInteger(input.limit) || input.limit <= 0)) {
       throw new RangeError(`Ripgrep limit must be a positive integer, got ${input.limit}`)
     }
     const explicit = await matchExplicitFileAgainstGlobs(input)
-    if (explicit.isExplicitFile && !explicit.matchedFile) return []
+    if (explicit.isExplicitFile && !explicit.matchedFile) {
+      await validateEmptyScopePattern(input)
+      input.signal?.throwIfAborted()
+      return []
+    }
     const { args, filter } = hostWalkArgs(input)
     if (input.limit !== undefined) args.push("--sort=path")
     args.push("--", input.pattern)
@@ -708,15 +723,7 @@ export namespace Ripgrep {
           break
         }
         if (!hasCandidate) {
-          if (input.fixedStrings !== true) {
-            const probeArgs = ["--no-config", "--crlf"]
-            if (input.caseSensitive === false) probeArgs.push("--ignore-case")
-            if (input.wholeWord === true) probeArgs.push("--word-regexp")
-            probeArgs.push("--", input.pattern, "-")
-            for await (const _record of search({ ...input, owner: "host" }, probeArgs, "")) {
-              // Empty stdin has zero matches; this validates regex syntax and size limits via ripgrep itself.
-            }
-          }
+          await validateEmptyScopePattern(input)
           return []
         }
       }

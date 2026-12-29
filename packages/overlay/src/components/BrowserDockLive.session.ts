@@ -92,6 +92,7 @@ export function createDockBrowser(props: {
   const activeMode = () => connection()?.mode ?? openingMode()
   const [switchingOwnership, setSwitchingOwnership] = createSignal(false)
   const [retry, setRetry] = createSignal(0)
+  const [frameNavigation, setFrameNavigation] = createSignal<number | undefined>()
   const current = createMemo(() => state()?.tabs.find((item) => item.active))
   const agent = createMemo(() => {
     if (connection() || opening()) return
@@ -116,6 +117,7 @@ export function createDockBrowser(props: {
       setState(undefined)
       setCapture(undefined)
       setFailure(undefined)
+      setFrameNavigation(undefined)
     })
     // Preserve the queue across generations. An in-flight open must close
     // its late receipt, and a current lease must detach before the next open.
@@ -353,6 +355,7 @@ export function createDockBrowser(props: {
     active: () => props.active(),
     tabId: () => state()?.tabId,
     url: () => current()?.url,
+    navigation: frameNavigation,
     evaluate: (expression, complete) => {
       const tabId = state()?.tabId
       return enqueue(async (valid) => {
@@ -394,7 +397,11 @@ export function createDockBrowser(props: {
     },
     frame(next) {
       const target = connection()
-      if (!target || refreshing === target) return
+      if (!target) return
+      if (next.tabId === state()?.tabId && next.url === current()?.url) {
+        setFrameNavigation(next.navigation)
+      }
+      if (refreshing === target) return
       if (failure()?.kind === "connection") setFailure(undefined)
       if (next.tabId === state()?.tabId && next.url === current()?.url && next.title === current()?.title &&
           next.width === state()?.viewport.width && next.height === state()?.viewport.height) return
@@ -433,13 +440,18 @@ export function createDockBrowser(props: {
   function retireFrame() {
     setRetiredFrame(frame())
   }
-  const frameDocument = createMemo<{ target: Connection; tabId: string; url: string } | undefined>(previous => {
+  const frameDocument = createMemo<{ target: Connection; tabId: string; url: string; navigation?: number } | undefined>(previous => {
     const target = connection()
     const image = frame()
     if (navigating() || !target || !image || image === retiredFrame() || image.sessionId !== target.browserSessionID ||
         image.tabId !== state()?.tabId || image.url !== current()?.url || !props.active()) return
-    if (previous?.target === target && previous.tabId === image.tabId && previous.url === image.url) return previous
-    return { target, tabId: image.tabId, url: image.url }
+    if (
+      previous?.target === target &&
+      previous.tabId === image.tabId &&
+      previous.url === image.url &&
+      previous.navigation === image.navigation
+    ) return previous
+    return { target, tabId: image.tabId, url: image.url, navigation: image.navigation }
   })
 
   const reconnect = () => {

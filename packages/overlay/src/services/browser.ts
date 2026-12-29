@@ -38,7 +38,9 @@ export function parseBrowserFrame(raw: string): BrowserScreencastFrame | undefin
       (frame.mimeType !== "image/jpeg" && frame.mimeType !== "image/png" && frame.mimeType !== "image/webp") ||
       typeof frame.width !== "number" || !Number.isFinite(frame.width) || frame.width <= 0 ||
       typeof frame.height !== "number" || !Number.isFinite(frame.height) || frame.height <= 0 ||
-      typeof frame.url !== "string" || typeof frame.title !== "string" || !Number.isFinite(frame.timestamp)) return
+      typeof frame.url !== "string" || typeof frame.title !== "string" || !Number.isFinite(frame.timestamp) ||
+      (frame.navigation !== undefined &&
+        (typeof frame.navigation !== "number" || !Number.isInteger(frame.navigation) || frame.navigation < 0))) return
   return frame as BrowserScreencastFrame
 }
 

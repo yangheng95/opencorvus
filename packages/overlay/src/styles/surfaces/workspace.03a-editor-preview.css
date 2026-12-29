@@ -150,6 +150,8 @@
 }
 
 .file-editor-table-preview .msg-artifact-table__toolbar .search-field {
+  flex: 1 0 min(100%, calc(156px * var(--ui-scale)));
+  min-width: min(100%, calc(156px * var(--ui-scale)));
   width: min(100%, calc(360px * var(--ui-scale)));
 }
 
@@ -194,7 +196,9 @@
   }
 
   .file-editor-table-preview .msg-artifact-table__toolbar .search-field {
+    flex: 0 0 calc(156px * var(--ui-scale));
     width: calc(156px * var(--ui-scale));
+    min-width: calc(156px * var(--ui-scale));
   }
 
   .file-editor-table-preview .msg-artifact-table__footer-notes {

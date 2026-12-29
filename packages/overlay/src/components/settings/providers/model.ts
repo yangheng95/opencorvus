@@ -331,6 +331,9 @@ export function customProviderDisplayStatus(
 ): { tone: BadgeTone; label: string } | null {
   if (observation && !observation.targetModelID) {
     const result = connectionResult(observation)
+    if (result?.code === "provider_disabled") {
+      return { tone: "neutral", label: t("channel.status.disabled") }
+    }
     if (observation.kind === "error" || result?.ok === false) {
       return { tone: "bad", label: t("provider.test.failed") }
     }

@@ -8,6 +8,7 @@ import {
   computeReadableTimelineAxis,
   computeRevealTimelineWindow,
   createArtifactTimelinePresentation,
+  timelineAxisMajorSampleLabel,
   timelineAxisSampleLabel,
 } from "../../services/artifact-timeline"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
@@ -43,28 +44,40 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
   let fitScope: "authored" | "all" = "all"
   let lastAxisKey = ""
   const measureAxisTickSpacing = (locale: string) => {
-    const sampleEl = host?.querySelector<HTMLElement>(".vis-time-axis .vis-text.vis-minor") ?? host
-    const cs = sampleEl ? getComputedStyle(sampleEl) : undefined
-    const fontSize = parseFloat(cs?.fontSize ?? "") || 12
-    const font =
-      cs?.font && cs.font.trim().length > 0
-        ? cs.font
-        : `${cs?.fontWeight || "400"} ${fontSize}px ${cs?.fontFamily || "sans-serif"}`
-    const padX =
-      sampleEl && sampleEl !== host
-        ? (parseFloat(cs?.paddingLeft ?? "0") || 0) + (parseFloat(cs?.paddingRight ?? "0") || 0)
-        : Math.ceil(fontSize * 0.75)
-    const gap = Math.ceil(fontSize * 0.85)
-    const canvas = document.createElement("canvas")
-    const ctx = canvas.getContext("2d")
-    if (ctx) ctx.font = font
+    const measureTier = (selector: string) => {
+      const sampleEl = host?.querySelector<HTMLElement>(selector) ?? host
+      const cs = sampleEl ? getComputedStyle(sampleEl) : undefined
+      const fontSize = parseFloat(cs?.fontSize ?? "") || 12
+      const font =
+        cs?.font && cs.font.trim().length > 0
+          ? cs.font
+          : `${cs?.fontWeight || "400"} ${fontSize}px ${cs?.fontFamily || "sans-serif"}`
+      const padX =
+        sampleEl && sampleEl !== host
+          ? (parseFloat(cs?.paddingLeft ?? "0") || 0) + (parseFloat(cs?.paddingRight ?? "0") || 0)
+          : Math.ceil(fontSize * 0.75)
+      const gap = Math.ceil(fontSize * 0.85)
+      const canvas = document.createElement("canvas")
+      const ctx = canvas.getContext("2d")
+      if (ctx) ctx.font = font
+      return {
+        fontSize,
+        padX,
+        measure: (label: string) => {
+          if (!label) return 0
+          const textWidth = ctx ? ctx.measureText(label).width : label.length * fontSize * 0.65
+          return Math.ceil(textWidth + padX + gap)
+        },
+      }
+    }
+    const minor = measureTier(".vis-time-axis .vis-text.vis-minor")
+    const major = measureTier(".vis-time-axis .vis-text.vis-major")
     return {
-      signature: `${locale}:${Math.round(fontSize * 10)}:${Math.round(padX)}`,
-      minTickFor: (scale: Parameters<typeof timelineAxisSampleLabel>[0]) => {
-        const label = timelineAxisSampleLabel(scale, locale)
-        const textWidth = ctx ? ctx.measureText(label).width : label.length * fontSize * 0.65
-        return Math.ceil(textWidth + padX + gap)
-      },
+      signature: `${locale}:${Math.round(minor.fontSize * 10)}:${Math.round(minor.padX)}:${Math.round(major.fontSize * 10)}:${Math.round(major.padX)}`,
+      minTickFor: (scale: Parameters<typeof timelineAxisSampleLabel>[0]) =>
+        minor.measure(timelineAxisSampleLabel(scale, locale)),
+      minMajorTickFor: (scale: Parameters<typeof timelineAxisMajorSampleLabel>[0]) =>
+        major.measure(timelineAxisMajorSampleLabel(scale, locale)),
     }
   }
   const applyReadableAxis = (startMs: number, endMs: number, centerWidth?: number) => {
@@ -72,7 +85,7 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
     const width = centerWidth ?? host.querySelector<HTMLElement>(".vis-panel.vis-center")?.getBoundingClientRect().width ?? 0
     if (width <= 0) return
     const measured = measureAxisTickSpacing(localeTag())
-    const axis = computeReadableTimelineAxis(endMs - startMs, width, measured.minTickFor)
+    const axis = computeReadableTimelineAxis(endMs - startMs, width, measured.minTickFor, measured.minMajorTickFor)
     const key = `${measured.signature}:${axis ? `${axis.scale}:${axis.step}` : "auto"}`
     if (key === lastAxisKey) return
     lastAxisKey = key
