@@ -2924,6 +2924,9 @@ export class Session extends HeyApiClient {
   public create<ThrowOnError extends boolean = false>(
     parameters?: {
       "x-opencorvus-directory"?: string
+      "Idempotency-Key"?: string
+      "X-Request-Id"?: string
+      "x-opencorvus-request-id"?: string
       directory?: string
       model?: string
       requestID?: string
@@ -2938,6 +2941,9 @@ export class Session extends HeyApiClient {
         {
           args: [
             { in: "headers", key: "x-opencorvus-directory" },
+            { in: "headers", key: "Idempotency-Key" },
+            { in: "headers", key: "X-Request-Id" },
+            { in: "headers", key: "x-opencorvus-request-id" },
             { in: "query", key: "directory" },
             { in: "body", key: "model" },
             { in: "body", key: "requestID" },
@@ -3359,6 +3365,9 @@ export class Session2 extends HeyApiClient {
   public create<ThrowOnError extends boolean = false>(
     parameters?: {
       "x-opencorvus-directory"?: string
+      "Idempotency-Key"?: string
+      "X-Request-Id"?: string
+      "x-opencorvus-request-id"?: string
       directory?: string
       model?: string
       requestID?: string
@@ -3373,6 +3382,9 @@ export class Session2 extends HeyApiClient {
         {
           args: [
             { in: "headers", key: "x-opencorvus-directory" },
+            { in: "headers", key: "Idempotency-Key" },
+            { in: "headers", key: "X-Request-Id" },
+            { in: "headers", key: "x-opencorvus-request-id" },
             { in: "query", key: "directory" },
             { in: "body", key: "model" },
             { in: "body", key: "requestID" },
@@ -17741,13 +17753,16 @@ export class Session4 extends HeyApiClient {
   /**
    * Provision a standalone assistant session in a fresh worktree
    *
-   * Replay the same project request ID to recover the committed session and its worktree directory.
+   * Replay the same project request ID (via `body.requestID`, `Idempotency-Key`, `X-Request-Id`, or `x-opencorvus-request-id`) to recover the committed session and its worktree directory.
    */
   public provision<ThrowOnError extends boolean = false>(
-    parameters: {
+    parameters?: {
       "x-opencorvus-directory"?: string
+      "Idempotency-Key"?: string
+      "X-Request-Id"?: string
+      "x-opencorvus-request-id"?: string
       directory?: string
-      requestID: string
+      requestID?: string
       title?: string
     },
     options?: Options<never, ThrowOnError>,
@@ -17758,6 +17773,9 @@ export class Session4 extends HeyApiClient {
         {
           args: [
             { in: "headers", key: "x-opencorvus-directory" },
+            { in: "headers", key: "Idempotency-Key" },
+            { in: "headers", key: "X-Request-Id" },
+            { in: "headers", key: "x-opencorvus-request-id" },
             { in: "query", key: "directory" },
             { in: "body", key: "requestID" },
             { in: "body", key: "title" },

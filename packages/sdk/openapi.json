@@ -43115,6 +43115,36 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Optional standard idempotency key for safely retrying project conversation creation.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional standard request ID header for safely retrying project conversation creation.",
+            "in": "header",
+            "name": "X-Request-Id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional OpenCorvus request ID header for safely retrying project conversation creation.",
+            "in": "header",
+            "name": "x-opencorvus-request-id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -44578,6 +44608,36 @@
             "name": "x-opencorvus-directory",
             "required": false,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional standard idempotency key for safely retrying project conversation creation.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional standard request ID header for safely retrying project conversation creation.",
+            "in": "header",
+            "name": "X-Request-Id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional OpenCorvus request ID header for safely retrying project conversation creation.",
+            "in": "header",
+            "name": "x-opencorvus-request-id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
               "type": "string"
             }
           }
@@ -74378,6 +74438,7 @@
             "required": true,
             "schema": {
               "minLength": 1,
+              "pattern": "\\S",
               "type": "string"
             }
           },
@@ -98205,6 +98266,16 @@
             },
             "description": "Mission execution is still completing its durable close operation"
           },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectConversationCreationUnavailableError"
+                }
+              }
+            },
+            "description": "The Mission created for this first-launch request ID was deleted"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -111629,7 +111700,7 @@
     },
     "/session/provision": {
       "post": {
-        "description": "Replay the same project request ID to recover the committed session and its worktree directory.",
+        "description": "Replay the same project request ID (via `body.requestID`, `Idempotency-Key`, `X-Request-Id`, or `x-opencorvus-request-id`) to recover the committed session and its worktree directory.",
         "operationId": "session.provision",
         "parameters": [
           {
@@ -111647,6 +111718,36 @@
             "name": "x-opencorvus-directory",
             "required": false,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional standard idempotency key for safely retrying session worktree provisioning.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional standard request ID header for safely retrying session worktree provisioning.",
+            "in": "header",
+            "name": "X-Request-Id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional OpenCorvus request ID header for safely retrying session worktree provisioning.",
+            "in": "header",
+            "name": "x-opencorvus-request-id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
               "type": "string"
             }
           }
@@ -111667,14 +111768,10 @@
                     "type": "string"
                   }
                 },
-                "required": [
-                  "requestID"
-                ],
                 "type": "object"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -133834,6 +133931,10 @@
                             "minLength": 1,
                             "type": "string"
                           },
+                          "disambiguator": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
                           "id": {
                             "minLength": 1,
                             "type": "string"
@@ -134533,6 +134634,10 @@
                       ]
                     },
                     "directory": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "disambiguator": {
                       "minLength": 1,
                       "type": "string"
                     },

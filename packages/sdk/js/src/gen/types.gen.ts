@@ -12630,6 +12630,18 @@ export type CodingChatSessionCreateData = {
      * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
      */
     "x-opencorvus-directory"?: string
+    /**
+     * Optional standard idempotency key for safely retrying project conversation creation.
+     */
+    "Idempotency-Key"?: string
+    /**
+     * Optional standard request ID header for safely retrying project conversation creation.
+     */
+    "X-Request-Id"?: string
+    /**
+     * Optional OpenCorvus request ID header for safely retrying project conversation creation.
+     */
+    "x-opencorvus-request-id"?: string
   }
   path?: never
   query?: {
@@ -13222,6 +13234,18 @@ export type CodingWorkSessionCreateData = {
      * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
      */
     "x-opencorvus-directory"?: string
+    /**
+     * Optional standard idempotency key for safely retrying project conversation creation.
+     */
+    "Idempotency-Key"?: string
+    /**
+     * Optional standard request ID header for safely retrying project conversation creation.
+     */
+    "X-Request-Id"?: string
+    /**
+     * Optional OpenCorvus request ID header for safely retrying project conversation creation.
+     */
+    "x-opencorvus-request-id"?: string
   }
   path?: never
   query?: {
@@ -31492,6 +31516,10 @@ export type MissionWakeErrors = {
         name: "AttachmentMediaTypeConflictError"
       }
   /**
+   * The Mission created for this first-launch request ID was deleted
+   */
+  410: ProjectConversationCreationUnavailableError
+  /**
    * Saved Provider credentials could not be observed safely
    */
   503: AuthReadError
@@ -36383,8 +36411,8 @@ export type SessionListGlobalResponses = {
 export type SessionListGlobalResponse = SessionListGlobalResponses[keyof SessionListGlobalResponses]
 
 export type SessionProvisionData = {
-  body: {
-    requestID: string
+  body?: {
+    requestID?: string
     title?: string
   }
   headers?: {
@@ -36392,6 +36420,18 @@ export type SessionProvisionData = {
      * Project directory header for project-scoped routes. Every project-scoped request must supply either this header or the ?directory= query parameter, or it fails with 400 DirectoryRequiredError.
      */
     "x-opencorvus-directory"?: string
+    /**
+     * Optional standard idempotency key for safely retrying session worktree provisioning.
+     */
+    "Idempotency-Key"?: string
+    /**
+     * Optional standard request ID header for safely retrying session worktree provisioning.
+     */
+    "X-Request-Id"?: string
+    /**
+     * Optional OpenCorvus request ID header for safely retrying session worktree provisioning.
+     */
+    "x-opencorvus-request-id"?: string
   }
   path?: never
   query?: {
@@ -43249,6 +43289,7 @@ export type SpaceListArtifactsResponses = {
         | "screenshot"
       coverUrl: string | null
       directory: string
+      disambiguator?: string
       id: string
       isForkCopy: boolean
       locator:
@@ -43411,6 +43452,7 @@ export type SpaceGetArtifactResponses = {
       | "screenshot"
     coverUrl: string | null
     directory: string
+    disambiguator?: string
     id: string
     isForkCopy: boolean
     locator:
