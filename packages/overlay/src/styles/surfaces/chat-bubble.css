@@ -87,6 +87,15 @@
   transition: opacity var(--ui-duration-fast) ease;
 }
 
+.conversation-turn-control--actions-only {
+  opacity: 0;
+  transition: opacity var(--ui-duration-fast) ease;
+}
+
+.chat-bubble-row:is(:hover, :focus-within) .conversation-turn-control--actions-only {
+  opacity: 1;
+}
+
 .chat-bubble__identity-row {
   display: flex;
   width: 100%;

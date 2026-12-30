@@ -267,20 +267,20 @@ export function ImagePreviewHost() {
             </ContextMenu.Portal>
           </ContextMenu.Root>
         </div>
+        <Show when={copyFeedback()}>
+          {(feedback) => (
+            <span
+              class="image-preview-dialog__copy-status"
+              data-ui="image-copy-toast"
+              data-status={feedback().tone}
+              role={feedback().tone === "error" ? "alert" : "status"}
+              aria-live={feedback().tone === "error" ? "assertive" : "polite"}
+            >
+              {imageCopyStatusText(feedback().key)}
+            </span>
+          )}
+        </Show>
       </div>
-      <Show when={copyFeedback()}>
-        {(feedback) => (
-          <span
-            class="image-preview-dialog__copy-status"
-            data-ui="image-copy-toast"
-            data-status={feedback().tone}
-            role={feedback().tone === "error" ? "alert" : "status"}
-            aria-live={feedback().tone === "error" ? "assertive" : "polite"}
-          >
-            {imageCopyStatusText(feedback().key)}
-          </span>
-        )}
-      </Show>
       <div class="image-preview-dialog__zoom" role="toolbar" aria-label={t("image_preview.controls")}>
         <Button
           type="button"

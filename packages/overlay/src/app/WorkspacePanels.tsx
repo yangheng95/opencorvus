@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js"
+import { createMemo, createSignal } from "solid-js"
 import { formatNumber } from "../utils/i18n"
 import { createClipboardCopy } from "../components/ui/clipboard-copy"
 import type { createOverlayState } from "./overlay-state"
@@ -68,7 +68,8 @@ import {
 } from "./composer-runtime"
 import { terminalTabState } from "../services/pty"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
-import { rightDockArtifactByTabID } from "../services/right-dock-artifact"
+import { rightDockArtifactByTabID, rightDockArtifacts } from "../services/right-dock-artifact"
+import { disambiguateArtifactTabTitles } from "../utils/artifact-tab-presentation"
 import { activeDirectory } from "../services/workspace"
 import { fileIconName } from "../utils/file-icon"
 import { workspaceProblems } from "../services/lsp"
@@ -122,6 +123,17 @@ export function WorkspacePanels(props: { state: ReturnType<typeof createOverlayS
     setClipboardText(value)
     void clipboard.copy()
   }
+  const artifactTabDisplayTitles = createMemo(() =>
+    disambiguateArtifactTabTitles(
+      rightDockTabs()
+        .filter((tab) => tab.panel === "artifact")
+        .map((tab) => {
+          const entry = rightDockArtifactByTabID(tab.id)
+          return entry ? { tabID: tab.id, title: entry.title } : undefined
+        })
+        .filter((entry): entry is { tabID: string; title: string } => entry !== undefined),
+    ),
+  )
   const { setFileTextShortcutsByTabID, activeFileTextShortcuts, taskBrowserPreview } = props.state
   return (
     <RightDock
@@ -192,10 +204,13 @@ export function WorkspacePanels(props: { state: ReturnType<typeof createOverlayS
           const name = target.displayName || target.attachment?.filename || target.path
           return filePathLabel(name)
         }
-        if (tab.panel === "artifact") return rightDockArtifactByTabID(tab.id)?.title
+        if (tab.panel === "artifact") {
+          return artifactTabDisplayTitles().get(tab.id) ?? rightDockArtifactByTabID(tab.id)?.title
+        }
         return undefined
       }}
       tooltipForTab={(tab) => {
+        if (tab.panel === "artifact") return rightDockArtifactByTabID(tab.id)?.title
         if (tab.panel === "file") {
           const target = fileTargetForTab(tab.id)
           if (!target) return undefined

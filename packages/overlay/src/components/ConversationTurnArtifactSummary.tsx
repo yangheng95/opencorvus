@@ -2,6 +2,7 @@ import { For, Show, createMemo, createResource, createSignal } from "solid-js"
 
 import { artifactReadLocatorKey, type ArtifactReadLocator as CanonicalArtifactReadLocator } from "@opencorvus-ai/plugin/artifact-read-locator-key"
 import { formatErrorDetails } from "../utils/error-details"
+import { formatTaskStopReason } from "../utils/task-stop-reason"
 import { loadTurnCatalog, turnDetail, type TurnReceipt, type TurnDetail, type ArtifactReadLocator } from "../services/conversation-artifact"
 import { localeTag, t, tc } from "../utils/i18n"
 import { deliverySnapshotLabels } from "../utils/delivery-snapshot"
@@ -89,7 +90,11 @@ export function ConversationTurnArtifactSummary(props: { summary: TurnReceipt; o
         <div class="conversation-artifact-summary__outcome" data-status={stopped() ? "stopped" : "deleted"} role="status">
           <strong>{t(stopped() ? "chat.artifacts.task_stopped" : "chat.artifacts.task_deleted")}</strong>
           <span>{props.summary.task.title}</span>
-          <Show when={stopped() && props.summary.task.reason}>{(reason) => <span>{reason()}</span>}</Show>
+          <Show when={stopped() ? formatTaskStopReason(props.summary.task.reason) : undefined}>
+            {(formatted) => (
+              <span title={formatted().raw}>{formatted().summary}</span>
+            )}
+          </Show>
         </div>
       }>
         <Button type="button" variant="ghost" size="sm" tone="neutral"

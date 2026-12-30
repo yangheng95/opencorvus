@@ -45,7 +45,13 @@ export interface TerminalTabRuntimeState {
 }
 
 const [terminalTabStates, setTerminalTabStates] = createSignal<Record<string, TerminalTabRuntimeState>>({})
-export type PaneCommand = Readonly<{ tabID: string; paneIndex: number; command: string; blockID?: string }>
+export type PaneCommand = Readonly<{
+  tabID: string
+  paneIndex: number
+  command: string
+  blockID?: string
+  commandIdentified?: boolean
+}>
 const [terminalPaneActiveCommands, setTerminalPaneActiveCommands] = createSignal<Record<string, PaneCommand>>({})
 
 function terminalPaneKey(tabID: string, paneIndex: number): string {
@@ -70,7 +76,11 @@ export function clearTerminalTabState(tabID: string): void {
 }
 
 export function setTerminalPaneActiveCommand(
-  tabID: string, paneIndex: number, command: string | undefined, blockID?: string,
+  tabID: string,
+  paneIndex: number,
+  command: string | undefined,
+  blockID?: string,
+  commandIdentified?: boolean,
 ): void {
   const key = terminalPaneKey(tabID, paneIndex)
   const trimmed = command?.trim() || ""
@@ -81,8 +91,14 @@ export function setTerminalPaneActiveCommand(
       delete next[key]
       return next
     }
-    if (current[key]?.command === trimmed && current[key].blockID === blockID) return current
-    return { ...current, [key]: { tabID, paneIndex, command: trimmed, blockID } }
+    const existing = current[key]
+    if (existing?.command === trimmed && existing.blockID === blockID && existing.commandIdentified === commandIdentified) {
+      return current
+    }
+    return {
+      ...current,
+      [key]: { tabID, paneIndex, command: trimmed, blockID, ...(commandIdentified !== undefined ? { commandIdentified } : {}) },
+    }
   })
 }
 
@@ -118,14 +134,20 @@ export function ownsTerminalCommands(tabID: string, snapshot: readonly PaneComma
 
 export function observeTerminalCommand(
   tabID: string, paneIndex: number, status: TerminalTabRuntimeState["status"] | "idle",
-  latest?: { status: string; command: string; id?: string },
+  latest?: { status: string; command: string; id?: string; commandIdentified?: boolean },
 ) {
   // Reconnecting replays output from an empty tracker. An empty replay says
   // nothing about the previous command's completion.
   if (status === "missing" || status === "exited" || status === "idle") {
     setTerminalPaneActiveCommand(tabID, paneIndex, undefined)
   } else if (status === "running" && latest) {
-    setTerminalPaneActiveCommand(tabID, paneIndex, latest.status === "running" ? latest.command : undefined, latest.id)
+    setTerminalPaneActiveCommand(
+      tabID,
+      paneIndex,
+      latest.status === "running" ? latest.command : undefined,
+      latest.id,
+      latest.commandIdentified,
+    )
   }
 }
 

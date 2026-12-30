@@ -25,6 +25,7 @@ function formatInteger(value: number): string {
 export interface ConversationTurnControlProps {
   node: CardNode
   turnLabel?: string
+  showFacts?: boolean
   copyText?: string
   traceOpen?: boolean
   onTraceToggle?: () => void
@@ -159,8 +160,13 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
 
   const qualifyTurnAction = (label: string) => (props.turnLabel ? `${label} — ${props.turnLabel}` : label)
 
+  const showFacts = () => props.showFacts !== false
+
   return (
-    <div class="conversation-turn-control" data-ui="conversation-turn-control">
+    <div
+      class={showFacts() ? "conversation-turn-control" : "conversation-turn-control conversation-turn-control--actions-only"}
+      data-ui={showFacts() ? "conversation-turn-control" : "conversation-turn-actions"}
+    >
       <div class="conversation-turn-control__actions">
         <Show when={props.copyText?.trim()}>
           <Button
@@ -248,7 +254,8 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
         </Show>
       </div>
 
-      <div class="conversation-turn-control__facts">
+      <Show when={showFacts()}>
+        <div class="conversation-turn-control__facts">
         <Show when={hasUsage()}>
           <Popover.Root placement="top-start" gutter={7} slide={true} overflowPadding={8} fitViewport>
             <Popover.Trigger
@@ -335,6 +342,7 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
           {compactDetailStamp(displayTime())}
         </time>
       </div>
+      </Show>
     </div>
   )
 }

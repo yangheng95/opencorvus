@@ -29,6 +29,7 @@ export function ConversationCard(props: {
   depth: number
   collapsible?: boolean
   showTurnControl?: boolean
+  showTurnActions?: boolean
 }) {
   const retry = () => props.node.retry
   const label = () => {
@@ -47,6 +48,7 @@ export function ConversationCard(props: {
             depth={props.depth}
             collapsible={props.collapsible}
             showTurnControl={props.showTurnControl}
+            showTurnActions={props.showTurnActions}
           />
         </Show>
       }

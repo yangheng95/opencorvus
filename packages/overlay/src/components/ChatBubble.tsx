@@ -240,6 +240,7 @@ export function ChatBubble(props: {
   depth: number
   collapsible?: boolean
   showTurnControl?: boolean
+  showTurnActions?: boolean
 }) {
   const align = () => bubbleAlign(props.node)
   const normalizedRole = () => normalizeAgentRole(props.node.role || props.node.stage || "")
@@ -410,17 +411,32 @@ export function ChatBubble(props: {
     return `${speaker} #${ordinal}`
   })
 
+  const hasTurnActions = createMemo(
+    () =>
+      hasFinalTurnOutput() ||
+      Boolean(steerTargetSessionID()) ||
+      Boolean(traceSessionID()) ||
+      Boolean(turnForkBoundary()) ||
+      Boolean(turnRewindTarget()) ||
+      canTaskRewind(),
+  )
+
   const showTurnControl = createMemo(
     () =>
       props.showTurnControl === true &&
       props.node.status !== "pending" &&
       props.node.status !== "running" &&
-      (hasFinalTurnOutput() ||
-        Boolean(steerTargetSessionID()) ||
-        Boolean(traceSessionID()) ||
-        Boolean(turnForkBoundary()) ||
-        Boolean(turnRewindTarget()) ||
-        canTaskRewind()),
+      hasTurnActions(),
+  )
+
+  const showTurnActionsOnly = createMemo(
+    () =>
+      !showTurnControl() &&
+      props.showTurnActions === true &&
+      !isUser() &&
+      props.node.status !== "pending" &&
+      props.node.status !== "running" &&
+      hasTurnActions(),
   )
 
   return (
@@ -542,10 +558,11 @@ export function ChatBubble(props: {
             </div>
           </Show>
         </div>
-        <Show when={showTurnControl()}>
+        <Show when={showTurnControl() || showTurnActionsOnly()}>
           <ConversationTurnControl
             node={props.node}
             turnLabel={turnAccessibleLabel()}
+            showFacts={showTurnControl()}
             copyText={hasFinalTurnOutput() ? answerText() : undefined}
             traceOpen={traceOpen()}
             onTraceToggle={traceSessionID() ? onTraceToggle : undefined}

@@ -18,6 +18,7 @@ import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 import { Icon } from "./ui/Icon"
 import { fileIconName } from "../utils/file-icon"
+import { interactiveArtifactIconName } from "../utils/artifact-tab-presentation"
 import { t } from "../utils/i18n"
 // Every renderer here loads on the first artifact that needs it. These seven
 // used to be static, which put CodeMirror and its Lezer grammars (via the code
@@ -185,13 +186,14 @@ export function InteractiveArtifactPart(props: { part: unknown; directory?: stri
     if (!current) return
     const loaded = artifact()
     const title = loaded?.payload.title || t("project_runtime.interactive_delivery")
+    const renderer = loaded?.payload.renderer
     openInteractiveArtifactInRightDock({
       sessionID: current.sessionID,
       artifactID: current.artifactID,
       directory: current.directory,
       title,
       part: props.part,
-      iconName: fileIconName(title),
+      iconName: interactiveArtifactIconName(renderer, title),
       focus: true,
     })
   }

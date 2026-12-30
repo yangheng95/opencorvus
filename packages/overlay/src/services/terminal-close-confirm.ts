@@ -22,8 +22,14 @@ export interface TerminalCloseConfirmTarget {
 
 export function terminalCloseConfirmMessageKey(
   target: Pick<TerminalCloseConfirmTarget, "paneIndex" | "scope">,
+  identified = true,
 ): string {
   const scope: TerminalCloseConfirmScope = target.scope ?? (target.paneIndex !== undefined ? "pane" : "tab")
+  if (!identified) {
+    if (scope === "pane") return "terminal.close_running_pane_generic_message"
+    if (scope === "session") return "terminal.replace_running_generic_message"
+    return "terminal.close_running_generic_message"
+  }
   if (scope === "pane") return "terminal.close_running_pane_message"
   if (scope === "session") return "terminal.replace_running_message"
   return "terminal.close_running_message"
@@ -56,8 +62,11 @@ export async function confirmRunningTerminalClose(input: {
   const messages = input.targets.flatMap((target) => {
     const { title, commands } = target
     if (!shouldConfirmTerminalClose(commands.map((item) => item.command))) return []
-    const key = terminalCloseConfirmMessageKey(target)
-    return commands.map(({ command }) => t(key, { title, command }))
+    return commands.map(({ command, commandIdentified }) => {
+      const identified = commandIdentified !== false
+      const key = terminalCloseConfirmMessageKey(target, identified)
+      return identified ? t(key, { title, command }) : t(key, { title })
+    })
   })
   if (messages.length === 0) return "confirmed"
 

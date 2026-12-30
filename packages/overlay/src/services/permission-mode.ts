@@ -408,6 +408,23 @@ export function settingsPendingSecurity(setting?: Setting) {
   return pendingSecurity(setting, "settings")
 }
 
+export function settingsSecurityForReset(): Security | undefined {
+  const base = confirmedSecurityFor("settings")
+  if (!base) return undefined
+  let next: Security = { ...base }
+  for (const intent of pending()) {
+    if (!visible(intent, "settings")) continue
+    const { patch } = intent
+    if ("security_preset" in patch) next = { ...next, securityPreset: patch.security_preset ?? undefined }
+    if ("permission_mode" in patch) next = { ...next, permissionMode: patch.permission_mode ?? undefined }
+    if (patch.sandbox && "mode" in patch.sandbox) next = { ...next, sandboxMode: patch.sandbox.mode ?? undefined }
+    if (patch.sandbox && "allow_network" in patch.sandbox) {
+      next = { ...next, allowNetwork: patch.sandbox.allow_network ?? undefined }
+    }
+  }
+  return next
+}
+
 // A click on the still-confirmed value can reverse an in-flight edit. A
 // segmented control only emits change events for a different radio value.
 export function pendingSecurityChange(setting: Setting, surface: SecuritySurface = "composer") {

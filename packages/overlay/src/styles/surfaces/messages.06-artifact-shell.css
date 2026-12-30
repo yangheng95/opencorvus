@@ -491,7 +491,7 @@
 }
 
 .msg-artifact-file__pdf-preview > .pdf-reading-layout {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
 }
@@ -516,7 +516,7 @@
   }
 
   .msg-artifact-file__pdf-preview > .pdf-reading-layout {
-    flex: 1 1 0;
+    flex: 1 1 auto;
     min-height: 0;
   }
 }

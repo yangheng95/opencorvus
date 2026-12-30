@@ -333,9 +333,9 @@
 
 .image-preview-dialog__copy-status {
   position: absolute;
-  inset: calc(22px * var(--ui-scale)) 50% auto auto;
+  inset: var(--ui-gap-md) auto auto 50%;
   z-index: var(--ui-z-toast);
-  transform: translateX(50%);
+  transform: translateX(-50%);
   max-width: min(calc(300px * var(--ui-scale)), calc(100cqw - calc(32px * var(--ui-scale))));
   min-height: calc(30px * var(--ui-scale));
   display: inline-flex;
@@ -365,6 +365,7 @@
 }
 
 .image-preview-dialog__body {
+  position: relative;
   flex: 1 1 0;
   min-height: 0;
   overflow: auto;

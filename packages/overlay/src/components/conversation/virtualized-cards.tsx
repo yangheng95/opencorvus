@@ -56,6 +56,7 @@ function VirtualizedConversationItem(props: {
   item: () => SubagentConversationItem
   isLast: () => boolean
   showTurnControl: () => boolean
+  showTurnActions: () => boolean
   subagentRows: () => ReadonlyMap<string, SubagentSessionRow>
   activeSubagentSessionID?: () => string
   onOpenSubagentConversation: (sessionID: string) => void
@@ -82,6 +83,7 @@ function VirtualizedConversationItem(props: {
                   depth={0}
                   collapsible={false}
                   showTurnControl={props.showTurnControl()}
+                  showTurnActions={props.showTurnActions()}
                 />
               )}
             </StoreCardNode>
@@ -395,6 +397,7 @@ export function VirtualizedConversationCards(props: {
                   item={currentItem}
                   isLast={() => id === order().at(-1)}
                   showTurnControl={() => isConversationSettled() && id === lastCardItemID()}
+                  showTurnActions={() => isConversationSettled() && id !== lastCardItemID()}
                   subagentRows={subagentRows}
                   activeSubagentSessionID={props.activeSubagentSessionID}
                   onOpenSubagentConversation={props.onOpenSubagentConversation}

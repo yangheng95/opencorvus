@@ -4,6 +4,8 @@ import { formatNumber, localeTag, t, tc } from "../../utils/i18n"
 import { permissionGrantScopeSummary } from "../../utils/permission-grant-scope"
 import { activeProjectDirectory } from "../../services/project-directory"
 import { apiJson, captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
+import { showAppDialog } from "../../services/app-dialog"
+import { formatSecurityResetConfirmationMessage } from "../../utils/security-reset"
 import { formatErrorDetails, reportError } from "../../services/diagnostics"
 import { appStore } from "../../store/app"
 import { boardStore } from "../../store/board"
@@ -13,7 +15,7 @@ import {
   modeOptions, networkDescription, networkLabel, settingsPendingSecurity, settingsPendingSecurityChange,
   permissionOwnerDirectory, settingsPermissionModeIssue, settingsPermissionModeWriteIssue, presetOptions,
   refreshPermissionMode, retryPermissionModeWrite, sandboxDescription, sandboxOptions, securityOrigin,
-  settingsSecurityScope, securitySummary, selectSecurityScope, syncSettingsSecurityScopeToActive,
+  settingsSecurityForReset, settingsSecurityScope, securitySummary, selectSecurityScope, syncSettingsSecurityScopeToActive,
   sessionSecurityEligible, setNetworkAccess, setPermissionMode, setSandboxMode,
   setSecurityPreset, type SecurityScope,
 } from "../../services/permission-mode"
@@ -102,6 +104,34 @@ export function PermissionsSettingsGroup() {
   }
   let modeControl: HTMLDivElement | undefined
   let scopeControl: HTMLDivElement | undefined
+  let resetButton: HTMLButtonElement | undefined
+  let resetConfirmOpen = false
+  const confirmResetOverrides = async () => {
+    if (settingsPendingSecurity("preset") || resetConfirmOpen) return
+    const snapshot = settingsSecurityForReset() ?? security()
+    const authority = captureApiAuthority()
+    resetConfirmOpen = true
+    try {
+      const result = await showAppDialog({
+        kind: "warning",
+        title: t("permissions.security.reset_confirm_title"),
+        message: formatSecurityResetConfirmationMessage(snapshot),
+        cancel: true,
+        cancelLabel: t("common.cancel"),
+        okLabel: t("permissions.security.reset_confirm_ok"),
+        okTone: "danger",
+        openingGuard: () => isApiAuthorityCurrent(authority) && dialogStore.config.open,
+        returnFocusTarget: () => (resetButton?.isConnected ? resetButton : null),
+      })
+      if (!result.confirmed || !isApiAuthorityCurrent(authority)) return
+      setSecurityPreset(null, "settings")
+      queueMicrotask(() => {
+        if (resetButton?.isConnected) resetButton.focus({ preventScroll: true })
+      })
+    } finally {
+      resetConfirmOpen = false
+    }
+  }
   let recordsTrigger: HTMLElement | undefined
   let projectRow: HTMLDivElement | undefined
   let modeMounted = true
@@ -418,8 +448,18 @@ export function PermissionsSettingsGroup() {
           desc={securitySummary(security())}
           meta={settingsPendingSecurity() && t("common.saving")}
           actions={
-            <Button variant="outline" tone="neutral" size="sm" disabled={!!settingsPendingSecurity("preset")}
-              onClick={() => setSecurityPreset(null, "settings")}>
+            <Button
+              ref={(el: HTMLButtonElement) => {
+                resetButton = el
+              }}
+              variant="outline"
+              tone="neutral"
+              size="sm"
+              data-ui="permissions-security-reset"
+              aria-disabled={!!settingsPendingSecurity("preset") || undefined}
+              aria-busy={!!settingsPendingSecurity("preset") || undefined}
+              onClick={() => void confirmResetOverrides()}
+            >
               {t("permissions.security.reset")}
             </Button>
           }

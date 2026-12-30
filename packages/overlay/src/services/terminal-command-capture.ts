@@ -220,7 +220,7 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
         continue
       }
       if (trimmed && !/^[*•●]+$/.test(trimmed)) {
-        tracker.recordSubmittedCommand(extracted.command, Date.now(), extracted.prompt)
+        tracker.recordSubmittedCommand(extracted.command, Date.now(), extracted.prompt, extracted.identified)
       }
       resetInput()
       markOutputAt(endRow + 1, 0)
@@ -270,7 +270,7 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
         return
       }
       if (trimmed && !/^[*•●]+$/.test(trimmed)) {
-        tracker.recordSubmittedCommand(extracted.command, Date.now(), extracted.prompt)
+        tracker.recordSubmittedCommand(extracted.command, Date.now(), extracted.prompt, extracted.identified)
       }
     }
     resetInput()
@@ -393,7 +393,7 @@ export function captureTerminalCommands(term: Terminal, publish: (blocks: readon
       const trimmed = command.trim()
       pendingMenuEcho = trimmed ? { command: trimmed, startMarker: term.registerMarker(), buffered: "" } : undefined
       markOutput()
-      tracker.recordSubmittedCommand(command, Date.now(), currentPrompt())
+      tracker.recordSubmittedCommand(command, Date.now(), currentPrompt(), true)
       sync()
     },
     afterWrite() {

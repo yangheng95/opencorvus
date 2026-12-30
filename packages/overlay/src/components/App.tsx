@@ -466,12 +466,25 @@ export function App(props: AppProps) {
                                     </div>
                                     <div class="chat-home-composition" id="chatHomeComposition">
                                       <div id="solidChatHomePromptMount" />
-                                      <div id="solidChatComposer">
-                                        <Show when={props.primarySurface() === "conversation"}>
-                                          <ProjectMemoryBanner />
-                                        </Show>
-                                        {props.composer(composerGoalAction, renderGoalHud)}
-                                      </div>
+                                      <Show
+                                        when={props.conversationItem()?.archived === undefined}
+                                        fallback={
+                                          <div
+                                            id="solidChatComposer"
+                                            class="chat-composer-stack chat-composer-stack--archived"
+                                            aria-describedby="archivedWorkNoticeMessage"
+                                          >
+                                            <FloatingStatusHud variant="composer" goalHud={renderGoalHud} />
+                                          </div>
+                                        }
+                                      >
+                                        <div id="solidChatComposer">
+                                          <Show when={props.primarySurface() === "conversation"}>
+                                            <ProjectMemoryBanner />
+                                          </Show>
+                                          {props.composer(composerGoalAction, renderGoalHud)}
+                                        </div>
+                                      </Show>
                                       <div id="solidChatHomeAfterMount" />
                                     </div>
                                   </div>

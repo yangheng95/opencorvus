@@ -5,6 +5,7 @@ export const TERMINAL_BLOCK_OUTPUT_LIMIT = 8_000
 export interface TerminalCommandBlock {
   id: string
   command: string
+  commandIdentified?: boolean
   output: string
   startedAt: number
   finishedAt?: number
@@ -41,11 +42,19 @@ export function parseOscShellMarker(oscNumber: 133 | 633, data: string): OscShel
   }
 }
 
+function looksLikeUnstrippedPromptPrefix(text: string): boolean {
+  return (
+    /^PS\s+(?:[A-Za-z]:\\|\/)/i.test(text) ||
+    /^[A-Za-z]:\\[^\s]*[\\/]/i.test(text) ||
+    /^[^\s@\r\n]+@[^\s:\r\n]+:/.test(text)
+  )
+}
+
 export function extractSubmittedCommandAndPrompt(
   rawCommand: string,
   observedPrompt = "",
   options: { stripReflowPromptTail?: boolean } = {},
-): { command: string; prompt: string } {
+): { command: string; prompt: string; identified: boolean } {
   const stripPromptTail = (candidate: string, promptText: string): string => {
     const trimmed = candidate.trim()
     if (!options.stripReflowPromptTail || !promptText.trimEnd().endsWith(">")) return trimmed
@@ -65,6 +74,7 @@ export function extractSubmittedCommandAndPrompt(
       return {
         command: stripPromptTail(rawCommand.slice(observedPrompt.length), observedPrompt),
         prompt: observedPrompt,
+        identified: true,
       }
     }
     const trimmedPrompt = observedPrompt.trim()
@@ -72,23 +82,30 @@ export function extractSubmittedCommandAndPrompt(
       return {
         command: stripPromptTail(normalized.slice(trimmedPrompt.length), observedPrompt),
         prompt: observedPrompt,
+        identified: true,
       }
     }
     for (const pattern of promptPatterns) {
       const match = pattern.exec(normalized)
       if (match) {
-        return { command: stripPromptTail(match[2]!, match[1]!), prompt: match[1]! }
+        return { command: stripPromptTail(match[2]!, match[1]!), prompt: match[1]!, identified: true }
       }
     }
-    return { command: stripPromptTail(rawCommand, observedPrompt), prompt: observedPrompt }
+    const fallback = stripPromptTail(rawCommand, observedPrompt)
+    return {
+      command: fallback,
+      prompt: observedPrompt,
+      identified: !looksLikeUnstrippedPromptPrefix(fallback),
+    }
   }
   for (const pattern of promptPatterns) {
     const match = pattern.exec(normalized)
     if (match) {
-      return { command: stripPromptTail(match[2]!, match[1]!), prompt: match[1]! }
+      return { command: stripPromptTail(match[2]!, match[1]!), prompt: match[1]!, identified: true }
     }
   }
-  return { command: rawCommand.trim(), prompt: "" }
+  const trimmed = rawCommand.trim()
+  return { command: trimmed, prompt: "", identified: !looksLikeUnstrippedPromptPrefix(trimmed) }
 }
 
 function isStandalonePathPrompt(line: string): boolean {
@@ -144,20 +161,20 @@ export function createCommandBlockTracker(options: { maxBlocks?: number; maxOutp
     submittedPrompt = ""
   }
 
-  function start(command: string, source: TerminalCommandBlock["source"], now: number) {
+  function start(command: string, source: TerminalCommandBlock["source"], now: number, commandIdentified = true) {
     if (!command.trim()) return
     finish(null, now)
     blocks = [
-      { id: String(++nextID), command: command.trim(), output: "", startedAt: now, status: "running", source },
+      { id: String(++nextID), command: command.trim(), commandIdentified, output: "", startedAt: now, status: "running", source },
       ...blocks.slice(0, maxBlocks - 1),
     ]
   }
 
   return {
-    recordSubmittedCommand(command: string, now = Date.now(), prompt = "") {
+    recordSubmittedCommand(command: string, now = Date.now(), prompt = "", identified?: boolean) {
       const extracted = extractSubmittedCommandAndPrompt(command, prompt)
       if (!extracted.command) return
-      start(extracted.command, "submitted", now)
+      start(extracted.command, "submitted", now, identified ?? extracted.identified)
       submittedPrompt = extracted.prompt
     },
     handleOscMarker(marker: OscShellMarker | null, now = Date.now()) {
@@ -170,9 +187,16 @@ export function createCommandBlockTracker(options: { maxBlocks?: number; maxOutp
           const block = active()
           if (block?.source === "submitted") {
             // Replace the provisional echo at the actual execution boundary.
-            update({ ...block, command: pendingCommand || block.command, output: "", source: "osc", startedAt: now })
+            update({
+              ...block,
+              command: pendingCommand || block.command,
+              commandIdentified: Boolean(pendingCommand) || block.commandIdentified !== false,
+              output: "",
+              source: "osc",
+              startedAt: now,
+            })
           } else {
-            start(pendingCommand, "osc", now)
+            start(pendingCommand, "osc", now, true)
           }
           pendingCommand = ""
           return
