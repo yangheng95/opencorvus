@@ -572,6 +572,8 @@
   grid-template-columns: minmax(calc(160px * var(--ui-scale)), auto) minmax(0, 1fr);
   gap: var(--ui-gap-lg);
   align-items: center;
+  padding: var(--ui-gap-lg) 0;
+  border-bottom: var(--oc-border-width) solid var(--border);
 }
 
 @container settings-content (max-width: 520px) {
@@ -584,9 +586,6 @@
     gap: var(--ui-gap-xs);
     align-items: start;
   }
-}
-  padding: var(--ui-gap-lg) 0;
-  border-bottom: var(--oc-border-width) solid var(--border);
 }
 
 .expert-squad-overview-list > div:last-child {

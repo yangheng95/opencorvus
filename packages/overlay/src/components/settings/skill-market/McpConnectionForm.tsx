@@ -78,6 +78,7 @@ export function McpConnectionForm(input: { model: McpModel; editing: () => boole
           }}
           type="text"
           data-ui="mcp-add-name"
+          aria-label={t("mcp.name")}
           autocomplete="off"
           autocapitalize="off"
           disabled={staticCredential()}
@@ -98,7 +99,7 @@ export function McpConnectionForm(input: { model: McpModel; editing: () => boole
           )}
         </Show>
         <Show when={mcpForm().name.trim() && mcpForm().name !== mcpForm().name.trim()}>
-          <TextField.Description>{t("mcp.name")} · <bdi>{mcpForm().name.trim()}</bdi></TextField.Description>
+          <TextField.Description>{t("mcp.name_whitespace_hint")} <bdi>{mcpForm().name.trim()}</bdi></TextField.Description>
         </Show>
       </TextField.Root>
       <TextField.Root>

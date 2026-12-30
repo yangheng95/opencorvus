@@ -9370,15 +9370,16 @@ The add-server draft belongs to the selected project and connection. An
 accepted add reply clears the form when it still matches the submitted draft.
 The Add MCP disclosure exposes its expanded state and links to the mounted
 form. Opening focuses the name input while the project, connection and initiating
-focus remain current. Collapsing the disclosure or switching settings tabs
-retains the in-memory draft. Cancel and Escape return focus to the disclosure
-and discard the complete draft, including credentials. A confirmed save
+focus remain current. Collapsing the disclosure, pressing Escape or switching
+settings tabs retains an edited in-memory draft. Escape returns focus to the
+opening control. Cancel discards the complete draft, including credentials,
+and returns focus to the opener. A confirmed save
 retires only the submitted form revision, even after tab departure. While a
 connection action is pending, the disclosure stays focusable and reports its
 unavailable state.
-The form submits the authored name verbatim. When the name has leading or
-trailing whitespace, the field explains that those characters will be saved
-and describes the current Chat and Work assignment requirement.
+The form trims leading and trailing whitespace for duplicate checks, submission
+and assignment references. The editor retains the authored draft and previews
+the name that will be saved when trimming changes a nonblank name.
 A configuration projection error keeps the submitted draft and explains why
 the reference would change the requested name or settings.
 Later edits remain in the form with a separate acknowledgment of the submitted
