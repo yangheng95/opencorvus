@@ -1,0 +1,96 @@
+# Round 26 (Slices CI & CJ): Astra Real-Machine Audit and Remediation
+
+- **Status**: Completed
+- **Date**: 2026-12-30
+- **Owner**: Antigravity + Astra (`gpt-6.3-astra`, `xhigh`)
+- **Delivery Commits**:
+  - Backend (`CI-01`..`CI-03`, `CJ-02` backend + positive tests): `778045de0`
+  - Clean-`HEAD` OpenAPI 3.1.1 & JavaScript SDK sync: `96095548b`
+  - Overlay Desktop Web UI (`CJ-01`..`CJ-11` + pure-logic tests): `780618496`
+- **Audit Scope**:
+  - **Slice CI** (Backend): Multi-agent Tasks / Missions / Subagents / Mailbox & Cold-Crash Recovery, Security/Path/Permissions, `run_script` / `apply_patch` / `webfetch` / Hooks / Squads, Non-Matrix Channels / Gateway / Server-Sent Events (SSE) / Command-Line Interface (CLI) / Software Development Kit (SDK) / OpenAPI 3.1.1 (isolated ports `19841` / `19843` / `19845`).
+  - **Slice CJ** (Desktop Web User Interface): Visible headed Chrome desktop verification (`headless: false`, Node.js Playwright, `--force-device-scale-factor=1`, byte-verified `servedBundle === distBundle`, isolated ports `19842` / `19844`) across Populated Mailbox & Mission/Task Lifecycle, Failed-Turn Retry & Conflict Rewind, Office/ZIP/Media & Interactive Artifacts, Explorer/Editor/Git/Terminal, and Deep Settings CRUD.
+
+## Recall
+
+### User Request
+> 继续指挥astra实机测试opencorvus harness中的破碎感，矛盾感，和任何历史债，并根据你的知识和调查直接对源码进行优化
+
+### Hard Constraints (`AGENTS.md`)
+- Work directly in shared `D:\myhexin-local\opencorvus` on branch `main`; preserve all concurrent sibling dirty files untouched (`packages/channel-runtime/src/adapters/matrix.ts`, `packages/opencorvus/src/server/routes/experimental.ts`, `packages/opencorvus/src/server/routes/vcs.ts`, `packages/overlay/src/i18n/en-US.json`, `packages/overlay/src/i18n/zh-CN.json`, `specs/README.md`, `specs/records/2026-12/README.md`, `.json`).
+- Never use `git reset`, `git clean`, `git rebase`, `--force`, or `--no-verify`; never create unauthorized branches or worktrees; never touch port `7878` or user-owned processes.
+- Single-source root-cause fixes only: zero fallbacks, legacy compatibility shims, shadow state, synthetic messages, or non-streaming Large Language Model (LLM) calls.
+- Focused positive contract tests only; zero negative-only tests; zero UI automated tests.
+- Real visual UI verification via visible headed Chrome (`headless: false`, Node.js Playwright, `--force-device-scale-factor=1`, byte-verified `servedBundle === distBundle`) and manual high-resolution inspection of every verification screenshot via `read_file`.
+- Sync clean-`HEAD` OpenAPI 3.1.1 (`packages/sdk/openapi.json`), JavaScript SDK (`packages/sdk/js/src/gen/**`), and bilingual API reference (`packages/web/src/content/docs/{,zh-cn/}reference/api.mdx`) because backend OpenAPI schemas change (`CI-02`, `CI-03`, `CJ-02`).
+
+### Read-Only Astra Audit Summary & Reviewed Evidence
+- **Slice CI** (`scratch/slice-ci/final-report.md`, `teardown.json`):
+  - 345 streaming mock model calls (`0` non-streaming calls), real multi-agent Mission → Task → worktree builder + subagent cold-crash (`taskkill /F`) recovery passed, SQLite `integrity_check = ok`, `0` foreign-key violations, `0` dangling leases, `0` surviving listeners on `19841`/`19843`/`19845`.
+  - Confirmed 2 `[CLEAN]` findings (`CI-01`, `CI-02`).
+- **Live Server Security/Contract Incident (`CI-03`)**:
+  - During Slice CJ setup, a percent-encoded Windows path (`C%3A%5CUsers%5C...%5Cslice-cj%5Cproject-alpha`) sent in `x-opencorvus-directory` bypassed absolute-path validation; `http-app.ts:227` resolved it against server `process.cwd()`, and `prepareTaskCreateDirectory` (`task-create-preflight.ts:63-64`) executed `mkdir` + `Project.initGit` inside `D:\myhexin-local\opencorvus\packages\opencorvus\`. The rogue untracked directory was removed cleanly after Slice CJ exited.
+- **Slice CJ** (`scratch/slice-cj/final-report.md`, `teardown.json`):
+  - 386 visually inspected screenshots across EN/ZH, Light/Dark, 80%–150% zoom, 201 streaming mock model calls (`0` non-streaming), both production builds byte-verified, `0` surviving listeners on `19842`/`19844`.
+  - Confirmed 11 `[CLEAN]` findings (`CJ-01`..`CJ-11`), all defect screenshots manually re-verified at high resolution (`385-tab-new.png`, `386-esc-new.png`, `115-mixed.png`, `118-zh-skipped.png`, `315-counts.png`, `246-failure.png`, `260-error-still.png`, `261-above-fold.png`, `383-focus.png`, `323-zh-infra.png`, `341-scrollbars.png`, `342-board-zh150.png`, `378-sidebar.png`, `235-history-en.png`, `142-dupe.png`, `180-exited.png`).
+  - Excluded non-confirmed observation: one-off cold dark-mode `brief.docx` first-paint spacing (did not reproduce on subsequent mounts / fresh build; root cause unproven).
+
+## Root-Cause Analysis & Single-Source Fix Plan
+
+### Backend (`packages/opencorvus/`)
+
+| ID | Severity | Symptom | Root Cause | Single-Source Fix |
+|---|---|---|---|---|
+| **CI-01** | P2 | `webfetch` repeats nested HTML table cell values 3× and fabricates extra rows/columns in Markdown output. | `packages/opencorvus/src/tool/webfetch.ts:78-137` uses `table.querySelectorAll("tr")` and `tr.querySelectorAll("th, td")`, pulling nested-table rows/cells into the outer grid while `cell.textContent` also includes them. | Traverse only rows directly owned by `table` (direct `<tr>` or direct `<thead>`/`<tbody>`/`<tfoot>` → direct `<tr>`) and direct `<th>`/`<td>` cells; extract cell text via a recursive helper inserting spaces across block/table-cell boundaries so nested tables render cleanly once inside their parent cell. |
+| **CI-02** | P2 | 4 optional-JSON-body routes emit OpenAPI 3.0 `nullable: true` inside an OpenAPI 3.1.1 spec, causing `@opencorvus-ai/sdk` to drop `\| null` on `mission.dispatch` `variant`. | `mission.ts:401`, `mailbox.ts:113`, `session/lifecycle.ts:652`, `session/lifecycle.ts:751` call `z.toJSONSchema(Schema, { target: "openapi-3.0" })`. | Export `optionalJsonRequestBody(schema)` from `packages/opencorvus/src/server/validator.ts` using OpenAPI 3.1.1 JSON Schema (`z.toJSONSchema(schema, { io: "input" })` with `$schema` stripped) and adopt it in all 4 routes; regenerate OpenAPI, JS SDK, and bilingual API docs from clean `HEAD`. |
+| **CI-03** | P1 | Relative or percent-encoded `?directory=` / `x-opencorvus-directory` resolves against server `process.cwd()` and `mkdir`s/`git init`s rogue directories inside the server CWD. | `packages/opencorvus/src/server/http-app.ts:215,227` and `routes/attachment.ts:127` pass raw selectors into `Filesystem.resolve()` without enforcing absolute paths; `prepareTaskCreateDirectory` (`task-create-preflight.ts:63-64`) creates/inits whatever resolved path it receives. | Add `"relative-path"` to `Filesystem.InvalidDirectoryError` (`filesystem.ts:110-118`, already mapped to HTTP 400 and OpenAPI 400 on every project route). Export `resolveRequestProjectDirectory(raw)` from `server/directory.ts` enforcing absolute paths (after `~` expansion & cross-OS checks, with explicit hint when percent-encoded `%XX` is detected). Use it in `http-app.ts` and `routes/attachment.ts`, plus defense-in-depth `path.isAbsolute` guard in `prepareTaskCreateDirectory`. |
+| **CJ-02 (backend)** | P2 | Rewind preview conflates live external file modifications with missing backups, prompting misleading "> 10 MiB backup gap" warnings. | `snapshot/checkpoint.ts:661-668` returns an untyped `{ status: "skipped" }` for both broken checkpoint chains and externally changed files; `session/rewind.ts:418-451` collapses both into `skippedFiles` and `completeness: "partial"`. | Preserve typed `RevertSkipReason = "external_change" \| "backup_incomplete"` through `evaluateRevertChain`, `inspectRevertEligibility`, `revertFiles`, and `SessionRewind.ResultSchema` (`skippedFileDetails` + `coverageIncomplete`), including them in `previewToken` hashing. |
+
+### Desktop Web UI (`packages/overlay/`)
+
+| ID | Severity | Symptom | Root Cause | Single-Source Fix |
+|---|---|---|---|---|
+| **CJ-01** | P2 | `Tab` escapes Presentation keyboard help onto the outer toolbar Copy button; pressing `Escape` then closes the expanded workspace leaving help stranded inline. | `utils/top-layer.ts:215-242` capture-phase `Tab` wraps from `.r-overlay-content` (last workspace tabbable) to the outer toolbar before `PresentationArtifact.tsx:173` runs; `Escape` on toolbar then triggers `onEscapeBubble`. | Support nested `[data-workspace-submodal="true"]` focus ownership inside `openArtifactWorkspace` (`top-layer.ts`) so `Tab` stays trapped within the active submodal and `Escape` dismisses the submodal first (returning focus to the deck host, then next `Escape` closes the workspace and restores focus to the expand control). Mark `.r-overlay-help` accordingly in `PresentationArtifact.tsx`. |
+| **CJ-02 (UI)** | P2 | Rewind confirmation shows "> 10 MiB backup gap" warning for externally modified files, even when only Fork is possible. | `services/rewind.ts:240-258` unconditionally appends `rewind.turn.partial_warning` whenever `completeness === "partial"`. | Render per-file typed skip reasons (`external_change` vs `backup_incomplete`), explain that externally modified files remain untouched on disk (and in fork-only mode state that forking only branches the conversation without touching disk files), and show backup-gap warnings only when actual coverage gaps (`coverageIncomplete`, `evictedCount`, `uncheckpointedFiles`, or `backup_incomplete`) exist. |
+| **CJ-03** | P2 | Archived Mailbox tab displays global Inbox unread count ("7 unread") in its selection toolbar alongside "Archived (1)". | `MailboxPanel.tsx:152-158` renders global `counts().unread` unqualified across both Inbox and Archived tabs. | Extract `formatMailboxToolbarSummary` showing selection count when items are selected, explicit Inbox unread/caught-up text on the active tab, and actual archived count (`mailbox.archived_count`) on the Archived tab. |
+| **CJ-04** | P2 | Provider excluded by `enabled_providers` allowlist displays "API key status unavailable" and "—" models until Test fails with "Disabled", with no explanation or clear policy control; saving edits reverts back to "API key status unavailable". | `providers/model.ts:193-205,332-345` ignores `enabled_providers`, `provider-connections.ts:385-392` only removes `disabled_providers`, and `views.tsx:459-471` keeps Test enabled while hiding configured model count behind missing loaded catalog entry. | Add single-source `providerPolicyExclusion(providerID, config)` covering both `disabled_providers` and `enabled_providers`. Project "Disabled" status immediately (including after edit/save), show configured model count instead of "—", avoid misleading "API key status unavailable" placeholder, disable Test while excluded, explain the controlling allowlist/denylist on the card, and offer an explicit opt-in "Allow in configuration" / "Enable in configuration" action without silently widening policy on save. |
+| **CJ-05** | P2 | Dropping an invalid skill archive (`bad.zip`) while scrolled renders the error off-screen at the top of Skill Library. | `skill-controller.ts:445-446` reports drop errors with default `origin: "panel"` mounted above Skill Search, and `PanelFeedback.tsx:18` skips `scrollIntoView` for `"panel"`. | Add `"skill-drop"` notice origin, mount `<PanelFeedback model={input.model} location="skill-drop" />` immediately beside `.skill-drop-zone` in `InstalledSkills.tsx`, route drop errors/notices to `"skill-drop"`, and let `PanelFeedback` scroll it into view after confirmation closes. |
+| **CJ-06** | P2 | Pressing `Escape` from expanded `routes.pptx` drops focus to `BODY`; next `Tab` lands on greyed-out Next button on last slide. | `FileEditorPane.header.tsx:218-222` lacks `data-ui="file-editor-expand"` and direct ref; `FileEditorPane.preview-navigation.ts:56-61` only restores focus when `readerFrame.contains(active)` (false when `active === document.body`); `top-layer.ts:198-201` discards openers inside `element`. | Wire direct `expandTrigger` ref + `data-ui="file-editor-expand"` on the Expand button, restore focus after close whenever focus settled on `body`/`documentElement` or inside `readerFrame` (preserving deliberate external focus moves), and retain in-frame openers in `top-layer.ts` when closing workspaces. |
+| **CJ-07** | P3 | Chinese Mailbox preview displays raw English `"Provider cj returned HTTP 500..."` for `session.error` items. | `utils/mailbox-presentation.ts:34-54` has no `session.error` branch, falling through to raw body preview instead of reusing `card.provider_http_error`. | Extract `parseProviderHttpErrorMessage` in `utils/assistant-error-display.ts` and map `session.error` in `mailbox-presentation.ts` to localized `card.provider_http_error` (or `common.error`) summary while preserving the verbatim diagnostic body in expanded `detail`. |
+| **CJ-08** | P3 | Mission Board at 1024×760 / 150% stacks 3 independent horizontal scrollbars and clips View switcher, Refresh, and Completed. | `styles/surfaces/mission-board.01-board.css:291-331` forces `flex-wrap: nowrap; overflow-x: auto` with `flex-shrink: 0` on `.mission-board__controls` and `.mission-board__status-navigation` under `@media (max-height: 820px)`. | Remove horizontal scrollbars and `nowrap` overrides from controls and status navigation on short viewports so both header strips wrap cleanly to available panel width, keeping View switcher + Refresh visible and reserving horizontal scrolling solely for `.mission-board__lanes`. |
+| **CJ-09** | P3 | Scheduled Automation detail clips Scope ("Selected projec…") and Workspace ("Current checko…") above `Run now`. | `styles/surfaces/automations.01-list-form.css:447-485` locks 3 fixed columns and `white-space: nowrap; text-overflow: ellipsis` on `.automation-metadata-grid strong`. | Use responsive auto-fit grid columns (`minmax(min(100%, calc(170px * var(--ui-scale))), 1fr)`) and allow all metadata values (`strong`) to wrap naturally (`white-space: normal; overflow-wrap: anywhere`) so full workspace context is always readable before `Run now`. |
+| **CJ-10** | P3 | Explorer duplicate-name Rename modal renders the exact same submit error twice (above and below input). | `components/AppDialogHost.tsx:186-190,232-235` prints `submitError()` in both `#appDialogBody` `<Feedback>` and `<TextField.ErrorMessage>`. | For input dialogs (`dialogStore.app.input === true`), render submit errors once inside the field error block (with expandable `submitErrorDetails` disclosure if present) and reserve the dialog-body `<Feedback>` for non-input dialogs. |
+| **CJ-11** | P3 | Terminal exit banner & toolbar say "Send … to chat" even though the action stages an editable composer draft. | `i18n/{en-US,zh-CN}.json` labels `terminal.send_output_to_chat`, `terminal.send_selection_to_chat`, and `terminal.send_command` with "Send / 发送". | Update labels to "Insert recent output into chat draft" / "将最近输出插入对话草稿" (and matching selection/command draft labels) while preserving the review-before-send draft flow. |
+
+## Verification Ledger (Completed)
+1. **Backend (`packages/opencorvus/`)**:
+   - `bun test --cwd packages/opencorvus test/round26-slices-ci-cj-remediation.test.ts test/round22-backend-astra-remediation.test.ts` — **15 pass, 0 fail** (106 assertions covering `CI-01`, `CI-02`, `CI-03`, `CJ-02` backend, and Round 22 directory/mailbox/session regressions).
+   - `bun run --cwd packages/opencorvus typecheck` — **PASS (0 errors)**.
+   - `bun run check:module-topology` — **PASS (0 static cycles, 0 server cycles, 11 clean imports)**.
+2. **Clean-`HEAD` OpenAPI 3.1.1, JavaScript SDK & Bilingual API Docs**:
+   - `bun scratch/sync-head-openapi.ts` + `bun scratch/sync-head-openapi-docs.ts` from treeish `778045de0` (`487` operations, `29` groups).
+   - Verified `packages/sdk/js/src/gen/types.gen.ts`:
+     - `MissionDispatchData.body.variant?: string | null` (`CI-02`)
+     - `InvalidDirectoryError.data.reason` includes `"relative-path"` (`CI-03`)
+     - `SessionRewindResponses[200]` exposes `coverageIncomplete?: boolean` and `skippedFileDetails?: Array<{ path: string; reason: "external_change" | "backup_incomplete" }>` (`CJ-02`).
+   - `bun run --cwd packages/sdk/js typecheck` — **PASS (0 errors)**.
+3. **Overlay (`packages/overlay/`)**:
+   - `bun test --cwd packages/overlay test/round26-slices-cj-remediation.test.ts` — **4 pass, 0 fail** (23 assertions covering `CJ-02`, `CJ-03`, `CJ-04`, `CJ-07`).
+   - `bun run --cwd packages/overlay check:i18n` — **PASS** (2 locales, 6125 top-level keys).
+   - `bun run --cwd packages/overlay check:css-tokens` — **PASS** (16049 references, 300 tokens, 138 stylesheets).
+   - `bun run --cwd packages/overlay typecheck` — **PASS (0 errors)**.
+   - `bun run --cwd packages/overlay build:vite` — **PASS**.
+4. **Visible Headed Chrome Visual Verification (16 High-Resolution Manually Inspected Screenshots)**:
+   - Node.js Playwright (`headless: false`, `executablePath: "C:/Program Files/Google/Chrome/Application/chrome.exe"`, `--force-device-scale-factor=1`), isolated ports `19846` / `19847`, byte-verified `servedBundle === distBundle`, `0` non-streaming LLM calls, `0` `pageerror`, `0` surviving listeners on `19841..19847`.
+   - Verified & manually inspected at high resolution:
+     - `01-cj01-presentation-help-tab.png`, `02-cj01-after-first-esc.png` (`CJ-01`: Tab stays inside help; 1st Esc closes help keeping expanded workspace; 2nd Esc closes workspace restoring Expand focus)
+     - `03-cj02-rewind-mixed-en.png`, `04-cj02-rewind-all-skipped-zh.png` (`CJ-02`: external-change reason shown in EN & ZH with zero misleading 10 MiB backup warning)
+     - `05-cj07-mailbox-session-error-zh.png` (`CJ-07` & `CJ-03`: localized Chinese `模型提供商 cj 返回 HTTP 500。` preview + verbatim diagnostic detail + `收件箱 · 4 条未读` toolbar label)
+     - `06-cj03-mailbox-archived-en.png` (`CJ-03`: Archived tab displays `1 archived` instead of active unread count)
+     - `07-cj04-provider-allowlist-en.png`, `08-cj04-provider-allowed.png` (`CJ-04`: `cjlab` immediately shows `Disabled`, `1 model`, policy placeholder, disabled `Test`, allowlist explanation + opt-in `Allow in config` action enabling the provider cleanly)
+     - `09-cj05-skill-drop-error-visible.png` (`CJ-05`: `bad.zip` drop error renders immediately below `Drop Skill Source` inside the visible 150% viewport)
+     - `10-cj09-automation-detail-150-en.png` (`CJ-09`: responsive 2-column grid at 150% EN displays full `Selected projects` and `Current checkout` with zero truncation)
+     - `11-cj08-mission-board-150-en.png`, `12-cj08-mission-board-150-zh.png` (`CJ-08`: Mission Board at 1024×760 150% with 306px sidebar visible has `controlsScroll = 0`, `statusScroll = 0`, full `List/Board`, `Refresh`, and `Completed` visible)
+     - `13-cj06-office-pptx-escape-focus.png` (`CJ-06`: exiting expanded `routes.pptx` on slide 4/4 restores focus directly to `[data-ui="file-editor-expand"]`)
+     - `14-cj10-rename-dupe-single-error.png` (`CJ-10`: duplicate Rename displays a single field alert + expandable `Details` disclosure, `0` duplicate body Feedback banners)
+     - `15-cj11-terminal-exit-draft-zh.png`, `16-cj11-terminal-exit-draft-en.png` (`CJ-11`: exit banner renders `将最近输出插入对话草稿` / `Insert recent output into chat draft` and stages output into editable composer draft).
