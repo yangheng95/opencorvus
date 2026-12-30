@@ -10,7 +10,7 @@
 // usage strip. `store/card-tree-stats.ts` owns the Solid-store projection,
 // while this file keeps the token/cost semantics independent of the DOM or Solid.
 
-import { formatCurrencyUSD, formatNumber } from "./i18n"
+import { formatCurrencyUSD, formatNumber, t } from "./i18n"
 import { compareTimelineOrderKeys } from "./timeline-order"
 
 export interface PromptUsage {
@@ -64,15 +64,21 @@ export function formatDetailedCostUSD(n: number): string {
   return formatCurrencyUSD(n, 0, USD_COST_DECIMAL_PLACES)
 }
 
-export function formatUsageSummaryCost(
-  summary: { costUSD: number; tokens: { total: number }; billing?: { pricedTokens: number; unpricedTokens: number } },
-  formatter: (value: number) => string,
-  unpricedLabel: string,
-): string {
-  if (summary.tokens.total > 0 && summary.billing && summary.billing.pricedTokens === 0) {
-    return unpricedLabel
-  }
-  return formatter(summary.costUSD)
+type UsageCostSummary = {
+  costUSD: number
+  tokens: { total: number }
+  billing: { pricedTokens: number; unknownTokens: number }
+}
+
+export function usageCostStatus(summary: UsageCostSummary): "amount" | "unknown" | "unpriced" {
+  if (summary.tokens.total === 0 || summary.billing.pricedTokens > 0) return "amount"
+  return summary.billing.unknownTokens > 0 ? "unknown" : "unpriced"
+}
+
+export function formatUsageSummaryCost(summary: UsageCostSummary, formatter: (value: number) => string): string {
+  const status = usageCostStatus(summary)
+  if (status === "amount") return formatter(summary.costUSD)
+  return t(status === "unknown" ? "usage.coverage_unknown" : "usage.coverage_unpriced")
 }
 
 /** Format a usage bucket's exact endpoints in the time zone of its report. */

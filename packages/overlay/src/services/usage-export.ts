@@ -1,4 +1,5 @@
 import type { UsageStatistics } from "@opencorvus-ai/sdk"
+import { usageCostStatus } from "../utils/format-usage"
 import { artifactCSV } from "./artifact-export"
 
 const USAGE_MODEL_CSV_COLUMNS = [
@@ -32,7 +33,7 @@ export function usageModelCSV(data: UsageModelReport, labels: UsageModelCSVLabel
       cacheRead: tokens.cacheRead,
       cacheWrite: tokens.cacheWrite,
       total: tokens.total,
-      costUSD: tokens.total > 0 && billing.pricedTokens === 0 ? "" : model.summary.costUSD,
+      costUSD: usageCostStatus(model.summary) === "amount" ? model.summary.costUSD : "",
       priced: billing.pricedTokens,
       unpriced: billing.unpricedTokens,
       unknown: billing.unknownTokens,

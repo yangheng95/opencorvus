@@ -3,6 +3,7 @@ import z from "zod"
 import { type LanguageModelUsage, type ProviderMetadata } from "ai"
 import { fn } from "@opencorvus-ai/util/fn"
 import type { Provider } from "@/provider/provider"
+import { isResponses } from "@/provider/protocol-resolver"
 import { iife } from "@/util/iife"
 import type { Message } from "./message"
 
@@ -59,7 +60,11 @@ export const getUsage = fn(
       apiProtocol === "openai-compatible" ||
       apiProtocol === "openai-chat" ||
       apiProtocol === "openai-chat-completions"
-    const hasOpenAiStyleRawUsage =
+    // Both protocols report total_tokens, but only Chat Completions uses
+    // prompt_tokens/completion_tokens. Check the actual Responses parents.
+    const hasResponsesUsage = rawUsage !== undefined && isResponses(input.model.api.protocol) &&
+      ("input_tokens" in rawUsage || "output_tokens" in rawUsage)
+    const hasChatUsage =
       rawUsage !== undefined &&
       !("total_input_tokens" in rawUsage) &&
       !("total_output_tokens" in rawUsage) &&
@@ -69,8 +74,9 @@ export const getUsage = fn(
         "total_tokens" in rawUsage)
     const rawOpenAiBaseMeasured =
       !emptyRawUsage &&
-      (!hasOpenAiStyleRawUsage ||
-        (validIntCount(rawUsage.prompt_tokens) && validIntCount(rawUsage.completion_tokens)))
+      (hasResponsesUsage
+        ? rawUsage.input_tokens === input.usage.inputTokens && rawUsage.output_tokens === input.usage.outputTokens
+        : !hasChatUsage || (validIntCount(rawUsage.prompt_tokens) && validIntCount(rawUsage.completion_tokens)))
     const rawTotalTokens = rawUsage && "total_tokens" in rawUsage ? rawUsage.total_tokens : undefined
     const rawTotalTokensValid = validOptionalCount(rawTotalTokens)
     const rawCountsValid =

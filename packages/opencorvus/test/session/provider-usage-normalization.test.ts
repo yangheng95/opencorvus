@@ -60,6 +60,28 @@ function usage(input?: Partial<LanguageModelUsage>): LanguageModelUsage {
 }
 
 describe("Provider-neutral usage normalization", () => {
+  test("Responses usage retains native measured counts and the request-time rate", () => {
+    const raw = {
+      input_tokens: 1000, output_tokens: 300, total_tokens: 1300,
+      input_tokens_details: { cached_tokens: 200, cache_write_tokens: 20 },
+      output_tokens_details: { reasoning_tokens: 80 },
+    }
+    for (const protocol of ["openai-responses", "open-responses"] as const) {
+      const priced = model({ available: true, protocol })
+      const measured = Session.getUsage({ model: priced, usage: usage({ raw }) })
+      expect(measured.billing).toEqual({ status: "priced" })
+      expect(measured.tokens.total).toBe(1300)
+      expect(measured.cost).toBeCloseTo(0.001425, 10)
+      expect(Session.getUsage({ model: model({ available: false, protocol }), usage: usage({ raw }) }).billing)
+        .toEqual({ status: "unpriced" })
+      for (const invalid of [{ input_tokens: 999 }, { output_tokens: -1 }, { total_tokens: 1200 }]) {
+        const uncertain = Session.getUsage({ model: priced, usage: usage({ raw: { ...raw, ...invalid } }) })
+        expect({ tokens: uncertain.tokens.total, status: uncertain.billing?.status ?? "unknown" })
+          .toEqual({ tokens: 1300, status: "unknown" })
+      }
+    }
+  })
+
   test("only uniform steps certify a single assistant billing status in either order", () => {
     const priced = Session.getUsage({ model: model({ available: true }), usage: usage() })
     const unpriced = Session.getUsage({ model: model({ available: false }), usage: usage() })
