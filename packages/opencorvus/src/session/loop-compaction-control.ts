@@ -148,7 +148,7 @@ export function compactionControlFailurePayload(
         error_data: data as CompactionFailurePayload[string],
       }
     }
-    if (name === "CompactionContinuationMissingError" || name === "APIError") {
+    if (name === "CompactionContinuationMissingError" || name === "APIError" || name === "ContextOverflowError") {
       return {
         error_name: name,
         error_message: data.message,
@@ -416,6 +416,10 @@ export function summaryControlFailure(control: SessionControl.Record) {
   if (error_name === Message.APIError.name) {
     const parsed = Message.APIError.Schema.shape.data.safeParse(error_data)
     if (parsed.success) return new Message.APIError(parsed.data)
+  }
+  if (error_name === Message.ContextOverflowError.name) {
+    const parsed = Message.ContextOverflowError.Schema.shape.data.safeParse(error_data)
+    if (parsed.success) return new Message.ContextOverflowError(parsed.data)
   }
   if (error_name === Provider.ModelNotFoundError.name) {
     const parsed = Provider.ModelNotFoundError.Schema.shape.data.safeParse(error_data)

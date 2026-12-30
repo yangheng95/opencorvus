@@ -1,4 +1,4 @@
-import { unicodeCaseInsensitiveGlob } from "@opencorvus-ai/util/unicode-search"
+import { unicodeCaseInsensitiveGlob, unicodeCaseInsensitiveIncludes } from "@opencorvus-ai/util/unicode-search"
 import { canonicalForkSearchPattern } from "@/session/fork-search"
 import { computeTitleDisambiguators, matchTitleDisambiguatorIDs } from "@/session/title-disambiguator"
 import { EngineTaskTable } from "@/engine/engine.sql"
@@ -131,11 +131,10 @@ function matchOrdinalChatIDs(
     group.push(row)
     byTitle.set(label, group)
   }
-  const needle = parsed.titleQuery.toLowerCase()
   const matched: string[] = []
   for (const [label, group] of byTitle) {
     if (group.length < 2) continue
-    if (!label.toLowerCase().includes(needle)) continue
+    if (!unicodeCaseInsensitiveIncludes(label, parsed.titleQuery)) continue
     group.sort((left, right) => {
       const earlier = left.created - right.created
       return earlier || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0)

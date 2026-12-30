@@ -13,6 +13,7 @@ import { mapBounded } from "@/util/queue"
 import { Scheduler } from "@/scheduler"
 import { Log } from "@/util/log"
 import { MissingModelConfigError } from "@/config/model-resolution-error"
+import { DeclarativeHooks } from "@/hooks"
 import { Provider } from "@/provider/provider"
 import {
   runWithInitializedIndependentProject,
@@ -139,11 +140,14 @@ async function deliverConversation(
   }
 }
 
-type GoalModelBlockReason = "model_not_configured" | "model_unavailable"
+type GoalModelBlockReason = "model_not_configured" | "model_unavailable" | "policy_hook_blocked"
 
 function modelBlockReason(error: unknown): GoalModelBlockReason | undefined {
   if (MissingModelConfigError.isInstance(error) && error.data.agent) return "model_not_configured"
   if (Provider.ModelNotFoundError.isInstance(error)) return "model_unavailable"
+  if (error instanceof DeclarativeHooks.DeclarativeHookBlockedError && error.causeClass === "policy") {
+    return "policy_hook_blocked"
+  }
 }
 
 function recordGoalBlock(owner: GoalOwner, goal: ContinuousGoalView, reason: string, error?: unknown) {

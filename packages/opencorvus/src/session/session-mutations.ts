@@ -86,13 +86,19 @@ export const setArchived = fn(
       if (!archiveChanged && !titleChanged) {
         return fromRow(existing)
       }
-      const effectiveTimeArchived = wasArchived && nextArchived ? existing.time_archived : input.time
+      const now = Date.now()
+      const effectiveTimeArchived =
+        wasArchived && nextArchived
+          ? existing.time_archived
+          : nextArchived
+            ? Math.max(now, existing.time_updated + 1)
+            : null
       const row = db
         .update(SessionTable)
         .set({
           ...(input.title !== undefined ? { title: input.title } : {}),
           time_archived: effectiveTimeArchived,
-          time_updated: Date.now(),
+          time_updated: effectiveTimeArchived ?? now,
         })
         .where(eq(SessionTable.id, input.sessionID))
         .returning()

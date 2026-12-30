@@ -328,7 +328,7 @@ async function resolveModelLimitsForSession(input: {
   if (!providerID || !modelID) {
     for (let i = input.messages.length - 1; i >= 0; i -= 1) {
       const info = input.messages[i]!.info
-      if (info.role === "assistant" && info.summary !== true && info.providerID && info.modelID) {
+      if (isOrdinaryAssistantInfo(info) && info.providerID && info.modelID) {
         providerID = info.providerID
         modelID = info.modelID
         break

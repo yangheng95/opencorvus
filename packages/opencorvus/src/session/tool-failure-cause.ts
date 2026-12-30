@@ -297,19 +297,29 @@ export function toolFailureCauseFromUnknown(input: {
     }
   }
 
+  const hookProjected =
+    error instanceof Error &&
+    error.name === "DeclarativeHookBlockedError" &&
+    "toObject" in error &&
+    typeof (error as { toObject?: unknown }).toObject === "function"
+      ? (error as { toObject: () => { data: { message: string; [key: string]: unknown } } }).toObject()
+      : undefined
   const details =
-    error instanceof NamedError
-      ? error.toObject().data
-      : error instanceof TextDecodingError
-        ? { code: error.code, encoding: error.encoding }
-        : undefined
+    hookProjected
+      ? hookProjected.data
+      : error instanceof NamedError
+        ? error.toObject().data
+        : error instanceof TextDecodingError
+          ? { code: error.code, encoding: error.encoding }
+          : undefined
   const { message: _message, ...metadata } = isRecord(details) ? details : {}
   const data = Object.keys(metadata).length ? { ...input.data, canonical_error_metadata: metadata } : input.data
   const name = error instanceof Error ? error.name || classification : typeof error === "string" ? classification : "NonError"
+  const rawMessage = hookProjected ? hookProjected.data.message : toolFailureText(error)
   return {
     kind: input.kind ?? classification,
     name,
-    message: failureMessage(toolFailureText(error), name),
+    message: failureMessage(rawMessage, name),
     originSite,
     classification,
     ...(data ? { data: redactToolDiagnosticValue(data) } : {}),

@@ -614,7 +614,9 @@ export function createCompactionTranscript(
     const parts =
       CompactionHandoff.isCheckpoint(msg)
         ? Message.compactionContinuationTextParts(msg.parts)
-        : msg.parts
+        : info.role === "assistant" && CompactionHandoff.isRejectedAttemptMessage(info)
+          ? []
+          : msg.parts
     for (const { part, index } of indexedUserParts(parts)) {
       // A content URL alone cannot distinguish repeated uploads in a folded turn.
       if (info.role === "user" && index !== undefined) {
