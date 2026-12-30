@@ -4,6 +4,7 @@ import {
   supersedePendingWorkspaceSelection,
   activeDirectory,
   openGlobalChatLauncher,
+  isMissingProjectDirectoryError,
   applyDirectory,
 } from "../services/workspace"
 import {
@@ -14,6 +15,8 @@ import {
   apiJson,
 } from "../services/api"
 import { closeConfigDialog } from "../services/config-dialog-control"
+import { appStore } from "../store/app"
+import { t } from "../utils/i18n"
 import { boardStore, setSelectedSource, clearBoard, setBoardStore, activeTaskID } from "../store/board"
 import {
   primaryWorkspaceSurface,
@@ -33,8 +36,9 @@ import { selectConversationSession } from "../services/conversation-session"
 import { type AutomationRunSession } from "../services/automations"
 import { composerDraftText, setComposerDraft } from "../services/composer-draft"
 import { runMainAsync, runUserNavigation } from "./diagnostics"
-import { rememberProjectComposerIntent } from "../services/project-composer-preferences"
+import { projectComposerIntent, rememberProjectComposerIntent } from "../services/project-composer-preferences"
 import {
+  composerWorkspaceLocation,
   pushWorkspaceLocation,
   replaceWorkspaceLocation,
   withWorkspaceHistoryNavigation,
@@ -70,6 +74,50 @@ async function revealCurrentConversationFromBoard(
   assertUserNavigationCurrent(selectionEpoch)
   if (primaryWorkspaceSurface() !== "conversation") setPrimaryWorkspaceSurface("conversation")
   pushWorkspaceLocation(location)
+}
+
+export async function selectWorkLedgerProject(
+  directory: string,
+  dismissSettings: WorkspaceSettingsDismissal = closeConfigDialog,
+): Promise<void> {
+  const focusOrigin = document.activeElement
+  const authority = captureApiAuthority()
+  const projectDirectory = directory.trim()
+  if (!projectDirectory) throw new Error(t("project.new_chat_missing_directory"))
+  // Reserve the same intent as Task/Session navigation before reading the path.
+  const admission = await requestWorkspaceSelection(undefined, async () => {
+    if (!appStore.connected) return
+    try {
+      await apiJson(`path?${new URLSearchParams({ directory: projectDirectory })}`, { authority })
+    } catch (error) {
+      if (isMissingProjectDirectoryError(error, projectDirectory)) {
+        throw new Error(`${t("cwd.path_missing")}: ${projectDirectory}`, { cause: error })
+      }
+      throw error
+    }
+  })
+  if (admission.kind === "unchanged") return
+  await dismissSettings(admission.epoch)
+  assertApiAuthorityCurrent(authority)
+  assertUserNavigationCurrent(admission.epoch)
+  const intent = projectComposerIntent(settingsStore.serverUrl, projectDirectory)
+  setComposerIntent(intent)
+  resetCenterWorkbenchToPrimaryPanel(
+    intent.conversationTarget === "mission" ? "mission" : "chat",
+    false,
+    projectDirectory,
+  )
+  const applied = await applyDirectory(projectDirectory, {
+    openProjectHome: true,
+    save: true,
+    restoreWorkspace: false,
+    selectionEpoch: admission.epoch,
+    authority,
+  })
+  if (!applied || !isApiAuthorityCurrent(authority)) return
+  assertUserNavigationCurrent(admission.epoch)
+  bumpWorkspaceEpoch()
+  focusComposerInput(focusOrigin)
 }
 
 export async function selectTaskWithUILifecycle(
@@ -301,7 +349,7 @@ export async function handleComposerIntentChangeWithEpoch(intent: ComposerIntent
   await applyComposerIntent(intent, admission.epoch, focusOrigin, authority, admission.retainedProjectFiles)
   assertApiAuthorityCurrent(authority)
   assertUserNavigationCurrent(admission.epoch)
-  if (!activeDirectory()) replaceWorkspaceLocation({ kind: "launcher", ...intent })
+  replaceWorkspaceLocation(composerWorkspaceLocation(activeDirectory(), intent))
   return admission.epoch
 }
 
@@ -320,12 +368,15 @@ export async function openGlobalComposer(
   try {
     await dismissSettings(admission.epoch)
     assertApiAuthorityCurrent(authority)
+    assertUserNavigationCurrent(admission.epoch)
+    const location = composerWorkspaceLocation("", intent)
+    pushWorkspaceLocation(location)
     await openGlobalChatLauncher(admission.epoch)
     assertApiAuthorityCurrent(authority)
     await applyComposerIntent(intent, admission.epoch, focusOrigin, authority)
     assertApiAuthorityCurrent(authority)
     assertUserNavigationCurrent(admission.epoch)
-    replaceWorkspaceLocation({ kind: "launcher", ...intent })
+    replaceWorkspaceLocation(location)
   } catch (error) {
     if (!isApiAuthorityCurrent(authority) || !ownsWorkspaceSelection(admission.epoch)) return
     throw error
@@ -521,6 +572,10 @@ export async function restoreClientLocation(
       setRightDockVisible(false)
       setPrimaryWorkspaceSurface("space")
     })
+    return
+  }
+  if (location.kind === "project") {
+    await selectWorkLedgerProject(location.directory, replaySettingsDismissal(ownsReplay))
     return
   }
   if (location.kind === "launcher") {

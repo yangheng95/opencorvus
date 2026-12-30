@@ -144,10 +144,10 @@ function enterEmptyWorkspace(options: EnterEmptyWorkspaceOptions = {}): void {
   })
 }
 
-export function clearSelectedWorkItem(): void {
+export function clearSelectedWorkItem(projectHome?: string): void {
   batch(() => {
     clearConversationRuntime("project-selection")
-    setSelectedSource(null)
+    setSelectedSource(null, projectHome)
     setBoardStore({
       board: null,
       loading: false,

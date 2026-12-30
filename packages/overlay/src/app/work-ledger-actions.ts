@@ -58,9 +58,10 @@ import {
 } from "./ledger-item-actions"
 
 export {
-  selectWorkLedgerProject, deleteWorkLedgerProject, openWorkLedgerProjectDirectory, renameWorkLedgerProject,
+  deleteWorkLedgerProject, openWorkLedgerProjectDirectory, renameWorkLedgerProject,
   promoteWorkLedgerAnonymousProject,
 } from "./ledger-projects"
+export { selectWorkLedgerProject } from "./navigation"
 export {
   cancelWorkLedgerTask, downloadWorkLedgerTask, renameWorkLedgerTask, archiveWorkLedgerTask,
   stopWorkLedgerChat, renameWorkLedgerChat, archiveWorkLedgerChat,

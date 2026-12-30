@@ -196,7 +196,7 @@ export async function restoreInitialWorkspaceLocation(
     if (!isApiAuthorityCurrent(authority)) return false
     if (location.kind === "task" && activeTaskID() !== location.taskID) return false
     if ((location.kind === "conversation" || location.kind === "mission") && boardStore.selectedSource?.id !== location.sessionID) return false
-    if (location.kind === "launcher" && boardStore.selectedSource) return false
+    if ((location.kind === "launcher" || location.kind === "project") && boardStore.selectedSource) return false
     bumpWorkspaceEpoch()
     return true
   }

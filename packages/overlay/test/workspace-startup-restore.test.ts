@@ -18,7 +18,12 @@ import {
   beginWorkspaceSelection,
   leaveUnavailableProject,
 } from "../src/services/workspace"
-import { WorkspaceLocationError } from "../src/services/workspace-location"
+import {
+  composerWorkspaceLocation,
+  workspaceLocationFromSearch,
+  workspaceLocationHref,
+  WorkspaceLocationError,
+} from "../src/services/workspace-location"
 import { appStore, setAppStore } from "../src/store/app"
 import { boardStore, setBoardStore } from "../src/store/board"
 import {
@@ -186,6 +191,25 @@ test("cold-start restore retires an absent persisted workspaceTaskID and keeps c
     saveCount: 1,
   })
 })
+
+test("project home and the global launcher keep distinct refresh inputs", () => {
+  const directory = "D:/资料/周五 & 周六/#1"
+  const intent = { productPillar: "work", conversationTarget: "mission" } as const
+  const base = "http://localhost/ui/?taskID=tsk_previous&lang=zh#section"
+  const project = new URL(workspaceLocationHref(composerWorkspaceLocation(directory, intent), base))
+  expect(Object.fromEntries(project.searchParams)).toEqual({ lang: "zh", surface: "project", directory })
+  expect(project.hash).toBe("#section")
+  expect(workspaceLocationFromSearch(project.search)).toEqual({ kind: "project", directory })
+  const global = new URL(workspaceLocationHref(composerWorkspaceLocation("", intent), project.href))
+  expect(workspaceLocationFromSearch(global.search)).toEqual({ kind: "launcher", ...intent })
+})
+
+test.each(["", "&directory=/dir&taskID=tsk_a", "&directory=/dir&layout=list", "&directory=/dir&launcher=chat"])(
+  "project home reports a location error for missing or conflicting scope %s",
+  suffix => {
+    expect(() => workspaceLocationFromSearch("?surface=project" + suffix)).toThrow(WorkspaceLocationError)
+  },
+)
 
 test("explicit task location resolves the exact owner across projects with an empty activity page", async () => {
   await seedPersisted({ directory: PROJECT_A })

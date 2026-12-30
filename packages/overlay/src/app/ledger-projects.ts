@@ -1,18 +1,13 @@
-import { assertUserNavigationCurrent, focusComposerInput } from "./navigation"
-import { captureApiAuthority, assertApiAuthorityCurrent, isApiAuthorityCurrent, apiJson } from "../services/api"
+import { assertUserNavigationCurrent } from "./navigation"
+import { captureApiAuthority, assertApiAuthorityCurrent, isApiAuthorityCurrent } from "../services/api"
 import { t } from "../utils/i18n"
-import { appStore } from "../store/app"
 import { showAppDialog } from "../services/app-dialog"
 import {
   requestWorkspaceSelection, ownsWorkspaceSelection, applyDirectory, deleteProjectState, activeDirectory,
   leaveUnavailableProject, openDirectory, renameProjectRecord, chooseWorkspaceDirectory,
-  promoteAnonymousProject, isMissingProjectDirectoryError,
+  promoteAnonymousProject,
 } from "../services/workspace"
-import { resetCenterWorkbenchToPrimaryPanel } from "./dock-close"
-import { refreshWorkLedgerViews, setComposerIntent } from "./composer-runtime"
-import { closeConfigDialog } from "../services/config-dialog-control"
-import { projectComposerIntent } from "../services/project-composer-preferences"
-import { settingsStore, bumpWorkspaceEpoch } from "../store/settings"
+import { refreshWorkLedgerViews } from "./composer-runtime"
 import type { ProjectActionPresentation } from "../components/ProjectLedgerGroup"
 import { formatErrorSummary } from "../utils/error-details"
 import {
@@ -21,46 +16,6 @@ import {
 import { boardStore, setBoardStore } from "../store/board"
 import { projectDirectoryKey } from "../utils/project-directory"
 import { clearWorkspaceSearchHistoryForDirectory } from "../services/workspace-search"
-
-export async function selectWorkLedgerProject(directory: string): Promise<void> {
-  const focusOrigin = document.activeElement
-  const authority = captureApiAuthority()
-  const projectDirectory = directory.trim()
-  if (!projectDirectory) throw new Error(t("project.new_chat_missing_directory"))
-  // Reserve the same intent as Task/Session navigation before reading the path.
-  const admission = await requestWorkspaceSelection(undefined, async () => {
-    if (!appStore.connected) return
-    try {
-      await apiJson(`path?${new URLSearchParams({ directory: projectDirectory })}`, { authority })
-    } catch (error) {
-      if (isMissingProjectDirectoryError(error, projectDirectory)) {
-        throw new Error(`${t("cwd.path_missing")}: ${projectDirectory}`, { cause: error })
-      }
-      throw error
-    }
-  })
-  if (admission.kind === "unchanged") return
-  await closeConfigDialog()
-  assertApiAuthorityCurrent(authority)
-  assertUserNavigationCurrent(admission.epoch)
-  const intent = projectComposerIntent(settingsStore.serverUrl, projectDirectory)
-  setComposerIntent(intent)
-  resetCenterWorkbenchToPrimaryPanel(
-    intent.conversationTarget === "mission" ? "mission" : "chat",
-    false,
-    projectDirectory,
-  )
-  await applyDirectory(projectDirectory, {
-    save: true,
-    restoreWorkspace: false,
-    selectionEpoch: admission.epoch,
-    authority,
-  })
-  if (!isApiAuthorityCurrent(authority)) return
-  assertUserNavigationCurrent(admission.epoch)
-  bumpWorkspaceEpoch()
-  focusComposerInput(focusOrigin)
-}
 
 function isFocusableProjectRemovalTarget(element: HTMLElement | null): element is HTMLElement {
   return Boolean(

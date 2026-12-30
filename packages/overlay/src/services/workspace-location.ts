@@ -3,6 +3,7 @@ import {
   ArtifactSpaceOwnerKind,
   ArtifactSpaceSort,
   type ArtifactSpaceCategory,
+  type ComposerIntent,
 } from "@opencorvus-ai/transport-protocol"
 
 export const ARTIFACT_SPACE_LAYOUTS = ["grid", "list"] as const
@@ -29,6 +30,7 @@ type SpaceWorkspaceLocation = {
 export type ClientWorkspaceLocation =
   | SessionWorkspaceLocation
   | SpaceWorkspaceLocation
+  | { kind: "project"; directory: string }
   | { kind: "mission-board" }
   | {
       kind: "launcher"
@@ -113,6 +115,12 @@ export function workspaceLocationFromSearch(search: string): WorkspaceLocation |
       q,
   )
   if (surface || hasSpaceParams) {
+    if (surface === "project") {
+      if (!directory || taskID || sessionID || sessionKind || experience || launcher || productPillar || hasSpaceParams) {
+        throw new WorkspaceLocationError("Project home requires only its directory")
+      }
+      return { kind: "project", directory }
+    }
     if (surface === "mission-board") {
       if (taskID || sessionID || sessionKind || directory || experience || launcher || productPillar || hasSpaceParams) {
         throw new WorkspaceLocationError("Mission board location cannot be combined with other workspace parameters")
@@ -178,6 +186,12 @@ export function workspaceLocationFromSearch(search: string): WorkspaceLocation |
   throw new WorkspaceLocationError("Session location requires its declared kind and conversation experience")
 }
 
+export function composerWorkspaceLocation(directory: string, intent: ComposerIntent): WorkspaceLocation {
+  return directory.trim()
+    ? { kind: "project", directory: directory.trim() }
+    : { kind: "launcher", productPillar: intent.productPillar, conversationTarget: intent.conversationTarget }
+}
+
 export function initialSelectionWorkspaceLocation(source: {
   kind: "task" | "session"
   id: string
@@ -222,6 +236,9 @@ export function workspaceLocationHref(location: WorkspaceLocation | null, baseHr
   if (location?.kind === "task") url.searchParams.set("taskID", location.taskID)
   else if (location?.kind === "mission-board") {
     url.searchParams.set("surface", "mission-board")
+  } else if (location?.kind === "project") {
+    url.searchParams.set("surface", "project")
+    url.searchParams.set("directory", location.directory)
   } else if (location?.kind === "space") {
     url.searchParams.set("surface", "space")
     if (location.directory) url.searchParams.set("directory", location.directory)

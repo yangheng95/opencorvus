@@ -64,6 +64,8 @@ export interface ApplyDirectoryOptions {
    * survive after project projections are cleared.
    */
   preserveSelection?: boolean
+  /** Only explicit Project Home navigation owns a new history entry. */
+  openProjectHome?: boolean
 }
 
 /**
@@ -224,6 +226,7 @@ export async function applyDirectory(next: string, options: ApplyDirectoryOption
   const owns = () => ownsWorkspaceSelection(options.selectionEpoch) && isApiAuthorityCurrent(authority)
   if (!owns()) return false
   const save = options.save === true ? next : options.save === false ? "" : null
+  const projectHome = options.openProjectHome ? next : undefined
 
   const curDir = settingsStore.directory
   const curSaved = settingsStore.savedDirectory
@@ -231,7 +234,7 @@ export async function applyDirectory(next: string, options: ApplyDirectoryOption
   if (next === curDir && pendingHydrationEpoch !== settingsStore.directoryEpoch && (save === null || save === curSaved)) {
     if (options.preserveSelection !== true) {
       stopSSE()
-      clearSelectedWorkItem()
+      clearSelectedWorkItem(projectHome)
     }
     const clearSavedTask =
       boardStore.selectedSource?.kind !== "task" &&
@@ -297,7 +300,7 @@ export async function applyDirectory(next: string, options: ApplyDirectoryOption
   batch(() => {
     stopSSE()
     if (options.preserveSelection !== true) {
-      clearSelectedWorkItem()
+      clearSelectedWorkItem(projectHome)
       const dockScope =
         curDir && projectDirectoryKey(curDir) !== projectDirectoryKey(next)
           ? "project-changed"

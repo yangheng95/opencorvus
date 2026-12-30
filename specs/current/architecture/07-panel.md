@@ -78,6 +78,11 @@ Task locations use `taskID`; Session locations use `sessionID`, `sessionKind` an
 Session identity and Mission status before using the same explicit navigation
 lifecycle. A global Composer launcher records its product pillar and conversation
 target, so a refresh preserves explicit creation intent over an older saved Task.
+Explicit Project Home navigation uses `surface=project` and `directory`. Refresh and
+browser history reopen that directory through the ordinary Project selector and
+load the Project's current Composer preference. Returning from Missions or Space
+to a Project launcher retains this identity. A Task history entry uses the same
+exact global Task lookup as startup, including for an archived Task.
 Startup captures the location before workspace initialization can clear it.
 Settings hydration retains the saved directory preference but starts with an
 empty runtime directory. A healthy transport cannot make reactive capability
@@ -115,9 +120,11 @@ Launch discovery retains the registered project inventory when its optional
 scan root is missing or is a file: `root` keeps the authored launch path,
 `defaultDirectory` is empty, and no substitute project is selected or created.
 Other filesystem errors retain their actual error contract.
-Successful current selection owners replace the same-origin URL; departure
-clears the locator, and only explicit launcher navigation publishes its launcher
-target. Other query/fragment data and History state retain their existing values.
+Explicit work and Project Home transitions push distinct same-origin locations.
+The current owner normalizes its entry in place. Retiring a background selection
+leaves the active board or Space location intact. Only explicit launcher navigation
+publishes its launcher target. Other query/fragment data and History state retain
+their existing values.
 The address carries no credentials or message bodies and creates no execution.
 Existing Task cold-start preferences retain their separate host-settings role;
 there is no additional localStorage selection cache or persisted-format revision.

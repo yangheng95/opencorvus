@@ -3,7 +3,7 @@ import { createStore, reconcile } from "solid-js/store"
 import { batch, createSignal, untrack } from "solid-js"
 import { appStore } from "./app"
 import { captureApiAuthority } from "../services/api"
-import { replaceWorkspaceLocation } from "../services/workspace-location"
+import { pushWorkspaceLocation, replaceWorkspaceLocation } from "../services/workspace-location"
 import { projectDirectoryKey } from "../utils/project-directory"
 import type { Board, SessionBoard, TaskRow, PendingTask, ProjectMetadataFailure } from "./board.types"
 
@@ -105,13 +105,16 @@ export function activeTaskSelectionError(
 }
 
 /** A selection is a complete union value; fields from the previous kind retire. */
-export function setSelectedSource(source: BoardSource | null): void {
+export function setSelectedSource(source: BoardSource | null, projectHome?: string): void {
   batch(() => {
     setBoardStore("taskSelectionError", null)
     setBoardStore("selectedSource", reconcile(source, { merge: false }))
   })
   // Board and Space retain a background selection, but own their history entry.
-  if (!source && untrack(primaryWorkspaceSurface) === "conversation") replaceWorkspaceLocation(null)
+  if (!source && untrack(primaryWorkspaceSurface) === "conversation") {
+    if (projectHome) pushWorkspaceLocation({ kind: "project", directory: projectHome })
+    else replaceWorkspaceLocation(null)
+  }
 }
 
 /** Compare project identities, retaining the caller's preferred request spelling. */

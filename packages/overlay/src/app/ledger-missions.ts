@@ -27,7 +27,7 @@ import {
 } from "../services/workspace"
 import { resetCenterWorkbenchToPrimaryPanel } from "./dock"
 import { composerIntent, refreshWorkLedgerViews, setPrimaryWorkspaceSurface } from "./composer-runtime"
-import { initialSelectionWorkspaceLocation, pushWorkspaceLocation } from "../services/workspace-location"
+import { composerWorkspaceLocation, initialSelectionWorkspaceLocation, pushWorkspaceLocation } from "../services/workspace-location"
 import {
   wakeMission,
   createMissionDraft,
@@ -89,11 +89,8 @@ export function openConversationsSurface(): void {
   setPrimaryWorkspaceSurface("conversation")
   const selected = boardStore.selectedSource
   const location =
-    (selected ? initialSelectionWorkspaceLocation(selected) : null) ?? {
-      kind: "launcher" as const,
-      productPillar: composerIntent().productPillar,
-      conversationTarget: composerIntent().conversationTarget,
-    }
+    (selected ? initialSelectionWorkspaceLocation(selected) : null) ??
+    composerWorkspaceLocation(activeDirectory(), composerIntent())
   pushWorkspaceLocation(location)
 }
 
