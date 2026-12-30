@@ -1,7 +1,7 @@
 import { DeliveryRows } from "./DeliveryRows"
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js"
 
-import { activeTaskID, boardStore, isTaskActive, selectedConversationDirectory } from "../store/board"
+import { activeTaskID, boardStore, isConversationSettled, selectedConversationDirectory } from "../store/board"
 import {
   currentChangeGroups,
   savedSessionChangeGroups,
@@ -56,12 +56,6 @@ function persistedSourceGroups(): ChangeGroup[] {
     return savedSessionChangeGroups(board.changes, String(board.sessionID || ""))
   }
   return currentChangeGroups()
-}
-
-function conversationSettled(): boolean {
-  const board = boardStore.board
-  if (board?.kind === "session") return board.status !== "active"
-  return !isTaskActive()
 }
 
 /** Conversation-level summary now owns file changes only. Artifact ownership is
@@ -123,7 +117,7 @@ export function ConversationArtifactSummary(props: { onContentChanged?: () => vo
   })
 
   return (
-    <Show when={conversationSettled() && (fileRows().length > 0 || totals().hasUnresolvedChanges)}>
+    <Show when={isConversationSettled() && (fileRows().length > 0 || totals().hasUnresolvedChanges)}>
       <section class="conversation-artifact-summary" data-ui="conversation-file-change-summary">
         <header class="conversation-artifact-summary__header">
           <span class="conversation-artifact-summary__icon" aria-hidden="true">

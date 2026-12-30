@@ -23,7 +23,11 @@ import { messageIDsForCardRuns } from "../utils/card-message-run"
 import { resolveTurnProcessFold, turnProcessSummary, type CardDisplayGroup } from "../utils/turn-process-fold"
 import { DelegatedContextDisclosure } from "./DelegatedContextDisclosure"
 import { pauseAutoScrollForReading } from "../utils/dom-utils"
-import type { ContextKind } from "../utils/message-origin"
+import {
+  filterVisibleCardParts,
+  isVisibleTranscriptContextKind,
+  type ContextKind,
+} from "../utils/message-origin"
 import { ConversationTurnArtifactSummary } from "./ConversationTurnArtifactSummary"
 import { SourceParts } from "./SourceParts"
 import { isProjectImageRead } from "../utils/read-source-images"
@@ -399,20 +403,20 @@ function DelegatedContextParts(
     structuredResponses?: CardNode["structuredResponses"]
   },
 ) {
+  const visibleKind = () =>
+    isVisibleTranscriptContextKind(props.contextKind) ? props.contextKind : undefined
   return (
-    <DelegatedContextDisclosure
-      id={`delegated-context:message:${props.messageID}`}
-      kind={
-        props.contextKind === "compaction" || props.contextKind === "automation"
-          ? props.contextKind
-          : props.parts.some((part) => part.type === "text" && part.kind === "control")
-            ? "control"
-            : "message"
-      }
-    >
-      <PartCollection {...props} />
-      <StructuredResponses {...props} />
-    </DelegatedContextDisclosure>
+    <Show when={visibleKind()}>
+      {(kind) => (
+        <DelegatedContextDisclosure
+          id={`delegated-context:message:${props.messageID}`}
+          kind={kind()}
+        >
+          <PartCollection {...props} />
+          <StructuredResponses {...props} />
+        </DelegatedContextDisclosure>
+      )}
+    </Show>
   )
 }
 
@@ -484,7 +488,7 @@ export function CardParts(props: Omit<PartCollectionProps, "contextSources" | "s
   structuredResponses?: CardNode["structuredResponses"]
   turnProcess?: CardTurnProcessMeta
 }) {
-  const displayParts = createMemo(() => props.parts)
+  const displayParts = createMemo(() => filterVisibleCardParts(props.parts, props.collapsedContexts))
   const contextSources = createMemo(() => sourceParts(displayParts()))
   const sourceTools = createMemo(() => {
     const tools = new Map<string, ToolPart>()
@@ -493,7 +497,7 @@ export function CardParts(props: Omit<PartCollectionProps, "contextSources" | "s
     }
     return tools
   })
-  const attachmentLabel = (part: MessageFilePart) => messageAttachmentDisplayLabel(part, props.parts)
+  const attachmentLabel = (part: MessageFilePart) => messageAttachmentDisplayLabel(part, displayParts())
   const streamingTextPart = createMemo(() => trailingLiveTextPart(displayParts(), props.streaming))
   const turnFold = createMemo(() =>
     resolveTurnProcessFold({
@@ -502,7 +506,7 @@ export function CardParts(props: Omit<PartCollectionProps, "contextSources" | "s
       terminalReason: props.turnProcess?.terminalReason,
       isUser: props.turnProcess?.isUser,
       parts: props.parts,
-      collapsedContextMessageIDs: props.collapsedContexts?.map((entry) => entry.messageID),
+      collapsedContexts: props.collapsedContexts,
       turnArtifacts: props.turnArtifacts,
       messageFailures: props.messageFailures,
       structuredResponses: props.structuredResponses,

@@ -13,8 +13,8 @@ import {
   defaultExpandedForNode,
   visibleChildIDsForCard,
 } from "../utils/card-tree"
-import { bubbleAlign } from "../utils/chat-bubble"
-import { agentIdentityLabel, isGoalControllerMessage, normalizeAgentRole, userMessageAuthorLabel, workerSteerTargetSessionID } from "../utils/message"
+import { bubbleAlign, isHiddenConversationCard } from "../utils/chat-bubble"
+import { agentIdentityLabel, normalizeAgentRole, userMessageAuthorLabel, workerSteerTargetSessionID } from "../utils/message"
 import { cardDurationMs } from "../utils/card-timing"
 import { formatDuration } from "../utils/time"
 import { sendOperatorSteer, type OperatorSteerResult } from "../services/task"
@@ -235,11 +235,16 @@ function ChatBubbleChild(props: {
   )
 }
 
-export function ChatBubble(props: { node: CardNode; depth: number; collapsible?: boolean }) {
+export function ChatBubble(props: {
+  node: CardNode
+  depth: number
+  collapsible?: boolean
+  showTurnControl?: boolean
+}) {
   const align = () => bubbleAlign(props.node)
   const normalizedRole = () => normalizeAgentRole(props.node.role || props.node.stage || "")
   const isUser = () => normalizedRole() === "user"
-  const hiddenGoalController = () => isGoalControllerMessage(props.node)
+  const hiddenCard = () => isHiddenConversationCard(props.node, cardTreeStore.cards)
   const collapsible = () => !isUser() && props.collapsible !== false
   const defaultExpanded = () => Boolean(hookReview(props.node) || props.node.habitGuardReviews?.length) || defaultExpandedForNode(props.node)
   const expanded = () => isUser() || !collapsible() || cardExpanded(props.node.id, defaultExpanded())
@@ -405,8 +410,21 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
     return `${speaker} #${ordinal}`
   })
 
+  const showTurnControl = createMemo(
+    () =>
+      props.showTurnControl === true &&
+      props.node.status !== "pending" &&
+      props.node.status !== "running" &&
+      (hasFinalTurnOutput() ||
+        Boolean(steerTargetSessionID()) ||
+        Boolean(traceSessionID()) ||
+        Boolean(turnForkBoundary()) ||
+        Boolean(turnRewindTarget()) ||
+        canTaskRewind()),
+  )
+
   return (
-    <Show when={!hiddenGoalController()}>
+    <Show when={!hiddenCard()}>
       <article
         ref={articleRef}
         class="chat-bubble-row"
@@ -524,7 +542,7 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
             </div>
           </Show>
         </div>
-        <Show when={hasFinalTurnOutput() || steerTargetSessionID() || Boolean(traceSessionID()) || Boolean(turnForkBoundary()) || Boolean(turnRewindTarget()) || canTaskRewind()}>
+        <Show when={showTurnControl()}>
           <ConversationTurnControl
             node={props.node}
             turnLabel={turnAccessibleLabel()}

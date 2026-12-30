@@ -21,7 +21,9 @@ import {
   type CardTerminalReason,
   setCardTreeStore,
 } from "../../store/card-tree"
-import { isGoalControllerMessage, roleLabel, userMessageAuthorLabel } from "../../utils/message"
+import { roleLabel, userMessageAuthorLabel } from "../../utils/message"
+import { isHiddenConversationCard } from "../../utils/chat-bubble"
+import { isHiddenTranscriptContextKind } from "../../utils/message-origin"
 import { createRoot, createMemo } from "solid-js"
 import {
   messages,
@@ -79,7 +81,7 @@ function renderedCardTargetFromProjectedCardID(
   },
 ): RenderedConversationCardTarget | null {
   const card = cardTreeStore.cards[cardID]
-  if (!card || isGoalControllerMessage(card)) return null
+  if (!card || isHiddenConversationCard(card, cardTreeStore.cards)) return null
   const orderKey = requireTimelineOrderKey(source.orderKey, `rendered conversation card ${cardID}`)
   const time = requirePositiveNumber(source.time, `rendered conversation card ${cardID} time`)
   return {
@@ -116,12 +118,12 @@ export function renderedConversationCardTargetForMessage(
   const messageID = String(messageIDInput || "")
   if (!messageID) return null
   const message = messages.get(messageID) ?? pendingPartFirstMessages.get(messageID)
-  if (!message) return null
+  if (!message || isHiddenTranscriptContextKind(message.contextKind)) return null
   const session = sessions.get(message.sessionID)
   const cardID = session?.messageCardIDs.get(messageID)
   if (!cardID) return null
   const card = cardTreeStore.cards[cardID]
-  if (!card || isGoalControllerMessage(card)) return null
+  if (!card || isHiddenConversationCard(card, cardTreeStore.cards)) return null
   if (!cardIsRenderedReachable(cardID)) return null
   return renderedCardTargetFromProjectedCardID(cardID, {
     orderKey: message.orderKey,

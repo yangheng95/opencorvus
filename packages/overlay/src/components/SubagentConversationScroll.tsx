@@ -169,7 +169,14 @@ export function SubagentConversationScroll(props: {
           </div>
         }
       >
-        {(node) => <ConversationCard node={node()} depth={0} collapsible={false} />}
+        {(node) => (
+          <ConversationCard
+            node={node()}
+            depth={0}
+            collapsible={false}
+            showTurnControl={isAgentActivityTerminalStatus(props.activity()?.status)}
+          />
+        )}
       </Show>
     </div>
   )

@@ -6,7 +6,8 @@ import { CONVERSATION_AGENT_ACTIVITY_LIMIT } from "@opencorvus-ai/transport-prot
 import { compareTimelineOrderKeys, requireTimelineOrderKey } from "./timeline-order"
 import { describeCurrentToolPart, type ToolDisplayStatus } from "./tool"
 import { distinctIdentitySuffix } from "./identity-suffix"
-import { isGoalControllerMessage, normalizeAgentRole, type AgentRole } from "./message"
+import { isHiddenConversationCard } from "./chat-bubble"
+import { normalizeAgentRole, type AgentRole } from "./message"
 
 const SUBAGENT_PROGRESS_CARD_PREFIX = "subagent-session:"
 const SUBAGENT_PROGRESS_GRID_PREFIX = "subagent-grid:"
@@ -182,7 +183,7 @@ export function buildSubagentConversationItems(input: {
   const appendCard = (cardID: string) => {
     const card = input.cards[cardID]
     if (!card) throw new Error(`subagent conversation projection references missing card ${cardID}`)
-    if (isGoalControllerMessage(card)) {
+    if (isHiddenConversationCard(card, input.cards)) {
       for (const childID of card.childIDs) appendCard(childID)
       return
     }

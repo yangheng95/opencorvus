@@ -4,7 +4,7 @@ import {
 } from "solid-js"
 import { Virtualizer, type CustomContainerComponentProps, type VirtualizerHandle } from "virtua/solid"
 import { cardTreeStore } from "../../store/card-tree"
-import { boardStore } from "../../store/board"
+import { boardStore, isConversationSettled } from "../../store/board"
 import { t } from "../../utils/i18n"
 import { topLevelCardIDForCard } from "../../utils/card-tree"
 import { StoreCardNode } from "../StoreCardNode"
@@ -55,6 +55,7 @@ function ConversationCardRenderFailure(props: { id: string; error: unknown }) {
 function VirtualizedConversationItem(props: {
   item: () => SubagentConversationItem
   isLast: () => boolean
+  showTurnControl: () => boolean
   subagentRows: () => ReadonlyMap<string, SubagentSessionRow>
   activeSubagentSessionID?: () => string
   onOpenSubagentConversation: (sessionID: string) => void
@@ -75,7 +76,14 @@ function VirtualizedConversationItem(props: {
           when={gridItem()}
           fallback={
             <StoreCardNode id={(item() as Extract<SubagentConversationItem, { kind: "card" }>).cardID}>
-              {(node) => <ConversationCard node={node()} depth={0} collapsible={false} />}
+              {(node) => (
+                <ConversationCard
+                  node={node()}
+                  depth={0}
+                  collapsible={false}
+                  showTurnControl={props.showTurnControl()}
+                />
+              )}
             </StoreCardNode>
           }
         >
@@ -131,6 +139,13 @@ export function VirtualizedConversationCards(props: {
     return { ids, prepend }
   }, { ids: [], prepend: false })
   const order = () => windowOrder().ids
+  const lastCardItemID = createMemo(() => {
+    const list = items()
+    for (let index = list.length - 1; index >= 0; index -= 1) {
+      if (list[index]!.kind === "card") return list[index]!.id
+    }
+    return undefined
+  })
   const indexByID = createMemo(() => new Map(order().map((id, index) => [id, index])))
   const itemByID = createMemo(() => new Map(items().map((item) => [item.id, item])))
   function subagentSessionForCard(cardID: string): string | undefined {
@@ -379,6 +394,7 @@ export function VirtualizedConversationCards(props: {
                 <VirtualizedConversationItem
                   item={currentItem}
                   isLast={() => id === order().at(-1)}
+                  showTurnControl={() => isConversationSettled() && id === lastCardItemID()}
                   subagentRows={subagentRows}
                   activeSubagentSessionID={props.activeSubagentSessionID}
                   onOpenSubagentConversation={props.onOpenSubagentConversation}

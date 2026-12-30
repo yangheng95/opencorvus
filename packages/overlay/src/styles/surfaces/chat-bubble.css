@@ -83,18 +83,6 @@
   box-shadow: none;
 }
 
-/* Earlier turns reveal actions on hover or focus. Keep the latest metadata at full contrast. */
-@media (hover: hover) {
-  .conversation-virtual-item[data-is-last="false"] .conversation-turn-control {
-    opacity: var(--ui-opacity-hidden);
-    transition: opacity var(--ui-duration-fast) ease;
-  }
-
-  .conversation-virtual-item[data-is-last="false"]:is(:hover, :focus-within) .conversation-turn-control {
-    opacity: var(--ui-opacity-full);
-  }
-}
-
 .chat-bubble-row[data-role="user"]:not([data-participant-author]) .conversation-turn-control {
   transition: opacity var(--ui-duration-fast) ease;
 }

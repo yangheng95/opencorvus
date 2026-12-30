@@ -1,6 +1,11 @@
 import type { CardNode, CardStatus } from "../store/card-tree"
 import { messageIDsForCardRuns, partitionCardMessageRuns, type CardMessageRun } from "./card-message-run"
 import { conversationSourceIdentity, isConversationSourcePart } from "./conversation-source"
+import {
+  filterVisibleCardParts,
+  hiddenCollapsedContextMessageIDs,
+  visibleCollapsedContextMessageIDs,
+} from "./message-origin"
 import { type CardPart, isCollapsedExecutionMessagePart } from "./message-part"
 import { localeTag, t, tc } from "./i18n"
 import { describeToolPart } from "./tool"
@@ -12,7 +17,7 @@ export interface CardDisplayGroup {
 
 interface CardDisplayProjectionInput {
   parts: CardPart[]
-  collapsedContextMessageIDs?: string[]
+  collapsedContexts?: CardNode["collapsedContexts"]
   turnArtifacts?: CardNode["turnArtifacts"]
   messageFailures?: CardNode["messageFailures"]
   structuredResponses?: CardNode["structuredResponses"]
@@ -53,15 +58,18 @@ export function turnProcessSummary(durationText: string | undefined, steps: numb
 /** Partition a card's visible parts into chronological display groups while preserving
  * narrative, delegated-context, interaction, artifact, and failure boundaries. */
 function buildCardDisplayGroups(input: CardDisplayProjectionInput): CardDisplayGroup[] {
-  const displayParts = input.parts || []
+  const hiddenIDs = hiddenCollapsedContextMessageIDs(input.collapsedContexts)
+  const displayParts = filterVisibleCardParts(input.parts, input.collapsedContexts)
   const projectedMessageIDs = [
     ...(input.turnArtifacts || []),
     ...(input.messageFailures || []),
     ...(input.structuredResponses || []),
-  ].map((item) => item.messageID)
+  ]
+    .map((item) => item.messageID)
+    .filter((id) => !hiddenIDs.has(id))
   const runs = partitionCardMessageRuns(
     displayParts,
-    input.collapsedContextMessageIDs || [],
+    visibleCollapsedContextMessageIDs(input.collapsedContexts),
     projectedMessageIDs,
   )
   const groups: CardDisplayGroup[] = []

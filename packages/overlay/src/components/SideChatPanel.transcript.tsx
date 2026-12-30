@@ -18,10 +18,11 @@ import {
   assistantMessageFailure, conversationMessageHasDisplayContent, countPendingUserInputs, isCardBodyMessagePart,
 } from "../utils/message-part"
 import { isGoalControllerMessage } from "../utils/message"
+import { isHiddenControlTextPart, isHiddenTranscriptMessage } from "../utils/message-origin"
 import { ConversationCard } from "./ConversationCard"
 import { type InteractionData } from "./InteractionCard"
 
-export function SideMessage(props: { message: SubagentTranscriptMessage }) {
+export function SideMessage(props: { message: SubagentTranscriptMessage; showTurnControl?: boolean }) {
   const node = createMemo(() => {
     const message = props.message
     const user = message.info.role === "user"
@@ -38,7 +39,7 @@ export function SideMessage(props: { message: SubagentTranscriptMessage }) {
       role: message.stage,
       stage: message.stage,
       title: message.agentID,
-      parts: message.parts.filter(isCardBodyMessagePart),
+      parts: message.parts.filter((part) => isCardBodyMessagePart(part) && !isHiddenControlTextPart(part)),
       pendingInputCount: countPendingUserInputs([message.info]),
       childIDs: [],
       status: failure
@@ -54,7 +55,7 @@ export function SideMessage(props: { message: SubagentTranscriptMessage }) {
       timeCompleted: time?.completed,
     }
   })
-  return <ConversationCard node={node()} depth={0} collapsible={false} />
+  return <ConversationCard node={node()} depth={0} collapsible={false} showTurnControl={props.showTurnControl} />
 }
 
 export function createSideChatTranscript(
@@ -85,7 +86,10 @@ export function createSideChatTranscript(
   const displayedMessages = createMemo(
     () =>
       transcript()?.messages.filter(
-        (message) => conversationMessageHasDisplayContent(message) && !isGoalControllerMessage(message.info),
+        (message) =>
+          conversationMessageHasDisplayContent(message) &&
+          !isGoalControllerMessage(message.info) &&
+          !isHiddenTranscriptMessage({ info: message.info, parts: message.parts, fallbackChannel: message.stage }),
       ) ?? [],
   )
   const history = createMemo(() => displayedMessages().filter((item) => inherited().has(item.messageID)))

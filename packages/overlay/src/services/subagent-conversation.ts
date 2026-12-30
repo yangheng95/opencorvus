@@ -7,7 +7,7 @@ import { boardStore, type BoardSource } from "../store/board"
 import { readTaskHistoryWindow } from "./conversation-history-page-reader"
 import type { CardNode } from "../store/card-tree"
 import type { AgentActivityRecord } from "../utils/agent-activity"
-import { messageContextKind } from "../utils/message-origin"
+import { isHiddenControlTextPart, isHiddenTranscriptMessage, isVisibleTranscriptContextKind, messageContextKind } from "../utils/message-origin"
 import {
   assistantMessageFailure, conversationMessageHasDisplayContent, countPendingUserInputs,
   isCardBodyMessagePart,
@@ -162,7 +162,7 @@ function collapsedContext(message: SubagentTranscriptMessage) {
     channel: String(message.info.channel || message.stage),
     source: messageSource(message.info),
   }, message.info.extra)
-  return kind ? [{ messageID: message.messageID, kind }] : []
+  return isVisibleTranscriptContextKind(kind) ? [{ messageID: message.messageID, kind }] : []
 }
 
 /** Project one exact child session's content and identity. The Dock binds the
@@ -173,7 +173,10 @@ export function projectSubagentConversationCard(
   status: CardNode["status"],
 ): Omit<CardNode, "time" | "timeCompleted"> | null {
   const messages = conversation.messages.filter(
-    (message) => conversationMessageHasDisplayContent(message) && !isGoalControllerMessage(message.info),
+    (message) =>
+      conversationMessageHasDisplayContent(message) &&
+      !isGoalControllerMessage(message.info) &&
+      !isHiddenTranscriptMessage({ info: message.info, parts: message.parts, fallbackChannel: message.stage }),
   )
   const first = messages[0]
   if (!first) return null
@@ -196,7 +199,9 @@ export function projectSubagentConversationCard(
         time: message.time,
       })
     }
-    for (const part of orderedMessageParts({ parts: message.parts.filter(isCardBodyMessagePart) })) {
+    for (const part of orderedMessageParts({
+      parts: message.parts.filter((part) => isCardBodyMessagePart(part) && !isHiddenControlTextPart(part)),
+    })) {
       parts.push({
         ...part,
         messageID: String(part.messageID || message.messageID),

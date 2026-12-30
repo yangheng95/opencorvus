@@ -16,7 +16,9 @@ import type {
 } from "../store/card-tree"
 import { toolNameKey, toolHitText, isAgentDispatchTool, TODO_TOOLS } from "./tool"
 import { summarizeTodos, type TodoSummary } from "./todos"
-import { isGoalControllerMessage, normalizeAgentRole } from "./message"
+import { normalizeAgentRole } from "./message"
+import { isHiddenConversationCard } from "./chat-bubble"
+import { filterVisibleCardParts, hiddenCollapsedContextMessageIDs } from "./message-origin"
 import { activityHitTime } from "./card-activity"
 import { cardTodoHit, latestCardTodo } from "../store/card-tree-stats"
 import { partitionCardMessageRuns } from "./card-message-run"
@@ -128,8 +130,10 @@ export function collapsedActivityPreviewText(text: string, title?: string): stri
 }
 
 function cardMessageText(node: CardNode, textForPart: (part: CardPart) => string): string[] {
-  const responses = node.structuredResponses ?? []
-  return partitionCardMessageRuns(node.parts ?? [], [], responses.map((response) => response.messageID))
+  const hiddenIDs = hiddenCollapsedContextMessageIDs(node.collapsedContexts)
+  const responses = (node.structuredResponses ?? []).filter((response) => !hiddenIDs.has(response.messageID))
+  const visibleParts = filterVisibleCardParts(node.parts, node.collapsedContexts)
+  return partitionCardMessageRuns(visibleParts, [], responses.map((response) => response.messageID))
     .flatMap((run) => [
       ...run.parts.map(textForPart).filter(Boolean),
       ...responses.filter((response) => response.messageID === run.messageID).map((response) => response.text),
@@ -207,7 +211,7 @@ export function visibleChildIDsForCard(
     if (!child) {
       throw new Error(`card-tree: card ${node.id} references missing child ${childID}`)
     }
-    if (isGoalControllerMessage(child)) continue
+    if (isHiddenConversationCard(child, cards)) continue
     visible.push(childID)
   }
   return visible
@@ -243,7 +247,7 @@ function gatherLatest(node: CardNode, hits: LatestHit[]): void {
       })
     }
   }
-  const parts = node.parts || []
+  const parts = filterVisibleCardParts(node.parts, node.collapsedContexts)
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i]
     if (part?.type === "reasoning") continue
@@ -330,7 +334,7 @@ function gatherCounts(node: CardNode, counts: ActivityCounts): void {
   if (node.kind === "tool" && node.toolPart) {
     bumpCountsForPart(node.toolPart, counts)
   }
-  for (const part of node.parts || []) {
+  for (const part of filterVisibleCardParts(node.parts, node.collapsedContexts)) {
     bumpCountsForPart(part, counts)
   }
   for (const cid of node.childIDs || []) {

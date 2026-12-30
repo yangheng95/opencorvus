@@ -565,6 +565,17 @@ export function isTaskActive(): boolean {
 }
 
 /**
+ * Returns true when the currently selected conversation (Chat, Mission, or Task)
+ * has settled and is no longer actively executing.
+ */
+export function isConversationSettled(): boolean {
+  const board = boardStore.board
+  if (!board) return false
+  if (board.kind === "session") return board.status !== "active"
+  return !isTaskActive()
+}
+
+/**
  * Returns true when the currently selected task can be interrupted (stopped).
  * Derived from the task status in the board — single source of truth for
  * the stop button's availability.

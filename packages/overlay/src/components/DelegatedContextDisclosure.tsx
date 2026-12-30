@@ -1,20 +1,17 @@
 import { Show, type JSX } from "solid-js"
 import { conversationDisclosureExpanded, setConversationDisclosureExpanded } from "../store/conversation-ui"
 import { t } from "../utils/i18n"
-import { delegatedContextScopeNoteKey, type ContextKind } from "../utils/message-origin"
+import { delegatedContextScopeNoteKey, type VisibleContextKind } from "../utils/message-origin"
 import { pauseAutoScrollForReading } from "../utils/dom-utils"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 
-export function DelegatedContextDisclosure(props: { id: string; kind: ContextKind | "control" | "input"; children: JSX.Element }) {
+export function DelegatedContextDisclosure(props: { id: string; kind: VisibleContextKind; children: JSX.Element }) {
   let section!: HTMLElement
   const expanded = () => conversationDisclosureExpanded(props.id)
   const scopeNoteKey = () => delegatedContextScopeNoteKey(props.kind)
   const label = () => t(
-    props.kind === "compaction" ? "transcript.compaction_context"
-      : props.kind === "automation" ? "transcript.automation_context"
-      : props.kind === "control" ? "transcript.control_context"
-      : props.kind === "input" ? "transcript.input_context" : "transcript.delegated_context",
+    props.kind === "compaction" ? "transcript.compaction_context" : "transcript.automation_context",
   )
   return (
     <section ref={section} class="msg-delegated-context" data-expanded={expanded() ? "true" : "false"}>

@@ -24,7 +24,12 @@ function formatPendingRetryLabel(retry: CardRetryState): string {
   return parts.join(" · ")
 }
 
-export function ConversationCard(props: { node: CardNode; depth: number; collapsible?: boolean }) {
+export function ConversationCard(props: {
+  node: CardNode
+  depth: number
+  collapsible?: boolean
+  showTurnControl?: boolean
+}) {
   const retry = () => props.node.retry
   const label = () => {
     const activeRetry = retry()
@@ -37,7 +42,12 @@ export function ConversationCard(props: { node: CardNode; depth: number; collaps
         // Keep branch identity separate from the changing transcript object.
         // A plain conditional here recreates the bubble on every live projection.
         <Show when={renderAsBubble(props.node)} fallback={<Card node={props.node} depth={props.depth} />}>
-          <ChatBubble node={props.node} depth={props.depth} collapsible={props.collapsible} />
+          <ChatBubble
+            node={props.node}
+            depth={props.depth}
+            collapsible={props.collapsible}
+            showTurnControl={props.showTurnControl}
+          />
         </Show>
       }
     >

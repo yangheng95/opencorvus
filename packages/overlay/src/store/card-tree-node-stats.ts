@@ -1,4 +1,5 @@
 import type { CardPart } from "../utils/message-part"
+import { filterVisibleCardParts } from "../utils/message-origin"
 import { toolNameKey, toolHitText, isAgentDispatchTool } from "../utils/tool"
 import { activityHitTime, extractTodoList } from "../utils/card-activity"
 import { collectScreenshotBrowserItemsFromCard, type ScreenshotBrowserItem } from "../utils/screenshot-browser"
@@ -88,7 +89,7 @@ export function ownLevelStats(card: CardNode): {
     }
     todoHit = cardTodoHit(card.toolPart, 0)
   }
-  const parts = card.parts || []
+  const parts = filterVisibleCardParts(card.parts, card.collapsedContexts)
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i]
     bumpForPart(part, counts)

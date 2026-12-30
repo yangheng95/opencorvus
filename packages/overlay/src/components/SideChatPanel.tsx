@@ -312,7 +312,7 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
               const message = () => messageByID().get(id)!
               return (
                 <div class="side-chat-turn">
-                  <SideMessage message={message()} />
+                  <SideMessage message={message()} showTurnControl={!running() && id === messageIDs().at(-1)} />
                   <Show
                     when={
                       message().info.role === "assistant" &&
