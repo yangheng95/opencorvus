@@ -33,7 +33,7 @@ export interface ResolvedToolSurfaceState {
   skillFinalizer?: (availableToolNames: Iterable<string>) => Promise<ResolvedSkillSurface | undefined>
   capabilityProjection?: TurnCapabilityProjectionV3
   routine?: {
-    catalog: LiveCapabilityCatalog
+    catalog?: LiveCapabilityCatalog
     permanentRefs: readonly CapabilityRef[]
     visibleToolIDs: readonly string[]
     explicitSkillNames: readonly string[]

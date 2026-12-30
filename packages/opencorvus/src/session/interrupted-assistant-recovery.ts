@@ -419,11 +419,17 @@ export async function terminalizeRecoveredIncompleteAssistant(
         })
         continue
       }
+      const cancelledError = options?.cancelled
+        ? new Message.AbortedError({
+            message: options.cancelled.reason,
+            ...(options.cancelled.cancellation ? { cancellation: options.cancelled.cancellation } : {}),
+          })
+        : undefined
       const failure = toolFailureCauseFromUnknown({
-        error: interruption,
+        error: cancelledError ?? interruption,
         originSite: "SessionLoop.terminalizeRecoveredIncompleteAssistant",
-        classification: "llm-activity",
-        kind: "process-execution-interrupted",
+        classification: cancelledError ? "tool-execution" : "llm-activity",
+        kind: cancelledError ? "MessageAbortedError" : "process-execution-interrupted",
         data: {
           sessionID,
           messageID: candidate.info.id,
@@ -442,7 +448,7 @@ export async function terminalizeRecoveredIncompleteAssistant(
         const failed = Database.readSnapshot(db => failedToolQuestions(db, candidate.info.id))
         for (const { request } of failed) {
           if (request.tool?.callID === part.callID && !request.id.startsWith("que_agent_coordination_")) {
-            await Question.abandon({ request, error: interruption })
+            await Question.abandon({ request, error: cancelledError ?? interruption })
           }
         }
       }

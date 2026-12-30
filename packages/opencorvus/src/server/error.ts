@@ -20,6 +20,7 @@ import {
   TaskBoundSessionForkError,
 } from "../session/fork-errors"
 import { ExpertSquadCatalogCursorInvalidError, ExpertSquadCatalogRevisionConflictError } from "../expert-squad/catalog-cursor"
+import { StructuredOutputUnsupportedModelError } from "@/session/assistant-contract"
 
 export const archiveTargetChangedStatus = [ArchiveTargetChangedError.name, 409] as const
 
@@ -286,6 +287,7 @@ export const SessionExecutionBadRequest = badRequestOrNamedErrorResponse(
   "ProviderModelNotFoundError",
   "ConfigCandidateValidationError",
   "MissingModelConfigError",
+  StructuredOutputUnsupportedModelError.Schema,
   "SessionInboxEditUnsupportedError",
 )
 

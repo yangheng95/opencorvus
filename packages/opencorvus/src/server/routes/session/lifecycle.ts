@@ -46,6 +46,7 @@ import { ArchivedSessionMutationError, assertSessionAndTaskNotArchived } from "@
 import { awaitSessionPromptFinishedInScope, cancelSessionPromptInScope, requestSessionPromptSubtreeCancellation } from "@/engine/cancellation-scope"
 import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import { retireSessionExecutionRuntimes } from "@/session/runtime-retirement"
+import { settleOwnerlessCancelledSessions } from "@/session/ownerless-cancellation"
 import {
   compactionRequestControlID,
   CompactionRequestHeaderSchema,
@@ -526,6 +527,11 @@ export function SessionLifecycleRoutes() {
                 publishTerminalStatus: false,
               })
             }
+            await settleOwnerlessCancelledSessions(subtreeSessions, {
+              reason: "Session archived",
+              cancellation: origin,
+              signal: c.req.raw.signal,
+            })
             await Question.cancelPendingForSessions({
               projectID: session.projectID,
               sessionIDs: subtreeSessionIDs,

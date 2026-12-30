@@ -42,6 +42,7 @@ export namespace Message {
   export const AbortedError = schema.AbortedError
   export const ProcessExecutionInterruptedError = schema.ProcessExecutionInterruptedError
   export const StructuredOutputPayloadError = schema.StructuredOutputPayloadError
+  export const StructuredOutputUnsupportedModelError = schema.StructuredOutputUnsupportedModelError
   export const AuthError = schema.AuthError
   export const APIError = schema.APIError
   export const CatalogOccurrenceStaleError = schema.CatalogOccurrenceStaleError

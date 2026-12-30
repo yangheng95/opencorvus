@@ -18,6 +18,7 @@ import { Question } from "@/question"
 import { awaitSessionPromptFinishedInScope, cancelSessionPromptInScope } from "@/engine/cancellation-scope"
 import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import { retireSessionExecutionRuntimes } from "@/session/runtime-retirement"
+import { settleOwnerlessCancelledSessions } from "@/session/ownerless-cancellation"
 import { requestID as resolveRequestID, resolveIdempotentRequestID } from "../error-handler"
 import { ConversationAbortTarget, sessionAbortPeer } from "../native-control-peer"
 import {
@@ -144,6 +145,10 @@ async function closeRightSidebarConversationSession(
   })
   cancelSessionPromptInScope({ session, origin, settleBeforeReuse: true })
   await awaitSessionPromptFinishedInScope({ session, handle, publishTerminalStatus })
+  await settleOwnerlessCancelledSessions([session], {
+    reason,
+    cancellation: origin,
+  })
   await Question.cancelPendingForSessions({
     projectID: session.projectID,
     sessionIDs: [session.id],

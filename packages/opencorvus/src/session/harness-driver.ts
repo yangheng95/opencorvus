@@ -42,6 +42,7 @@ import { SessionContext } from "./context"
 import { SessionEventLog } from "./event-log"
 import { SessionInbox } from "./inbox"
 import { SessionInboxRunner } from "./inbox-runner"
+import { settleOwnerlessCancelledSessions } from "./ownerless-cancellation"
 import { pauseChatContinuousGoalOnAbort } from "@/continuous-goal/store"
 import { CompactionCancelledError, findCompactionCancelledError } from "./loop-compaction-control"
 import { Message } from "./message"
@@ -353,6 +354,14 @@ export namespace SessionHarnessDriver {
               stopBackground: op.stopBackground === true,
               expectedInputMessageID: op.expectedInputMessageID,
             })
+            let settledOwnerless = 0
+            if (aborted.aborted && !op.expectedControlID) {
+              settledOwnerless = await settleOwnerlessCancelledSessions([session], {
+                reason: origin.reason,
+                cancellation: origin,
+                expectedInputMessageID: op.expectedInputMessageID,
+              })
+            }
             let cancelledPermissions = 0
             if (aborted.aborted && !op.expectedInputMessageID && !op.expectedControlID) {
               pauseChatContinuousGoalOnAbort(session.id)
@@ -374,7 +383,11 @@ export namespace SessionHarnessDriver {
               acceptedAt,
               latestSeq: SessionEventLog.latestSeq(sessionID),
               detail: {
-                interrupted: (!op.expectedInputMessageID && wasActive) || aborted.interrupted || cancelledPermissions > 0,
+                interrupted:
+                  (!op.expectedInputMessageID && wasActive) ||
+                  aborted.interrupted ||
+                  settledOwnerless > 0 ||
+                  cancelledPermissions > 0,
                 aborted: aborted.aborted,
                 inboxRevision: aborted.view.revision,
               },

@@ -162,7 +162,14 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     providerToolNameOwners,
   }
   resolvedToolSurfaces.set(tools, surfaceState)
-  if (!input.model.capabilities.toolcall) return tools
+  if (!input.model.capabilities.toolcall) {
+    surfaceState.routine = {
+      permanentRefs: [],
+      visibleToolIDs: [],
+      explicitSkillNames: [],
+    }
+    return tools
+  }
   for (const reservation of input.reservedProviderTools ?? []) {
     admitProviderToolName(providerToolNameOwners, reservation.name, reservation.owner)
   }

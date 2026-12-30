@@ -161,7 +161,7 @@ function recursivelyFreezeSnapshot<T>(value: T, seen = new WeakSet<object>()): T
 }
 
 export async function preflightUserMessageModel(input: {
-  prompt: Pick<PromptInput, "sessionID" | "model" | "variant">
+  prompt: Pick<PromptInput, "sessionID" | "model" | "variant" | "format">
   config: Config.Info
   identity: SessionMessageIdentity
   layers: Awaited<ReturnType<typeof EffectiveConfig.layers>>
@@ -186,15 +186,16 @@ export async function preflightUserMessageModel(input: {
     ? prior.variant : undefined
   const explicitBaseVariant = prompt.variant === null
   const explicitNamedVariant = typeof prompt.variant === "string"
+  const requiresStructuredToolCall = prompt.format?.type === "json_schema"
   const variant = explicitBaseVariant
     ? undefined
     : (prompt.variant ?? (runtime?.identityKind === "projected-worker"
         ? configuredProjectedWorkerVariant(config, runtime)
         : await configuredAgentVariant(identity.baseRole, input.layers)) ?? carried)
   const full =
-    input.requireAvailableModel || variant !== undefined
+    input.requireAvailableModel || variant !== undefined || requiresStructuredToolCall
       ? await Provider.getModel(model.providerID, model.modelID, { config }).catch((error) => {
-          if (input.requireAvailableModel || explicitNamedVariant) throw error
+          if (input.requireAvailableModel || explicitNamedVariant || requiresStructuredToolCall) throw error
           log.warn("optional agent variant lookup failed", {
             sessionID: prompt.sessionID,
             agent: identity.agentID,
@@ -206,6 +207,13 @@ export async function preflightUserMessageModel(input: {
           throw error
         })
       : undefined
+  if (requiresStructuredToolCall && full && !full.capabilities.toolcall) {
+    throw new Message.StructuredOutputUnsupportedModelError({
+      providerID: full.providerID,
+      modelID: full.id,
+      message: `Model ${full.providerID}/${full.id} does not support tool calling required for StructuredOutput.`,
+    })
+  }
   return {
     model,
     variant: full && resolveModelVariant(full, variant, explicitNamedVariant ? "prompt" : undefined),

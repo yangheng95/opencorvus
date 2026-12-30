@@ -67,6 +67,15 @@ export const StructuredOutputPayloadError = NamedError.create(
   }),
 )
 
+export const StructuredOutputUnsupportedModelError = NamedError.create(
+  "StructuredOutputUnsupportedModelError",
+  z.object({
+    providerID: z.string(),
+    modelID: z.string(),
+    message: z.string(),
+  }),
+)
+
 export const AuthError = NamedError.create(
   "ProviderAuthError",
   z.object({

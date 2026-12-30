@@ -184,6 +184,18 @@ function settleRecoveredAssistant(
     }
     disposition = "park"
   }
+  const abortedToolOutcome = tools.find(
+    ({ outcome }) =>
+      outcome?.outcome === "failed" &&
+      outcome.failure.kind === "MessageAbortedError" &&
+      outcome.failure.name === "MessageAbortedError",
+  )?.outcome
+  if (!info.error && abortedToolOutcome?.outcome === "failed") {
+    info.error = new Message.AbortedError({
+      message: abortedToolOutcome.failure.message,
+    }).toObject()
+    disposition = "park"
+  }
   if (!info.error && turn && !coordinationSettled && disposition === "continue") {
     const interruption = new Message.ProcessExecutionInterruptedError(
       {

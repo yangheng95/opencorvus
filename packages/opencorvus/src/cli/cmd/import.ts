@@ -16,6 +16,7 @@ import { AssistantDiagnostics } from "../../session/assistant-diagnostics"
 import { bindImportedAttachmentLocators } from "../../session/attachment-index"
 import { CompactionHandoff } from "../../session/compaction-handoff"
 import { copiedMcpAppMetadata } from "../../interactive-artifact/copy"
+import { copiedToolResultBindings } from "../../session/tool-outcome-facts"
 
 type SessionSnapshot = Awaited<ReturnType<typeof readSessionImportFile>>
 
@@ -351,6 +352,40 @@ export function remapSessionSnapshotIDs(snapshot: SessionSnapshot): SessionSnaps
                 })),
               }
             : {}),
+          ...(partOrderKey ? { orderKey: partOrderKey } : {}),
+        }
+      }
+      if (part.type === "tool") {
+        const rebindMcp = <T extends Record<string, unknown> | undefined>(metadata: T) =>
+          metadata !== undefined ? copiedMcpAppMetadata({ ...metadata }, artifactIDMap) : undefined
+        const nextState =
+          part.state.status === "completed"
+            ? (() => {
+                const rebound = copiedToolResultBindings(
+                  part.tool,
+                  part.state,
+                  { sessionID: newSessionID, id: newMessageID },
+                  messageIDMap,
+                  undefined,
+                  artifactIDMap,
+                )
+                return {
+                  ...part.state,
+                  ...rebound,
+                  metadata: rebindMcp(rebound.metadata) ?? rebound.metadata,
+                }
+              })()
+            : "metadata" in part.state && part.state.metadata !== undefined
+              ? { ...part.state, metadata: rebindMcp(part.state.metadata) }
+              : part.state
+        return {
+          ...part,
+          ...remappedToolPartID,
+          id: newPartID,
+          sessionID: newSessionID,
+          messageID: newMessageID,
+          ...(part.metadata !== undefined ? { metadata: rebindMcp(part.metadata) } : {}),
+          state: nextState,
           ...(partOrderKey ? { orderKey: partOrderKey } : {}),
         }
       }

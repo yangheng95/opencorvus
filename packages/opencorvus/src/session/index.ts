@@ -61,6 +61,7 @@ import * as mutations from "./message-mutations"
 import * as config from "./session-config"
 import * as sessionMutations from "./session-mutations"
 import { validateSessionMessageRole } from "./message-role-invariant"
+import { CAPABILITY_REVEAL_RECEIPT_METADATA_KEY, CapabilityRevealReceiptV3 } from "@/capability/reveal-receipt"
 
 const { normalizeMetadataOverlay } = config
 
@@ -664,7 +665,11 @@ export namespace Session {
           seenPins.add(pin.entryID)
         }
       }
-      for (const [index, { info }] of snapshot.messages.entries()) {
+      const localMessageIDs = new Set(snapshot.messages.map(({ info }) => info.id))
+      const localArtifactsByID = new Map(
+        (snapshot.artifacts ?? []).map((artifact) => [artifact.id, artifact]),
+      )
+      for (const [index, { info, parts }] of snapshot.messages.entries()) {
         if (info.sessionID !== snapshot.info.id) {
           ctx.addIssue({
             code: "custom",
@@ -685,6 +690,73 @@ export namespace Session {
             path: ["messages", index, "info", "role"],
             message: violation,
           })
+        }
+        for (const [partIndex, part] of parts.entries()) {
+          if (part.type !== "tool" || part.state.status !== "completed") continue
+          if (part.state.attachments) {
+            for (const [attIndex, attachment] of part.state.attachments.entries()) {
+              if (attachment.sessionID !== snapshot.info.id) {
+                ctx.addIssue({
+                  code: "custom",
+                  path: ["messages", index, "parts", partIndex, "state", "attachments", attIndex, "sessionID"],
+                  message: `Tool attachment ${attachment.id} does not belong to snapshot Session ${snapshot.info.id}`,
+                })
+              }
+              if (attachment.messageID !== info.id) {
+                ctx.addIssue({
+                  code: "custom",
+                  path: ["messages", index, "parts", partIndex, "state", "attachments", attIndex, "messageID"],
+                  message: `Tool attachment ${attachment.id} does not belong to Message ${info.id}`,
+                })
+              }
+            }
+          }
+          if (part.tool === "publish_interactive_artifact" || part.tool === "work_artifact_deliver") {
+            const checkArtifactOwner = (artifactID: string, path: (string | number)[]) => {
+              const record = localArtifactsByID.get(artifactID)
+              if (!record || record.sessionID !== snapshot.info.id || record.messageID !== info.id) {
+                ctx.addIssue({
+                  code: "custom",
+                  path,
+                  message: `Tool ${part.tool} references Interactive Artifact ${artifactID} outside Message ${info.id}`,
+                })
+              }
+            }
+            if (typeof part.state.metadata?.artifactID === "string") {
+              checkArtifactOwner(part.state.metadata.artifactID, [
+                "messages",
+                index,
+                "parts",
+                partIndex,
+                "state",
+                "metadata",
+                "artifactID",
+              ])
+            }
+            if (typeof part.state.output === "string" && part.state.output.trim().startsWith("{")) {
+              try {
+                const parsed = JSON.parse(part.state.output) as Record<string, unknown>
+                if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && typeof parsed.artifactID === "string") {
+                  checkArtifactOwner(parsed.artifactID, ["messages", index, "parts", partIndex, "state", "output"])
+                }
+              } catch {
+                // Non-JSON historical tool outputs are allowed.
+              }
+            }
+          }
+          if (part.tool === "capability_search" && part.state.metadata) {
+            const rawReceipt = part.state.metadata[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY]
+            if (rawReceipt !== undefined) {
+              const parsed = CapabilityRevealReceiptV3.safeParse(rawReceipt)
+              if (parsed.success && !localMessageIDs.has(parsed.data.occurrence_id)) {
+                ctx.addIssue({
+                  code: "custom",
+                  path: ["messages", index, "parts", partIndex, "state", "metadata", CAPABILITY_REVEAL_RECEIPT_METADATA_KEY],
+                  message: `Capability reveal receipt references occurrence ${parsed.data.occurrence_id} outside snapshot Session ${snapshot.info.id}`,
+                })
+              }
+            }
+          }
         }
       }
     }),

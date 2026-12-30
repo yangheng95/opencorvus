@@ -23,6 +23,7 @@ export const OutputLengthError = AssistantContract.OutputLengthError
 export const AbortedError = AssistantContract.AbortedError
 export const ProcessExecutionInterruptedError = AssistantContract.ProcessExecutionInterruptedError
 export const StructuredOutputPayloadError = AssistantContract.StructuredOutputPayloadError
+export const StructuredOutputUnsupportedModelError = AssistantContract.StructuredOutputUnsupportedModelError
 export const AuthError = AssistantContract.AuthError
 export const APIError = AssistantContract.APIError
 export const CatalogOccurrenceStaleError = AssistantContract.CatalogOccurrenceStaleError

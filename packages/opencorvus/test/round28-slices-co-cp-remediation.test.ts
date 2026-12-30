@@ -257,7 +257,7 @@ describe("Round 28 (Slices CO & CP) backend remediation", () => {
             assistantMessageID: assistantMsg.id,
             onSuccess() {},
           }),
-        ).toThrow(Message.StructuredOutputPayloadError)
+        ).toThrow(Message.StructuredOutputUnsupportedModelError)
       },
     })
   }, 30_000)
