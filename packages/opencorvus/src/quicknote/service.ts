@@ -5,7 +5,7 @@
 
 import { and, asc, Database, eq, isNull, NotFoundError } from "@/storage/db"
 import { NamedError } from "@opencorvus-ai/util/error"
-import { unicodeSimpleCaseFold } from "@opencorvus-ai/util/unicode-search"
+import { unicodeNormalizedCaseFold } from "@opencorvus-ai/util/unicode-search"
 import z from "zod"
 import { Identifier } from "@/id/id"
 import { ProjectInstanceContext } from "@/project/instance-context"
@@ -101,7 +101,7 @@ export function createNote(input: { content: string; projectID?: string }): Crea
 }
 
 function canonicalQuickNoteSearchKey(value: string): string {
-  return unicodeSimpleCaseFold(value.normalize("NFC"))
+  return unicodeNormalizedCaseFold(value)
 }
 
 export function listNotes(input?: { projectID?: string; query?: string }): QuickNoteItem[] {

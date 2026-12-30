@@ -2,6 +2,7 @@ import { projectControlReentry, runWithIndependentProjectIdentity } from "@/proj
 import { projectExecution, sessionExecution } from "@/application/execution"
 import {
   runWithInitializedIndependentProject,
+  tryRunWithInitializedIndependentProject,
 } from "@/project/independent-project-execution"
 import { Instance } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
@@ -394,15 +395,18 @@ export function initializeEventProjectRecovery(scopeProjectWorktree?: string, ru
         items: unresolvedEventProjects(scopeProjectWorktree),
         concurrency: MISSION_RECOVERY_CONCURRENCY,
         signal,
-        run: project => runWithInitializedIndependentProject({
-          directory: project.worktree,
-          signal,
-          fn: async () => {
-            signal.throwIfAborted()
-            if (Instance.project.id !== project.id) throw new Error("Event recovery Project changed: " + project.id)
-            EventService.recoverProjectFires()
-          },
-        }),
+        run: async project => {
+          const outcome = await tryRunWithInitializedIndependentProject({
+            directory: project.worktree,
+            signal,
+            fn: async () => {
+              signal.throwIfAborted()
+              if (Instance.project.id !== project.id) throw new Error("Event recovery Project changed: " + project.id)
+              EventService.recoverProjectFires()
+            },
+          })
+          if (!outcome.admitted) return
+        },
         onSettled(result) {
           if (result.status === "rejected") failures.push(result.reason)
         },

@@ -485,8 +485,10 @@ export namespace SkillManager {
             const existing = discovered.find((definition) => definition.name === root.info.name)
             const targetSkillFile = path.join(path.resolve(targetDir), "SKILL.md")
             if (existing && !sameConfiguredSkillPath(existing.location, targetSkillFile)) {
-              throw new Skill.InvalidError({
-                path: targetSkillFile,
+              throw new ImportError({
+                reason: "duplicate_identity",
+                name: root.info.name,
+                existingSource: existing.location,
                 message: `Skill name ${JSON.stringify(root.info.name)} is already defined by ${existing.location}.`,
               })
             }

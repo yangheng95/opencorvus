@@ -57,7 +57,11 @@ const GlobalUserMemoryReadQuery = z
     cursorNoteID: GlobalUserMemoryNoteID.optional().meta({
       description: compoundCursorDescription("Compound cursor note ID", ["cursorTimeCreated", "cursorNoteID"]),
     }),
-    search: z.string().max(200).optional().meta({ description: "Optional case-insensitive substring filter over note content." }),
+    search: z
+      .string()
+      .max(200)
+      .optional()
+      .meta({ description: "Optional NFC-normalized, case-insensitive substring filter over note content." }),
   })
   .superRefine(compoundCursor("cursorTimeCreated", "cursorNoteID"))
 

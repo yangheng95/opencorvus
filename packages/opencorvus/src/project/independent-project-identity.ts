@@ -1,6 +1,12 @@
 import { Database } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
-import { Instance, reenterActiveInstance, runOutsideInstanceContext, type ProjectDeletionAdmission } from "./instance"
+import {
+  Instance,
+  reenterActiveInstance,
+  runOutsideInstanceContext,
+  type ProjectAdmissionResult,
+  type ProjectDeletionAdmission,
+} from "./instance"
 
 /**
  * Run asynchronous project work under a fresh project lease without
@@ -14,6 +20,21 @@ export async function runWithIndependentProjectIdentity<R>(input: {
   fn: () => R
 }): Promise<Awaited<R>> {
   return await Database.runOutsideContext(() => runOutsideInstanceContext(() => Instance.provideProjectIdentity(input)))
+}
+
+/**
+ * Scheduled identity scans treat a closing project or process drain as a typed
+ * decline so deletion does not produce repeated spurious errors while pending
+ * Tasks settle.
+ */
+export async function tryRunWithIndependentProjectIdentity<R>(input: {
+  directory: string
+  signal?: AbortSignal
+  fn: () => R
+}): Promise<ProjectAdmissionResult<R>> {
+  return await Database.runOutsideContext(() =>
+    runOutsideInstanceContext(() => Instance.tryProvideProjectIdentity(input)),
+  )
 }
 
 /** Timers can outlive their original request and the start of process or project drain.

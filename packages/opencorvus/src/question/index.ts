@@ -3,6 +3,8 @@ import { Bus } from "@/bus"
 import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { Instance, type ProjectDeletionAdmission } from "@/project/instance"
+import { runWithInitializedIndependentProject } from "@/project/independent-project-execution"
+import { Filesystem } from "@/util/filesystem"
 import { Project } from "@/project/project"
 import { Database, NotFoundError } from "@/storage/db"
 import { sessionExecution } from "@/application/execution"
@@ -237,7 +239,35 @@ export namespace Question {
     return decide(requestID, undefined, userInput)
   }
 
-  async function decide(requestID: string, answers?: Answer[], userInput?: InteractionUserInput) {
+  async function decide(requestID: string, answers?: Answer[], userInput?: InteractionUserInput): Promise<void> {
+    const { pending } = await state()
+    if (!Object.hasOwn(pending, requestID)) {
+      const callerProjectID = Instance.project.id
+      const ownerDirectory = publication.askedOwnerDirectory(callerProjectID, requestID)
+      if (ownerDirectory && Filesystem.resolve(ownerDirectory) !== Filesystem.resolve(Instance.directory)) {
+        const runInOwner = async () => {
+          if (Instance.project.id !== callerProjectID) {
+            throw new NotFoundError({ message: `Question request not found: ${requestID}` })
+          }
+          await decideInCurrentInstance(requestID, answers, userInput)
+          return true as const
+        }
+        const active = await Instance.tryProvideActive({
+          directory: ownerDirectory,
+          fn: runInOwner,
+        })
+        if (active) return
+        await runWithInitializedIndependentProject({
+          directory: ownerDirectory,
+          fn: runInOwner,
+        })
+        return
+      }
+    }
+    await decideInCurrentInstance(requestID, answers, userInput)
+  }
+
+  async function decideInCurrentInstance(requestID: string, answers?: Answer[], userInput?: InteractionUserInput) {
     const { pending } = await state()
     const slot = terminalOccurrenceID(requestID)
     const result = Database.immediateTransaction(() => {

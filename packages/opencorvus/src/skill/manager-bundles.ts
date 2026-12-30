@@ -129,6 +129,8 @@ export const ImportError = NamedError.create(
       "duplicate_identity",
       "invalid_name",
     ]),
+    name: z.string().optional(),
+    existingSource: z.string().optional(),
     message: z.string(),
   }),
 )

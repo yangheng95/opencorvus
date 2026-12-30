@@ -10,6 +10,19 @@ type StateFactory = <S>(
   resetAll(): Promise<void>
 }
 
+export class ProjectAdmissionClosedError extends Error {
+  readonly projectID: string
+  constructor(projectID: string) {
+    super(`Project ${projectID} instance admission is closed during deletion`)
+    this.name = "ProjectAdmissionClosedError"
+    this.projectID = projectID
+  }
+}
+
+export type ProjectAdmissionResult<R> =
+  | { admitted: true; value: Awaited<R> }
+  | { admitted: false; reason: "process_closing" | "project_closing" }
+
 export type ActiveInstanceInput<R> = {
   replayRunID?: string
   directory: string
@@ -36,12 +49,29 @@ export type InstanceApi = {
     signal?: AbortSignal
     fn: () => R
   }): Promise<R>
+  /** Scheduled or background execution that treats project/process admission closure as a typed decline. */
+  tryProvide<R>(input: {
+    directory: string
+    replayRunID?: string
+    persistRegistration?: boolean
+    requireRegistered?: boolean
+    init?: InstanceInit
+    signal?: AbortSignal
+    fn: () => R
+  }): Promise<ProjectAdmissionResult<R>>
   provideProjectIdentity<R>(input: {
     directory: string
     persistRegistration?: boolean
     signal?: AbortSignal
     fn: () => R
   }): Promise<R>
+  /** Scheduled or background identity scan that treats project/process admission closure as a typed decline. */
+  tryProvideProjectIdentity<R>(input: {
+    directory: string
+    persistRegistration?: boolean
+    signal?: AbortSignal
+    fn: () => R
+  }): Promise<ProjectAdmissionResult<R>>
   /** Retain each encountered identity until this multi-stage operation settles. */
   withRetainedProjectIdentities<R>(input: { directories: readonly string[]; fn: () => Promise<R> }): Promise<R>
   tryProvideActive<R>(input: ActiveInstanceInput<R>): Promise<Awaited<R> | undefined>

@@ -447,6 +447,26 @@ export function publishedQuestions(input: { projectID: string; sessionIDs: reado
   return asked
 }
 
+/** Resolve the owning session directory for a published Question request within a single Project. */
+export function askedOwnerDirectory(projectID: string, requestID: string): string | undefined {
+  const rows = Database.use((db) =>
+    db
+      .select({ directory: BusPublicationOutboxTable.directory })
+      .from(BusPublicationOutboxTable)
+      .where(
+        and(
+          eq(BusPublicationOutboxTable.project_id, projectID),
+          eq(BusPublicationOutboxTable.event_type, Event.Asked.type),
+          sql`json_extract(${BusPublicationOutboxTable.properties}, '$.id') = ${requestID}`,
+        ),
+      )
+      .limit(2)
+      .all(),
+  )
+  if (rows.length !== 1) return undefined
+  return rows[0]!.directory
+}
+
 /** Read the committed terminal publication for a question slot, if any.
  * The physical waiter map is not an independent terminal authority. */
 export function terminalAt(projectID: string, slot: string): TerminalPublication | undefined {

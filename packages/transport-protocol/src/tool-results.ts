@@ -48,8 +48,10 @@ export function toolExecutionStatus(
     return "error"
   }
   if (
-    state.failure?.kind === "repeated-tool-call-warning" &&
-    state.failure.name === "RepeatedToolCallSoftWarningError"
+    (state.failure?.kind === "repeated-tool-call-warning" &&
+      state.failure.name === "RepeatedToolCallSoftWarningError") ||
+    (state.failure?.kind === "tool-wave-preempted" &&
+      state.failure.name === "ToolWavePreemptedError")
   ) {
     return "skipped"
   }

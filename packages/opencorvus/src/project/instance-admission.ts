@@ -46,7 +46,14 @@ import {
   runLeasePreparation,
   identityRetentionContext,
 } from "./instance-leases"
-import type { ActiveInstanceInput, InstanceApi, ProjectDeletionAdmission } from "./instance-api"
+import {
+  ProjectAdmissionClosedError,
+  type ActiveInstanceInput,
+  type InstanceApi,
+  type ProjectAdmissionResult,
+  type ProjectDeletionAdmission,
+} from "./instance-api"
+import { InstanceProcessAdmissionClosedError } from "./instance-convergence"
 
 import type { createInstancePreparation } from "./instance-preparation"
 export function createInstanceAdmission(
@@ -64,7 +71,14 @@ export function createInstanceAdmission(
   ) => Promise<void>,
 ): Pick<
   InstanceApi,
-  "provide" | "withRetainedProjectIdentities" | "provideProjectIdentity" | "tryProvideActive" | "forEachActive" | "ensureRegistered"
+  | "provide"
+  | "tryProvide"
+  | "withRetainedProjectIdentities"
+  | "provideProjectIdentity"
+  | "tryProvideProjectIdentity"
+  | "tryProvideActive"
+  | "forEachActive"
+  | "ensureRegistered"
 > {
   const {
     closedProjectAdmissions,
@@ -321,7 +335,53 @@ export function createInstanceAdmission(
     entry.recovery = operation
     return operation
   }
-  return {
+  function admissionDeclineReason(error: unknown): "project_closing" | "process_closing" | undefined {
+    const seen = new Set<unknown>()
+    let current: unknown = error
+    while (current !== undefined && current !== null && !seen.has(current)) {
+      seen.add(current)
+      if (current instanceof ProjectAdmissionClosedError) return "project_closing"
+      if (Project.DurableAdmissionClosedError.isInstance(current)) return "project_closing"
+      if (current instanceof InstanceProcessAdmissionClosedError) return "process_closing"
+      if (
+        current instanceof Error &&
+        current.message === "Cannot enter an instance while global instance disposal is in progress"
+      ) {
+        return "process_closing"
+      }
+      current = current instanceof Error ? current.cause : undefined
+    }
+    return undefined
+  }
+
+  async function tryAdmit<R>(directory: string, run: () => Promise<R>): Promise<ProjectAdmissionResult<R>> {
+    const resolved = Filesystem.resolve(directory)
+    if (!assertNotDisposing(undefined, "decline", undefined)) {
+      return { admitted: false, reason: "process_closing" }
+    }
+    if (!assertNotDisposing(resolved, undefined, "decline")) {
+      return { admitted: false, reason: "project_closing" }
+    }
+    try {
+      return { admitted: true, value: await run() }
+    } catch (error) {
+      const reason = admissionDeclineReason(error)
+      if (reason) return { admitted: false, reason }
+      throw error
+    }
+  }
+
+  const admissionApi: Pick<
+    InstanceApi,
+    | "provide"
+    | "tryProvide"
+    | "withRetainedProjectIdentities"
+    | "provideProjectIdentity"
+    | "tryProvideProjectIdentity"
+    | "tryProvideActive"
+    | "forEachActive"
+    | "ensureRegistered"
+  > = {
     async ensureRegistered(): Promise<Context> {
       const current = ProjectInstanceContext.use()
       const key = instanceCacheKey(current.directory)
@@ -544,6 +604,18 @@ export function createInstanceAdmission(
         }
       }
     },
+    async tryProvide<R>(input: {
+      directory: string
+      replayRunID?: string
+      persistRegistration?: boolean
+      requireRegistered?: boolean
+      init?: InstanceInit
+      signal?: AbortSignal
+      fn: () => R
+    }): Promise<ProjectAdmissionResult<R>> {
+      input.signal?.throwIfAborted()
+      return await tryAdmit(input.directory, () => admissionApi.provide(input))
+    },
     async withRetainedProjectIdentities<R>(input: {
       directories: readonly string[]
       fn: () => Promise<R>
@@ -631,6 +703,15 @@ export function createInstanceAdmission(
           }
         }
       }
+    },
+    async tryProvideProjectIdentity<R>(input: {
+      directory: string
+      persistRegistration?: boolean
+      signal?: AbortSignal
+      fn: () => R
+    }): Promise<ProjectAdmissionResult<R>> {
+      input.signal?.throwIfAborted()
+      return await tryAdmit(input.directory, () => admissionApi.provideProjectIdentity(input))
     },
     async tryProvideActive<R>(input: ActiveInstanceInput<R>): Promise<Awaited<R> | undefined> {
       input.signal?.throwIfAborted()
@@ -748,4 +829,5 @@ export function createInstanceAdmission(
       return "completed"
     },
   }
+  return admissionApi
 }

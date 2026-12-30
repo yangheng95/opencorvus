@@ -1,4 +1,6 @@
-import { runWithIndependentProjectIdentity } from "@/project/independent-project-identity"
+import {
+  tryRunWithIndependentProjectIdentity,
+} from "@/project/independent-project-identity"
 import { assertGoalRecoveryReady, taskGoalRecoveryReady, inspectGoalFrontier, admitGoalContinuation } from "./admission"
 import { Database, eq } from "@/storage/db"
 import { Instance } from "@/project/instance"
@@ -17,7 +19,7 @@ import { MissingModelConfigError } from "@/config/model-resolution-error"
 import { DeclarativeHooks } from "@/hooks"
 import { Provider } from "@/provider/provider"
 import {
-  runWithInitializedIndependentProject,
+  tryRunWithInitializedIndependentProject,
 } from "@/project/independent-project-execution"
 import {
   hasActiveTaskControlRuntime
@@ -299,14 +301,17 @@ export async function reconcileGoalInBatch(owner: GoalOwner, batch: AbortSignal,
 }
 
 async function reconcileProjectGoals(directory: string, owners: ContinuousGoalOwner[], signal: AbortSignal, lifecycle: AbortSignal) {
-  const { candidates, uninitializedTaskRuntimeOwners } = await runWithIndependentProjectIdentity({
+  const scan = await tryRunWithIndependentProjectIdentity({
     directory,
+    signal,
     fn: () => projectGoalExecutionScan(owners),
   })
+  if (!scan.admitted) return
+  const { candidates, uninitializedTaskRuntimeOwners } = scan.value
   if (candidates.length === 0 && uninitializedTaskRuntimeOwners.length === 0) return
   signal.throwIfAborted()
   try {
-    await runWithInitializedIndependentProject({
+    const execution = await tryRunWithInitializedIndependentProject({
       directory,
       signal,
       fn: async () => {
@@ -320,20 +325,25 @@ async function reconcileProjectGoals(directory: string, owners: ContinuousGoalOw
         })
       },
     })
+    if (!execution.admitted) return
   } catch (error) {
     signal.throwIfAborted()
     const reason = modelBlockReason(error)
     if (!reason) throw error
     const blockTargets = [...candidates, ...uninitializedTaskRuntimeOwners]
-    await runWithIndependentProjectIdentity({ directory, fn: () => {
-      for (const { owner, goal } of blockTargets) {
-        try {
-          recordGoalBlock(owner, goal, reason, error)
-        } catch (conflict) {
-          if (!ContinuousGoalError.isInstance(conflict as Error)) throw conflict
+    await tryRunWithIndependentProjectIdentity({
+      directory,
+      signal,
+      fn: () => {
+        for (const { owner, goal } of blockTargets) {
+          try {
+            recordGoalBlock(owner, goal, reason, error)
+          } catch (conflict) {
+            if (!ContinuousGoalError.isInstance(conflict as Error)) throw conflict
+          }
         }
-      }
-    } })
+      },
+    })
   }
 }
 

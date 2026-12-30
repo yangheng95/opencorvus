@@ -47,7 +47,7 @@ import {
   runLeaseTrackedOperation,
   runLeaseLifecycle,
 } from "./instance-leases"
-import type { ActiveInstanceInput } from "./instance-api"
+import { ProjectAdmissionClosedError, type ActiveInstanceInput } from "./instance-api"
 
 export const TEARDOWN_REQUIRED = Symbol("instance-teardown-required")
 
@@ -202,13 +202,13 @@ export function createInstancePreparation(
 
   function assertProjectAdmissionOpen(ctx: Context) {
     if (!closedProjectAdmissions.has(ctx.project.id)) return
-    throw new Error(`Project ${ctx.project.id} instance admission is closed during deletion`)
+    throw new ProjectAdmissionClosedError(ctx.project.id)
   }
 
   function assertEntryProjectAdmissionOpen(entry: CacheEntry) {
     const id = entry.occurrence?.projectID
     if (!id || !closedProjectAdmissions.has(id)) return
-    throw new Error(`Project ${id} instance admission is closed during deletion`)
+    throw new ProjectAdmissionClosedError(id)
   }
 
   function initializers(entry: CacheEntry, extra?: InstanceInit) {

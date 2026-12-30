@@ -1,7 +1,7 @@
 import { projectExecution } from "@/application/execution"
 import { Database } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
-import { Instance, runOutsideInstanceContext } from "./instance"
+import { Instance, runOutsideInstanceContext, type ProjectAdmissionResult } from "./instance"
 
 export async function provideInitializedProjectExecution<R>(input: {
   directory: string
@@ -39,5 +39,31 @@ export async function runWithInitializedIndependentProject<R>(input: {
     runOutsideInstanceContext(() =>
       provideInitializedProjectExecution({ directory, signal: input.signal, fn: input.fn }),
     ),
+  )
+}
+
+/**
+ * Scheduled recovery and reconciliation loops treat a closing project or
+ * process drain as a typed decline rather than an operational error.
+ */
+export async function tryRunWithInitializedIndependentProject<R>(input: {
+  directory: string
+  signal?: AbortSignal
+  fn: () => R
+}): Promise<ProjectAdmissionResult<R>> {
+  const directory = Filesystem.resolve(input.directory)
+  return await Database.runOutsideContext(() =>
+    runOutsideInstanceContext(async () => {
+      const InstanceBootstrap = await projectExecution.get().initialize()
+      return await Instance.tryProvide({
+        directory,
+        signal: input.signal,
+        fn: () => {
+          input.signal?.throwIfAborted()
+          return input.fn()
+        },
+        init: InstanceBootstrap,
+      })
+    }),
   )
 }

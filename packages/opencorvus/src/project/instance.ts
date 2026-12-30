@@ -40,7 +40,14 @@ import {
   assertNoRecursiveLifecycle,
   abandonLease,
 } from "./instance-leases"
-import type { ActiveInstanceInput, InstanceApi, ProjectDeletionAdmission } from "./instance-api"
+import {
+  ProjectAdmissionClosedError,
+  type ActiveInstanceInput,
+  type InstanceApi,
+  type ProjectAdmissionResult,
+  type ProjectDeletionAdmission,
+} from "./instance-api"
+export { ProjectAdmissionClosedError, type ProjectAdmissionResult } from "./instance-api"
 import { createInstancePreparation, TEARDOWN_REQUIRED } from "./instance-preparation"
 import { createInstanceAdmission } from "./instance-admission"
 
@@ -105,7 +112,7 @@ function assertNotDisposing(
     for (const [projectID, admission] of closedProjectAdmissions) {
       if (admission.directories.some((registered) => Filesystem.overlaps(registered, directory))) {
         if (ifProjectClosing === "decline") return false
-        throw new Error(`Project ${projectID} instance admission is closed during deletion`)
+        throw new ProjectAdmissionClosedError(projectID)
       }
     }
   }

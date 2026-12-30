@@ -53,6 +53,11 @@ export function unicodeSimpleCaseFold(text: string): string {
   return result
 }
 
+/** Compose to Unicode Normalization Form C (NFC) before applying the pinned simple case fold. */
+export function unicodeNormalizedCaseFold(text: string): string {
+  return unicodeSimpleCaseFold(text.normalize("NFC"))
+}
+
 /** Preserve ASCII capitals as fuzzy-scoring word boundaries; fold other case variants with the same data. */
 export function unicodeFuzzySearchKey(text: string): string {
   return text.replace(/[^\x00-\x7f]/gu, unicodeSimpleCaseFold)
@@ -61,6 +66,11 @@ export function unicodeFuzzySearchKey(text: string): string {
 /** Literal substring matching using the pinned, locale-independent Unicode simple case fold. */
 export function unicodeCaseInsensitiveIncludes(text: string, term: string): boolean {
   return unicodeSimpleCaseFold(text).includes(unicodeSimpleCaseFold(term))
+}
+
+/** Literal substring matching with NFC canonical equivalence and the pinned Unicode simple case fold. */
+export function unicodeNormalizedCaseInsensitiveIncludes(text: string, term: string): boolean {
+  return unicodeNormalizedCaseFold(text).includes(unicodeNormalizedCaseFold(term))
 }
 
 export interface UnicodeGlobOptions {
