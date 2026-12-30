@@ -55,9 +55,26 @@ async function handleOperatorInput(
     case "type":
       await keyboard.insertText(action.text)
       break
-    case "key":
-      await keyboard.press([...(action.modifiers ?? []), action.key].join("+"))
+    case "key": {
+      const modifiers = action.modifiers ?? []
+      if (modifiers.length === 0) {
+        await keyboard.press(action.key)
+        break
+      }
+      const pressed: string[] = []
+      try {
+        for (const mod of modifiers) {
+          await keyboard.down(mod)
+          pressed.push(mod)
+        }
+        await keyboard.press(action.key)
+      } finally {
+        for (const mod of [...pressed].reverse()) {
+          await keyboard.up(mod).catch(() => {})
+        }
+      }
       break
+    }
   }
   signal.throwIfAborted()
   const [title, history] = await awaitWithAbort(Promise.all([tab.page.title().catch(() => ""), navigationHistory(session, tab, signal)]), signal)

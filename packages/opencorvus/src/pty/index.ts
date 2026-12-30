@@ -69,6 +69,9 @@ export namespace Pty {
     .object({
       data: z
         .string()
+        .refine(isWellFormedUnicode, {
+          message: LONE_SURROGATE_MESSAGE,
+        })
         .refine(isWithinPtyInputLimit, {
           message: `PTY input must be at most ${PTY_INPUT_MAX_CODE_UNITS} UTF-16 code units`,
         })

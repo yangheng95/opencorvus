@@ -282,6 +282,18 @@ export namespace GlobalUserMemory {
         for (const item of admitted) consolidated.set(item.sourceKey, live.get(item.sourceKey)!)
         const consolidatedSources = document ? [...consolidated.values()] : current.consolidatedSources
         const outstanding = diffGlobalSources(consolidatedSources, latest).hasChanges
+        if (
+          document &&
+          !outstanding &&
+          consolidatedSources.length === 0 &&
+          latest.allSources.length === 0 &&
+          latest.deferred.size === 0 &&
+          !current.manualBaseline &&
+          retainedManualBaseline.length === 0 &&
+          (document.markdown.length > 0 || document.tokenCount > 0)
+        ) {
+          document = { markdown: "", tokenCount: 0 }
+        }
         if (document && outstanding) status = "retry_wait"
         // A new source does not invalidate the just-written document. It does
         // own a subsequent revision. Back off only on unsuccessful attempts.

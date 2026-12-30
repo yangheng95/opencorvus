@@ -67,6 +67,11 @@ function validateProviderAndChannelDeclarations(input: Config.Info, root: string
         message: `${root}.provider: Provider ID ${JSON.stringify(providerID)} must be non-empty without leading or trailing whitespace.`,
       })
     }
+    if (providerID.includes("/")) {
+      throw new ConfigCandidateValidationError({
+        message: `${root}.provider: Provider ID ${JSON.stringify(providerID)} must not contain "/".`,
+      })
+    }
     if (!providerConfig || typeof providerConfig !== "object") continue
     if (providerConfig.api !== undefined) {
       assertHttpEndpointUrl(providerConfig.api, `${root}.provider.${providerID}.api`)
@@ -84,6 +89,12 @@ function validateProviderAndChannelDeclarations(input: Config.Info, root: string
         })
       }
       if (!modelConfig || typeof modelConfig !== "object") continue
+      const wireID = (modelConfig as { id?: unknown }).id
+      if (typeof wireID === "string" && wireID.trim().length === 0) {
+        throw new ConfigCandidateValidationError({
+          message: `${root}.provider.${providerID}.models.${modelID}.id: Model wire ID must be non-empty when supplied.`,
+        })
+      }
       const modelProvider = (modelConfig as { provider?: { api?: unknown } }).provider
       if (modelProvider && typeof modelProvider === "object" && modelProvider.api !== undefined) {
         assertHttpEndpointUrl(modelProvider.api, `${root}.provider.${providerID}.models.${modelID}.provider.api`)

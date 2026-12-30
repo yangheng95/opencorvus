@@ -662,7 +662,7 @@ export async function canonicalEntryPath(fullPath: string, entry: fs.BigIntStats
     ])
     const rel = path.relative(canonicalRoot, canonicalTarget)
     if (rel === "") return Instance.directory
-    if (!rel.startsWith("..") && !path.isAbsolute(rel)) {
+    if (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)) {
       return path.join(Instance.directory, rel)
     }
   } catch {

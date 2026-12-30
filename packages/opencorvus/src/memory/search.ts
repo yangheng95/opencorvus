@@ -1,6 +1,7 @@
 import { unicodeCaseInsensitiveGlob } from "@opencorvus-ai/util/unicode-search"
 import { Database, eq, sql } from "@/storage/db"
 import { Log } from "@/util/log"
+import { sliceUtf16 } from "@/util/utf8"
 import { MemoryFileTable } from "./memory.sql"
 import type { HostOwnedMemoryKind, MemoryKind, MemorySearchResult, MemorySource } from "./types"
 import { memoryExcerptMarkers, memoryFtsPhrases, memorySourceExcerpt, normalizeMemoryText } from "./search-text"
@@ -188,7 +189,7 @@ export namespace MemorySearch {
           if (idx >= 0) {
             const start = Math.max(0, idx - 80)
             const end = Math.min(normalizedContent.length, idx + needle.length + 120)
-            result.excerpt = normalizedContent.slice(start, end)
+            result.excerpt = sliceUtf16(normalizedContent, start, end)
           } else {
             result.excerpt = hit.fileTitle
           }

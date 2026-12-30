@@ -30,7 +30,7 @@ async function collectScopedCapabilityPages<T>(input: {
     }
     result.push(...page.items)
     cursor = page.nextCursor
-    if (!cursor) return result
+    if (cursor === undefined) return result
     if (cursors.has(cursor)) throw new Error(`Scoped MCP server repeated ${input.kind} pagination cursor ${cursor}`)
     cursors.add(cursor)
   }
@@ -72,7 +72,7 @@ export async function collectMcpToolPages(
   signal?: AbortSignal,
 ): Promise<MCPToolDef[]> {
   return collectMcpToolDefinitionPages(
-    (cursor) => client.listTools(cursor ? { cursor } : undefined, mcpRequestOptions(timeout, signal)),
+    (cursor) => client.listTools(cursor !== undefined ? { cursor } : undefined, mcpRequestOptions(timeout, signal)),
     signal,
   )
 }
@@ -86,7 +86,10 @@ export async function collectMcpPromptPages(
     kind: "prompt",
     signal,
     async list(cursor) {
-      const page = await client.listPrompts(cursor ? { cursor } : undefined, mcpRequestOptions(timeout, signal))
+      const page = await client.listPrompts(
+        cursor !== undefined ? { cursor } : undefined,
+        mcpRequestOptions(timeout, signal),
+      )
       return { items: page.prompts, nextCursor: page.nextCursor }
     },
   })
@@ -106,7 +109,10 @@ export async function collectMcpResourcePages(
     kind: "resource",
     signal,
     async list(cursor) {
-      const page = await client.listResources(cursor ? { cursor } : undefined, mcpRequestOptions(timeout, signal))
+      const page = await client.listResources(
+        cursor !== undefined ? { cursor } : undefined,
+        mcpRequestOptions(timeout, signal),
+      )
       return { items: page.resources, nextCursor: page.nextCursor }
     },
   })
@@ -128,7 +134,7 @@ export async function collectMcpResourceTemplatePages(
       signal,
       async list(cursor) {
         const page = await client.listResourceTemplates(
-          cursor ? { cursor } : undefined,
+          cursor !== undefined ? { cursor } : undefined,
           mcpRequestOptions(timeout, signal),
         )
         return { items: page.resourceTemplates, nextCursor: page.nextCursor }
