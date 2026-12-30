@@ -249,12 +249,20 @@ function missionInitialRequestText(sessionID: string): string | undefined {
   return combined.length > 0 ? combined : undefined
 }
 
+function missionSessionInterruptible(
+  session: Pick<MissionSession, "id" | "projectID">,
+  pendingSessionInteractions: number,
+): boolean {
+  return resolveSessionActivityStatus(session.id) === "active" || pendingSessionInteractions > 0
+}
+
 export function missionRecord(session: MissionSession): MissionRecordValue {
   const { tasks, latestTurnFailed, latestTurnStopped } = projectMissionTasks(session)
-  const interruptible = resolveSessionActivityStatus(session.id) === "active"
+  const missionSessionPendingInteractions = pendingMissionSessionInteractionCount(session)
+  const interruptible = missionSessionInterruptible(session, missionSessionPendingInteractions)
   const pendingByTask = pendingInteractionCounts(tasks.map((task) => task.id))
   const pendingInteractions =
-    pendingMissionSessionInteractionCount(session) +
+    missionSessionPendingInteractions +
     tasks.reduce((total, task) => total + (pendingByTask.get(task.id) ?? 0), 0)
   const board = missionBoardProjection(session, {
     interruptible,
@@ -295,13 +303,14 @@ export function missionStatusRecord(session: MissionSession): z.infer<typeof Mis
     const tasks = listTaskRows(
       listMissionTasks({ projectID: session.projectID, missionID: session.missionID, sessionID: session.id }),
     ).map(({ task, directory }) => taskStatusDetailFromBoard(readTaskStatusFacts(task, directory)))
+    const missionSessionPendingInteractions = pendingMissionSessionInteractionCount(session)
     return missionStatusSnapshot({
       missionID: session.missionID,
       sessionID: session.id,
       title: session.title,
       directory: session.directory,
       productPillar: session.productPillar,
-      missionActivity: resolveSessionActivityStatus(session.id) === "active" ? "running" : "inactive",
+      missionActivity: missionSessionInterruptible(session, missionSessionPendingInteractions) ? "running" : "inactive",
       outcome: currentMissionOutcome(session),
       tasks,
     })

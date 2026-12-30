@@ -20,7 +20,6 @@ import { MailboxRoutes } from "@/server/routes/mailbox"
 import { QuestionRoutes } from "@/server/routes/question"
 import { SessionLifecycleRoutes } from "@/server/routes/session/lifecycle"
 import { SessionMessageRoutes } from "@/server/routes/session/messages"
-import { readCompactionRequestHeader } from "@/server/routes/session/shared"
 import { CatalogQuery } from "@/server/routes/squad-route-contracts"
 import { Session } from "@/session"
 import { publishCompactionCheckpoint } from "@/session/assistant-commits"
@@ -560,13 +559,13 @@ describe("Round 22 Slices CK & CL positive backend remediation contracts", () =>
     })
   })
 
-  test("CL-05 & CL-06: summarize rejects unknown fields and summarize/abort reject duplicate folded compaction headers", async () => {
+  test("CL-05 & CL-06: summarize rejects unknown fields and summarize/abort reject duplicate folded request identity", async () => {
     const project = await memoryProject("r22-cl05-06")
-    expect(readCompactionRequestHeader("req-1")).toBe("req-1")
+    expect(readExplicitRequestIDHeader("req-1")).toBe("req-1")
     for (const bad of ["", "   ", "req-1, req-1", "req-1, req-2", "x".repeat(201)]) {
       let caught: unknown
       try {
-        readCompactionRequestHeader(bad)
+        readExplicitRequestIDHeader(bad)
       } catch (error) {
         caught = error
       }
@@ -599,21 +598,20 @@ describe("Round 22 Slices CK & CL positive backend remediation contracts", () =>
           method: "POST",
           headers: {
             "content-type": "application/json",
-            "x-opencorvus-compaction-request": "dup-key, dup-key",
+            "Idempotency-Key": "dup-key, dup-key",
           },
           body: JSON.stringify({ providerID: "r22", modelID: "r22-stream" }),
         })
         expect(dupHeaderSummarize.status).toBe(400)
 
-        const dupHeaderAbort = await app.request(`http://localhost/session/${session.id}/abort`, {
+        const dupTargetAbort = await app.request(`http://localhost/session/${session.id}/abort`, {
           method: "POST",
           headers: {
             "content-type": "application/json",
-            "x-opencorvus-compaction-request": "dup-key, dup-key",
           },
-          body: "{}",
+          body: JSON.stringify({ expectedCompactionRequestID: "dup-key, dup-key" }),
         })
-        expect(dupHeaderAbort.status).toBe(400)
+        expect(dupTargetAbort.status).toBe(400)
       },
     })
   })

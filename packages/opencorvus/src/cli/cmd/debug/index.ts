@@ -1,4 +1,5 @@
 import { commands } from "../../command-info"
+import { local } from "../../interactive/i18n"
 import { cmd } from "../cmd"
 import { ConfigCommand } from "./config"
 import { FileCommand } from "./file"
@@ -24,7 +25,7 @@ export const DebugCommand = cmd({
       .command(PathsCommand)
       .command({
         command: "wait",
-        describe: "wait indefinitely (for debugging)",
+        describe: local("wait indefinitely (for debugging)", "无限期等待（用于调试）"),
         async handler() {
           const { bootstrap } = await import("../../bootstrap")
           await bootstrap(
@@ -43,7 +44,7 @@ export const DebugCommand = cmd({
 
 const PathsCommand = cmd({
   command: "paths",
-  describe: "show global paths (data, config, cache, state)",
+  describe: local("show global paths (data, config, cache, state)", "显示全局路径（数据、配置、缓存、状态）"),
   async handler() {
     const { Global } = await import("../../../global")
     for (const [key, value] of Object.entries(Global.Path)) {

@@ -1,14 +1,18 @@
+import { local } from "../../interactive/i18n"
 import { cmd } from "../cmd"
 
 export const GcCommand = cmd({
   command: "gc",
-  describe: "garbage-collect orphan snapshot and session_diff cache directories",
+  describe: local(
+    "garbage-collect orphan snapshot and session_diff cache directories",
+    "回收孤立的快照与 session_diff 缓存目录",
+  ),
   builder: (yargs) =>
     yargs
       .option("apply", {
         type: "boolean",
         default: false,
-        description: "actually delete; default is dry-run",
+        description: local("actually delete; default is dry-run", "执行实际删除（默认仅试运行）"),
       }),
   async handler(args) {
     const { ProjectGC } = await import("../../../project/gc")

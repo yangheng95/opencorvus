@@ -11,10 +11,13 @@ import {
   InteractiveArtifactTable,
   MessageTable,
   PartTable,
+  SessionInboxEventTable,
   SessionTable,
   ToolPartOutcomeTable,
   ToolPartRequestTable,
 } from "@/session/session.sql"
+import { readEvents as readInboxEvents, readOriginals as readInboxOriginals, readPositions as readInboxPositions } from "@/session/inbox-replay"
+import { sessionNotDeletedSql } from "@/session/retention-read"
 import {
   EngineArtifactTable,
   EngineArtifactVersionTable,
@@ -301,6 +304,37 @@ export function collectReferencedNames(projectID?: string): Map<string, Set<stri
           .all()
       : db.select({ payload: EngineChannelBindingTable.payload }).from(EngineChannelBindingTable).all()
     for (const row of channelRows) harvestReferences(row.payload, byProject)
+
+    // Retain attachments referenced by live (pending, claimed, or parked) session inbox entries
+    // until admission atomically transfers ownership to persisted Message/Part rows or the entry is removed.
+    const inboxSessionsQuery = db
+      .selectDistinct({ sessionID: SessionInboxEventTable.session_id })
+      .from(SessionInboxEventTable)
+      .innerJoin(SessionTable, eq(SessionTable.id, SessionInboxEventTable.session_id))
+    const inboxSessionIDs = (
+      projectID
+        ? inboxSessionsQuery
+            .where(sql`${SessionTable.project_id} = ${projectID} AND ${sessionNotDeletedSql(SessionTable.id)}`)
+            .all()
+        : inboxSessionsQuery.where(sessionNotDeletedSql(SessionTable.id)).all()
+    ).map((row) => row.sessionID)
+    if (inboxSessionIDs.length > 0) {
+      const eventsBySession = new Map<string, ReturnType<typeof readInboxEvents>>()
+      for (const event of readInboxEvents(db, inboxSessionIDs)) {
+        const list = eventsBySession.get(event.sessionID)
+        if (list) list.push(event)
+        else eventsBySession.set(event.sessionID, [event])
+      }
+      for (const [sessionID, events] of eventsBySession) {
+        const queue = readInboxPositions(db, sessionID, events)
+        const livePositions = [...queue.nextTurn, ...queue.nextStep, ...(queue.activeClaim?.items ?? [])]
+        if (livePositions.length === 0) continue
+        const originals = readInboxOriginals(db, queue)
+        for (const position of livePositions) {
+          harvestReferences(position.edit ?? originals.get(position.id)?.parts, byProject)
+        }
+      }
+    }
   })
   return byProject
 }

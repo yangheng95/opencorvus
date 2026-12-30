@@ -1,6 +1,7 @@
 import { parseServerBaseUrl } from "@opencorvus-ai/transport-protocol"
 import { HttpQueryLimit, HttpTaskListQuery } from "@/server/query-schema"
 import { CliValidationTypeError } from "../error"
+import { resolveTableOrJsonOutputFormat } from "../run-error"
 import { local } from "../interactive/i18n"
 import type { Argv, InferredOptionTypes } from "yargs"
 
@@ -155,21 +156,32 @@ const options = {
     type: "string" as const,
     requiresArg: true,
     choices: ["table", "json"] as const,
-    default: "table" as const,
-    coerce: coerceSingleChoice(["table", "json"] as const, "--format"),
-    describe: local("output format", "输出格式"),
+    coerce: coerceOptionalSingleChoice(["table", "json"] as const, "--format"),
+    describe: local("output format (table or json)", "输出格式（table 或 json）"),
+  },
+  json: {
+    type: "boolean" as const,
+    describe: local("output as JSON", "以 JSON 格式输出"),
   },
 } satisfies Record<string, unknown>
 
-export type AttachOptions = InferredOptionTypes<typeof options>
+export type AttachOptions = Omit<InferredOptionTypes<typeof options>, "format"> & {
+  format: "table" | "json"
+}
 
-export function withAttachOptions<T>(yargs: Argv<T>, config?: { dirDescribe?: string }) {
+export function withAttachOptions<T>(yargs: Argv<T>, config?: { dirDescribe?: string }): Argv<T & AttachOptions> {
   const effective = config?.dirDescribe
     ? { ...options, dir: { ...options.dir, describe: config.dirDescribe } }
     : options
   return yargs.options(effective).middleware(async (args) => {
+    Object.assign(args, {
+      format: resolveTableOrJsonOutputFormat({
+        format: typeof args.format === "string" ? args.format : undefined,
+        json: typeof args.json === "boolean" ? args.json : undefined,
+      }),
+    })
     if (args.url || process.env.OPENCORVUS_URL?.trim()) return
     const { configuredListener } = await import("../network")
     Object.assign(args, { url: await configuredListener() })
-  })
+  }) as unknown as Argv<T & AttachOptions>
 }

@@ -465,6 +465,7 @@ export namespace GatewayRsiDaemon {
                 kind: "session" | "task" | "mission"
                 delivery: string
                 agent: string
+                requestText: string | null
                 initialTree: string | null
                 finalTree: string | null
                 hasInitialSessionMemory: number
@@ -472,6 +473,12 @@ export namespace GatewayRsiDaemon {
         SELECT o.idem occurrenceID,coalesce(t.title,s.title) title,o.updated_ms time,
           json_extract(o.request,'$.kind') kind,json_extract(o.request,'$.terminalAssistantMessageID') delivery,
           json_extract(m.data,'$.agent') agent,
+          (SELECT json_extract(p.data,'$.text') FROM part p
+            WHERE p.message_id=json_extract(o.request,'$.userMessageID')
+              AND json_extract(p.data,'$.type')='text'
+              AND coalesce(json_extract(p.data,'$.synthetic'),0)<>1
+              AND trim(coalesce(json_extract(p.data,'$.text'),''))<>''
+            ORDER BY p.time_created ASC,p.id ASC LIMIT 1) requestText,
           json_extract(${EvalBank.initialWorkspace},'$.snapshotTreeOID') initialTree,
           json_extract(${EvalBank.finalWorkspace},'$.snapshotTreeOID') finalTree,
           (json_extract(o.request,'$.kind')='session' AND s.parent_id IS NULL AND EXISTS (
@@ -496,7 +503,15 @@ export namespace GatewayRsiDaemon {
           WHERE e.session_id=s.id AND e.kind='user_input' AND json_extract(u.data,'$.author')='user'
             AND e.seq BETWEEN json_extract(o.result,'$.from_seq') AND json_extract(o.result,'$.through_seq'))
         ORDER BY o.updated_ms DESC,o.id LIMIT 20`)
-              .map((row) => ({ ...row, hasInitialSessionMemory: Boolean(row.hasInitialSessionMemory) })),
+              .map(({ requestText, ...row }) => {
+                const collapsed = typeof requestText === "string" ? requestText.replace(/\s+/g, " ").trim() : ""
+                const requestExcerpt = collapsed.length > 80 ? `${Array.from(collapsed).slice(0, 79).join("")}…` : collapsed
+                return {
+                  ...row,
+                  hasInitialSessionMemory: Boolean(row.hasInitialSessionMemory),
+                  ...(requestExcerpt ? { requestExcerpt } : {}),
+                }
+              }),
           )
         : [],
       evalBank: EvalBank.summary({

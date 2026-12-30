@@ -15,7 +15,9 @@ export const commands = {
   stats: { command: "stats", describe: "show recorded usage and costs for existing sessions" },
   auth: { command: "auth", describe: "manage credentials" },
   models: { command: "models [provider]", describe: "list all available models" },
+  project: { command: "project", describe: "list known projects" },
   agent: { command: "agent", describe: "list primary assistants" },
+  squad: { command: "squad", describe: "list expert squads" },
   skill: { command: "skill", describe: "list available skills" },
   mcp: { command: "mcp", describe: "manage MCP (Model Context Protocol) servers" },
   doctor: { command: "doctor", describe: "diagnose CLI, server and desktop capabilities" },
@@ -58,12 +60,15 @@ export const authScanCommand = {
 
 export const jsonFlagSubcommands: Record<string, readonly MountedCommand[]> = {
   session: [
+    { command: "list" },
     { command: "fork" },
     { command: "rewind" },
     { command: "rollout" },
     { command: "import-rollout" },
     { command: "context" },
   ],
+  project: [{ command: "list", aliases: ["ls"] }],
+  squad: [{ command: "list", aliases: ["ls"] }],
   mcp: [mcpScanCommand],
   auth: [authScanCommand],
   agent: [{ command: "list", aliases: ["ls"] }],
@@ -74,6 +79,8 @@ export const jsonFlagSubcommands: Record<string, readonly MountedCommand[]> = {
 
 export const formatJsonSubcommands: Record<string, readonly MountedCommand[]> = {
   session: [{ command: "list" }],
+  project: [{ command: "list", aliases: ["ls"] }],
+  squad: [{ command: "list", aliases: ["ls"] }],
   skill: [{ command: "list", aliases: ["ls"] }],
 }
 
@@ -81,7 +88,20 @@ export const formatJsonSubcommands: Record<string, readonly MountedCommand[]> = 
 export const cliOutputCapabilities = {
   formatJsonCommands: ["task", "mission", "ledger", "permission", "question", "export", "models", "stats"] as const,
   defaultJsonCommands: ["export"] as const,
-  jsonFlagCommands: ["fork", "resume", "config", "status", "doctor", "models", "stats"] as const,
+  jsonFlagCommands: [
+    "fork",
+    "resume",
+    "config",
+    "status",
+    "doctor",
+    "models",
+    "stats",
+    "task",
+    "mission",
+    "ledger",
+    "permission",
+    "question",
+  ] as const,
   formatJsonSubcommands,
   jsonFlagSubcommands,
 } as const

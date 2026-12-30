@@ -23,6 +23,7 @@ import { conversationExecutionPrompt } from "@/chat/identity"
 import { resolveSessionMessageIdentity } from "@/session/message-identity"
 import { requestIdentityParameters, requestIdentitySources, resolveIdempotentRequestID } from "@/server/error-handler"
 import { AttachmentStore } from "@/storage/attachment-store"
+import { withAttachmentAdmissions } from "@/storage/attachment-retention"
 import { NotFoundError } from "@/storage/db"
 import { HttpEmptyQuery } from "@/server/query-schema"
 import { getActiveProjectSession } from "@/server/active-project-session"
@@ -135,79 +136,81 @@ export function SessionInboxRoutes() {
           })
         }
         const literalText = SessionInbox.literalText(body.parts)
-        if (session.kind === "mission") {
-          await preflightInboxSelection(session, { ...body, requestID, agent: "mission" }, c.req.raw.signal)
-          const result = SessionInboxRunner.enqueueAndWake({
-            sessionID,
-            directory: session.directory,
-            admitNew: (db, inbox) => {
-              if (SessionInbox.canEnqueueMissionSessionInTransaction(db, inbox)) return
-              assertPublicSessionOperationAuthority(session, "session.prompt_async")
-            },
-            requestID,
+        return withAttachmentAdmissions(async () => {
+          if (session.kind === "mission") {
+            await preflightInboxSelection(session, { ...body, requestID, agent: "mission" }, c.req.raw.signal)
+            const result = SessionInboxRunner.enqueueAndWake({
+              sessionID,
+              directory: session.directory,
+              admitNew: (db, inbox) => {
+                if (SessionInbox.canEnqueueMissionSessionInTransaction(db, inbox)) return
+                assertPublicSessionOperationAuthority(session, "session.prompt_async")
+              },
+              requestID,
+              lane: body.lane,
+              wakeup: body.wakeup,
+              sourceKind: "mission",
+              author: "user",
+              agent: "mission",
+              model: body.model,
+              variant: body.variant,
+              parts: body.parts,
+              metadata: {
+                ...ProjectMemory.userInputExtra({ surface: "session.inbox", literalText }),
+                surface: "panel",
+              },
+            })
+            return c.json({ accepted: true as const, ...result })
+          }
+          const rejection = projectedWorkerPublicPromptRejection(sessionID)
+          if (rejection) return c.json(badRequestBody(rejection), 400)
+          if (body.agent === "control") {
+            return c.json(badRequestBody("Control Agent messages are accepted only through the typed Control ingress."), 400)
+          }
+          const runtimeContract = SessionPrompt.getSessionRuntimeContract(sessionID)
+          const baseExtra: Record<string, unknown> = {
+            ...ProjectMemory.userInputExtra({ surface: "session.inbox", literalText }),
+          }
+          const overlaid = conversationExecutionPrompt(session, {
+            author: "user",
+            agent: body.agent,
+            model: body.model,
+            parts: body.parts,
+            extra: baseExtra,
+          }, await validatedRightSidebarConversationTaskID(session))
+          const identity = await resolveSessionMessageIdentity({
+            session,
+            requestedAgentID: runtimeContract?.identity.agentID ?? overlaid.agent,
+            config: await EffectiveConfig.effective({ sessionID }),
+          })
+          const port = await Plugin.openHarnessPort(sessionID)
+          // The harness preflights the assistant submission once, using the resolved header or body identity.
+          const receipt = await port.submit({
+            type: "steer",
+            ...(requestID ? { submissionID: requestID, requestID } : {}),
             lane: body.lane,
             wakeup: body.wakeup,
-            sourceKind: "mission",
+            sourceKind: "user",
             author: "user",
-            agent: "mission",
-            model: body.model,
-            variant: body.variant,
-            parts: body.parts,
-            metadata: {
-              ...ProjectMemory.userInputExtra({ surface: "session.inbox", literalText }),
-              surface: "panel",
-            },
+            agent: identity.agentID,
+            ...(body.variant ? { variant: body.variant } : {}),
+            ...(body.model ? { model: body.model } : {}),
+            parts: body.parts as unknown as Record<string, unknown>[],
+            ...(overlaid.extra ? { metadata: overlaid.extra } : {}),
+          }, { signal: c.req.raw.signal })
+          const detail = receipt.detail as {
+            item: SessionInbox.Entry
+            view: SessionInbox.View
+            deduplicated: boolean
+            position: number
+          }
+          return c.json({
+            accepted: true as const,
+            item: detail.item,
+            view: detail.view,
+            deduplicated: detail.deduplicated,
+            position: detail.position,
           })
-          return c.json({ accepted: true as const, ...result })
-        }
-        const rejection = projectedWorkerPublicPromptRejection(sessionID)
-        if (rejection) return c.json(badRequestBody(rejection), 400)
-        if (body.agent === "control") {
-          return c.json(badRequestBody("Control Agent messages are accepted only through the typed Control ingress."), 400)
-        }
-        const runtimeContract = SessionPrompt.getSessionRuntimeContract(sessionID)
-        const baseExtra: Record<string, unknown> = {
-          ...ProjectMemory.userInputExtra({ surface: "session.inbox", literalText }),
-        }
-        const overlaid = conversationExecutionPrompt(session, {
-          author: "user",
-          agent: body.agent,
-          model: body.model,
-          parts: body.parts,
-          extra: baseExtra,
-        }, await validatedRightSidebarConversationTaskID(session))
-        const identity = await resolveSessionMessageIdentity({
-          session,
-          requestedAgentID: runtimeContract?.identity.agentID ?? overlaid.agent,
-          config: await EffectiveConfig.effective({ sessionID }),
-        })
-        const port = await Plugin.openHarnessPort(sessionID)
-        // The harness preflights the assistant submission once, using the resolved header or body identity.
-        const receipt = await port.submit({
-          type: "steer",
-          ...(requestID ? { submissionID: requestID, requestID } : {}),
-          lane: body.lane,
-          wakeup: body.wakeup,
-          sourceKind: "user",
-          author: "user",
-          agent: identity.agentID,
-          ...(body.variant ? { variant: body.variant } : {}),
-          ...(body.model ? { model: body.model } : {}),
-          parts: body.parts as unknown as Record<string, unknown>[],
-          ...(overlaid.extra ? { metadata: overlaid.extra } : {}),
-        }, { signal: c.req.raw.signal })
-        const detail = receipt.detail as {
-          item: SessionInbox.Entry
-          view: SessionInbox.View
-          deduplicated: boolean
-          position: number
-        }
-        return c.json({
-          accepted: true as const,
-          item: detail.item,
-          view: detail.view,
-          deduplicated: detail.deduplicated,
-          position: detail.position,
         })
       },
     )

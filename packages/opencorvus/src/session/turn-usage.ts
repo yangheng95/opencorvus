@@ -98,9 +98,11 @@ export function summarizeSettledTurnUsage(
     tokens.reasoning += reasoning
     tokens.cacheRead += cacheRead
     tokens.cacheWrite += cacheWrite
-    costUSD += cost ?? 0
     measured += total
-    if (billing?.status === "priced") priced += total
+    if (billing?.status === "priced") {
+      costUSD += cost ?? 0
+      priced += total
+    }
   }
 
   for (const entry of assistants) {

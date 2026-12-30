@@ -713,7 +713,7 @@ describe("Round 28 (Slices CO & CP) backend remediation", () => {
     })
   }, 30_000)
 
-  test("CO-04 / CO-05 / CO-06: OpenAPI documents ContextOverflowError (502), OwnedPromptControllersError (409), and x-opencorvus-compaction-request header", async () => {
+  test("CO-04 / CO-05 / CO-06: OpenAPI documents ContextOverflowError (502), OwnedPromptControllersError (409), and shared request-identity headers on summarize + expectedCompactionRequestID on abort", async () => {
     const doc = (await Server.openapi()) as {
       paths: Record<
         string,
@@ -721,6 +721,7 @@ describe("Round 28 (Slices CO & CP) backend remediation", () => {
           string,
           {
             parameters?: Array<{ in: string; name: string; required?: boolean }>
+            requestBody?: unknown
             responses?: Record<string, unknown>
           }
         >
@@ -732,19 +733,18 @@ describe("Round 28 (Slices CO & CP) backend remediation", () => {
     const summarize502 = JSON.stringify(summarizeOp?.responses?.["502"] ?? {})
     expect(summarize502).toContain("ContextOverflowError")
     expect(summarize502).toContain("CompactionSummaryInvalidError")
-    expect(
-      summarizeOp?.parameters?.some(
-        (param) => param.in === "header" && param.name === "x-opencorvus-compaction-request" && !param.required,
-      ),
-    ).toBe(true)
+    for (const headerName of ["x-opencorvus-request-id", "Idempotency-Key", "X-Request-Id"]) {
+      expect(
+        summarizeOp?.parameters?.some(
+          (param) => param.in === "header" && param.name === headerName && !param.required,
+        ),
+      ).toBe(true)
+    }
+    expect(JSON.stringify(summarizeOp?.requestBody ?? {})).toContain("requestID")
 
     const abortOp = doc.paths["/session/{sessionID}/abort"]?.post
     expect(abortOp).toBeDefined()
-    expect(
-      abortOp?.parameters?.some(
-        (param) => param.in === "header" && param.name === "x-opencorvus-compaction-request" && !param.required,
-      ),
-    ).toBe(true)
+    expect(JSON.stringify(abortOp?.requestBody ?? {})).toContain("expectedCompactionRequestID")
 
     const createTaskOp = doc.paths["/task"]?.post
     expect(createTaskOp).toBeDefined()

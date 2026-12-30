@@ -112,6 +112,7 @@ export const RsiOverviewResponseSchema = z
         hasInitialSessionMemory: z.boolean(),
         delivery: z.string(),
         agent: z.string(),
+        requestExcerpt: z.string().optional(),
       }),
     ),
     skills: z.array(RsiSkillItemSchema),

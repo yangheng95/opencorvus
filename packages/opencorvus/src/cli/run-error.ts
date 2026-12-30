@@ -385,9 +385,13 @@ function supportsJsonFlag(command: string | undefined, subcommand: string | unde
   return Boolean(subcommand && JSON_FLAG_SUBCOMMANDS[command]?.has(subcommand))
 }
 
-export function resolveDbOutputFormat(input: { format?: string; json?: boolean }): "json" | "tsv" {
+export function resolveStructuredOutputFormat<T extends "text" | "table" | "tsv">(input: {
+  format?: string
+  json?: boolean
+  textFormat: T
+}): T | "json" {
   if (input.format !== undefined && input.json !== undefined) {
-    const expected = input.json ? "json" : "tsv"
+    const expected = input.json ? "json" : input.textFormat
     if (input.format !== expected) {
       throw new TypeError(
         `Conflicting output format flags: --format ${input.format} cannot be combined with ${input.json ? "--json" : "--no-json"}`,
@@ -395,20 +399,19 @@ export function resolveDbOutputFormat(input: { format?: string; json?: boolean }
     }
   }
   if (input.format === "json" || input.json === true) return "json"
-  return "tsv"
+  return input.textFormat
+}
+
+export function resolveDbOutputFormat(input: { format?: string; json?: boolean }): "json" | "tsv" {
+  return resolveStructuredOutputFormat({ ...input, textFormat: "tsv" })
 }
 
 export function resolveTextOrJsonOutputFormat(input: { format?: string; json?: boolean }): "text" | "json" {
-  if (input.format !== undefined && input.json !== undefined) {
-    const expected = input.json ? "json" : "text"
-    if (input.format !== expected) {
-      throw new TypeError(
-        `Conflicting output format flags: --format ${input.format} cannot be combined with ${input.json ? "--json" : "--no-json"}`,
-      )
-    }
-  }
-  if (input.format === "json" || input.json === true) return "json"
-  return "text"
+  return resolveStructuredOutputFormat({ ...input, textFormat: "text" })
+}
+
+export function resolveTableOrJsonOutputFormat(input: { format?: string; json?: boolean }): "table" | "json" {
+  return resolveStructuredOutputFormat({ ...input, textFormat: "table" })
 }
 
 function stripSpans(args: string[], spans: readonly PrintFlagSpan[]): string[] {
@@ -455,11 +458,14 @@ export function executionInvocation(args: string[]) {
     formatCount <= 1 &&
     jsonCount <= 1
   ) {
+    const textFormat =
+      command === "models" || command === "stats" ? "text" : "table"
     try {
       effectiveJson =
-        resolveTextOrJsonOutputFormat({
+        resolveStructuredOutputFormat({
           format: formatCount === 1 ? format : undefined,
           json: jsonCount === 1 ? json : undefined,
+          textFormat,
         }) === "json"
     } catch {
       effectiveJson = sawFormatJson || sawJsonFlag

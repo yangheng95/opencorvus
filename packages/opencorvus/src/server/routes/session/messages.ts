@@ -12,6 +12,8 @@ import { projectPersistedSessionMessage, projectPersistedSessionTranscript } fro
 import { editExistingPart } from "@/session/message-row-writers"
 import { Snapshot } from "@/snapshot"
 import { badRequestBody, BAD_REQUEST_SCHEMA, errors, namedErrorResponse, SessionRewindConflict } from "@/server/error"
+import { requestIdentityParameters, requestIdentitySources, resolveIdempotentRequestID } from "@/server/error-handler"
+import { nonBlankUnicodeString } from "@/util/unicode-schema"
 import { assertActiveProjectSession, getActiveProjectSession } from "@/server/active-project-session"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
 import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
@@ -37,12 +39,10 @@ import { Provider } from "@/provider/provider"
 import { MissingModelConfigError } from "@/config/model-resolution-error"
 import {
   compactionRequestControlID,
-  CompactionRequestHeaderSchema,
   compactionRequestKey,
   compactionRequests,
   type CompactionRequestOutcome,
   MissionSessionAuthorityConflict,
-  readCompactionRequestHeader,
 } from "./shared"
 
 const CompactionUpstreamErrorSchemas = [
@@ -156,8 +156,11 @@ export function SessionMessageRoutes() {
       "/:sessionID/summarize",
       describeRoute({
         summary: "Summarize session",
-        description: "Generate a concise summary of the session using AI compaction to preserve key information.",
+        description:
+          "Generate a concise summary of the session using AI compaction to preserve key information. " +
+          `For idempotent admission, join, replay, or targeted abort cancellation, supply ${requestIdentitySources}. All supplied identifiers must agree.`,
         operationId: "session.summarize",
+        parameters: requestIdentityParameters,
         responses: {
           200: {
             description: "Summarized session",
@@ -197,7 +200,6 @@ export function SessionMessageRoutes() {
           },
         },
       }),
-      validator("header", CompactionRequestHeaderSchema),
       validator("query", HttpEmptyQuery),
       validator(
         "param",
@@ -213,6 +215,11 @@ export function SessionMessageRoutes() {
             modelID: z.string().trim().min(1),
             auto: z.boolean().optional().default(false),
             focus: z.string().optional(),
+            requestID: nonBlankUnicodeString({ maxLength: 200, blankMessage: "requestID must not be blank" })
+              .refine((value) => !value.includes(","), {
+                message: "requestID must be a single identifier without commas",
+              })
+              .optional(),
           })
           .strict(),
       ),
@@ -221,7 +228,7 @@ export function SessionMessageRoutes() {
         const body = c.req.valid("json")
         const session = await getActiveProjectSession(sessionID)
         assertPublicSessionOperationAuthority(session, "session.summarize")
-        const requestID = readCompactionRequestHeader(c.req.header("x-opencorvus-compaction-request"))
+        const requestID = resolveIdempotentRequestID(c, body.requestID)
         const normalizedFocus = body.focus ? body.focus : undefined
         const expectedKind = body.auto ? "compaction_request" : "manual_summarize"
         const requestFingerprint = JSON.stringify({

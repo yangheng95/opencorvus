@@ -96,7 +96,7 @@ describe("Round 22 Slices EI-EL single-source remediation contracts", () => {
           headers: {
             ...PROJECT_HEADERS(tmp.path),
             "content-type": "application/json",
-            "x-opencorvus-compaction-request": reqID,
+            "Idempotency-Key": reqID,
           },
           body: JSON.stringify({ providerID: "mock", modelID: "audit", auto: false }),
         })
@@ -250,7 +250,7 @@ describe("Round 22 Slices EI-EL single-source remediation contracts", () => {
           headers: {
             ...PROJECT_HEADERS(tmp.path),
             "content-type": "application/json",
-            "x-opencorvus-compaction-request": reqID,
+            "Idempotency-Key": reqID,
           },
           body: JSON.stringify({ providerID: "mock", modelID: "audit", auto: false }),
         })

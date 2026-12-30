@@ -3,6 +3,8 @@ export { targetDirectory, validateRolloutViewSelection }
 import { local, language, number, t } from "../interactive/i18n"
 import { ExitCode } from "../exit"
 import { commands, sessionDeleteCommand } from "../command-info"
+import { resolveTableOrJsonOutputFormat } from "../run-error"
+import { coerceOptionalSingleChoice } from "./attach-options"
 import { displayWidth, padCells } from "../terminal/width"
 import type { Argv } from "yargs"
 import { cmd } from "./cmd"
@@ -559,20 +561,15 @@ const SessionListCommand = cmd({
         },
       })
       .option("format", {
-        describe: local("output format", "输出格式"),
+        describe: local("output format (table or json)", "输出格式（table 或 json）"),
         type: "string",
         requiresArg: true,
         choices: ["table", "json"] as const,
-        default: "table" as const,
-        coerce(raw: unknown) {
-          if (Array.isArray(raw)) {
-            throw new TypeError(local("--format may only be specified once", "--format 只能指定一次"))
-          }
-          if (raw !== "table" && raw !== "json") {
-            throw new TypeError(local("Invalid --format value: must be table or json", "无效的 --format 值：必须为 table 或 json"))
-          }
-          return raw
-        },
+        coerce: coerceOptionalSingleChoice(["table", "json"] as const, "--format"),
+      })
+      .option("json", {
+        describe: local("output sessions as JSON", "以 JSON 格式输出会话列表"),
+        type: "boolean",
       })
       .option("archived", {
         describe: local("include archived sessions (pass --no-archived for active sessions only)", "包含已归档会话（传入 --no-archived 仅列出活跃会话）"),
@@ -582,6 +579,7 @@ const SessionListCommand = cmd({
       .option("dir", targetOptions.dir)
   },
   handler: async (args) => {
+    const outputFormat = resolveTableOrJsonOutputFormat({ format: args.format, json: args.json })
     const { Session } = await import("../../session")
     const { bootstrap } = await import("../bootstrap")
     const directory = targetDirectory(args.dir)
@@ -596,7 +594,7 @@ const SessionListCommand = cmd({
             directory: args.dir === undefined ? undefined : directory,
           }),
         ]
-        if (args.format === "json") {
+        if (outputFormat === "json") {
           console.log(formatSessionJSON(sessions, Session.forkLineage))
           return
         }

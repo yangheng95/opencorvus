@@ -192,7 +192,7 @@ describe("Round 24 Backend Astra Remediation (Slices CS-CT, Wave 171)", () => {
           headers: {
             ...PROJECT_HEADERS(tmp.path),
             "content-type": "application/json",
-            "x-opencorvus-compaction-request": reqID,
+            "Idempotency-Key": reqID,
           },
           body: JSON.stringify({ providerID: "mock", modelID: "astra", auto: false }),
         })

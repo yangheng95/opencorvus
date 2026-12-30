@@ -54,10 +54,8 @@ import { retireSessionExecutionRuntimes } from "@/session/runtime-retirement"
 import { settleOwnerlessCancelledSessions } from "@/session/ownerless-cancellation"
 import {
   compactionRequestControlID,
-  CompactionRequestHeaderSchema,
   compactionRequestKey,
   compactionRequests,
-  readCompactionRequestHeader,
   log,
   MissionSessionAuthorityConflict,
 } from "./shared"
@@ -88,13 +86,27 @@ const AbortBody = z
     stopBackground: z.boolean().optional(),
     expectedInputMessageID: Identifier.schema("message").optional(),
     expectedControlID: Identifier.schema("session_control").optional(),
+    expectedCompactionRequestID: nonBlankUnicodeString({
+      maxLength: 200,
+      blankMessage: "expectedCompactionRequestID must not be blank",
+    })
+      .refine((value) => !value.includes(","), {
+        message: "expectedCompactionRequestID must be a single identifier without commas",
+      })
+      .optional(),
   })
   .strict()
   .refine(
-    (body) => !(body.clearInbox === true && (body.expectedInputMessageID !== undefined || body.expectedControlID !== undefined)),
+    (body) =>
+      !(
+        body.clearInbox === true &&
+        (body.expectedInputMessageID !== undefined ||
+          body.expectedControlID !== undefined ||
+          body.expectedCompactionRequestID !== undefined)
+      ),
     {
       path: ["clearInbox"],
-      message: "clearInbox cannot be combined with scoped expectedInputMessageID or expectedControlID",
+      message: "clearInbox cannot be combined with scoped expectedInputMessageID, expectedControlID, or expectedCompactionRequestID",
     },
   )
 
@@ -667,7 +679,6 @@ export function SessionLifecycleRoutes() {
           ),
         },
       }),
-      validator("header", CompactionRequestHeaderSchema),
       validator("query", HttpEmptyQuery),
       validator(
         "param",
@@ -683,7 +694,7 @@ export function SessionLifecycleRoutes() {
         const session = await assertActiveProjectSession(sessionID)
         assertPublicSessionOperationAuthority(session, "session.abort")
         const { clearInbox, stopBackground, expectedInputMessageID } = abortBody
-        const compactionRequestID = readCompactionRequestHeader(c.req.header("x-opencorvus-compaction-request"))
+        const compactionRequestID = abortBody.expectedCompactionRequestID
         const pending = compactionRequestID
           ? compactionRequests.get(compactionRequestKey(sessionID, compactionRequestID))
           : undefined

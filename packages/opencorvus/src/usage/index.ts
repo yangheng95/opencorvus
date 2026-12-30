@@ -378,11 +378,15 @@ export namespace UsageStats {
     summary.tokens.cacheRead += BigInt(record.tokens.cache.read)
     summary.tokens.cacheWrite += BigInt(record.tokens.cache.write)
     summary.tokens.total += total
-    summary.costScaled += toScaledCost(record.costUSD)
     summary.calls += 1
-    if (record.billing?.status === "priced") summary.billing.pricedTokens += total
-    else if (record.billing?.status === "unpriced") summary.billing.unpricedTokens += total
-    else summary.billing.unknownTokens += total
+    if (record.billing?.status === "priced") {
+      summary.costScaled += toScaledCost(record.costUSD)
+      summary.billing.pricedTokens += total
+    } else if (record.billing?.status === "unpriced") {
+      summary.billing.unpricedTokens += total
+    } else {
+      summary.billing.unknownTokens += total
+    }
   }
 
   function finishSummary(summary: MutableSummary, scope = "summary"): Summary {

@@ -260,7 +260,7 @@ export abstract class AcpPromptAgent extends AcpEvents {
         modelID: model.modelID,
       }, {
         signal: this.eventAbort.signal,
-        headers: { "x-opencorvus-compaction-request": compactionRequest },
+        headers: { "Idempotency-Key": compactionRequest },
       })
       occurrence.done.abort()
       const cancellation = await occurrence.cancellation

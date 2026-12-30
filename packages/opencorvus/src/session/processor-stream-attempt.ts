@@ -616,7 +616,9 @@ export async function runStreamAttempt(run: LLMActivityRun, ctx: StreamContext) 
           input.assistantMessage.billing = aggregateBilling(input.assistantMessage, usage.billing)
           input.assistantMessage.finish = stepFinishReason
           missedOutput = undefined
-          input.assistantMessage.cost += usage.cost
+          if (usage.billing?.status === "priced") {
+            input.assistantMessage.cost += usage.cost
+          }
           // Accumulate across steps so multi-step messages keep all
           // tokens (overwrite-only would silently drop earlier steps;
           // `cost +=` is already cumulative — match it).

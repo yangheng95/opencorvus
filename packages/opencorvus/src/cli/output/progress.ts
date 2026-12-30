@@ -44,9 +44,11 @@ export function progress(sessionID: string, opts: OutputOptions) {
     usage.cacheRead += tokens.cache.read
     usage.cacheWrite += tokens.cache.write
     usage.reasoning += tokens.reasoning
-    costUSD += cost
     measured += tokens.total
-    if (billing?.status === "priced") priced += tokens.total
+    if (billing?.status === "priced") {
+      costUSD += cost
+      priced += tokens.total
+    }
   }
   function draw() {
     const latest = [...tools.values()].at(-1)

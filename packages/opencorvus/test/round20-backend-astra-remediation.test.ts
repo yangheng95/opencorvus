@@ -269,7 +269,7 @@ describe("Round 20 Slices CC & CD positive backend remediation contracts", () =>
           method: "POST",
           headers: {
             "content-type": "application/json",
-            "x-opencorvus-compaction-request": "req-r20-replay",
+            "Idempotency-Key": "req-r20-replay",
           },
           body: JSON.stringify({ ...model, auto: false, focus: "preserve facts" }),
         })
@@ -281,7 +281,7 @@ describe("Round 20 Slices CC & CD positive backend remediation contracts", () =>
           method: "POST",
           headers: {
             "content-type": "application/json",
-            "x-opencorvus-compaction-request": "req-r20-replay",
+            "Idempotency-Key": "req-r20-replay",
           },
           body: JSON.stringify({ ...model, auto: false, focus: "different focus" }),
         })
@@ -313,7 +313,7 @@ describe("Round 20 Slices CC & CD positive backend remediation contracts", () =>
           method: "POST",
           headers: {
             "content-type": "application/json",
-            "x-opencorvus-compaction-request": "req-r20-cancelled",
+            "Idempotency-Key": "req-r20-cancelled",
           },
           body: JSON.stringify({ ...model, auto: true }),
         })

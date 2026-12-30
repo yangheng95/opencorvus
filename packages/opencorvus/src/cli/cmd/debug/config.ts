@@ -1,9 +1,10 @@
 import { EOL } from "os"
+import { local } from "../../interactive/i18n"
 import { cmd } from "../cmd"
 
 export const ConfigCommand = cmd({
   command: "config",
-  describe: "show resolved configuration",
+  describe: local("show resolved configuration", "显示已解析的配置"),
   builder: (yargs) => yargs,
   async handler() {
     const { Config } = await import("../../../config/config")

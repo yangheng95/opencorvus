@@ -1,6 +1,6 @@
 import type { ArgumentsCamelCase, Argv, CommandModule } from "yargs"
 import { commands, externalCommands, registeredCommandNames } from "./command-info"
-import { localized } from "./interactive/i18n"
+import { local, localized } from "./interactive/i18n"
 
 function lazy<Input, Output>(info: { command: string; describe: string }, load: () => Promise<CommandModule<Input, Output>>) {
   return {
@@ -36,7 +36,9 @@ const groups = {
     lazy(commands.status, async () => (await import("./cmd/status")).StatusCommand),
     lazy(commands.auth, async () => (await import("./cmd/auth")).AuthCommand),
     lazy(commands.models, async () => (await import("./cmd/models")).ModelsCommand),
+    lazy(commands.project, async () => (await import("./cmd/project")).ProjectCommand),
     lazy(commands.agent, async () => (await import("./cmd/agent")).AgentCommand),
+    lazy(commands.squad, async () => (await import("./cmd/squad")).SquadCommand),
     lazy(commands.skill, async () => (await import("./cmd/skill")).SkillCommand),
     lazy(commands.mcp, async () => (await import("./cmd/mcp")).McpCommand),
     lazy(commands.doctor, async () => (await import("./cmd/doctor")).DoctorCommand),
@@ -117,7 +119,10 @@ export function registerCommands(
         .option("strict-command", {
           type: "boolean",
           default: false,
-          describe: "reject unregistered subcommands instead of dispatching positional words as a prompt",
+          describe: local(
+            "reject unregistered subcommands instead of dispatching positional words as a prompt",
+            "拒绝未注册子命令，不作为提示词执行",
+          ),
         })
         .middleware((options) => activate(options, "interactive"))
     },

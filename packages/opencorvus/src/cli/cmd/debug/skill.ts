@@ -1,9 +1,10 @@
 import { EOL } from "os"
+import { local } from "../../interactive/i18n"
 import { cmd } from "../cmd"
 
 export const SkillCommand = cmd({
   command: "skill",
-  describe: "list all available skills",
+  describe: local("list all available skills", "列出所有可用技能"),
   builder: (yargs) => yargs,
   async handler() {
     const { Skill } = await import("../../../skill")

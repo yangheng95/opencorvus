@@ -5,12 +5,12 @@ import { cmd } from "../cmd"
 
 const FileSearchCommand = cmd({
   command: "search <query>",
-  describe: "search files by query",
+  describe: local("search files by query", "按查询词搜索文件"),
   builder: (yargs) =>
     yargs.positional("query", {
       type: "string",
       demandOption: true,
-      description: "Search query",
+      description: local("Search query", "搜索查询词"),
     }),
   async handler(args) {
     const { File } = await import("../../../file")
@@ -29,12 +29,12 @@ const FileSearchCommand = cmd({
 
 const FileReadCommand = cmd({
   command: "read <path>",
-  describe: "read file contents as JSON",
+  describe: local("read file contents as JSON", "以 JSON 格式读取文件内容"),
   builder: (yargs) =>
     yargs.positional("path", {
       type: "string",
       demandOption: true,
-      description: "File path to read",
+      description: local("File path to read", "要读取的文件路径"),
     }),
   async handler(args) {
     const { File } = await import("../../../file")
@@ -53,7 +53,7 @@ const FileReadCommand = cmd({
 
 const FileStatusCommand = cmd({
   command: "status",
-  describe: "show file status information",
+  describe: local("show file status information", "显示文件状态信息"),
   builder: (yargs) => yargs,
   async handler() {
     const { File } = await import("../../../file")
@@ -72,12 +72,12 @@ const FileStatusCommand = cmd({
 
 const FileListCommand = cmd({
   command: "list <path>",
-  describe: "list files in a directory",
+  describe: local("list files in a directory", "列出目录中的文件"),
   builder: (yargs) =>
     yargs.positional("path", {
       type: "string",
       demandOption: true,
-      description: "File path to list",
+      description: local("File path to list", "要列出的目录路径"),
     }),
   async handler(args) {
     const { File } = await import("../../../file")
@@ -96,11 +96,11 @@ const FileListCommand = cmd({
 
 const FileTreeCommand = cmd({
   command: "tree [dir]",
-  describe: "show directory tree",
+  describe: local("show directory tree", "显示目录树"),
   builder: (yargs) =>
     yargs.positional("dir", {
       type: "string",
-      description: "Directory to tree",
+      description: local("Directory to tree", "要展示目录树的路径"),
       default: process.cwd(),
     }),
   async handler(args) {
@@ -127,7 +127,7 @@ const FileTreeCommand = cmd({
 
 export const FileCommand = cmd({
   command: "file",
-  describe: "file system debugging utilities",
+  describe: local("file system debugging utilities", "文件系统调试工具"),
   builder: (yargs) =>
     yargs
       .command(FileReadCommand)
