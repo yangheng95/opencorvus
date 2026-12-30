@@ -16,6 +16,7 @@ import {
 import { boardStore, setBoardStore } from "../store/board"
 import { projectDirectoryKey } from "../utils/project-directory"
 import { clearWorkspaceSearchHistoryForDirectory } from "../services/workspace-search"
+import { parseWorktreeDirtyConflict } from "../services/worktree"
 
 function isFocusableProjectRemovalTarget(element: HTMLElement | null): element is HTMLElement {
   return Boolean(
@@ -94,14 +95,41 @@ export async function deleteWorkLedgerProject(
   })
   if (!dialog.confirmed) return
   assertApiAuthorityCurrent(authority)
-  const outcome = await deleteProjectState(
-    projectDirectory,
-    {
-      surface: "overlay.work_ledger",
-      reason: "Operator deleted the project from Work Ledger",
-    },
-    authority,
-  )
+  const provenance = {
+    surface: "overlay.work_ledger" as const,
+    reason: "Operator deleted the project from Work Ledger",
+  }
+  const forceDirtyWorktrees: Record<string, string> = {}
+  let outcome: Awaited<ReturnType<typeof deleteProjectState>>
+  for (let attempt = 0; ; attempt++) {
+    try {
+      outcome = await deleteProjectState(projectDirectory, provenance, authority, { forceDirtyWorktrees })
+      break
+    } catch (error) {
+      const conflict = parseWorktreeDirtyConflict(error)
+      if (!conflict || forceDirtyWorktrees[conflict.directory] === conflict.dirtyDigest || attempt >= 8) {
+        throw error
+      }
+      const previewPaths = conflict.dirtyPaths.slice(0, 8).join("\n")
+      const details = [
+        t("vcs.dirty"),
+        conflict.directory,
+        previewPaths ? `${previewPaths}${conflict.truncated ? "\n…" : ""}` : "",
+      ].filter(Boolean)
+      const forceDialog = await showAppDialog({
+        ...presentation,
+        title: t("project.delete_title"),
+        kind: "warning",
+        message: details.join("\n\n"),
+        cancel: true,
+        okLabel: t("common.delete"),
+        okTone: "danger",
+      })
+      if (!forceDialog.confirmed) return
+      assertApiAuthorityCurrent(authority)
+      forceDirtyWorktrees[conflict.directory] = conflict.dirtyDigest
+    }
+  }
   if (!isApiAuthorityCurrent(authority)) return
   clearWorkspaceSearchHistoryForDirectory(projectDirectory)
   if (outcome.status === "deleted" && outcome.result.directory) {

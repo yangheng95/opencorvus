@@ -18,6 +18,7 @@ export interface ProjectLedgerGroupProps {
   directory: string
   count: number
   collapsed: boolean
+  active?: boolean
   hasRunning?: boolean
   hasUnread?: boolean
   onToggle: () => void
@@ -188,6 +189,7 @@ export function ProjectLedgerGroup(props: ProjectLedgerGroupProps) {
     <section
       class={className()}
       data-ui={props.dataUi}
+      data-active={props.active ? "true" : undefined}
       data-collapsed={props.collapsed ? "true" : undefined}
       data-has-unread={props.collapsed && props.hasUnread ? "true" : undefined}
       data-project-directory={props.directory}
@@ -231,6 +233,8 @@ export function ProjectLedgerGroup(props: ProjectLedgerGroupProps) {
             size="mini"
             tone="neutral"
             data-ui="project-group-select"
+            data-active={props.active ? "true" : undefined}
+            aria-current={props.active ? "true" : undefined}
             aria-disabled={busy() || undefined}
             aria-busy={pendingAction() === "select" || undefined}
             aria-label={`${t("work_ledger.open_project")}: ${accessibleName()}`}

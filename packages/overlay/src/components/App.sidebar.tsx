@@ -1,5 +1,6 @@
 import { Show, createSignal, onCleanup, type JSX } from "solid-js"
 import { localeTag, t } from "../utils/i18n"
+import { COMMAND_PALETTE_SHORTCUT } from "../solid/hotkey"
 import { appStore } from "../store/app"
 import { mailboxToggleAccessibleLabel, mailboxUnreadCount } from "../services/mailbox"
 import { ConnectionBadge } from "./ConnectionBadge"
@@ -105,8 +106,9 @@ export function AppSidebar(props: AppSidebarProps) {
             data-chrome="icon-action"
             data-ui="work-ledger-search-toggle"
             hidden={mailboxVisible()}
-            title={t("cmdk.placeholder")}
+            title={`${t("cmdk.placeholder")} (${COMMAND_PALETTE_SHORTCUT.display})`}
             aria-label={t("cmdk.placeholder")}
+            aria-keyshortcuts="Control+K Meta+K"
             onClick={() => window.dispatchEvent(new CustomEvent("oc:open-command-palette"))}
           >
             <Icon name="search" size="medium" />

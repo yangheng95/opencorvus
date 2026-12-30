@@ -30,6 +30,8 @@ import { type EditorLocation } from "../services/lsp"
 import { ComposerCommandError } from "../services/composer-command"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { rememberRightDockCloseOpener, restoreRightDockFocus } from "../utils/right-dock-focus"
+import { closeConfigDialog } from "../services/config-dialog-control"
+import { dialogStore } from "../store/dialog"
 import { closeRightDockTab } from "./dock-close"
 
 export { resetCenterWorkbenchToPrimaryPanel, closeRightDockTab, closeRightDockTabBatch } from "./dock-close"
@@ -115,7 +117,24 @@ export function registerConversationSurfaceNavigator(navigate: () => void): () =
   }
 }
 
+function focusDefaultRightDockControl(view: HTMLElement): void {
+  const active = document.activeElement
+  if (active && active !== document.body && active !== document.documentElement && view.contains(active)) return
+  const candidate = view.querySelector<HTMLElement>(
+    'input:not(:disabled), textarea:not(:disabled), button:not(:disabled):not([aria-disabled="true"]), [tabindex]:not([tabindex="-1"])',
+  )
+  if (candidate?.isConnected && candidate.getClientRects().length > 0 && !candidate.closest('[hidden], [inert], [aria-hidden="true"]')) {
+    candidate.focus({ preventScroll: true })
+    return
+  }
+  const dock = document.getElementById("rightDock")
+  if (dock) restoreRightDockFocus(dock, document.body)
+}
+
 export function showRightDockForExplicitAction(): void {
+  if (untrack(() => dialogStore.config.open)) {
+    void closeConfigDialog().catch(() => {})
+  }
   // File-tab synchronization must not subscribe to subsequent history navigation.
   if (untrack(primaryWorkspaceSurface) !== "conversation") {
     if (navigateToConversation) untrack(navigateToConversation)
@@ -134,7 +153,7 @@ export function openRightDockPanel(panel: RightDockPanel, onReveal?: RightDockRe
     return
   }
   showRightDockForExplicitAction()
-  openRightDockSingleton(panel, onReveal)
+  openRightDockSingleton(panel, onReveal ?? focusDefaultRightDockControl)
 }
 
 function focusExplorerSearchField(view: HTMLElement, selectQuery = false): boolean {

@@ -3,6 +3,7 @@ import { hasUnsavedFileChanges } from "../services/file-workbench"
 import { runningTerminalTabCount } from "../services/pty"
 import { rightDockOpen, rightDockTabs, toggleRightDockVisible } from "../store/right-dock"
 import { t } from "../utils/i18n"
+import { DOCK_SHORTCUTS } from "./titlebar/file-shortcuts"
 import { Icon } from "./ui/Icon"
 import { Button } from "./ui/Button"
 
@@ -17,7 +18,7 @@ export function ChatHeaderRightDockToggle() {
     return undefined
   })
   const baseLabel = () => t(open() ? "chat.right_dock_close" : "chat.right_dock_open")
-  const titleLabel = () => `${baseLabel()} (Ctrl+Alt+B)`
+  const titleLabel = () => `${baseLabel()} (${DOCK_SHORTCUTS.toggle.display})`
 
   return (
     <Button

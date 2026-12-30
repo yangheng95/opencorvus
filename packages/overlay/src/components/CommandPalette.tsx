@@ -524,7 +524,15 @@ export function CommandPalette(props: CommandPaletteProps) {
                   event.preventDefault()
                   event.stopPropagation()
                 }}
+                onPointerUp={(event) => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                }}
                 onMouseDown={(event) => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                }}
+                onMouseUp={(event) => {
                   event.preventDefault()
                   event.stopPropagation()
                 }}

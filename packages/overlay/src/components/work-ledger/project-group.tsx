@@ -6,8 +6,9 @@ import {
   type WorkLedgerProjectRow,
 } from "../../services/work-ledger"
 import { isWorkLedgerRowUnread } from "../../services/work-ledger-unread"
+import { activeProjectDirectory } from "../../services/project-directory"
 import { t } from "../../utils/i18n"
-import { isImplicitProjectDirectory, projectNameWithDirectoryHint } from "../../utils/project-directory"
+import { isImplicitProjectDirectory, projectDirectoryKey, projectNameWithDirectoryHint } from "../../utils/project-directory"
 import type { DisambiguatedTitleParts } from "../../utils/task-display-title"
 import { ProgressiveList } from "../ui/ProgressiveList"
 import { type createProjectLedgerGroupCollapseState, ProjectLedgerGroup } from "../ProjectLedgerGroup"
@@ -47,6 +48,10 @@ export function WorkLedgerProjectGroupView(props: {
   onRevealReady?: () => void
 }) {
   const collapsed = () => props.directoryCollapse.isCollapsed(props.group.directory)
+  const isActiveProject = () => {
+    const active = activeProjectDirectory().trim()
+    return Boolean(active && projectDirectoryKey(active) === projectDirectoryKey(props.group.directory))
+  }
   const hasRunning = createMemo(() =>
     props.group.items.some(
       (row) =>
@@ -106,6 +111,7 @@ export function WorkLedgerProjectGroupView(props: {
           directory={props.group.directory}
           count={workLedgerGroupItemCount(props.group)}
           collapsed={collapsed()}
+          active={isActiveProject()}
           hasRunning={hasRunning()}
           hasUnread={hasUnread()}
           onToggle={() => props.directoryCollapse.toggle(props.group.directory)}

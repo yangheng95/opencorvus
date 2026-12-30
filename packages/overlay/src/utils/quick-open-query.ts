@@ -197,13 +197,12 @@ export function rankQuickOpenCandidates(input: {
     .map((entry) => {
       const fileNameResult = entry[0]
       const pathResult = entry[1]
-      const fileNameIndexes = fileNameResult?.indexes ? Array.from(fileNameResult.indexes) : undefined
-      let directoryIndexes: number[] | undefined
-      if (pathResult?.indexes && entry.obj.directory) {
-        const dirLen = entry.obj.directory.length
-        const mapped = Array.from(pathResult.indexes).filter((idx) => idx < dirLen)
-        if (mapped.length > 0) directoryIndexes = mapped
-      }
+      const split = splitPathMatchIndexes(pathResult?.indexes, entry.obj.directory.length)
+      const fileNameIndexes =
+        fileNameResult?.indexes && fileNameResult.indexes.length > 0
+          ? Array.from(fileNameResult.indexes)
+          : split.fileNameIndexes
+      const directoryIndexes = split.directoryIndexes
       const mruBoost =
         entry.obj.tabID && mruRank.has(entry.obj.tabID)
           ? Math.max(0.01, 0.08 - mruRank.get(entry.obj.tabID)! * 0.005)
@@ -221,4 +220,25 @@ export function rankQuickOpenCandidates(input: {
     })
     .sort((left, right) => right.score - left.score)
     .map((entry) => entry.item)
+}
+
+export function splitPathMatchIndexes(
+  pathIndexes: readonly number[] | undefined,
+  directoryLength: number,
+): { directoryIndexes?: number[]; fileNameIndexes?: number[] } {
+  if (!pathIndexes || pathIndexes.length === 0) return {}
+  if (directoryLength <= 0) {
+    return { fileNameIndexes: Array.from(pathIndexes) }
+  }
+  const directoryIndexes: number[] = []
+  const fileNameIndexes: number[] = []
+  const fileOffset = directoryLength + 1
+  for (const idx of pathIndexes) {
+    if (idx < directoryLength) directoryIndexes.push(idx)
+    else if (idx >= fileOffset) fileNameIndexes.push(idx - fileOffset)
+  }
+  return {
+    ...(directoryIndexes.length > 0 ? { directoryIndexes } : {}),
+    ...(fileNameIndexes.length > 0 ? { fileNameIndexes } : {}),
+  }
 }

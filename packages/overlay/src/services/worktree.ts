@@ -100,10 +100,76 @@ export async function loadProjectWorktrees(
   return items
 }
 
+export interface WorktreeDirtyConflict {
+  directory: string
+  dirtyDigest: string
+  dirtyPaths: string[]
+  truncated: boolean
+  message: string
+}
+
+export interface WorktreeUnmergedConflict {
+  directory: string
+  branch: string
+  commit: string
+  primaryBranch: string
+  forceUnmergedDigest: string
+  message: string
+}
+
+export interface WorktreeRemovalConfirmation {
+  forceDirtyDigest?: string
+  forceUnmergedDigest?: string
+}
+
+export function parseWorktreeDirtyConflict(error: unknown): WorktreeDirtyConflict | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null
+  const body = error.body && typeof error.body === "object" ? (error.body as Record<string, unknown>) : null
+  if (body?.name !== "WorktreeDirtyError") return null
+  const data = body.data && typeof body.data === "object" ? (body.data as Record<string, unknown>) : null
+  if (!data || typeof data.directory !== "string" || typeof data.dirtyDigest !== "string") return null
+  const dirtyPaths = Array.isArray(data.dirtyPaths)
+    ? data.dirtyPaths.filter((item): item is string => typeof item === "string")
+    : []
+  return {
+    directory: data.directory,
+    dirtyDigest: data.dirtyDigest,
+    dirtyPaths,
+    truncated: Boolean(data.truncated),
+    message: typeof data.message === "string" ? data.message : "",
+  }
+}
+
+export function parseWorktreeUnmergedConflict(error: unknown): WorktreeUnmergedConflict | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null
+  const body = error.body && typeof error.body === "object" ? (error.body as Record<string, unknown>) : null
+  if (body?.name !== "WorktreeUnmergedError") return null
+  const data = body.data && typeof body.data === "object" ? (body.data as Record<string, unknown>) : null
+  if (
+    !data ||
+    typeof data.directory !== "string" ||
+    typeof data.branch !== "string" ||
+    typeof data.commit !== "string" ||
+    typeof data.primaryBranch !== "string" ||
+    typeof data.forceUnmergedDigest !== "string"
+  ) {
+    return null
+  }
+  return {
+    directory: data.directory,
+    branch: data.branch,
+    commit: data.commit,
+    primaryBranch: data.primaryBranch,
+    forceUnmergedDigest: data.forceUnmergedDigest,
+    message: typeof data.message === "string" ? data.message : "",
+  }
+}
+
 export async function deleteProjectWorktree(
   projectDirectory: string,
   { directory, occurrenceID }: Target,
   authority: ApiAuthority = captureApiAuthority(),
+  confirmation?: WorktreeRemovalConfirmation,
 ): Promise<ProjectWorktreeDeleteReceipt> {
   if (!projectDirectory.trim() || !directory.trim() || !occurrenceID) {
     throw new Error("Worktree removal requires a project directory and a selected occurrence")
@@ -114,7 +180,12 @@ export async function deleteProjectWorktree(
       authority,
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ directory, occurrenceID }),
+      body: JSON.stringify({
+        directory,
+        occurrenceID,
+        ...(confirmation?.forceDirtyDigest ? { forceDirtyDigest: confirmation.forceDirtyDigest } : {}),
+        ...(confirmation?.forceUnmergedDigest ? { forceUnmergedDigest: confirmation.forceUnmergedDigest } : {}),
+      }),
       timeoutMilliseconds: PROJECT_WORKTREE_DELETE_TIMEOUT_MILLISECONDS,
     },
   )
@@ -214,7 +285,13 @@ function updateWarnings(owner: string, update: (current: OccurrenceWarnings) => 
 
 /** Receipt ownership is fixed at dispatch. Selection only owns presentation. */
 export function createWorktreeCleanupHistory() {
-  async function remove(directory: string, target: Target | Target[], authority: ApiAuthority, owns?: () => boolean) {
+  async function remove(
+    directory: string,
+    target: Target | Target[],
+    authority: ApiAuthority,
+    owns?: () => boolean,
+    confirmation?: WorktreeRemovalConfirmation,
+  ) {
     const owner = cleanupOwner(directory)
     const targets = Array.isArray(target) ? target : [target]
     function record(accepted: WorktreeRemoval[]) {
@@ -223,7 +300,7 @@ export function createWorktreeCleanupHistory() {
     }
     try {
       if (Array.isArray(target)) return record(await deleteProjectWorktrees(directory, target, authority, owns))
-      const receipt = await deleteProjectWorktree(directory, target, authority)
+      const receipt = await deleteProjectWorktree(directory, target, authority, confirmation)
       return record([{ directory: target.directory, occurrenceID: target.occurrenceID, receipt }])
     } catch (error) {
       if (error instanceof ProjectWorktreeBulkDeleteError) record(error.receipts)

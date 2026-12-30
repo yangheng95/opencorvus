@@ -267,11 +267,17 @@ export async function deleteProjectState(
   directory: string,
   provenance: TaskCancellationRequestBodyValue,
   authority = captureApiAuthority(),
+  options?: { forceDirtyWorktrees?: Record<string, string> },
 ): Promise<ProjectDeleteOutcome> {
   assertApiAuthorityCurrent(authority)
   const projectDirectory = directory.trim()
   if (!projectDirectory) throw new Error("deleteProjectState requires a project directory")
-  const body = TaskCancellationRequestBody.parse(provenance)
+  const baseBody = TaskCancellationRequestBody.parse(provenance)
+  const forceDirtyWorktrees =
+    options?.forceDirtyWorktrees && Object.keys(options.forceDirtyWorktrees).length > 0
+      ? options.forceDirtyWorktrees
+      : undefined
+  const body = forceDirtyWorktrees ? { ...baseBody, forceDirtyWorktrees } : baseBody
   const operationKey = projectDirectoryKey(projectDirectory)
   const existing = projectDeletionOperations.get(operationKey)
   if (existing && isApiAuthorityCurrent(existing.authority)) return existing.promise

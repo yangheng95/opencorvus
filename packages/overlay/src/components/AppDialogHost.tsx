@@ -1,6 +1,6 @@
 import { Show, createEffect, createSignal, on } from "solid-js"
 import { dialogStore, setDialogStore } from "../store/dialog"
-import { armAppDialogPointerGuard, dismissAppDialog, settleAppDialog } from "../services/app-dialog"
+import { armAppDialogPointerGuard, dismissAppDialog, resolveAppDialogRole, settleAppDialog } from "../services/app-dialog"
 import { t } from "../utils/i18n"
 import { formatErrorSummary } from "../utils/error-details"
 import { isFormSubmitShortcut } from "../utils/keyboard"
@@ -86,6 +86,7 @@ export function AppDialogHost() {
   return (
     <Dialog
       id="appDialog"
+      role={resolveAppDialogRole(dialogStore.app)}
       ref={(element) => { dialogRef = element }}
       open={dialogStore.app.open}
       data-dialog-epoch={String(dialogStore.app.epoch)}

@@ -4,6 +4,7 @@ import { localeTag, t } from "../../utils/i18n"
 import { AppLog } from "../../utils/log"
 import {
   confirmedWorktreeTargets, type managedWorktreeInventory, worktreeFailureSummary, type createWorktreeCleanupHistory,
+  parseWorktreeDirtyConflict, parseWorktreeUnmergedConflict, type WorktreeRemovalConfirmation,
   type ProjectWorktreeInfo,
 } from "../../services/worktree"
 import { showAppDialog } from "../../services/app-dialog"
@@ -161,7 +162,61 @@ export function createWorktreeRemoval(input: {
       try {
         if (!await verifyConfirmedRemoval([item], projectDirectory, authority, selectionEpoch) ||
           !ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
-        const warning = await cleanup.remove(projectDirectory, item, authority)
+        const confirmation: WorktreeRemovalConfirmation = {}
+        let warning = false
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            warning = await cleanup.remove(projectDirectory, item, authority, undefined, confirmation)
+            break
+          } catch (err) {
+            if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
+            const dirtyConflict = parseWorktreeDirtyConflict(err)
+            if (dirtyConflict && dirtyConflict.dirtyDigest !== confirmation.forceDirtyDigest) {
+              const previewPaths = dirtyConflict.dirtyPaths.slice(0, 8).join("\n")
+              const detailLines = [
+                t("vcs.dirty"),
+                dirtyConflict.directory,
+                previewPaths ? `${previewPaths}${dirtyConflict.truncated ? "\n…" : ""}` : "",
+              ].filter(Boolean)
+              const forceConfirm = await showAppDialog({
+                title: t("worktree.delete"),
+                kind: "warning",
+                message: detailLines.join("\n\n"),
+                cancel: true,
+                okLabel: t("common.delete"),
+                okTone: "danger",
+                returnFocusTarget: () =>
+                  ownsProject(authority, projectDirectory, selectionEpoch) ? returnFocusTarget?.() ?? null : null,
+              })
+              if (!forceConfirm.confirmed || !ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) {
+                restoreWorktreeFocus?.({ projectDirectory, occurrenceID: item.occurrenceID, authority, selectionEpoch })
+                return
+              }
+              confirmation.forceDirtyDigest = dirtyConflict.dirtyDigest
+              continue
+            }
+            const unmergedConflict = parseWorktreeUnmergedConflict(err)
+            if (unmergedConflict && unmergedConflict.forceUnmergedDigest !== confirmation.forceUnmergedDigest) {
+              const forceConfirm = await showAppDialog({
+                title: t("worktree.delete"),
+                kind: "warning",
+                message: `${unmergedConflict.branch} -> ${unmergedConflict.primaryBranch}\n\n${unmergedConflict.message || unmergedConflict.directory}`,
+                cancel: true,
+                okLabel: t("common.delete"),
+                okTone: "danger",
+                returnFocusTarget: () =>
+                  ownsProject(authority, projectDirectory, selectionEpoch) ? returnFocusTarget?.() ?? null : null,
+              })
+              if (!forceConfirm.confirmed || !ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) {
+                restoreWorktreeFocus?.({ projectDirectory, occurrenceID: item.occurrenceID, authority, selectionEpoch })
+                return
+              }
+              confirmation.forceUnmergedDigest = unmergedConflict.forceUnmergedDigest
+              continue
+            }
+            throw err
+          }
+        }
         if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
         if (warning) openRuntimePanel()
         setWorktrees((current) => current.filter((candidate) => candidate.occurrenceID !== item.occurrenceID))

@@ -360,6 +360,26 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
   createEffect(() => {
     const authority = captureApiAuthority()
     const connectionStatus = appStore.connectionStatus
+    const directory = activeProjectDirectory().trim()
+    if (connectionStatus !== "online" || !directory) return
+    const key = projectDirectoryKey(directory)
+    const alreadyPresent = untrack(() => groups.some((group) => projectDirectoryKey(group.directory) === key))
+    if (alreadyPresent) return
+    if (reloadTimer !== null) {
+      clearTimeout(reloadTimer)
+      reloadTimer = null
+    }
+    if (reloadPending && reloadPendingAuthorityRevision === authority.revision) {
+      reloadQueued = true
+      reloadQueuedAuthority = authority
+      return
+    }
+    void reload(authority)
+  })
+
+  createEffect(() => {
+    const authority = captureApiAuthority()
+    const connectionStatus = appStore.connectionStatus
     props.missionBoardRefreshToken
     if (connectionStatus !== "online") {
       cancelMissionBoardLoad(connectionStatus === "connecting")

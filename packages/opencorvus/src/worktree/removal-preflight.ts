@@ -282,8 +282,10 @@ export function removalPreflight<Plan extends {
       records.push({ record, relative })
     }
     for (const ignoredPath of ignoredRaw.split("\0").filter(Boolean)) {
+      if (ProjectRuntimePaths.isInternalRuntimeRelativePath(ignoredPath)) continue
       records.push({ record: `! ${ignoredPath}`, relative: ignoredPath })
     }
+    if (records.length === 0) return { dirty: false }
     records.sort((left, right) => (left.record < right.record ? -1 : left.record > right.record ? 1 : 0))
     for (const { record, relative } of records) {
       paths.push(relative)

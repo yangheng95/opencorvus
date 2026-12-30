@@ -140,11 +140,14 @@ export namespace WorktreeGC {
     if (!status || status.exitCode !== 0) return false
     if (status.stdout.length) return false
     // The source snapshot deliberately excludes ignored entries. Destructive
-    // reclamation must account for these even when the repository is merged.
-    const ignored = await runGit(["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"], {
+    // reclamation must account for user-owned ignored files (such as .env or
+    // local notes) while excluding OpenCorvus's own internal runtime state.
+    const ignored = await runGit(["ls-files", "--others", "--ignored", "--exclude-standard", "-z"], {
       cwd: directory, timeoutProfile: "default", abort: signal,
     }).catch(() => undefined)
-    return ignored?.exitCode === 0 && ignored.stdout.length === 0
+    if (!ignored || ignored.exitCode !== 0) return false
+    const ignoredRaw = new TextDecoder("utf-8", { fatal: true }).decode(ignored.stdout)
+    return ignoredRaw.split("\0").filter(Boolean).every((entry) => ProjectRuntimePaths.isInternalRuntimeRelativePath(entry))
   }
 
   async function merged(primaryDir: string, primaryHead: string, head: string, signal?: AbortSignal) {

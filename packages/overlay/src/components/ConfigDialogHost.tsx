@@ -17,6 +17,7 @@ import { dialogStore, setDialogStore, configSectionSearchText } from "../store/d
 import { matchesSearchTerms, normalizeSearchText } from "../services/text-search"
 import { t } from "../utils/i18n"
 import { isImeKeyboardEvent } from "../utils/keyboard"
+import { hasActiveModalDialog } from "./ui/Dialog"
 import { currentUIScale } from "../utils/layout-tokens"
 import { useHotkey } from "../solid/hotkey"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
@@ -258,7 +259,12 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
     when: () => dialogStore.config.open,
     run: (event) => {
       // Dismissable layers on document own the first Escape inside a popup.
-      if (event.defaultPrevented || !(event.target instanceof Node) || !page?.contains(event.target)) return
+      if (event.defaultPrevented || hasActiveModalDialog()) return
+      const target = event.target
+      const withinSettings =
+        target instanceof Node &&
+        (Boolean(page?.contains(target)) || target === document.body || target === document.documentElement)
+      if (!withinSettings) return
       event.preventDefault()
       void closeSettings().catch(() => {})
     },

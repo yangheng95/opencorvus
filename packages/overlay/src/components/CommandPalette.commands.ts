@@ -398,20 +398,39 @@ export function createPaletteCommands(
         icon: rowCommandIcon(row),
         runAfterClose: true,
         run: async (context) => {
+          const restoreComposerIfFocusDropped = () => {
+            const attempt = (remaining: number) => {
+              const active = document.activeElement
+              if (active && active !== document.body && active !== document.documentElement && active.isConnected) return
+              const composer = document.querySelector<HTMLElement>(
+                '#chatTextarea:not(:disabled), #solidChatComposer textarea:not(:disabled), [data-ui="work-composer-input"]:not(:disabled), [data-ui="coding-assistant-composer-input"]:not(:disabled), [data-ui="chat-composer-input"]:not(:disabled)',
+              )
+              if (composer?.isConnected && composer.getClientRects().length > 0 && !composer.closest('[hidden], [inert], [aria-hidden="true"]')) {
+                composer.focus({ preventScroll: true })
+                return
+              }
+              if (remaining > 0) requestAnimationFrame(() => attempt(remaining - 1))
+            }
+            queueMicrotask(() => attempt(12))
+          }
           if (row.kind === "project") {
             restoreOriginFocus(context?.returnFocusTarget)
             await props.onSelectProject(row.directory)
+            restoreComposerIfFocusDropped()
             return
           }
           if (row.kind === "mission") {
             await props.onSelectMission(row)
+            restoreComposerIfFocusDropped()
             return
           }
           if (row.kind === "chat") {
             await props.onSelectChat(row.sessionID, row.directory, row.experience)
+            restoreComposerIfFocusDropped()
             return
           }
           await props.onSelectTask(row.id, row.directory)
+          restoreComposerIfFocusDropped()
         },
       })
     }
@@ -439,7 +458,7 @@ export function createPaletteCommands(
     const openFolderShortcut = nativePickDir ? resolveFileShortcut("open-folder", shortcutHost) : null
     cmds.push({
       id: "workspace:open-folder",
-      label: t(nativePickDir ? "cmdk.suggested.open_folder" : "cwd.path_label"),
+      label: t("cmdk.suggested.open_folder"),
       ...(openFolderShortcut ? { shortcut: openFolderShortcut.display } : {}),
       group: t("cmdk.group.suggested"),
       keywords: "open folder project workspace directory path 打开文件夹 打开项目 目录 工作区",

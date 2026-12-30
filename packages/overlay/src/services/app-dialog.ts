@@ -16,6 +16,12 @@ export type AppDialogOpenOptions = AppDialogOptions & {
 
 export type AppDialogResult = { confirmed: boolean; value: string | null }
 
+export function resolveAppDialogRole(input: Pick<AppDialogOptions, "kind" | "okTone">): "dialog" | "alertdialog" {
+  return input.kind === "warning" || input.kind === "error" || input.okTone === "danger"
+    ? "alertdialog"
+    : "dialog"
+}
+
 let appDialogSeq = 0
 type AppDialogCompletion = {
   epoch: number

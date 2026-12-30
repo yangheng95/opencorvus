@@ -23,6 +23,21 @@ export interface ComboboxFocusDecision {
  * user has not explicitly navigated away—focus advances to the new top item
  * and pins there so subsequent background refreshes never hijack focus.
  */
+export function shouldPreserveTextInputEdgeKey(input: {
+  key: string
+  value: string
+  targetIsList?: boolean
+  altKey?: boolean
+  ctrlKey?: boolean
+  metaKey?: boolean
+  shiftKey?: boolean
+}): boolean {
+  if (input.key !== "Home" && input.key !== "End") return false
+  if (input.targetIsList) return false
+  if (input.altKey || input.ctrlKey || input.metaKey || input.shiftKey) return false
+  return input.value.length > 0
+}
+
 export function resolveComboboxFocusedKey(input: ComboboxFocusInput): ComboboxFocusDecision {
   const {
     focusedKey,

@@ -4,6 +4,7 @@ import { toggleRsiDock } from "../services/rsi-dock-control"
 import { rsiDockOpen } from "../store/rsi-dock"
 import { rsiDockLiveStatus } from "../services/rsi-proactive-bubbles"
 import { t } from "../utils/i18n"
+import { DOCK_SHORTCUTS } from "./titlebar/file-shortcuts"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 
@@ -22,7 +23,7 @@ export function ChatHeaderRsiDockToggle() {
   const titleLabel = () => {
     const status = rsiDockLiveStatus()
     const issue = status.freshness === "failed" ? t(status.stale ? "rsi.overview_stale" : "rsi.load_failed") : ""
-    return [`${baseLabel()} (Ctrl+Alt+E)`, issue].filter(Boolean).join(" · ")
+    return [`${baseLabel()} (${DOCK_SHORTCUTS.evolution.display})`, issue].filter(Boolean).join(" · ")
   }
 
   return (

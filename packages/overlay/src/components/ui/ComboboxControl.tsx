@@ -8,7 +8,7 @@ import { Button } from "./Button"
 import { ResolvedSlot } from "./ResolvedSlot"
 import { Tooltip } from "./Tooltip"
 import { useTextFieldControlProps } from "./TextField"
-import { resolveComboboxFocusedKey } from "./combobox-focus"
+import { resolveComboboxFocusedKey, shouldPreserveTextInputEdgeKey } from "./combobox-focus"
 
 type ComboboxDataAttributes = Record<string, string | undefined>
 type ComboboxFilter<T> = "startsWith" | "endsWith" | "contains" | ((option: T, inputValue: string) => boolean)
@@ -74,6 +74,18 @@ function forwardGuardedComboboxKeyDown(
 ): void {
   if (preserveTab && event.key === "Tab") return
   if (isImeKeyboardEvent(event)) return
+  if (
+    shouldPreserveTextInputEdgeKey({
+      key: event.key,
+      value: event.currentTarget.value,
+      altKey: event.altKey,
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+      shiftKey: event.shiftKey,
+    })
+  ) {
+    return
+  }
   if (event.key === "Escape" && !isPlainEscapeKey(event)) return
   if (event.key === "Enter" && (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)) return
   if (typeof handler === "function") handler(event)
@@ -201,6 +213,17 @@ function ComboboxFocus(props: {
         selectionManager.setFocused(true)
         selectionManager.setFocusedKey(decision.nextFocusedKey)
       }
+    })
+  })
+  createEffect(() => {
+    if (!context.isOpen()) return
+    const focusedKey = context.listState().selectionManager().focusedKey()
+    if (focusedKey == null) return
+    const optionID = context.generateId(`option-${encodeURIComponent(String(focusedKey))}`)
+    queueMicrotask(() => {
+      if (!context.isOpen()) return
+      const option = document.getElementById(optionID)
+      if (option?.isConnected) option.scrollIntoView({ block: "nearest" })
     })
   })
   return null

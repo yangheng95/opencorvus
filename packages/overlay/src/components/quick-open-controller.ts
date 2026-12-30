@@ -12,6 +12,7 @@ import { dialogStore } from "../store/dialog"
 import { activeDirectory } from "../services/workspace"
 import { workLedgerProjects } from "../services/work-ledger"
 import { t } from "../utils/i18n"
+import { shouldPreserveTextInputEdgeKey } from "./ui/combobox-focus"
 import { isImeKeyboardEvent } from "../utils/keyboard"
 import { useDisclosure } from "../solid/disclosure"
 import { QUICK_OPEN_SHORTCUT, useHotkey } from "../solid/hotkey"
@@ -274,10 +275,25 @@ export function createQuickOpenController() {
     if (event.key !== "Home" && event.key !== "End") return
     if (!disclosure.open() || event.defaultPrevented || isImeKeyboardEvent(event)) return
     if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+    const targetIsList = event.currentTarget === listRef
+    const inputValue = event.currentTarget instanceof HTMLInputElement ? event.currentTarget.value : ""
+    if (
+      shouldPreserveTextInputEdgeKey({
+        key: event.key,
+        value: inputValue,
+        targetIsList,
+        altKey: event.altKey,
+        ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey,
+        shiftKey: event.shiftKey,
+      })
+    ) {
+      return
+    }
     const count = visibleItemCount()
     if (!count) return
     event.preventDefault()
-    moveSelection(event.key === "Home" ? -count : count, { focusOption: event.currentTarget === listRef })
+    moveSelection(event.key === "Home" ? -count : count, { focusOption: targetIsList })
   }
 
   function scheduleEditorFocusHandoff(
