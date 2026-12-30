@@ -4,7 +4,7 @@ import { copyText } from "../../services/clipboard"
 import { confirmRunningTerminalClose } from "../../services/terminal-close-confirm"
 import { detectedPortsForTerminal } from "../../services/detected-ports"
 import { loadFileEntries } from "../../services/file-workbench"
-import { terminalCommandSnapshot, terminalTabState } from "../../services/pty"
+import { terminalCommandSnapshot, terminalPaneTitle } from "../../services/pty"
 import { t } from "../../utils/i18n"
 import { parsePackageScripts, type TerminalPanelProps } from "./model"
 
@@ -99,7 +99,7 @@ export function createTerminalPanelController(props: TerminalPanelProps) {
     while (current()) {
       const snapshot = terminalCommandSnapshot(props.tabID, 1)
       if (snapshot.length) {
-        const title = `${terminalTabState(props.tabID)?.title || t("right_dock.tool.terminal")} 2`
+        const title = terminalPaneTitle(props.tabID, 1) || `${t("right_dock.tool.terminal")} 2`
         const outcome = await confirmRunningTerminalClose({
           targets: [{ tabID: props.tabID, paneIndex: 1, scope: "pane", title, commands: snapshot }],
           isCurrent: current,

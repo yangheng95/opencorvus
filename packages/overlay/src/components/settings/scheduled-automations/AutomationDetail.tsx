@@ -191,6 +191,7 @@ export function AutomationDetail(props: {
           {t("common.edit")}
         </Button>
         <Button
+          ref={(element) => { props.controller.refs.detailStatusButton = element }}
           type="button"
           variant="outline"
           size="sm"

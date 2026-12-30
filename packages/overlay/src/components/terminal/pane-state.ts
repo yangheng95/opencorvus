@@ -8,7 +8,7 @@ import type { captureTerminalCommands } from "../../services/terminal-command-ca
 import { formatErrorDetails } from "../../services/diagnostics"
 import {
   clearTerminalTabState, type TerminalOutputRange, terminalReceipt, type TerminalOperation, removePtySession,
-  observeTerminalCommand, ownsTerminalInput, type TerminalLaunch, type TerminalTabRuntimeState, resizePtySession, setTerminalPaneActiveCommand,
+  observeTerminalCommand, ownsTerminalInput, type TerminalLaunch, type TerminalTabRuntimeState, resizePtySession, setTerminalPaneActiveCommand, setTerminalPaneTitle,
   quoteDirectoryForShell, setTerminalTabState, terminalProfileIconName, type PtySessionInfo, type TerminalProfileInfo,
 } from "../../services/pty"
 import type { StreamHandle } from "../../services/host-transport"
@@ -251,6 +251,11 @@ export function createPaneState(
   const paneDisplayTitle = createMemo(() =>
     props.split ? `${resolvedTitle()} ${props.paneIndex + 1}` : resolvedTitle(),
   )
+
+  createEffect(() => {
+    setTerminalPaneTitle(props.tabID, props.paneIndex, paneDisplayTitle())
+  })
+  onCleanup(() => setTerminalPaneTitle(props.tabID, props.paneIndex, undefined))
 
   function publishTabState(nextStatus: TerminalTabRuntimeState["status"], nextExitCode?: number | null) {
     if (!primary) return

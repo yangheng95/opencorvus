@@ -7,7 +7,7 @@ import {
   searchSkillMarket, inspectSkillMarket, installSkillMarket,
   type SkillMarketCandidate, type SkillMarketDetail,
 } from "../../../services/extensions"
-import type { ResourceScope } from "./scope"
+import { buildSkillInstallResultNotice, type ResourceScope } from "./scope"
 
 export function createMarketInstall(
   scope: ResourceScope,
@@ -114,14 +114,8 @@ export function createMarketInstall(
       }
       if (!owns()) return
       const vars = () => ({ name: installed.name })
-      if (policy === "deny") {
-        setPanelNotice("skill.policy.deny", {
-          tone: "warning",
-          details: `${installed.name} · ${t("skill.policy")}: ${t("skill.policy.deny")}`,
-        })
-      } else {
-        setPanelNotice("skill.market_install_success", { vars, tone: "success" })
-      }
+      const resultNotice = buildSkillInstallResultNotice(installed.name, policy)
+      setPanelNotice(resultNotice.key, resultNotice)
       setMarketDetail({ ...detail, installed: true })
       setMarketSearchResult((result) => {
         if (!result) return

@@ -3514,6 +3514,7 @@
   "skill.policy": "权限策略",
   "skill.policy.allow": "允许",
   "skill.policy.deny": "禁止",
+  "skill.install_denied_policy": "已安装 {{name}}，但当前策略为“禁止”，暂不会挂载。",
   "skill.source.git": "Git 仓库",
   "skill.source.path": "本地目录",
   "skill.source.url": "远程 URL",

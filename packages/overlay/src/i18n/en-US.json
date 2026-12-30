@@ -3514,6 +3514,7 @@
   "skill.policy": "Policy",
   "skill.policy.allow": "Allow",
   "skill.policy.deny": "Deny",
+  "skill.install_denied_policy": "Installed {{name}} under the Deny policy — it will not be mounted.",
   "skill.source.git": "Git Repository",
   "skill.source.path": "Folder Path",
   "skill.source.url": "Remote URL",

@@ -539,7 +539,7 @@ export function createPaneSession(props: TerminalPaneProps) {
     while (current()) {
       const snapshot = terminalCommandSnapshot(props.tabID, props.paneIndex)
       if (snapshot.length) {
-        const title = resolvedTitle()
+        const title = paneDisplayTitle()
         const outcome = await confirmRunningTerminalClose({
           targets: [{ tabID: props.tabID, paneIndex: props.paneIndex, scope: "session", title, commands: snapshot }],
           isCurrent: current,

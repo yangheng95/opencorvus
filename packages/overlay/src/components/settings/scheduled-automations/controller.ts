@@ -153,21 +153,27 @@ export function createScheduledAutomationsController(
   async function performStatusChange(current: AutomationView): Promise<void> {
     if (busyAction() || statusNeedsCheck()) return
     const authority = captureApiAuthority()
+    const statusOrigin =
+      document.activeElement instanceof HTMLElement && document.activeElement === refs.detailStatusButton
+        ? document.activeElement
+        : undefined
     const owner: AutomationMutationOwner = { kind: "action", id: current.id, operation: "status" }
     const owns = () => !reads.disposed && mutationOwner() === owner && selectedID() === current.id && isApiAuthorityCurrent(authority)
     setMutationOwner(owner)
     setError(null)
+    let succeeded = false
     try {
       const status = current.status === "active" ? "paused" : "active"
       const confirmed = await changeAutomationStatus(current.id, current.revisionId, status, authority)
       if (!owns()) return
+      succeeded = true
       invalidateListNavigation()
       setAutomations((items) => items.map((item) =>
         item.id === current.id && item.revisionId === current.revisionId
           ? mergeAutomationStatusReceipt(item, confirmed)
           : item,
       ))
-      void load(current.id, { authority })
+      void load(current.id, { background: true, authority })
     } catch (cause) {
       if (!owns()) return
       const revisionConflict = cause instanceof ApiError && cause.status === 409 &&
@@ -190,7 +196,42 @@ export function createScheduledAutomationsController(
       setError(problem)
       focusAfterRender(() => document.activeElement === document.body ? refs.errorRetryButton : undefined)
     } finally {
+      const ownsFocus = () => {
+        const active = document.activeElement
+        return (
+          !active ||
+          active === document.body ||
+          active === document.documentElement ||
+          active === statusOrigin ||
+          active === refs.detailStatusButton
+        )
+      }
+      const restore = succeeded && Boolean(statusOrigin) && owns() && !showForm() && ownsFocus()
       if (mutationOwner() === owner) setMutationOwner(null)
+      if (restore) {
+        focusAfterRender(() => {
+          if (
+            reads.disposed ||
+            !isApiAuthorityCurrent(authority) ||
+            busyAction() ||
+            selectedID() !== current.id ||
+            showForm() ||
+            !ownsFocus()
+          ) {
+            return undefined
+          }
+          const target = refs.detailStatusButton
+          if (
+            target?.isConnected &&
+            !target.matches(':disabled, [aria-disabled="true"]') &&
+            !target.closest('[hidden], [inert], [aria-hidden="true"]') &&
+            target.getClientRects().length > 0
+          ) {
+            return target
+          }
+          return undefined
+        })
+      }
     }
   }
 

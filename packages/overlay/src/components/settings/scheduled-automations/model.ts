@@ -195,6 +195,7 @@ export interface ScheduledAutomationsController {
     createButton?: HTMLButtonElement
     detailBackButton?: HTMLButtonElement
     detailEditButton?: HTMLButtonElement
+    detailStatusButton?: HTMLButtonElement
     formNameInput?: HTMLInputElement
     projectSearchInput?: HTMLInputElement
     isStartDateComplete?: () => boolean

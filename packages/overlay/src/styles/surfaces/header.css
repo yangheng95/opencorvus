@@ -157,6 +157,7 @@
 }
 
 .chat-header #taskStatus {
+  position: relative;
   padding: var(--ui-gap-xs) var(--ui-gap-md);
   border-radius: var(--oc-radius-pill);
   background: var(--subtle-2);
@@ -292,6 +293,51 @@
 }
 
 @container chat-header (max-width: 34em) {
+  .chat-header-main,
+  .chat-header-actions {
+    gap: var(--ui-gap-xs);
+  }
+
+  .chat-title-icon {
+    display: none;
+  }
+
+  .chat-title-group {
+    min-width: 0;
+  }
+
+  .chat-title-usage-trigger {
+    display: block;
+  }
+
+  .chat-title__base,
+  .chat-title__suffix {
+    display: inline;
+  }
+
+  /* Fork remains immediately available inside the adjacent title overflow menu. */
+  .chat-header-actions [data-ui="header-fork-session"] {
+    display: none;
+  }
+
+  .chat-header #taskStatus:not([data-settled="true"]) {
+    padding: var(--ui-gap-xs);
+    gap: 0;
+  }
+
+  .chat-header #taskStatus:not([data-settled="true"]) .status-copy {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
   .session-fork-lineage__children-trigger.oc-button {
     --oc-button-padding-x: var(--ui-gap-sm);
     padding: 0 var(--ui-gap-sm);
@@ -303,17 +349,6 @@
 
   .session-fork-lineage__children-trigger .session-fork-lineage__count {
     display: inline;
-  }
-}
-
-@container chat-header (max-width: 380px) {
-  .chat-header-main,
-  .chat-header-actions {
-    gap: var(--ui-gap-xs);
-  }
-
-  .chat-title-icon {
-    display: none;
   }
 }
 

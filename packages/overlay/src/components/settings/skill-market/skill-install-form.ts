@@ -7,7 +7,7 @@ import type { SkillInventoryScope } from "../../../store/app"
 import { getHostTransport } from "../../../services/host-transport-runtime"
 import { installSkill } from "../../../services/extensions"
 import { createSettingsProjectFolderPicker } from "../SettingsProjectFolderButton"
-import { type ResourceScope } from "./scope"
+import { buildSkillInstallResultNotice, type ResourceScope } from "./scope"
 import type { FormSelectOption } from "./model"
 import { formatErrorDetails } from "../../../services/diagnostics"
 import { projectDirectoryKey } from "../../../utils/project-directory"
@@ -204,19 +204,8 @@ export function createSkillInstallForm(
       updateSkillForm({ ...initialSkillForm })
       closeSkillInstallForm(true)
       const installedLabel = installed?.source?.trim() || value
-      if (submittedPolicy === "deny") {
-        setPanelNotice("skill.policy.deny", {
-          tone: "warning",
-          details: `${installedLabel} · ${t("skill.policy")}: ${t("skill.policy.deny")}`,
-          directory,
-        })
-      } else {
-        setPanelNotice("skill.market_install_success", {
-          vars: () => ({ name: installedLabel }),
-          tone: "success",
-          directory,
-        })
-      }
+      const resultNotice = buildSkillInstallResultNotice(installedLabel, submittedPolicy, { directory })
+      setPanelNotice(resultNotice.key, resultNotice)
       await refreshSkillLibrary(directory)
       if (owns()) notifyResourceChange()
     } catch (e) {

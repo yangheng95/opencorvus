@@ -522,6 +522,18 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item):not(:
   box-shadow: 0 0 0 1px var(--accent);
 }
 
+.artifact-space-card:has(> .artifact-space-card__trigger:focus-visible) {
+  border-color: var(--oc-control-focus-edge);
+  box-shadow: var(--oc-control-focus-shadow);
+}
+
+.artifact-space-card[data-selected="true"]:has(> .artifact-space-card__trigger:focus-visible) {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 calc(1px * var(--ui-scale, 1)) var(--accent),
+    0 0 0 var(--oc-control-focus-width) var(--oc-control-focus-ring);
+}
+
 .artifact-space-card__floating-actions {
   position: absolute;
   top: var(--ui-gap-xs);
@@ -575,6 +587,10 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item):not(:
   color: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+.artifact-space-card__trigger:focus-visible {
+  outline: none;
 }
 
 .artifact-space-card__cover {
@@ -806,6 +822,22 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item):not(:
 .artifact-space-row[data-selected="true"] {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);
+}
+
+.artifact-space-row:has(> .artifact-space-row__main:focus-visible) {
+  border-color: var(--oc-control-focus-edge);
+  box-shadow: var(--oc-control-focus-shadow);
+}
+
+.artifact-space-row[data-selected="true"]:has(> .artifact-space-row__main:focus-visible) {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 calc(1px * var(--ui-scale, 1)) var(--accent),
+    0 0 0 var(--oc-control-focus-width) var(--oc-control-focus-ring);
+}
+
+.artifact-space-row__main:focus-visible {
+  outline: none;
 }
 
 .artifact-space-row__main {

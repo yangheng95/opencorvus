@@ -53,9 +53,44 @@ export type PaneCommand = Readonly<{
   commandIdentified?: boolean
 }>
 const [terminalPaneActiveCommands, setTerminalPaneActiveCommands] = createSignal<Record<string, PaneCommand>>({})
+const [terminalPaneTitles, setTerminalPaneTitles] = createSignal<Record<string, string>>({})
 
 function terminalPaneKey(tabID: string, paneIndex: number): string {
   return `${tabID}:${paneIndex}`
+}
+
+export function terminalPaneTitle(tabID: string, paneIndex: number): string | undefined {
+  return terminalPaneTitles()[terminalPaneKey(tabID, paneIndex)]
+}
+
+export function setTerminalPaneTitle(tabID: string, paneIndex: number, title: string | undefined): void {
+  const key = terminalPaneKey(tabID, paneIndex)
+  const trimmed = title?.trim() || ""
+  setTerminalPaneTitles((current) => {
+    if (!trimmed) {
+      if (!Object.hasOwn(current, key)) return current
+      const next = { ...current }
+      delete next[key]
+      return next
+    }
+    if (current[key] === trimmed) return current
+    return { ...current, [key]: trimmed }
+  })
+}
+
+export function clearTerminalPaneTitles(tabID: string): void {
+  const prefix = `${tabID}:`
+  setTerminalPaneTitles((current) => {
+    let changed = false
+    const next = { ...current }
+    for (const key of Object.keys(current)) {
+      if (key.startsWith(prefix)) {
+        delete next[key]
+        changed = true
+      }
+    }
+    return changed ? next : current
+  })
 }
 
 export function terminalTabState(tabID: string): TerminalTabRuntimeState | undefined {
@@ -73,6 +108,7 @@ export function clearTerminalTabState(tabID: string): void {
     delete next[tabID]
     return next
   })
+  clearTerminalPaneTitles(tabID)
 }
 
 export function setTerminalPaneActiveCommand(

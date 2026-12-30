@@ -34,12 +34,16 @@ export function PanelFeedback(input: { model: ResourceScope; location?: Resource
               }
             })
           })
+          const resolvedDetails = () => {
+            const raw = current().details
+            return typeof raw === "function" ? raw() : raw
+          }
           return (
             <>
               <Feedback
                 ref={(value) => (element = value)}
                 tone={current().tone}
-                details={current().details}
+                details={resolvedDetails()}
                 data-ui={`${mode}-capability-notice`}
                 actions={
                   <Button

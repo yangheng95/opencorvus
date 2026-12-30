@@ -12,7 +12,7 @@ export interface ResourceNotice {
   key: string
   vars?: () => Record<string, string>
   tone: "success" | "error" | "warning"
-  details?: string
+  details?: string | (() => string | undefined)
   origin: "panel" | "skill-install" | "skill-drop" | "mcp-add"
   refreshIssues?: string[]
   directory?: string

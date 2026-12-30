@@ -1,9 +1,37 @@
 import { createSignal, createMemo } from "solid-js"
-import { localeTag } from "../../../utils/i18n"
+import { localeTag, t } from "../../../utils/i18n"
 import { configure as configureApi } from "../../../services/api"
 import { activeDirectory } from "../../../services/workspace"
 import { formatErrorDetails } from "../../../services/diagnostics"
 import { type ExtensionPanelMode, type ResourceNotice, type ResourceProps } from "./model"
+
+/**
+ * Shared reactive install-result notice builder for both local and market
+ * Skill installs: keeps heading and details localized dynamically when the UI
+ * language switches instead of freezing interpolated strings at install time.
+ */
+export function buildSkillInstallResultNotice(
+  name: string,
+  policy: "allow" | "deny",
+  options: Partial<Pick<ResourceNotice, "directory" | "origin">> = {},
+): Omit<ResourceNotice, "origin"> & { origin?: ResourceNotice["origin"] } {
+  const vars = () => ({ name })
+  if (policy === "deny") {
+    return {
+      key: "skill.install_denied_policy",
+      vars,
+      tone: "warning",
+      details: () => `${name} · ${t("skill.policy")}: ${t("skill.policy.deny")}`,
+      ...options,
+    }
+  }
+  return {
+    key: "skill.market_install_success",
+    vars,
+    tone: "success",
+    ...options,
+  }
+}
 
 export function createResourceScope(props: ResourceProps, mode: ExtensionPanelMode) {
   const refs: {
