@@ -419,20 +419,32 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                             </Button>
                           </Show>
                           <Show when={row().modelIds.length > 0 && !appStore.config?.model}>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="md"
-                              tone="neutral"
-                              disabled={isDiscoveryProviderBusy(providerID)}
-                              aria-busy={isDiscoveryProviderBusy(providerID) || undefined}
-                              data-ui="provider-custom-use-default-model"
-                              title={t("discovery.action.use_model", { model: row().modelIds[0]! })}
-                              aria-label={t("discovery.action.use_model", { model: row().modelIds[0]! })}
-                              onClick={() => void useDiscoveredModel({ providerID, modelID: row().modelIds[0]! })}
-                            >
-                              {t("discovery.action.use_model", { model: row().modelIds[0]! })}
-                            </Button>
+                            {(() => {
+                              const discoveryAction = () => {
+                                const match = filteredDiscoveryItems().find(
+                                  (item) => item.providerID === providerID && item.action.kind === "use_model",
+                                )
+                                return match && match.action.kind === "use_model" ? match.action : null
+                              }
+                              const defaultModelID = () => discoveryAction()?.defaultModelID ?? row().modelIds[0]!
+                              const defaultModelName = () => discoveryAction()?.defaultModelName ?? row().modelIds[0]!
+                              return (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="md"
+                                  tone="neutral"
+                                  disabled={isDiscoveryProviderBusy(providerID)}
+                                  aria-busy={isDiscoveryProviderBusy(providerID) || undefined}
+                                  data-ui="provider-custom-use-default-model"
+                                  title={t("discovery.action.use_model", { model: defaultModelName() })}
+                                  aria-label={t("discovery.action.use_model", { model: defaultModelName() })}
+                                  onClick={() => void useDiscoveredModel({ providerID, modelID: defaultModelID() })}
+                                >
+                                  {t("discovery.action.use_model", { model: defaultModelName() })}
+                                </Button>
+                              )
+                            })()}
                           </Show>
                           <Show when={row().canDisconnect}>
                             <ArmedConfirmButton

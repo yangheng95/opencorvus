@@ -31,7 +31,13 @@ export function RailNoticeTray(props: RailNoticeTrayProps): JSX.Element {
       const height = rect.height
       if (height > 0) {
         const bottomGap = Math.max(8, Math.round(height * 0.12))
-        root.style.setProperty("--rail-notice-tray-clearance", `${Math.ceil(height + bottomGap)}px`)
+        const footer = el.ownerDocument.querySelector<HTMLElement>(".sidebar-footer")
+        const footerRect = footer?.getBoundingClientRect()
+        const overlap =
+          footerRect && footerRect.height > 0 && footerRect.top > rect.top
+            ? Math.ceil(footerRect.top - rect.top + bottomGap)
+            : Math.ceil(height + bottomGap)
+        root.style.setProperty("--rail-notice-tray-clearance", `${Math.max(Math.ceil(height + bottomGap), overlap)}px`)
       } else {
         root.style.removeProperty("--rail-notice-tray-clearance")
       }
@@ -39,9 +45,15 @@ export function RailNoticeTray(props: RailNoticeTrayProps): JSX.Element {
     updateClearance()
     const observer = typeof ResizeObserver === "function" ? new ResizeObserver(updateClearance) : undefined
     observer?.observe(el)
+    const rootMutation =
+      typeof MutationObserver === "function"
+        ? new MutationObserver(updateClearance)
+        : undefined
+    rootMutation?.observe(root, { attributes: true, attributeFilter: ["style"] })
     window.addEventListener("resize", updateClearance)
     onCleanup(() => {
       observer?.disconnect()
+      rootMutation?.disconnect()
       window.removeEventListener("resize", updateClearance)
       root.style.removeProperty("--rail-notice-tray-clearance")
     })

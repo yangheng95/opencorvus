@@ -222,7 +222,7 @@ export function AutomationDetail(props: {
       </div>
     </header>
 
-    <div class="automation-metadata-grid">
+    <div class="automation-metadata-grid" data-scope={automation().target.scope}>
       <div>
         <span>{t("automations.scope")}</span>
         <strong>{t(`automations.scope.${automation().target.scope}`)}</strong>
@@ -243,7 +243,7 @@ export function AutomationDetail(props: {
         <strong class="automation-detail-last-run">{!automation().lastRun && hasUnconfirmedRun(automation().id)
           ? t("automations.last_run_unconfirmed") : formatTimestamp(automation().lastRun)}</strong>
       </div>
-      <div>
+      <div class="automation-metadata-cell--model">
         <span>{t("automations.model")}</span>
         {(() => {
           const modelDisplay = createMemo(() =>

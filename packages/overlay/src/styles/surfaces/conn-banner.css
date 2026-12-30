@@ -199,13 +199,13 @@ body:has(.conn-banner) :is(.mission-board-activity, .artifact-space-activity) {
   position: fixed;
   inset-inline-start: var(--rail-notice-inline-inset);
   bottom: calc(48px * var(--ui-scale));
-  z-index: var(--ui-z-toast);
+  z-index: var(--ui-z-overlay);
   display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: var(--ui-gap-3xs);
   width: min(
-    calc(var(--ui-sidebar-width) - (2 * var(--rail-notice-inline-inset))),
+    calc(max(var(--ui-sidebar-width), var(--ui-rail-min-width)) - (2 * var(--rail-notice-inline-inset))),
     calc(100vw - (2 * var(--rail-notice-inline-inset)))
   );
   max-width: calc(100vw - (2 * var(--rail-notice-inline-inset)));
@@ -446,7 +446,7 @@ body:has(#leftActivityShell[data-collapsed="true"]) .rail-notice-item__trigger {
 .oc-popover.rail-notice-popover {
   --rail-notice-inline-inset: calc(var(--ui-left-rail-body-inline-inset) + var(--ui-left-rail-section-inline-inset));
 
-  z-index: var(--ui-z-toast);
+  z-index: var(--ui-z-titlebar);
   display: flex;
   flex-direction: column;
   gap: var(--ui-gap-sm);

@@ -475,7 +475,8 @@ export function TableArtifact(props: TableArtifactProps) {
           </Show>
         </div>
       </Show>
-      <div class="msg-artifact-table__pagination">
+      <Show when={table.getPageCount() > 1}>
+        <div class="msg-artifact-table__pagination">
         <Button
           type="button"
           variant="ghost"
@@ -520,6 +521,7 @@ export function TableArtifact(props: TableArtifactProps) {
           {t("artifact.table.next")}
         </Button>
       </div>
+      </Show>
     </>
   )
 

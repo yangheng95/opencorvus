@@ -466,6 +466,12 @@
     0 calc(-1 * var(--oc-border-width)) 0 0 var(--border);
 }
 
+@media (min-width: 720px) {
+  .automation-metadata-grid[data-scope="project"] > .automation-metadata-cell--model {
+    grid-column: span 2;
+  }
+}
+
 .automation-metadata-grid span {
   color: var(--text-muted);
   font-size: var(--ui-font-caption);

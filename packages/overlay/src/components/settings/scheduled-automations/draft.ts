@@ -1,4 +1,6 @@
-import { createMemo, createSignal } from "solid-js"
+import { createMemo, createResource, createSignal } from "solid-js"
+import { apiJson } from "../../../services/api"
+import { appStore } from "../../../store/app"
 import { activeSessionID, rootTaskSessionID } from "../../../store/board"
 import {
   automationRecurrenceDefaults,
@@ -253,8 +255,30 @@ export function createAutomationDraft(options: {
   const [timeZoneOpen, setTimeZoneOpen] = createSignal(false)
   const [createBaseline, setCreateBaseline] = createSignal<AutomationEditDraftSnapshot | null>(null)
 
+  const [globalProviderIDs] = createResource(
+    () => scope() === "global",
+    async (isGlobal) => {
+      if (!isGlobal) return null
+      try {
+        const cfg = await apiJson<{ provider?: Record<string, unknown> }>("/global/config")
+        return new Set(Object.keys(cfg?.provider ?? {}))
+      } catch {
+        return null
+      }
+    },
+  )
+
+  const scopedConnectedModelOptions = createMemo(() => {
+    const all = connectedModelOptions()
+    if (scope() !== "global") return all
+    const projectProviders = appStore.config?.provider
+    const globalSet = globalProviderIDs()
+    if (!projectProviders || !globalSet) return all
+    return all.filter((option) => !Object.hasOwn(projectProviders, option.providerID) || globalSet.has(option.providerID))
+  })
+
   const modelOptions = createMemo<AutomationModelOption[]>(() => {
-    const available = connectedModelOptions()
+    const available = scopedConnectedModelOptions()
     const storedProvider = providerID()
     const storedModel = modelID()
     const retained =
@@ -326,6 +350,16 @@ export function createAutomationDraft(options: {
       setDraftSessionID(activeSessionID() || rootTaskSessionID())
     }
     setScope(nextScope)
+    if (nextScope === "global" && providerID() && modelID()) {
+      const allowed = scopedConnectedModelOptions().some(
+        (option) => option.providerID === providerID() && option.modelID === modelID(),
+      )
+      if (!allowed) {
+        setProviderID("")
+        setModelID("")
+        setReasoningEffort("")
+      }
+    }
   }
 
   function recurrenceDraft() {

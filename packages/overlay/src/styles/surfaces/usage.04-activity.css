@@ -11,7 +11,7 @@
 }
 
 .usage-activity__timeline {
-  --usage-column-min: calc(20px * var(--ui-scale));
+  --usage-column-min: calc(16px * var(--ui-scale));
 
   display: grid;
   grid-template-columns: repeat(var(--usage-activity-columns), minmax(var(--usage-column-min), 1fr));

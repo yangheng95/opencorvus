@@ -256,9 +256,23 @@ export function createGlobalPreferencesController(props: {
 
   function collapseEditGlobal() {
     if (disposed || savingGlobalEdit()) return
+    if (globalEditDirty()) {
+      void showAppDialog({
+        kind: "confirm",
+        title: t("mission_board.unsaved.title"),
+        message: t("mission_board.unsaved.message"),
+        okLabel: t("mission_board.unsaved.discard"),
+        cancelLabel: t("mission_board.unsaved.keep"),
+      }).then((confirmed) => {
+        if (confirmed && !disposed) {
+          cancelEditGlobal()
+        }
+      })
+      return
+    }
     const restoreFocus = Boolean(editGlobalFormRef?.contains(document.activeElement))
     setGlobalEditError(undefined)
-    if (!globalEditDirty()) setRetainedGlobalEdit(undefined)
+    setRetainedGlobalEdit(undefined)
     setEditingGlobal(false)
     if (restoreFocus) {
       queueMicrotask(() => {
