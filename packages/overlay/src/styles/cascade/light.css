@@ -109,4 +109,8 @@
   --oc-ctx-skill: #9333ea;
   --oc-ctx-tool: #0284c7;
   --oc-ctx-subagent: #d97706;
+
+  /* Neutral transparency backdrop for transparent SVGs/PNGs. */
+  --media-checker-a: #f4f5f7;
+  --media-checker-b: #e4e6eb;
 }

@@ -367,6 +367,9 @@
   max-height: 100cqh;
   object-fit: contain;
   display: block;
+  background-color: var(--media-checker-a);
+  background-image: repeating-conic-gradient(var(--media-checker-b) 0% 25%, transparent 0% 50%);
+  background-size: var(--media-checker-size) var(--media-checker-size);
 }
 
 .file-editor-media {

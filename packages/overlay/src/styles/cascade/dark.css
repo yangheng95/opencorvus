@@ -110,4 +110,8 @@
   --oc-ctx-skill: #c084fc;
   --oc-ctx-tool: #38bdf8;
   --oc-ctx-subagent: #fbbf24;
+
+  /* Neutral transparency backdrop for transparent SVGs/PNGs so dark ink remains legible in Dark mode. */
+  --media-checker-a: #d4d6dc;
+  --media-checker-b: #bfc3cb;
 }

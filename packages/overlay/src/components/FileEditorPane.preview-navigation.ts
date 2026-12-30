@@ -9,6 +9,7 @@ import { bytesToArrayBuffer } from "../utils/binary"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { restoreFileDocumentPosition } from "../utils/file-reference"
 import { type MarkdownRenderedHandler } from "./TextPart"
+import type { MarkdownPreviewFindControls } from "./MarkdownPreviewFind"
 import { type DocumentSymbol } from "../utils/document-symbols"
 import { type FileEditorPaneProps } from "./FileEditorPane.review"
 import { readFileOriginal } from "./FileEditorPane.io"
@@ -239,6 +240,9 @@ export function createPreviewNavigation(props: FileEditorPaneProps, state: Retur
     const { file, navigation } = current
     const generation = loadGeneration
     const authority = captureApiAuthority()
+    if (action === "find" || action === "replace") {
+      previewFind?.close({ restoreFocus: false })
+    }
     if (textView() === "preview" && !switchTextView("source")) return
     // Solid reveals the retained editor before its native panel claims focus.
     queueMicrotask(() => {
@@ -248,12 +252,18 @@ export function createPreviewNavigation(props: FileEditorPaneProps, state: Retur
       ) navigation[action]()
     })
   }
-  let openPreviewFind: (() => void) | undefined
+  let previewFind: MarkdownPreviewFindControls | undefined
   const [lastPane, setLastPane] = createSignal<"source" | "preview">("source")
   const inPreview = () => textView() === "preview" || (markdownSplitVisible() && lastPane() === "preview")
+  const closePreviewFind = () => previewFind?.close({ restoreFocus: false })
+  const closeSourceFind = () => editorNavigation()?.closeSearch()
   const findInFile = () => {
-    if (markdownPreviewVisible() && inPreview() && openPreviewFind) openPreviewFind()
-    else runTextNavigation("find")
+    if (markdownPreviewVisible() && inPreview() && previewFind) {
+      closeSourceFind()
+      previewFind.open()
+    } else {
+      runTextNavigation("find")
+    }
   }
   const replaceInFile = () => runTextNavigation("replace")
   const handleGoToLineShortcut = (event: KeyboardEvent) =>
@@ -349,15 +359,15 @@ export function createPreviewNavigation(props: FileEditorPaneProps, state: Retur
     set binaryDownloadFeedback(value: typeof binaryDownloadFeedback) { binaryDownloadFeedback = value },
     get readerFrame() { return readerFrame },
     set readerFrame(value: typeof readerFrame) { readerFrame = value },
-    get openPreviewFind() { return openPreviewFind },
-    set openPreviewFind(value: typeof openPreviewFind) { openPreviewFind = value },
+    get previewFind() { return previewFind },
+    set previewFind(value: typeof previewFind) { previewFind = value },
   }
 
   return {
     ...preview,
     isBusy, activeEditor, retireDownload, resourceReady, missingLinkedSection, reportMarkdownSectionNavigation, switchTextView,
     revealRenderedDocument, toggleDocumentOutline, jumpToDocumentSymbol, textNavigationTarget, runTextNavigation,
-    findInFile, replaceInFile, handleGoToLineShortcut, expanded, expandLabel, syncExpanded, withDownload,
+    findInFile, replaceInFile, closePreviewFind, closeSourceFind, handleGoToLineShortcut, expanded, expandLabel, syncExpanded, withDownload,
     downloadCurrentFile, previewFocusTarget, ownsRenderedPreview, claimPreviewFocus, setLastPane, lastPane, inPreview,
     resetObservation, advanceLoadGeneration, refs,
   }

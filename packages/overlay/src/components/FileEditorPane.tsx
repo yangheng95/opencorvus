@@ -65,6 +65,7 @@ export function FileEditorPane(props: FileEditorPaneProps) {
       jumpToDocumentSymbol,
       findInFile,
       replaceInFile,
+      closeSourceFind,
       handleGoToLineShortcut,
       documentSymbols,
       filteredDocumentSymbols,
@@ -475,7 +476,8 @@ export function FileEditorPane(props: FileEditorPaneProps) {
           <MarkdownPreviewFind
             region={markdownPreview()}
             revision={markdownNavigation()}
-            onReady={open => { refs.openPreviewFind = open }}
+            onReady={controls => { refs.previewFind = controls }}
+            onOpen={closeSourceFind}
             onActiveMatchChange={syncFindMatchFragment}
           />
         </Show>

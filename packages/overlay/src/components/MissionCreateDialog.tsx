@@ -116,28 +116,30 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
               {t("mission_board.unsaved.discard")}
             </Button>
           </Show>
-          <Button
-            type="submit"
-            form="missionCreateForm"
-            variant="solid"
-            size="md"
-            tone="accent"
-            data-ui="mission-create-submit"
-            aria-describedby={modeHelpID}
-            disabled={!canAttemptSubmit()}
-            aria-disabled={submitting() || undefined}
-            aria-busy={submitting() || undefined}
-            title={prerequisiteMessage() || undefined}
-          >
-            <Show when={submitting()}>
-              <Icon name="loading" size="compact" />
-            </Show>
-            {submitting()
-              ? mode() === "manual" ? t("common.saving") : t("mission_board.create.dispatching")
-              : mode() === "manual"
-                ? t("mission_board.create.manual_action")
-                : t("mission_board.create.ai_action")}
-          </Button>
+          <Show when={!leaving()}>
+            <Button
+              type="submit"
+              form="missionCreateForm"
+              variant="solid"
+              size="md"
+              tone="accent"
+              data-ui="mission-create-submit"
+              aria-describedby={modeHelpID}
+              disabled={!canAttemptSubmit()}
+              aria-disabled={submitting() || undefined}
+              aria-busy={submitting() || undefined}
+              title={prerequisiteMessage() || undefined}
+            >
+              <Show when={submitting()}>
+                <Icon name="loading" size="compact" />
+              </Show>
+              {submitting()
+                ? mode() === "manual" ? t("common.saving") : t("mission_board.create.dispatching")
+                : mode() === "manual"
+                  ? t("mission_board.create.manual_action")
+                  : t("mission_board.create.ai_action")}
+            </Button>
+          </Show>
         </>
       }
     >

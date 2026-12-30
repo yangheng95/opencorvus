@@ -418,7 +418,9 @@
   position: relative;
   overflow: clip;
   outline: var(--oc-border-width) solid color-mix(in srgb, var(--border-strong) 40%, transparent);
-  background: var(--surface);
+  background-color: var(--media-checker-a);
+  background-image: repeating-conic-gradient(var(--media-checker-b) 0% 25%, transparent 0% 50%);
+  background-size: var(--media-checker-size) var(--media-checker-size);
   box-shadow: var(--shadow-lg);
 }
 

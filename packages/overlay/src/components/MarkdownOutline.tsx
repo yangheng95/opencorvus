@@ -1,4 +1,4 @@
-import { For } from "solid-js"
+import { For, onMount } from "solid-js"
 import { t } from "../utils/i18n"
 import { isPlainEscapeKey } from "../utils/keyboard"
 import type { MarkdownNavigation } from "./TextPart"
@@ -22,6 +22,16 @@ export function MarkdownOutline(props: {
       pageRow: (action) => action.closest<HTMLElement>("li"),
     },
   )
+
+  onMount(() => {
+    queueMicrotask(() => {
+      if (!navElement?.isConnected) return
+      const target =
+        navElement.querySelector<HTMLButtonElement>('[data-ui="markdown-outline-item"][data-active="true"]:enabled') ??
+        navElement.querySelector<HTMLButtonElement>('[data-ui="markdown-outline-item"]:enabled')
+      target?.focus({ preventScroll: true })
+    })
+  })
 
   return (
     <nav

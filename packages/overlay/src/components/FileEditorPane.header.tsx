@@ -6,6 +6,7 @@ import { nativeOpen } from "../utils/native"
 import { fileEditorReserved } from "../services/file-workbench"
 import { openProjectPathInEditor } from "../services/workspace"
 import { t } from "../utils/i18n"
+import { isPlainEscapeKey } from "../utils/keyboard"
 import { localizedSymbolKindLabel } from "../utils/symbol-kind"
 import { closeArtifactWorkspace, openArtifactWorkspace, topLayerPortalMount } from "../utils/top-layer"
 import { Icon } from "./ui/Icon"
@@ -37,6 +38,7 @@ export function renderFileEditorHeader(controller: FileEditorPaneController) {
     navigation: {
       savedBaseline,
       outlineOpen,
+      setOutlineOpen,
       fileLocation,
       fullFileLocation,
       showFileLocation,
@@ -66,7 +68,7 @@ export function renderFileEditorHeader(controller: FileEditorPaneController) {
       downloadCurrentFile,
     },
     review: { comparisonUnavailable, compareWithDisk },
-    writing: { hasTextSelection, markdownOutlineOpen },
+    writing: { hasTextSelection, markdownOutlineOpen, setMarkdownOutlineOpen },
     actions: { rebindDraft, reloading, saveStatus, save, reload, closeCurrentFile, revertDraft },
     refs,
   } = controller
@@ -201,6 +203,13 @@ export function renderFileEditorHeader(controller: FileEditorPaneController) {
               title={`${t("file_editor.outline")} (Ctrl/Cmd+Shift+O)`}
               aria-label={t("file_editor.outline")}
               aria-keyshortcuts="Control+Shift+O Meta+Shift+O"
+              onKeyDown={(event) => {
+                if ((!outlineOpen() && !markdownOutlineOpen()) || event.defaultPrevented || !isPlainEscapeKey(event)) return
+                event.preventDefault()
+                event.stopPropagation()
+                setOutlineOpen(false)
+                setMarkdownOutlineOpen(false)
+              }}
               onClick={toggleDocumentOutline}
             >
               <Icon name="config-expert-squad-details" size="compact" />

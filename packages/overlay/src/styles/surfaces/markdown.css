@@ -376,6 +376,9 @@ a[data-api-resource-url][aria-busy="true"],
   border-radius: var(--oc-radius-medium);
   margin: var(--ui-gap-xs) 0;
   border: var(--oc-border-width) solid var(--border);
+  background-color: var(--media-checker-a);
+  background-image: repeating-conic-gradient(var(--media-checker-b) 0% 25%, transparent 0% 50%);
+  background-size: var(--media-checker-size) var(--media-checker-size);
 }
 
 .md-img[data-intrinsic-size="true"] {

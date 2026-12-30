@@ -138,13 +138,16 @@ export function createPaneState(
     }
   }
 
-  function restoreTerminalFocus(owns = captureFocusOwner(), options?: { explicit?: boolean }) {
+  function restoreTerminalFocus(
+    owns = captureFocusOwner(),
+    options?: { explicit?: boolean; target?: "auto" | "terminal" },
+  ) {
     if (options?.explicit) {
       if (disposed || !props.active() || !props.focused || !pane.root?.isConnected || renaming()) return
     } else if (!owns() || renaming()) {
       return
     }
-    if (search.searchOpen()) {
+    if (options?.target !== "terminal" && search.searchOpen()) {
       const input = pane.searchInputRef
       if (input?.isConnected && !input.disabled) input.focus({ preventScroll: true })
       return

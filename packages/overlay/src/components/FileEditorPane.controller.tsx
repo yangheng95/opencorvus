@@ -21,7 +21,7 @@ export function createFileEditorPaneController(props: FileEditorPaneProps) {
     switchTextView, outlineOpen, setOutlineOpen, outlineQuery, setOutlineQuery, editorNavigation,
     setEditorNavigation, setSelectionInfo, tabRevealRevision, revealFocusOrigin, fileLocation, fullFileLocation,
     showFileLocation, folderTarget, revealRenderedDocument, toggleDocumentOutline, jumpToDocumentSymbol,
-    textNavigationTarget, runTextNavigation, findInFile, replaceInFile, handleGoToLineShortcut,
+    textNavigationTarget, runTextNavigation, findInFile, replaceInFile, closePreviewFind, closeSourceFind, handleGoToLineShortcut,
     documentSymbols, filteredDocumentSymbols, htmlDependencies, downloading, setPdfNavigation,
     tableFormat, projectBinary, officeSource, zipSource, originalDownloadOnly, binarySizeLabel,
     originalDownloadFailure, decodeFailureEncoding, downloadable, expanded, expandLabel, syncExpanded, htmlPage, mediaKind,
@@ -106,7 +106,7 @@ export function createFileEditorPaneController(props: FileEditorPaneProps) {
       savedBaseline, outlineOpen, setOutlineOpen, outlineQuery, setOutlineQuery, editorNavigation,
       setEditorNavigation, setSelectionInfo, tabRevealRevision, revealFocusOrigin, fileLocation, fullFileLocation, showFileLocation,
       folderTarget, revealRenderedDocument, toggleDocumentOutline, jumpToDocumentSymbol, textNavigationTarget,
-      runTextNavigation, findInFile, replaceInFile, handleGoToLineShortcut, documentSymbols, filteredDocumentSymbols,
+      runTextNavigation, findInFile, replaceInFile, closePreviewFind, closeSourceFind, handleGoToLineShortcut, documentSymbols, filteredDocumentSymbols,
       activeBreadcrumbSymbol, returnToPreviousDocument, showContainingFolder, currentLineRefBadge,
       currentLineReference, lineCopy, breadcrumbSegments, addSelectionOrFileToChat,
     },
@@ -160,8 +160,8 @@ export function createFileEditorPaneController(props: FileEditorPaneProps) {
       set binaryDownloadFeedback(value: typeof preview.refs.binaryDownloadFeedback) { preview.refs.binaryDownloadFeedback = value },
       get readerFrame() { return preview.refs.readerFrame },
       set readerFrame(value: typeof preview.refs.readerFrame) { preview.refs.readerFrame = value },
-      get openPreviewFind() { return preview.refs.openPreviewFind },
-      set openPreviewFind(value: typeof preview.refs.openPreviewFind) { preview.refs.openPreviewFind = value },
+      get previewFind() { return preview.refs.previewFind },
+      set previewFind(value: typeof preview.refs.previewFind) { preview.refs.previewFind = value },
     }
   }
 }

@@ -93,6 +93,7 @@ export interface CodeEditorNavigation {
   setScroll(top: number): number
   find: () => void
   replace: () => void
+  closeSearch: () => void
   goToLine: () => void
   revealLine: (line: number, column?: number) => void
   handleGoToLineShortcut: (event: KeyboardEvent) => boolean
@@ -122,6 +123,7 @@ export interface CodeEditorProps extends EditorRevealRequest, Omit<JSX.HTMLAttri
   onSelectionInfoChange?: (info: CodeEditorSelectionInfo) => void
   initialSearchQuery?: CodeEditorSearchQuery
   onSearchQueryChange?: (query: CodeEditorSearchQuery) => void
+  onSearchOpen?: () => void
   initialReadingPosition?: CodeEditorReadingPosition
   onRetireReadingPosition?: (position: CodeEditorReadingPosition) => void
   onGoToLineShortcut?: () => void

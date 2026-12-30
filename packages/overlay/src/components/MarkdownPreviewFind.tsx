@@ -77,10 +77,16 @@ function visibleReadableBounds(region: HTMLElement, outer: HTMLElement | undefin
   return { top, bottom }
 }
 
+export interface MarkdownPreviewFindControls {
+  open: () => void
+  close: (options?: { restoreFocus?: boolean }) => void
+}
+
 export function MarkdownPreviewFind(props: {
   region?: HTMLElement
   revision?: unknown
-  onReady?: (open?: () => void) => void
+  onReady?: (controls?: MarkdownPreviewFindControls) => void
+  onOpen?: () => void
   onActiveMatchChange?: (range: Range | null) => void
 }) {
   const [opened, setOpened] = createSignal(false)
@@ -123,6 +129,7 @@ export function MarkdownPreviewFind(props: {
       const focus = document.activeElement
       origin = focus instanceof HTMLElement && props.region?.contains(focus) ? focus : props.region
     }
+    props.onOpen?.()
     setOpened(true)
     queueMicrotask(() => {
       if (!input?.isConnected) return
@@ -130,13 +137,13 @@ export function MarkdownPreviewFind(props: {
       input.select()
     })
   }
-  const close = () => {
+  const close = (options?: { restoreFocus?: boolean }) => {
     batch(() => {
       setOpened(false)
       setQuery("")
       setIndex(0)
     })
-    if (origin?.isConnected) origin.focus({ preventScroll: true })
+    if (options?.restoreFocus !== false && origin?.isConnected) origin.focus({ preventScroll: true })
   }
   const step = (previous: boolean) => {
     const count = results().length
@@ -149,7 +156,7 @@ export function MarkdownPreviewFind(props: {
     const region = props.region
     if (!region) return
     region.addEventListener("keydown", keydown)
-    props.onReady?.(open)
+    props.onReady?.({ open, close })
     onCleanup(() => {
       region.removeEventListener("keydown", keydown)
       props.onReady?.()
@@ -247,7 +254,7 @@ export function MarkdownPreviewFind(props: {
         : t("artifact.file.find_empty")}</span>
       <div class="document-tools__actions">
         <DocumentMatchButtons step={step} disabled={!results().length} />
-        <Button type="button" variant="ghost" size="icon" tone="neutral" data-ui="document-find-close" aria-label={t("artifact.file.find_close")} title={t("artifact.file.find_close")} onClick={close}>
+        <Button type="button" variant="ghost" size="icon" tone="neutral" data-ui="document-find-close" aria-label={t("artifact.file.find_close")} title={t("artifact.file.find_close")} onClick={() => close()}>
           <Icon name="close" size="compact" />
         </Button>
       </div>

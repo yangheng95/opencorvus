@@ -219,11 +219,14 @@ export function resolveSessionTurnRewindTarget(
 export function formatSessionRewindPreviewMessage(
   preview: Pick<
     SessionRewindResult,
-    "messagesAfterTarget" | "patchCount" | "checkpointCount" | "affectedFiles" | "affectedFileOperations" | "completeness" | "evictedCount" | "uncheckpointedFiles"
+    "messagesAfterTarget" | "patchCount" | "checkpointCount" | "affectedFiles" | "affectedFileOperations" | "skippedFiles" | "completeness" | "evictedCount" | "uncheckpointedFiles"
   >,
   translate: typeof t = t,
 ): string {
   const checkpoints = preview.checkpointCount ?? preview.patchCount
+  const skippedSet = new Set(preview.skippedFiles ?? [])
+  const skippedList = preview.skippedFiles ?? []
+  const restorableFiles = preview.affectedFiles.filter((file) => !skippedSet.has(file))
   const fixEnglishCountGrammar = (text: string) => {
     let result = text
     if (preview.messagesAfterTarget === 1) result = result.replace(/\b1 later messages\b/g, "1 later message")
@@ -232,14 +235,25 @@ export function formatSessionRewindPreviewMessage(
     result = result.replace(/(\d[\d,]*) workspace file\(s\)/g, "$1 workspace files")
     return result
   }
+  const skippedLabel = translate("tool.skipped")
   const partialWarningLines: string[] = []
+  if (skippedList.length > 0) {
+    const visibleSkipped = skippedList.slice(0, 10)
+    const extraSkipped = skippedList.length - visibleSkipped.length
+    partialWarningLines.push(...visibleSkipped.map((file) => `• ${file} (${skippedLabel})`))
+    if (extraSkipped > 0) {
+      partialWarningLines.push(
+        translate("rewind.turn.summary_more_files", { count: formatNumber(extraSkipped) }),
+      )
+    }
+  }
   if (preview.completeness === "partial") {
     partialWarningLines.push(
       (preview.evictedCount ?? 0) > 0
         ? translate("rewind.turn.partial_warning_evicted", {
             count: formatNumber(preview.evictedCount ?? 0),
           })
-        : preview.affectedFiles.length === 0
+        : restorableFiles.length === 0 && skippedList.length === 0
           ? translate("rewind.turn.partial_warning_untracked")
           : translate("rewind.turn.partial_warning"),
     )
@@ -260,23 +274,23 @@ export function formatSessionRewindPreviewMessage(
   }
   const partialWarning = partialWarningLines.join("\n")
   const appendWarning = (base: string) => (partialWarning ? `${base}\n\n${partialWarning}` : base)
-  if (preview.affectedFiles.length > 0) {
+  if (restorableFiles.length > 0) {
     const operationByPath = new Map(
       (preview.affectedFileOperations ?? []).map((entry) => [entry.path, entry.operation] as const),
     )
-    const deleteCount = preview.affectedFiles.filter((file) => operationByPath.get(file) === "delete").length
+    const deleteCount = restorableFiles.filter((file) => operationByPath.get(file) === "delete").length
     const deleteLabel = translate("common.delete")
     const summaryBase = fixEnglishCountGrammar(
       translate("rewind.turn.summary_files", {
         messages: formatNumber(preview.messagesAfterTarget),
         checkpoints: formatNumber(checkpoints),
-        files: formatNumber(preview.affectedFiles.length),
+        files: formatNumber(restorableFiles.length),
       }),
     )
     const summaryLine =
       deleteCount > 0 ? `${summaryBase} (${deleteLabel}: ${formatNumber(deleteCount)})` : summaryBase
-    const visible = preview.affectedFiles.slice(0, 10)
-    const remaining = preview.affectedFiles.length - visible.length
+    const visible = restorableFiles.slice(0, 10)
+    const remaining = restorableFiles.length - visible.length
     const lines = [
       summaryLine,
       ...visible.map((file) =>
@@ -382,7 +396,8 @@ export async function requestSessionTurnRewind(input: SessionTurnRewindTarget):
     throw new Error(t("rewind.turn.error_stale"))
   }
 
-  const hasFiles = preview.affectedFiles.length > 0
+  const skippedSet = new Set(preview.skippedFiles ?? [])
+  const hasFiles = preview.affectedFiles.some((file) => !skippedSet.has(file))
   const hasLaterMessages = preview.messagesAfterTarget > 0
   const openingTrigger =
     typeof document !== "undefined" && document.activeElement instanceof HTMLElement && document.activeElement !== document.body

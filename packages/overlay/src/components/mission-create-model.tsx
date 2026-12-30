@@ -414,7 +414,7 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
   }
 
   async function submit(): Promise<void> {
-    if (!props.open || !canAttemptSubmit()) return
+    if (!props.open || leaving() || !canAttemptSubmit()) return
     const owner = { generation: dialogGeneration, authority: captureApiAuthority() }
     const current = () => !disposed && props.open && dialogGeneration === owner.generation &&
       isApiAuthorityCurrent(owner.authority)

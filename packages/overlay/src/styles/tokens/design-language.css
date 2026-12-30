@@ -83,6 +83,7 @@
   --oc-density-chip-height: calc(26px * var(--ui-scale, 1));
   --oc-density-navigation-row: calc(30px * var(--ui-scale, 1));
   --oc-border-width: 1px;
+  --media-checker-size: calc(16px * var(--ui-scale, 1));
 
   /* Motion scale — transition tokens plus named animation cycle tokens.
    * Step 8a (2026-05-04) established the transition scale; Batch 8

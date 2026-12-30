@@ -4,7 +4,7 @@ import { indentUnit } from "@codemirror/language"
 import { Compartment, EditorSelection, EditorState, Prec } from "@codemirror/state"
 import { diff } from "@codemirror/merge"
 import { isolateHistory, redo, undo } from "@codemirror/commands"
-import { gotoLine, openSearchPanel, searchKeymap, SearchQuery, setSearchQuery } from "@codemirror/search"
+import { closeSearchPanel, gotoLine, openSearchPanel, searchKeymap, searchPanelOpen, SearchQuery, setSearchQuery } from "@codemirror/search"
 import { highlightTrailingWhitespace, highlightWhitespace, keymap, runScopeHandlers } from "@codemirror/view"
 import { basicSetup, EditorView } from "codemirror"
 import { createEffect, createSignal, on, onCleanup, onMount, splitProps } from "solid-js"
@@ -60,6 +60,7 @@ export function createEditorCore(props: CodeEditorProps) {
     "onSelectionInfoChange",
     "initialSearchQuery",
     "onSearchQueryChange",
+    "onSearchOpen",
     "initialReadingPosition",
     "onRetireReadingPosition",
     "onGoToLineShortcut",
@@ -200,6 +201,9 @@ export function createEditorCore(props: CodeEditorProps) {
         indentCompartment.of(indentExtensions(indentConfig())),
         readOnlyCompartment.of(readOnlyExtensions(!!local.readOnly)),
         EditorView.updateListener.of((update) => {
+          if (!searchPanelOpen(update.startState) && searchPanelOpen(update.state)) {
+            local.onSearchOpen?.()
+          }
           if (update.docChanged) retireRequests()
           if (update.selectionSet || update.docChanged || update.startState.field(codeEditorLineEndings) !== update.state.field(codeEditorLineEndings)) {
             syncSelectionAndLineEndings(update.state)
@@ -436,6 +440,9 @@ export function createEditorCore(props: CodeEditorProps) {
       },
       find: () => {
         if (view === editor) openSearchPanel(editor)
+      },
+      closeSearch: () => {
+        if (view === editor && searchPanelOpen(editor.state)) closeSearchPanel(editor)
       },
       replace: () => {
         if (view !== editor) return

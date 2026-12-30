@@ -63,6 +63,7 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
       folderTarget,
       revealRenderedDocument,
       runTextNavigation,
+      closePreviewFind,
     },
     media: {
       htmlDependencies,
@@ -279,6 +280,7 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
                 ariaLabel={fileIdentityLabel()}
                 onValueChange={updateDraft}
                 onNavigationReady={setEditorNavigation}
+                onSearchOpen={closePreviewFind}
                 onSelectionInfoChange={info => { setSelectionInfo(info); setSourceTarget(documentChatTarget()) }}
                 onSourceActive={sourceActive} onWheel={sourceActive}
                 onImagePaste={writable() && previewableFile() === "markdown" ? insertImages : undefined}
