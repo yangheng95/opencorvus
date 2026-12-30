@@ -84,6 +84,15 @@ export interface FileTabRegistry {
   bumpFileWorkbenchRevision: () => void
 }
 
+export function isFileEditorNavigationBusy(state: {
+  saving: boolean
+  dirty: boolean
+  resourceReady: boolean
+  reloading: boolean
+}): boolean {
+  return state.saving || (state.dirty && (!state.resourceReady || state.reloading))
+}
+
 export function sameFileEditorResource(left: FileEditorTarget | null, right: FileEditorTarget | null): boolean {
   return (
     left?.path === right?.path &&
@@ -202,12 +211,14 @@ export function createTabAdmission({ openFileTabs, fileEditorOwners, fileTargetF
     apply: () => void
     authority: ApiAuthority
     boundary?: FileEditorCommitBoundary
+    passive?: boolean
   }): Promise<FileEditorClosePreparation> {
-    const { affectedTabIDs, needsDecision, apply, authority, boundary } = input
+    const { affectedTabIDs, needsDecision, apply, authority, boundary, passive } = input
     assertApiAuthorityCurrent(authority)
     if (fileEditorReserved()) return { status: "busy" }
+    if (passive && fileEditorAdmission()) return { status: "superseded" }
 
-    const generation = ++fileEditorNavigationGeneration
+    const generation = passive ? fileEditorNavigationGeneration : ++fileEditorNavigationGeneration
     const tabs = openFileTabs()
     const owners = fileEditorOwners()
     const snapshots: TabAdmissionSnapshot[] = []
@@ -219,8 +230,8 @@ export function createTabAdmission({ openFileTabs, fileEditorOwners, fileTargetF
       snapshots.push({ tabID, target: tab.target, owner, approvedRevision: owner?.getRevision() ?? 0 })
     }
 
-    const preparation = { phase: "preparing" } as const
-    setFileEditorAdmission(preparation)
+    const preparation = passive ? undefined : ({ phase: "preparing" } as const)
+    if (preparation) setFileEditorAdmission(preparation)
 
     const snapshotsCurrent = (): boolean => {
       const latestOwners = fileEditorOwners()
@@ -248,7 +259,7 @@ export function createTabAdmission({ openFileTabs, fileEditorOwners, fileTargetF
         }
         if (
           generation !== fileEditorNavigationGeneration ||
-          fileEditorAdmission() !== preparation ||
+          (preparation ? fileEditorAdmission() !== preparation : Boolean(fileEditorAdmission())) ||
           (boundary && !boundary.isCurrent()) ||
           !snapshotsCurrent()
         ) {
@@ -258,6 +269,34 @@ export function createTabAdmission({ openFileTabs, fileEditorOwners, fileTargetF
 
       for (const snap of snapshots) {
         if (snap.owner?.isBusy()) return { status: "busy" }
+      }
+
+      if (passive) {
+        if (generation !== fileEditorNavigationGeneration || Boolean(fileEditorAdmission()) || (boundary && !boundary.isCurrent()) || !snapshotsCurrent()) {
+          return { status: "superseded" }
+        }
+        let committed = false
+        return {
+          status: "ready",
+          handle: {
+            isCurrent: () =>
+              !committed &&
+              generation === fileEditorNavigationGeneration &&
+              !fileEditorAdmission() &&
+              snapshotsCurrent() &&
+              isApiAuthorityCurrent(authority) &&
+              (!boundary || boundary.isCurrent()),
+            commit: () => {
+              if (committed) return
+              committed = true
+              batch(() => {
+                apply()
+                boundary?.commit()
+              })
+            },
+            release: () => {},
+          },
+        }
       }
 
       const reservation = { phase: "reserved" } as const
@@ -290,7 +329,7 @@ export function createTabAdmission({ openFileTabs, fileEditorOwners, fileTargetF
         },
       }
     } finally {
-      if (fileEditorAdmission() === preparation) setFileEditorAdmission(undefined)
+      if (preparation && fileEditorAdmission() === preparation) setFileEditorAdmission(undefined)
     }
   }
 
@@ -303,6 +342,7 @@ export function createTabAdmission({ openFileTabs, fileEditorOwners, fileTargetF
     reveal?: boolean
     revealTarget?: () => { tabID: string | null; split?: boolean } | null
     blockedTabID?: string
+    passive?: boolean
   }): Promise<boolean> {
     const blockedID = input.blockedTabID
     const blockedTarget = blockedID ? fileTargetForTab(blockedID) : null

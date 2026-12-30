@@ -107,8 +107,15 @@ export function normalizeBrowserPreviewNativeUrl(input: string): string {
   } catch {
     throw new TypeError("browser preview URL must be a valid HTTP(S) address")
   }
-  if (!isHttpBrowserPreviewUrl(url.href)) {
+  const normalizedHost = url.hostname.toLowerCase().replace(/\.+$/, "")
+  const isInternalHost = ["tauri.localhost", "ipc.localhost"].some(
+    (internal) => normalizedHost === internal || normalizedHost.endsWith("." + internal),
+  )
+  if ((url.protocol !== "http:" && url.protocol !== "https:") || url.username || url.password || isInternalHost) {
     throw new TypeError("browser preview URL must use HTTP or HTTPS without credentials or internal hosts")
+  }
+  if (!isHttpBrowserPreviewUrl(url.href)) {
+    throw new TypeError("browser preview URL must be a valid HTTP(S) address")
   }
   return url.toString()
 }

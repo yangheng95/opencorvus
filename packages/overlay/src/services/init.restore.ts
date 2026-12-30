@@ -1,4 +1,4 @@
-import { apiJson, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "./api"
+import { ApiError, apiJson, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "./api"
 import {
   settingsStore,
   setSettingsStore,
@@ -34,6 +34,14 @@ export interface InitOptions {
    * Reconnect poll interval in ms. Defaults to 10 000 (10 s).
    */
   reconnectInterval?: number
+}
+
+export function isTransientWorkspaceLocationError(error: unknown): boolean {
+  if (error instanceof WorkspaceLocationError) return false
+  if (error instanceof ApiError) {
+    return error.status === 0 || error.status === 408 || error.status === 429 || error.status >= 500
+  }
+  return true
 }
 
 // ── Workspace restoration ──

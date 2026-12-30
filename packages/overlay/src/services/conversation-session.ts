@@ -129,7 +129,8 @@ async function createConversationSessionFromPath(options: {
   signal?: AbortSignal
   body: () => Promise<Record<string, unknown>>
   composerDraftKey?: string
-  onSessionCreated?: (sessionID: string) => void
+  onSessionCreated?: (sessionID: string, directory?: string) => void
+  allowBackgroundCompletion?: boolean
 }): Promise<string> {
   const authority = options.authority ?? captureApiAuthority()
   const selectionEpoch = options.selectionEpoch
@@ -145,6 +146,7 @@ async function createConversationSessionFromPath(options: {
     signal: options.signal,
   }))
   const createdSessionID = sessionIDFromResponse(response)
+  const createdDirectory = String(response.session.directory || "")
   if (!isApiAuthorityCurrent(authority)) {
     if (options.composerDraftKey && requestID) forgetComposerSubmission(options.composerDraftKey, requestID)
     return createdSessionID
@@ -152,6 +154,13 @@ async function createConversationSessionFromPath(options: {
   setSessionRow(response.session)
   if (!ownsWorkspaceSelection(selectionEpoch)) {
     if (options.composerDraftKey && requestID) forgetComposerSubmission(options.composerDraftKey, requestID)
+    if (options.allowBackgroundCompletion && !options.signal?.aborted) {
+      if (options.composerDraftKey) {
+        moveComposerDraft(options.composerDraftKey, workspaceComposerDraftKey("", createdSessionID, ""))
+      }
+      options.onSessionCreated?.(createdSessionID, createdDirectory)
+      return createdSessionID
+    }
     throw new DOMException("Conversation creation superseded", "AbortError")
   }
   if (options.signal?.aborted) {
@@ -162,12 +171,12 @@ async function createConversationSessionFromPath(options: {
     if (requestID) forgetComposerSubmission(options.composerDraftKey, requestID)
     moveComposerDraft(options.composerDraftKey, workspaceComposerDraftKey("", createdSessionID, ""))
   }
-  options.onSessionCreated?.(createdSessionID)
+  options.onSessionCreated?.(createdSessionID, createdDirectory)
   try {
     return await selectConversationSession({
       authority,
       sessionID: createdSessionID,
-      directory: String(response.session.directory || ""),
+      directory: createdDirectory,
       experience: options.experience,
       signal: options.signal,
       selectionEpoch,
@@ -178,6 +187,15 @@ async function createConversationSessionFromPath(options: {
     // Creation already has its canonical receipt; retired view hydration does not undo it.
     if (!isApiAuthorityCurrent(authority) && error instanceof ApiAuthorityChangedError)
       return createdSessionID
+    if (
+      options.allowBackgroundCompletion &&
+      isApiAuthorityCurrent(authority) &&
+      !ownsWorkspaceSelection(selectionEpoch) &&
+      error instanceof DOMException &&
+      error.name === "AbortError"
+    ) {
+      return createdSessionID
+    }
     throw error
   }
 }
@@ -256,7 +274,8 @@ export async function createConversationSession(options: {
   model?: string
   variant?: string
   composerDraftKey?: string
-  onSessionCreated?: (sessionID: string) => void
+  onSessionCreated?: (sessionID: string, directory?: string) => void
+  allowBackgroundCompletion?: boolean
   signal?: AbortSignal
 }): Promise<string> {
   const directory = options.directory.trim()
@@ -271,6 +290,7 @@ export async function createConversationSession(options: {
     body: () => conversationCreationRequestBody(["project-conversation-creation-v1", directory], options),
     composerDraftKey: options.composerDraftKey,
     onSessionCreated: options.onSessionCreated,
+    allowBackgroundCompletion: options.allowBackgroundCompletion,
   })
 }
 
@@ -281,7 +301,8 @@ export async function createGlobalConversationSession(options: {
   model?: string
   variant?: string
   composerDraftKey?: string
-  onSessionCreated?: (sessionID: string) => void
+  onSessionCreated?: (sessionID: string, directory?: string) => void
+  allowBackgroundCompletion?: boolean
   signal?: AbortSignal
 }): Promise<string> {
   return createConversationSessionFromPath({
@@ -293,6 +314,7 @@ export async function createGlobalConversationSession(options: {
     body: () => conversationCreationRequestBody(["global-conversation-creation-v1"], options),
     composerDraftKey: options.composerDraftKey,
     onSessionCreated: options.onSessionCreated,
+    allowBackgroundCompletion: options.allowBackgroundCompletion,
   })
 }
 

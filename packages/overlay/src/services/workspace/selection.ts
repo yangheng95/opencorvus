@@ -122,7 +122,39 @@ export function createWorkspaceDepartureIntent(): () => Promise<FileEditorCloseH
 
 export type WorkspaceAdmission = { kind: "unchanged" } | { kind: "admitted"; epoch: number; retainedProjectFiles?: true }
 
+let lastAdmittedWorkspaceSelection: { epoch: number; target?: BoardSource | "project-launch" } | null = null
+
+function sameWorkspaceBoardSource(left: BoardSource | "project-launch" | undefined, right: BoardSource): boolean {
+  if (!left || left === "project-launch") return false
+  if (left.kind !== right.kind || left.id !== right.id) return false
+  if (
+    projectDirectoryKey(left.directory || activeDirectory()) !==
+    projectDirectoryKey(right.directory || activeDirectory())
+  ) {
+    return false
+  }
+  if (
+    left.kind === "session" &&
+    right.kind === "session" &&
+    (left.sessionKind !== right.sessionKind || left.experience !== right.experience)
+  ) {
+    return false
+  }
+  return true
+}
+
 export function isWorkspaceSelectionReady(target: BoardSource): boolean {
+  // If a competing navigation to a different target already owns the current
+  // selectEpoch (e.g. its async session claim is still in flight before
+  // selectedSource updates), the current target is not stably ready — admit a
+  // fresh epoch so the user's latest click supersedes the competing switch.
+  if (
+    lastAdmittedWorkspaceSelection &&
+    lastAdmittedWorkspaceSelection.epoch === boardStore.selectEpoch &&
+    !sameWorkspaceBoardSource(lastAdmittedWorkspaceSelection.target, target)
+  ) {
+    return false
+  }
   const current = boardStore.selectedSource
   if (!current || current.kind !== target.kind || current.id !== target.id) return false
   if (
@@ -195,6 +227,7 @@ export async function admitWorkspaceSelection(
           isCurrent,
           commit: () => {
             epoch = beginWorkspaceSelection()
+            lastAdmittedWorkspaceSelection = { epoch, target }
             observer?.committed?.(epoch)
           },
         })
@@ -202,6 +235,7 @@ export async function admitWorkspaceSelection(
           isCurrent,
           commit: () => {
             epoch = beginWorkspaceSelection()
+            lastAdmittedWorkspaceSelection = { epoch, target }
             observer?.committed?.(epoch)
           },
         })
@@ -284,7 +318,7 @@ export async function applyDirectory(next: string, options: ApplyDirectoryOption
     if (vcs?.initialized === false) {
       const choice = await showAppDialog({
         title: t("git.init"),
-        message: t("git.init_required"),
+        message: t("git.init_directory_required"),
         cancel: true,
         okLabel: t("git.init"),
       })

@@ -2471,6 +2471,7 @@
   "git.init_done": "已在 {{dir}} 初始化 Git",
   "git.init_exists": "{{dir}} 已有 Git 仓库",
   "git.init_required": "当前目录尚未初始化 Git 仓库。是否立即初始化以创建任务？",
+  "git.init_directory_required": "当前目录尚未初始化 Git 仓库。是否立即在此文件夹中初始化 Git？",
   "goal.field.acceptance": "验收标准",
   "goal.field.objective": "目标说明",
   "interaction.allow_once": "本次允许",

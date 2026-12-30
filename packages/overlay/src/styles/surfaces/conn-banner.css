@@ -199,7 +199,7 @@ body:has(.conn-banner) :is(.mission-board-activity, .artifact-space-activity) {
 
   position: fixed;
   inset-inline-start: var(--rail-notice-inline-inset);
-  bottom: calc(48px * var(--ui-scale));
+  bottom: var(--rail-notice-tray-bottom, calc(44px * var(--ui-scale)));
   z-index: var(--ui-z-overlay);
   display: flex;
   flex-direction: column;
@@ -280,6 +280,7 @@ body:has(#leftActivityShell[data-collapsed="true"]):has(.rail-notice-item)
    scroll containers end cleanly above the card instead of letting
    navigation rows or projects bleed behind the floating surface. */
 :root {
+  --rail-notice-tray-bottom: calc(44px * var(--ui-scale));
   --rail-notice-tray-clearance: calc(48px * var(--ui-scale));
 }
 
@@ -359,6 +360,21 @@ body:has(#leftActivityShell[data-collapsed="true"]) .rail-notice-item + .rail-no
   cursor: pointer;
   outline: none;
   transition: background-color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+@media (max-height: 820px) {
+  body:has(#leftActivityShell:not([data-collapsed="true"])) .rail-notice-tray {
+    padding: var(--ui-gap-3xs) var(--ui-gap-xs);
+    gap: var(--ui-gap-3xs);
+  }
+
+  body:has(#leftActivityShell:not([data-collapsed="true"])) .rail-notice-item {
+    min-height: min(calc(26px * var(--ui-scale)), 28px);
+  }
+
+  body:has(#leftActivityShell:not([data-collapsed="true"])) .rail-notice-item__trigger {
+    height: min(calc(24px * var(--ui-scale)), 26px);
+  }
 }
 
 body:has(#leftActivityShell[data-collapsed="true"]) .rail-notice-item__trigger {

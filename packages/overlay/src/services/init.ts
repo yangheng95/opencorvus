@@ -7,6 +7,7 @@ import {
 } from "./api"
 import { refreshConnectionWorkspace, retireConnectionProjections } from "./connection-projection"
 import { checkConnection as checkServerConnection, startConnectionMonitor, stopConnectionMonitor } from "./connection"
+import { requestOfflineProbe } from "./stream-reconnect"
 import { startWorkLedgerSSE } from "./sse"
 import { startRsiInbox, stopRsiInbox } from "./rsi-events"
 import { t } from "../utils/i18n"
@@ -33,7 +34,12 @@ import { refreshProjectMemory } from "./project-memory"
 import { createComputed, createRoot, on } from "solid-js"
 import { composerDraftsReady } from "./composer-draft"
 import { captureStartupComposerModel, restoreDraftComposerModel } from "./composer-model"
-import { type InitOptions, restoreInitialWorkspaceLocation, restoreInitialWorkspace } from "./init.restore"
+import {
+  type InitOptions,
+  isTransientWorkspaceLocationError,
+  restoreInitialWorkspaceLocation,
+  restoreInitialWorkspace,
+} from "./init.restore"
 
 export { type InitOptions, restoreInitialWorkspaceLocation, restoreInitialWorkspace } from "./init.restore"
 
@@ -266,14 +272,21 @@ export async function initApp(options: InitOptions = {}): Promise<void> {
     restore: (retryOptions?: { force?: boolean }) => Promise<unknown>,
     authority: ApiAuthority,
     kind: "link" | "restore",
-  ) => {
+  ): Promise<"ok" | "transient" | "permanent"> => {
     try {
       await restore()
+      if (isCurrentInitLifecycle(lifecycleGeneration) && isApiAuthorityCurrent(authority)) {
+        setAppStore("workspaceLocationError", null)
+      }
+      return "ok"
     } catch (error) {
-      if (!isCurrentInitLifecycle(lifecycleGeneration) || !isApiAuthorityCurrent(authority)) return
-      if (error instanceof Error && error.name === "AbortError") return
+      if (!isCurrentInitLifecycle(lifecycleGeneration) || !isApiAuthorityCurrent(authority)) return "permanent"
+      if (error instanceof Error && error.name === "AbortError") return "permanent"
+      const transient = isTransientWorkspaceLocationError(error)
+      if (transient) requestOfflineProbe()
+      const effectiveKind: "link" | "restore" = kind === "link" && transient ? "restore" : kind
       const retry =
-        kind === "restore"
+        effectiveKind === "restore"
           ? async () => {
               const currentAuthority = captureApiAuthority()
               if (!isCurrentInitLifecycle(lifecycleGeneration)) return
@@ -292,7 +305,8 @@ export async function initApp(options: InitOptions = {}): Promise<void> {
               }
             }
           : undefined
-      reportWorkspaceLocationFailure(error, kind, retry)
+      reportWorkspaceLocationFailure(error, effectiveKind, retry)
+      return transient ? "transient" : "permanent"
     }
   }
 
@@ -307,6 +321,8 @@ export async function initApp(options: InitOptions = {}): Promise<void> {
 
   const initialSelectionEpoch = boardStore.selectEpoch
   const ownsStartupIntent = () => settingsStore.workspaceEpoch === 0 && boardStore.selectEpoch === initialSelectionEpoch
+  let pendingStartupLinkTransient = false
+  let startupLinkAttemptSelectionEpoch = initialSelectionEpoch
   let workspaceReady = false
   const recoverWorkspace = async (authority: ApiAuthority) => {
     const current = () => isCurrentInitLifecycle(lifecycleGeneration) && isApiAuthorityCurrent(authority)
@@ -317,13 +333,18 @@ export async function initApp(options: InitOptions = {}): Promise<void> {
     startRsiInbox(authority)
     // The first healthy connection consumes the document's launch intent,
     // unless an ordinary navigation owner has already superseded it.
-    if (startup?.kind === "valid" && startup.location && ownsStartupIntent()) {
+    let startupLinkOutcome: "ok" | "transient" | "permanent" | undefined
+    const canRetryStartupLink =
+      ownsStartupIntent() || (pendingStartupLinkTransient && boardStore.selectEpoch === startupLinkAttemptSelectionEpoch)
+    if (startup?.kind === "valid" && startup.location && canRetryStartupLink) {
       const location = startup.location
-      await settleWorkspaceRestore(
+      startupLinkOutcome = await settleWorkspaceRestore(
         () => restoreInitialWorkspaceLocation({ authority, location, restoreClientLocation: options.restoreClientLocation }),
         authority,
         "link",
       )
+      pendingStartupLinkTransient = startupLinkOutcome === "transient"
+      if (pendingStartupLinkTransient) startupLinkAttemptSelectionEpoch = boardStore.selectEpoch
     }
     if (!current()) return
     const prepareLauncher = (directory: string) => {
@@ -358,7 +379,10 @@ export async function initApp(options: InitOptions = {}): Promise<void> {
       void initialData.reconcileCapabilities?.()
       await onConnected?.()
       if (!current()) return
-      initialLocation = undefined
+      if (startupLinkOutcome !== "transient") {
+        initialLocation = undefined
+        pendingStartupLinkTransient = false
+      }
     } else {
       if (initialData.loaded)
         await settleWorkspaceRestore(

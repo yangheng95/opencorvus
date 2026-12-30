@@ -410,6 +410,24 @@ function treeInputs(nodes: readonly CardNode[]): FileChangeInput[] {
   return inputs
 }
 
+function normalizeComparisonFilePath(path: string): string {
+  return path.replaceAll("\\", "/").replace(/^\.\//, "")
+}
+
+function savedChangeCoveredByToolChange(saved: FileChange, tool: FileChange): boolean {
+  if (saved.evidence.kind !== "complete" || tool.evidence.kind !== "complete") return false
+  if (normalizeComparisonFilePath(saved.file) !== normalizeComparisonFilePath(tool.file)) return false
+  if (saved.status !== tool.status || saved.isText !== tool.isText) return false
+  if (saved.additions !== tool.additions || saved.deletions !== tool.deletions) return false
+  if (typeof saved.before === "string" || typeof tool.before === "string") {
+    if (saved.before !== tool.before) return false
+  }
+  if (typeof saved.after === "string" || typeof tool.after === "string") {
+    if (saved.after !== tool.after) return false
+  }
+  return true
+}
+
 export function mergeChangeGroups(groups: ChangeGroup[]): ChangeGroup[] {
   const map = new Map<string, ChangeGroup>()
   for (const group of groups) {
@@ -450,7 +468,42 @@ export function mergeChangeGroups(groups: ChangeGroup[]): ChangeGroup[] {
       ...(unavailableReceipts.length ? { unavailableReceipts, additions: null, deletions: null } : {}),
     })
   }
-  return [...map.values()]
+  const merged = [...map.values()]
+  const toolChangesBySession = new Map<string, FileChange[]>()
+  for (const group of merged) {
+    if (group.observationKind !== "tool_interval" || !group.sessionID) continue
+    const list = toolChangesBySession.get(group.sessionID) ?? []
+    list.push(...group.changes)
+    toolChangesBySession.set(group.sessionID, list)
+  }
+  if (!toolChangesBySession.size) return merged
+  const deduplicated: ChangeGroup[] = []
+  for (const group of merged) {
+    if (group.observationKind !== "saved_session_interval" || !group.sessionID) {
+      deduplicated.push(group)
+      continue
+    }
+    const toolChanges = toolChangesBySession.get(group.sessionID)
+    if (!toolChanges?.length) {
+      deduplicated.push(group)
+      continue
+    }
+    const remaining = group.changes.filter(
+      (saved) => !toolChanges.some((tool) => savedChangeCoveredByToolChange(saved, tool)),
+    )
+    if (!remaining.length && !(group.unavailableReceipts?.length)) continue
+    deduplicated.push(
+      remaining.length === group.changes.length
+        ? group
+        : {
+            ...group,
+            changes: remaining,
+            ...summarizeFileChanges(remaining),
+            ...(group.unavailableReceipts?.length ? { additions: null, deletions: null } : {}),
+          },
+    )
+  }
+  return deduplicated
 }
 
 export function currentConversationAgentChangeGroups(): ChangeGroup[] {
@@ -528,7 +581,9 @@ export async function resolveConversationFileChangeSource(
 export function changeGroupLabel(group: ChangeGroup): string {
   const owner = group.agentID
     ? assistantMessageAuthorLabel(group.agentID)
-    : group.sessionID || group.artifactID
+    : group.observationKind === "saved_session_interval"
+      ? undefined
+      : group.sessionID || group.artifactID
   const source = t(`diff.source.${group.observationKind}`)
   const ref =
     group.observationKind === "immutable_build_interval"

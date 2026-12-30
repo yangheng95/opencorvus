@@ -2471,6 +2471,7 @@
   "git.init_done": "Git initialized in {{dir}}",
   "git.init_exists": "Git already exists in {{dir}}",
   "git.init_required": "This directory is not a git repository. Initialize it now to create the task?",
+  "git.init_directory_required": "This directory is not a Git repository. Initialize Git in this folder now?",
   "goal.field.acceptance": "Acceptance Criteria",
   "goal.field.objective": "Objective",
   "interaction.allow_once": "Allow Once",

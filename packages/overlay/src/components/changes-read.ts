@@ -13,7 +13,7 @@ import { hasOlderConversationHistory } from "../services/conversation"
 import { projectDirectoryKey } from "../utils/project-directory"
 import { setActiveReviewTabBadge } from "../services/review-focus"
 import { subscribeWorkLedgerChanges } from "../services/sse"
-import { resolveChangesPanelBodyState } from "../utils/changes-panel-state"
+import { isKnownUninitializedGitWorkspace, resolveChangesPanelBodyState } from "../utils/changes-panel-state"
 import { t } from "../utils/i18n"
 
 export type ReviewScopeMode = "session" | "git" | "branch"
@@ -144,9 +144,19 @@ export function createChangesRead(context: {
   const { requestKey: sessionRequestKey, resolved: resolvedGroups, refetch: refetchSession, visible } =
     createSessionChangeGroups(() => panelActive() && scopeMode() === "session")
 
-  const vcsScopeKey = createMemo(() => {
+  const knownNotGit = createMemo(() => {
     const mode = scopeMode()
     if (!panelActive() || mode === "session" || historyRevision()) return false
+    return isKnownUninitializedGitWorkspace(
+      projectDirectory(),
+      boardStore.vcsDirectory,
+      boardStore.vcs as { initialized?: boolean } | null,
+    )
+  })
+
+  const vcsScopeKey = createMemo(() => {
+    const mode = scopeMode()
+    if (!panelActive() || mode === "session" || historyRevision() || knownNotGit()) return false
     const directory = projectDirectory()
     if (!directory) return false
     return JSON.stringify([captureApiAuthority().revision, boardStore.selectEpoch, directory, mode])
@@ -277,7 +287,11 @@ export function createChangesRead(context: {
   const currentError = () =>
     panelActive() && !historyRevision() ? (scopeMode() === "session" ? resolvedGroups.error : resolvedVcsGroups.error) : undefined
 
-  const prerequisiteNotice = () => (scopeMode() === "session" ? undefined : vcsPrerequisiteMessage(currentError()))
+  const prerequisiteNotice = () => {
+    if (scopeMode() === "session") return undefined
+    if (knownNotGit()) return t("diff.vcs.not_git")
+    return vcsPrerequisiteMessage(currentError())
+  }
 
   const bodyState = () => historyRevision() ? "history" :
     resolveChangesPanelBodyState({

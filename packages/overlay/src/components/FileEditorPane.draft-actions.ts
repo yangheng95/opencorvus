@@ -6,6 +6,7 @@ import {
   fileEditorAdmissionPhase, fileEditorReserved, registerFileEditorBeforeNavigate,
   requestFileExplorerFolder, requestOpenFileDiskCheck, returnToFileDocument,
 } from "../services/file-workbench"
+import { isFileEditorNavigationBusy } from "../services/file-workbench/tab-admission"
 import { createDocumentSelection, observeMarkdownSelection } from "./DocumentSelectionActions"
 import { documentName } from "../utils/document-selection"
 import type { DocumentOutputSource } from "../services/document-output"
@@ -39,7 +40,7 @@ export function markdownWritingMode(view: "source" | "split" | "preview" | null)
 }
 
 export function createFileLeaveDecisions(preview: ReturnType<typeof createFileDocumentPreview>) {
-  const { isBusy, commitCell, target, draftRevision } = preview
+  const { isBusy, resourceReady, saving, reloading, commitCell, target, draftRevision } = preview
 
   const [leaveDialogOpen, setLeaveDialogOpen] = createSignal(false)
   const [leaveSaving, setLeaveSaving] = createSignal(false)
@@ -69,9 +70,20 @@ export function createFileLeaveDecisions(preview: ReturnType<typeof createFileDo
   }
 
   const decideBeforeNavigate = (dirty: () => boolean, reason: "leave" | "reload" = "leave"): Promise<number | null> => {
-    if (fileEditorReserved() || isBusy() || !commitCell()) return Promise.resolve(null)
+    const isDirty = dirty()
+    const blockedBusy =
+      reason === "leave"
+        ? isFileEditorNavigationBusy({
+            saving: saving(),
+            dirty: isDirty,
+            resourceReady: resourceReady(),
+            reloading: reloading(),
+          })
+        : isBusy()
+    if (fileEditorReserved() || blockedBusy) return Promise.resolve(null)
     const file = target()
-    if (!file || !dirty()) return Promise.resolve(draftRevision())
+    if (!file || !isDirty) return Promise.resolve(draftRevision())
+    if (!commitCell()) return Promise.resolve(null)
     if (pendingLeaveDecision) return pendingLeaveDecision
     decisionRevision = draftRevision()
     const focused = document.activeElement
@@ -122,7 +134,7 @@ export function createFileDraftActions(
   leave: ReturnType<typeof createFileLeaveDecisions>,
 ) {
   const {
-    textContent, detachedDraft, draft, draftRevision, isBusy, previewImages, htmlDependencies, target,
+    textContent, detachedDraft, draft, draftRevision, isBusy, resourceReady, saving, reloading, previewImages, htmlDependencies, target,
     setPendingDiskCheck, acceptedContent, ownsFileTarget, pendingDiskCheck, downloading, setError,
     folderTarget, textView, markdownNavigation, previewableFile, previewRevision, fileTitle, readImage,
     setLastPane, markdownPreview, markdownPreviewVisible, markdownSplitVisible, editorNavigation, lastPane,
@@ -138,7 +150,13 @@ export function createFileDraftActions(
     save,
     getDraftText: () => (textContent() && !detachedDraft() ? draft() : undefined),
     getRevision: () => draftRevision(),
-    isBusy,
+    isBusy: () =>
+      isFileEditorNavigationBusy({
+        saving: saving(),
+        dirty: dirty(),
+        resourceReady: resourceReady(),
+        reloading: reloading(),
+      }),
     resourceID: () => savedBaseline()?.resourceID,
     previewPaths: () => previewImages()?.reads.keys() ?? htmlDependencies.keys(),
     requestDiskCheck: (previewPaths) => {

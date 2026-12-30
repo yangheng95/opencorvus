@@ -331,6 +331,13 @@
   color: var(--text-soft);
 }
 
+.project-runtime-info-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .project-runtime-info-value {
   min-width: 0;
   max-width: calc(250px * var(--ui-scale));
@@ -359,6 +366,10 @@
   grid-column: 3;
   display: inline-flex;
   align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   gap: var(--ui-gap-sm);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

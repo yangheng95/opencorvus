@@ -176,7 +176,7 @@ export function createRuntimeShell(props: ProjectRuntimeStatusPanelProps) {
                 onClick={openChanges}
               >
                 <Icon name="files" size="medium" />
-                <span>{t("project_runtime.recorded_changes")}</span>
+                <span class="project-runtime-info-label">{t("project_runtime.recorded_changes")}</span>
                 <span class="project-runtime-change-totals">
                   <Show when={hasLineChanges()} fallback={<span>{tc("files.changed", changedFileCount())}</span>}>
                     <ChangeLineStats {...changeTotals()} aggregate />
@@ -195,7 +195,7 @@ export function createRuntimeShell(props: ProjectRuntimeStatusPanelProps) {
                 fallback={
                   <div class="project-runtime-info-row" data-ui="project-runtime-git-uninitialized">
                     <Icon name="git-branch" size="medium" />
-                    <span>{gitStatusLabel()}</span>
+                    <span class="project-runtime-info-label">{gitStatusLabel()}</span>
                     <Show when={vcs()?.initialized === false && canInitGit()}>
                       <Button
                         type="button"

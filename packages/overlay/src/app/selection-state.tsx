@@ -172,7 +172,9 @@ export function createSelectionState() {
       }
     },
     openFile: (item, scope) =>
-      item.sourceAbsolutePath ? openSourceFileEditor(item.sourceAbsolutePath, scope) : openFileEditor(item.path, scope),
+      item.sourceAbsolutePath
+        ? openSourceFileEditor(item.sourceAbsolutePath, scope, undefined, undefined, { passive: true })
+        : openFileEditor(item.path, scope, undefined, { passive: true }),
     registerFile(item) {
       const id = activeFileTabID()
       if (id) {

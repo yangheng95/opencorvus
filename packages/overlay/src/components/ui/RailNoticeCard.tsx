@@ -27,14 +27,21 @@ export function RailNoticeTray(props: RailNoticeTrayProps): JSX.Element {
     if (!el) return
     const root = el.ownerDocument.documentElement
     const updateClearance = () => {
+      const footer = el.ownerDocument.querySelector<HTMLElement>(".sidebar-footer")
+      const leftShell = el.ownerDocument.getElementById("leftActivityShell")
+      const collapsed = leftShell?.dataset.collapsed === "true"
+      const footerRect = footer?.getBoundingClientRect()
+      if (!collapsed && footerRect && footerRect.height > 0) {
+        root.style.setProperty("--rail-notice-tray-bottom", `${Math.ceil(footerRect.height + 6)}px`)
+      } else {
+        root.style.removeProperty("--rail-notice-tray-bottom")
+      }
       const rect = el.getBoundingClientRect()
       const height = rect.height
       if (height > 0) {
-        const bottomGap = Math.max(8, Math.round(height * 0.12))
-        const footer = el.ownerDocument.querySelector<HTMLElement>(".sidebar-footer")
-        const footerRect = footer?.getBoundingClientRect()
+        const bottomGap = Math.max(6, Math.round(height * 0.08))
         const overlap =
-          footerRect && footerRect.height > 0 && footerRect.top > rect.top
+          !collapsed && footerRect && footerRect.height > 0 && footerRect.top > rect.top
             ? Math.ceil(footerRect.top - rect.top + bottomGap)
             : Math.ceil(height + bottomGap)
         root.style.setProperty("--rail-notice-tray-clearance", `${Math.max(Math.ceil(height + bottomGap), overlap)}px`)
@@ -45,17 +52,22 @@ export function RailNoticeTray(props: RailNoticeTrayProps): JSX.Element {
     updateClearance()
     const observer = typeof ResizeObserver === "function" ? new ResizeObserver(updateClearance) : undefined
     observer?.observe(el)
+    const footerEl = el.ownerDocument.querySelector<HTMLElement>(".sidebar-footer")
+    if (footerEl) observer?.observe(footerEl)
     const rootMutation =
       typeof MutationObserver === "function"
         ? new MutationObserver(updateClearance)
         : undefined
     rootMutation?.observe(root, { attributes: true, attributeFilter: ["style"] })
+    const leftShellEl = el.ownerDocument.getElementById("leftActivityShell")
+    if (leftShellEl) rootMutation?.observe(leftShellEl, { attributes: true, attributeFilter: ["data-collapsed"] })
     window.addEventListener("resize", updateClearance)
     onCleanup(() => {
       observer?.disconnect()
       rootMutation?.disconnect()
       window.removeEventListener("resize", updateClearance)
       root.style.removeProperty("--rail-notice-tray-clearance")
+      root.style.removeProperty("--rail-notice-tray-bottom")
     })
   })
 

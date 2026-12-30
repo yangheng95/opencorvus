@@ -272,6 +272,14 @@ function sessionOverrides(origin: Security["origin"]) {
     securityOrigin(origin, "mode") === "session"
 }
 
+export function shouldDeferUnloadedPermissionRead(state: {
+  reload: boolean
+  hasConfig: boolean
+  hasIssue: boolean
+}): boolean {
+  return !state.reload && !state.hasConfig && !state.hasIssue
+}
+
 async function refreshSurfacePermissionMode(
   surface: SecuritySurface,
   { reload = false } = {},
@@ -331,6 +339,10 @@ async function refreshSurfacePermissionMode(
     if (reload) await beginConfigSnapshotRead(path, authority, owns).result
     if (!owns()) return
     const issue = appStore.configLoadIssues.find(item => item.resource === "config")
+    if (shouldDeferUnloadedPermissionRead({ reload, hasConfig: Boolean(appStore.config), hasIssue: Boolean(issue) })) {
+      writeRead(undefined)
+      return
+    }
     writeRead({ ...target, issue, security: !issue && appStore.config ? projectSecurity(scope, appStore.config) : undefined })
   } catch (cause) {
     if (owns()) writeRead({

@@ -135,6 +135,28 @@ body .sidebar-header.oc-surface-header {
   margin-bottom: var(--ui-gap-sm);
 }
 
+.sidebar-codex-action.oc-button,
+.sidebar-codex-action {
+  --oc-button-height: var(--sidebar-static-nav-row-height);
+  --oc-button-padding-x: var(--ui-left-rail-row-control-inline-inset);
+  --oc-button-gap: var(--ui-left-rail-row-label-gap);
+  --oc-button-bg: transparent;
+  --oc-button-border: 0 solid transparent;
+  --oc-button-color: var(--text-soft);
+  --oc-button-shadow: none;
+
+  display: grid;
+  grid-template-columns: var(--ui-left-rail-row-icon-track) minmax(0, 1fr) auto;
+  align-items: center;
+  justify-items: start;
+  width: 100%;
+  border-radius: var(--oc-radius-sm);
+  color: var(--text-soft);
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-body);
+  text-align: left;
+}
+
 @media (max-height: 820px) {
   .sidebar-codex-static-nav {
     gap: 1px;
@@ -156,34 +178,16 @@ body .sidebar-header.oc-surface-header {
 
   .sidebar-codex-action.oc-button,
   .sidebar-codex-action {
-    --oc-button-height: calc(25px * var(--ui-scale));
+    --oc-button-height: min(calc(25px * var(--ui-scale)), 30px);
   }
 
   .sidebar-codex-primary-row .sidebar-codex-action.oc-button {
-    --oc-button-height: calc(28px * var(--ui-scale));
+    --oc-button-height: min(calc(28px * var(--ui-scale)), 34px);
   }
-}
 
-.sidebar-codex-action.oc-button,
-.sidebar-codex-action {
-  --oc-button-height: var(--sidebar-static-nav-row-height);
-  --oc-button-padding-x: var(--ui-left-rail-row-control-inline-inset);
-  --oc-button-gap: var(--ui-left-rail-row-label-gap);
-  --oc-button-bg: transparent;
-  --oc-button-border: 0 solid transparent;
-  --oc-button-color: var(--text-soft);
-  --oc-button-shadow: none;
-
-  display: grid;
-  grid-template-columns: var(--ui-left-rail-row-icon-track) minmax(0, 1fr) auto;
-  align-items: center;
-  justify-items: start;
-  width: 100%;
-  border-radius: var(--oc-radius-sm);
-  color: var(--text-soft);
-  font-size: var(--ui-font-body);
-  font-weight: var(--ui-font-weight-body);
-  text-align: left;
+  .sidebar-footer {
+    padding-block: var(--ui-gap-xs) var(--ui-gap-sm);
+  }
 }
 
 .sidebar-codex-action[data-active="true"].oc-button,

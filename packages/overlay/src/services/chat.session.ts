@@ -60,14 +60,19 @@ export async function promptSessionMessage(input: {
   onAccepted?: (input?: AcceptedSessionInput) => void
   composerDraftKey?: string
   queueLane?: SessionInboxLane
+  backgroundDispatch?: boolean
+  commitOnNavigate?: boolean
 }): Promise<SessionSendResult> {
   const authority = input.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
   const epoch = boardStore.selectEpoch
-  const ownsProjection = () => isApiAuthorityCurrent(authority) && epoch === boardStore.selectEpoch
+  const background = Boolean(input.backgroundDispatch)
+  const surviveNavigation = background || Boolean(input.commitOnNavigate)
+  const ownsProjection = () => isApiAuthorityCurrent(authority) && !background && epoch === boardStore.selectEpoch
+  const canContinue = () => (surviveNavigation ? isApiAuthorityCurrent(authority) : ownsProjection())
   const previous = !input.queueLane && captureComposerDraftRevision(input.composerDraftKey)?.entry.submission
   const retry = previous ? await retainedInboxRequest(input, previous.text, authority) : undefined
-  if (!ownsProjection()) throw new DOMException("Chat request source superseded", "AbortError")
+  if (!canContinue()) throw new DOMException("Chat request source superseded", "AbortError")
   const queueLane = input.queueLane ?? retry?.lane
   if (queueLane) {
     if (input.promptProfile) {
@@ -96,6 +101,7 @@ export async function promptSessionMessage(input: {
     authority,
     requestID,
     controller,
+    ...(input.commitOnNavigate ? { preserveOnNavigate: true } : {}),
     target: mission
       ? { kind: "mission", missionID: mission.missionID, directory: mission.directory }
       : { kind: "session", sessionID: input.sessionID, directory: input.directory },
@@ -103,7 +109,7 @@ export async function promptSessionMessage(input: {
   let dispatched = false
   try {
     setConnectionStatus("online")
-    setChatRequest(request)
+    if (ownsProjection()) setChatRequest(request)
     if (mission) {
       const model = input.model ? `${input.model.providerID}/${input.model.modelID}` : currentOpenCorvusModel()
       return await wakeMission({
@@ -121,7 +127,7 @@ export async function promptSessionMessage(input: {
         onDispatch: (messageID) => {
           dispatched = true
           input.onDispatch?.()
-          setChatRequest({ ...request, messageID, composerDraftKey: input.composerDraftKey })
+          if (!background) setChatRequest({ ...request, messageID, composerDraftKey: input.composerDraftKey })
         },
         onAccepted: input.onAccepted,
       })
@@ -133,7 +139,7 @@ export async function promptSessionMessage(input: {
     if (!model) throw new Error(`Session model is unresolved: ${input.sessionID}`)
     assertApiAuthorityCurrent(authority)
     if (controller.signal.aborted) throw controller.signal.reason ?? new DOMException("Chat request aborted", "AbortError")
-    if (!ownsProjection()) throw new DOMException("Chat request source superseded", "AbortError")
+    if (!canContinue()) throw new DOMException("Chat request source superseded", "AbortError")
     const body = {
       parts: sessionPromptParts(input.text, input.attachments ?? [], input.metadata ?? {}),
       model,
@@ -144,10 +150,12 @@ export async function promptSessionMessage(input: {
       : `msg_${requestID}`
     assertApiAuthorityCurrent(authority)
     if (controller.signal.aborted) throw controller.signal.reason ?? new DOMException("Chat request aborted", "AbortError")
-    if (!ownsProjection()) throw new DOMException("Chat request source superseded", "AbortError")
+    if (!canContinue()) throw new DOMException("Chat request source superseded", "AbortError")
     dispatched = true
     input.onDispatch?.()
-    setChatRequest({ ...request, messageID, composerDraftKey: input.composerDraftKey, onAccepted: input.onAccepted })
+    if (ownsProjection()) {
+      setChatRequest({ ...request, messageID, composerDraftKey: input.composerDraftKey, onAccepted: input.onAccepted })
+    }
     const accepted = projectedConversationMessageFacts([input.sessionID]).find((message) => message.id === messageID && message.role === "user")
     if (accepted) acknowledgeChatRequestMessage({ id: accepted.id, sessionID: accepted.sessionID, role: accepted.role })
     const result = await apiJson<SessionPromptResponse>(

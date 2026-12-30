@@ -14,6 +14,8 @@ import {
 
 export interface OpenFileEditorOptions {
   split?: boolean
+  /** Passive background layout restoration must not steal focus or supersede user navigation. */
+  passive?: boolean
 }
 
 function normalizeFileEditorRange(range: SourceFileRange): SourceFileRange {
@@ -121,6 +123,8 @@ export function createFileDocuments(
     options?: OpenFileEditorOptions,
   ): Promise<boolean> {
     const openInSplit = Boolean(options?.split)
+    const passive = Boolean(options?.passive)
+    const effectiveReveal = passive ? false : reveal
     const existing = openFileTabs().find((tab) => sameFileEditorResource(tab.target, target))
     if (existing) {
       const alreadyActive = !openInSplit && activeFileTabID() === existing.id
@@ -146,9 +150,10 @@ export function createFileDocuments(
         },
         authority,
         boundary,
-        reveal,
+        reveal: effectiveReveal,
         revealTarget: () => ({ tabID: existing.id, split: openInSplit }),
         blockedTabID: existing.id,
+        passive,
       })
     }
 
@@ -169,8 +174,9 @@ export function createFileDocuments(
       },
       authority,
       boundary,
-      reveal,
+      reveal: effectiveReveal,
       revealTarget: () => ({ tabID: createdID, split: openInSplit }),
+      passive,
     })
   }
 
@@ -329,9 +335,16 @@ export function createFileDocuments(
     scope: FileOperationScope,
     location?: FileRevealLocation,
     displayName?: string,
+    options?: OpenFileEditorOptions,
   ): Promise<boolean> {
     const authority = scope.authority ?? captureApiAuthority()
-    return openOrFocusFileTarget(normalizeSourceFileEditorTarget(absolutePath, scope, location, displayName), authority)
+    return openOrFocusFileTarget(
+      normalizeSourceFileEditorTarget(absolutePath, scope, location, displayName),
+      authority,
+      undefined,
+      true,
+      options,
+    )
   }
 
   return {

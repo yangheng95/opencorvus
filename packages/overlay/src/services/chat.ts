@@ -224,6 +224,7 @@ export async function panelMessage(
     onAccepted?: (input?: AcceptedSessionInput) => void
     composerDraftKey?: string
     queueLane?: SessionInboxLane
+    commitOnNavigate?: boolean
   } = {},
 ): Promise<SessionSendResult | TaskMessageResponse> {
   const authority = options.authority ?? captureApiAuthority()
@@ -260,6 +261,7 @@ export async function panelMessage(
       onAccepted: options.onAccepted,
       composerDraftKey: options.composerDraftKey,
       queueLane: options.queueLane,
+      commitOnNavigate: options.commitOnNavigate,
     })
   }
 

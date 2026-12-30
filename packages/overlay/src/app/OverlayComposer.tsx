@@ -1,5 +1,5 @@
 import { createMemo, Show } from "solid-js"
-import { currentOpenCorvusVariant } from "../services/task"
+import { currentOpenCorvusPromptModel, currentOpenCorvusVariant } from "../services/task"
 import type { createOverlayState } from "./overlay-state"
 import {
   refreshWorkLedgerViews, panelComposerDraftKey, conversationSubmitActive, composerIntent, missionSubmitActive,
@@ -26,7 +26,7 @@ import { t } from "../utils/i18n"
 import { requestSideChat, resetCenterWorkbenchToPrimaryPanel } from "./dock"
 import { ChatComposer } from "../components/ChatComposer"
 import { ComposerReferenceFeedback } from "../components/ComposerReferenceFeedback"
-import { canComposeChat, panelMessage, panelSlashCommand } from "../services/chat"
+import { canComposeChat, panelMessage, panelSlashCommand, promptSessionMessage } from "../services/chat"
 import { ComposerCommandError, loadServerSlashCommands, requireServerSlashCommand } from "../services/composer-command"
 import { composerReferenceCatalogError } from "../services/composer-expert-squad-catalog"
 import {
@@ -297,6 +297,7 @@ export function createOverlayComposer(state: ReturnType<typeof createOverlayStat
         }
         if (conversationSubmitActive()) {
           const model = appStore.composerModel || undefined
+          const promptModel = currentOpenCorvusPromptModel()
           const variant = currentOpenCorvusVariant()
           const admission = await requestWorkspaceSelection("project-launch")
           assertApiAuthorityCurrent(authority)
@@ -343,6 +344,7 @@ export function createOverlayComposer(state: ReturnType<typeof createOverlayStat
             assertApiAuthorityCurrent(authority)
             requireServerSlashCommand(catalog, slashCommand.name)
           }
+          let createdSessionDirectory = directory
           const creation = {
             authority,
             selectionEpoch,
@@ -350,27 +352,50 @@ export function createOverlayComposer(state: ReturnType<typeof createOverlayStat
             model,
             variant,
             composerDraftKey: sourceDraftKey,
-            onSessionCreated: (id: string) => submission.onScope(workspaceComposerDraftKey("", id, ""), selectionEpoch),
+            allowBackgroundCompletion: !slashCommand,
+            onSessionCreated: (id: string, sessionDirectory?: string) => {
+              if (sessionDirectory?.trim()) createdSessionDirectory = sessionDirectory.trim()
+              submission.onScope(workspaceComposerDraftKey("", id, ""), selectionEpoch)
+            },
           }
           const createdSessionID = directory
             ? await createConversationSession({ ...creation, directory })
             : await createGlobalConversationSession(creation)
           assertApiAuthorityCurrent(authority)
-          const createdDirectory = activeDirectory().trim()
+          const createdDirectory = createdSessionDirectory || activeDirectory().trim()
           const ownsCreatedSession = () => {
             const source = boardStore.selectedSource
             return isApiAuthorityCurrent(authority) && ownsWorkspaceSelection(selectionEpoch) &&
               source?.kind === "session" && source.id === createdSessionID &&
               !!createdDirectory && source.directory?.trim() === createdDirectory
           }
-          if (!ownsCreatedSession()) throw new DOMException("Conversation submission superseded", "AbortError")
-          rememberCreatedProject(createdDirectory)
+          if (!ownsCreatedSession() && (slashCommand || !createdDirectory)) {
+            throw new DOMException("Conversation submission superseded", "AbortError")
+          }
+          if (ownsCreatedSession()) rememberCreatedProject(createdDirectory)
+          const promptMetadata: Record<string, unknown> =
+            metadata && typeof metadata === "object" && !Array.isArray(metadata) ? { ...metadata } : {}
+          const promptProfile =
+            typeof promptMetadata.promptProfile === "string" ? promptMetadata.promptProfile : undefined
+          delete promptMetadata.promptProfile
+          delete promptMetadata.target
           const result = slashCommand
             ? await sendCommand(slashCommand)
-            : await panelMessage(text, attachments, metadata, submission.onDispatch, {
+            : await promptSessionMessage({
                 authority,
-                composerDraftKey: panelComposerDraftKey(),
+                sessionID: createdSessionID,
+                directory: createdDirectory,
+                text,
+                attachments,
+                metadata: promptMetadata,
+                promptProfile,
+                model: promptModel,
+                variant,
+                onDispatch: submission.onDispatch,
                 onAccepted: submission.onAccepted,
+                composerDraftKey: workspaceComposerDraftKey("", createdSessionID, ""),
+                backgroundDispatch: !ownsCreatedSession(),
+                commitOnNavigate: true,
               })
           if (!isApiAuthorityCurrent(authority)) return result
           if (

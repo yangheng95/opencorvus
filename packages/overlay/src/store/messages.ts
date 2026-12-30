@@ -20,6 +20,8 @@ export interface ChatRequestState {
   messageID?: string
   composerDraftKey?: string
   onAccepted?: (input: AcceptedSessionInput) => void
+  /** Initial prompt for a newly created session must survive navigation instead of leaving a 0-message orphan. */
+  preserveOnNavigate?: boolean
 }
 
 export type SseConnectionStatus = "idle" | "connecting" | "connected" | "reconnecting"
@@ -152,10 +154,10 @@ export function abortChatRequest(): void {
   setStore("chatRequest", null)
 }
 
-/** Navigation cancels preparation. A dispatched request still owns its receipt. */
+/** Navigation cancels preparation unless the request owns a newly created session's initial prompt. */
 export function retireChatRequestProjection(): void {
   const request = store.chatRequest
-  if (request && !request.messageID) request.controller.abort()
+  if (request && !request.messageID && !request.preserveOnNavigate) request.controller.abort()
   setChatRequest(null)
 }
 
