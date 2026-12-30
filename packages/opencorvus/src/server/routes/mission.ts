@@ -5,7 +5,7 @@ import { MissionSessionAuthorityError } from "@/mission/public-session-authority
 import { type Context } from "hono"
 import { HTTPException } from "hono/http-exception"
 import { describeRoute, resolver } from "hono-openapi"
-import { validateOptionalJsonRequestBody, validator } from "@/server/validator"
+import { optionalJsonRequestBody, validateOptionalJsonRequestBody, validator } from "@/server/validator"
 import z from "zod"
 import { randomUUID } from "node:crypto"
 import { Instance } from "@/project/instance"
@@ -394,14 +394,7 @@ export function MissionRoutes() {
           "Supply requestID to replay one exact accepted input even after the model catalog changes; " +
           "reusing it with changed model or prompt facts returns a conflict.",
         operationId: "mission.dispatch",
-        requestBody: {
-          required: false,
-          content: {
-            "application/json": {
-              schema: z.toJSONSchema(MissionDispatchInput, { target: "openapi-3.0" }) as { type: "object" },
-            },
-          },
-        },
+        requestBody: optionalJsonRequestBody(MissionDispatchInput),
         responses: {
           200: {
             description: "Mission dispatch accepted",

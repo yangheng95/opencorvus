@@ -32,7 +32,7 @@ import { requestID, serverErrorResponse } from "./error-handler"
 import { sseCompletion } from "./sse"
 import { SkillReadDiagnostics } from "@/skill/read-diagnostics"
 import { isAllowedRequestOrigin } from "./cors"
-import { selectProjectDirectory } from "./directory"
+import { resolveRequestProjectDirectory, selectProjectDirectory } from "./directory"
 import { Filesystem } from "@/util/filesystem"
 import { projectRouteAllowsRegistration, projectRouteContextKind } from "./project-route-context"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
@@ -211,7 +211,7 @@ function runtimeProjectRouter(routes: Hono) {
       })
       if (!routeRequiresProjectDirectory(c.req.path, c.req.method)) {
         if (selectedDirectory && isTaskRecordReadRoute(c.req.path, c.req.method)) {
-          const directory = Filesystem.resolve(selectedDirectory)
+          const directory = resolveRequestProjectDirectory(selectedDirectory)
           return PersistedProjectContext.provide({
             directory,
             fn: () => provideTaskProjectScope(PersistedProjectContext.currentProject().id, () => next()),
@@ -224,7 +224,7 @@ function runtimeProjectRouter(routes: Hono) {
           message: `Project-scoped route ${c.req.path} requires ?directory= query parameter or x-opencorvus-directory header`,
         })
       }
-      const directory = Filesystem.resolve(selectedDirectory)
+      const directory = resolveRequestProjectDirectory(selectedDirectory)
       if (isTaskCreateRequest(c.req.path, c.req.method)) {
         const rawHeaderRequestID = c.req.header("x-opencorvus-request-id")
         if (rawHeaderRequestID !== undefined && rawHeaderRequestID.trim().length === 0) {

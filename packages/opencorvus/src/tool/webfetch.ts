@@ -77,29 +77,92 @@ const htmlToMarkdownService = (() => {
   service.addRule("gfmTable", {
     filter: "table",
     replacement(_content, node) {
-      type TableCell = {
-        textContent?: string | null
+      type DomLikeNode = {
+        nodeType?: number
         tagName?: string
+        nodeValue?: string | null
+        textContent?: string | null
+        childNodes?: Iterable<DomLikeNode>
         getAttribute?: (name: string) => string | null
       }
-      const table = node as unknown as {
-        querySelectorAll?: (selector: string) => Iterable<{
-          querySelectorAll?: (selector: string) => Iterable<TableCell>
-        }>
+      const BLOCK_OR_TABLE_TAGS = new Set([
+        "TABLE",
+        "THEAD",
+        "TBODY",
+        "TFOOT",
+        "TR",
+        "TD",
+        "TH",
+        "P",
+        "DIV",
+        "LI",
+        "UL",
+        "OL",
+        "BLOCKQUOTE",
+        "PRE",
+        "HR",
+        "SECTION",
+        "ARTICLE",
+        "H1",
+        "H2",
+        "H3",
+        "H4",
+        "H5",
+        "H6",
+      ])
+      const SECTION_TAGS = new Set(["THEAD", "TBODY", "TFOOT"])
+      const CELL_TAGS = new Set(["TH", "TD"])
+      const IGNORED_TAGS = new Set(["SCRIPT", "STYLE"])
+
+      const upperTag = (el: DomLikeNode) => (el.tagName ?? "").toUpperCase()
+      const childList = (el: DomLikeNode) => (el.childNodes ? Array.from(el.childNodes) : [])
+
+      const directTableRows = (tableNode: DomLikeNode): DomLikeNode[] => {
+        const rows: DomLikeNode[] = []
+        for (const child of childList(tableNode)) {
+          if (child.nodeType !== 1) continue
+          const tag = upperTag(child)
+          if (tag === "TR") {
+            rows.push(child)
+          } else if (SECTION_TAGS.has(tag)) {
+            for (const sectionChild of childList(child)) {
+              if (sectionChild.nodeType === 1 && upperTag(sectionChild) === "TR") {
+                rows.push(sectionChild)
+              }
+            }
+          }
+        }
+        return rows
       }
-      const trs = table.querySelectorAll ? Array.from(table.querySelectorAll("tr")) : []
+
+      const directRowCells = (rowNode: DomLikeNode): DomLikeNode[] =>
+        childList(rowNode).filter((child) => child.nodeType === 1 && CELL_TAGS.has(upperTag(child)))
+
+      const extractCellText = (current: DomLikeNode): string => {
+        if (current.nodeType === 3) return current.nodeValue ?? current.textContent ?? ""
+        if (current.nodeType !== 1) return ""
+        const tag = upperTag(current)
+        if (IGNORED_TAGS.has(tag)) return ""
+        if (tag === "BR") return " "
+        let inner = ""
+        for (const child of childList(current)) inner += extractCellText(child)
+        return BLOCK_OR_TABLE_TAGS.has(tag) ? ` ${inner} ` : inner
+      }
+
+      const table = node as unknown as DomLikeNode
+      const trs = directTableRows(table)
       const grid: string[][] = []
       const occupied: boolean[][] = []
       let rowIndex = 0
       for (const tr of trs) {
-        const cells = tr.querySelectorAll ? Array.from(tr.querySelectorAll("th, td")) : []
+        const cells = directRowCells(tr)
         if (cells.length === 0) continue
         grid[rowIndex] ??= []
         occupied[rowIndex] ??= []
         let colIndex = 0
         for (const cell of cells) {
           while (occupied[rowIndex]![colIndex]) colIndex++
-          const text = (cell.textContent ?? "")
+          const text = extractCellText(cell)
             .replace(/\r?\n+/g, " ")
             .replace(/\s+/g, " ")
             .trim()
@@ -499,4 +562,8 @@ function convertHTMLDocumentToMarkdown(document: ReturnType<typeof createDocumen
     }
   }
   return htmlToMarkdownService.turndown(document.documentElement)
+}
+
+export function convertHTMLToMarkdown(html: string, responseUrl = "https://example.invalid/"): string {
+  return convertHTMLDocumentToMarkdown(createDocument(html), responseUrl)
 }

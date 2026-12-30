@@ -1,7 +1,7 @@
 import { Hono } from "hono"
 import { HTTPException } from "hono/http-exception"
 import { describeRoute, resolver } from "hono-openapi"
-import { validateEmptyOptionalJsonBody, validateOptionalJsonRequestBody, validator } from "@/server/validator"
+import { optionalJsonRequestBody, validateEmptyOptionalJsonBody, validateOptionalJsonRequestBody, validator } from "@/server/validator"
 import z from "zod"
 import {
   MailboxCursor,
@@ -106,14 +106,7 @@ export const MailboxRoutes = lazy(() =>
         summary: "Mark all active mailbox items as read",
         description: "Append read acknowledgements for every active unread item across the registered-project Mailbox.",
         operationId: "mailbox.readAll",
-        requestBody: {
-          required: false,
-          content: {
-            "application/json": {
-              schema: z.toJSONSchema(MailboxReadAllInput, { target: "openapi-3.0" }) as { type: "object" },
-            },
-          },
-        },
+        requestBody: optionalJsonRequestBody(MailboxReadAllInput),
         responses: {
           200: {
             description: "Mailbox read-all result",

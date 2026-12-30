@@ -36,9 +36,17 @@ const SessionRewindFileOperationSchema = z.object({
 
 export type SessionRewindFileOperation = z.infer<typeof SessionRewindFileOperationSchema>
 
+const SessionRewindSkippedFileSchema = z.object({
+  path: z.string(),
+  reason: z.enum(["external_change", "backup_incomplete"]),
+})
+
+export type SessionRewindSkippedFile = z.infer<typeof SessionRewindSkippedFileSchema>
+
 const SessionRewindResultSchema = z.object({
   previewToken: z.string().min(1),
   completeness: z.enum(["complete", "partial"]),
+  coverageIncomplete: z.boolean().optional(),
   evictedCount: z.number().int().nonnegative(),
   sessionID: z.string(),
   targetMessageID: z.string(),
@@ -48,6 +56,7 @@ const SessionRewindResultSchema = z.object({
   affectedFiles: z.array(z.string()),
   affectedFileOperations: z.array(SessionRewindFileOperationSchema).optional(),
   skippedFiles: z.array(z.string()).optional(),
+  skippedFileDetails: z.array(SessionRewindSkippedFileSchema).optional(),
   uncheckpointedFiles: z.array(z.string()).optional(),
   filesReverted: z.boolean(),
   forkedSession: Session.Info.optional(),
@@ -64,6 +73,7 @@ type GitRewindStep = Snapshot.StepPatch & { partID: string }
 
 interface SessionRewindPlan {
   completeness: "complete" | "partial"
+  coverageIncomplete: boolean
   evictedCount: number
   previewToken: string
   sessionID: string
@@ -75,6 +85,7 @@ interface SessionRewindPlan {
   affectedFiles: string[]
   affectedFileOperations: SessionRewindFileOperation[]
   skippedFiles: string[]
+  skippedFileDetails: SessionRewindSkippedFile[]
   uncheckpointedFiles: string[]
   steps: (GitRewindStep | FileCheckpointRecord)[]
   resolvedGitSteps: Map<string, RewindFile[]>
@@ -417,9 +428,13 @@ async function planRewind(sessionID: string, targetMessageID: string, inspectPen
   })
   const eligibility = await FileCheckpoints.inspectRevertEligibility(rewindFiles)
   const skippedKeys = new Set(eligibility.skippedFiles.map((file) => Filesystem.normalizeForCompare(file)))
-  const skippedFiles = eligibility.skippedFiles
-    .map((file) => formatRewindDisplayPath(file, mixed, worktree))
-    .sort()
+  const skippedFileDetails: SessionRewindSkippedFile[] = eligibility.skippedFileDetails
+    .map(({ filePath, reason }) => ({
+      path: formatRewindDisplayPath(filePath, mixed, worktree),
+      reason,
+    }))
+    .sort((a, b) => a.path.localeCompare(b.path))
+  const skippedFiles = skippedFileDetails.map((entry) => entry.path)
   const { pendingAffectedFiles, affectedFileOperations, pathObservations } = await inspectRewindPendingState(
     steps,
     paths,
@@ -436,20 +451,20 @@ async function planRewind(sessionID: string, targetMessageID: string, inspectPen
     local.some((msg) =>
       msg.parts.some((part) => part.type === "tool" && isUncheckpointedWorkspaceMutatingToolPart(part)),
     )
+  const coverageIncomplete =
+    missing ||
+    hasUncheckpointedWorkspaceMutation ||
+    matched.some(record => record.incomplete) ||
+    skippedFileDetails.some(entry => entry.reason === "backup_incomplete")
   const previewToken = sha256(Buffer.from(JSON.stringify([
     sessionID, targetMessageID, messages.map(m => [m.info.id, m.parts.map(p => p.id)]),
     matched.map(record => record.id), steps, eviction, [...priorBoundaries], [...priorRestores],
-    pendingAffectedFiles, skippedFiles, pathObservations, hasUncheckpointedWorkspaceMutation, uncheckpointedFiles,
+    pendingAffectedFiles, skippedFiles, skippedFileDetails, coverageIncomplete, pathObservations, hasUncheckpointedWorkspaceMutation, uncheckpointedFiles,
   ])))
   return {
     previewToken,
-    completeness:
-      missing ||
-      hasUncheckpointedWorkspaceMutation ||
-      matched.some(record => record.incomplete) ||
-      skippedFiles.length > 0
-        ? "partial"
-        : "complete",
+    completeness: coverageIncomplete || skippedFiles.length > 0 ? "partial" : "complete",
+    coverageIncomplete,
     evictedCount: eviction?.evictedCount ?? 0,
     sessionID,
     ...(session.time.archived !== undefined ? { archivedAt: session.time.archived } : {}),
@@ -460,6 +475,7 @@ async function planRewind(sessionID: string, targetMessageID: string, inspectPen
     affectedFiles: inspectPending ? pendingAffectedFiles : paths,
     affectedFileOperations,
     skippedFiles,
+    skippedFileDetails,
     uncheckpointedFiles,
     steps,
     resolvedGitSteps,
@@ -575,7 +591,7 @@ async function applyRewindPlan(plan: SessionRewindPlan, expected: string, fork?:
   }
   let forkedSession: Session.Info | undefined
   try {
-    const { revertedFiles, skippedFiles } = await FileCheckpoints.revertFiles(plan.sessionID, files, {
+    const { revertedFiles, skippedFileDetails: revertedSkippedDetails } = await FileCheckpoints.revertFiles(plan.sessionID, files, {
       paths: [],
       rewind: {
         targetMessageID: plan.targetMessageID,
@@ -593,8 +609,18 @@ async function applyRewindPlan(plan: SessionRewindPlan, expected: string, fork?:
         return undefined
       },
     })
-    const skipped = skippedFiles.map((file) => formatRewindDisplayPath(file, plan.mixed, worktree))
-    return { applied: revertedFiles.length > 0, skippedFiles: skipped.sort(), forkedSession }
+    const skippedFileDetails: SessionRewindSkippedFile[] = revertedSkippedDetails
+      .map(({ filePath, reason }) => ({
+        path: formatRewindDisplayPath(filePath, plan.mixed, worktree),
+        reason,
+      }))
+      .sort((a, b) => a.path.localeCompare(b.path))
+    return {
+      applied: revertedFiles.length > 0,
+      skippedFiles: skippedFileDetails.map((entry) => entry.path),
+      skippedFileDetails,
+      forkedSession,
+    }
   } catch (cause) {
     if (!forkedSession) throw cause
     throw new SessionRewindApplyError({
@@ -608,10 +634,18 @@ async function applyRewindPlan(plan: SessionRewindPlan, expected: string, fork?:
 async function rewindFiles(
   sessionID: string,
   targetMessageID: string,
-): Promise<SessionRewindPlan & { applied: boolean; skippedFiles: string[] }> {
+): Promise<SessionRewindPlan & { applied: boolean; skippedFiles: string[]; skippedFileDetails: SessionRewindSkippedFile[] }> {
   const plan = await preview(sessionID, targetMessageID)
   const outcome = await applyRewindPlan(plan, plan.previewToken)
-  return { ...plan, completeness: outcome.skippedFiles.length ? "partial" : plan.completeness, applied: outcome.applied, skippedFiles: outcome.skippedFiles }
+  const coverageIncomplete = plan.coverageIncomplete || outcome.skippedFileDetails.some((entry) => entry.reason === "backup_incomplete")
+  return {
+    ...plan,
+    coverageIncomplete,
+    completeness: coverageIncomplete || outcome.skippedFiles.length ? "partial" : plan.completeness,
+    applied: outcome.applied,
+    skippedFiles: outcome.skippedFiles,
+    skippedFileDetails: outcome.skippedFileDetails,
+  }
 }
 
 async function rewindAndFork(input: {
@@ -623,9 +657,15 @@ async function rewindAndFork(input: {
 }) {
   const { sessionID, targetMessageID, applyFiles, forkConversation, expectedPreviewToken } = input
   const plan = await planRewind(sessionID, targetMessageID, !applyFiles)
-  let outcome: { applied: boolean; skippedFiles: string[]; forkedSession?: Session.Info } = {
+  let outcome: {
+    applied: boolean
+    skippedFiles: string[]
+    skippedFileDetails: SessionRewindSkippedFile[]
+    forkedSession?: Session.Info
+  } = {
     applied: false,
     skippedFiles: plan.skippedFiles,
+    skippedFileDetails: plan.skippedFileDetails,
   }
   if (applyFiles || forkConversation) {
     const expected = verifyPreview(plan, expectedPreviewToken)
@@ -633,10 +673,12 @@ async function rewindAndFork(input: {
     if (applyFiles) outcome = await applyRewindPlan(plan, expected, forkConversation ? fork : undefined)
     else outcome.forkedSession = await fork()
   }
-  const { applied, skippedFiles, forkedSession } = outcome
+  const { applied, skippedFiles, skippedFileDetails, forkedSession } = outcome
+  const coverageIncomplete = plan.coverageIncomplete || skippedFileDetails.some((entry) => entry.reason === "backup_incomplete")
   return {
     previewToken: plan.previewToken,
-    completeness: skippedFiles.length ? "partial" : plan.completeness,
+    completeness: coverageIncomplete || skippedFiles.length ? "partial" : plan.completeness,
+    ...(coverageIncomplete ? { coverageIncomplete: true } : {}),
     evictedCount: plan.evictedCount,
     sessionID: plan.sessionID,
     targetMessageID: plan.targetMessageID,
@@ -646,6 +688,7 @@ async function rewindAndFork(input: {
     affectedFiles: plan.affectedFiles,
     ...(plan.affectedFileOperations.length ? { affectedFileOperations: plan.affectedFileOperations } : {}),
     ...(skippedFiles.length ? { skippedFiles } : {}),
+    ...(skippedFileDetails.length ? { skippedFileDetails } : {}),
     ...(plan.uncheckpointedFiles.length ? { uncheckpointedFiles: plan.uncheckpointedFiles } : {}),
     filesReverted: applied,
     ...(forkedSession ? { forkedSession } : {}),

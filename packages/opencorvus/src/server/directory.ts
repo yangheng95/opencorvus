@@ -1,4 +1,5 @@
 import { HTTPException } from "hono/http-exception"
+import { Filesystem } from "@/util/filesystem"
 
 export function selectProjectDirectory(input: {
   queryDirectory?: string
@@ -14,4 +15,8 @@ export function selectProjectDirectory(input: {
   if (queryDirectory?.trim()) return queryDirectory
   if (input.headerDirectory?.trim()) return input.headerDirectory
   return undefined
+}
+
+export function resolveRequestProjectDirectory(rawDirectory: string): string {
+  return Filesystem.resolveAbsolute(rawDirectory.trim())
 }

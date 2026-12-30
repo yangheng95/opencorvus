@@ -209,6 +209,18 @@ export function wrapQueryValidatorWithReservedKeys<M extends MiddlewareHandler>(
   return wrapped as M
 }
 
+export function optionalJsonRequestBody(schema: z.ZodType) {
+  const { $schema: _ignored, ...jsonSchema } = z.toJSONSchema(schema, { io: "input" })
+  return {
+    required: false,
+    content: {
+      "application/json": {
+        schema: jsonSchema as { type: "object" },
+      },
+    },
+  }
+}
+
 export function attachJsonBodyRequiredMetadata<M extends MiddlewareHandler>(
   middleware: M,
   schema: unknown,

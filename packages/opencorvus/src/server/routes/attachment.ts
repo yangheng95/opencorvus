@@ -2,7 +2,7 @@ import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import { HttpEmptyQuery } from "../query-schema"
-import { selectProjectDirectory } from "../directory"
+import { resolveRequestProjectDirectory, selectProjectDirectory } from "../directory"
 import { BAD_REQUEST_SCHEMA, badRequestBody, errors, namedErrorResponse } from "../error"
 import * as fs from "node:fs/promises"
 import path from "node:path"
@@ -123,7 +123,7 @@ async function assertExplicitAttachmentProjectBoundary(
     headerDirectory: c.req.header("x-opencorvus-directory"),
   })
   if (!rawDirectory) return
-  const directory = Filesystem.resolve(rawDirectory)
+  const directory = resolveRequestProjectDirectory(rawDirectory)
   const active = Instance.current()
   const expectedProjectID = active
     ? active.project.id

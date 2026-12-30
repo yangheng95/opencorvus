@@ -111,7 +111,7 @@ export namespace Filesystem {
     "InvalidDirectoryError",
     z.object({
       value: z.string(),
-      reason: z.enum(["windows-path-on-posix", "posix-path-on-windows", "invalid-null-byte"]),
+      reason: z.enum(["windows-path-on-posix", "posix-path-on-windows", "invalid-null-byte", "relative-path"]),
       message: z.string(),
     }),
   )
@@ -498,7 +498,7 @@ export namespace Filesystem {
     return p
   }
 
-  export function resolve(p: string): string {
+  function validateDirectoryPlatform(p: string): string {
     if (p.includes("\0")) {
       throw new InvalidDirectoryError({
         value: p,
@@ -506,27 +506,48 @@ export namespace Filesystem {
         message: "Directory path must not contain null bytes.",
       })
     }
-    p = expandHomePrefix(p)
-    if (process.platform !== "win32" && /^[A-Za-z]:[\\/]/.test(p)) {
+    const expanded = expandHomePrefix(p)
+    if (process.platform !== "win32" && /^[A-Za-z]:[\\/]/.test(expanded)) {
       throw new InvalidDirectoryError({
-        value: p,
+        value: expanded,
         reason: "windows-path-on-posix",
-        message: `Cannot resolve "${p}" on ${process.platform}: this is a Windows-style path. The directory was likely synced from a Windows session and is not interpretable here.`,
+        message: `Cannot resolve "${expanded}" on ${process.platform}: this is a Windows-style path. The directory was likely synced from a Windows session and is not interpretable here.`,
       })
     }
     if (
       process.platform === "win32" &&
-      /^\//.test(p) &&
-      !p.startsWith("//") && // UNC paths translate via windowsPath
-      !looksLikeBashMount(p)
+      /^\//.test(expanded) &&
+      !expanded.startsWith("//") && // UNC paths translate via windowsPath
+      !looksLikeBashMount(expanded)
     ) {
       throw new InvalidDirectoryError({
-        value: p,
+        value: expanded,
         reason: "posix-path-on-windows",
-        message: `Cannot resolve "${p}" on win32: this is a POSIX-style path that is not a recognized Git Bash / Cygwin / WSL mount. Set OPENCORVUS_WINDOWS_DRIVE_MOUNTS to add custom mount roots.`,
+        message: `Cannot resolve "${expanded}" on win32: this is a POSIX-style path that is not a recognized Git Bash / Cygwin / WSL mount. Set OPENCORVUS_WINDOWS_DRIVE_MOUNTS to add custom mount roots.`,
       })
     }
-    return normalizeWindowsPath(pathResolve(windowsPath(p)))
+    return expanded
+  }
+
+  export function resolve(p: string): string {
+    const expanded = validateDirectoryPlatform(p)
+    return normalizeWindowsPath(pathResolve(windowsPath(expanded)))
+  }
+
+  export function resolveAbsolute(p: string): string {
+    const expanded = validateDirectoryPlatform(p)
+    const translated = windowsPath(expanded)
+    if (!isAbsolute(translated)) {
+      const encodedHint = /%[0-9a-fA-F]{2}/.test(p)
+        ? " Supply a literal unencoded absolute path (do not percent-encode x-opencorvus-directory)."
+        : ""
+      throw new InvalidDirectoryError({
+        value: p,
+        reason: "relative-path",
+        message: `Project directory "${p}" must be an absolute path.${encodedHint}`,
+      })
+    }
+    return normalizeWindowsPath(pathResolve(translated))
   }
 
   export function windowsPath(p: string): string {

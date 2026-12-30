@@ -538,7 +538,18 @@ type PreparedChange = {
   replace?: { temp: string; key: string; revision: string }
 }
 
-type RevertResult = { revertedFiles: string[]; skippedFiles: string[] }
+export type RevertSkipReason = "external_change" | "backup_incomplete"
+
+export type RevertSkippedFile = {
+  filePath: string
+  reason: RevertSkipReason
+}
+
+type RevertResult = {
+  revertedFiles: string[]
+  skippedFiles: string[]
+  skippedFileDetails: RevertSkippedFile[]
+}
 
 export type RewindFile = FileCheckpointEntry & {
   resumeBefore?: boolean
@@ -641,7 +652,7 @@ function buildRevertChains(files: readonly RewindFile[]): Map<string, RevertChai
 }
 
 async function evaluateRevertChain(chain: RevertChain): Promise<
-  | { status: "skipped"; filePath: string }
+  | { status: "skipped"; filePath: string; reason: RevertSkipReason }
   | { status: "at_target"; filePath: string }
   | { status: "eligible"; filePath: string; current: NonNullable<Observation>; change: PreparedChange }
 > {
@@ -659,13 +670,13 @@ async function evaluateRevertChain(chain: RevertChain): Promise<
   const afterBaseName = afterFilePath ? path.basename(afterFilePath) : undefined
   const caseRename = process.platform === "win32" && Boolean(afterBaseName && afterBaseName !== expectedBeforeBaseName)
   if (!continuous || (first.existedBefore && !first.beforeHash)) {
-    return { status: "skipped", filePath }
+    return { status: "skipped", filePath, reason: "backup_incomplete" }
   }
   const current = await observeTarget(filePath)
   if (matchesBefore(first, current)) return { status: "at_target", filePath }
   const change: PreparedChange = { filePath, afterBaseName, caseRename, after, executableAfter, afterMode }
   if (!matchesAfter(current, change)) {
-    return { status: "skipped", filePath }
+    return { status: "skipped", filePath, reason: "external_change" }
   }
   return { status: "eligible", filePath, current, change }
 }
@@ -673,21 +684,26 @@ async function evaluateRevertChain(chain: RevertChain): Promise<
 async function inspectRevertEligibility(files: readonly RewindFile[]): Promise<{
   eligibleFiles: string[]
   skippedFiles: string[]
+  skippedFileDetails: RevertSkippedFile[]
   atTargetFiles: string[]
 }> {
   const chains = buildRevertChains(files)
   const eligibleFiles: string[] = []
   const skippedFiles: string[] = []
+  const skippedFileDetails: RevertSkippedFile[] = []
   const atTargetFiles: string[] = []
   for (const chain of chains.values()) {
     const verdict = await evaluateRevertChain(chain)
     if (verdict.status === "eligible") eligibleFiles.push(verdict.filePath)
-    else if (verdict.status === "skipped") skippedFiles.push(verdict.filePath)
-    else atTargetFiles.push(verdict.filePath)
+    else if (verdict.status === "skipped") {
+      skippedFiles.push(verdict.filePath)
+      skippedFileDetails.push({ filePath: verdict.filePath, reason: verdict.reason })
+    } else atTargetFiles.push(verdict.filePath)
   }
   return {
     eligibleFiles: eligibleFiles.sort(),
     skippedFiles: skippedFiles.sort(),
+    skippedFileDetails: skippedFileDetails.sort((a, b) => a.filePath.localeCompare(b.filePath)),
     atTargetFiles: atTargetFiles.sort(),
   }
 }
@@ -713,6 +729,7 @@ async function revertFiles(
   const hasInstance = Boolean(ProjectInstanceContext.tryUse())
   const revert = async () => {
     const skippedFiles: string[] = []
+    const skippedFileDetails: RevertSkippedFile[] = []
     const prepared: PreparedChange[] = []
     try {
       // Stage verified bytes one file at a time before changing any Git or checkpoint target.
@@ -720,6 +737,7 @@ async function revertFiles(
         const verdict = await evaluateRevertChain(chain)
         if (verdict.status === "skipped") {
           skippedFiles.push(verdict.filePath)
+          skippedFileDetails.push({ filePath: verdict.filePath, reason: verdict.reason })
           continue
         }
         if (verdict.status === "at_target") continue
@@ -768,6 +786,9 @@ async function revertFiles(
       if (result) {
         revertedFiles.push(...result.revertedFiles)
         skippedFiles.push(...result.skippedFiles)
+        skippedFileDetails.push(
+          ...(result.skippedFileDetails ?? result.skippedFiles.map((filePath) => ({ filePath, reason: "external_change" as const }))),
+        )
       }
       if (receipt) receipt.forkedSessionID = rewind?.forkedSessionID
       for (const change of prepared) {
@@ -775,6 +796,7 @@ async function revertFiles(
         const current = await observeTarget(filePath)
         if (!matchesAfter(current, change)) {
           skippedFiles.push(filePath)
+          skippedFileDetails.push({ filePath, reason: "external_change" })
           continue
         }
         if (receipt) {
@@ -840,7 +862,11 @@ async function revertFiles(
         if (receipt.files.length) rewind.publish(receipt)
         await unlink(journalPath(sessionID))
       }
-      return { revertedFiles: revertedFiles.sort(), skippedFiles: skippedFiles.sort() }
+      return {
+        revertedFiles: revertedFiles.sort(),
+        skippedFiles: skippedFiles.sort(),
+        skippedFileDetails: skippedFileDetails.sort((a, b) => a.filePath.localeCompare(b.filePath)),
+      }
     } finally {
       for (const { replace } of prepared) {
         if (replace) await unlink(replace.temp).catch(() => undefined)

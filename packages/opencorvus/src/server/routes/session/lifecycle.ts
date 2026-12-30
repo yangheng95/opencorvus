@@ -2,7 +2,7 @@ import { Hono } from "hono"
 import { listSideChats } from "@/chat/side-chat"
 import { SideChatSourceError } from "@/chat/side-chat-identity"
 import { describeRoute, resolver } from "hono-openapi"
-import { validateEmptyOptionalJsonBody, validateOptionalJsonRequestBody, validator } from "@/server/validator"
+import { optionalJsonRequestBody, validateEmptyOptionalJsonBody, validateOptionalJsonRequestBody, validator } from "@/server/validator"
 import z from "zod"
 import { Config } from "@/config/config"
 import { validateConfigModelReferences } from "@/config/model-reference-validation"
@@ -656,10 +656,7 @@ export function SessionLifecycleRoutes() {
         description:
           "Abort an active session's ongoing AI processing and foreground command execution. Detached background processes, persistent shells, and background subagents remain running unless stopBackground is true.",
         operationId: "session.abort",
-        requestBody: {
-          required: false,
-          content: { "application/json": { schema: z.toJSONSchema(AbortBody, { target: "openapi-3.0" }) as { type: "object" } } },
-        },
+        requestBody: optionalJsonRequestBody(AbortBody),
         responses: {
           200: {
             description: "True on abort admission, false if the expected input is no longer executing",
@@ -753,14 +750,7 @@ export function SessionLifecycleRoutes() {
         operationId: "session.createSideChat",
         description:
           "Create an independent assistant Session with completed source history as visible reference context. The source may continue running. Supply optional requestID for retry idempotency matching POST /session/{sessionID}/fork. Copying retained history does not require an available execution model; sending in the side conversation uses its normal runtime admission.",
-        requestBody: {
-          required: false,
-          content: {
-            "application/json": {
-              schema: z.toJSONSchema(SideChatCreateBody, { target: "openapi-3.0" }) as { type: "object" },
-            },
-          },
-        },
+        requestBody: optionalJsonRequestBody(SideChatCreateBody),
         responses: {
           200: {
             description: "Created side conversation",

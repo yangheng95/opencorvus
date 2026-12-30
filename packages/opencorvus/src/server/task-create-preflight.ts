@@ -10,6 +10,7 @@ import {
 import z from "zod"
 import { mkdir } from "node:fs/promises"
 import { Worktree } from "@/worktree"
+import { Filesystem } from "@/util/filesystem"
 import { PublicCreateTaskInput } from "@/engine/model"
 import { validateJsonRequestBody } from "./validator"
 
@@ -36,32 +37,33 @@ export function parseTaskCreateInitGit(value: string | undefined) {
 }
 
 export async function prepareTaskCreateDirectory(input: { directory: string; initGit: boolean }) {
+  const directory = Filesystem.resolveAbsolute(input.directory)
   // Resolve durable registered directory/sandbox ownership BEFORE any mkdir or
   // git init so a vanished registered worktree never materializes a rogue
   // nested `.git` on disk before failing directory integrity / conflict checks.
-  const registeredSandbox = findByRegisteredSandbox(input.directory)
+  const registeredSandbox = findByRegisteredSandbox(directory)
   if (registeredSandbox) {
-    await assertDirectoryIntegrity(input.directory)
-    if (Project.isGitRepo(input.directory)) return
+    await assertDirectoryIntegrity(directory)
+    if (Project.isGitRepo(directory)) return
     throw new Worktree.NotGitError({
-      message: `Registered worktree directory is not a Git repository (${input.directory}).`,
+      message: `Registered worktree directory is not a Git repository (${directory}).`,
     })
   }
-  if (findByRegisteredDirectory(input.directory)) {
-    await assertDirectoryIntegrity(input.directory)
+  if (findByRegisteredDirectory(directory)) {
+    await assertDirectoryIntegrity(directory)
   }
-  if (Project.isGitRepo(input.directory)) return
+  if (Project.isGitRepo(directory)) return
   if (!input.initGit) {
     throw new Worktree.NotGitError({
-      message: `Directory is not a Git repository (${input.directory}). Initialize Git for this project or select a Git repository before creating a task.`,
+      message: `Directory is not a Git repository (${directory}). Initialize Git for this project or select a Git repository before creating a task.`,
     })
   }
-  await retireProjectIdleStandbyPromptControllersForDirectory(input.directory)
-  if (hasProjectOwnedPromptControllersForDirectory(input.directory)) {
+  await retireProjectIdleStandbyPromptControllersForDirectory(directory)
+  if (hasProjectOwnedPromptControllersForDirectory(directory)) {
     throw ownedPromptControllersError("Git initialization")
   }
-  await mkdir(input.directory, { recursive: true })
-  await Project.initGit(input.directory)
+  await mkdir(directory, { recursive: true })
+  await Project.initGit(directory)
 }
 
 export async function validateTaskCreateBodyBeforeDirectoryPrepare(request: Request) {
