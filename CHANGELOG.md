@@ -4,6 +4,46 @@
 
 ## 未发布
 
+## 0.3.17 - 2026-12-30
+
+### zh-CN
+
+#### 升级前请读
+
+- 桌面正式版只接收更高版本的正式版，测试版可以接收更高版本的测试版或正式版。安装 0.3.17 后会继续跟随正式通道，更新下载完成后请确认重启以安装。
+- 本版本紧急修复了 0.3.16 在 macOS 上启动内嵌后端时触发 `ReferenceError: SharedArrayBuffer is not defined` 崩溃的问题；受影响的 macOS 用户请直接下载安装 0.3.17（仍要求 **macOS 13.0 Ventura 及以上**）。
+- 本版本保持第二代数据库（OCV2）v44 结构不变，从 0.3.16 升级无需执行数据库迁移；从 0.3.15 或更早版本升级仍会自动备份原库并执行非破坏性 OCV2 自动升级，原有会话、任务、模型配置与产物全部保留。
+
+#### 调整
+
+- **macOS Hardened Runtime 引擎授权与签后验收收口**：新增仓库权威授权清单 `script/macos-engine-entitlements.plist`，仅向 Bun（`opencorvus`）与内嵌 Node.js（`browser-runtime-node/node`）授予兼容 Apple Notarization 的最小 3 项强化运行时授权（`allow-jit`、`allow-unsigned-executable-memory`、`disable-library-validation`），保持 `OpenCorvus.app` 宿主、辅助工具与 `.node`/`.dylib` 共享库为纯净 Hardened Runtime；同时在签名校验中逐架构切片读取并核验 XML 授权清单，将 Overlay、CLI 与压缩归档的首次运行与冒烟验收统一后移至 macOS 签名之后。
+- **多轮后端契约收口与 OpenAPI 3.1.1 / SDK / 双语接口文档同步**：统一回退（Rewind）预览资格判定（显式披露外部改盘、备份不完整与 `skippedFiles`/`partial`/`coverageIncomplete`）、收紧可选 JSON 请求体与 HTTP 项目目录绝对路径校验、将 `code_intel` 统一为动作区分联合 Schema 并对齐 JSON Schema Draft 7、补充定时任务绑定的服务商删除冲突保护（`409 ProviderInUseByAutomationError`）与 MCP 资源模板发现，同步刷新 OpenAPI 3.1.1、JavaScript SDK 与中英双语 API 文档。
+
+#### 修复
+
+- **修复 macOS 0.3.16 启动崩溃**：根治因未嵌入 Hardened Runtime 引擎授权导致 macOS 上 `opencorvus` 与 `browser-runtime-node/node` 禁用 JIT 并抛出 `ReferenceError: SharedArrayBuffer is not defined`、以及 ad-hoc 签名下 Library Validation 拦截内嵌 `.node`/`.dylib` 原生模块加载的问题。
+- **核心运行时、恢复与工具链路稳定性（Rounds 23–26、39–48）**：修复独立会话待答 `question` 冷崩溃恢复、Mission 子任务失败投影与归档/恢复/停止幂等键隔离、队列化 Task 模型隔离、已删会话与 Rollout 导入边界校验、压缩被拒草稿污染与 `ContextOverflowError` 序列化、策略钩子阻塞持续目标持久化、嵌入式 TypeScript 诊断失效与 UTF-16/UTF-8 编码读取、`webfetch` 嵌套/合并单元格 HTML 表格解析、通道与 Gateway 空白目标校验、ACP 持久化模型/变体与会话级 MCP 校验，以及 CLI 未知参数归一化与退出码一致性问题。
+- **桌面工作台双语、缩放与分屏交互修复**：修复全链路 SSE 断连退避与离线恢复、`enabled_providers` 白名单投影、侧聊/命令面板/Quick Open/归档/设置/服务商/技能市场/邮箱/多步任务看板/定时任务弹窗的焦点恢复与 `Escape` 行为，以及 100%–150% 缩放和窄分屏下 CSV、XLSX、DOCX、PDF、PPTX、Markdown、Diff、K 线图、时间轴、SVG 灯箱与终端查找的裁切、重叠与键盘导航问题。
+
+### en-US
+
+#### Before upgrading
+
+- Stable desktop builds receive only newer stable releases, while beta builds can receive newer beta or stable releases. Installing 0.3.17 keeps you on the stable channel; confirm the restart after the download finishes to install the update.
+- This release fixes the macOS 0.3.16 startup crash where the managed backend exited with `ReferenceError: SharedArrayBuffer is not defined`. Affected macOS users should install 0.3.17 directly (**macOS 13.0 Ventura or later** remains required).
+- The OCV2 database schema remains at v44, so upgrading from 0.3.16 requires no database migration. Upgrading from 0.3.15 or earlier continues to back up your database automatically and run non-destructive OCV2 migrations while preserving all sessions, tasks, provider configurations, and artifacts.
+
+#### Changed
+
+- **macOS Hardened Runtime Engine Entitlements & Post-Sign Verification**: Added the canonical notarization-safe entitlements manifest (`script/macos-engine-entitlements.plist`) granting `allow-jit`, `allow-unsigned-executable-memory`, and `disable-library-validation` exclusively to the Bun (`opencorvus`) and bundled Node.js (`browser-runtime-node/node`) hosts while keeping `OpenCorvus.app`, helper binaries, and `.node`/`.dylib` libraries under clean Hardened Runtime. Added per-slice XML entitlement verification (`codesign --display --entitlements - --xml`) and moved Overlay, CLI, and archive runtime smoke/first-run checks to execute after macOS signing.
+- **Backend Contract Hardening & OpenAPI 3.1.1 / SDK / Bilingual Docs Sync**: Unified rewind preview eligibility reporting (distinguishing external disk changes and incomplete backups via `skippedFiles`, `partial`, and `coverageIncomplete`), tightened optional JSON request bodies and absolute project directory validation, converged `code_intel` onto a Draft-7-compatible discriminated-union schema, added scheduled-automation provider deletion guards (`409 ProviderInUseByAutomationError`) and MCP resource template discovery, and synchronized OpenAPI 3.1.1, the JavaScript SDK, and bilingual API reference documentation.
+
+#### Fixed
+
+- **Fixed macOS 0.3.16 Startup Crash**: Resolved the missing Hardened Runtime engine entitlements that disabled JIT and caused `ReferenceError: SharedArrayBuffer is not defined` on macOS startup, as well as Library Validation rejections when `dlopen()` loaded bundled `.node`/`.dylib` native addons under ad-hoc signing.
+- **Core Runtime, Recovery & Tooling Stability (Rounds 23–26 & 39–48)**: Fixed cold-crash recovery for pending standalone `question` tools, Mission child-Task failure projection and archive/restore/stop idempotency boundaries, queued Task model isolation, deleted-session and Rollout import guards, rejected-compaction transcript isolation and `ContextOverflowError` round-tripping, policy-hook continuous-goal block persistence, embedded TypeScript diagnostic invalidation and UTF-16/UTF-8 file reading, `webfetch` nested/merged HTML table extraction, blank channel/Gateway destination validation, ACP persisted model/variant and session-scoped MCP validation, and CLI unknown-argument normalization.
+- **Desktop Workbench Bilingual, Zoom & Split-Pane Fixes**: Fixed shared SSE exponential backoff and offline recovery, `enabled_providers` whitelist projection, focus retention and `Escape` return-focus across Side Chat, Command Palette, Quick Open, Archive, Settings, Providers, Skill Market, Mailbox, Mission Board, and Automations, and resolved clipping, overlap, and keyboard navigation regressions across CSV, XLSX, DOCX, PDF, PPTX, Markdown, Diff, candlestick charts, Timeline, SVG lightboxes, and split terminals at `100%`–`150%` zoom.
+
 ## 0.3.16 - 2026-12-30
 
 ### zh-CN
