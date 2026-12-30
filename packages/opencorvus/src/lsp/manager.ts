@@ -598,38 +598,38 @@ async function queryCodeIntelligence(input: {
   if (!client) {
     if (spec) throw unavailableServer(absPath)
     if (canUseEmbeddedTs(absPath)) {
-      if (input.action === "hover" || input.action === "definition") {
-        registerWorkspaceForInstanceCleanup(input.workspaceRoot)
-        await stat(absPath)
-        input.signal?.throwIfAborted()
-        const canonicalAbsPath = (() => {
-          try {
-            return realpathSync.native(absPath)
-          } catch {
-            return absPath
-          }
-        })()
-        const oneBasedLine = Math.max(1, input.line ?? 1)
-        const oneBasedChar = Math.max(1, input.character ?? 1)
-        if (input.action === "hover") {
-          const hit = scripts.hover(
-            input.workspaceRoot,
-            canonicalAbsPath,
-            oneBasedLine,
-            oneBasedChar,
-            undefined,
-            embeddedTsIdle,
-          )
-          return {
-            serverID: EMBEDDED_TYPESCRIPT_SERVER_ID,
-            result: hit.found
-              ? {
-                  contents: { kind: "markdown", value: hit.contents ?? "" },
-                  ...(hit.range ? { range: toWireRange(hit.range) } : {}),
-                }
-              : null,
-          }
+      registerWorkspaceForInstanceCleanup(input.workspaceRoot)
+      await stat(absPath)
+      input.signal?.throwIfAborted()
+      const canonicalAbsPath = (() => {
+        try {
+          return realpathSync.native(absPath)
+        } catch {
+          return absPath
         }
+      })()
+      const oneBasedLine = Math.max(1, input.line ?? 1)
+      const oneBasedChar = Math.max(1, input.character ?? 1)
+      if (input.action === "hover") {
+        const hit = scripts.hover(
+          input.workspaceRoot,
+          canonicalAbsPath,
+          oneBasedLine,
+          oneBasedChar,
+          undefined,
+          embeddedTsIdle,
+        )
+        return {
+          serverID: EMBEDDED_TYPESCRIPT_SERVER_ID,
+          result: hit.found
+            ? {
+                contents: { kind: "markdown", value: hit.contents ?? "" },
+                ...(hit.range ? { range: toWireRange(hit.range) } : {}),
+              }
+            : null,
+        }
+      }
+      if (input.action === "definition") {
         const locations = scripts.definition(
           input.workspaceRoot,
           canonicalAbsPath,
@@ -646,9 +646,28 @@ async function queryCodeIntelligence(input: {
           })),
         }
       }
-      throw new Error(
-        `Embedded TypeScript service supports diagnostics, hover, definition, and workspace_symbols for '${path.basename(absPath)}'; configure an external language server for '${input.action}'.`,
-      )
+      if (input.action === "references") {
+        const locations = scripts.references(
+          input.workspaceRoot,
+          canonicalAbsPath,
+          oneBasedLine,
+          oneBasedChar,
+          undefined,
+          embeddedTsIdle,
+        )
+        return {
+          serverID: EMBEDDED_TYPESCRIPT_SERVER_ID,
+          result: locations.map((loc) => ({
+            uri: filePathToUri(path.resolve(input.workspaceRoot, loc.path)),
+            range: toWireRange(loc),
+          })),
+        }
+      }
+      const symbols = scripts.documentSymbols(input.workspaceRoot, canonicalAbsPath, undefined, embeddedTsIdle)
+      return {
+        serverID: EMBEDDED_TYPESCRIPT_SERVER_ID,
+        result: symbols,
+      }
     }
     throw unavailableServer(absPath)
   }

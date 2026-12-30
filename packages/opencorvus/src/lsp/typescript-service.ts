@@ -436,6 +436,48 @@ function createWorkspace(
     return { source, offset: Math.min(source.getLineEndOfPosition(start), start + character - 1) }
   }
 
+  function ensureWorkspaceFiles() {
+    if (configFile) {
+      const discovered = discoverProjectFiles()
+      const currentKeys = new Set(files.map(fileKey))
+      let changed = false
+      const next = files.filter((candidate) => {
+        if (ts.sys.fileExists(candidate)) return true
+        changed = true
+        return false
+      })
+      for (const candidate of discovered) {
+        if (next.length >= maxFiles) break
+        const key = fileKey(candidate)
+        if (!currentKeys.has(key)) {
+          currentKeys.add(key)
+          next.push(candidate)
+          changed = true
+        }
+      }
+      if (changed) {
+        files = next
+        projectVersion += 1
+      }
+      return
+    }
+    const discovered = discoverProjectFiles()
+    const seen = new Map<string, string>()
+    for (const candidate of [...files, ...discovered]) {
+      if (seen.size >= maxFiles) break
+      if (!ts.sys.fileExists(candidate)) continue
+      const key = fileKey(candidate)
+      if (!seen.has(key)) seen.set(key, candidate)
+    }
+    const next = [...seen.values()]
+    const prevSignature = files.map(fileKey).join("\0")
+    const nextSignature = next.map(fileKey).join("\0")
+    if (prevSignature !== nextSignature) {
+      files = next
+      projectVersion += 1
+    }
+  }
+
   return {
     owner: Filesystem.normalizeForCompare(root),
     configFile,
@@ -443,6 +485,7 @@ function createWorkspace(
     configVersion,
     service,
     prepare,
+    ensureWorkspaceFiles,
     diagnostics,
     position,
     projectFiles: discoverProjectFiles,
@@ -570,7 +613,69 @@ export function definition(root: string, file: string, line: number, character: 
 }
 
 export function references(root: string, file: string, line: number, character: number, content?: string, idle?: number) {
+  const project = workspace(root, idle, file)
+  project.ensureWorkspaceFiles()
   return navigation("getReferencesAtPosition", root, file, line, character, content, idle)
+}
+
+export type EmbeddedDocumentSymbol = {
+  name: string
+  kind: number
+  range: { start: { line: number; character: number }; end: { line: number; character: number } }
+  selectionRange: { start: { line: number; character: number }; end: { line: number; character: number } }
+  children?: EmbeddedDocumentSymbol[]
+}
+
+function toZeroBasedSpan(source: ts.SourceFile, textSpan: ts.TextSpan) {
+  const r = span(source, textSpan.start, textSpan.length)
+  return {
+    start: { line: Math.max(0, r.line - 1), character: Math.max(0, r.character - 1) },
+    end: { line: Math.max(0, r.endLine - 1), character: Math.max(0, r.endCharacter - 1) },
+  }
+}
+
+function convertNavigationTree(source: ts.SourceFile, node: ts.NavigationTree): EmbeddedDocumentSymbol | undefined {
+  const fullSpan = node.spans[0]
+  if (!fullSpan) return undefined
+  const nameSpan = node.nameSpan ?? fullSpan
+  const range = toZeroBasedSpan(source, fullSpan)
+  const selectionRange = toZeroBasedSpan(source, nameSpan)
+  const children = (node.childItems ?? [])
+    .map((child) => convertNavigationTree(source, child))
+    .filter((item): item is EmbeddedDocumentSymbol => item !== undefined)
+  return {
+    name: node.text,
+    kind: scriptElementKindToLspSymbolKind(node.kind),
+    range,
+    selectionRange,
+    ...(children.length > 0 ? { children } : {}),
+  }
+}
+
+export function documentSymbols(
+  root: string,
+  file: string,
+  content?: string,
+  idle?: number,
+): EmbeddedDocumentSymbol[] {
+  const project = workspace(root, idle, file)
+  const canonical = project.prepare(file, content)
+  const source = project.service.getProgram()?.getSourceFile(canonical)
+  if (!source) return []
+  const tree = project.service.getNavigationTree(canonical)
+  if (!tree) return []
+  const isSyntheticRoot =
+    tree.kind === ts.ScriptElementKind.scriptElement ||
+    tree.kind === ts.ScriptElementKind.moduleElement ||
+    tree.text === "<global>" ||
+    tree.text === "<module>"
+  if (isSyntheticRoot) {
+    return (tree.childItems ?? [])
+      .map((child) => convertNavigationTree(source, child))
+      .filter((item): item is EmbeddedDocumentSymbol => item !== undefined)
+  }
+  const single = convertNavigationTree(source, tree)
+  return single ? [single] : []
 }
 
 function scriptElementKindToLspSymbolKind(kind: ts.ScriptElementKind): number {
@@ -609,6 +714,7 @@ function scriptElementKindToLspSymbolKind(kind: ts.ScriptElementKind): number {
 
 export function workspaceSymbols(root: string, query: string, file?: string, idle?: number) {
   const project = workspace(root, idle, file)
+  project.ensureWorkspaceFiles()
   if (file) project.prepare(file)
   const items = project.service.getNavigateToItems(query, 100, undefined, false)
   const program = project.service.getProgram()

@@ -422,7 +422,7 @@ describe("Round 23 Slices EM-EO single-source remediation contracts", () => {
         filePath: "src/math.ts",
         query: "addNumbers",
       })
-      expect(sym.serverID).toBe("typescript")
+      expect(sym.serverID).toBe("ts")
       expect(Array.isArray(sym.result)).toBe(true)
       expect((sym.result as Array<{ name: string }>).some((item) => item.name === "addNumbers")).toBe(true)
     } finally {

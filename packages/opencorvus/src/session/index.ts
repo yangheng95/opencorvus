@@ -621,6 +621,19 @@ export namespace Session {
               })
             }
           }
+          if (info.copySources) {
+            const localPartIDs = new Set(parts.map((part) => part.id))
+            for (const [copyIndex, entry] of info.copySources.entries()) {
+              if (!("partID" in entry)) continue
+              if (!localPartIDs.has(entry.partID)) {
+                ctx.addIssue({
+                  code: "custom",
+                  path: [index, "info", "copySources", copyIndex, "partID"],
+                  message: `Copied Part ${entry.partID} does not belong to message ${info.id}`,
+                })
+              }
+            }
+          }
         }
       }),
       attachments: z.array(SessionSnapshotAttachment).optional(),

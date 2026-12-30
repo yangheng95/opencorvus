@@ -12,6 +12,10 @@ import { cmd } from "./cmd"
 import { EOL } from "os"
 import { Identifier } from "../../id/id"
 import { requireTimelineEntityOrderKey, timelineOrderKey } from "../../timeline/order"
+import { AssistantDiagnostics } from "../../session/assistant-diagnostics"
+import { bindImportedAttachmentLocators } from "../../session/attachment-index"
+import { CompactionHandoff } from "../../session/compaction-handoff"
+import { copiedMcpAppMetadata } from "../../interactive-artifact/copy"
 
 type SessionSnapshot = Awaited<ReturnType<typeof readSessionImportFile>>
 
@@ -209,6 +213,14 @@ export function remapSessionSnapshotIDs(snapshot: SessionSnapshot): SessionSnaps
   const messages = snapshot.messages.map((entry) => {
     const newMessageID = messageIDMap.get(entry.info.id)!
     const infoTime = entry.info.time.created
+    const localPartIDs = new Set(entry.parts.map((part) => part.id))
+    const remappedCopySources = entry.info.copySources?.map((source) => {
+      if ("field" in source) return source
+      if (!localPartIDs.has(source.partID)) {
+        throw new Error(`Copied Part ${source.partID} is outside Message ${entry.info.id}`)
+      }
+      return { ...source, partID: partIDMap.get(source.partID)! }
+    })
     const remappedParentID =
       entry.info.role === "assistant" && entry.info.parentID
         ? (messageIDMap.get(entry.info.parentID) ?? entry.info.parentID)
@@ -220,28 +232,68 @@ export function remapSessionSnapshotIDs(snapshot: SessionSnapshot): SessionSnaps
           id: newMessageID,
         })
       : timelineOrderKey({ domain: "message", time: infoTime, id: newMessageID })
+    const remapUserExtra = (user: Extract<typeof entry.info, { role: "user" }>) => {
+      const extra = user.extra
+      if (!extra || typeof extra !== "object") return extra
+      let changed = false
+      const nextExtra: Record<string, unknown> = { ...extra }
+      const enforcement = extra.structured_output_enforcement
+      if (user.author === "orchestrator" && enforcement) {
+        nextExtra.structured_output_enforcement = {
+          ...enforcement,
+          origin_user_message_id:
+            messageIDMap.get(enforcement.origin_user_message_id) ?? enforcement.origin_user_message_id,
+          previous_assistant_id:
+            messageIDMap.get(enforcement.previous_assistant_id) ?? enforcement.previous_assistant_id,
+        }
+        changed = true
+      }
+      const stopHook = extra.stop_hook
+      if (user.author === "hook" && stopHook) {
+        nextExtra.stop_hook = {
+          ...stopHook,
+          origin_user_message_id: messageIDMap.get(stopHook.origin_user_message_id) ?? stopHook.origin_user_message_id,
+          blocked_message_id: messageIDMap.get(stopHook.blocked_message_id) ?? stopHook.blocked_message_id,
+        }
+        changed = true
+      }
+      if (
+        user.author === "mcp_app" &&
+        typeof extra.sourceArtifactID === "string" &&
+        artifactIDMap.has(extra.sourceArtifactID)
+      ) {
+        nextExtra.sourceArtifactID = artifactIDMap.get(extra.sourceArtifactID)!
+        changed = true
+      }
+      return changed ? (nextExtra as typeof extra) : extra
+    }
     const remappedInfo =
       entry.info.role === "assistant"
         ? {
-            ...entry.info,
-            id: newMessageID,
-            sessionID: newSessionID,
-            parentID: remappedParentID!,
-            ...(Array.isArray(entry.info.acceptedInputMessageIDs)
-              ? {
-                  acceptedInputMessageIDs: entry.info.acceptedInputMessageIDs.map(
-                    (id) => messageIDMap.get(id) ?? id,
-                  ),
-                }
-              : {}),
+            ...AssistantDiagnostics.rebind(entry.info, {
+              sessionID: newSessionID,
+              messageID: newMessageID,
+              parentID: remappedParentID!,
+              acceptedInputMessageIDs: Array.isArray(entry.info.acceptedInputMessageIDs)
+                ? entry.info.acceptedInputMessageIDs.map((id) => messageIDMap.get(id) ?? id)
+                : undefined,
+            }),
+            ...(remappedCopySources !== undefined ? { copySources: remappedCopySources } : {}),
             orderKey: infoOrderKey,
           }
         : {
             ...entry.info,
             id: newMessageID,
             sessionID: newSessionID,
+            ...(entry.info.extra !== undefined ? { extra: remapUserExtra(entry.info) } : {}),
+            ...(remappedCopySources !== undefined ? { copySources: remappedCopySources } : {}),
             orderKey: infoOrderKey,
           }
+    const isCompactionCheckpoint =
+      entry.info.role === "assistant" &&
+      entry.info.time.completed !== undefined &&
+      CompactionHandoff.isValidSummaryMessage(entry.info) &&
+      entry.parts.some((part) => part.type === "compaction")
     const parts = entry.parts.map((part) => {
       const newPartID = partIDMap.get(part.id) ?? Identifier.ascending("part")
       const partOrderKey = part.orderKey
@@ -255,6 +307,19 @@ export function remapSessionSnapshotIDs(snapshot: SessionSnapshot): SessionSnaps
         "toolPartID" in part && typeof part.toolPartID === "string"
           ? { toolPartID: partIDMap.get(part.toolPartID) ?? part.toolPartID }
           : {}
+      if (part.type === "text") {
+        const nextText = {
+          ...part,
+          ...remappedToolPartID,
+          id: newPartID,
+          sessionID: newSessionID,
+          messageID: newMessageID,
+          ...(part.metadata !== undefined ? { metadata: copiedMcpAppMetadata({ ...part.metadata }, artifactIDMap) } : {}),
+          ...(partOrderKey ? { orderKey: partOrderKey } : {}),
+        }
+        if (isCompactionCheckpoint) bindImportedAttachmentLocators(nextText, partIDMap)
+        return nextText
+      }
       if (part.type === "interactive-artifact") {
         return {
           ...part,
@@ -398,8 +463,8 @@ export async function importSessionFromFile(
               file,
               sessionID: exportData.info.id,
               message: local(
-                `Session ${exportData.info.id} is being deleted or has been deleted, so ${file} cannot be reimported under that permanently fenced ID. \`opencorvus import\` preserves the snapshot's original session ID and has no remap option; to transfer history under a new session ID, import a previously exported JSONL rollout (\`opencorvus session rollout <sessionID>\`) into an empty session with \`opencorvus session import-rollout\`.`,
-                `会话 ${exportData.info.id} 正在删除或已被删除，该会话标识已被永久封禁，无法重新导入 ${file}。\`opencorvus import\` 会保留快照中的原始会话标识且不支持重映射；如需在新会话标识下迁移历史，请将此前通过 \`opencorvus session rollout <sessionID>\` 导出的 JSONL 会话记录使用 \`opencorvus session import-rollout\` 导入到一个空会话。`,
+                `Session ${exportData.info.id} is being deleted or has been deleted, so ${file} cannot be reimported under that permanently fenced ID. Re-run with \`opencorvus import ${file} --new-id\` to import this snapshot under a fresh session ID, or import a previously exported JSONL rollout (\`opencorvus session rollout <sessionID>\`) into an empty session with \`opencorvus session import-rollout\`.`,
+                `会话 ${exportData.info.id} 正在删除或已被删除，该会话标识已被永久封禁，无法以原标识重新导入 ${file}。请使用 \`opencorvus import ${file} --new-id\` 分配新的会话标识重新导入快照，或将此前通过 \`opencorvus session rollout <sessionID>\` 导出的 JSONL 会话记录使用 \`opencorvus session import-rollout\` 导入到一个空会话。`,
               ),
             },
             { cause: error },
