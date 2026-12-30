@@ -333,6 +333,32 @@ export function createMissionBoardModel(props: MissionBoardProps) {
   }
 
   let lastRevealFilterKey = ""
+  const scheduleBoardLaneReveal = (currentLayout: ReturnType<typeof layout>, query: string, project: string) => {
+    if (searchRevealFrame !== undefined) cancelAnimationFrame(searchRevealFrame)
+    searchRevealFrame = undefined
+    if (currentLayout !== "board" || !filtersActive() || visibleMissions().length === 0) return
+    const firstLane = () => MISSION_BOARD_LANES.find(lane => laneMissions(lane).length > 0)
+    const firstMatchLane = firstLane()
+    if (!firstMatchLane) return
+    searchRevealFrame = requestAnimationFrame(() => {
+      searchRevealFrame = undefined
+      if (!mounted || !lanesElement?.isConnected || layout() !== currentLayout || search() !== query ||
+          selectedProjectKey() !== project || firstLane() !== firstMatchLane) return
+      const active = lanesElement.ownerDocument.activeElement
+      if (active instanceof HTMLElement && lanesElement.contains(active) && active.closest('[data-ui="mission-board-card"]')) {
+        return
+      }
+      const heading = laneHeadings[firstMatchLane]
+      const laneElement = heading?.closest<HTMLElement>(".mission-board-lane")
+      if (!laneElement || !lanesElement.contains(laneElement)) return
+      if (lanesElement.scrollWidth <= lanesElement.clientWidth) return
+      const viewportRect = lanesElement.getBoundingClientRect()
+      const laneRect = laneElement.getBoundingClientRect()
+      if (laneRect.left < viewportRect.left || laneRect.right > viewportRect.right) {
+        lanesElement.scrollLeft = Math.max(0, laneRect.left - viewportRect.left + lanesElement.scrollLeft)
+      }
+    })
+  }
   createEffect(
     on([layout, search, selectedProjectKey, visibleMissions], ([currentLayout, query, project, missions]) => {
       if (searchRevealFrame !== undefined) cancelAnimationFrame(searchRevealFrame)
@@ -341,29 +367,19 @@ export function createMissionBoardModel(props: MissionBoardProps) {
       const filterChanged = filterKey !== lastRevealFilterKey
       lastRevealFilterKey = filterKey
       if (!filterChanged || currentLayout !== "board" || !filtersActive() || missions.length === 0) return
-      const firstLane = () => MISSION_BOARD_LANES.find(lane => laneMissions(lane).length > 0)
-      const firstMatchLane = firstLane()
-      if (!firstMatchLane) return
-      searchRevealFrame = requestAnimationFrame(() => {
-        searchRevealFrame = undefined
-        if (!mounted || !lanesElement?.isConnected || layout() !== currentLayout || search() !== query ||
-            selectedProjectKey() !== project || firstLane() !== firstMatchLane) return
-        const active = lanesElement.ownerDocument.activeElement
-        if (active instanceof HTMLElement && lanesElement.contains(active) && active.closest('[data-ui="mission-board-card"]')) {
-          return
-        }
-        const heading = laneHeadings[firstMatchLane]
-        const laneElement = heading?.closest<HTMLElement>(".mission-board-lane")
-        if (!laneElement || !lanesElement.contains(laneElement)) return
-        if (lanesElement.scrollWidth <= lanesElement.clientWidth) return
-        const viewportRect = lanesElement.getBoundingClientRect()
-        const laneRect = laneElement.getBoundingClientRect()
-        if (laneRect.left < viewportRect.left || laneRect.right > viewportRect.right) {
-          lanesElement.scrollLeft = Math.max(0, laneRect.left - viewportRect.left + lanesElement.scrollLeft)
-        }
-      })
+      scheduleBoardLaneReveal(currentLayout, query, project)
     }, { defer: true }),
   )
+  createEffect(() => {
+    if (layout() !== "board" || !filtersActive() || visibleMissions().length === 0) return
+    const el = lanesElement
+    if (!el) return
+    const ro = new ResizeObserver(() => {
+      scheduleBoardLaneReveal(layout(), search(), selectedProjectKey())
+    })
+    ro.observe(el)
+    onCleanup(() => ro.disconnect())
+  })
 
   function jumpToLane(lane: MissionBoardLane): void {
     const heading = laneHeadings[lane]

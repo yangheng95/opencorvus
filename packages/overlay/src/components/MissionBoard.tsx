@@ -277,12 +277,24 @@ export function MissionBoard(props: MissionBoardProps) {
         onKeyDown={searchNavigation.handleResultKeyDown}
         resetFilters={resetFilters} openCreateDialog={openCreateDialog}
         onOpenMission={props.onOpenMission} onOpenTask={props.onOpenTask}
-        onDispatch={dispatchMission} onEdit={setEditingDraft} onDelete={deleteMission}
+        onDispatch={dispatchMission}
+        onEdit={(draft) => {
+          const active = document.activeElement
+          ;(refs as { editReturnFocus?: HTMLElement | null }).editReturnFocus =
+            active instanceof HTMLElement ? active : null
+          setEditingDraft(draft)
+        }}
+        onDelete={deleteMission}
       />
       <MissionDraftEditDialog
         target={editingDraft()}
         displayTitle={editingDraft() ? missionDisplayTitle(editingDraft()!) : undefined}
         projectLabel={editingDraftProjectLabel()}
+        returnFocusTarget={() => {
+          const opener = (refs as { editReturnFocus?: HTMLElement | null }).editReturnFocus
+          if (opener?.isConnected) return opener
+          return refs.searchInput?.isConnected ? refs.searchInput : null
+        }}
         onClose={() => setEditingDraft(null)}
         onSave={saveDraftEdit}
       />

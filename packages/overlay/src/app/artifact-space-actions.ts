@@ -59,7 +59,15 @@ export function openArtifactSpace(intent?: ArtifactSpaceNavigationIntent): void 
     if (rsiDockExpanded()) setRsiDockExpanded(false)
     setPrimaryWorkspaceSurface("space")
   })
-  queueMicrotask(() => document.getElementById("artifactSpaceTitle")?.focus())
+  queueMicrotask(() => {
+    const title = document.getElementById("artifactSpaceTitle")
+    if (title && title.getClientRects().length > 0) {
+      title.focus()
+    } else {
+      const expandButton = document.querySelector<HTMLElement>('[data-ui="space-inspector-expand"]')
+      expandButton?.focus({ preventScroll: true })
+    }
+  })
 }
 
 function focusArchivedConversationFallback(): void {
@@ -169,6 +177,7 @@ async function navigateToArtifact(item: ArtifactSpaceItem) {
   if (producer && producer !== root) {
     const child = await apiJson<{
       id: string
+      kind?: string
       parentID?: string
       sideChatSourceSessionID?: string
       metadata?: { sideChat?: { sourceSessionID?: string } }
@@ -178,6 +187,8 @@ async function navigateToArtifact(item: ArtifactSpaceItem) {
     if (sideSource === root) {
       surface = "side-chat"
       requestSideChat(undefined, undefined, undefined, producer)
+    } else if (child.kind === "orchestrator" || child.kind === "mission") {
+      surface = "main"
     } else if (child.parentID) {
       surface = "subagent"
       openSubagentConversation(producer)

@@ -535,6 +535,13 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
       }
       await reload(true)
       if (!owns(owner)) return
+      if (selectedID() === item.id && !(activeBefore && canvas?.contains(activeBefore))) {
+        window.requestAnimationFrame(() => {
+          if (!owns(owner) || selectedID() !== item.id || !canvas?.isConnected) return
+          const card = canvas.querySelector<HTMLElement>(`[data-entry-id="${CSS.escape(item.id)}"], [aria-selected="true"]`)
+          card?.scrollIntoView({ block: "nearest" })
+        })
+      }
       const reconciled = reconcileGallerySelectionAfterReload({
         selectedID: selectedID(),
         selectionOrigin,

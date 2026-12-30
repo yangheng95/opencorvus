@@ -350,7 +350,13 @@ export function WorkspaceTablePreview(props: {
       let deleted = false
       const resolveDeleteReturnTarget = () => {
         if (!region?.isConnected) return null
-        if (!deleted) return triggerButton?.isConnected ? triggerButton : null
+        if (!deleted) {
+          if (triggerButton?.isConnected) {
+            revealCell(region, triggerButton.closest("td") ?? triggerButton)
+            return triggerButton
+          }
+          return null
+        }
         const remaining = visibleDeleteButtons()
         const target = remaining[Math.min(deletedRowIndex, remaining.length - 1)]
         if (target?.isConnected) {
@@ -481,6 +487,13 @@ export function WorkspaceTablePreview(props: {
       class="file-editor-table-preview"
       data-editing={editing() ? "true" : undefined}
       onFocusIn={(event) => {
+        if (
+          event.target instanceof HTMLButtonElement &&
+          event.target.matches('button[data-ui="table-delete-row"]') &&
+          previewRef?.contains(event.target)
+        ) {
+          revealCell(previewRef, event.target.closest("td") ?? event.target)
+        }
         const td =
           event.target instanceof Element
             ? event.target.closest<HTMLElement>("td[data-source-record][data-column][tabindex]")

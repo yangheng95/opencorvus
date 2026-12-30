@@ -838,6 +838,7 @@ export function createOfficePreview(props: {
     }
     revealFrame = window.requestAnimationFrame(step)
   }
+  let activeSpreadsheetMatchRef: { ref: string; revision: number } | undefined
   const zoom = async (operation: "zoomIn" | "zoomOut" | "width" | "page") => {
     const active = viewer
     if (!active) return
@@ -848,6 +849,17 @@ export function createOfficePreview(props: {
       } else {
         setFit(undefined)
         await active[operation]()
+      }
+      const saved = activeSpreadsheetMatchRef
+      if (saved && saved.revision === searchRevision && viewer === active) {
+        const scrollToCell = (active as { scrollToCell?: (ref: string, opts?: { align?: string }) => unknown }).scrollToCell
+        if (typeof scrollToCell === "function") {
+          window.requestAnimationFrame(() => {
+            if (viewer === active && activeSpreadsheetMatchRef?.revision === searchRevision) {
+              void scrollToCell.call(active, saved.ref, { align: "nearest" })
+            }
+          })
+        }
       }
     } catch (cause) {
       if (viewer === active) setError(cause)
@@ -883,6 +895,10 @@ export function createOfficePreview(props: {
           const first = matches.length ? await active.findNext() : null
           if (revision !== searchRevision) return
           if (first && "page" in first.location) setIndex(first.location.page)
+          activeSpreadsheetMatchRef =
+            first && "ref" in first.location && typeof (first.location as { ref?: unknown }).ref === "string"
+              ? { ref: (first.location as { ref: string }).ref, revision }
+              : undefined
           setResult({ current: first ? first.matchIndex + 1 : 0, total: matches.length })
           if (first) {
             revealStage()
@@ -902,6 +918,10 @@ export function createOfficePreview(props: {
       const match = await (previous ? viewer.findPrev() : viewer.findNext())
       if (match && revision === searchRevision) {
         if ("page" in match.location) setIndex(match.location.page)
+        activeSpreadsheetMatchRef =
+          "ref" in match.location && typeof (match.location as { ref?: unknown }).ref === "string"
+            ? { ref: (match.location as { ref: string }).ref, revision }
+            : undefined
         setResult((r) => r && { ...r, current: match.matchIndex + 1 })
         revealStage()
         if ("page" in match.location) revealDocxMatch(match.location.page, revision)
