@@ -17762,10 +17762,13 @@
           },
           "variables": {
             "additionalProperties": {
+              "pattern": "^[^\\u0000]*$",
               "type": "string"
             },
             "description": "Environment variables for Bash and session shell commands",
             "propertyNames": {
+              "minLength": 1,
+              "pattern": "^[^\\u0000=]+$",
               "type": "string"
             },
             "type": "object"
