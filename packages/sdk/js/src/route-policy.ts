@@ -82,8 +82,8 @@ export function isTaskRecordReadRoute(routePath: string, method?: string): boole
 }
 
 const OPTIONAL_DIRECTORY_GLOBAL_GET_ROUTES = [
-  /^\/gateway\/rsi\/(?:asset|conversations|generation\/diff|generations|overview|skills)$/,
-  /^\/global\/rsi\/(?:asset|conversations|generation\/diff|generations|overview|skills)$/,
+  /^\/gateway\/rsi\/(?:asset|conversations|events|generation\/diff|generations|logs|overview|skills)$/,
+  /^\/global\/rsi\/(?:asset|conversations|events|generation\/diff|generations|logs|overview|skills)$/,
   /^\/global\/(?:composer-expert-squads|tasks|welcome-suggestions)$/,
   /^\/mission$/,
   /^\/session\/global$/,

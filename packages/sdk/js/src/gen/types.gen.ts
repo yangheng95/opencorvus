@@ -247,6 +247,14 @@ export type AttachmentReferencedError = {
 
 export type Auth = OAuth | ApiAuth | ExternalAuth | WellKnownAuth
 
+export type AuthInvalidProviderKeyError = {
+  data: {
+    message: string
+    providerID: string
+  }
+  name: "AuthInvalidProviderKeyError"
+}
+
 export type AuthReadError = {
   data: {
     message: string
@@ -6060,6 +6068,15 @@ export type ProjectGitDiscoveryError = {
   name: "ProjectGitDiscoveryError"
 }
 
+export type ProjectIgnorePolicyError = {
+  data: {
+    detail: string
+    message: string
+    root: string
+  }
+  name: "ProjectIgnorePolicyError"
+}
+
 export type ProjectIndexUnavailableError = {
   data: {
     hint?: string
@@ -10145,7 +10162,25 @@ export type AppAgentsErrors = {
   /**
    * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
    */
-  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NonCanonicalConfigFileError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigJsonError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigInvalidError"
+      }
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -10872,9 +10907,9 @@ export type AuthRemoveData = {
 
 export type AuthRemoveErrors = {
   /**
-   * Bad request
+   * Invalid provider key
    */
-  400: BadRequestError
+  400: BadRequestError | AuthInvalidProviderKeyError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -10883,6 +10918,15 @@ export type AuthRemoveErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Provider credential is still referenced by active scheduled automations
+   */
+  409: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "ProviderInUseByAutomationError"
+  }
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -10924,9 +10968,9 @@ export type AuthSetData = {
 
 export type AuthSetErrors = {
   /**
-   * Bad request
+   * Invalid auth credential request or provider key
    */
-  400: BadRequestError
+  400: BadRequestError | AuthInvalidProviderKeyError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -11180,9 +11224,9 @@ export type BrowserCloseErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   * Session or bound task is archived
    */
-  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  409: ArchivedSessionMutationError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -11249,9 +11293,9 @@ export type BrowserDevtoolsErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   * Session or bound task is archived
    */
-  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  409: ArchivedSessionMutationError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -11359,9 +11403,9 @@ export type BrowserDevtoolsClearErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   * Session or bound task is archived
    */
-  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  409: ArchivedSessionMutationError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -11431,9 +11475,9 @@ export type BrowserEvalErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   * Session or bound task is archived
    */
-  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  409: ArchivedSessionMutationError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -11574,9 +11618,9 @@ export type BrowserInputErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   * Session or bound task is archived
    */
-  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  409: ArchivedSessionMutationError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -11653,9 +11697,9 @@ export type BrowserInspectErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   * Session or bound task is archived
    */
-  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  409: ArchivedSessionMutationError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -11757,9 +11801,9 @@ export type BrowserReturnErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   * Session or bound task is archived
    */
-  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  409: ArchivedSessionMutationError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -11833,9 +11877,9 @@ export type BrowserScreenshotErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   * Session or bound task is archived
    */
-  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  409: ArchivedSessionMutationError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -11920,9 +11964,9 @@ export type BrowserStreamErrors = {
     name: "UnknownError"
   }
   /**
-   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   * Session or bound task is archived
    */
-  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  409: ArchivedSessionMutationError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -12006,9 +12050,9 @@ export type BrowserTabsErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   * Session or bound task is archived
    */
-  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  409: ArchivedSessionMutationError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -12090,9 +12134,9 @@ export type BrowserNewTabErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   * Session or bound task is archived
    */
-  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  409: ArchivedSessionMutationError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -12174,9 +12218,9 @@ export type BrowserAttachTabErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   * Session or bound task is archived
    */
-  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  409: ArchivedSessionMutationError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -12257,9 +12301,9 @@ export type BrowserCloseTabErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   * Session or bound task is archived
    */
-  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  409: ArchivedSessionMutationError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -12355,9 +12399,9 @@ export type BrowserSelectTabErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   * Session or bound task is archived
    */
-  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  409: ArchivedSessionMutationError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -12437,9 +12481,9 @@ export type BrowserTakeoverErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   * Session or bound task is archived
    */
-  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  409: ArchivedSessionMutationError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -12519,9 +12563,9 @@ export type BrowserViewportErrors = {
    */
   403: RequestOriginForbiddenError
   /**
-   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   * Session or bound task is archived
    */
-  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  409: ArchivedSessionMutationError | NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
   /**
    * Internal server error
    */
@@ -15595,6 +15639,28 @@ export type ConfigProvidersErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
+   */
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NonCanonicalConfigFileError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigJsonError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigInvalidError"
+      }
+  /**
    * Saved Provider credentials could not be observed safely
    */
   503: AuthReadError | PluginInitializationUnavailableError
@@ -15778,7 +15844,7 @@ export type ContinuousGoalUpdateData = {
     expectedRevision: string
     goalID: string
     reason: string
-    requestID: string
+    requestID?: string
     status: "active" | "paused" | "blocked" | "complete"
     tokenBudget?: number
     turnBudget?: number
@@ -15883,7 +15949,7 @@ export type ContinuousGoalUpdateResponse = ContinuousGoalUpdateResponses[keyof C
 export type ContinuousGoalCreateData = {
   body: {
     objective: string
-    requestID: string
+    requestID?: string
     tokenBudget?: number
     turnBudget?: number
   }
@@ -17872,7 +17938,25 @@ export type ExpertSquadCatalogErrors = {
   /**
    * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
    */
-  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NonCanonicalConfigFileError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigJsonError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigInvalidError"
+      }
   /**
    * Internal server error
    */
@@ -21920,10 +22004,11 @@ export type FindFilesData = {
 
 export type FindFilesErrors = {
   /**
-   * Bad request
+   * Invalid file search query or project ignore policy
    */
   400:
     | BadRequestError
+    | ProjectIgnorePolicyError
     | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
@@ -24134,6 +24219,7 @@ export type GatewayRsiEventsData = {
   body?: never
   path?: never
   query?: {
+    directory?: string
     /**
      * Exclusive forward cursor within [retainedFrom, highWatermark]; values above highWatermark return 400 invalid_request.
      */
@@ -24623,6 +24709,7 @@ export type GatewayRsiLogsData = {
   body?: never
   path?: never
   query?: {
+    directory?: string
     scope?: "global" | "project"
     projectID?: string
     beforeSeq?: number
@@ -27949,7 +28036,7 @@ export type GlobalProvidersRemoveErrors = {
   /**
    * Invalid provider removal or unresolved model reference after removal
    */
-  400: BadRequestError | ProviderModelNotFoundError
+  400: BadRequestError | ProviderModelNotFoundError | AuthInvalidProviderKeyError
   /**
    * Unauthorized when OPENCORVUS_SERVER_PASSWORD is configured
    */
@@ -29095,6 +29182,7 @@ export type GlobalRsiEventsData = {
   body?: never
   path?: never
   query?: {
+    directory?: string
     /**
      * Exclusive forward cursor within [retainedFrom, highWatermark]; values above highWatermark return 400 invalid_request.
      */
@@ -29583,6 +29671,7 @@ export type GlobalRsiLogsData = {
   body?: never
   path?: never
   query?: {
+    directory?: string
     scope?: "global" | "project"
     projectID?: string
     beforeSeq?: number
@@ -32931,6 +33020,15 @@ export type LspDefinitionErrors = {
    */
   403: RequestOriginForbiddenError
   /**
+   * Not found
+   */
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
+  /**
    * Internal server error
    */
   500: UnknownError
@@ -33005,6 +33103,15 @@ export type LspDiagnosticsErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Not found
+   */
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Internal server error
    */
@@ -33083,6 +33190,15 @@ export type LspHoverErrors = {
    * Forbidden when the request Origin header is not allowed
    */
   403: RequestOriginForbiddenError
+  /**
+   * Not found
+   */
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Internal server error
    */
@@ -33603,7 +33719,25 @@ export type McpStatusErrors = {
   /**
    * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
    */
-  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NonCanonicalConfigFileError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigJsonError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigInvalidError"
+      }
   /**
    * Plugin initialization temporarily unavailable
    */
@@ -39181,10 +39315,12 @@ export type ProviderRemoveData = {
 
 export type ProviderRemoveErrors = {
   /**
-   * Bad request
+   * Invalid provider removal or unresolved model reference after removal
    */
   400:
     | BadRequestError
+    | ProviderModelNotFoundError
+    | AuthInvalidProviderKeyError
     | InvalidDirectoryError
     | ProjectDirectoryIntegrityError
     | ProjectGitDiscoveryError
@@ -41253,7 +41389,7 @@ export type SessionUpdateErrors = {
     name: "NotFoundError"
   }
   /**
-   * Session update conflicts with Mission or Task lifecycle authority, terminal deletion fence, or incomplete archive cancellation
+   * Session update conflicts with Mission or Task lifecycle authority, archived immutability, terminal deletion fence, or incomplete archive cancellation
    */
   409:
     | {
@@ -41267,6 +41403,12 @@ export type SessionUpdateErrors = {
           [key: string]: unknown
         }
         name: "RootSessionExecutionAuthorityError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ArchivedSessionMutationError"
       }
     | {
         data: {
@@ -46710,7 +46852,25 @@ export type AppSkillsErrors = {
   /**
    * Non-canonical, syntactically invalid, or schema-invalid stored configuration file
    */
-  409: NonCanonicalConfigFileError | ConfigJsonError | ConfigInvalidError
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NonCanonicalConfigFileError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigJsonError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigInvalidError"
+      }
   /**
    * Plugin initialization temporarily unavailable
    */

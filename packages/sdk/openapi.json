@@ -917,6 +917,34 @@
           }
         ]
       },
+      "AuthInvalidProviderKeyError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "providerID": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "providerID",
+              "message"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "AuthInvalidProviderKeyError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "AuthReadError": {
         "additionalProperties": false,
         "properties": {
@@ -21933,6 +21961,38 @@
         ],
         "type": "object"
       },
+      "ProjectIgnorePolicyError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "detail": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "root": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "root",
+              "detail",
+              "message"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "ProjectIgnorePolicyError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "ProjectIndexUnavailableError": {
         "additionalProperties": false,
         "properties": {
@@ -36403,13 +36463,64 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "NonCanonicalConfigFileError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     },
                     {
-                      "$ref": "#/components/schemas/ConfigJsonError"
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigJsonError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     },
                     {
-                      "$ref": "#/components/schemas/ConfigInvalidError"
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigInvalidError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
                   ]
                 }
@@ -38230,11 +38341,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BadRequestError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthInvalidProviderKeyError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid provider key"
           },
           "401": {
             "content": {
@@ -38255,6 +38373,33 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "ProviderInUseByAutomationError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Provider credential is still referenced by active scheduled automations"
           },
           "503": {
             "content": {
@@ -38360,11 +38505,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BadRequestError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthInvalidProviderKeyError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid auth credential request or provider key"
           },
           "401": {
             "content": {
@@ -39031,6 +39183,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/ArchivedSessionMutationError"
+                    },
+                    {
                       "$ref": "#/components/schemas/NonCanonicalConfigFileError"
                     },
                     {
@@ -39043,7 +39198,7 @@
                 }
               }
             },
-            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+            "description": "Session or bound task is archived"
           },
           "500": {
             "content": {
@@ -39387,6 +39542,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/ArchivedSessionMutationError"
+                    },
+                    {
                       "$ref": "#/components/schemas/NonCanonicalConfigFileError"
                     },
                     {
@@ -39399,7 +39557,7 @@
                 }
               }
             },
-            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+            "description": "Session or bound task is archived"
           },
           "500": {
             "content": {
@@ -39583,6 +39741,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/ArchivedSessionMutationError"
+                    },
+                    {
                       "$ref": "#/components/schemas/NonCanonicalConfigFileError"
                     },
                     {
@@ -39595,7 +39756,7 @@
                 }
               }
             },
-            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+            "description": "Session or bound task is archived"
           },
           "500": {
             "content": {
@@ -39827,6 +39988,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/ArchivedSessionMutationError"
+                    },
+                    {
                       "$ref": "#/components/schemas/NonCanonicalConfigFileError"
                     },
                     {
@@ -39839,7 +40003,7 @@
                 }
               }
             },
-            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+            "description": "Session or bound task is archived"
           },
           "500": {
             "content": {
@@ -40324,6 +40488,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/ArchivedSessionMutationError"
+                    },
+                    {
                       "$ref": "#/components/schemas/NonCanonicalConfigFileError"
                     },
                     {
@@ -40336,7 +40503,7 @@
                 }
               }
             },
-            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+            "description": "Session or bound task is archived"
           },
           "500": {
             "content": {
@@ -40660,6 +40827,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/ArchivedSessionMutationError"
+                    },
+                    {
                       "$ref": "#/components/schemas/NonCanonicalConfigFileError"
                     },
                     {
@@ -40672,7 +40842,7 @@
                 }
               }
             },
-            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+            "description": "Session or bound task is archived"
           },
           "500": {
             "content": {
@@ -40843,6 +41013,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/ArchivedSessionMutationError"
+                    },
+                    {
                       "$ref": "#/components/schemas/NonCanonicalConfigFileError"
                     },
                     {
@@ -40855,7 +41028,7 @@
                 }
               }
             },
-            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+            "description": "Session or bound task is archived"
           },
           "500": {
             "content": {
@@ -41072,6 +41245,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/ArchivedSessionMutationError"
+                    },
+                    {
                       "$ref": "#/components/schemas/NonCanonicalConfigFileError"
                     },
                     {
@@ -41084,7 +41260,7 @@
                 }
               }
             },
-            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+            "description": "Session or bound task is archived"
           },
           "500": {
             "content": {
@@ -41342,6 +41518,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/ArchivedSessionMutationError"
+                    },
+                    {
                       "$ref": "#/components/schemas/NonCanonicalConfigFileError"
                     },
                     {
@@ -41354,7 +41533,7 @@
                 }
               }
             },
-            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+            "description": "Session or bound task is archived"
           },
           "500": {
             "content": {
@@ -41581,6 +41760,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/ArchivedSessionMutationError"
+                    },
+                    {
                       "$ref": "#/components/schemas/NonCanonicalConfigFileError"
                     },
                     {
@@ -41593,7 +41775,7 @@
                 }
               }
             },
-            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+            "description": "Session or bound task is archived"
           },
           "500": {
             "content": {
@@ -41834,6 +42016,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/ArchivedSessionMutationError"
+                    },
+                    {
                       "$ref": "#/components/schemas/NonCanonicalConfigFileError"
                     },
                     {
@@ -41846,7 +42031,7 @@
                 }
               }
             },
-            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+            "description": "Session or bound task is archived"
           },
           "500": {
             "content": {
@@ -42094,6 +42279,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/ArchivedSessionMutationError"
+                    },
+                    {
                       "$ref": "#/components/schemas/NonCanonicalConfigFileError"
                     },
                     {
@@ -42106,7 +42294,7 @@
                 }
               }
             },
-            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+            "description": "Session or bound task is archived"
           },
           "500": {
             "content": {
@@ -42413,6 +42601,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/ArchivedSessionMutationError"
+                    },
+                    {
                       "$ref": "#/components/schemas/NonCanonicalConfigFileError"
                     },
                     {
@@ -42425,7 +42616,7 @@
                 }
               }
             },
-            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+            "description": "Session or bound task is archived"
           },
           "500": {
             "content": {
@@ -42661,6 +42852,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/ArchivedSessionMutationError"
+                    },
+                    {
                       "$ref": "#/components/schemas/NonCanonicalConfigFileError"
                     },
                     {
@@ -42673,7 +42867,7 @@
                 }
               }
             },
-            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+            "description": "Session or bound task is archived"
           },
           "500": {
             "content": {
@@ -42844,6 +43038,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/ArchivedSessionMutationError"
+                    },
+                    {
                       "$ref": "#/components/schemas/NonCanonicalConfigFileError"
                     },
                     {
@@ -42856,7 +43053,7 @@
                 }
               }
             },
-            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+            "description": "Session or bound task is archived"
           },
           "500": {
             "content": {
@@ -43098,6 +43295,9 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "$ref": "#/components/schemas/ArchivedSessionMutationError"
+                    },
+                    {
                       "$ref": "#/components/schemas/NonCanonicalConfigFileError"
                     },
                     {
@@ -43110,7 +43310,7 @@
                 }
               }
             },
-            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+            "description": "Session or bound task is archived"
           },
           "500": {
             "content": {
@@ -50960,6 +51160,77 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "NonCanonicalConfigFileError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigJsonError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigInvalidError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Non-canonical, syntactically invalid, or schema-invalid stored configuration file"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -51320,7 +51591,7 @@
             "description": "Current Continuous Goal. Reaching a budget stops new automatic turns. Already accepted work can finish.",
             "headers": {
               "x-opencorvus-goal-owner-boundary": {
-                "description": "Present when the owner is unavailable, archived, cancelled, or a closed Mission.",
+                "description": "Present only while the owner is currently unavailable, archived, cancelled, or a closed Mission. A reopened Mission clears this header while retaining the historical pause reason in the goal body until explicitly resumed.",
                 "required": false,
                 "schema": {
                   "enum": [
@@ -51427,7 +51698,7 @@
         ]
       },
       "patch": {
-        "description": "Pause, explicitly resume, block, complete or change budgets using the current Continuous Goal ID and revision. Usage remains cumulative. Pausing stops new automatic turns until resumed. Completion ends the goal. In both cases already accepted work can finish and consume tokens.",
+        "description": "Pause, explicitly resume, block, complete or change budgets using the current Continuous Goal ID and revision. Usage remains cumulative. Supply requestID in JSON body or via Idempotency-Key / X-Request-Id header. Pausing stops new automatic turns until resumed. Completion ends the goal. In both cases already accepted work can finish and consume tokens.",
         "operationId": "continuousGoal.update",
         "parameters": [
           {
@@ -51526,7 +51797,6 @@
                   }
                 },
                 "required": [
-                  "requestID",
                   "goalID",
                   "expectedRevision",
                   "status",
@@ -51779,7 +52049,7 @@
         ]
       },
       "post": {
-        "description": "Use kind chat for standalone Chat and Work conversations. As with create_continuous_goal, creation requires explicit user authorization. The goal starts active and immediately triggers automatic continuation when eligible. Accepted automatic turns consume the turn budget. Token usage includes descendants. Pausing stops new automatic turns until resumed. Completion ends the goal. In both cases already accepted work can finish and consume tokens. Only one unresolved goal is allowed per execution scope. Reuse requestID for idempotent retries.",
+        "description": "Use kind chat for standalone Chat and Work conversations. As with create_continuous_goal, creation requires explicit user authorization. The goal starts active and immediately triggers automatic continuation when eligible. Accepted automatic turns consume the turn budget. Token usage includes descendants. Pausing stops new automatic turns until resumed. Completion ends the goal. In both cases already accepted work can finish and consume tokens. Only one unresolved goal is allowed per execution scope. Reuse requestID (in JSON body or Idempotency-Key / X-Request-Id header) for idempotent retries.",
         "operationId": "continuousGoal.create",
         "parameters": [
           {
@@ -51857,7 +52127,6 @@
                   }
                 },
                 "required": [
-                  "requestID",
                   "objective"
                 ],
                 "type": "object"
@@ -57315,13 +57584,64 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "NonCanonicalConfigFileError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     },
                     {
-                      "$ref": "#/components/schemas/ConfigJsonError"
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigJsonError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     },
                     {
-                      "$ref": "#/components/schemas/ConfigInvalidError"
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigInvalidError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
                   ]
                 }
@@ -68877,6 +69197,9 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "$ref": "#/components/schemas/ProjectIgnorePolicyError"
+                    },
+                    {
                       "$ref": "#/components/schemas/InvalidDirectoryError"
                     },
                     {
@@ -68892,7 +69215,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid file search query or project ignore policy"
           },
           "401": {
             "content": {
@@ -75097,6 +75420,13 @@
         "operationId": "gateway.rsi.events",
         "parameters": [
           {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Exclusive forward cursor within [retainedFrom, highWatermark]; values above highWatermark return 400 invalid_request.",
             "in": "query",
             "name": "after",
@@ -77117,6 +77447,13 @@
         "description": "Returns sanitized durable audit log records for all RSI evolutions, skill crystallizations, rollbacks, promotions, policy/settings updates, asset edits, and skill actions.",
         "operationId": "gateway.rsi.logs",
         "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "in": "query",
             "name": "scope",
@@ -79451,8 +79788,8 @@
                         "type": "boolean"
                       },
                       "cooldownHours": {
-                        "maximum": 9007199254740991,
-                        "minimum": -9007199254740991,
+                        "maximum": 720,
+                        "minimum": 0,
                         "type": "integer"
                       },
                       "dailyBudgetUsd": {
@@ -79488,13 +79825,13 @@
                         "type": "integer"
                       },
                       "minTriggerOccurrences": {
-                        "maximum": 9007199254740991,
-                        "minimum": -9007199254740991,
+                        "maximum": 1000,
+                        "minimum": 2,
                         "type": "integer"
                       },
                       "minTriggerSignals": {
-                        "maximum": 9007199254740991,
-                        "minimum": -9007199254740991,
+                        "maximum": 200,
+                        "minimum": 1,
                         "type": "integer"
                       },
                       "operationLimitUsd": {
@@ -79629,8 +79966,8 @@
                         "type": "boolean"
                       },
                       "cooldownHours": {
-                        "maximum": 9007199254740991,
-                        "minimum": -9007199254740991,
+                        "maximum": 720,
+                        "minimum": 0,
                         "type": "integer"
                       },
                       "dailyBudgetUsd": {
@@ -79666,13 +80003,13 @@
                         "type": "integer"
                       },
                       "minTriggerOccurrences": {
-                        "maximum": 9007199254740991,
-                        "minimum": -9007199254740991,
+                        "maximum": 1000,
+                        "minimum": 2,
                         "type": "integer"
                       },
                       "minTriggerSignals": {
-                        "maximum": 9007199254740991,
-                        "minimum": -9007199254740991,
+                        "maximum": 200,
+                        "minimum": 1,
                         "type": "integer"
                       },
                       "operationLimitUsd": {
@@ -87603,6 +87940,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/ProviderModelNotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthInvalidProviderKeyError"
                     }
                   ]
                 }
@@ -90743,6 +91083,13 @@
         "operationId": "global.rsi.events",
         "parameters": [
           {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Exclusive forward cursor within [retainedFrom, highWatermark]; values above highWatermark return 400 invalid_request.",
             "in": "query",
             "name": "after",
@@ -92763,6 +93110,13 @@
         "description": "Returns sanitized durable audit log records for all RSI evolutions, skill crystallizations, rollbacks, promotions, policy/settings updates, asset edits, and skill actions.",
         "operationId": "global.rsi.logs",
         "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "in": "query",
             "name": "scope",
@@ -95097,8 +95451,8 @@
                         "type": "boolean"
                       },
                       "cooldownHours": {
-                        "maximum": 9007199254740991,
-                        "minimum": -9007199254740991,
+                        "maximum": 720,
+                        "minimum": 0,
                         "type": "integer"
                       },
                       "dailyBudgetUsd": {
@@ -95134,13 +95488,13 @@
                         "type": "integer"
                       },
                       "minTriggerOccurrences": {
-                        "maximum": 9007199254740991,
-                        "minimum": -9007199254740991,
+                        "maximum": 1000,
+                        "minimum": 2,
                         "type": "integer"
                       },
                       "minTriggerSignals": {
-                        "maximum": 9007199254740991,
-                        "minimum": -9007199254740991,
+                        "maximum": 200,
+                        "minimum": 1,
                         "type": "integer"
                       },
                       "operationLimitUsd": {
@@ -95275,8 +95629,8 @@
                         "type": "boolean"
                       },
                       "cooldownHours": {
-                        "maximum": 9007199254740991,
-                        "minimum": -9007199254740991,
+                        "maximum": 720,
+                        "minimum": 0,
                         "type": "integer"
                       },
                       "dailyBudgetUsd": {
@@ -95312,13 +95666,13 @@
                         "type": "integer"
                       },
                       "minTriggerOccurrences": {
-                        "maximum": 9007199254740991,
-                        "minimum": -9007199254740991,
+                        "maximum": 1000,
+                        "minimum": 2,
                         "type": "integer"
                       },
                       "minTriggerSignals": {
-                        "maximum": 9007199254740991,
-                        "minimum": -9007199254740991,
+                        "maximum": 200,
+                        "minimum": 1,
                         "type": "integer"
                       },
                       "operationLimitUsd": {
@@ -103508,6 +103862,33 @@
             },
             "description": "Forbidden when the request Origin header is not allowed"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NotFoundError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not found"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -103699,6 +104080,33 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NotFoundError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not found"
           },
           "500": {
             "content": {
@@ -103899,6 +104307,33 @@
               }
             },
             "description": "Forbidden when the request Origin header is not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NotFoundError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not found"
           },
           "500": {
             "content": {
@@ -105297,13 +105732,64 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "NonCanonicalConfigFileError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     },
                     {
-                      "$ref": "#/components/schemas/ConfigJsonError"
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigJsonError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     },
                     {
-                      "$ref": "#/components/schemas/ConfigInvalidError"
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigInvalidError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
                   ]
                 }
@@ -120853,6 +121339,12 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "$ref": "#/components/schemas/ProviderModelNotFoundError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthInvalidProviderKeyError"
+                    },
+                    {
                       "$ref": "#/components/schemas/InvalidDirectoryError"
                     },
                     {
@@ -120868,7 +121360,7 @@
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid provider removal or unresolved model reference after removal"
           },
           "401": {
             "content": {
@@ -125921,6 +126413,26 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "ArchivedSessionMutationError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "SessionDeletionFenceError",
                           "type": "string"
                         }
@@ -125964,7 +126476,7 @@
                 }
               }
             },
-            "description": "Session update conflicts with Mission or Task lifecycle authority, terminal deletion fence, or incomplete archive cancellation"
+            "description": "Session update conflicts with Mission or Task lifecycle authority, archived immutability, terminal deletion fence, or incomplete archive cancellation"
           },
           "503": {
             "content": {
@@ -143401,13 +143913,64 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/NonCanonicalConfigFileError"
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "NonCanonicalConfigFileError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     },
                     {
-                      "$ref": "#/components/schemas/ConfigJsonError"
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigJsonError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     },
                     {
-                      "$ref": "#/components/schemas/ConfigInvalidError"
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigInvalidError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
                   ]
                 }

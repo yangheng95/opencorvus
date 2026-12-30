@@ -4012,7 +4012,7 @@ export class ContinuousGoal extends HeyApiClient {
   /**
    * Update continuous goal
    *
-   * Pause, explicitly resume, block, complete or change budgets using the current Continuous Goal ID and revision. Usage remains cumulative. Pausing stops new automatic turns until resumed. Completion ends the goal. In both cases already accepted work can finish and consume tokens.
+   * Pause, explicitly resume, block, complete or change budgets using the current Continuous Goal ID and revision. Usage remains cumulative. Supply requestID in JSON body or via Idempotency-Key / X-Request-Id header. Pausing stops new automatic turns until resumed. Completion ends the goal. In both cases already accepted work can finish and consume tokens.
    */
   public update<ThrowOnError extends boolean = false>(
     parameters: {
@@ -4023,7 +4023,7 @@ export class ContinuousGoal extends HeyApiClient {
       expectedRevision: string
       goalID: string
       reason: string
-      requestID: string
+      requestID?: string
       status: "active" | "paused" | "blocked" | "complete"
       tokenBudget?: number
       turnBudget?: number
@@ -4065,7 +4065,7 @@ export class ContinuousGoal extends HeyApiClient {
   /**
    * Create an active Continuous Goal and start automatic continuation
    *
-   * Use kind chat for standalone Chat and Work conversations. As with create_continuous_goal, creation requires explicit user authorization. The goal starts active and immediately triggers automatic continuation when eligible. Accepted automatic turns consume the turn budget. Token usage includes descendants. Pausing stops new automatic turns until resumed. Completion ends the goal. In both cases already accepted work can finish and consume tokens. Only one unresolved goal is allowed per execution scope. Reuse requestID for idempotent retries.
+   * Use kind chat for standalone Chat and Work conversations. As with create_continuous_goal, creation requires explicit user authorization. The goal starts active and immediately triggers automatic continuation when eligible. Accepted automatic turns consume the turn budget. Token usage includes descendants. Pausing stops new automatic turns until resumed. Completion ends the goal. In both cases already accepted work can finish and consume tokens. Only one unresolved goal is allowed per execution scope. Reuse requestID (in JSON body or Idempotency-Key / X-Request-Id header) for idempotent retries.
    */
   public create<ThrowOnError extends boolean = false>(
     parameters: {
@@ -4074,7 +4074,7 @@ export class ContinuousGoal extends HeyApiClient {
       ownerID: string
       directory?: string
       objective: string
-      requestID: string
+      requestID?: string
       tokenBudget?: number
       turnBudget?: number
     },
@@ -7755,6 +7755,7 @@ export class Rsi extends HeyApiClient {
    */
   public events<ThrowOnError extends boolean = false>(
     parameters?: {
+      directory?: string
       after?: number
       scope?: "global" | "project"
       projectID?: string
@@ -7768,6 +7769,7 @@ export class Rsi extends HeyApiClient {
       [
         {
           args: [
+            { in: "query", key: "directory" },
             { in: "query", key: "after" },
             { in: "query", key: "scope" },
             { in: "query", key: "projectID" },
@@ -8034,6 +8036,7 @@ export class Rsi extends HeyApiClient {
    */
   public logs<ThrowOnError extends boolean = false>(
     parameters?: {
+      directory?: string
       scope?: "global" | "project"
       projectID?: string
       beforeSeq?: number
@@ -8062,6 +8065,7 @@ export class Rsi extends HeyApiClient {
       [
         {
           args: [
+            { in: "query", key: "directory" },
             { in: "query", key: "scope" },
             { in: "query", key: "projectID" },
             { in: "query", key: "beforeSeq" },
@@ -10035,6 +10039,7 @@ export class Rsi2 extends HeyApiClient {
    */
   public events<ThrowOnError extends boolean = false>(
     parameters?: {
+      directory?: string
       after?: number
       scope?: "global" | "project"
       projectID?: string
@@ -10048,6 +10053,7 @@ export class Rsi2 extends HeyApiClient {
       [
         {
           args: [
+            { in: "query", key: "directory" },
             { in: "query", key: "after" },
             { in: "query", key: "scope" },
             { in: "query", key: "projectID" },
@@ -10314,6 +10320,7 @@ export class Rsi2 extends HeyApiClient {
    */
   public logs<ThrowOnError extends boolean = false>(
     parameters?: {
+      directory?: string
       scope?: "global" | "project"
       projectID?: string
       beforeSeq?: number
@@ -10342,6 +10349,7 @@ export class Rsi2 extends HeyApiClient {
       [
         {
           args: [
+            { in: "query", key: "directory" },
             { in: "query", key: "scope" },
             { in: "query", key: "projectID" },
             { in: "query", key: "beforeSeq" },
