@@ -475,6 +475,9 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
                   </Show>
                 )}
               </For>
+              <Show when={PRODUCT_INFO_TABS.some(isConfigTabVisible)}>
+                <div class="config-nav-divider" role="separator" aria-hidden="true" />
+              </Show>
               <For each={PRODUCT_INFO_TABS.filter(isConfigTabVisible)}>{renderConfigNavTab}</For>
             </TabList>
           </nav>

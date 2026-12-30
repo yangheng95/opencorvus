@@ -206,7 +206,9 @@
   bottom: calc(-1 * var(--dialog-form-padding-block));
   z-index: var(--ui-z-sticky);
   background: var(--dialog-bg);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border-strong);
+  box-shadow: 0 calc(-6px * var(--ui-scale)) calc(12px * var(--ui-scale))
+    color-mix(in srgb, var(--dialog-bg) 88%, transparent);
 }
 
 .dialog-actions.compact {

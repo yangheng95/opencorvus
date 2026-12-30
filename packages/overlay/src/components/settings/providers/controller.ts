@@ -9,7 +9,7 @@ import { activeDirectory } from "../../../services/workspace"
 import { GOOGLE_AI_PLAN, providerConnected, providerLabel } from "../../../services/llm"
 import { formatErrorDetails } from "../../../utils/error-details"
 import { t } from "../../../utils/i18n"
-import { currentDiscoveryReport, type ProviderDiscoveryItem } from "../../../services/provider-discovery"
+import { currentDiscoveryReport, scanLocalProviders, type ProviderDiscoveryItem } from "../../../services/provider-discovery"
 import {
   feedback, describeProviderIssue, type AuthMutationResult, type ProvidersController, providerConfigs,
   catalogProviders, customProviderEntries, catalogProviderEntries, customProviderDisplayStatus,
@@ -158,7 +158,12 @@ export function createProvidersController(): ProvidersController {
       if (residueNotice) setFormError(residueNotice)
       if (submittedEdit() && (receipt.credential === "removed" || receipt.credential === "absent")) clearApiKeyInput(id)
       try {
-        await refreshProviderDetails(options)
+        await Promise.all([
+          refreshProviderDetails(options),
+          currentDiscoveryReport()
+            ? scanLocalProviders({ refresh: true, directory }).catch(() => {})
+            : Promise.resolve(),
+        ])
       } catch (error) {
         if (!owns()) return
         const refreshNotice = feedback("provider.form.error.delete_refresh_failed", formatErrorDetails(error), { id })
@@ -242,7 +247,9 @@ export function createProvidersController(): ProvidersController {
     })
     return new Map(visible.map((row) => [row.id, row]))
   })
-  const unfilteredCatalogEntries = createMemo(() => catalogProviderEntries(configuredProviderIDs()))
+  const unfilteredCatalogEntries = createMemo(() =>
+    catalogProviderEntries(configuredProviderIDs(), connectionState.deletingProviders()),
+  )
   const catalogEntries = createMemo(() => {
     const visible = unfilteredCatalogEntries().filter((row) =>
       providerMatchesSearch([
@@ -258,8 +265,10 @@ export function createProvidersController(): ProvidersController {
   })
   const filteredDiscoveryItems = createMemo<ProviderDiscoveryItem[]>(() => {
     const items = currentDiscoveryReport()?.items ?? []
+    const deleting = connectionState.deletingProviders()
     const customMap = unfilteredProviderMap()
     return items.filter((item) => {
+      if (deleting.has(item.providerID)) return false
       const customRow = item.status === "ready" ? customMap.get(item.providerID) : undefined
       const customStatusLabel = customRow
         ? customProviderDisplayStatus(customRow.status, testResults().get(item.providerID), customRow.policyExclusion)?.label
@@ -304,7 +313,7 @@ export function createProvidersController(): ProvidersController {
     providerInfoIssues().some((issue) => ["catalog", "auth", "config"].includes(issue.resource))
 
   return {
-    ...connectionState, ...fields, handleSaveApiKey, handleDelete, providerEntries, catalogEntries,
+    ...connectionState, ...fields, providerMutationBusy, handleSaveApiKey, handleDelete, providerEntries, catalogEntries,
     filteredDiscoveryItems, totalDiscoveryCount, totalProviderCount, visibleProviderCount, hasProviderSearch,
     configuredProviderCount, catalogProviderCount, catalogAvailable, configuredUnavailable,
   }

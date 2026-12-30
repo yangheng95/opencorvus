@@ -148,6 +148,7 @@ export interface ProvidersController extends ProviderFields {
   handleTest: (providerId: string, modelID?: string) => Promise<void>
   handleAuth: (providerId: string) => Promise<void>
   handleDisconnect: (providerId: string) => Promise<void>
+  providerMutationBusy: (id: string) => boolean
 
   startAdd: (trigger: HTMLButtonElement) => void
   startEdit: (id: string, trigger: HTMLButtonElement) => void
@@ -322,10 +323,38 @@ export function customProviderEntries(configuredProviderIDs: ReadonlySet<string>
   })
 }
 
-export function catalogProviderEntries(configuredProviderIDs: ReadonlySet<string>) {
+export function isProviderRowActionLocked(input: {
+  providerID: string
+  saving: boolean
+  formProviderID: string
+  deleting: boolean
+  authing: boolean
+  disconnecting: boolean
+  savingKey: boolean
+}): boolean {
+  return (
+    input.deleting ||
+    input.authing ||
+    input.disconnecting ||
+    input.savingKey ||
+    (input.saving && input.formProviderID === input.providerID)
+  )
+}
+
+export function canUseDiscoveredModel(input: {
+  busy: boolean
+  displayTone: BadgeTone
+}): boolean {
+  return !input.busy && input.displayTone !== "bad"
+}
+
+export function catalogProviderEntries(
+  configuredProviderIDs: ReadonlySet<string>,
+  deletingProviderIDs?: ReadonlySet<string>,
+) {
   const custom = new Set(Object.keys(configProviders()))
   return catalogProviders()
-    .filter((p) => p && typeof p.id === "string" && !custom.has(p.id))
+    .filter((p) => p && typeof p.id === "string" && !custom.has(p.id) && !deletingProviderIDs?.has(p.id))
     .map((p) => {
       const modelsKnown = !modelListIssue(p.id)
       const modelCount = modelsKnown ? modelsForProvider(p.id).length : 0

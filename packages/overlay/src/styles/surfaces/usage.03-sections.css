@@ -20,6 +20,7 @@
 }
 
 .usage-section--official[data-size="sm"] > .usage-section__head {
+  align-items: center;
   padding: var(--ui-gap-lg) var(--ui-gap-xl);
   border-block: 0;
 }

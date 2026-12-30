@@ -80,7 +80,8 @@ export function McpConnectionForm(input: { model: McpModel; editing: () => boole
           data-ui="mcp-add-name"
           autocomplete="off"
           autocapitalize="off"
-          readOnly={loading() || staticCredential()}
+          disabled={staticCredential()}
+          readOnly={loading()}
           value={mcpForm().name}
           placeholder="exa"
           onInput={(e) => {

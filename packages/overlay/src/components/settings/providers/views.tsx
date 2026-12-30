@@ -17,7 +17,7 @@ import {
   discoveryAuthMethodLabel, isDiscoveryProviderBusy, useDiscoveredModel,
 } from "../../../services/provider-discovery"
 import {
-  customProviderDisplayStatus, providerStatusTone, type ProvidersController, discoveryBadgeTone,
+  canUseDiscoveredModel, customProviderDisplayStatus, providerStatusTone, type ProvidersController, discoveryBadgeTone,
   discoveryStatusText, discoveryModelCountText,
 } from "./model"
 import { selectProviderDiscoveryPostActionFocus } from "./fields"
@@ -36,7 +36,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
     providerRefreshError, modelRefreshError, providerSearch, expandedCatalogProviderID,
     setExpandedCatalogProviderID, loadingProviderInfo, providerInfoRetry, providerInfoBusy, providerInfoIssues,
     providerInfoFeedbackVisible, providerScope, retryProviderInfo, handleTest, handleAuth, handleDisconnect,
-    handleAllowProvider,
+    providerMutationBusy, handleAllowProvider,
     startEdit, handleDelete, providerEntries, catalogEntries, filteredDiscoveryItems, totalDiscoveryCount,
     hasProviderSearch,
   } = controller
@@ -321,7 +321,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                             variant="outline"
                             size="md"
                             tone="neutral"
-                            disabled={busy()}
+                            disabled={!canUseDiscoveredModel({ busy: busy(), displayTone: discoveryDisplay().tone })}
                             aria-busy={busy() || undefined}
                             data-provider-search-action=""
                             data-ui="provider-discovery-settings-use-model"
@@ -410,7 +410,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                               size="md"
                               tone="neutral"
                               onClick={() => void handleAuth(providerID)}
-                              disabled={authing().has(providerID) || disconnecting().has(providerID)}
+                              disabled={providerMutationBusy(providerID)}
                               aria-busy={authing().has(providerID) || undefined}
                               title={t("llm.auth_connect_title")}
                               data-testid={`provider-auth-${providerID}`}
@@ -434,7 +434,11 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                                   variant="outline"
                                   size="md"
                                   tone="neutral"
-                                  disabled={isDiscoveryProviderBusy(providerID)}
+                                  disabled={
+                                    isDiscoveryProviderBusy(providerID) ||
+                                    providerMutationBusy(providerID) ||
+                                    effectiveTone() === "bad"
+                                  }
                                   aria-busy={isDiscoveryProviderBusy(providerID) || undefined}
                                   data-ui="provider-custom-use-default-model"
                                   title={t("discovery.action.use_model", { model: defaultModelName() })}
@@ -458,7 +462,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                                 setRowArmed(providerID, "disconnect", t("llm.auth_disconnect_armed", { name: row().name }), armed)
                               }
                               onConfirm={() => void handleDisconnect(providerID)}
-                              disabled={disconnecting().has(providerID) || authing().has(providerID)}
+                              disabled={providerMutationBusy(providerID)}
                               aria-busy={disconnecting().has(providerID) || undefined}
                               data-testid={`provider-disconnect-${providerID}`}
                               confirmChildren={
@@ -477,7 +481,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                             size="md"
                             tone="neutral"
                             onClick={() => void handleTest(providerID)}
-                            disabled={testing().has(providerID) || Boolean(policyExclusion())}
+                            disabled={testing().has(providerID) || providerMutationBusy(providerID) || Boolean(policyExclusion())}
                             aria-busy={testing().has(providerID) || undefined}
                             title={
                               policyExclusion()
@@ -518,7 +522,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                               setRowArmed(providerID, "delete", t("provider.delete.armed", { id: providerID }), armed)
                             }
                             onConfirm={() => void handleDelete(providerID)}
-                            disabled={deletingProviders().has(providerID)}
+                            disabled={providerMutationBusy(providerID)}
                             aria-busy={deletingProviders().has(providerID) || undefined}
                             data-testid={`provider-delete-${providerID}`}
                             confirmChildren={<span>{t("provider.delete.confirm")}</span>}

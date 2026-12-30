@@ -1,13 +1,14 @@
 import { createRevision } from "../../utils/operation-revision"
 import { Feedback } from "../ui/Feedback"
 import { createSignal, createMemo, createEffect, onCleanup } from "solid-js"
+import { channelRequiredFields, ChannelId } from "../../../../channel-config/src"
 import { t } from "../../utils/i18n"
 import { appStore } from "../../store/app"
 import { boardStore } from "../../store/board"
 import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
 import {
   committedConfigFromError, currentProjectConfigRequestOptions, isChannelFieldsDraftDirty,
-  isPublicUrlDraftDirty, isValidPublicUrl, updateConfig, validateChannelFieldValue,
+  isPublicUrlDraftDirty, isValidPublicUrl, updateConfig, validateChannelFieldValue, validateChannelRequiredFields,
 } from "../../services/config"
 import { formatErrorDetails } from "../../utils/error-details"
 import { getHostTransport } from "../../services/host-transport-runtime"
@@ -129,7 +130,22 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
     }
     return errors
   })
-  const hasChannelValidationError = createMemo(() => Object.keys(fieldValidationErrors()).length > 0)
+  const requiredFieldValidationErrors = createMemo<Record<string, string>>(() => {
+    const entry = editingEntry()
+    if (!entry || !channelEditable()) return {}
+    const parsed = ChannelId.safeParse(entry.id)
+    if (!parsed.success) return {}
+    const values = fieldValues()
+    return validateChannelRequiredFields({
+      requiredKeys: channelRequiredFields(parsed.data).map((req) => req.key),
+      values,
+      storedSecretKeys: storedSecretKeys(),
+      enabled: values.enabled !== false,
+    })
+  })
+  const hasChannelValidationError = createMemo(
+    () => Object.keys(fieldValidationErrors()).length > 0 || Object.keys(requiredFieldValidationErrors()).length > 0,
+  )
   const isStoredSecretField = (key: string) => storedSecretKeys().has(key)
   createEffect(() => {
     const identity = currentScopeIdentity()
@@ -558,7 +574,7 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
     canOpenTutorialDocs, editingOwner, fieldValues, serverFieldErrors, notice, noticeFormIdentity, tutorialOwner,
     reads, publicUrl, setPublicUrlDraft, localPublicUrl, publicUrlDirty,
     publicUrlInvalid, setPublicUrlInvalid, editingEntry, channelEditable, channelDraftDirty, fieldValidationErrors,
-    hasChannelValidationError, isStoredSecretField, openEdit, closeEdit, requestCloseEdit,
+    requiredFieldValidationErrors, hasChannelValidationError, isStoredSecretField, openEdit, closeEdit, requestCloseEdit,
     savePending, handleSaveChannel, validatePublicUrl, handleSavePublicUrl, clearNotice,
     openTutorial, handleFieldChange, noticeState,
     get returnToEditTrigger() { return returnToEditTrigger },

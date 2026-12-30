@@ -67,7 +67,7 @@ export function SelectControl<T extends object>(props: SelectControlProps<T>): J
     const optionData = () => props.optionData?.(option()) ?? {}
     const optionCopy = () => (
       <>
-        <Select.ItemLabel>{props.renderOptionLabel(option())}</Select.ItemLabel>
+        <Select.ItemLabel class="oc-select-option-label">{props.renderOptionLabel(option())}</Select.ItemLabel>
         <Show when={description()}>{(value) => <small>{value()}</small>}</Show>
       </>
     )
@@ -185,6 +185,7 @@ export function SelectControl<T extends object>(props: SelectControlProps<T>): J
         <Select.Content
           class="oc-select-content"
           data-variant={variant()}
+          data-same-width={props.sameWidth !== false ? "true" : undefined}
           onKeyDown={(event) => {
             containDismissableLayerEscape(event)
           }}

@@ -10,7 +10,8 @@
   box-shadow: var(--ui-focused-popup-shadow);
 }
 
-.oc-select-content.oc-combobox-content {
+.oc-select-content.oc-combobox-content,
+.oc-select-content[data-same-width="true"] {
   width: 100%;
   max-width: min(
     var(--kb-popper-content-available-width, 100cqw),
@@ -112,6 +113,7 @@
 
 .oc-select-option {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
   gap: var(--ui-gap-md);
@@ -128,17 +130,25 @@
     opacity var(--ui-duration-base) var(--ui-timing-standard);
 }
 
+.oc-select-option-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .oc-select-option small {
   color: var(--text-soft);
 }
 
 .oc-select-option-copy {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: var(--ui-gap-3xs);
   min-width: 0;
 }
 
+.oc-select-option-copy > .oc-select-option-label,
 .oc-select-option-copy > span,
 .oc-select-option-copy small {
   min-width: 0;

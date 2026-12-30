@@ -166,6 +166,25 @@ export function validateChannelFieldValue(
   return isHttpUrl(trimmed) ? undefined : "channel.field_invalid_url"
 }
 
+export function validateChannelRequiredFields(input: {
+  requiredKeys: readonly string[]
+  values: Readonly<Record<string, unknown>>
+  storedSecretKeys: ReadonlySet<string>
+  enabled: boolean
+}): Record<string, string> {
+  if (!input.enabled) return {}
+  const errors: Record<string, string> = {}
+  for (const key of input.requiredKeys) {
+    if (input.storedSecretKeys.has(key)) continue
+    const raw = input.values[key]
+    if (typeof raw === "boolean") continue
+    if (String(raw ?? "").trim() === "") {
+      errors[key] = "dialog.input_required"
+    }
+  }
+  return errors
+}
+
 export function isChannelFieldsDraftDirty(
   fields: readonly ChannelFieldDraftDescriptor[],
   draft: Readonly<Record<string, string | boolean | undefined>>,

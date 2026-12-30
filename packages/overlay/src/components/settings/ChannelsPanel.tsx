@@ -59,7 +59,7 @@ export default function ChannelsPanel(props: ChannelsPanelProps) {
     canOpenTutorialDocs, editingOwner, fieldValues, serverFieldErrors, notice, noticeFormIdentity, tutorialOwner,
     reads, publicUrl, setPublicUrlDraft, localPublicUrl, publicUrlDirty,
     publicUrlInvalid, setPublicUrlInvalid, editingEntry, channelEditable, channelDraftDirty, fieldValidationErrors,
-    hasChannelValidationError, isStoredSecretField, openEdit, requestCloseEdit,
+    requiredFieldValidationErrors, hasChannelValidationError, isStoredSecretField, openEdit, requestCloseEdit,
     savePending, handleSaveChannel, validatePublicUrl, handleSavePublicUrl, clearNotice,
     openTutorial, handleFieldChange, noticeState,
   } = controller
@@ -195,7 +195,11 @@ export default function ChannelsPanel(props: ChannelsPanelProps) {
                     <SettingsRow
                       class="channel-settings-row"
                       title={<strong>{item.name}</strong>}
-                      desc={t(`channel.description.${item.status}`)}
+                      desc={
+                        item.runtime_reason === "planned"
+                          ? t("channel.runtime_reason.planned")
+                          : t(`channel.description.${item.status}`)
+                      }
                       meta={
                         <small class="channel-doc-credit">
                           {t("channel.tutorial_credit", { source: channelDocsSourceLabel(tutorial(item)) })}
@@ -379,7 +383,9 @@ export default function ChannelsPanel(props: ChannelsPanelProps) {
                     return parsed.success && channelRequiredFields(parsed.data).some((req) => req.key === field.key)
                   }
                   const fieldErrorMessage = () => {
-                    const key = fieldValidationErrors()[field.key]
+                    const key =
+                      fieldValidationErrors()[field.key] ??
+                      (channelDraftDirty() ? requiredFieldValidationErrors()[field.key] : undefined)
                     if (key) return t(key)
                     return serverFieldErrors()[field.key]
                   }

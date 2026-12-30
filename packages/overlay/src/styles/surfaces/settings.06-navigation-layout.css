@@ -175,6 +175,13 @@
   line-height: var(--ui-line-height-normal);
 }
 
+.config-nav-divider {
+  flex-shrink: 0;
+  height: var(--oc-border-width);
+  margin: var(--ui-gap-md) var(--ui-gap-md) var(--ui-gap-sm);
+  background: var(--border-strong);
+}
+
 .config-sidebar .oc-tab[data-selected] .config-nav-icon {
   color: var(--accent-fg);
   opacity: var(--ui-opacity-full);
