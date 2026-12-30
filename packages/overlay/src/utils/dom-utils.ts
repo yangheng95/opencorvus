@@ -95,6 +95,26 @@ export interface AutoScrollController {
   scrollToBottom: () => void
 }
 
+export function collectObservedScrollChildren(
+  root: Element,
+  resolveDisplay: (element: Element) => string = (element) =>
+    typeof getComputedStyle === "function" ? getComputedStyle(element).display : "",
+): Element[] {
+  const collected: Element[] = []
+  const visit = (parent: Element) => {
+    for (const child of Array.from(parent.children)) {
+      if (child.getAttribute("data-follow-size") === "managed") continue
+      if (resolveDisplay(child) === "contents") {
+        visit(child)
+        continue
+      }
+      collected.push(child)
+    }
+  }
+  visit(root)
+  return collected
+}
+
 export function setupAutoScroll(el: HTMLElement, opts: AutoScrollOptions): AutoScrollController {
   let rafPending = false
   let disposed = false
@@ -247,7 +267,9 @@ export function setupAutoScroll(el: HTMLElement, opts: AutoScrollOptions): AutoS
       el,
       el.ownerDocument.documentElement,
       // Virtual windows already report their measured height via contentChanged().
-      ...Array.from(el.children).filter(child => child.getAttribute("data-follow-size") !== "managed"),
+      // Unwrap display:contents wrappers (e.g. QuotationSelection) because they
+      // generate no CSS box and never fire ResizeObserver callbacks.
+      ...collectObservedScrollChildren(el),
       ...(opts.initialPosition.kind === "position" ? [opts.initialPosition.layoutRoot] : []),
     ])
     for (const element of observedContentElements) {
@@ -568,6 +590,7 @@ export function setupAutoScroll(el: HTMLElement, opts: AutoScrollOptions): AutoS
     scrollToBottom: () => {
       if (pauseCoveredViewport()) return
       retirePositionRestore()
+      syncObservedContentElements()
       syncFollowLockAttribute()
       pinToBottom()
     },

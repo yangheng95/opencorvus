@@ -388,7 +388,6 @@ button.git-record:focus-visible {
 .git-hunk-header,
 .git-section-header {
   display: flex;
-  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: var(--ui-gap-xs) var(--ui-gap-sm);
@@ -397,11 +396,20 @@ button.git-record:focus-visible {
   box-sizing: border-box;
 }
 
+.git-section-header {
+  flex-wrap: wrap;
+}
+
+.git-hunk-header {
+  flex-wrap: nowrap;
+}
+
 .git-hunk-header code {
   flex: 1 1 auto;
   min-width: 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--text-muted);
   font-family: var(--mono);
 }

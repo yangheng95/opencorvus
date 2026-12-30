@@ -362,7 +362,7 @@
   overflow-wrap: anywhere;
   white-space: normal;
 }
-@container side-chat (max-width: 420px) {
+@container side-chat (max-width: 34em) {
   .side-chat-composer__actions > .side-chat-status {
     order: 1;
     flex-basis: 100%;

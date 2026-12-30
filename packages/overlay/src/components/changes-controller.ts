@@ -75,17 +75,19 @@ export function createChangesController(props: ChangesPanelProps) {
     () => (boardStore.selectedSource?.directory?.trim() || selectedTaskDirectory().trim() || activeProjectDirectory().trim()),
   )
 
+  let gitBusy = () => false
+  const mutationKey = () => JSON.stringify([captureApiAuthority().revision, projectDirectoryKey(projectDirectory())])
+  const mutation = () => mutations().get(mutationKey())
   const {
-    vcsRefreshToken, setVcsRefreshToken, branches, branchesLoading, branchesError, cancelReads, resetBranches,
+    vcsRefreshToken, setVcsRefreshToken, refreshVcsAfterMutation, branches, branchesLoading, branchesError, cancelReads, resetBranches,
     refetchSession, refetchVcs, resolvedVcsGroups, groups, vcsScopeErrors, failedGitScopes, currentVcsStatus,
     isLoading, currentError, prerequisiteNotice, bodyState, emptyMessage, fetchBranches, canCommitGitChanges,
     vcsRequestKey,
   } = createChangesRead({
     panelActive, projectDirectory, scopeMode, historyRevision, userPickedScope, setScopeMode,
     disposed: () => disposed,
+    isMutating: () => Boolean(mutation()) || gitBusy(),
   })
-  const mutationKey = () => JSON.stringify([captureApiAuthority().revision, projectDirectoryKey(projectDirectory())])
-  const mutation = () => mutations().get(mutationKey())
   const switchingBranch = () => mutation() === "switch"
   function beginMutation(kind: "write" | "switch") {
     const key = mutationKey()
@@ -134,7 +136,7 @@ export function createChangesController(props: ChangesPanelProps) {
       setBranchFeedback(null)
     },
     onCommitted: () => {
-      setVcsRefreshToken(value => value + 1)
+      refreshVcsAfterMutation()
       if (!commitDrawerOwnedFocus) return
       commitDrawerOwnedFocus = false
       scheduleCommitFocus(() => {
@@ -150,6 +152,7 @@ export function createChangesController(props: ChangesPanelProps) {
       })
     },
   })
+  gitBusy = () => git.busy()
   const clearStaleCommitFeedback = () => {
     git.clearFeedback()
     if (git.open() && !git.scope() && !git.message() && !git.generating()) {
@@ -185,7 +188,7 @@ export function createChangesController(props: ChangesPanelProps) {
     if (confirm) {
       const result = await showAppDialog({
         title: confirm.label, message: confirm.message, kind: "warning", cancel: true,
-        okLabel: confirm.label, openingGuard: owns,
+        okLabel: confirm.label, okTone: confirm.tone, openingGuard: owns,
         returnFocusTarget: () => (owns() && confirm.opener?.isConnected ? confirm.opener : null),
       })
       if (!result.confirmed || !owns() || busy()) return false
@@ -233,7 +236,7 @@ export function createChangesController(props: ChangesPanelProps) {
               revision: ++movedFileRevision,
             })
           }
-          setVcsRefreshToken(value => value + 1)
+          refreshVcsAfterMutation()
           const key = vcsRequestKey()
           pendingIndexFocus = committed && candidate && key && scopeMode() === "git"
             ? { ...candidate, owner, key }
@@ -397,6 +400,7 @@ export function createChangesController(props: ChangesPanelProps) {
         label: t("git_review.discard"),
         message: t(entry.untracked ? "git_review.confirm_delete" : "git_review.confirm_discard", { file }),
         opener: active,
+        tone: "danger",
       }, captured)
     },
   }
@@ -424,7 +428,7 @@ export function createChangesController(props: ChangesPanelProps) {
         tone: "success",
         message: { key: "diff.branch.switched", vars: { branch } },
       })
-      setVcsRefreshToken((value) => value + 1)
+      refreshVcsAfterMutation()
     } catch (error) {
       if (!owns()) return
       const prereq =

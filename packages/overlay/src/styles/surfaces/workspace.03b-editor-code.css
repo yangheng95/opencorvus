@@ -261,9 +261,11 @@
 
 .file-editor-code .cm-panels:has(.cm-search) {
   flex: 0 1 auto;
-  max-height: min(48%, calc(100% - calc(72px * var(--ui-scale))));
+  max-height: min(56%, calc(100% - calc(72px * var(--ui-scale))));
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 .file-editor-body[data-md-split="true"] .file-editor-code .cm-panel.cm-search {
@@ -313,6 +315,57 @@
 .file-editor-body[data-md-split="true"] .file-editor-code .cm-panel.cm-search button[name="select"] {
   order: 5;
   margin: 0;
+}
+
+@container code-editor-shell (max-width: 40em) {
+  .file-editor-code .cm-panel.cm-search {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ui-gap-xs);
+    padding: var(--ui-gap-xs) calc(var(--oc-density-icon-button) + var(--ui-gap-xs)) var(--ui-gap-sm) var(--ui-gap-sm);
+  }
+
+  .file-editor-code .cm-panel.cm-search br {
+    display: none;
+  }
+
+  .file-editor-code .cm-panel.cm-search .cm-textfield,
+  .file-editor-code .cm-panel.cm-search .cm-button {
+    height: calc(24px * var(--ui-scale));
+    margin: 0;
+    padding-block: 0;
+  }
+
+  .file-editor-code .cm-panel.cm-search input[name="search"] {
+    order: 1;
+    flex: 1 1 calc(96px * var(--ui-scale));
+    min-width: calc(72px * var(--ui-scale));
+  }
+
+  .file-editor-code .cm-panel.cm-search button[name="next"],
+  .file-editor-code .cm-panel.cm-search button[name="prev"] {
+    order: 2;
+    padding-inline: var(--ui-gap-xs);
+  }
+
+  .file-editor-code .cm-panel.cm-search input[name="replace"] {
+    order: 3;
+    flex: 1 1 calc(96px * var(--ui-scale));
+    min-width: calc(72px * var(--ui-scale));
+  }
+
+  .file-editor-code .cm-panel.cm-search button[name="replace"],
+  .file-editor-code .cm-panel.cm-search button[name="replaceAll"] {
+    order: 4;
+    padding-inline: var(--ui-gap-xs);
+  }
+
+  .file-editor-code .cm-panel.cm-search label,
+  .file-editor-code .cm-panel.cm-search button[name="select"] {
+    order: 5;
+    margin: 0;
+  }
 }
 
 @container file-editor-pane (max-height: 460px) {

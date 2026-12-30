@@ -39,6 +39,56 @@ export function reviewRefreshState(
   return received === expected ? "accepted" : "retired"
 }
 
+export const VCS_MUTATION_ECHO_WINDOW_MS = 450
+export const VCS_SSE_COALESCE_MS = 120
+
+export function createVcsRefreshGate(options: {
+  isMutating: () => boolean
+  onRefresh: () => void
+  now?: () => number
+  schedule?: (callback: () => void, delayMs: number) => ReturnType<typeof setTimeout>
+  cancel?: (handle: ReturnType<typeof setTimeout>) => void
+  echoWindowMs?: number
+  coalesceMs?: number
+}) {
+  const now = options.now ?? (() => Date.now())
+  const schedule = options.schedule ?? ((callback, delayMs) => setTimeout(callback, delayMs))
+  const cancel = options.cancel ?? ((handle) => clearTimeout(handle))
+  const echoWindowMs = options.echoWindowMs ?? VCS_MUTATION_ECHO_WINDOW_MS
+  const coalesceMs = options.coalesceMs ?? VCS_SSE_COALESCE_MS
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let lastMutationRefreshAt = -Infinity
+
+  const clearPending = () => {
+    if (timer !== undefined) {
+      cancel(timer)
+      timer = undefined
+    }
+  }
+
+  return {
+    notifySseEvent() {
+      if (options.isMutating()) return
+      if (now() - lastMutationRefreshAt < echoWindowMs) return
+      if (timer !== undefined) return
+      timer = schedule(() => {
+        timer = undefined
+        if (options.isMutating()) return
+        if (now() - lastMutationRefreshAt < echoWindowMs) return
+        options.onRefresh()
+      }, coalesceMs)
+    },
+    refreshAfterMutation() {
+      clearPending()
+      lastMutationRefreshAt = now()
+      options.onRefresh()
+    },
+    dispose() {
+      clearPending()
+    },
+  }
+}
+
 export function createChangesRead(context: {
   panelActive: () => boolean
   projectDirectory: () => string
@@ -47,15 +97,21 @@ export function createChangesRead(context: {
   userPickedScope: () => boolean
   setScopeMode: (mode: ReviewScopeMode) => void
   disposed: () => boolean
+  isMutating?: () => boolean
 }) {
   const { panelActive, projectDirectory, scopeMode, historyRevision, userPickedScope, setScopeMode } = context
   const [vcsRefreshToken, setVcsRefreshToken] = createSignal(0)
+  const refreshGate = createVcsRefreshGate({
+    isMutating: () => context.isMutating?.() ?? false,
+    onRefresh: () => setVcsRefreshToken((value) => value + 1),
+  })
   const [branches, setBranches] = createSignal<VcsBranch[]>([])
   const [branchesLoading, setBranchesLoading] = createSignal(false)
   const [branchesError, setBranchesError] = createSignal<{ details: string } | null>(null)
   let branchAbortController: AbortController | undefined
   let vcsAbortController: AbortController | undefined
   function cancelReads() {
+    refreshGate.dispose()
     branchAbortController?.abort()
     branchAbortController = undefined
     vcsAbortController?.abort()
@@ -77,9 +133,12 @@ export function createChangesRead(context: {
       if (event.type !== "work-ledger.file-changed" &&
           !(event.type === "work-ledger.changed" && event.sourceType === "vcs.branch.updated")) return
       if (event.directory && projectDirectoryKey(event.directory) !== project) return
-      setVcsRefreshToken((value) => value + 1)
+      refreshGate.notifySseEvent()
     })
-    onCleanup(stop)
+    onCleanup(() => {
+      refreshGate.dispose()
+      stop()
+    })
   })
 
   const { requestKey: sessionRequestKey, resolved: resolvedGroups, refetch: refetchSession, visible } =
@@ -300,7 +359,7 @@ export function createChangesRead(context: {
   })
 
   return {
-    vcsRefreshToken, setVcsRefreshToken, branches, branchesLoading, branchesError, cancelReads, resetBranches,
+    vcsRefreshToken, setVcsRefreshToken, refreshVcsAfterMutation: refreshGate.refreshAfterMutation, branches, branchesLoading, branchesError, cancelReads, resetBranches,
     refetchSession, refetchVcs, resolvedVcsGroups, groups, vcsScopeErrors, failedGitScopes, currentVcsStatus,
     isLoading, currentError, prerequisiteNotice, bodyState, emptyMessage, fetchBranches, canCommitGitChanges,
     vcsRequestKey,

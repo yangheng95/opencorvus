@@ -17,6 +17,7 @@
 .file-changes-body > .file-changes-view {
   overflow-y: auto;
   overscroll-behavior: contain;
+  scroll-padding-top: calc(44px * var(--ui-scale));
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
 }
@@ -51,6 +52,7 @@
 .git-commit-review {
   flex: 1 0 auto;
   gap: var(--ui-gap-xs);
+  isolation: isolate;
   overflow: visible;
 }
 

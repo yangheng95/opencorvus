@@ -412,10 +412,13 @@ export function createFileChangesModel(props: FileChangesViewProps) {
     const scroller = diffPane.closest<HTMLElement>(".file-changes-body > .file-changes-view")
     if (!scroller || scroller.scrollHeight <= scroller.clientHeight + 4) return
     const scrollerRect = scroller.getBoundingClientRect()
+    const stickyToolbar = scroller.querySelector<HTMLElement>(".changes-panel-toolbar")
+    const stickyHeight = stickyToolbar ? stickyToolbar.getBoundingClientRect().height : 0
     const diffRect = diffPane.getBoundingClientRect()
-    const visibleDiffHeight = Math.min(diffRect.bottom, scrollerRect.bottom) - Math.max(diffRect.top, scrollerRect.top)
-    if (diffRect.top >= scrollerRect.bottom - 24 || visibleDiffHeight < Math.min(120, scrollerRect.height * 0.45)) {
-      const targetTop = Math.max(0, scroller.scrollTop + (diffRect.top - scrollerRect.top))
+    const visibleTop = scrollerRect.top + stickyHeight
+    const visibleDiffHeight = Math.min(diffRect.bottom, scrollerRect.bottom) - Math.max(diffRect.top, visibleTop)
+    if (diffRect.top >= scrollerRect.bottom - 24 || visibleDiffHeight < Math.min(120, Math.max(0, scrollerRect.height - stickyHeight) * 0.45)) {
+      const targetTop = Math.max(0, scroller.scrollTop + (diffRect.top - visibleTop))
       scroller.scrollTop = targetTop
     }
   }

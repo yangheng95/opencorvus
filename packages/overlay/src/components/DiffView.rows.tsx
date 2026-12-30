@@ -12,6 +12,7 @@ import {
   type RichDiffLine,
   type SplitDiffRow,
 } from "../utils/inline-diff"
+import { AutoGrowTextarea } from "./ui/AutoGrowTextarea"
 import { Disclosure } from "./ui/Disclosure"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
@@ -71,13 +72,14 @@ function InlineCommentComposer(props: {
           {commentLabel(props.target.side, props.target.line, true)}
         </span>
       </div>
-      <textarea
+      <AutoGrowTextarea
         ref={(el) => {
           inputRef = el
         }}
         class="diff-inline-comment__input"
         data-ui="diff-inline-comment-input"
         rows={2}
+        maxLines={6}
         value={draft()}
         placeholder={t("diff.comment_placeholder")}
         aria-label={t("diff.comment_placeholder")}

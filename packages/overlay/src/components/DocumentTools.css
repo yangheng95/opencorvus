@@ -83,9 +83,8 @@
 }
 
 .markdown-writing {
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
+  flex-wrap: wrap;
+  overflow-x: visible;
   gap: var(--ui-gap-3xs);
   padding: var(--ui-gap-xs) var(--ui-gap-md);
   background: var(--chat-canvas);

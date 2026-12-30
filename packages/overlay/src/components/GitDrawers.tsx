@@ -17,7 +17,7 @@ import { Icon } from "./ui/Icon"
 
 export type GitMutation = (
   write: (directory: string) => Promise<unknown>,
-  confirm?: { label: string; message: string; opener?: HTMLElement | null },
+  confirm?: { label: string; message: string; opener?: HTMLElement | null; tone?: "accent" | "danger" },
 ) => Promise<boolean>
 
 export function GitDrawers(props: {
@@ -387,6 +387,7 @@ export function GitDrawers(props: {
                                             message: stash.message,
                                           }),
                                           opener,
+                                          tone: op === "drop" ? "danger" : undefined,
                                         },
                                   )
                                   .then((ok) => {

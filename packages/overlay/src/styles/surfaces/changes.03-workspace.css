@@ -5,6 +5,7 @@
   display: grid;
   grid-template-columns: minmax(0, 58fr) minmax(0, 42fr);
   grid-template-rows: auto minmax(calc(180px * var(--ui-scale)), 1fr);
+  isolation: isolate;
   overflow: hidden;
   border-top: var(--oc-border-width) solid var(--divider-soft);
 }
