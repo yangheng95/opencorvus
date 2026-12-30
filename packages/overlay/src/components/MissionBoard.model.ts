@@ -191,12 +191,9 @@ export function createMissionBoardModel(props: MissionBoardProps) {
     pageRow: (action) => action.closest<HTMLElement>('[data-ui="mission-board-card"]'),
   })
   const laneMissions = (lane: MissionBoardLane) => visibleMissions().filter((mission) => mission.boardLane === lane)
-  const laneLayoutSignature = createMemo(() =>
-    `${layout()}:${MISSION_BOARD_LANES.map((lane) => `${lane}=${laneMissions(lane).length}`).join(",")}`,
-  )
-  // Moving an existing card or hiding an emptied lane during list reconciliation can blur its focused control.
+  // A lane change remounts the card even if two Missions swap lanes and counts stay the same.
   createComputed(
-    on([visibleMissions, laneLayoutSignature], () => {
+    on([layout, () => visibleMissions().map((mission) => mission.boardLane)], () => {
       const viewport = lanesElement
       if (!viewport) return
       const owner = viewport.ownerDocument
@@ -209,6 +206,7 @@ export function createMissionBoardModel(props: MissionBoardProps) {
             : undefined)
         : undefined
       if (!isCardControl && !focusedLane) return
+      const focusKey = control.dataset.missionFocus
       const authority = captureApiAuthority()
       queueMicrotask(() => {
         if (!mounted || lanesElement !== viewport || !isApiAuthorityCurrent(authority)) return
@@ -250,15 +248,18 @@ export function createMissionBoardModel(props: MissionBoardProps) {
           }
           return
         }
+        if (owner.activeElement !== owner.body) return
+        const target = focusKey
+          ? viewport.querySelector<HTMLElement>(`[data-mission-focus="${CSS.escape(focusKey)}"]`)
+          : control
         if (
-          owner.activeElement !== owner.body ||
-          !control.isConnected ||
-          !viewport.contains(control) ||
-          control.matches(':disabled, [aria-disabled="true"]') ||
-          control.closest('[hidden], [inert], [aria-hidden="true"]') ||
-          !control.getClientRects().length
+          !target?.isConnected ||
+          !viewport.contains(target) ||
+          target.matches(':disabled, [aria-disabled="true"]') ||
+          target.closest('[hidden], [inert], [aria-hidden="true"]') ||
+          !target.getClientRects().length
         ) return
-        control.focus()
+        target.focus()
       })
     }, { defer: true }),
   )

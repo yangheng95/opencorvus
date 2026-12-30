@@ -57,6 +57,7 @@ export function MissionBoardCard(props: {
   onDelete: (opener: HTMLButtonElement | undefined) => void
 }) {
   let openButton: HTMLButtonElement | undefined
+  const focusKey = (action: string, taskID?: string) => JSON.stringify([props.mission.sessionID, action, taskID])
   const now = useNowTick()
   const openLabelID = createUniqueId()
   const titleID = createUniqueId()
@@ -143,6 +144,7 @@ export function MissionBoardCard(props: {
           tone="neutral"
           class="mission-board-card__open"
           data-ui="mission-board-card-open"
+          data-mission-focus={focusKey("open")}
           id={openLabelID}
           ref={(element) => { openButton = element }}
           title={resolvedTitle()}
@@ -246,6 +248,7 @@ export function MissionBoardCard(props: {
                   size="sm"
                   tone="neutral"
                   class="mission-board-card__task"
+                  data-mission-focus={focusKey("task", task.id)}
                   data-has-meta={hasMeta() ? "true" : undefined}
                   title={displayTitle()}
                   aria-label={t("mission_board.open_task", {
@@ -309,6 +312,7 @@ export function MissionBoardCard(props: {
             <Disclosure.Root class="mission-board-card__blockers">
               <Disclosure.Trigger
                 indicatorPosition="end"
+                data-mission-focus={focusKey("requirements")}
                 aria-label={t("mission_board.unmet_requirements_for", {
                   title: props.mission.title,
                   count: outcome().unresolvedCriteria.length.toLocaleString(localeTag()),
@@ -341,6 +345,7 @@ export function MissionBoardCard(props: {
                 size="sm"
                 tone="neutral"
                 aria-labelledby={`${editLabelID} ${titleID}${projectLabelRefs()}`}
+                data-mission-focus={focusKey("edit")}
                 aria-disabled={props.actionBusy || undefined}
                 onClick={() => {
                   if (!props.actionBusy) props.onEdit()
@@ -355,6 +360,7 @@ export function MissionBoardCard(props: {
                 size="sm"
                 tone="accent"
                 data-ui="mission-board-dispatch"
+                data-mission-focus={focusKey("dispatch")}
                 aria-labelledby={`${startLabelID} ${titleID}${projectLabelRefs()}`}
                 aria-disabled={props.actionBusy || undefined}
                 aria-busy={props.dispatching || undefined}

@@ -216,6 +216,11 @@ export function displayToolDetail(name: string, input: unknown, state: unknown, 
     const title = firstNonEmptyString(safeInput.title)
     if (title) return title
   }
+  if (n === "panelcompletemission" || n === "panelblockmission") {
+    if (status === "completed" && n === "panelblockmission") return t("tool.mission_blocker_recorded")
+    if (status === "running") return singleLine(firstNonEmptyString(safeInput.summary)) || statusLabel
+    return statusLabel
+  }
   if (n === "missionstate") {
     const action = firstNonEmptyString(safeInput.action)
     if (action === "snapshot" || action === "commit") {

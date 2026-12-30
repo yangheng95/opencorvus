@@ -17,10 +17,6 @@ import { nativeFailureText } from "./tool.failure"
 
 export function displayToolResultDetail(name: string, state: Record<string, unknown>): string {
   const n = toolNameKey(name)
-  if (state.status === "completed") {
-    if (n === "panelcompletemission") return toolStatusLabel("completed")
-    if (n === "panelblockmission") return t("tool.mission_blocker_recorded")
-  }
   const output = parseDisplayRecord(state.output)
   if (!output) return ""
   const status = firstNonEmptyString(output.status)
