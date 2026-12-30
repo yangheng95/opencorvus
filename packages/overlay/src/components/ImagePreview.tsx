@@ -190,17 +190,18 @@ export function ImagePreviewHost() {
           </Feedback>
         )}
       </Show>
-      <div
-        class="image-preview-dialog__body"
-        data-panning={panStart() ? "true" : "false"}
-        ref={(element) => {
-          bindBody(element)
-        }}
-        onPointerDown={startPan}
-        onPointerMove={movePan}
-        onPointerUp={stopPan}
-        onPointerCancel={stopPan}
-      >
+      <div class="image-preview-dialog__viewport">
+        <div
+          class="image-preview-dialog__body"
+          data-panning={panStart() ? "true" : "false"}
+          ref={(element) => {
+            bindBody(element)
+          }}
+          onPointerDown={startPan}
+          onPointerMove={movePan}
+          onPointerUp={stopPan}
+          onPointerCancel={stopPan}
+        >
         <div class="image-preview-dialog__stage" style={stageStyle()}>
           <ContextMenu.Root>
             <ContextMenu.Trigger as="div" class="image-preview-dialog__image-menu-target">
@@ -266,6 +267,7 @@ export function ImagePreviewHost() {
               </ContextMenu.Content>
             </ContextMenu.Portal>
           </ContextMenu.Root>
+        </div>
         </div>
         <Show when={copyFeedback()}>
           {(feedback) => (

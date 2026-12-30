@@ -2,6 +2,7 @@ import { t } from "./i18n"
 import type { DisambiguatedTitleParts } from "./task-display-title"
 
 const GENERATED_FORK_SUFFIX = /^(.+) \(fork #(\d+)\)$/
+const GENERATED_SIDE_CHAT_PREFIX = /^Side chat · (.*)$/
 
 export interface SessionTitleLocalizationContext {
   experience?: "chat" | "work"
@@ -27,9 +28,10 @@ export function isPendingDefaultConversationTitle(row: {
 }
 
 /**
- * Localize server-generated `(fork #N)` suffixes and pending unrenamed default
- * conversation titles ("Work" / "Chat") for UI display while preserving
- * user-authored titles and the persisted backend numbering key.
+ * Localize server-generated `Side chat · ` prefixes, `(fork #N)` suffixes, and
+ * pending unrenamed default conversation titles ("Work" / "Chat") for UI
+ * display while preserving user-authored titles and the persisted backend
+ * numbering key.
  */
 export function formatLocalizedSessionTitleParts(
   title: string,
@@ -45,13 +47,22 @@ export function formatLocalizedSessionTitleParts(
       return { base: localized, full: localized }
     }
   }
-  const match = GENERATED_FORK_SUFFIX.exec(title)
-  if (!match) return undefined
-  const base = match[1]!
-  const count = match[2]!
-  const full = t("fork.title.numbered", { title: base, count })
-  const suffix = t("fork.title.numbered", { title: "", count }).trim()
-  return suffix ? { base, suffix, full } : { base: full, full }
+  const sideChatMatch = GENERATED_SIDE_CHAT_PREFIX.exec(title)
+  const localizedPrefix = sideChatMatch ? `${t("side_chat.title")} · ` : ""
+  const workingTitle = sideChatMatch ? sideChatMatch[1]! : title
+  const forkMatch = GENERATED_FORK_SUFFIX.exec(workingTitle)
+  if (forkMatch) {
+    const base = `${localizedPrefix}${forkMatch[1]!}`
+    const count = forkMatch[2]!
+    const full = t("fork.title.numbered", { title: base, count })
+    const suffix = t("fork.title.numbered", { title: "", count }).trim()
+    return suffix ? { base, suffix, full } : { base: full, full }
+  }
+  if (sideChatMatch) {
+    const full = workingTitle ? `${localizedPrefix}${workingTitle}` : t("side_chat.title")
+    return { base: full, full }
+  }
+  return undefined
 }
 
 export function formatLocalizedSessionTitle(title: string, context?: SessionTitleLocalizationContext): string {

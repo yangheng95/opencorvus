@@ -1,4 +1,5 @@
 import { createEffect, createSignal, on, onCleanup } from "solid-js"
+import { appStore } from "../../../store/app"
 import { formatNumber, t } from "../../../utils/i18n"
 import { committedConfigFromError } from "../../../services/config"
 import { apiJson, isApiAuthorityCurrent } from "../../../services/api"
@@ -515,14 +516,21 @@ export function createProviderConnections() {
     setFormError(null)
     setAllowingProviders((prev) => new Set(prev).add(providerId))
     try {
-      const effectiveAllowed = exclusion.kind === "allowlist" ? exclusion.allowedProviders : undefined
+      const effectiveAllowed = Array.isArray(appStore.config?.enabled_providers)
+        ? appStore.config.enabled_providers.filter((id): id is string => typeof id === "string")
+        : exclusion.kind === "allowlist"
+          ? exclusion.allowedProviders
+          : undefined
+      const effectiveDisabled = Array.isArray(appStore.config?.disabled_providers)
+        ? appStore.config.disabled_providers.filter((id): id is string => typeof id === "string")
+        : undefined
       const issues: ProviderSaveIssue[] = []
       try {
         await updateActiveProviderConfig(
           providerId,
           directory,
           (cfg) => {
-            allowProviderInConfig(cfg, providerId, effectiveAllowed)
+            allowProviderInConfig(cfg, providerId, effectiveAllowed, effectiveDisabled, Boolean(directory))
           },
           options,
         )

@@ -2025,6 +2025,7 @@
   "document.value": "值",
   "document.display": "显示文本",
   "document.empty": "（空白）",
+  "document.result_unavailable": "结果不可用",
   "document.no_cells": "未返回单元格值",
   "document.truncated": "引文已截断",
   "document.note": "批注",

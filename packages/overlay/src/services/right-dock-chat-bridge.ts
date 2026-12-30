@@ -1,7 +1,7 @@
 import { localeTag, t } from "../utils/i18n"
 import type { EditorDiagnostic, WorkspaceProblems } from "@opencorvus-ai/sdk"
 import { createTwoFilesPatch } from "diff"
-import { documentName, graphemePrefix, type DocumentSelection } from "../utils/document-selection"
+import { documentName, graphemePrefix, spreadsheetCellValueState, type DocumentSelection } from "../utils/document-selection"
 import type { FileChange } from "../utils/file-change"
 import stripAnsi from "strip-ansi"
 import { extToLang } from "../utils/markdown"
@@ -159,12 +159,23 @@ export function formatDocumentContextForChat(
     }
     case "xlsx":
       header.push("'" + escape(selection.sheetName.replaceAll("'", "''")) + "'!" + selection.range)
-      body = selection.cells.map(cell => [
-        cell.address,
-        ...(cell.formula ? [label("document.formula") + " " + cell.formula] : []),
-        label("document.value") + " " + (cell.value === null ? label("document.empty") : JSON.stringify(cell.value)),
-        label("document.display") + " " + JSON.stringify(cell.displayText),
-      ].join(" · ")).join("\n") || label("document.no_cells")
+      body = selection.cells.map(cell => {
+        const valueState = spreadsheetCellValueState(cell)
+        return [
+          cell.address,
+          ...(cell.formula ? [label("document.formula") + " " + cell.formula] : []),
+          label("document.value") + " " + (
+            valueState === "uncached_formula"
+              ? label("document.result_unavailable")
+              : valueState === "empty"
+                ? label("document.empty")
+                : JSON.stringify(cell.value)
+          ),
+          ...(valueState === "uncached_formula"
+            ? []
+            : [label("document.display") + " " + JSON.stringify(cell.displayText)]),
+        ].join(" · ")
+      }).join("\n") || label("document.no_cells")
       break
   }
   const quote = graphemePrefix(body, MAX_SNIPPET_CHARS)

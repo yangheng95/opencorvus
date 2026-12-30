@@ -31,8 +31,19 @@ export function allowProviderInConfig(
   cfg: EditableConfig,
   providerId: string,
   effectiveAllowedProviders?: readonly string[],
+  effectiveDisabledProviders?: readonly string[],
+  preserveEmptyDisabledOverride = false,
 ): void {
-  removeDisabledProvider(cfg, providerId)
+  if (Array.isArray(cfg.disabled_providers)) {
+    const remaining = cfg.disabled_providers.filter((id: unknown) => id !== providerId)
+    if (remaining.length > 0 || (preserveEmptyDisabledOverride && effectiveDisabledProviders?.includes(providerId))) {
+      cfg.disabled_providers = remaining
+    } else {
+      delete cfg.disabled_providers
+    }
+  } else if (effectiveDisabledProviders?.includes(providerId)) {
+    cfg.disabled_providers = effectiveDisabledProviders.filter((id) => id !== providerId)
+  }
   if (Array.isArray(cfg.enabled_providers)) {
     const existing = cfg.enabled_providers.filter((id: unknown): id is string => typeof id === "string")
     if (!existing.includes(providerId)) cfg.enabled_providers = [...existing, providerId]

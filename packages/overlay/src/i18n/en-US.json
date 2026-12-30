@@ -2025,6 +2025,7 @@
   "document.value": "Value",
   "document.display": "Displayed",
   "document.empty": "(empty)",
+  "document.result_unavailable": "Result unavailable",
   "document.no_cells": "No cell values returned",
   "document.truncated": "Excerpt truncated",
   "document.note": "Comment",

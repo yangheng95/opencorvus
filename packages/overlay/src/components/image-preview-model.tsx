@@ -14,7 +14,9 @@ import {
   calculateImagePreviewWidthScale,
   clampImagePreviewScale,
   imageScrollProgress,
+  isSvgImageMime,
   orientedImagePreviewSize,
+  resolveImageCopyDimensions,
   type ImagePreviewRotation,
   type ImagePreviewSize,
 } from "../utils/image-preview-scale"
@@ -58,6 +60,46 @@ class ImageCopyError extends Error {
   constructor(readonly key: ImageCopyFeedbackKey) {
     super(key)
     this.name = "ImageCopyError"
+  }
+}
+
+async function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+  return await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((result) => {
+      if (result) resolve(result)
+      else reject(new ImageCopyError(IMAGE_COPY_CONVERSION_KEY))
+    }, "image/png")
+  })
+}
+
+async function rasterizeSvgBlobToPng(blob: Blob, fallbackSize: { width: number; height: number }): Promise<Blob> {
+  const objectUrl = URL.createObjectURL(blob)
+  try {
+    const img = new Image()
+    img.decoding = "async"
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve()
+      img.onerror = () => reject(new ImageCopyError(IMAGE_COPY_CONVERSION_KEY))
+      img.src = objectUrl
+    })
+    let dimensions = resolveImageCopyDimensions(img.naturalWidth, img.naturalHeight, fallbackSize)
+    if (!dimensions) {
+      const parsed = parseSvgIntrinsicSize(await blob.text().catch(() => ""))
+      if (parsed) dimensions = resolveImageCopyDimensions(parsed.width, parsed.height)
+    }
+    if (!dimensions) throw new ImageCopyError(IMAGE_COPY_CONVERSION_KEY)
+    const canvas = document.createElement("canvas")
+    canvas.width = dimensions.width
+    canvas.height = dimensions.height
+    const context = canvas.getContext("2d")
+    if (!context) throw new ImageCopyError(IMAGE_COPY_CONVERSION_KEY)
+    context.drawImage(img, 0, 0, dimensions.width, dimensions.height)
+    return await canvasToPngBlob(canvas)
+  } catch (error) {
+    if (error instanceof ImageCopyError) throw error
+    throw new ImageCopyError(IMAGE_COPY_CONVERSION_KEY)
+  } finally {
+    URL.revokeObjectURL(objectUrl)
   }
 }
 
@@ -511,6 +553,12 @@ export function createImagePreviewModel() {
       throw new ImageCopyError(IMAGE_COPY_SOURCE_KEY)
     }
     if (blob.type.toLowerCase() === "image/png") return blob
+    if (isSvgImageMime(blob.type)) {
+      return await rasterizeSvgBlobToPng(blob, {
+        width: refs.imageRef?.naturalWidth || imageSize().width,
+        height: refs.imageRef?.naturalHeight || imageSize().height,
+      })
+    }
 
     let bitmap: ImageBitmap | undefined
     try {
@@ -521,12 +569,7 @@ export function createImagePreviewModel() {
       const context = canvas.getContext("2d")
       if (!context) throw new ImageCopyError(IMAGE_COPY_CONVERSION_KEY)
       context.drawImage(bitmap, 0, 0)
-      return await new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob((result) => {
-          if (result) resolve(result)
-          else reject(new ImageCopyError(IMAGE_COPY_CONVERSION_KEY))
-        }, "image/png")
-      })
+      return await canvasToPngBlob(canvas)
     } catch {
       throw new ImageCopyError(IMAGE_COPY_CONVERSION_KEY)
     } finally {

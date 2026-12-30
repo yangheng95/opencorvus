@@ -44,6 +44,34 @@ export function sheetRange(areas: SheetRange["selection"]["areas"]) {
   }).join(",")
 }
 
+export type SpreadsheetCellValueState = "value" | "empty" | "uncached_formula"
+
+export function spreadsheetCellValueState(cell: {
+  formula?: string
+  value: number | boolean | string | null
+  displayText?: string
+}): SpreadsheetCellValueState {
+  if (cell.value !== null) return "value"
+  if (cell.formula && !cell.displayText?.trim()) return "uncached_formula"
+  return "empty"
+}
+
+export type SelectedSpreadsheetCell = { address: string } & (
+  | { kind: "empty" | "range" | "unavailable" }
+  | { kind: "formula"; text: string; valueState: SpreadsheetCellValueState }
+  | { kind: "value"; text: string }
+)
+
+export function readSelectedSpreadsheetCell(context: ReturnType<typeof spreadsheetSelection>): SelectedSpreadsheetCell {
+  const address = context.range
+  if (address.includes(",") || address.includes(":")) return { address, kind: "range" }
+  const cell = context.cells.find(item => item.address === address)
+  if (!cell || context.truncated) return { address, kind: "unavailable" }
+  if (cell.formula) return { address, kind: "formula", text: cell.formula, valueState: spreadsheetCellValueState(cell) }
+  if (cell.value === null) return { address, kind: "empty" }
+  return { address, kind: "value", text: String(cell.value) }
+}
+
 export function spreadsheetSelection(name: string, context: Pick<SheetRange, "sheetName" | "selection" | "cells" | "truncated">) {
   return {
     kind: "xlsx" as const, name, sheetName: context.sheetName, range: sheetRange(context.selection.areas),

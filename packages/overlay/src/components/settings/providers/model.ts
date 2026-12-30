@@ -214,17 +214,9 @@ export function providerPolicyExclusion(
   return null
 }
 
-function disabledProviderIds(): Set<string> {
-  const disabled = appStore.config?.disabled_providers
-  if (!Array.isArray(disabled)) return new Set()
-  return new Set(disabled.filter((id: unknown): id is string => typeof id === "string"))
-}
-
 export function configProviders(): Record<string, CustomProvider> {
   const out: Record<string, CustomProvider> = {}
-  const disabled = disabledProviderIds()
   for (const [id, value] of Object.entries(providerConfigs())) {
-    if (disabled.has(id)) continue
     if (isCustomProviderConfig(value)) out[id] = value
   }
   return out

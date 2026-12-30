@@ -1,3 +1,4 @@
+import { formatLocalizedSessionTitle } from "../../utils/session-title"
 import type {
   RsiConversationSummary,
   RsiEvolveResponse,
@@ -72,9 +73,13 @@ function qualificationSourceHeadlineAndDescription(
   kindLabel: string,
   locale: string,
 ): { headline: string; description: string } {
-  const title = source.title.trim()
+  const rawTitle = source.title.trim()
+  const title = source.kind === "session" ? formatLocalizedSessionTitle(rawTitle) : rawTitle
   const excerpt = source.requestExcerpt?.trim()
-  const distinctExcerpt = excerpt && excerpt.toLowerCase() !== title.toLowerCase() ? excerpt : undefined
+  const distinctExcerpt =
+    excerpt && excerpt.toLowerCase() !== rawTitle.toLowerCase() && excerpt.toLowerCase() !== title.toLowerCase()
+      ? excerpt
+      : undefined
   const headline = distinctExcerpt ?? title
   const metaParts = [new Date(source.time).toLocaleString(locale), kindLabel]
   if (distinctExcerpt && title) metaParts.push(title)

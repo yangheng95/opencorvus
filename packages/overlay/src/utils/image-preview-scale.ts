@@ -1,6 +1,26 @@
 const IMAGE_PREVIEW_MIN_SCALE = 0.02
 const IMAGE_PREVIEW_MAX_SCALE = 8
 const IMAGE_PREVIEW_LONG_IMAGE_ASPECT_RATIO_MULTIPLIER = 1.4
+const MAX_IMAGE_COPY_EDGE_PX = 8192
+
+export function isSvgImageMime(mime: string): boolean {
+  return /^image\/svg\+xml\b/i.test(mime.trim())
+}
+
+export function resolveImageCopyDimensions(
+  naturalWidth: number,
+  naturalHeight: number,
+  fallback?: { width: number; height: number },
+): ImagePreviewSize | null {
+  const rawWidth = Number.isFinite(naturalWidth) && naturalWidth > 0 ? naturalWidth : fallback?.width ?? 0
+  const rawHeight = Number.isFinite(naturalHeight) && naturalHeight > 0 ? naturalHeight : fallback?.height ?? 0
+  if (!(rawWidth > 0) || !(rawHeight > 0)) return null
+  const scale = Math.min(1, MAX_IMAGE_COPY_EDGE_PX / Math.max(rawWidth, rawHeight))
+  return {
+    width: Math.max(1, Math.round(rawWidth * scale)),
+    height: Math.max(1, Math.round(rawHeight * scale)),
+  }
+}
 
 export interface ImagePreviewSize {
   width: number
