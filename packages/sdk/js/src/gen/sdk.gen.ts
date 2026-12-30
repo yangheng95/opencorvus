@@ -4012,11 +4012,14 @@ export class ContinuousGoal extends HeyApiClient {
   /**
    * Update continuous goal
    *
-   * Pause, explicitly resume, block, complete or change budgets using the current Continuous Goal ID and revision. Usage remains cumulative. Supply requestID in JSON body or via Idempotency-Key / X-Request-Id header. Pausing stops new automatic turns until resumed. Completion ends the goal. In both cases already accepted work can finish and consume tokens.
+   * Pause, explicitly resume, block, complete or change budgets using the current Continuous Goal ID and revision. Usage remains cumulative. Supply requestID in the body or one of the supported headers (x-opencorvus-request-id, Idempotency-Key, X-Request-Id). Pausing stops new automatic turns until resumed. Completion ends the goal. In both cases already accepted work can finish and consume tokens.
    */
   public update<ThrowOnError extends boolean = false>(
-    parameters: {
+    parameters: ({
       "x-opencorvus-directory"?: string
+      "x-opencorvus-request-id"?: string
+      "Idempotency-Key"?: string
+      "X-Request-Id"?: string
       kind: "chat" | "task" | "mission"
       ownerID: string
       directory?: string
@@ -4027,7 +4030,7 @@ export class ContinuousGoal extends HeyApiClient {
       status: "active" | "paused" | "blocked" | "complete"
       tokenBudget?: number
       turnBudget?: number
-    },
+    }) & ({ requestID: string } | { "x-opencorvus-request-id": string } | { "Idempotency-Key": string } | { "X-Request-Id": string }),
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams(
@@ -4036,6 +4039,9 @@ export class ContinuousGoal extends HeyApiClient {
         {
           args: [
             { in: "headers", key: "x-opencorvus-directory" },
+            { in: "headers", key: "x-opencorvus-request-id" },
+            { in: "headers", key: "Idempotency-Key" },
+            { in: "headers", key: "X-Request-Id" },
             { in: "path", key: "kind" },
             { in: "path", key: "ownerID" },
             { in: "query", key: "directory" },
@@ -4065,11 +4071,14 @@ export class ContinuousGoal extends HeyApiClient {
   /**
    * Create an active Continuous Goal and start automatic continuation
    *
-   * Use kind chat for standalone Chat and Work conversations. As with create_continuous_goal, creation requires explicit user authorization. The goal starts active and immediately triggers automatic continuation when eligible. Accepted automatic turns consume the turn budget. Token usage includes descendants. Pausing stops new automatic turns until resumed. Completion ends the goal. In both cases already accepted work can finish and consume tokens. Only one unresolved goal is allowed per execution scope. Reuse requestID (in JSON body or Idempotency-Key / X-Request-Id header) for idempotent retries.
+   * Use kind chat for standalone Chat and Work conversations. As with create_continuous_goal, creation requires explicit user authorization. The goal starts active and immediately triggers automatic continuation when eligible. Accepted automatic turns consume the turn budget. Token usage includes descendants. Pausing stops new automatic turns until resumed. Completion ends the goal. In both cases already accepted work can finish and consume tokens. Only one unresolved goal is allowed per execution scope. Reuse requestID in the body or one of the supported headers (x-opencorvus-request-id, Idempotency-Key, X-Request-Id) for idempotent retries.
    */
   public create<ThrowOnError extends boolean = false>(
-    parameters: {
+    parameters: ({
       "x-opencorvus-directory"?: string
+      "x-opencorvus-request-id"?: string
+      "Idempotency-Key"?: string
+      "X-Request-Id"?: string
       kind: "chat" | "task" | "mission"
       ownerID: string
       directory?: string
@@ -4077,7 +4086,7 @@ export class ContinuousGoal extends HeyApiClient {
       requestID?: string
       tokenBudget?: number
       turnBudget?: number
-    },
+    }) & ({ requestID: string } | { "x-opencorvus-request-id": string } | { "Idempotency-Key": string } | { "X-Request-Id": string }),
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams(
@@ -4086,6 +4095,9 @@ export class ContinuousGoal extends HeyApiClient {
         {
           args: [
             { in: "headers", key: "x-opencorvus-directory" },
+            { in: "headers", key: "x-opencorvus-request-id" },
+            { in: "headers", key: "Idempotency-Key" },
+            { in: "headers", key: "X-Request-Id" },
             { in: "path", key: "kind" },
             { in: "path", key: "ownerID" },
             { in: "query", key: "directory" },
@@ -17642,15 +17654,15 @@ export class Session4 extends HeyApiClient {
    * Replay the same project request ID (via `body.requestID`, `Idempotency-Key`, `X-Request-Id`, or `x-opencorvus-request-id`) to recover the committed session and its worktree directory.
    */
   public provision<ThrowOnError extends boolean = false>(
-    parameters?: {
+    parameters: ({
       "x-opencorvus-directory"?: string
+      "x-opencorvus-request-id"?: string
       "Idempotency-Key"?: string
       "X-Request-Id"?: string
-      "x-opencorvus-request-id"?: string
       directory?: string
       requestID?: string
       title?: string
-    },
+    }) & ({ requestID: string } | { "x-opencorvus-request-id": string } | { "Idempotency-Key": string } | { "X-Request-Id": string }),
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams(
@@ -17659,9 +17671,9 @@ export class Session4 extends HeyApiClient {
         {
           args: [
             { in: "headers", key: "x-opencorvus-directory" },
+            { in: "headers", key: "x-opencorvus-request-id" },
             { in: "headers", key: "Idempotency-Key" },
             { in: "headers", key: "X-Request-Id" },
-            { in: "headers", key: "x-opencorvus-request-id" },
             { in: "query", key: "directory" },
             { in: "body", key: "requestID" },
             { in: "body", key: "title" },

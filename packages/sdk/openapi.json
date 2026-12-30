@@ -51781,7 +51781,7 @@
         ]
       },
       "patch": {
-        "description": "Pause, explicitly resume, block, complete or change budgets using the current Continuous Goal ID and revision. Usage remains cumulative. Supply requestID in JSON body or via Idempotency-Key / X-Request-Id header. Pausing stops new automatic turns until resumed. Completion ends the goal. In both cases already accepted work can finish and consume tokens.",
+        "description": "Pause, explicitly resume, block, complete or change budgets using the current Continuous Goal ID and revision. Usage remains cumulative. Supply requestID in the body or one of the supported headers (x-opencorvus-request-id, Idempotency-Key, X-Request-Id). Pausing stops new automatic turns until resumed. Completion ends the goal. In both cases already accepted work can finish and consume tokens.",
         "operationId": "continuousGoal.update",
         "parameters": [
           {
@@ -51799,6 +51799,42 @@
             "name": "x-opencorvus-directory",
             "required": false,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Stable request identifier for retries. All supplied request identifiers must agree.",
+            "in": "header",
+            "name": "x-opencorvus-request-id",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[^,]*[^,\\s][^,]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Stable request identifier for retries. All supplied request identifiers must agree.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[^,]*[^,\\s][^,]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Stable request identifier for retries. All supplied request identifiers must agree.",
+            "in": "header",
+            "name": "X-Request-Id",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[^,]*[^,\\s][^,]*$",
               "type": "string"
             }
           },
@@ -52129,10 +52165,11 @@
             "lang": "js",
             "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.continuousGoal.update({\n  ...\n})"
           }
-        ]
+        ],
+        "x-opencorvus-required-request-identity": true
       },
       "post": {
-        "description": "Use kind chat for standalone Chat and Work conversations. As with create_continuous_goal, creation requires explicit user authorization. The goal starts active and immediately triggers automatic continuation when eligible. Accepted automatic turns consume the turn budget. Token usage includes descendants. Pausing stops new automatic turns until resumed. Completion ends the goal. In both cases already accepted work can finish and consume tokens. Only one unresolved goal is allowed per execution scope. Reuse requestID (in JSON body or Idempotency-Key / X-Request-Id header) for idempotent retries.",
+        "description": "Use kind chat for standalone Chat and Work conversations. As with create_continuous_goal, creation requires explicit user authorization. The goal starts active and immediately triggers automatic continuation when eligible. Accepted automatic turns consume the turn budget. Token usage includes descendants. Pausing stops new automatic turns until resumed. Completion ends the goal. In both cases already accepted work can finish and consume tokens. Only one unresolved goal is allowed per execution scope. Reuse requestID in the body or one of the supported headers (x-opencorvus-request-id, Idempotency-Key, X-Request-Id) for idempotent retries.",
         "operationId": "continuousGoal.create",
         "parameters": [
           {
@@ -52150,6 +52187,42 @@
             "name": "x-opencorvus-directory",
             "required": false,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Stable request identifier for retries. All supplied request identifiers must agree.",
+            "in": "header",
+            "name": "x-opencorvus-request-id",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[^,]*[^,\\s][^,]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Stable request identifier for retries. All supplied request identifiers must agree.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[^,]*[^,\\s][^,]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Stable request identifier for retries. All supplied request identifiers must agree.",
+            "in": "header",
+            "name": "X-Request-Id",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[^,]*[^,\\s][^,]*$",
               "type": "string"
             }
           },
@@ -52456,7 +52529,8 @@
             "lang": "js",
             "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.continuousGoal.create({\n  ...\n})"
           }
-        ]
+        ],
+        "x-opencorvus-required-request-identity": true
       }
     },
     "/event": {
@@ -125422,32 +125496,38 @@
             }
           },
           {
-            "description": "Optional standard idempotency key for safely retrying session worktree provisioning.",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": false,
-            "schema": {
-              "minLength": 1,
-              "type": "string"
-            }
-          },
-          {
-            "description": "Optional standard request ID header for safely retrying session worktree provisioning.",
-            "in": "header",
-            "name": "X-Request-Id",
-            "required": false,
-            "schema": {
-              "minLength": 1,
-              "type": "string"
-            }
-          },
-          {
-            "description": "Optional OpenCorvus request ID header for safely retrying session worktree provisioning.",
+            "description": "Stable request identifier for retries. All supplied request identifiers must agree.",
             "in": "header",
             "name": "x-opencorvus-request-id",
             "required": false,
             "schema": {
+              "maxLength": 200,
               "minLength": 1,
+              "pattern": "^[^,]*[^,\\s][^,]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Stable request identifier for retries. All supplied request identifiers must agree.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[^,]*[^,\\s][^,]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Stable request identifier for retries. All supplied request identifiers must agree.",
+            "in": "header",
+            "name": "X-Request-Id",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[^,]*[^,\\s][^,]*$",
               "type": "string"
             }
           }
@@ -125630,7 +125710,8 @@
             "lang": "js",
             "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.session.provision({\n  ...\n})"
           }
-        ]
+        ],
+        "x-opencorvus-required-request-identity": true
       }
     },
     "/session/status": {

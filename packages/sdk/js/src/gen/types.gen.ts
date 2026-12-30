@@ -15874,6 +15874,18 @@ export type ContinuousGoalUpdateData = {
      * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
+    /**
+     * Stable request identifier for retries. All supplied request identifiers must agree.
+     */
+    "x-opencorvus-request-id"?: string
+    /**
+     * Stable request identifier for retries. All supplied request identifiers must agree.
+     */
+    "Idempotency-Key"?: string
+    /**
+     * Stable request identifier for retries. All supplied request identifiers must agree.
+     */
+    "X-Request-Id"?: string
   }
   path: {
     /**
@@ -15978,6 +15990,18 @@ export type ContinuousGoalCreateData = {
      * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
+    /**
+     * Stable request identifier for retries. All supplied request identifiers must agree.
+     */
+    "x-opencorvus-request-id"?: string
+    /**
+     * Stable request identifier for retries. All supplied request identifiers must agree.
+     */
+    "Idempotency-Key"?: string
+    /**
+     * Stable request identifier for retries. All supplied request identifiers must agree.
+     */
+    "X-Request-Id"?: string
   }
   path: {
     /**
@@ -41019,17 +41043,17 @@ export type SessionProvisionData = {
      */
     "x-opencorvus-directory"?: string
     /**
-     * Optional standard idempotency key for safely retrying session worktree provisioning.
+     * Stable request identifier for retries. All supplied request identifiers must agree.
+     */
+    "x-opencorvus-request-id"?: string
+    /**
+     * Stable request identifier for retries. All supplied request identifiers must agree.
      */
     "Idempotency-Key"?: string
     /**
-     * Optional standard request ID header for safely retrying session worktree provisioning.
+     * Stable request identifier for retries. All supplied request identifiers must agree.
      */
     "X-Request-Id"?: string
-    /**
-     * Optional OpenCorvus request ID header for safely retrying session worktree provisioning.
-     */
-    "x-opencorvus-request-id"?: string
   }
   path?: never
   query?: {
