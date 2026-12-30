@@ -1,6 +1,19 @@
 import { NamedError } from "@opencorvus-ai/util/error"
 import { executionFlags, executionValues } from "./run-options"
 import { cliOutputCapabilities, commandNames, commands, sessionDeleteCommand } from "./command-info"
+import {
+  resolveDbOutputFormat,
+  resolveStructuredOutputFormat,
+  resolveTableOrJsonOutputFormat,
+  resolveTextOrJsonOutputFormat,
+} from "./output-format"
+
+export {
+  resolveDbOutputFormat,
+  resolveStructuredOutputFormat,
+  resolveTableOrJsonOutputFormat,
+  resolveTextOrJsonOutputFormat,
+}
 
 const explicit = new Set(["sandbox", "completion", ...Object.values(commands).map((c) => c.command.split(" ")[0])])
 const FORMAT_JSON_COMMANDS = new Set<string>(cliOutputCapabilities.formatJsonCommands)
@@ -383,35 +396,6 @@ function supportsJsonFlag(command: string | undefined, subcommand: string | unde
   }
   if (JSON_FLAG_COMMANDS.has(command)) return true
   return Boolean(subcommand && JSON_FLAG_SUBCOMMANDS[command]?.has(subcommand))
-}
-
-export function resolveStructuredOutputFormat<T extends "text" | "table" | "tsv">(input: {
-  format?: string
-  json?: boolean
-  textFormat: T
-}): T | "json" {
-  if (input.format !== undefined && input.json !== undefined) {
-    const expected = input.json ? "json" : input.textFormat
-    if (input.format !== expected) {
-      throw new TypeError(
-        `Conflicting output format flags: --format ${input.format} cannot be combined with ${input.json ? "--json" : "--no-json"}`,
-      )
-    }
-  }
-  if (input.format === "json" || input.json === true) return "json"
-  return input.textFormat
-}
-
-export function resolveDbOutputFormat(input: { format?: string; json?: boolean }): "json" | "tsv" {
-  return resolveStructuredOutputFormat({ ...input, textFormat: "tsv" })
-}
-
-export function resolveTextOrJsonOutputFormat(input: { format?: string; json?: boolean }): "text" | "json" {
-  return resolveStructuredOutputFormat({ ...input, textFormat: "text" })
-}
-
-export function resolveTableOrJsonOutputFormat(input: { format?: string; json?: boolean }): "table" | "json" {
-  return resolveStructuredOutputFormat({ ...input, textFormat: "table" })
 }
 
 function stripSpans(args: string[], spans: readonly PrintFlagSpan[]): string[] {

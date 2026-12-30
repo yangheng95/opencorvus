@@ -1,7 +1,7 @@
 import { parseServerBaseUrl } from "@opencorvus-ai/transport-protocol"
 import { HttpQueryLimit, HttpTaskListQuery } from "@/server/query-schema"
 import { CliValidationTypeError } from "../error"
-import { resolveTableOrJsonOutputFormat } from "../run-error"
+import { resolveTableOrJsonOutputFormat } from "../output-format"
 import { local } from "../interactive/i18n"
 import type { Argv, InferredOptionTypes } from "yargs"
 
