@@ -27,7 +27,6 @@ import { Feedback } from "./ui/Feedback"
 import { SegmentedControl } from "./ui/SegmentedControl"
 import { createFileEditorPaneController } from "./FileEditorPane.controller"
 import { setImageNotices, type FileEditorPaneProps } from "./FileEditorPane.review"
-import { isUnconfirmedSave } from "./FileEditorPane.io"
 import { renderFileEditorHeader } from "./FileEditorPane.header"
 import { renderFileEditorBody } from "./FileEditorPane.body"
 import { renderFileEditorLeave } from "./FileEditorPane.leave"
@@ -42,15 +41,12 @@ export function FileEditorPane(props: FileEditorPaneProps) {
       textView,
       pendingCell,
       contentTarget,
-      content,
       loading,
       path,
       fileTitle,
       pathClipboard,
       fileIdentityLabel,
       textContent,
-      dirty,
-      resourceReady,
       isBusy,
       activeEditor,
       switchTextView,
@@ -75,7 +71,6 @@ export function FileEditorPane(props: FileEditorPaneProps) {
     media: {
       downloading,
       tableFormat,
-      originalDownloadFailure,
       expanded,
       syncExpanded,
       ownsWritableProject,
@@ -89,10 +84,6 @@ export function FileEditorPane(props: FileEditorPaneProps) {
       previewVisible,
       markdownPreviewVisible,
       ownsRenderedPreview,
-      comparisonUnavailable,
-      pendingDiskUpdate,
-      needsDiskComparison,
-      compareWithDisk,
     },
     writing: {
       markdownNavigation,
@@ -115,14 +106,9 @@ export function FileEditorPane(props: FileEditorPaneProps) {
     },
     actions: {
       error,
-      leaveDialogOpen,
       formatWarning,
-      fileErrorDetails,
-      saveDraftCopyAction,
-      fileFeedbackAction,
-      fileFeedbackMessage,
+      fileFeedback,
       save,
-      reload,
     },
     refs,
   } = controller
@@ -546,42 +532,7 @@ export function FileEditorPane(props: FileEditorPaneProps) {
               }
             }} />}
         </Show>
-        <Show when={pendingDiskUpdate() && content() && resourceReady() && !needsDiskComparison()}>
-          <Feedback
-            class="file-editor-load-feedback file-editor-compare-feedback"
-            tone="info"
-            actions={<>
-              <Show when={writable()}>
-                <Button type="button" variant="outline" size="sm" tone="neutral"
-                  disabled={fileEditorReserved()}
-                  aria-disabled={comparisonUnavailable() || undefined}
-                  onClick={() => {
-                    if (!comparisonUnavailable()) void compareWithDisk()
-                  }}>
-                  {t("file_editor.compare")}
-                </Button>
-              </Show>
-              {saveDraftCopyAction()}
-              <Button type="button" variant="outline" size="sm" tone="accent"
-                disabled={isBusy() || fileEditorReserved()} onClick={() => void reload()}>
-                {t("file_editor.reload")}
-              </Button>
-            </>}
-          >
-            {t(dirty() ? "file_editor.disk_update_dirty" : "file_editor.disk_update")}
-          </Feedback>
-        </Show>
-        <Show when={!leaveDialogOpen() && !originalDownloadFailure() && error()}>{(failure) =>
-          <Feedback
-            class="file-editor-error file-editor-compare-feedback"
-            tone={isUnconfirmedSave(failure().messageKey) ? "warning" : "error"}
-            details={fileErrorDetails(failure())}
-            actions={fileFeedbackAction()}
-          >
-            {fileFeedbackMessage()}
-          </Feedback>
-        }
-        </Show>
+        {fileFeedback("editor")}
         {renderFileEditorBody(controller, props)}
         <DocumentSelectionActions controller={selection} />
         <Show when={formatWarning()}>

@@ -1,24 +1,18 @@
-import { Show } from "solid-js"
 import { isApiAuthorityCurrent } from "../services/api"
 import { t } from "../utils/i18n"
 import { Button } from "./ui/Button"
 import { Dialog } from "./ui/Dialog"
-import { Feedback } from "./ui/Feedback"
-import { isUnconfirmedSave } from "./FileEditorPane.io"
 import type { FileEditorPaneController } from "./FileEditorPane.controller"
 
 export function renderFileEditorLeave(controller: FileEditorPaneController) {
   const {
     editor: { detachedDraft },
     actions: {
-      error,
       leaveDialogOpen,
       leaveSaving,
       leavePrompt,
       unsavedDialogID,
-      fileErrorDetails,
-      fileFeedbackAction,
-      fileFeedbackMessage,
+      fileFeedback,
       finishLeaveDecision,
       saveAndLeave,
     },
@@ -99,13 +93,7 @@ export function renderFileEditorLeave(controller: FileEditorPaneController) {
       <p class="file-editor-dialog-path">
         <bdi>{leavePrompt().path}</bdi>
       </p>
-      <Show when={error()}>{(failure) =>
-          <Feedback class="file-editor-compare-feedback" tone={isUnconfirmedSave(failure().messageKey) ? "warning" : "error"}
-            details={fileErrorDetails(failure())} actions={fileFeedbackAction()}>
-          {fileFeedbackMessage()}
-        </Feedback>
-      }
-      </Show>
+      {fileFeedback("decision")}
     </Dialog>
   )
 }

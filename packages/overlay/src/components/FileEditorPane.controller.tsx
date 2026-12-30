@@ -3,6 +3,8 @@ import { fileEditorReserved } from "../services/file-workbench"
 import { activeDocumentSymbolAtLine, type DocumentSymbol } from "../utils/document-symbols"
 import { t } from "../utils/i18n"
 import { Button } from "./ui/Button"
+import { Feedback } from "./ui/Feedback"
+import { isUnconfirmedSave } from "./FileEditorPane.io"
 import { type FileEditorPaneProps } from "./FileEditorPane.review"
 import { createFileDocumentPreview } from "./FileEditorPane.document-preview"
 import { createFilePersistence } from "./FileEditorPane.persistence"
@@ -56,7 +58,7 @@ export function createFileEditorPaneController(props: FileEditorPaneProps) {
     return activeDocumentSymbolAtLine(documentSymbols(), line)
   })
 
-  const saveComparisonAction = () => needsDiskComparison() ? (
+  const compareAction = () => (
       <Button type="button" variant="outline" size="sm" tone="neutral"
         disabled={!resourceReady() || fileEditorReserved()}
         aria-disabled={comparisonUnavailable() || undefined}
@@ -66,7 +68,7 @@ export function createFileEditorPaneController(props: FileEditorPaneProps) {
         }}>
         {t("file_editor.compare")}
       </Button>
-  ) : undefined
+  )
 
   const saveDraftCopyAction = () => canSaveDraftCopy() ? (
       <Button type="button" variant="outline" size="sm" tone="neutral"
@@ -80,18 +82,48 @@ export function createFileEditorPaneController(props: FileEditorPaneProps) {
       </Button>
   ) : undefined
 
-  const fileFeedbackAction = () => canSaveDraftCopy() || needsDiskComparison() ? (
+  const showDiskUpdate = () => pendingDiskUpdate() && content() && resourceReady() && !needsDiskComparison()
+  const draftCopyReceipt = () => (
+    <Show when={canSaveDraftCopy() && savedDraftCopyPath()}>
+      {(path) => <p>{t("file_editor.draft_copy_saved", { path: path() })}</p>}
+    </Show>
+  )
+  const fileFeedback = (location: "editor" | "decision") => (
     <>
-      {saveDraftCopyAction()}
-      {saveComparisonAction()}
-    </>
-  ) : undefined
-
-  const fileFeedbackMessage = () => (
-    <>
-      {currentErrorMessage()}
-      <Show when={canSaveDraftCopy() && savedDraftCopyPath()}>
-        {(path) => <p>{t("file_editor.draft_copy_saved", { path: path() })}</p>}
+      <Show when={showDiskUpdate()}>
+        <Feedback
+          class={location === "editor" ? "file-editor-load-feedback file-editor-compare-feedback" : "file-editor-compare-feedback"}
+          tone="info"
+          actions={<>
+            <Show when={writable()}>{compareAction()}</Show>
+            {saveDraftCopyAction()}
+            <Show when={location === "editor"}>
+              <Button type="button" variant="outline" size="sm" tone="accent"
+                disabled={isBusy() || fileEditorReserved()} onClick={() => void reload()}>
+                {t("file_editor.reload")}
+              </Button>
+            </Show>
+          </>}
+        >
+          {t(dirty() ? "file_editor.disk_update_dirty" : "file_editor.disk_update")}
+          {draftCopyReceipt()}
+        </Feedback>
+      </Show>
+      <Show when={(location === "decision" || (!leaveDialogOpen() && !originalDownloadFailure())) && error()}>
+        {(failure) => (
+          <Feedback
+            class={location === "editor" ? "file-editor-error file-editor-compare-feedback" : "file-editor-compare-feedback"}
+            tone={isUnconfirmedSave(failure().messageKey) ? "warning" : "error"}
+            details={fileErrorDetails(failure())}
+            actions={!showDiskUpdate() && (canSaveDraftCopy() || needsDiskComparison()) ? <>
+              {saveDraftCopyAction()}
+              <Show when={needsDiskComparison()}>{compareAction()}</Show>
+            </> : undefined}
+          >
+            {currentErrorMessage()}
+            <Show when={!showDiskUpdate()}>{draftCopyReceipt()}</Show>
+          </Feedback>
+        )}
       </Show>
     </>
   )
@@ -120,8 +152,8 @@ export function createFileEditorPaneController(props: FileEditorPaneProps) {
       previewRevision, comparison, comparisonMode, comparisonView, setComparisonView, reviewError, adopting,
       markdownPreview, setMarkdownPreview, comparisonDialogID, setImagePreviewTrigger, setJsonTreeContainer, previewableFile,
       previewVisible, markdownPreviewVisible, ownsRenderedPreview, claimPreviewFocus, comparisonReading,
-      comparisonUnavailable, pendingDiskUpdate, previewImages, jsonPreviewPayload, jsonPreviewError, notebookPreviewPayload, notebookPreviewError, svgPreviewUrl, storedHtmlPreview,
-      needsDiskComparison, comparisonDiskContent, comparisonOutdated, comparisonPair, snapshot, reviewUnavailable,
+      comparisonUnavailable, previewImages, jsonPreviewPayload, jsonPreviewError, notebookPreviewPayload, notebookPreviewError, svgPreviewUrl, storedHtmlPreview,
+      comparisonDiskContent, comparisonOutdated, comparisonPair, snapshot, reviewUnavailable,
       documentDiff, changeMode, retireComparison, comparedDiskForBase, adoptComparedDiskBase, compareWithDisk,
       previewActive,
     },
@@ -134,7 +166,7 @@ export function createFileEditorPaneController(props: FileEditorPaneProps) {
     actions: {
       rebindDraft, reloading, error, loadFailure, leaveDialogOpen, leaveSaving, leavePrompt, unsavedDialogID,
       formatWarning,
-      saveStatus, fileErrorDetails, readFailureKind, saveDraftCopyAction, fileFeedbackAction, fileFeedbackMessage,
+      saveStatus, fileErrorDetails, readFailureKind, fileFeedback,
       save, finishLeaveDecision, reload, closeCurrentFile, revertDraft, saveAndLeave,
     },
     refs: {
