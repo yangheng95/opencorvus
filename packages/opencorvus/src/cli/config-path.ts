@@ -1,4 +1,5 @@
 import { local } from "./interactive/i18n"
+import { envVarIdentity } from "../shell/environment"
 
 const FORBIDDEN_SEGMENTS = new Set(["__proto__", "prototype", "constructor"])
 
@@ -162,20 +163,53 @@ export function assertNoAmbiguousDottedKey(root: unknown, parsed: ParsedConfigPa
   }
 }
 
+function resolveSegmentKey(
+  current: Record<string, unknown>,
+  parsed: ParsedConfigPath,
+  index: number,
+): string | undefined {
+  const key = parsed.segments[index]!.key
+  if (Object.hasOwn(current, key)) return key
+  if (index === 2 && parsed.segments[0]?.key === "local_environment" && parsed.segments[1]?.key === "variables") {
+    const target = envVarIdentity(key)
+    return Object.keys(current).find((candidate) => envVarIdentity(candidate) === target)
+  }
+  return undefined
+}
+
+export function resolveConfigPathKey(root: unknown, parsed: ParsedConfigPath): ParsedConfigPath {
+  let current: unknown = root
+  const resolved = parsed.segments.map((segment, index) => {
+    if (!isRecord(current)) return segment
+    const matched = resolveSegmentKey(current, parsed, index)
+    if (!matched) {
+      current = undefined
+      return segment
+    }
+    current = current[matched]
+    return matched === segment.key ? segment : { ...segment, key: matched }
+  })
+  return { ...parsed, segments: resolved }
+}
+
 export function hasConfigPath(root: unknown, parsed: ParsedConfigPath): boolean {
   let current: unknown = root
-  for (const { key } of parsed.segments) {
-    if (!isRecord(current) || !Object.hasOwn(current, key)) return false
-    current = current[key]
+  for (let i = 0; i < parsed.segments.length; i++) {
+    if (!isRecord(current)) return false
+    const matched = resolveSegmentKey(current, parsed, i)
+    if (!matched) return false
+    current = current[matched]
   }
   return true
 }
 
 export function readConfigPath(root: unknown, parsed: ParsedConfigPath): unknown {
   let current: unknown = root
-  for (const { key } of parsed.segments) {
-    if (!isRecord(current) || !Object.hasOwn(current, key)) return null
-    current = current[key]
+  for (let i = 0; i < parsed.segments.length; i++) {
+    if (!isRecord(current)) return null
+    const matched = resolveSegmentKey(current, parsed, i)
+    if (!matched) return null
+    current = current[matched]
   }
   return current ?? null
 }

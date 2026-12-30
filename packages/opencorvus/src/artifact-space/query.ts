@@ -276,6 +276,13 @@ function buildSearchCondition(searchRaw?: string, matchedDisambiguatorIDs: reado
     matchedDisambiguatorIDs.length > 0
       ? sql`OR e.id IN (${sql.join(matchedDisambiguatorIDs.map((id) => sql`${id}`), sql`, `)})`
       : sql``
+  const ftsLiteralCond = sql`OR e.rowid IN (
+    SELECT rowid FROM artifact_space_fts
+    WHERE title GLOB ${globPattern}
+       OR subtitle GLOB ${globPattern}
+       OR owner_title GLOB ${globPattern}
+       OR search_text GLOB ${globPattern}
+  )`
   const literalCond = forkGlobPattern
     ? sql`(
         e.title GLOB ${globPattern}
@@ -283,6 +290,7 @@ function buildSearchCondition(searchRaw?: string, matchedDisambiguatorIDs: reado
         OR ${ownerTitleExpr} GLOB ${globPattern}
         OR ${ownerTitleExpr} GLOB ${forkGlobPattern}
         OR COALESCE(e.search_text, '') GLOB ${globPattern}
+        ${ftsLiteralCond}
         ${disambiguatorCond}
       )`
     : sql`(
@@ -290,6 +298,7 @@ function buildSearchCondition(searchRaw?: string, matchedDisambiguatorIDs: reado
         OR COALESCE(e.subtitle, '') GLOB ${globPattern}
         OR ${ownerTitleExpr} GLOB ${globPattern}
         OR COALESCE(e.search_text, '') GLOB ${globPattern}
+        ${ftsLiteralCond}
         ${disambiguatorCond}
       )`
   if (hasPunctuation) {

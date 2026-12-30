@@ -126,6 +126,25 @@ export function patchJsonc(input: string, patch: unknown, path: string[] = [], l
         if (!isRecord(current) || !Object.hasOwn(current, segment)) return input
         current = current[segment]
       }
+      const tree = parseTree(input, [], { allowTrailingComma: true })
+      const targetNode = tree ? findNodeAtLocation(tree, path) : undefined
+      const property = targetNode?.parent
+      if (property?.type === "property") {
+        const scanner = createScanner(input, true)
+        const edits = [{ offset: property.offset, length: property.length, content: "" }]
+        const removeSeparatorAfter = (item: { offset: number; length: number }) => {
+          scanner.setPosition(item.offset + item.length)
+          scanner.scan()
+          const offset = scanner.getTokenOffset()
+          if (input[offset] !== ",") return false
+          edits.push({ offset, length: 1, content: "" })
+          return true
+        }
+        const siblings = property.parent?.children ?? []
+        const previous = siblings[siblings.indexOf(property) - 1]
+        if (!removeSeparatorAfter(property) && previous) removeSeparatorAfter(previous)
+        return applyEdits(input, edits)
+      }
     }
     const valueToWrite = patch === null ? undefined : patch
     const edits = modify(input, path, valueToWrite, {

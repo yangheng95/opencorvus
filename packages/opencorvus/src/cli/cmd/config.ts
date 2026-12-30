@@ -11,6 +11,7 @@ import {
   hasConfigPath,
   parseConfigPath,
   readConfigPath,
+  resolveConfigPathKey,
 } from "../config-path"
 import { targetOptions } from "./run"
 
@@ -109,7 +110,8 @@ export const ConfigCommand = cmd({
           if (isDeletion && !hasConfigPath(source, targetPath)) {
             return {}
           }
-          return buildConfigPatch(targetPath, value)
+          const effectivePath = isDeletion ? resolveConfigPathKey(source, targetPath) : targetPath
+          return buildConfigPatch(effectivePath, value)
         }
         if (args.global) {
           const { assertGlobalConfigFile } = await import("../../config/global")

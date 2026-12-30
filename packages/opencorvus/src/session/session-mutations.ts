@@ -98,7 +98,7 @@ export const setArchived = fn(
         .set({
           ...(input.title !== undefined ? { title: input.title } : {}),
           time_archived: effectiveTimeArchived,
-          time_updated: effectiveTimeArchived ?? now,
+          time_updated: Math.max(now, existing.time_updated + 1, effectiveTimeArchived ?? 0),
         })
         .where(eq(SessionTable.id, input.sessionID))
         .returning()

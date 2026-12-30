@@ -13,17 +13,34 @@ function relocatedDirectory(value: string, source: string, destination: string):
 
 function relocatedMetadata(metadata: Record<string, unknown> | null, source: string, destination: string) {
   if (!metadata) return metadata
+  let next: Record<string, unknown> | undefined
   const mission = metadata.mission
-  if (!mission || typeof mission !== "object" || Array.isArray(mission)) return metadata
-  const cwd = (mission as Record<string, unknown>).cwd
-  if (typeof cwd !== "string" || !Filesystem.contains(source, cwd)) return metadata
-  return {
-    ...metadata,
-    mission: {
-      ...(mission as Record<string, unknown>),
-      cwd: relocatedDirectory(cwd, source, destination),
-    },
+  if (mission && typeof mission === "object" && !Array.isArray(mission)) {
+    const cwd = (mission as Record<string, unknown>).cwd
+    if (typeof cwd === "string" && Filesystem.contains(source, cwd)) {
+      next = {
+        ...metadata,
+        mission: {
+          ...(mission as Record<string, unknown>),
+          cwd: relocatedDirectory(cwd, source, destination),
+        },
+      }
+    }
   }
+  const createIntent = (next ?? metadata).__opencorvusCreateIntent
+  if (createIntent && typeof createIntent === "object" && !Array.isArray(createIntent)) {
+    const dir = (createIntent as Record<string, unknown>).directory
+    if (typeof dir === "string" && Filesystem.contains(source, dir)) {
+      next = {
+        ...(next ?? metadata),
+        __opencorvusCreateIntent: {
+          ...(createIntent as Record<string, unknown>),
+          directory: relocatedDirectory(dir, source, destination),
+        },
+      }
+    }
+  }
+  return next ?? metadata
 }
 
 export function relocateProject(

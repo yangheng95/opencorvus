@@ -6,6 +6,7 @@ import { validateEmptyOptionalJsonBody, validateOptionalJsonRequestBody, validat
 import z from "zod"
 import { Config } from "@/config/config"
 import { validateConfigModelReferences } from "@/config/model-reference-validation"
+import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { Session } from "@/session"
 import { Plugin } from "@/plugin"
 import { Todo } from "@/session/todo"
@@ -343,6 +344,14 @@ export function SessionLifecycleRoutes() {
           const baseConfig = await Config.get()
           const candidateConfig = Config.mergeOverlay(baseConfig, parsedOverlay)
           await validateConfigModelReferences(candidateConfig, "configOverlay", "project", !!parsedOverlay.variant)
+          const activeProfile = candidateConfig.prompt_profile?.active?.trim()
+          if (activeProfile) {
+            await PromptProfileResolver.assertKnownProfileID({
+              projectDirectory: Instance.project.worktree,
+              profileID: activeProfile,
+              config: candidateConfig,
+            })
+          }
         }
         await Instance.ensureRegistered()
         if (!explicitRequestID) {

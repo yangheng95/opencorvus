@@ -7,6 +7,7 @@ import {
   type ArtifactSpaceSourceKind,
 } from "@opencorvus-ai/transport-protocol"
 import { and, eq, sql } from "drizzle-orm"
+import { memoryIndexTextV1 } from "@/memory/search-text"
 import type { Database } from "@/storage/db"
 import fs from "node:fs"
 import path from "node:path"
@@ -123,14 +124,18 @@ export function rehomeLiveSideChatArtifactsOnSourceDeletionInTransaction(
   projectID: string,
 ): number {
   const candidates = db.all<{
+    rowid: number
     entryID: string
+    entryTitle: string
+    entrySubtitle: string | null
     sessionID: string
     kind: string
     title: string
     metadata: string | null
     searchText: string
   }>(sql`
-    SELECT e.id AS entryID, s.id AS sessionID, s.kind AS kind, s.title AS title,
+    SELECT e.rowid AS rowid, e.id AS entryID, e.title AS entryTitle, e.subtitle AS entrySubtitle,
+           s.id AS sessionID, s.kind AS kind, s.title AS title,
            s.metadata AS metadata, e.search_text AS searchText
     FROM artifact_space_entry e
     JOIN session s ON s.id = e.session_id
@@ -161,6 +166,19 @@ export function rehomeLiveSideChatArtifactsOnSourceDeletionInTransaction(
           search_text = ${nextSearch}
       WHERE id = ${row.entryID}
     `)
+    db.run(sql`DELETE FROM artifact_space_fts WHERE rowid = ${row.rowid}`)
+    db.run(
+      sql`INSERT INTO artifact_space_fts(rowid, title, subtitle, owner_title, search_text, entry_id, project_id)
+          VALUES(
+            ${row.rowid},
+            ${memoryIndexTextV1(row.entryTitle)},
+            ${memoryIndexTextV1(row.entrySubtitle ?? "")},
+            ${memoryIndexTextV1(ownerTitle)},
+            ${memoryIndexTextV1(nextSearch)},
+            ${row.entryID},
+            ${projectID}
+          )`,
+    )
   }
   return candidates.length
 }
