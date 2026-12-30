@@ -278,6 +278,48 @@
   color: var(--accent) !important;
 }
 
+.reveal.msg-artifact-presentation > .jump-to-slide {
+  position: absolute;
+  top: var(--ui-gap-sm);
+  inset-inline-end: var(--ui-gap-sm);
+  inset-inline-start: auto;
+  z-index: var(--ui-z-sticky);
+  max-width: min(calc(240px * var(--ui-scale)), calc(100% - 2 * var(--ui-gap-sm)));
+  margin: 0;
+  padding: 0;
+  border-radius: var(--oc-radius-medium);
+  background: var(--dialog-bg);
+  border: var(--oc-border-width) solid var(--border);
+  box-shadow: var(--shadow-md);
+  font-size: var(--ui-font-body);
+  line-height: var(--ui-line-height-normal);
+}
+
+.reveal.msg-artifact-presentation > .jump-to-slide .jump-to-slide-input {
+  display: block;
+  box-sizing: border-box;
+  width: min(calc(220px * var(--ui-scale)), 100%);
+  padding: var(--ui-gap-xs) var(--ui-gap-sm);
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: var(--text-strong);
+  font-family: var(--font);
+  font-size: var(--ui-font-body);
+  line-height: var(--ui-line-height-normal);
+}
+
+.reveal.msg-artifact-presentation > .jump-to-slide .jump-to-slide-input::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.reveal.msg-artifact-presentation > .jump-to-slide .jump-to-slide-input:focus,
+.reveal.msg-artifact-presentation > .jump-to-slide .jump-to-slide-input:focus-visible {
+  outline: none;
+  box-shadow: var(--oc-control-focus-shadow);
+}
+
 .msg-artifact-presentation__feedback {
   flex: 0 0 auto;
   margin: 0 0 var(--ui-gap-sm) 0;

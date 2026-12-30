@@ -34,8 +34,9 @@
 }
 
 /* Keep the connection banner inside the workspace content column whenever the
-   left rail is expanded so it never obscures or intercepts Search/Mailbox. */
-body:has(#sidebar[data-collapsed="false"]) .conn-banner {
+   left rail is expanded (except when the full-viewport Settings shell is open,
+   where the banner centers in the reserved top band above both columns). */
+body:has(#sidebar[data-collapsed="false"]):not(:has(.config-page:not([hidden]))) .conn-banner {
   left: calc(var(--ui-sidebar-width) + (100vw - var(--ui-sidebar-width)) / 2);
   max-width: calc(100vw - var(--ui-sidebar-width) - 2 * var(--ui-gap-md));
 }

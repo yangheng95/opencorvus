@@ -5,7 +5,7 @@ import {
 } from "../services/file-workbench"
 import {
   sideChatSource, setSideChatRequest, setBrowserPreviewTabUrls, setPrimaryWorkspaceSurface,
-  setSelectedSubagentSessionID, primaryWorkspaceSurface, browserPreviewTabUrls,
+  setSelectedSubagentSessionID, primaryWorkspaceSurface, browserPreviewTabUrls, setBrowserPreviewTabModes,
 } from "./composer-runtime"
 import { isImeKeyboardEvent } from "../utils/keyboard"
 import { hasBlockingModalLayer } from "../utils/top-layer"
@@ -561,9 +561,26 @@ export function reopenLastClosedRightDockTab(): void {
     if (payload.taskPreview) {
       openRightDockPanel("browser")
     } else if (payload.url) {
-      openBrowserPreviewFromMessage(payload.url)
+      const tabID = `browser:${randomUUID()}`
+      showRightDockForExplicitAction()
+      setBrowserPreviewTabUrls((current) => ({ ...current, [tabID]: payload.url! }))
+      if (payload.mode) setBrowserPreviewTabModes((current) => ({ ...current, [tabID]: payload.mode! }))
+      openRightDockTab({
+        id: tabID,
+        panel: "browser",
+        initialUrl: payload.url,
+        ...(payload.mode ? { initialBrowserMode: payload.mode } : {}),
+      })
     } else {
-      openBlankBrowserTab()
+      const tabID = `browser:${randomUUID()}`
+      if (payload.mode) setBrowserPreviewTabModes((current) => ({ ...current, [tabID]: payload.mode! }))
+      showRightDockForExplicitAction()
+      openRightDockTab({
+        id: tabID,
+        panel: "browser",
+        ...(payload.mode ? { initialBrowserMode: payload.mode } : {}),
+      })
+      scheduleBrowserAddressFocus(tabID)
     }
     return
   }

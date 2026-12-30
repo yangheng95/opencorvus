@@ -51,7 +51,9 @@ export function createBrowserEvidence(
     const target = currentTarget()
     return Boolean(target && (target.status === "ready" || target.url || target.id))
   })
-  const [chosenEngine, setChosenEngine] = createSignal<"embed" | "live">()
+  const [chosenEngine, setChosenEngine] = createSignal<"embed" | "live" | undefined>(
+    props.initialMode === "embed" ? "embed" : props.initialMode ? "live" : undefined,
+  )
   const browserEngine = createMemo<"embed" | "live">(() =>
     chosenEngine() ??
     resolveDefaultBrowserEngine({

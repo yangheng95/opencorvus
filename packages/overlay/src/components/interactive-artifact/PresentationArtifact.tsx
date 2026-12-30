@@ -16,7 +16,11 @@ import { captureApiAuthority, type ApiAuthority } from "../../services/api"
 import { observeAppliedTheme } from "../../services/theme"
 import { artifactPresentationPosition, setArtifactPresentationPosition } from "../../store/conversation-ui"
 import { formatErrorDetails } from "../../utils/error-details"
-import { isPresentationKeyboardActive, togglePresentationFullscreen } from "../../utils/presentation-fullscreen"
+import {
+  isPresentationKeyboardActive,
+  shouldRestorePresentationJumpFocus,
+  togglePresentationFullscreen,
+} from "../../utils/presentation-fullscreen"
 import { hasBlockingModalLayer, observeReadingViewport } from "../../utils/top-layer"
 import { isImeKeyboardEvent, isPlainEscapeKey } from "../../utils/keyboard"
 
@@ -141,6 +145,8 @@ export function PresentationArtifact(props: {
     localizeDeck()
   }
 
+  let jumpOwnedFocus = false
+
   const syncHelpOverlayFocus = () => {
     if (!host) return
     const helpOverlay = host.querySelector<HTMLElement>(":scope > .r-overlay-help")
@@ -220,6 +226,42 @@ export function PresentationArtifact(props: {
       host.focus({ preventScroll: true })
     }
     host.dataset.helpWasOpen = helpOpen ? "true" : "false"
+
+    const jumpOverlay = host.querySelector<HTMLElement>(":scope > .jump-to-slide")
+    const jumpOpen = Boolean(jumpOverlay)
+    if (jumpOverlay) {
+      if (jumpOverlay.dataset.jumpFocusBound !== "true") {
+        jumpOverlay.dataset.jumpFocusBound = "true"
+        jumpOverlay.addEventListener("focusin", () => {
+          jumpOwnedFocus = true
+        })
+        jumpOverlay.addEventListener("focusout", (event) => {
+          const next = event.relatedTarget
+          if (next instanceof Node && !jumpOverlay.contains(next)) {
+            jumpOwnedFocus = false
+          }
+        })
+      }
+      if (jumpOverlay.contains(host.ownerDocument.activeElement)) {
+        jumpOwnedFocus = true
+      }
+    } else {
+      const active = host.ownerDocument.activeElement
+      if (
+        shouldRestorePresentationJumpFocus({
+          jumpWasOpen: host.dataset.jumpWasOpen === "true",
+          jumpOpen: false,
+          jumpOwnedFocus,
+          deckBlocked: deckBlocked(),
+          hostConnected: host.isConnected,
+          activeElementIsBodyOrNull: active === host.ownerDocument.body || active === null,
+        })
+      ) {
+        host.focus({ preventScroll: true })
+      }
+      jumpOwnedFocus = false
+    }
+    host.dataset.jumpWasOpen = jumpOpen ? "true" : "false"
   }
 
   const localizeDeck = () => {
@@ -482,6 +524,7 @@ export function PresentationArtifact(props: {
     } finally {
       disposed = true
       activeControl = undefined
+      jumpOwnedFocus = false
       host?.removeEventListener("focusin", trackControlFocusIn, true)
       host?.removeEventListener("focusout", trackControlFocusOut, true)
       contentObserver?.disconnect()

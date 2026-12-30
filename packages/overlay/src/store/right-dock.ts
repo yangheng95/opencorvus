@@ -4,6 +4,7 @@ import { captureApiAuthority, isApiAuthorityCurrent, onAuthChange } from "../ser
 import { projectDirectoryKey } from "../utils/project-directory"
 import { isWindowsPath, normalizeProjectFilePath } from "../utils/server-path"
 import { clearRightDockArtifacts, rightDockArtifactOwnedBy, type RightDockArtifactEntry } from "../services/right-dock-artifact"
+import type { BrowserDockMode } from "../utils/browser-dock"
 import { setRsiDockOpenState } from "./rsi-dock"
 
 export type RightDockPanel =
@@ -28,6 +29,7 @@ export interface RightDockTab {
   pinned?: boolean
   taskPreview?: true
   initialUrl?: string
+  initialBrowserMode?: BrowserDockMode
   profileID?: string
   ptyID?: string
   title?: string
@@ -36,7 +38,7 @@ export interface RightDockTab {
 
 type RightDockReopenPayload =
   | { kind: "panel"; panel: RightDockPanel }
-  | { kind: "browser"; url?: string; taskPreview?: true }
+  | { kind: "browser"; url?: string; mode?: BrowserDockMode; taskPreview?: true }
   | { kind: "terminal"; profileID?: string; title?: string }
   | { kind: "file"; target: FileEditorTarget }
   | { kind: "artifact"; entry: RightDockArtifactEntry }

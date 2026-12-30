@@ -1,6 +1,7 @@
 import { fileTargetForTab, fileTabDisplayTitles, closeFileTab, closeFileTabs } from "../services/file-workbench"
 import {
   setBrowserPreviewPageTitles, setBrowserPreviewTabUrls, browserPreviewTabUrls, browserPreviewPageTitles,
+  browserPreviewTabModes, setBrowserPreviewTabModes,
   setTerminalRenameRevisions, type PrimaryCenterPanel, setPrimaryCenterPanel,
   setPrimaryWorkspaceSurface, setSelectedSubagentSessionID,
 } from "./composer-runtime"
@@ -34,6 +35,11 @@ function cleanupBrowserTabMetadata(tabIDs: readonly string[]): void {
     return next
   })
   setBrowserPreviewTabUrls((current) => {
+    const next = { ...current }
+    for (const id of removeSet) delete next[id]
+    return next
+  })
+  setBrowserPreviewTabModes((current) => {
     const next = { ...current }
     for (const id of removeSet) delete next[id]
     return next
@@ -79,12 +85,18 @@ function captureTabReopenRecord(tab: RightDockTab): Parameters<typeof recordClos
   }
   if (tab.panel === "browser") {
     const url = untrack(browserPreviewTabUrls)[tab.id] ?? tab.initialUrl
+    const mode = untrack(browserPreviewTabModes)[tab.id] ?? tab.initialBrowserMode
     return {
       ...scope,
       id: tab.id,
       panel: "browser",
       title: untrack(browserPreviewPageTitles)[tab.id] || url,
-      payload: { kind: "browser", url, ...(tab.taskPreview ? { taskPreview: true as const } : {}) },
+      payload: {
+        kind: "browser",
+        url,
+        ...(mode ? { mode } : {}),
+        ...(tab.taskPreview ? { taskPreview: true as const } : {}),
+      },
     }
   }
   if (tab.panel === "terminal") {

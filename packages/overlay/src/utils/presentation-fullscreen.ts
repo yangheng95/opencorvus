@@ -14,6 +14,31 @@ export function isPresentationKeyboardActive(snapshot: PresentationKeyboardFocus
   return snapshot.revealFocused || (snapshot.hostConnected && snapshot.activeInsideHost)
 }
 
+export interface PresentationJumpFocusRestoreSnapshot {
+  jumpWasOpen: boolean
+  jumpOpen: boolean
+  jumpOwnedFocus: boolean
+  deckBlocked: boolean
+  hostConnected: boolean
+  activeElementIsBodyOrNull: boolean
+}
+
+/**
+ * Restore focus to the presentation host when Reveal's native JumpToSlide
+ * overlay closes via Enter/Escape and drops DOM focus to `document.body`,
+ * without stealing focus when the user explicitly clicked another control.
+ */
+export function shouldRestorePresentationJumpFocus(snapshot: PresentationJumpFocusRestoreSnapshot): boolean {
+  return (
+    snapshot.jumpWasOpen &&
+    !snapshot.jumpOpen &&
+    snapshot.jumpOwnedFocus &&
+    !snapshot.deckBlocked &&
+    snapshot.hostConnected &&
+    snapshot.activeElementIsBodyOrNull
+  )
+}
+
 export interface FullscreenHost {
   requestFullscreen?: () => Promise<void> | void
 }

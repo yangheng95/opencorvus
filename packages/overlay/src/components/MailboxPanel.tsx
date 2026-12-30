@@ -5,7 +5,7 @@ import { appStore } from "../store/app"
 import { detailStamp, relativeTime } from "../utils/time"
 import { localeTag, t } from "../utils/i18n"
 import { isPlainEscapeKey, resolveClearableSearchEscape } from "../utils/keyboard"
-import { formatMailboxToolbarSummary, mailboxPresentation } from "../utils/mailbox-presentation"
+import { formatMailboxToolbarSummary, mailboxEmptyStateKeys, mailboxPresentation } from "../utils/mailbox-presentation"
 import { renderMarkdown } from "../utils/markdown"
 import { Avatar } from "./Avatar"
 import { Icon } from "./ui/Icon"
@@ -293,12 +293,15 @@ export function MailboxPanel(props: MailboxPanelProps) {
                   <Icon name="notifications" size="large" />
                   <Show
                     when={currentSearch()}
-                    fallback={
-                      <>
-                        <div class="mailbox-panel__empty-title">{t("mailbox.empty.active")}</div>
-                        <div class="mailbox-panel__empty-body">{t("mailbox.empty.active.body")}</div>
-                      </>
-                    }
+                    fallback={(() => {
+                      const emptyCopy = createMemo(() => mailboxEmptyStateKeys(view()))
+                      return (
+                        <>
+                          <div class="mailbox-panel__empty-title">{t(emptyCopy().titleKey)}</div>
+                          <div class="mailbox-panel__empty-body">{t(emptyCopy().bodyKey)}</div>
+                        </>
+                      )
+                    })()}
                   >
                     <div class="mailbox-panel__empty-title">{t("mailbox.no_search_results")}</div>
                     <div class="mailbox-panel__empty-body">

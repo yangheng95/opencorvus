@@ -47,6 +47,14 @@ export type BrowserDockMode = "embed" | "isolated" | "real"
 export type BrowserRealTransport = "remote_debugging" | "extension"
 export type BrowserLiveStageKind = "live" | "live-connecting" | "live-error" | "extension" | "empty"
 
+export function parseBrowserDockMode(value: unknown): BrowserDockMode | undefined {
+  return value === "embed" || value === "isolated" || value === "real" ? value : undefined
+}
+
+export function shouldDeferInitialBrowserNavigation(input: { isLive: boolean; active: boolean }): boolean {
+  return input.isLive && !input.active
+}
+
 /**
  * Default Side Browser engine aligned with Codex's in-app browser:
  * - Active agent sessions and configured real-browser modes always use Live.

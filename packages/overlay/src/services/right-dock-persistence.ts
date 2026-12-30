@@ -2,11 +2,12 @@ import { openBrowserRecord, type BrowserRecord } from "./browser-record-storage"
 import { clampSplitRatio, type RightDockPanel, type RightDockTab } from "../store/right-dock"
 import type { IconName } from "../components/ui/Icon"
 import { projectDirectoryKey } from "../utils/project-directory"
+import { parseBrowserDockMode, type BrowserDockMode } from "../utils/browser-dock"
 
 export type PersistedRightDockTab =
   | { kind: "panel"; panel: Exclude<RightDockPanel, "file" | "browser" | "terminal" | "artifact" | "subagent" | "side-chat">; pinned?: boolean }
   | { kind: "file"; path: string; sourceAbsolutePath?: string; pinned?: boolean }
-  | { kind: "browser"; url?: string; taskPreview?: true; pinned?: boolean }
+  | { kind: "browser"; url?: string; mode?: BrowserDockMode; taskPreview?: true; pinned?: boolean }
   | { kind: "terminal"; profileID?: string; ptyID?: string; title?: string; pinned?: boolean }
   | { kind: "side-chat"; sessionID: string; pinned?: boolean }
   | { kind: "artifact"; sessionID: string; artifactID: string; title: string; iconName?: IconName; part: unknown; pinned?: boolean }
@@ -86,6 +87,7 @@ export function serializeRightDockSnapshot(input: {
   activeSessionID?: string
   fileTargetForTab: (tabID: string) => { path: string; sourceAbsolutePath?: string; attachment?: unknown } | undefined
   browserUrlForTab: (tabID: string) => string | undefined
+  browserModeForTab?: (tabID: string) => BrowserDockMode | undefined
   terminalInfoForTab: (tabID: string) => { profileID?: string; ptyID?: string; title?: string } | undefined
   artifactEntryForTab?: (
     tabID: string,
@@ -120,9 +122,11 @@ export function serializeRightDockSnapshot(input: {
       }
     } else if (tab.panel === "browser") {
       const url = input.browserUrlForTab(tab.id) ?? tab.initialUrl
+      const mode = input.browserModeForTab?.(tab.id) ?? tab.initialBrowserMode
       persisted = {
         kind: "browser",
         ...(url ? { url } : {}),
+        ...(mode ? { mode } : {}),
         ...(tab.taskPreview ? { taskPreview: true as const } : {}),
         ...(tab.pinned ? { pinned: true } : {}),
       }
@@ -220,9 +224,11 @@ function parsePersistedTab(value: unknown): PersistedRightDockTab | null {
     }
   }
   if (item.kind === "browser") {
+    const mode = parseBrowserDockMode(item.mode)
     return {
       kind: "browser",
       ...(typeof item.url === "string" && item.url.trim() ? { url: item.url.trim() } : {}),
+      ...(mode ? { mode } : {}),
       ...(item.taskPreview === true ? { taskPreview: true as const } : {}),
       ...pinned,
     }

@@ -17,7 +17,7 @@ import { nativeOpen } from "../utils/native"
 import {
   addBrowserBookmark, isBrowserUrlBookmarked, readBrowserBookmarks, removeBrowserBookmark, subscribeBrowserBookmarks,
 } from "../utils/browser-bookmarks"
-import { resolveLiveDockStage } from "../utils/browser-dock"
+import { resolveLiveDockStage, shouldDeferInitialBrowserNavigation } from "../utils/browser-dock"
 import {
   clampWebEmbedZoom, isSameOriginBrowserEmbedTarget, mergeBrowserQuickUrls, readRecentBrowserUrls, resolveEmbeddedNavigation,
   recordRecentBrowserUrl,
@@ -144,11 +144,17 @@ export function createBrowserCore(
     setWebZoomFactor(1)
   }
   const webZoomPercentLabel = createMemo(() => `${Math.round(webZoomFactor() * 100)}%`)
+  const [deferredInitialUrl, setDeferredInitialUrl] = createSignal("")
   let initializedUrlApplied = false
   createEffect(() => {
     const initial = props.initialUrl?.trim()
     if (!initial || initializedUrlApplied) return
+    if (shouldDeferInitialBrowserNavigation({ isLive: isLive(), active: panelActive() })) {
+      setDeferredInitialUrl(initial)
+      return
+    }
     initializedUrlApplied = true
+    setDeferredInitialUrl("")
     try {
       requestAddressNavigation(normalizeBrowserPreviewNativeUrl(initial))
     } catch {
@@ -373,7 +379,7 @@ export function createBrowserCore(
     diagnosticID: "browser-preview-chrome-copy-url",
   })
   createEffect(() => {
-    const url = displayedAddress()
+    const url = displayedAddress() || deferredInitialUrl()
     props.onCurrentUrlChange?.(url)
     if (addressDirty()) return
     if (addressDraft() !== url) setAddressDraft(url)
@@ -381,7 +387,7 @@ export function createBrowserCore(
 
   createEffect(() => {
     if (isLive()) {
-      const title = pageTitle() || browserPreviewTabTitle(undefined, displayedAddress())
+      const title = pageTitle() || browserPreviewTabTitle(undefined, displayedAddress() || deferredInitialUrl())
       props.onPageTitleChange?.(live.ready() && !live.frame() ? `${t("browser_preview.live.connected")} · ${title}` : title)
       return
     }
@@ -453,6 +459,7 @@ export function createBrowserCore(
   function requestAddressNavigation(input: string): void {
     const url = readAddressInput(input)
     if (!url) return
+    setDeferredInitialUrl("")
     evidence.evidencePicker.selectEvidence()
     // Protect the submitted address before switching away from an empty
     // page. The live receipt will replace it with the final redirected URL.

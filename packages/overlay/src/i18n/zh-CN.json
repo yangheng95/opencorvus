@@ -952,6 +952,8 @@
   "mailbox.clear_search": "清除搜索",
   "mailbox.empty.active": "收件箱暂无消息",
   "mailbox.empty.active.body": "专家团的进度、状态和任务通知会显示在这里。运行范围为“新建全局对话”的定时任务结果会直接出现在侧栏对话列表中。",
+  "mailbox.empty.archived": "暂无已归档消息",
+  "mailbox.empty.archived.body": "从收件箱归档的消息会显示在这里。",
   "mailbox.source.task_control": "任务控制",
   "mailbox.source.task_scheduler": "任务调度器",
   "mailbox.source.permission": "权限请求",

@@ -124,6 +124,22 @@ const MAILBOX_SYSTEM_SUMMARY_KEYS = [
   "mailbox.activity_reconciliation_summary",
 ] as const
 
+export function mailboxEmptyStateKeys(view: MailboxView): {
+  titleKey: "mailbox.empty.active" | "mailbox.empty.archived"
+  bodyKey: "mailbox.empty.active.body" | "mailbox.empty.archived.body"
+} {
+  if (view === "archived") {
+    return {
+      titleKey: "mailbox.empty.archived",
+      bodyKey: "mailbox.empty.archived.body",
+    }
+  }
+  return {
+    titleKey: "mailbox.empty.active",
+    bodyKey: "mailbox.empty.active.body",
+  }
+}
+
 export function formatMailboxToolbarSummary(input: {
   view: MailboxView
   selectedCount: number

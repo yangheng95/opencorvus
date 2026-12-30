@@ -952,6 +952,8 @@
   "mailbox.clear_search": "Clear search",
   "mailbox.empty.active": "Your mailbox is clear",
   "mailbox.empty.active.body": "Squad progress, status, and task notifications appear here. Scheduled tasks configured for global chats open directly in the sidebar.",
+  "mailbox.empty.archived": "No archived messages",
+  "mailbox.empty.archived.body": "Messages you archive from your inbox will appear here.",
   "mailbox.source.task_control": "Task control",
   "mailbox.source.task_scheduler": "Task scheduler",
   "mailbox.source.permission": "Permission request",

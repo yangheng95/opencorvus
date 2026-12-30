@@ -90,7 +90,9 @@ export function createDockState(
   const [addressExternalOpening, setAddressExternalOpening] = createSignal(false)
   const [addressFeedback, setAddressFeedback] = createSignal<BrowserPreviewAddressFeedback>()
 
-  const [chosenBucket, setChosenBucket] = createSignal<BrowserDockBucket>()
+  const [chosenBucket, setChosenBucket] = createSignal<BrowserDockBucket | undefined>(
+    props.initialMode === "isolated" || props.initialMode === "real" ? props.initialMode : undefined,
+  )
   const [preferredRealTransport, setPreferredRealTransport] = createSignal<BrowserRealTransport>()
   const [realSetupMethod, setRealSetupMethod] = createSignal<"native" | "extension">()
   const [viewportBarOpen, setViewportBarOpen] = createSignal(false)
@@ -102,6 +104,9 @@ export function createDockState(
     return configured === "remote_debugging" || configured === "extension" ? "real" : "isolated"
   })
   const dockMode = createMemo<BrowserDockMode>(() => (isLive() ? targetBucket() : "embed"))
+  createEffect(() => {
+    props.onModeChange?.(dockMode())
+  })
   // Pause TCP DevToolsActivePort probing while a live connection handshake is in flight.
   let pauseExtensionPolling = false
   const extension = createBrowserExtensionMonitor(

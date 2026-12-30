@@ -7,6 +7,7 @@ import {
   requireCurrentArchiveDeletionTarget, type WorkLedgerCursor, type WorkLedgerItemRow,
 } from "../../services/work-ledger"
 import { archiveRowKey } from "../../services/archive-row-key"
+import { shouldAutoRetryArchiveOnReconnect } from "../../services/archive-state"
 import { showAppDialog } from "../../services/app-dialog"
 import { isUncertainMutationReceipt } from "../../services/mutation-receipt"
 import { restoreArchivedWork } from "../../services/restore-archived-work"
@@ -17,6 +18,7 @@ import { captureArchiveSelection, deleteConversationSession } from "../../servic
 import { beginWorkspaceSelection } from "../../services/workspace"
 import { subscribeWorkLedgerChanges, type WorkLedgerStreamEvent } from "../../services/sse"
 import { formatErrorDetails, reportSuccess, reportWarning, runPostCommitUiEffect } from "../../services/diagnostics"
+import { appStore } from "../../store/app"
 import { t } from "../../utils/i18n"
 import { revealRenderedListRow } from "../../utils/rendered-list-navigation"
 import { Button } from "../ui/Button"
@@ -569,6 +571,18 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
     },
   ))
   createEffect(on([loading, busyID], scheduleArchiveRefresh))
+  createEffect(on(
+    () => appStore.connectionStatus,
+    (nextStatus, previousStatus) => {
+      if (!shouldAutoRetryArchiveOnReconnect({
+        previousStatus,
+        nextStatus,
+        failureOperation: failure()?.operation,
+      })) return
+      refreshRequested = true
+      scheduleArchiveRefresh()
+    },
+  ))
   const unsubscribe = subscribeWorkLedgerChanges((event) => {
     const affectsArchive = event.type === "work-ledger.changed" && (event.sourceType === "session.updated"
       ? event.archiveUpdated || event.sessionArchived

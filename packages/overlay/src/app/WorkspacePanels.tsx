@@ -56,6 +56,7 @@ import {
 import {
   browserPreviewPageTitles,
   browserPreviewTabUrls,
+  setBrowserPreviewTabModes,
   setTerminalRenameRevisions,
   setBrowserPreviewPageTitles,
   setBrowserPreviewTabUrls,
@@ -123,6 +124,7 @@ export function WorkspacePanels(props: { state: ReturnType<typeof createOverlayS
     setClipboardText(value)
     void clipboard.copy()
   }
+  const fileTitles = createMemo(fileTabDisplayTitles)
   const artifactTabDisplayTitles = createMemo(() =>
     disambiguateArtifactTabTitles(
       rightDockTabs()
@@ -197,7 +199,7 @@ export function WorkspacePanels(props: { state: ReturnType<typeof createOverlayS
         if (tab.panel === "browser") return browserPreviewPageTitles()[tab.id]
         if (tab.panel === "terminal") return terminalTabState(tab.id)?.title
         if (tab.panel === "file") {
-          const disambiguated = fileTabDisplayTitles().get(tab.id)
+          const disambiguated = fileTitles().get(tab.id)
           if (disambiguated) return disambiguated
           const target = fileTargetForTab(tab.id)
           if (!target) return undefined
@@ -393,12 +395,16 @@ export function WorkspacePanels(props: { state: ReturnType<typeof createOverlayS
           <BrowserPreviewPanel
             sessionID={() => activeSessionID() || rootTaskSessionID() || undefined}
             tabID="browser"
+            initialMode={untrack(() => rightDockTabs().find((item) => item.id === "browser")?.initialBrowserMode)}
             active={() => !rightDockOverflowMenuOpen() && isRightDockTabVisible("browser")}
             directory={activeDirectory}
             scrollElement={() => document.querySelector<HTMLElement>(".right-dock-body")}
             taskID={() => activeBrowserPreviewTaskID() || undefined}
             targetRead={taskBrowserPreview}
             onPageTitleChange={(title) => setBrowserPreviewPageTitles((current) => ({ ...current, browser: title }))}
+            onModeChange={(mode) =>
+              setBrowserPreviewTabModes((current) => (current.browser === mode ? current : { ...current, browser: mode }))
+            }
           />
         </div>
       </TabPanel>
@@ -425,6 +431,7 @@ export function WorkspacePanels(props: { state: ReturnType<typeof createOverlayS
                   sessionID={() => activeSessionID() || rootTaskSessionID() || undefined}
                   tabID={tabID}
                   initialUrl={initialTab?.initialUrl}
+                  initialMode={initialTab?.initialBrowserMode}
                   active={() => !rightDockOverflowMenuOpen() && isRightDockTabVisible(tabID)}
                   directory={activeDirectory}
                   scrollElement={() => document.querySelector<HTMLElement>(".right-dock-body")}
@@ -433,6 +440,9 @@ export function WorkspacePanels(props: { state: ReturnType<typeof createOverlayS
                     setBrowserPreviewPageTitles((current) => ({ ...current, [tabID]: title }))
                   }
                   onCurrentUrlChange={(url) => setBrowserPreviewTabUrls((current) => ({ ...current, [tabID]: url }))}
+                  onModeChange={(mode) =>
+                    setBrowserPreviewTabModes((current) => (current[tabID] === mode ? current : { ...current, [tabID]: mode }))
+                  }
                 />
               </div>
             </TabPanel>

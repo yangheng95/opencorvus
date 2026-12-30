@@ -257,8 +257,10 @@
   }
 }
 
-body:has(.conn-banner) .config-content {
-  --settings-content-top-inset: calc(var(--settings-content-inset) + var(--ui-conn-banner-clearance) + var(--ui-gap-md));
+body:has(.conn-banner) .config-page {
+  box-sizing: border-box;
+  padding-block-start: calc(var(--ui-conn-banner-clearance) + var(--ui-gap-md) + var(--ui-gap-xs));
+  background: var(--chrome);
 }
 
 .settings-detail-toolbar {

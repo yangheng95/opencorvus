@@ -18,6 +18,7 @@ import { settingsStore } from "../store/settings"
 import { type WorkLedgerChangeIdentity, workLedgerRefreshScope } from "../services/work-ledger"
 import { type ComposerIntent } from "@opencorvus-ai/transport-protocol"
 import { cardTreeStore } from "../store/card-tree"
+import type { BrowserDockMode } from "../utils/browser-dock"
 
 // ── Application-level signals (shared across mount points) ──
 
@@ -30,6 +31,8 @@ type PrimaryWorkspaceSurface = "conversation" | "mission-board" | "space"
 export const [browserPreviewPageTitles, setBrowserPreviewPageTitles] = createSignal<Record<string, string>>({})
 
 export const [browserPreviewTabUrls, setBrowserPreviewTabUrls] = createSignal<Record<string, string>>({})
+
+export const [browserPreviewTabModes, setBrowserPreviewTabModes] = createSignal<Record<string, BrowserDockMode>>({})
 
 export const [terminalRenameRevisions, setTerminalRenameRevisions] = createSignal<Record<string, number>>({})
 

@@ -66,10 +66,13 @@ export function clampBrowserPreviewZoom(value: number): number {
   return Math.min(BROWSER_PREVIEW_ZOOM_MAX, Math.max(BROWSER_PREVIEW_ZOOM_MIN, value))
 }
 
+import type { BrowserDockMode } from "../utils/browser-dock"
+
 export interface BrowserPreviewPanelProps {
   sessionID: () => string | undefined
   tabID: string
   initialUrl?: string
+  initialMode?: BrowserDockMode
   active: () => boolean
   directory: () => string
   scrollElement: () => HTMLElement | null
@@ -77,6 +80,7 @@ export interface BrowserPreviewPanelProps {
   targetRead?: TaskBrowserPreviewRead
   onPageTitleChange?: (title: string) => void
   onCurrentUrlChange?: (url: string) => void
+  onModeChange?: (mode: BrowserDockMode) => void
 }
 
 export function browserPreviewTabTitle(page: BrowserPreviewNativePage | undefined, url: string): string {

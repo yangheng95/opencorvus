@@ -14,6 +14,24 @@ export function matchesArchiveState(archivedAt: unknown, archived: boolean): boo
   return archived ? typeof archivedAt === "number" && Number.isFinite(archivedAt) : archivedAt === undefined
 }
 
+/**
+ * Decide whether a backend connection recovery transition should automatically
+ * retry a failed Archive page read. Only read failures ("initial" | "refresh")
+ * are retried; mutations ("restore" | "delete") are never replayed.
+ */
+export function shouldAutoRetryArchiveOnReconnect(input: {
+  previousStatus?: string
+  nextStatus: string
+  failureOperation?: "initial" | "append" | "refresh" | "restore" | "delete"
+}): boolean {
+  return (
+    input.nextStatus === "online" &&
+    input.previousStatus !== undefined &&
+    input.previousStatus !== "online" &&
+    (input.failureOperation === "initial" || input.failureOperation === "refresh")
+  )
+}
+
 export function settleArchiveState<T>(input: {
   authority: ApiAuthority
   write: () => Promise<T>

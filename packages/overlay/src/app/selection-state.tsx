@@ -20,7 +20,7 @@ import { stopSSE } from "../services/sse"
 import { createRightDockController } from "../services/right-dock-controller"
 import { randomUUID } from "../utils/random-id"
 import {
-  setBrowserPreviewTabUrls, browserPreviewTabUrls, primaryWorkspaceSurface, refreshWorkLedgerViews,
+  setBrowserPreviewTabUrls, browserPreviewTabUrls, browserPreviewTabModes, setBrowserPreviewTabModes, primaryWorkspaceSurface, refreshWorkLedgerViews,
   panelComposerDraftKey, setSelectedForkSourceSessionID,
 } from "./composer-runtime"
 import { openNewTerminalTab, presentRightDockPanel } from "./dock"
@@ -137,18 +137,23 @@ export function createSelectionState() {
       } else if (item.kind === "browser") {
         if (item.pinned && !item.taskPreview) {
           const retained = rightDockTabs().find(tab => neutralBrowserTab(tab) &&
-            (browserPreviewTabUrls()[tab.id] ?? tab.initialUrl) === item.url)
+            (browserPreviewTabUrls()[tab.id] ?? tab.initialUrl) === item.url &&
+            (browserPreviewTabModes()[tab.id] ?? tab.initialBrowserMode) === item.mode)
           if (retained) return retained.id
         }
         const id = item.taskPreview ? "browser" : `browser:${randomUUID()}`
         if (item.url && !item.taskPreview) {
           setBrowserPreviewTabUrls((current) => ({ ...current, [id]: item.url! }))
         }
+        if (item.mode) {
+          setBrowserPreviewTabModes((current) => ({ ...current, [id]: item.mode! }))
+        }
         openRightDockTab(
           {
             id,
             panel: "browser",
             ...(item.url ? { initialUrl: item.url } : {}),
+            ...(item.mode ? { initialBrowserMode: item.mode } : {}),
             ...(item.taskPreview ? { taskPreview: true as const } : {}),
             ...(item.pinned ? { pinned: true } : {}),
           },
@@ -208,6 +213,7 @@ export function createSelectionState() {
         activeSessionID: currentDockSessionID() || undefined,
         fileTargetForTab,
         browserUrlForTab: (tabID) => browserPreviewTabUrls()[tabID],
+        browserModeForTab: (tabID) => browserPreviewTabModes()[tabID],
         terminalInfoForTab: (tabID) => terminalTabState(tabID),
         artifactEntryForTab: rightDockArtifactByTabID,
       }),
