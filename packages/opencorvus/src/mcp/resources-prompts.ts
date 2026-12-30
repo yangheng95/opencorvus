@@ -7,6 +7,7 @@ import {
   log,
   type PromptInfo,
   CatalogBindingStaleError,
+  McpRuntimeNameCollisionError,
   mcpRequestOptions,
   effectiveTimeout,
   type ResourceInfo,
@@ -97,7 +98,10 @@ async function fetchPromptsForClient(
     }
     return await collectMcpPromptPages(client, timeout)
   } catch (error) {
-    if (error instanceof McpError && error.code === ErrorCode.ConnectionClosed) {
+    if (
+      error instanceof McpRuntimeNameCollisionError ||
+      (error instanceof McpError && error.code === ErrorCode.ConnectionClosed)
+    ) {
       await markClientListFailure(state, clientName, "prompts", error, connection)
       return []
     }

@@ -166,7 +166,7 @@ export function commitConnectionCapabilityInventory(
 export async function refreshConnectionCapabilityInventory(
   connection: McpConnection,
   timeout: number,
-  kind: "tool" | "prompt" | "resource",
+  kind: "tool" | "prompt" | "resource" | "tool_and_prompt",
   signal?: AbortSignal,
 ): Promise<void> {
   const client = connection.client
@@ -175,13 +175,13 @@ export async function refreshConnectionCapabilityInventory(
     const current = connection.capabilitySnapshot
     const generation = connection.listChangeGeneration
     const toolDefinitions =
-      kind === "tool"
+      kind === "tool" || kind === "tool_and_prompt"
         ? capabilities?.tools
           ? await collectMcpToolPages(client, timeout, signal)
           : []
         : current.tool_definitions
     const promptDefinitions =
-      kind === "prompt"
+      kind === "prompt" || kind === "tool_and_prompt"
         ? capabilities?.prompts
           ? await collectMcpPromptPages(client, timeout, signal)
           : []
@@ -203,7 +203,7 @@ export async function refreshConnectionCapabilityInventory(
         connection,
         { snapshot: current, generation },
         { toolDefinitions, promptDefinitions, resourceDefinitions, resourceTemplateDefinitions },
-        { verifiedTools: kind === "tool" },
+        { verifiedTools: kind === "tool" || kind === "tool_and_prompt" },
       )
     ) {
       return

@@ -40,18 +40,21 @@ type TextFilePageInput = {
   stream?: (consume: (bytes: Uint8Array) => void) => Promise<void>
 }
 
-class BinaryTextFileError extends Error {
+export class BinaryTextFileError extends Error {
   readonly code = "BINARY_TEXT_FILE"
+  readonly detail: string
 
   constructor(
     readonly reason: "extension" | "nul" | "control-bytes",
     filepath?: string,
     readonly byteOffset?: number,
+    message?: string,
   ) {
     const detail = reason === "nul"
       ? `NUL byte at offset ${byteOffset}`
       : reason === "extension" ? "binary extension" : "binary control-byte sample"
-    super(`Cannot read binary file${filepath ? `: ${filepath}` : ""} (${detail})`)
+    super(message ?? `Cannot read binary file${filepath ? `: ${filepath}` : ""} (${detail})`)
+    this.detail = detail
     this.name = "BinaryTextFileError"
   }
 }

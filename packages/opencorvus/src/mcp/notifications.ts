@@ -1,4 +1,12 @@
-import { type McpConnection, ToolsChanged, ResourcesChanged, PromptsChanged, log } from "./contracts"
+import {
+  type McpConnection,
+  McpRuntimeNameCollisionError,
+  ToolsChanged,
+  ResourcesChanged,
+  PromptsChanged,
+  log,
+} from "./contracts"
+import { queueConnectionCleanup, settleConnectionCleanup } from "./connection-cleanup"
 import { GlobalBus } from "@/bus/global"
 import { stateSource as configState } from "@/config/project"
 import {
@@ -64,6 +72,34 @@ export function registerNotificationHandlers(directory: string, connection: McpC
         await refreshConnectionCapabilityInventory(project, timeout, kind)
       }
     } catch (error) {
+      if (error instanceof McpRuntimeNameCollisionError) {
+        const message = errorMessage(error)
+        const state = stateSource.peekResolved(directory)
+        const collidingProject =
+          state && (state.connections[serverID] === connection || (project && state.connections[serverID] === project))
+            ? state.connections[serverID]
+            : undefined
+        if (state && collidingProject) {
+          state.status[serverID] = { status: "failed", error: message }
+          queueConnectionCleanup(state, serverID, collidingProject)
+          await settleConnectionCleanup(state, serverID, collidingProject).catch((cleanupError) => {
+            log.warn("failed to close colliding MCP connection after capability notification", {
+              server: serverID,
+              kind,
+              error: errorMessage(cleanupError),
+            })
+          })
+          const { CapabilityCatalogCache } = await import("@/capability/catalog")
+          const owner = connection.catalogOwnerRef ?? "mcp-config"
+          await CapabilityCatalogCache.invalidate(owner === "mcp-config" ? owner : [owner, "mcp-config"])
+        }
+        log.error("MCP capability refresh failed due to runtime name collision; retired connection", {
+          server: serverID,
+          kind,
+          error: message,
+        })
+        return
+      }
       log.warn("MCP capability refresh rejected; preserving previous valid inventory", {
         server: serverID,
         kind,

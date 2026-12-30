@@ -182,6 +182,10 @@ export function SessionMessageRoutes() {
               },
             },
           },
+          403: namedErrorResponse(
+            "Compaction blocked by a declarative hook",
+            "DeclarativeHookBlockedError",
+          ),
           ...errors(404),
           409: namedErrorResponse(
             "Mission or root session execution authority conflict, terminal deletion fence, or compaction cancelled",

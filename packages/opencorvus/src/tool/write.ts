@@ -18,7 +18,7 @@ import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { LspManager } from "@/lsp/manager"
 import { Format } from "../format"
 import { assertWellFormedUnicode, decodeUtf8Text } from "@opencorvus-ai/util/text-decoding"
-import { assertTextBytesNotBinary } from "./text-file"
+import { assertTextBytesNotBinary, BinaryTextFileError } from "./text-file"
 import { Filesystem } from "../util/filesystem"
 
 const originalReference = z.string().regex(
@@ -121,8 +121,22 @@ export const WriteTool = Tool.define("write", {
         assertWellFormedUnicode(params.content, "write content")
         const beforeBytes = exists ? await mutations.observe(filepath) : Buffer.alloc(0)
         if (exists) priorBytesForCheckpoint = beforeBytes
-        if (exists) FileTime.assert(ctx.sessionID, filepath, beforeBytes)
-        if (exists) assertTextBytesNotBinary(beforeBytes, filepath)
+        if (exists) {
+          try {
+            assertTextBytesNotBinary(beforeBytes, filepath)
+          } catch (error) {
+            if (error instanceof BinaryTextFileError) {
+              throw new BinaryTextFileError(
+                error.reason,
+                filepath,
+                error.byteOffset,
+                `Cannot overwrite binary file ${filepath} with text content (${error.detail}). To replace an existing binary file, call write with attachmentUrl and expectedAttachmentUrl (from Read's source.url).`,
+              )
+            }
+            throw error
+          }
+          FileTime.assert(ctx.sessionID, filepath, beforeBytes)
+        }
         const contentOld = exists ? decodeUtf8Text(beforeBytes) : ""
 
         ctx.abort.throwIfAborted()

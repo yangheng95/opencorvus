@@ -210,6 +210,13 @@ function mcpAvailability(status: MCP.Status | undefined, assigned: boolean): Cap
   return assigned ? "visible" : "installed_unbound"
 }
 
+export function unavailableMcpServerReason(serverID: string, status: MCP.Status | undefined): string {
+  if (status?.status === "failed" && status.error.trim()) {
+    return `MCP server ${serverID} is unavailable: ${status.error.trim()}`
+  }
+  return `MCP server ${serverID} is unavailable.`
+}
+
 export function scopedMcpAvailability(status: MCP.Status | undefined): CapabilityAvailability {
   if (status?.status === "needs_auth" || status?.status === "needs_client_registration") return "requires_auth"
   if (status?.status === "connected" || status?.status === "connecting") return "visible"
@@ -413,12 +420,10 @@ export async function publishMcpCapabilities(
             : []
         }
         const assigned = assignedServers.has(entry.ref.local_ref)
-        const availability = mcpAvailability(
-          assigned
-            ? (hostStatusByServer.get(entry.ref.local_ref) ?? mcpCatalog.statuses[entry.ref.local_ref])
-            : mcpCatalog.statuses[entry.ref.local_ref],
-          assigned,
-        )
+        const effectiveStatus = assigned
+          ? (hostStatusByServer.get(entry.ref.local_ref) ?? mcpCatalog.statuses[entry.ref.local_ref])
+          : mcpCatalog.statuses[entry.ref.local_ref]
+        const availability = mcpAvailability(effectiveStatus, assigned)
         return [
           view({
             descriptor: entry,
@@ -426,7 +431,7 @@ export async function publishMcpCapabilities(
             availability,
             nextOwner:
               availability === "unavailable"
-                ? { kind: "unavailable", reason: `MCP server ${entry.ref.local_ref} is unavailable.` }
+                ? { kind: "unavailable", reason: unavailableMcpServerReason(entry.ref.local_ref, effectiveStatus) }
                 : assigned
                   ? { kind: "open_settings", target: `mcp.${entry.ref.local_ref}` }
                   : { kind: "open_settings", target: `${input.agentID}.capability.mcp` },
@@ -488,14 +493,15 @@ export async function publishMcpCapabilities(
         descriptors,
         views: [
           ...attachedServerDescriptors.map((entry) => {
-            const availability = mcpAvailability(hostStatusByServer.get(entry.ref.local_ref), true)
+            const effectiveStatus = hostStatusByServer.get(entry.ref.local_ref)
+            const availability = mcpAvailability(effectiveStatus, true)
             return view({
               descriptor: entry,
               caller,
               availability,
               nextOwner:
                 availability === "unavailable"
-                  ? { kind: "unavailable", reason: `MCP server ${entry.ref.local_ref} is unavailable.` }
+                  ? { kind: "unavailable", reason: unavailableMcpServerReason(entry.ref.local_ref, effectiveStatus) }
                   : { kind: "open_settings", target: `mcp.${entry.ref.local_ref}` },
             })
           }),

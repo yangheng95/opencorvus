@@ -427,10 +427,10 @@ async function create(key: string, mcp: Config.Mcp, options: CreateOptions) {
   let listToolsError: string | undefined
   if (!options.skipToolListVerification) {
     try {
-      await refreshConnectionCapabilityInventory(mcpConnection, requestTimeout, "tool", options.signal)
+      await refreshConnectionCapabilityInventory(mcpConnection, requestTimeout, "tool_and_prompt", options.signal)
     } catch (err) {
       listToolsError = localDiagnostics?.sanitize(errorMessage(err)) ?? errorMessage(err)
-      log.error("failed to get tools from client", { key, error: listToolsError })
+      log.error("failed to verify capabilities from client", { key, error: listToolsError })
     }
   }
   if (listToolsError !== undefined) {
