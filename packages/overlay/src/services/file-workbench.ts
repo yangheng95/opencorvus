@@ -266,19 +266,16 @@ export function hasUnsavedFileChanges(): boolean {
   return dirtyFileTabCount() > 0
 }
 
-let cachedTitleTabs: OpenFileTab[] | undefined
-let cachedTabDisplayTitles: ReadonlyMap<string, string> = new Map()
-
 export function fileTabDisplayTitles(): ReadonlyMap<string, string> {
   const tabs = openFileTabs()
-  if (tabs === cachedTitleTabs) return cachedTabDisplayTitles
   const titles = new Map<string, string>()
   const pathGroups = new Map<string, Array<{ id: string; basename: string; parents: string[] }>>()
 
   for (const tab of tabs) {
     const target = tab.target
-    if (target.displayName || target.attachment?.filename) {
-      titles.set(tab.id, filePathLabel(target.displayName || target.attachment!.filename))
+    const displayName = target.displayName || target.attachment?.filename
+    if (displayName) {
+      titles.set(tab.id, filePathLabel(displayName))
       continue
     }
     const normalized = pathWithForwardSeparators(target.path, target.sourceAbsolutePath || target.directory)
@@ -311,8 +308,6 @@ export function fileTabDisplayTitles(): ReadonlyMap<string, string> {
     })
   }
 
-  cachedTitleTabs = tabs
-  cachedTabDisplayTitles = titles
   return titles
 }
 

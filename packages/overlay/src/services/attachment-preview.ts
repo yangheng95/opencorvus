@@ -9,7 +9,7 @@ interface AttachmentPreviewState {
   url: string
   downloadFilename?: string
   reference?: StoredAttachmentReference
-  label: string
+  label: string | (() => string)
   resolveTrigger: () => HTMLElement | null
   authority: ApiAuthority
   selection: number
@@ -46,7 +46,7 @@ export function openAttachmentPreview(input: {
   url: string
   downloadFilename?: string
   reference?: StoredAttachmentReference
-  label: string
+  label: AttachmentPreviewState["label"]
   trigger: HTMLElement
 }): void {
   const resource = parseAttachmentResourceUrl(input.url)

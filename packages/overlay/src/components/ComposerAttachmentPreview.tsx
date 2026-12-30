@@ -1,6 +1,8 @@
 import { createMemo } from "solid-js"
 import type { StoredAttachmentReference } from "../services/attachment-reference"
 import { openAttachmentPreview } from "../services/attachment-preview"
+import { messageStore } from "../store/messages"
+import { duplicateAttachmentLabel } from "./FilePart"
 import { localeTag, t } from "../utils/i18n"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
@@ -37,6 +39,16 @@ export function ComposerAttachmentName(props: AttachmentNameProps) {
   )
 }
 
+// A file tab may outlive its composer row. Keep only the selected reference,
+// and leave the original filename intact once that row leaves the draft.
+function draftPreviewLabel(attachment: StoredAttachmentReference) {
+  return () => {
+    const files = messageStore.chatAttachments
+    const position = files.findIndex((file) => file === attachment)
+    return duplicateAttachmentLabel(files, position) ?? attachment.filename
+  }
+}
+
 export function ComposerAttachmentPreview(props: AttachmentNameProps & { attachment: StoredAttachmentReference }) {
   return (
     <Button
@@ -50,7 +62,7 @@ export function ComposerAttachmentPreview(props: AttachmentNameProps & { attachm
       aria-label={t("chat.attachment.preview", { name: props.displayLabel })}
       onClick={(event) => openAttachmentPreview({
         url: props.attachment.url, reference: props.attachment,
-        label: props.displayLabel, trigger: event.currentTarget,
+        label: draftPreviewLabel(props.attachment), trigger: event.currentTarget,
       })}
     >
       <span class="chat-attachment-icon" aria-hidden="true">

@@ -18,6 +18,7 @@ import {
   closeFileTabs,
   deleteFileItem,
   fileTabDraftText,
+  fileTabDisplayTitles,
   fileTargetForTab,
   fileWorkbenchOpen,
   hasUnsavedFileChanges,
@@ -215,6 +216,19 @@ describe("file-workbench multi-file tabs", () => {
     expect(admittedDeletes).toEqual(["a", "b"])
     expect(openFileTabs().map((tab) => tab.target.path)).toEqual(["docs/guide.md"])
     expect(activeFileTabID()).toBe(tabDoc)
+  })
+
+  test("an open snapshot follows its draft label while retaining the original file identity", async () => {
+    const attachment = { url: "attachment://shift", filename: "shift.csv", mime: "text/csv", size: 32, sha: "a".repeat(64) }
+    let label = "2 · shift.csv"
+    await openStoredDocument(attachment, captureApiAuthority(), { isCurrent: () => true, commit: () => {} }, () => label)
+    const id = activeFileTabID()!
+    expect(fileTabDisplayTitles().get(id)).toBe("2 · shift.csv")
+    label = "shift.csv"
+    expect(fileTabDisplayTitles().get(id)).toBe("shift.csv")
+    label = "1 · shift.csv"
+    expect(fileTargetForTab(id)).toMatchObject({ displayName: "1 · shift.csv", attachment })
+    expect(fileTabDisplayTitles().get(id)).toBe("1 · shift.csv")
   })
 
   test("reconcileFileTabsForProject retains same-project files and closes attachments, source files, and foreign tabs", async () => {

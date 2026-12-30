@@ -90,6 +90,7 @@ function normalizeSourceFileEditorTarget(
 function sameFileEditorTarget(left: FileEditorTarget | null, right: FileEditorTarget | null): boolean {
   return (
     sameFileEditorResource(left, right) &&
+    left?.attachment === right?.attachment &&
     left?.displayName === right?.displayName &&
     left?.markdownSection === right?.markdownSection &&
     left?.htmlFragment === right?.htmlFragment &&
@@ -238,12 +239,14 @@ export function createFileDocuments(
     attachment: StoredAttachmentReference,
     authority: ApiAuthority,
     boundary: FileEditorCommitBoundary,
-    displayName?: string,
+    displayName?: string | (() => string),
   ) {
     return openOrFocusFileTarget(
       {
         path: attachment.url,
-        displayName: displayName || attachment.filename,
+        get displayName() {
+          return (typeof displayName === "function" ? displayName() : displayName) || attachment.filename
+        },
         directory: activeProjectDirectory(),
         attachment,
       },

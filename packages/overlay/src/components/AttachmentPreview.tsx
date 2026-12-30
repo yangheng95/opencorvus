@@ -68,7 +68,8 @@ export function AttachmentPreviewHost() {
   const open = () => !!attachmentPreviewState()?.open && current()
   const label = () => {
     const entry = attachmentPreviewState()
-    return entry?.reference ? entry.label : reference()?.filename ?? entry?.label ?? ""
+    const name = typeof entry?.label === "function" ? entry.label() : entry?.label
+    return (entry?.reference ? name : reference()?.filename ?? name) ?? ""
   }
   const presentation = createMemo(() => {
     const value = reference()
