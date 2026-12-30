@@ -22,7 +22,7 @@ const parameters = z
 export const PublishInteractiveArtifactParameters = Object.assign(
   parameters,
   jsonSchema<z.infer<typeof parameters>>(
-    z.toJSONSchema(parameters, { io: "input", reused: "ref", cycles: "ref" }) as JSONSchema7,
+    z.toJSONSchema(parameters, { target: "draft-7", io: "input", reused: "ref", cycles: "ref" }) as JSONSchema7,
     {
       validate(value) {
         const parsed = parameters.safeParse(value)

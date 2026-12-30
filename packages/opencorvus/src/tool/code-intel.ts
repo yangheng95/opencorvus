@@ -123,19 +123,19 @@ export function normalizeCodeIntelResult(raw: unknown, workspaceRoot: string): u
   return out
 }
 
-const CodeIntelParams = z.object({
-  action: z
-    .enum(["definition", "references", "hover", "document_symbols", "workspace_symbols", "diagnostics"])
-    .describe("Code intelligence query action"),
-  filePath: z
-    .string()
-    .min(1)
-    .optional()
-    .describe("Target source file path (optional for workspace_symbols)"),
-  line: numericInput(z.number().int().positive()).optional().describe("1-based line (definition/references/hover)"),
-  character: numericInput(z.number().int().positive()).optional().describe("1-based column (definition/references/hover)"),
-  query: z.string().optional().describe("Symbol query for workspace_symbols"),
-})
+const CodeIntelParams = z.union([
+  z.object({
+    action: z.enum(["definition", "references", "hover", "document_symbols", "diagnostics"]),
+    filePath: z.string().min(1).describe("File path"),
+    line: numericInput(z.number().int().positive()).optional().describe("1-based line"),
+    character: numericInput(z.number().int().positive()).optional().describe("1-based column"),
+  }),
+  z.object({
+    action: z.literal("workspace_symbols"),
+    filePath: z.string().min(1).optional().describe("File path"),
+    query: z.string().optional().describe("Query"),
+  }),
+])
 
 export const CodeIntelTool = Tool.define("code_intel", {
   description:
@@ -156,13 +156,16 @@ export const CodeIntelTool = Tool.define("code_intel", {
       await assertExternalDirectory(ctx, resolvedFilePath)
     }
     const { config } = await Tool.sessionOptions(ctx)
+    const line = "line" in params ? params.line : undefined
+    const character = "character" in params ? params.character : undefined
+    const query = "query" in params ? params.query : undefined
     const response = await LspManager.queryCodeIntelligence({
       workspaceRoot: Instance.directory,
       action: params.action,
       filePath: resolvedFilePath,
-      line: params.line,
-      character: params.character,
-      query: params.query,
+      line,
+      character,
+      query,
       config: config.lsp,
       signal: ctx.abort,
     })
@@ -172,7 +175,7 @@ export const CodeIntelTool = Tool.define("code_intel", {
     const header = `${source}\nAction: ${params.action} (1-based coordinates)`
     const label = resolvedFilePath
       ? path.relative(Instance.worktree, resolvedFilePath).replaceAll("\\", "/")
-      : (params.query ?? "workspace")
+      : (query ?? "workspace")
     return {
       title: `${response.serverID ? "LSP" : "JavaScript"} ${params.action} (${label})`,
       output: `${header}\n\n${serialized}`,

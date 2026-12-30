@@ -3,6 +3,7 @@ import { EOL } from "node:os"
 import { VERSION } from "../installation/version"
 import { formatCliFailure } from "./error"
 import { ExitCode } from "./exit"
+import { normalizeYargsUnknownArgumentsMessage } from "./unknown-options"
 import { commandHelp, registerCommands, registeredCommandNames } from "./registry"
 import { renderLogo } from "./logo"
 import { localized, local, language } from "./interactive/i18n"
@@ -82,7 +83,7 @@ export async function runCli(args = process.argv.slice(2)) {
     )
     .usage(usage())
     .fail((message, error) => {
-      throw error ?? new Error(message)
+      throw error ?? new Error(normalizeYargsUnknownArgumentsMessage(message, args))
     })
     .check((argv) => {
       const passthrough = argv["--"]

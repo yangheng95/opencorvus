@@ -74,12 +74,112 @@ interface SessionRewindPlan {
   checkpointCount: number
   affectedFiles: string[]
   affectedFileOperations: SessionRewindFileOperation[]
+  skippedFiles: string[]
   uncheckpointedFiles: string[]
   steps: (GitRewindStep | FileCheckpointRecord)[]
   resolvedGitSteps: Map<string, RewindFile[]>
   mixed: Map<string, string>
   priorBoundaries: Map<string, number>
   priorRestores: Map<string, PriorRewindTransition[]>
+}
+
+function formatRewindDisplayPath(file: string, mixed: ReadonlyMap<string, string>, worktree: string): string {
+  return path.isAbsolute(file)
+    ? mixed.get(Filesystem.normalizeForCompare(file)) ?? FileCheckpoints.displayPath(file, worktree)
+    : file.replaceAll("\\", "/")
+}
+
+async function buildRewindFiles(input: {
+  steps: SessionRewindPlan["steps"]
+  worktree: string
+  resolvedGitSteps: Map<string, RewindFile[]>
+  priorBoundaries: ReadonlyMap<string, number>
+  priorRestores: ReadonlyMap<string, PriorRewindTransition[]>
+}): Promise<RewindFile[]> {
+  const { steps, worktree, resolvedGitSteps, priorBoundaries, priorRestores } = input
+  const files: RewindFile[] = []
+  const boundaries = new Map(priorBoundaries)
+  const consumedRestoreStep = new Map<string, number>()
+  for (const [index, step] of steps.entries()) {
+    // The first change to each path after the earlier target owns its before image.
+    const resumeBefore = (file: string) => {
+      const key = Filesystem.normalizeForCompare(path.resolve(worktree, file))
+      const offset = boundaries.get(key)
+      return offset !== undefined && index >= offset && boundaries.delete(key)
+    }
+    const restoreTransition = (file: string): RewindFile["restoredFrom"] => {
+      const key = Filesystem.normalizeForCompare(path.resolve(worktree, file))
+      const transitions = priorRestores.get(key)
+      if (!transitions?.length) return undefined
+      const lastConsumed = consumedRestoreStep.get(key) ?? -1
+      let matched: PriorRewindTransition | undefined
+      for (const candidate of transitions) {
+        if (candidate.afterStepIndex > lastConsumed && candidate.afterStepIndex < index) {
+          matched = candidate
+        }
+      }
+      if (!matched) return undefined
+      consumedRestoreStep.set(key, matched.afterStepIndex)
+      return {
+        existedBefore: matched.existedBefore,
+        ...(matched.beforeHash ? { beforeHash: matched.beforeHash } : {}),
+        ...(matched.beforeMode !== undefined ? { beforeMode: matched.beforeMode } : {}),
+      }
+    }
+    const terminalRestore = (file: string): RewindFile["restoredAfter"] => {
+      const key = Filesystem.normalizeForCompare(path.resolve(worktree, file))
+      const transitions = priorRestores.get(key)
+      if (!transitions?.length) return undefined
+      let matched: PriorRewindTransition | undefined
+      for (const candidate of transitions) {
+        if (candidate.afterStepIndex === index) matched = candidate
+      }
+      if (!matched) return undefined
+      return {
+        existedBefore: matched.existedBefore,
+        ...(matched.beforeHash ? { beforeHash: matched.beforeHash } : {}),
+        ...(matched.beforeMode !== undefined ? { beforeMode: matched.beforeMode } : {}),
+      }
+    }
+    if ("messageID" in step) {
+      for (const file of step.files) {
+        const restoredFrom = restoreTransition(file.filePath)
+        const restoredAfter = terminalRestore(file.filePath)
+        files.push({
+          ...file,
+          checkpointID: step.id,
+          ...(resumeBefore(file.filePath) ? { resumeBefore: true } : {}),
+          ...(restoredFrom ? { restoredFrom } : {}),
+          ...(restoredAfter ? { restoredAfter } : {}),
+        })
+      }
+      continue
+    }
+    const resumedKeys = new Set(
+      step.files.filter(resumeBefore).map((file) => Filesystem.normalizeForCompare(path.resolve(worktree, file))),
+    )
+    // Reuse Git tree entries already resolved during planRewind when available.
+    // Every eligible file shares one lock, before-image check and receipt writer.
+    let resolved = resolvedGitSteps.get(step.partID)
+    if (!resolved) {
+      resolved = await Snapshot.checkpointFiles(step)
+      resolvedGitSteps.set(step.partID, resolved)
+    }
+    for (const file of resolved) {
+      const restoredFrom = restoreTransition(file.filePath)
+      const restoredAfter = terminalRestore(file.filePath)
+      const isResumed = resumedKeys.has(Filesystem.normalizeForCompare(path.resolve(file.filePath)))
+      files.push({
+        ...file,
+        resumeBefore: isResumed || file.resumeBefore,
+        patchHash: step.hash,
+        patchPartID: step.partID,
+        ...(restoredFrom ? { restoredFrom } : {}),
+        ...(restoredAfter ? { restoredAfter } : {}),
+      })
+    }
+  }
+  return files
 }
 
 /** Only files actually applied by an earlier rewind may start at that
@@ -308,11 +408,24 @@ async function planRewind(sessionID: string, targetMessageID: string, inspectPen
   }
   const paths = [...dedupedAffected.values()]
   const resolvedGitSteps = new Map<string, RewindFile[]>()
+  const rewindFiles = await buildRewindFiles({
+    steps,
+    worktree,
+    resolvedGitSteps,
+    priorBoundaries,
+    priorRestores,
+  })
+  const eligibility = await FileCheckpoints.inspectRevertEligibility(rewindFiles)
+  const skippedKeys = new Set(eligibility.skippedFiles.map((file) => Filesystem.normalizeForCompare(file)))
+  const skippedFiles = eligibility.skippedFiles
+    .map((file) => formatRewindDisplayPath(file, mixed, worktree))
+    .sort()
   const { pendingAffectedFiles, affectedFileOperations, pathObservations } = await inspectRewindPendingState(
     steps,
     paths,
     worktree,
     resolvedGitSteps,
+    skippedKeys,
   )
   const uncheckpointedFiles = [...uncheckpointedObserved]
     .filter((file) => !affectedFiles.has(file))
@@ -326,12 +439,15 @@ async function planRewind(sessionID: string, targetMessageID: string, inspectPen
   const previewToken = sha256(Buffer.from(JSON.stringify([
     sessionID, targetMessageID, messages.map(m => [m.info.id, m.parts.map(p => p.id)]),
     matched.map(record => record.id), steps, eviction, [...priorBoundaries], [...priorRestores],
-    pendingAffectedFiles, pathObservations, hasUncheckpointedWorkspaceMutation, uncheckpointedFiles,
+    pendingAffectedFiles, skippedFiles, pathObservations, hasUncheckpointedWorkspaceMutation, uncheckpointedFiles,
   ])))
   return {
     previewToken,
     completeness:
-      missing || hasUncheckpointedWorkspaceMutation || matched.some(record => record.incomplete)
+      missing ||
+      hasUncheckpointedWorkspaceMutation ||
+      matched.some(record => record.incomplete) ||
+      skippedFiles.length > 0
         ? "partial"
         : "complete",
     evictedCount: eviction?.evictedCount ?? 0,
@@ -343,6 +459,7 @@ async function planRewind(sessionID: string, targetMessageID: string, inspectPen
     checkpointCount: matched.length,
     affectedFiles: inspectPending ? pendingAffectedFiles : paths,
     affectedFileOperations,
+    skippedFiles,
     uncheckpointedFiles,
     steps,
     resolvedGitSteps,
@@ -361,6 +478,7 @@ async function inspectRewindPendingState(
   affectedFiles: string[],
   worktree: string,
   resolvedGitSteps: Map<string, RewindFile[]>,
+  skippedKeys: ReadonlySet<string>,
 ): Promise<{
   pendingAffectedFiles: string[]
   affectedFileOperations: SessionRewindFileOperation[]
@@ -373,11 +491,11 @@ async function inspectRewindPendingState(
   // Resuming a partial application changes the expected after image only.
   // The earliest before image always defines the preview target.
   for (const step of steps) {
-    const stepFiles = "messageID" in step ? step.files : await (async () => {
+    const stepFiles = "messageID" in step ? step.files : (resolvedGitSteps.get(step.partID) ?? await (async () => {
       const resolved = await Snapshot.checkpointFiles(step)
       resolvedGitSteps.set(step.partID, resolved)
       return resolved
-    })()
+    })())
     for (const file of stepFiles) {
       const key = Filesystem.normalizeForCompare(path.resolve(file.filePath))
       if (!firstByKey.has(key)) firstByKey.set(key, file)
@@ -399,7 +517,7 @@ async function inspectRewindPendingState(
     pathObservations.push([displayPath, state])
     if (alreadyAtTarget.has(key)) continue
     pendingAffectedFiles.push(displayPath)
-    if (first) {
+    if (first && !skippedKeys.has(key)) {
       const operation: SessionRewindFileOperation["operation"] = !first.existedBefore
         ? "delete"
         : state.kind === "absent"
@@ -435,84 +553,13 @@ function verifyPreview(plan: SessionRewindPlan, expected: string | undefined) {
 
 async function applyRewindPlan(plan: SessionRewindPlan, expected: string, fork?: () => Promise<Session.Info>) {
   const { worktree } = ProjectInstanceContext.use()
-  const files: RewindFile[] = []
-  const boundaries = new Map(plan.priorBoundaries)
-  const consumedRestoreStep = new Map<string, number>()
-  for (const [index, step] of plan.steps.entries()) {
-    // The first change to each path after the earlier target owns its before image.
-    const resumeBefore = (file: string) => {
-      const key = Filesystem.normalizeForCompare(path.resolve(worktree, file))
-      const offset = boundaries.get(key)
-      return offset !== undefined && index >= offset && boundaries.delete(key)
-    }
-    const restoreTransition = (file: string): RewindFile["restoredFrom"] => {
-      const key = Filesystem.normalizeForCompare(path.resolve(worktree, file))
-      const transitions = plan.priorRestores.get(key)
-      if (!transitions?.length) return undefined
-      const lastConsumed = consumedRestoreStep.get(key) ?? -1
-      let matched: PriorRewindTransition | undefined
-      for (const candidate of transitions) {
-        if (candidate.afterStepIndex > lastConsumed && candidate.afterStepIndex < index) {
-          matched = candidate
-        }
-      }
-      if (!matched) return undefined
-      consumedRestoreStep.set(key, matched.afterStepIndex)
-      return {
-        existedBefore: matched.existedBefore,
-        ...(matched.beforeHash ? { beforeHash: matched.beforeHash } : {}),
-        ...(matched.beforeMode !== undefined ? { beforeMode: matched.beforeMode } : {}),
-      }
-    }
-    const terminalRestore = (file: string): RewindFile["restoredAfter"] => {
-      const key = Filesystem.normalizeForCompare(path.resolve(worktree, file))
-      const transitions = plan.priorRestores.get(key)
-      if (!transitions?.length) return undefined
-      let matched: PriorRewindTransition | undefined
-      for (const candidate of transitions) {
-        if (candidate.afterStepIndex === index) matched = candidate
-      }
-      if (!matched) return undefined
-      return {
-        existedBefore: matched.existedBefore,
-        ...(matched.beforeHash ? { beforeHash: matched.beforeHash } : {}),
-        ...(matched.beforeMode !== undefined ? { beforeMode: matched.beforeMode } : {}),
-      }
-    }
-    if ("messageID" in step) {
-      for (const file of step.files) {
-        const restoredFrom = restoreTransition(file.filePath)
-        const restoredAfter = terminalRestore(file.filePath)
-        files.push({
-          ...file,
-          checkpointID: step.id,
-          ...(resumeBefore(file.filePath) ? { resumeBefore: true } : {}),
-          ...(restoredFrom ? { restoredFrom } : {}),
-          ...(restoredAfter ? { restoredAfter } : {}),
-        })
-      }
-      continue
-    }
-    const resumedKeys = new Set(
-      step.files.filter(resumeBefore).map((file) => Filesystem.normalizeForCompare(path.resolve(worktree, file))),
-    )
-    // Reuse Git tree entries already resolved during planRewind when available.
-    // Every eligible file shares one lock, before-image check and receipt writer.
-    const resolved = plan.resolvedGitSteps.get(step.partID) ?? await Snapshot.checkpointFiles(step)
-    for (const file of resolved) {
-      const restoredFrom = restoreTransition(file.filePath)
-      const restoredAfter = terminalRestore(file.filePath)
-      const isResumed = resumedKeys.has(Filesystem.normalizeForCompare(path.resolve(file.filePath)))
-      files.push({
-        ...file,
-        resumeBefore: isResumed || file.resumeBefore,
-        patchHash: step.hash,
-        patchPartID: step.partID,
-        ...(restoredFrom ? { restoredFrom } : {}),
-        ...(restoredAfter ? { restoredAfter } : {}),
-      })
-    }
-  }
+  const files = await buildRewindFiles({
+    steps: plan.steps,
+    worktree,
+    resolvedGitSteps: plan.resolvedGitSteps,
+    priorBoundaries: plan.priorBoundaries,
+    priorRestores: plan.priorRestores,
+  })
   if (plan.archivedAt !== undefined) {
     throw new ArchivedSessionMutationError({
       sessionID: plan.sessionID,
@@ -546,11 +593,7 @@ async function applyRewindPlan(plan: SessionRewindPlan, expected: string, fork?:
         return undefined
       },
     })
-    const skipped = skippedFiles.map((file) =>
-      path.isAbsolute(file)
-        ? plan.mixed.get(Filesystem.normalizeForCompare(file)) ?? FileCheckpoints.displayPath(file, worktree)
-        : file.replaceAll("\\", "/"),
-    )
+    const skipped = skippedFiles.map((file) => formatRewindDisplayPath(file, plan.mixed, worktree))
     return { applied: revertedFiles.length > 0, skippedFiles: skipped.sort(), forkedSession }
   } catch (cause) {
     if (!forkedSession) throw cause
@@ -580,7 +623,10 @@ async function rewindAndFork(input: {
 }) {
   const { sessionID, targetMessageID, applyFiles, forkConversation, expectedPreviewToken } = input
   const plan = await planRewind(sessionID, targetMessageID, !applyFiles)
-  let outcome: { applied: boolean; skippedFiles: string[]; forkedSession?: Session.Info } = { applied: false, skippedFiles: [] }
+  let outcome: { applied: boolean; skippedFiles: string[]; forkedSession?: Session.Info } = {
+    applied: false,
+    skippedFiles: plan.skippedFiles,
+  }
   if (applyFiles || forkConversation) {
     const expected = verifyPreview(plan, expectedPreviewToken)
     const fork = () => Session.fork({ sessionID, throughMessageID: targetMessageID })

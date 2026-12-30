@@ -162,7 +162,7 @@ export function buildDispatchSchema(input: {
     })
     .strict()
   const providerInputSchema = jsonSchema<z.infer<typeof inputSchema>>(
-    z.toJSONSchema(inputSchema, { cycles: "ref", reused: "ref" }) as unknown as JSONSchema7,
+    z.toJSONSchema(inputSchema, { target: "draft-7", cycles: "ref", reused: "ref" }) as unknown as JSONSchema7,
     {
       validate(value) {
         const parsed = inputSchema.safeParse(value)

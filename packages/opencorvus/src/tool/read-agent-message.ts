@@ -438,6 +438,7 @@ export async function projectAgentMessageEvidence(taskID: string, rawInput: unkn
 
 export function createReadAgentMessageTool(input: { taskID: string }) {
   const providerJSONSchema = z.toJSONSchema(ReadAgentMessageInputSchema, {
+    target: "draft-7",
     cycles: "ref",
     reused: "ref",
   }) as unknown as JSONSchema7

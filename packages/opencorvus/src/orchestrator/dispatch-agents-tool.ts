@@ -106,7 +106,7 @@ function createDispatchAgentsToolWithRuntime(
   if (typeof executeMember !== "function") throw new Error("dispatch_agents requires an executable dispatch_agent Tool")
   const inputSchema = createDispatchAgentsInputSchema(child.inputSchema)
   const providerInputSchema = jsonSchema<z.infer<typeof inputSchema>>(
-    z.toJSONSchema(inputSchema, { cycles: "ref", reused: "ref" }) as unknown as JSONSchema7,
+    z.toJSONSchema(inputSchema, { target: "draft-7", cycles: "ref", reused: "ref" }) as unknown as JSONSchema7,
     {
       validate(value) {
         const parsed = inputSchema.safeParse(value)
