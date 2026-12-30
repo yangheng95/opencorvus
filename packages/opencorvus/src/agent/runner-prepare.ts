@@ -1,4 +1,5 @@
-import { resolveProjectedWorkerModel } from "@/agent/model"
+import { resolveProjectedWorkerModel, resolveProjectedWorkerModelRef } from "@/agent/model"
+import { Database, sql } from "@/storage/db"
 import { AgentToolPool } from "@/agent/tool-pool-contract"
 import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contract"
 import { ProjectedAgentWorkScopeSchema } from "@/agent/projected-agent-work-scope"
@@ -154,14 +155,63 @@ export async function prepareWorker<C>(input: RunAgentSessionInput<C>) {
       return undefined
     })
   } else {
-    model = await resolveProjectedWorkerModel(
-      {
-        expertSquadID: workerCapability.expertSquadID,
-        agentID: capabilityIdentity.agentID,
-        baseRole: capabilityIdentity.baseRole,
-        capabilityOwner: workerCapability.capabilityOwner,
-      },
-      configScope,
+    const dispatchRootModel = dispatchTurn?.current_dispatch_id
+      ? Database.use((db) => {
+          const row = db.get<{ model: string | null }>(sql`
+            SELECT json_extract(root_msg.data, '$.model') AS model
+            FROM engine_artifact lineage
+            JOIN message creator ON creator.id = json_extract(lineage.payload, '$.orchestrator_message_id')
+            JOIN engine_control_activation_lease activation
+              ON activation.id = json_extract(creator.data, '$.activationID')
+             AND activation.target = 'task_root_ingress'
+            JOIN engine_task_root_ingress ingress
+              ON ingress.id = activation.target_id
+             AND ingress.task_id = ${input.taskID}
+             AND ingress.source = 'root_message'
+            JOIN message root_msg ON root_msg.id = ingress.source_id
+            WHERE lineage.task_id = ${input.taskID}
+              AND lineage.kind = 'dispatch_lineage'
+              AND json_extract(lineage.payload, '$.dispatch_id') = ${dispatchTurn.current_dispatch_id}
+            ORDER BY lineage.time_created DESC, lineage.id DESC
+            LIMIT 1
+          `)
+          if (!row?.model) return undefined
+          try {
+            const parsed = JSON.parse(row.model) as { providerID?: unknown; modelID?: unknown }
+            if (
+              typeof parsed.providerID === "string" &&
+              parsed.providerID.length > 0 &&
+              typeof parsed.modelID === "string" &&
+              parsed.modelID.length > 0
+            ) {
+              return { providerID: parsed.providerID, modelID: parsed.modelID }
+            }
+          } catch {}
+          return undefined
+        })
+      : undefined
+    const workerEffectiveConfig = dispatchRootModel
+      ? { ...effectiveConfig, model: `${dispatchRootModel.providerID}/${dispatchRootModel.modelID}` }
+      : effectiveConfig
+    model = await (dispatchRootModel
+      ? resolveProjectedWorkerModelRef(
+          {
+            expertSquadID: workerCapability.expertSquadID,
+            agentID: capabilityIdentity.agentID,
+            baseRole: capabilityIdentity.baseRole,
+            capabilityOwner: workerCapability.capabilityOwner,
+          },
+          { config: workerEffectiveConfig },
+        ).then((ref) => Provider.getModel(ref.providerID, ref.modelID, { config: workerEffectiveConfig }))
+      : resolveProjectedWorkerModel(
+          {
+            expertSquadID: workerCapability.expertSquadID,
+            agentID: capabilityIdentity.agentID,
+            baseRole: capabilityIdentity.baseRole,
+            capabilityOwner: workerCapability.capabilityOwner,
+          },
+          configScope,
+        )
     ).catch((err) => {
       modelResolutionError = err
       return undefined

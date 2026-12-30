@@ -498,14 +498,21 @@ async function queryCodeIntelligence(input: {
     if (!spec) {
       if (canUseEmbeddedTs(absPath)) {
         registerWorkspaceForInstanceCleanup(input.workspaceRoot)
-        const content = await readFile(absPath, { encoding: "utf8", signal: input.signal })
+        await stat(absPath)
         input.signal?.throwIfAborted()
-        const items = scripts.diagnostics(input.workspaceRoot, absPath, content, embeddedTsIdle)
+        const canonicalAbsPath = (() => {
+          try {
+            return realpathSync.native(absPath)
+          } catch {
+            return absPath
+          }
+        })()
+        const items = scripts.diagnostics(input.workspaceRoot, canonicalAbsPath, undefined, embeddedTsIdle)
         return {
           serverID: "ts",
           result: {
-            uri: filePathToUri(absPath),
-            file: absPath,
+            uri: filePathToUri(canonicalAbsPath),
+            file: canonicalAbsPath,
             diagnostics: items.map((item) => ({
               range: toWireRange(item),
               severity: toWireSeverity(item.severity),
@@ -549,12 +556,26 @@ async function queryCodeIntelligence(input: {
     if (canUseEmbeddedTs(absPath)) {
       if (input.action === "hover" || input.action === "definition") {
         registerWorkspaceForInstanceCleanup(input.workspaceRoot)
-        const content = await readFile(absPath, { encoding: "utf8", signal: input.signal })
+        await stat(absPath)
         input.signal?.throwIfAborted()
+        const canonicalAbsPath = (() => {
+          try {
+            return realpathSync.native(absPath)
+          } catch {
+            return absPath
+          }
+        })()
         const oneBasedLine = Math.max(1, input.line ?? 1)
         const oneBasedChar = Math.max(1, input.character ?? 1)
         if (input.action === "hover") {
-          const hit = scripts.hover(input.workspaceRoot, absPath, oneBasedLine, oneBasedChar, content, embeddedTsIdle)
+          const hit = scripts.hover(
+            input.workspaceRoot,
+            canonicalAbsPath,
+            oneBasedLine,
+            oneBasedChar,
+            undefined,
+            embeddedTsIdle,
+          )
           return {
             serverID: "ts",
             result: hit.found
@@ -567,10 +588,10 @@ async function queryCodeIntelligence(input: {
         }
         const locations = scripts.definition(
           input.workspaceRoot,
-          absPath,
+          canonicalAbsPath,
           oneBasedLine,
           oneBasedChar,
-          content,
+          undefined,
           embeddedTsIdle,
         )
         return {
@@ -681,11 +702,19 @@ async function resolveWorkspaceProblemFile(
     }
     throw new EditorPathError("Expected a file inside the workspace")
   }
-  const relative = scripts.workspaceRelative(root, absolute)
+  const canonicalAbsolute = (() => {
+    try {
+      const real = realpathSync.native(absolute)
+      return scripts.workspaceRelative(root, real) ? real : absolute
+    } catch {
+      return absolute
+    }
+  })()
+  const relative = scripts.workspaceRelative(root, canonicalAbsolute)
   if (!relative || !info.isFile()) {
     throw new EditorPathError("Expected a file inside the workspace")
   }
-  return { kind: "file", absolute, relative }
+  return { kind: "file", absolute: canonicalAbsolute, relative }
 }
 
 async function editorFile(root: string, file: string): Promise<{ absolute: string; relative: string }> {

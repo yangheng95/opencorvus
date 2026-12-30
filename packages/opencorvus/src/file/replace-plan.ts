@@ -148,6 +148,8 @@ export async function planReplace(
     const changes: z.infer<typeof Change>[] = []
     const chunks: Buffer[] = []
     const bytes = Buffer.from(loaded.content)
+    const isUtf8CharBoundary = (offset: number) =>
+      offset === 0 || offset === bytes.length || (offset > 0 && offset < bytes.length && (bytes[offset]! & 0xc0) !== 0x80)
     const bom = loaded.content.startsWith("\uFEFF") ? 3 : 0
     let cursor = 0
     for await (const { data } of Ripgrep.expandHost(query, loaded.content, request.replacement)) {
@@ -165,6 +167,12 @@ export async function planReplace(
         ) {
           throw new Error("Invalid ripgrep replacement or byte range")
         }
+        if (!isUtf8CharBoundary(start) || !isUtf8CharBoundary(end)) {
+          throw new File.InvalidPathError({
+            path: file,
+            message: "Replacement byte range splits a multi-byte UTF-8 character",
+          })
+        }
         const replacement = request.preserveCase ? applyPreserveCase(text, match.replacement) : match.replacement
         if (text === replacement) continue
         chunks.push(bytes.subarray(cursor, start), Buffer.from(replacement))
@@ -177,7 +185,15 @@ export async function planReplace(
     }
     if (changes.length) {
       chunks.push(bytes.subarray(cursor))
-      const nextContent = Buffer.concat(chunks).toString("utf8")
+      let nextContent: string
+      try {
+        nextContent = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks))
+      } catch {
+        throw new File.InvalidPathError({
+          path: file,
+          message: "Replacement produced invalid UTF-8 bytes",
+        })
+      }
       assertLosslessEditableText(file, nextContent)
       if (nextContent !== loaded.content) {
         plan.files.push({

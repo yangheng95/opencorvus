@@ -288,7 +288,7 @@ export async function closeMissionExecutionOperation(input: {
       )
     }
     if (current?.state === "closed") {
-      if (input.idempotent && input.requestID && current.requestID !== input.requestID) {
+      if (input.idempotent && input.requestID && (current.source !== input.source || current.requestID !== input.requestID)) {
         ProtocolStore.appendEventInTransaction({
           kind: "event",
           type: "mission.closure.replayed",

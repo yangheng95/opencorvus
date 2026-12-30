@@ -7,6 +7,7 @@ import { ProtocolStore } from "@/protocol/store"
 import { EngineArtifactTable } from "./engine.sql"
 import { dispatchLineageRow } from "./dispatch-lineage-facts"
 import { parseDispatchSettlementPayload } from "./dispatch-settlement"
+import { dispatchCoveredByStop } from "./task-stop-fence"
 import { Event } from "./model"
 import { EngineProtocol } from "./protocol"
 import {
@@ -139,7 +140,44 @@ function resolveTaskDispatchMembersInTx(db: Database.TxOrDb, taskID: string) {
     bySessionID.set(payload.child_session_id, info)
 
     const settlement = settlementByDispatchID.get(row.dispatchID)
-    const { status, finalMessageID } = settlementMemberStatus(settlement?.outcome)
+    let status: TeamMemberStatus
+    let finalMessageID: string | undefined
+    let updatedAt = settlement?.timeCreated ?? row.timeCreated
+    if (settlement) {
+      const projected = settlementMemberStatus(settlement.outcome)
+      status = projected.status
+      finalMessageID = projected.finalMessageID
+    } else {
+      const covered = db.get<{ stopped: number; stopTime: number | null }>(sql`
+        SELECT
+          ${dispatchCoveredByStop(sql`${taskID}`, sql`${payload.orchestrator_message_id}`)} AS stopped,
+          (
+            SELECT MIN(stopped.time_created)
+            FROM message creator
+            JOIN engine_control_activation_lease activation
+              ON activation.id = json_extract(creator.data, '$.activationID')
+             AND activation.target = 'task_root_ingress'
+            JOIN engine_task_root_ingress ingress
+              ON ingress.id = activation.target_id
+             AND ingress.task_id = ${taskID}
+            JOIN protocol_event stopped
+              ON stopped.aggregate_type = 'task'
+             AND stopped.aggregate_id = ${taskID}
+             AND stopped.type = 'task.stop.settled'
+            WHERE creator.id = ${payload.orchestrator_message_id}
+              AND (ingress.execution_epoch, ingress.sequence) <= (
+                json_extract(stopped.payload, '$.stopped_through_epoch'),
+                json_extract(stopped.payload, '$.stopped_through_sequence')
+              )
+          ) AS stopTime
+      `)
+      if (covered?.stopped === 1) {
+        status = "cancelled"
+        if (typeof covered.stopTime === "number") updatedAt = covered.stopTime
+      } else {
+        status = "running"
+      }
+    }
     rosterBySessionID.set(payload.child_session_id, {
       memberName: info.memberName,
       targetAgentID: info.targetAgentID,
@@ -156,7 +194,7 @@ function resolveTaskDispatchMembersInTx(db: Database.TxOrDb, taskID: string) {
       joinMode: info.joinMode,
       status,
       ...(finalMessageID ? { finalMessageID } : {}),
-      updatedAt: settlement?.timeCreated ?? row.timeCreated,
+      updatedAt,
     })
   }
 

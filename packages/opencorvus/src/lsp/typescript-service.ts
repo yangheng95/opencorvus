@@ -290,8 +290,19 @@ function createWorkspace(
   let files: string[] = configFile ? discoverProjectFiles() : []
   let buffer: { key: string; file: string; text: string; version: string } | undefined
   let revision = 0
+  let projectVersion = 1
+  const failedLookups = new Set<string>()
+  const maxFailedLookups = 2048
   let timer: ReturnType<typeof setTimeout> | undefined
   const libDir = resolveDefaultLibDir()
+  const canonicalPath = (name: string): string => {
+    const resolved = path.resolve(name)
+    try {
+      return realpathSync.native(resolved)
+    } catch {
+      return resolved
+    }
+  }
   const readDiskText = (name: string): string | undefined => {
     try {
       const bytes = readFileSync(name)
@@ -305,20 +316,50 @@ function createWorkspace(
     const key = fileKey(name)
     const text = readDiskText(name)
     if (text === undefined) {
-      diskSnapshots.delete(key)
+      if (diskSnapshots.delete(key)) projectVersion += 1
       return ""
     }
     const cached = diskSnapshots.get(key)
     if (cached && cached.text === text) return cached.version
     const next = { text, version: "disk:" + ++revision }
     diskSnapshots.set(key, next)
+    projectVersion += 1
     return next.version
+  }
+  const revalidateFailedLookups = () => {
+    let resolvedAny = false
+    for (const candidate of [...failedLookups]) {
+      if (!ts.sys.fileExists(candidate)) continue
+      failedLookups.delete(candidate)
+      resolvedAny = true
+    }
+    if (resolvedAny) {
+      diskSnapshots.clear()
+      if (buffer) {
+        buffer = { ...buffer, version: "buffer:" + ++revision }
+      }
+      projectVersion += 1
+    }
   }
   const service = ts.createLanguageService({
     ...ts.sys,
+    fileExists: (name) => {
+      const exists = ts.sys.fileExists(name)
+      if (!exists && failedLookups.size < maxFailedLookups) {
+        const resolved = path.resolve(name)
+        if (
+          Filesystem.contains(root, resolved) &&
+          (supportsScript(resolved) || declaration.test(resolved) || path.basename(resolved) === "package.json")
+        ) {
+          failedLookups.add(resolved)
+        }
+      }
+      return exists
+    },
     useCaseSensitiveFileNames: () => ts.sys.useCaseSensitiveFileNames,
     getCompilationSettings: () => settings,
     getCurrentDirectory: () => configDirectory,
+    getProjectVersion: () => String(projectVersion),
     getDefaultLibFileName: (options) =>
       libDir ? path.join(libDir, ts.getDefaultLibFileName(options)) : ts.getDefaultLibFilePath(options),
     getScriptFileNames: () => {
@@ -341,19 +382,28 @@ function createWorkspace(
 
   function prepare(file: string, content?: string) {
     syncDeclarations()
-    const key = fileKey(file)
+    revalidateFailedLookups()
+    const canonical = canonicalPath(file)
+    const key = fileKey(canonical)
     const existingIndex = files.findIndex((candidate) => fileKey(candidate) === key)
     if (existingIndex === -1) {
-      files = [file, ...files.slice(0, maxFiles - 1)]
-    } else if (files[existingIndex] !== file) {
-      files = files.map((candidate, idx) => (idx === existingIndex ? file : candidate))
+      files = [canonical, ...files.slice(0, maxFiles - 1)]
+      projectVersion += 1
+    } else if (files[existingIndex] !== canonical) {
+      files = files.map((candidate, idx) => (idx === existingIndex ? canonical : candidate))
+      projectVersion += 1
     }
     if (content === undefined) {
-      buffer = undefined
-      readDiskVersion(file)
+      if (buffer) {
+        buffer = undefined
+        projectVersion += 1
+      }
+      readDiskVersion(canonical)
     } else if (buffer?.key !== key || buffer.text !== content) {
-      buffer = { key, file, text: content, version: "buffer:" + ++revision }
+      buffer = { key, file: canonical, text: content, version: "buffer:" + ++revision }
+      projectVersion += 1
     }
+    return canonical
   }
 
   function diagnostics(file: string) {
@@ -468,16 +518,16 @@ export function diagnostics(root: string, file: string, content?: string, idle?:
 /** Workspace aggregation needs every severity before it clips display items. */
 export function documentDiagnostics(root: string, file: string, content?: string, idle?: number) {
   const project = workspace(root, idle, file)
-  project.prepare(file, content)
-  return project.diagnostics(file)
+  const canonical = project.prepare(file, content)
+  return project.diagnostics(canonical)
 }
 
 export function hover(root: string, file: string, line: number, character: number, content?: string, idle?: number) {
   const project = workspace(root, idle, file)
-  project.prepare(file, content)
-  const pos = project.position(file, line, character)
+  const canonical = project.prepare(file, content)
+  const pos = project.position(canonical, line, character)
   if (!pos) return { found: false }
-  const info = project.service.getQuickInfoAtPosition(file, pos.offset)
+  const info = project.service.getQuickInfoAtPosition(canonical, pos.offset)
   if (!info) return { found: false }
   return {
     found: true,
@@ -502,10 +552,10 @@ function navigation(
   idle?: number,
 ) {
   const project = workspace(root, idle, file)
-  project.prepare(file, content)
-  const pos = project.position(file, line, character)
+  const canonical = project.prepare(file, content)
+  const pos = project.position(canonical, line, character)
   if (!pos) return []
-  return (project.service[operation](file, pos.offset) ?? []).flatMap((target) => {
+  return (project.service[operation](canonical, pos.offset) ?? []).flatMap((target) => {
     const relative = workspaceRelative(root, target.fileName)
     const source = project.service.getProgram()?.getSourceFile(target.fileName)
     return source && relative

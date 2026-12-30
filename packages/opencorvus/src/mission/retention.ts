@@ -1,3 +1,4 @@
+import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { ProtocolStore } from "@/protocol/store"
 import { SessionDeleteResult } from "@/task-api/contracts"
 import { missionExecution, sessionExecution } from "@/application/execution"
@@ -142,6 +143,27 @@ export async function commitMissionArchiveRetention(input: {
       if (currentRow.time_archived === null) {
         return { status: "committed" as const, value: Session.fromRow(currentRow) }
       }
+      if (input.requestID) {
+        const priorRestoreRows = db
+          .select()
+          .from(ProtocolEventTable)
+          .where(
+            and(
+              eq(ProtocolEventTable.aggregate_type, "session"),
+              eq(ProtocolEventTable.aggregate_id, input.sessionID),
+              eq(ProtocolEventTable.source, "mission.restore"),
+              eq(ProtocolEventTable.type, "mission.restore.applied"),
+            ),
+          )
+          .all()
+        for (const priorRow of priorRestoreRows) {
+          const priorEvent = ProtocolStore.projectEvent(priorRow)
+          const priorPayload = priorEvent.payload as { missionID?: unknown; requestID?: unknown } | undefined
+          if (priorPayload?.missionID === input.missionID && priorPayload?.requestID === input.requestID) {
+            return { status: "committed" as const, value: Session.fromRow(currentRow) }
+          }
+        }
+      }
     }
     const closure = currentMissionExecutionClosureInTransaction(db, input.sessionID)
     if (!closure || closure.state !== "closed") {
@@ -205,6 +227,22 @@ export async function commitMissionArchiveRetention(input: {
         aggregate_id: input.sessionID,
         session_id: input.sessionID,
         source: "mission.archive",
+        correlation_id: closure.operationID,
+        causation_id: closure.eventID,
+        payload: {
+          missionID: input.missionID,
+          requestID: input.requestID,
+          closureEventID: closure.eventID,
+        },
+      })
+    } else if (!input.archived && input.requestID) {
+      ProtocolStore.appendEventInTransaction({
+        kind: "event",
+        type: "mission.restore.applied",
+        aggregate: "session",
+        aggregate_id: input.sessionID,
+        session_id: input.sessionID,
+        source: "mission.restore",
         correlation_id: closure.operationID,
         causation_id: closure.eventID,
         payload: {

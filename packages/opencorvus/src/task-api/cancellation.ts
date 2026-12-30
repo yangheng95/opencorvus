@@ -513,12 +513,68 @@ export function createTaskCancellationService(claimLifecycleLease: ClaimLifecycl
           }
           return priorEvent
         }
+        const priorJoined = db
+          .select({ id: ProtocolEventTable.id })
+          .from(ProtocolEventTable)
+          .where(
+            and(
+              eq(ProtocolEventTable.aggregate_type, "task"),
+              eq(ProtocolEventTable.aggregate_id, taskID),
+              eq(ProtocolEventTable.type, "task.stop.request.joined"),
+              eq(ProtocolEventTable.correlation_id, explicitIdempotencyKey),
+            ),
+          )
+          .orderBy(asc(ProtocolEventTable.seq))
+          .limit(1)
+          .get()
+        if (priorJoined) {
+          const joinedEvent = ProtocolStore.requireEvent(priorJoined.id)
+          const joinedPayload = joinedEvent.payload as {
+            canonicalEventID?: unknown
+            source?: unknown
+            surface?: unknown
+            reason?: unknown
+          }
+          const intentChanged =
+            joinedPayload?.source !== origin.source ||
+            joinedPayload?.surface !== origin.surface ||
+            joinedPayload?.reason !== origin.reason
+          if (intentChanged) {
+            throw createTaskCancellationIncomplete({
+              taskID,
+              handle: "task.cancel",
+              cause: `Cancellation request key "${explicitIdempotencyKey}" was already used with different stop intent.`,
+            })
+          }
+          if (typeof joinedPayload?.canonicalEventID === "string" && joinedPayload.canonicalEventID.length > 0) {
+            return ProtocolStore.requireEvent(joinedPayload.canonicalEventID)
+          }
+        }
       }
       const existingPending = findPendingTaskStopWaveInTransaction(db, taskID)
       if (recoveryEventID && existingPending?.requestEventID !== recoveryEventID) {
         return ProtocolStore.requireEvent(recoveryEventID)
       }
       if (existingPending) {
+        if (explicitIdempotencyKey) {
+          ProtocolStore.appendEventInTransaction({
+            kind: "event",
+            type: "task.stop.request.joined",
+            aggregate: "task",
+            aggregate_id: taskID,
+            session_id: origin.sessionID,
+            source: origin.source,
+            correlation_id: explicitIdempotencyKey,
+            causation_id: existingPending.requestEventID,
+            payload: {
+              taskID,
+              canonicalEventID: existingPending.requestEventID,
+              source: origin.source,
+              surface: origin.surface,
+              reason: origin.reason,
+            },
+          })
+        }
         return ProtocolStore.requireEvent(existingPending.requestEventID)
       }
       const frontier = latestTaskIngressFrontierInTransaction(db, taskID)

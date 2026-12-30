@@ -204,11 +204,20 @@ export namespace Orchestrator {
         projectDirectory: schedulerCapabilityDirectory,
         config: schedulerConfig,
       })
-      // 1. Resolve model — strict config only: agent.orchestrator.model first,
-      //    then top-level model. Missing config is a task-visible startup
-      //    failure, never a silent return or implicit provider fallback.
+      // 1. Resolve model — strict config only: queued input's committed
+      //    selection first, then agent.orchestrator.model, then top-level model.
+      //    Missing config is a task-visible startup failure, never a silent
+      //    return or implicit provider fallback.
       const host = await HostAgentRegistry.get("orchestrator", { config: schedulerConfig })
-      const model = await resolveAgentModel(host.name, { sessionID: task.session_id })
+      const committedRootModel = event?.rootMessage
+        ? await MessageStore.get({ sessionID: task.session_id, messageID: event.rootMessage.messageID })
+            .then((rootMsg) => (rootMsg?.info.role === "user" ? rootMsg.info.model : undefined))
+            .catch(() => undefined)
+        : undefined
+      const model = await resolveAgentModel(host.name, {
+        sessionID: task.session_id,
+        explicitModel: committedRootModel,
+      })
 
       // 2. LLM context is reconstructed from DB state (Delivery Slice
       //    revisions, Sessions, dispatch lineage, Artifacts, and decision log)

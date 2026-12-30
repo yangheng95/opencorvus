@@ -53,14 +53,24 @@ export const getUsage = fn(
       input.usage.outputTokenDetails?.reasoningTokens,
       rawCompletionDetails?.reasoning_tokens,
     ].every(validOptionalCount)
+    const emptyRawUsage = rawUsage !== undefined && Object.keys(rawUsage).length === 0
+    const apiProtocol = String(input.model.api.protocol ?? "")
+    const isOpenAiChatProtocol =
+      apiProtocol === "openai-compatible" ||
+      apiProtocol === "openai-chat" ||
+      apiProtocol === "openai-chat-completions"
     const hasOpenAiStyleRawUsage =
       rawUsage !== undefined &&
       !("total_input_tokens" in rawUsage) &&
       !("total_output_tokens" in rawUsage) &&
-      ("prompt_tokens" in rawUsage || "completion_tokens" in rawUsage || "total_tokens" in rawUsage)
+      (isOpenAiChatProtocol ||
+        "prompt_tokens" in rawUsage ||
+        "completion_tokens" in rawUsage ||
+        "total_tokens" in rawUsage)
     const rawOpenAiBaseMeasured =
-      !hasOpenAiStyleRawUsage ||
-      (validIntCount(rawUsage.prompt_tokens) && validIntCount(rawUsage.completion_tokens))
+      !emptyRawUsage &&
+      (!hasOpenAiStyleRawUsage ||
+        (validIntCount(rawUsage.prompt_tokens) && validIntCount(rawUsage.completion_tokens)))
     const rawTotalTokens = rawUsage && "total_tokens" in rawUsage ? rawUsage.total_tokens : undefined
     const rawTotalTokensValid = validOptionalCount(rawTotalTokens)
     const rawCountsValid =
