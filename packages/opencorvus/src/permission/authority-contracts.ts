@@ -54,6 +54,7 @@ export const LedgerEvent = z
 export const ActorID = z
   .string()
   .regex(/\S/, "actorID must contain a non-whitespace character")
+  .refine((value) => value.isWellFormed(), "actorID must contain valid Unicode scalar values")
   .trim()
   .min(1)
 
@@ -62,7 +63,10 @@ export const Reply = z
     requestID: Identity,
     decision: Decision,
     actorID: ActorID.default("local-operator"),
-    message: z.string().optional(),
+    message: z
+      .string()
+      .refine((value) => value.isWellFormed(), "message must contain valid Unicode scalar values")
+      .optional(),
     autoReply: z.boolean().default(false),
   })
   .meta({ ref: "PermissionReply" })

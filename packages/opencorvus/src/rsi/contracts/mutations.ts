@@ -29,7 +29,12 @@ export function assertMutationIdentity(
 function mutationSchema<T extends z.ZodRawShape>(fields: T, branchMeta?: Record<string, unknown>) {
   const shape = {
     expected: DeploymentRefSchema,
-    idempotencyKey: z.string().trim().min(1).max(200),
+    idempotencyKey: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .refine((value) => value.isWellFormed(), "idempotencyKey must contain valid Unicode scalar values"),
     ...fields,
   }
   const [global, project] = mutationIdentity.options

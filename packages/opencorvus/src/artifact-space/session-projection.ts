@@ -128,6 +128,7 @@ export function rehomeLiveSideChatArtifactsOnSourceDeletionInTransaction(
     entryID: string
     entryTitle: string
     entrySubtitle: string | null
+    prevOwnerTitle: string
     sessionID: string
     kind: string
     title: string
@@ -135,6 +136,7 @@ export function rehomeLiveSideChatArtifactsOnSourceDeletionInTransaction(
     searchText: string
   }>(sql`
     SELECT e.rowid AS rowid, e.id AS entryID, e.title AS entryTitle, e.subtitle AS entrySubtitle,
+           e.owner_title AS prevOwnerTitle,
            s.id AS sessionID, s.kind AS kind, s.title AS title,
            s.metadata AS metadata, e.search_text AS searchText
     FROM artifact_space_entry e
@@ -154,8 +156,14 @@ export function rehomeLiveSideChatArtifactsOnSourceDeletionInTransaction(
     const metadata = row.metadata ? asRecord(JSON.parse(row.metadata)) : undefined
     const ownerKind = ownerKindFromSession({ kind: row.kind, metadata, taskID: null })
     const ownerTitle = row.title || row.sessionID
-    const newline = row.searchText.indexOf("\n")
-    const body = newline >= 0 ? row.searchText.slice(newline + 1) : row.searchText
+    const prevPrefix = row.prevOwnerTitle ? `${row.prevOwnerTitle}\n` : ""
+    const body =
+      prevPrefix && row.searchText.startsWith(prevPrefix)
+        ? row.searchText.slice(prevPrefix.length)
+        : (() => {
+            const newline = row.searchText.indexOf("\n")
+            return newline >= 0 ? row.searchText.slice(newline + 1) : row.searchText
+          })()
     const nextSearch = ownerSearchText(ownerTitle, body)
     db.run(sql`
       UPDATE artifact_space_entry

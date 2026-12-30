@@ -412,7 +412,10 @@ export function WorkLedgerRoutes() {
         }
         const session = await Session.getInProject({ sessionID: itemID, projectID: Instance.project.id })
         const matchesKind =
-          kind === "mission" ? isMissionWorkLedgerSession(session) : isRightSidebarConversationSession(session)
+          kind === "mission"
+            ? isMissionWorkLedgerSession(session)
+            : isRightSidebarConversationSession(session) ||
+              (session.kind === "assistant" && session.parentID === undefined && session.metadata?.sideChat !== undefined)
         if (!matchesKind) {
           throw new HTTPException(400, {
             message: `Session ${itemID} is not a Work Ledger ${kind}`,

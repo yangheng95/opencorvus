@@ -4,7 +4,7 @@ import { Log } from "@/util/log"
 import { sliceUtf16 } from "@/util/utf8"
 import { MemoryFileTable } from "./memory.sql"
 import type { HostOwnedMemoryKind, MemoryKind, MemorySearchResult, MemorySource } from "./types"
-import { memoryExcerptMarkers, memoryFtsPhrases, memorySourceExcerpt, normalizeMemoryText } from "./search-text"
+import { memoryExcerptMarkers, memoryFtsPhrases, memoryQueryTerms, memorySourceExcerpt, normalizeMemoryText } from "./search-text"
 
 export namespace MemorySearch {
   const log = Log.create({ service: "memory.search" })
@@ -207,7 +207,7 @@ export namespace MemorySearch {
     }
     const technicalTerms = [
       ...new Set(
-        (normalizeMemoryText(input.query).match(/[^\s]*[^\p{L}\p{M}\p{N}_\s][^\s]*/gu) ?? [])
+        (normalizeMemoryText(input.query).match(/[^\s]*[^\p{L}\p{M}\p{N}\s][^\s]*/gu) ?? [])
           .filter((term) => /[\p{L}\p{N}]/u.test(term)),
       ),
     ]
@@ -217,11 +217,12 @@ export namespace MemorySearch {
     const exactMatchExpr = technicalPatternsJson
       ? sql`CASE WHEN NOT EXISTS (
           SELECT 1 FROM json_each(${technicalPatternsJson}) tp
-          WHERE NOT (mc.content GLOB tp.value OR mf.title GLOB tp.value)
+          WHERE NOT (mc.content GLOB tp.value OR mf.title GLOB tp.value OR memory_fts.content GLOB tp.value)
         ) THEN 1 ELSE 0 END`
       : sql`0`
     const matches = sql`
-      SELECT mc.id AS chunk_id, mc.file_id, mc.time_created, memory_fts.rank AS rank, memory_fts.rowid AS fts_rowid,
+      SELECT mc.id AS chunk_id, mc.file_id, mc.time_created, mc.content AS chunk_content, mf.title AS file_title,
+        memory_fts.rowid AS fts_rowid,
         ${exactMatchExpr} AS exact_match,
         CASE mf.kind ${kindWeight} END AS kind_weight,
         min(100, max(0, round(mf.importance))) AS importance,
@@ -238,34 +239,100 @@ export namespace MemorySearch {
     `
     const fileResults = input.resultUnit === "file"
     const excerptMarkers = fileResults || input.passageExcerpts ? memoryExcerptMarkers() : undefined
-    // Eligibility applies before both the per-file winner and the global
-    // prefix. Materialize FTS rank while its MATCH cursor is still available.
-    const eligible = sql`
-      WITH matches AS MATERIALIZED (${matches}), scored AS (
-        SELECT *, 1.0 / (1.0 + exp((1.0 - abs(rank)) * 1.5)) * kind_weight
-          * (0.8 + importance / 200.0) * (0.85 + confidence / 250.0) ${decay} AS score
-        FROM matches
-      )
-      SELECT * FROM scored WHERE score >= ${minScore}
-    `
-    const order = sql`exact_match DESC, score DESC, time_created DESC, chunk_id`
-    const passages = fileResults
-      ? sql`SELECT * FROM (
-          SELECT *, ROW_NUMBER() OVER (PARTITION BY file_id ORDER BY ${order}) AS file_position
-          FROM (${eligible})
-        ) WHERE file_position = 1`
-      : eligible
-    const candidateWindow = sql`
-      SELECT chunk_id, fts_rowid, importance, confidence, time_created, exact_match, score
-      FROM (${passages})
-      ORDER BY ${order}
-      LIMIT ${limit}
-    `
+    const queryTokens = [...new Set(memoryQueryTerms(input.query).map((term) => term.toLowerCase()))]
+    const rawMatched = Database.use((db) => {
+      const stats = db.get<{ docCount: number; avgLen: number }>(sql`
+        SELECT COUNT(*) AS docCount, COALESCE(AVG(length(content)), 1.0) AS avgLen
+        FROM memory_chunk
+        WHERE project_id = ${input.projectId}
+      `)
+      const matchedRows = db.all<{
+        chunk_id: string
+        file_id: string
+        time_created: number
+        chunk_content: string
+        file_title: string
+        fts_rowid: number
+        exact_match: number
+        kind_weight: number
+        importance: number
+        confidence: number
+      }>(matches)
+      return {
+        docCount: Math.max(1, stats?.docCount ?? 1),
+        avgLen: Math.max(1, stats?.avgLen ?? 1),
+        matchedRows,
+      }
+    })
+    const termDf = new Map<string, number>()
+    const rowTermCounts = rawMatched.matchedRows.map((row) => {
+      const normalized = `${normalizeMemoryText(row.file_title)} ${normalizeMemoryText(row.chunk_content)}`.toLowerCase()
+      const tokens = normalized.match(/[\p{L}\p{M}\p{N}]+/gu) ?? []
+      const counts = new Map<string, number>()
+      for (const tok of tokens) {
+        counts.set(tok, (counts.get(tok) ?? 0) + 1)
+      }
+      for (const qt of queryTokens) {
+        if ((counts.get(qt) ?? 0) > 0) {
+          termDf.set(qt, (termDf.get(qt) ?? 0) + 1)
+        }
+      }
+      return { counts, docLen: Math.max(1, tokens.length) }
+    })
+    const nowMs = Date.now()
+    const decayRate = input.temporalDecay ? LAMBDA / 86_400_000 : 0
+    const avgTokenLen =
+      rowTermCounts.length > 0
+        ? rowTermCounts.reduce((acc, item) => acc + item.docLen, 0) / rowTermCounts.length
+        : 1
+    const scoredCandidates = rawMatched.matchedRows
+      .map((row, index) => {
+        const { counts, docLen } = rowTermCounts[index]!
+        let bm25 = 0
+        const k1 = 1.2
+        const b = 0.75
+        for (const qt of queryTokens) {
+          const tf = counts.get(qt) ?? 0
+          if (tf <= 0) continue
+          const df = termDf.get(qt) ?? 1
+          const idf = Math.log(1 + (rawMatched.docCount - df + 0.5) / (df + 0.5))
+          bm25 += idf * ((tf * (k1 + 1)) / (tf + k1 * (1 - b + b * (docLen / Math.max(1, avgTokenLen)))))
+        }
+        const decayFactor = decayRate > 0 ? Math.exp(-decayRate * Math.max(0, nowMs - row.time_created)) : 1
+        const score =
+          (1.0 / (1.0 + Math.exp((1.0 - Math.abs(bm25)) * 1.5))) *
+          row.kind_weight *
+          (0.8 + row.importance / 200.0) *
+          (0.85 + row.confidence / 250.0) *
+          decayFactor
+        return { ...row, score }
+      })
+      .filter((row) => row.score >= minScore)
+      .sort((a, b) => {
+        if (b.exact_match !== a.exact_match) return b.exact_match - a.exact_match
+        if (b.score !== a.score) return b.score - a.score
+        if (b.time_created !== a.time_created) return b.time_created - a.time_created
+        return a.chunk_id.localeCompare(b.chunk_id)
+      })
+    const dedupedCandidates = fileResults
+      ? (() => {
+          const seenFiles = new Set<string>()
+          const winners: typeof scoredCandidates = []
+          for (const row of scoredCandidates) {
+            if (seenFiles.has(row.file_id)) continue
+            seenFiles.add(row.file_id)
+            winners.push(row)
+            if (winners.length >= limit) break
+          }
+          return winners
+        })()
+      : scoredCandidates.slice(0, limit)
+    if (dedupedCandidates.length === 0) return []
     const excerptColumn = excerptMarkers
       ? sql`, (
           SELECT highlight(memory_fts, 0, ${excerptMarkers.start}, ${excerptMarkers.end})
           FROM memory_fts
-          WHERE memory_fts MATCH ${query} AND memory_fts.rowid = candidate.fts_rowid
+          WHERE memory_fts MATCH ${query} AND memory_fts.rowid = ${sql.raw("candidate_rowid")}
         ) AS excerpt`
       : sql``
     const includeTitleExcerpt = fileResults && !input.passageExcerpts
@@ -273,49 +340,57 @@ export namespace MemorySearch {
       ? sql`, (
           SELECT highlight(memory_fts, 3, ${excerptMarkers.start}, ${excerptMarkers.end})
           FROM memory_fts
-          WHERE memory_fts MATCH ${query} AND memory_fts.rowid = candidate.fts_rowid
+          WHERE memory_fts MATCH ${query} AND memory_fts.rowid = ${sql.raw("candidate_rowid")}
         ) AS title_excerpt`
       : sql``
-    // A single match can be one of many chunks. Check the original file in the same read
-    // for both chunk and file result units so full_file vs excerpt coverage is consistent.
     const coverageColumn = input.passageExcerpts
       ? sql`, NOT EXISTS (
           SELECT 1 FROM memory_chunk sibling
           WHERE sibling.file_id = mc.file_id AND likely(sibling.project_id = mc.project_id) AND sibling.id <> mc.id
         ) AS only_chunk`
       : sql``
-    type Hit = Omit<MemorySearchResult, "scope" | "key" | "onlyChunk"> & {
+    type Hit = Omit<MemorySearchResult, "scope" | "key" | "onlyChunk" | "score"> & {
       key: string | null
       only_chunk?: number
       title_excerpt?: string
     }
-    const rows = Database.use((db) =>
-      db.all<Hit>(sql`
-        SELECT
-          mc.id AS chunkId, mc.file_id AS fileId, mf.title AS fileTitle, mc.content,
-          mf.source, mf.kind, mf.key, candidate.importance, candidate.confidence,
-          candidate.time_created AS timeCreated, candidate.score${excerptColumn}${titleColumn}${coverageColumn}
-        FROM (${candidateWindow}) candidate
-        JOIN memory_chunk mc ON mc.id = candidate.chunk_id
-        JOIN memory_file mf ON mf.id = mc.file_id
-        ORDER BY candidate.exact_match DESC, candidate.score DESC, candidate.time_created DESC, candidate.chunk_id
-      `),
-    )
-
-    const final = rows.map(({ key, only_chunk, title_excerpt, excerpt, ...hit }): MemorySearchResult => {
-      const content = hit.content.replace(/(?:\r?\n)+$/, "")
-      const result: MemorySearchResult = { ...hit, content, scope: "project", key: key ?? undefined }
-      if (only_chunk !== undefined) result.onlyChunk = Boolean(only_chunk) && content === hit.content
-      if (excerptMarkers && excerpt !== undefined) {
-        if (excerpt.includes(excerptMarkers.start)) {
-          // FTS5 highlights map against the persisted chunk text before display trimming.
-          result.excerpt = memorySourceExcerpt(hit.content, excerpt, excerptMarkers).text.replace(/(?:\r?\n)+$/, "")
-        } else if (title_excerpt !== undefined) {
-          result.excerpt = memorySourceExcerpt(hit.fileTitle, title_excerpt, excerptMarkers).text
+    const final = Database.use((db) =>
+      dedupedCandidates.flatMap((cand): MemorySearchResult[] => {
+        const hit = db.get<Hit>(sql`
+          SELECT
+            mc.id AS chunkId, mc.file_id AS fileId, mf.title AS fileTitle, mc.content,
+            mf.source, mf.kind, mf.key, ${cand.importance} AS importance, ${cand.confidence} AS confidence,
+            mc.time_created AS timeCreated
+            ${excerptMarkers ? sql`, (SELECT highlight(memory_fts, 0, ${excerptMarkers.start}, ${excerptMarkers.end}) FROM memory_fts WHERE memory_fts MATCH ${query} AND memory_fts.rowid = ${cand.fts_rowid}) AS excerpt` : sql``}
+            ${includeTitleExcerpt && excerptMarkers ? sql`, (SELECT highlight(memory_fts, 3, ${excerptMarkers.start}, ${excerptMarkers.end}) FROM memory_fts WHERE memory_fts MATCH ${query} AND memory_fts.rowid = ${cand.fts_rowid}) AS title_excerpt` : sql``}
+            ${coverageColumn}
+          FROM memory_chunk mc
+          JOIN memory_file mf ON mf.id = mc.file_id
+          WHERE mc.id = ${cand.chunk_id}
+        `)
+        if (!hit) return []
+        const { key, only_chunk, title_excerpt, excerpt, ...rest } = hit
+        const content = rest.content.replace(/(?:\r?\n)+$/, "")
+        const result: MemorySearchResult = {
+          ...rest,
+          content,
+          score: cand.score,
+          scope: "project",
+          key: key ?? undefined,
         }
-      }
-      return result
-    })
+        if (only_chunk !== undefined) result.onlyChunk = Boolean(only_chunk) && content === rest.content
+        if (excerptMarkers && excerpt !== undefined) {
+          if (excerpt.includes(excerptMarkers.start)) {
+            result.excerpt = memorySourceExcerpt(rest.content, excerpt, excerptMarkers).text.replace(/(?:\r?\n)+$/, "")
+          } else if (title_excerpt !== undefined) {
+            result.excerpt = memorySourceExcerpt(rest.fileTitle, title_excerpt, excerptMarkers).text
+          }
+        }
+        return [result]
+      }),
+    )
+    void excerptColumn
+    void titleColumn
     log.info("full-text search", {
       queryLength: input.query.length,
       projectId: input.projectId,

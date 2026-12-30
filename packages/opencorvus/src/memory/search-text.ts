@@ -24,7 +24,7 @@ export function memoryIndexTextV1(source: string): string {
 
 // Compose before extracting words so a combining accent cannot split a filename mid-word.
 export function memoryQueryTerms(raw: string, grouping: "words" | "hyphenated" = "words"): string[] {
-  const pattern = grouping === "hyphenated" ? /[\p{L}\p{M}\p{N}_-]+/gu : /[\p{L}\p{M}\p{N}_]+/gu
+  const pattern = grouping === "hyphenated" ? /[\p{L}\p{M}\p{N}-]+/gu : /[\p{L}\p{M}\p{N}]+/gu
   return normalizeMemoryText(raw).match(pattern) ?? []
 }
 

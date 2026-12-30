@@ -169,7 +169,8 @@ function findInvalidRsiBudgetLiteral(text: string): string | undefined {
         return
       }
       try {
-        const micro = new Decimal(raw).mul(1_000_000)
+        const ExactDecimal = Decimal.clone({ precision: Math.max(64, raw.length + 12) })
+        const micro = new ExactDecimal(raw).mul(1_000_000)
         if (!micro.isInteger() || micro.isNegative() || micro.gt(100_000 * 1_000_000)) {
           invalidKey = currentKey
         }

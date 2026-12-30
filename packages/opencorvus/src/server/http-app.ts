@@ -231,6 +231,24 @@ function runtimeProjectRouter(routes: Hono) {
           throw new HTTPException(400, { message: "x-opencorvus-request-id header must not be blank" })
         }
         await validateTaskCreateBodyBeforeDirectoryPrepare(c.req.raw)
+        const idempotencyKey = c.req.header("idempotency-key")?.trim()
+        const xRequestID = c.req.header("x-request-id")?.trim()
+        if (idempotencyKey || xRequestID) {
+          const parsedBody = (await c.req.raw
+            .clone()
+            .json()
+            .catch(() => undefined)) as { requestID?: unknown } | undefined
+          const bodyRequestID = typeof parsedBody?.requestID === "string" ? parsedBody.requestID.trim() : undefined
+          if (idempotencyKey && bodyRequestID && idempotencyKey !== bodyRequestID) {
+            throw new HTTPException(400, { message: "Conflicting Idempotency-Key header and requestID body values" })
+          }
+          if (xRequestID && bodyRequestID && xRequestID !== bodyRequestID) {
+            throw new HTTPException(400, { message: "Conflicting X-Request-Id header and requestID body values" })
+          }
+          if (idempotencyKey && xRequestID && idempotencyKey !== xRequestID) {
+            throw new HTTPException(400, { message: "Conflicting Idempotency-Key and X-Request-Id header values" })
+          }
+        }
         await prepareTaskCreateDirectory({
           directory,
           initGit: parseTaskCreateInitGit(c.req.query("init-git")),

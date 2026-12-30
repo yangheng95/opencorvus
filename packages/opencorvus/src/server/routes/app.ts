@@ -220,6 +220,7 @@ export function AppRoutes() {
           503: ShutdownUnavailableResponse,
         },
       }),
+      validateEmptyOptionalJsonBody,
       async (c) => {
         const declaredSource = c.req.header("x-opencorvus-shutdown-source")
         const source = declaredSource === "tauri-supervisor" ? declaredSource : "http-client"
