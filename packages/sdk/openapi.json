@@ -79529,6 +79529,9 @@
                           "occurrenceID": {
                             "type": "string"
                           },
+                          "requestExcerpt": {
+                            "type": "string"
+                          },
                           "time": {
                             "type": "number"
                           },
@@ -95190,6 +95193,9 @@
                             "type": "string"
                           },
                           "occurrenceID": {
+                            "type": "string"
+                          },
+                          "requestExcerpt": {
                             "type": "string"
                           },
                           "time": {
@@ -126633,14 +126639,6 @@
             }
           },
           {
-            "description": "Optional client-generated single nonblank compaction request identifier (max 200 characters, no commas). On summarize, replays or joins the exact compaction occurrence and returns 400 when reused with different parameters. On abort, targets that compaction control and takes precedence over expectedControlID.",
-            "in": "header",
-            "name": "x-opencorvus-compaction-request",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "sessionID",
             "required": true,
@@ -126658,6 +126656,12 @@
                 "properties": {
                   "clearInbox": {
                     "type": "boolean"
+                  },
+                  "expectedCompactionRequestID": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "pattern": "\\S",
+                    "type": "string"
                   },
                   "expectedControlID": {
                     "format": "starts_with",
@@ -142626,7 +142630,7 @@
     },
     "/session/{sessionID}/summarize": {
       "post": {
-        "description": "Generate a concise summary of the session using AI compaction to preserve key information.",
+        "description": "Generate a concise summary of the session using AI compaction to preserve key information. For idempotent admission, join, replay, or targeted abort cancellation, supply requestID in the body or one of the supported headers (x-opencorvus-request-id, Idempotency-Key, X-Request-Id). All supplied identifiers must agree.",
         "operationId": "session.summarize",
         "parameters": [
           {
@@ -142648,10 +142652,38 @@
             }
           },
           {
-            "description": "Optional client-generated single nonblank compaction request identifier (max 200 characters, no commas). On summarize, replays or joins the exact compaction occurrence and returns 400 when reused with different parameters. On abort, targets that compaction control and takes precedence over expectedControlID.",
+            "description": "Stable request identifier for retries. All supplied request identifiers must agree.",
             "in": "header",
-            "name": "x-opencorvus-compaction-request",
+            "name": "x-opencorvus-request-id",
+            "required": false,
             "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[^,]*[^,\\s][^,]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Stable request identifier for retries. All supplied request identifiers must agree.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[^,]*[^,\\s][^,]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Stable request identifier for retries. All supplied request identifiers must agree.",
+            "in": "header",
+            "name": "X-Request-Id",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[^,]*[^,\\s][^,]*$",
               "type": "string"
             }
           },
@@ -142685,6 +142717,12 @@
                   },
                   "providerID": {
                     "minLength": 1,
+                    "type": "string"
+                  },
+                  "requestID": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "pattern": "\\S",
                     "type": "string"
                   }
                 },

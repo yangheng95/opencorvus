@@ -25294,6 +25294,7 @@ export type GatewayRsiOverviewResponses = {
       initialTree: string | null
       kind: "session" | "task" | "mission"
       occurrenceID: string
+      requestExcerpt?: string
       time: number
       title: string
     }>
@@ -30256,6 +30257,7 @@ export type GlobalRsiOverviewResponses = {
       initialTree: string | null
       kind: "session" | "task" | "mission"
       occurrenceID: string
+      requestExcerpt?: string
       time: number
       title: string
     }>
@@ -41481,6 +41483,7 @@ export type SessionUpdateResponse = SessionUpdateResponses[keyof SessionUpdateRe
 export type SessionAbortData = {
   body?: {
     clearInbox?: boolean
+    expectedCompactionRequestID?: string
     expectedControlID?: string
     expectedInputMessageID?: string
     stopBackground?: boolean
@@ -41490,10 +41493,6 @@ export type SessionAbortData = {
      * Supply this header or the directory query parameter, or the request fails with 400 DirectoryRequiredError. Use literal ASCII or ISO-8859-1 characters in this header. For other Unicode paths use the directory query parameter. The JavaScript SDK moves such per-call header values to the query automatically.
      */
     "x-opencorvus-directory"?: string
-    /**
-     * Optional client-generated single nonblank compaction request identifier (max 200 characters, no commas). On summarize, replays or joins the exact compaction occurrence and returns 400 when reused with different parameters. On abort, targets that compaction control and takes precedence over expectedControlID.
-     */
-    "x-opencorvus-compaction-request"?: string
   }
   path: {
     sessionID: string
@@ -46403,6 +46402,7 @@ export type SessionSummarizeData = {
     focus?: string
     modelID: string
     providerID: string
+    requestID?: string
   }
   headers?: {
     /**
@@ -46410,9 +46410,17 @@ export type SessionSummarizeData = {
      */
     "x-opencorvus-directory"?: string
     /**
-     * Optional client-generated single nonblank compaction request identifier (max 200 characters, no commas). On summarize, replays or joins the exact compaction occurrence and returns 400 when reused with different parameters. On abort, targets that compaction control and takes precedence over expectedControlID.
+     * Stable request identifier for retries. All supplied request identifiers must agree.
      */
-    "x-opencorvus-compaction-request"?: string
+    "x-opencorvus-request-id"?: string
+    /**
+     * Stable request identifier for retries. All supplied request identifiers must agree.
+     */
+    "Idempotency-Key"?: string
+    /**
+     * Stable request identifier for retries. All supplied request identifiers must agree.
+     */
+    "X-Request-Id"?: string
   }
   path: {
     /**

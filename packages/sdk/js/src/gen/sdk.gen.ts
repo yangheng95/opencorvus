@@ -17838,10 +17838,10 @@ export class Session4 extends HeyApiClient {
   public abort<ThrowOnError extends boolean = false>(
     parameters: {
       "x-opencorvus-directory"?: string
-      "x-opencorvus-compaction-request"?: string
       sessionID: string
       directory?: string
       clearInbox?: boolean
+      expectedCompactionRequestID?: string
       expectedControlID?: string
       expectedInputMessageID?: string
       stopBackground?: boolean
@@ -17854,10 +17854,10 @@ export class Session4 extends HeyApiClient {
         {
           args: [
             { in: "headers", key: "x-opencorvus-directory" },
-            { in: "headers", key: "x-opencorvus-compaction-request" },
             { in: "path", key: "sessionID" },
             { in: "query", key: "directory" },
             { in: "body", key: "clearInbox" },
+            { in: "body", key: "expectedCompactionRequestID" },
             { in: "body", key: "expectedControlID" },
             { in: "body", key: "expectedInputMessageID" },
             { in: "body", key: "stopBackground" },
@@ -18717,18 +18717,21 @@ export class Session4 extends HeyApiClient {
   /**
    * Summarize session
    *
-   * Generate a concise summary of the session using AI compaction to preserve key information.
+   * Generate a concise summary of the session using AI compaction to preserve key information. For idempotent admission, join, replay, or targeted abort cancellation, supply requestID in the body or one of the supported headers (x-opencorvus-request-id, Idempotency-Key, X-Request-Id). All supplied identifiers must agree.
    */
   public summarize<ThrowOnError extends boolean = false>(
     parameters: {
       "x-opencorvus-directory"?: string
-      "x-opencorvus-compaction-request"?: string
+      "x-opencorvus-request-id"?: string
+      "Idempotency-Key"?: string
+      "X-Request-Id"?: string
       sessionID: string
       directory?: string
       auto?: boolean
       focus?: string
       modelID: string
       providerID: string
+      requestID?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -18738,13 +18741,16 @@ export class Session4 extends HeyApiClient {
         {
           args: [
             { in: "headers", key: "x-opencorvus-directory" },
-            { in: "headers", key: "x-opencorvus-compaction-request" },
+            { in: "headers", key: "x-opencorvus-request-id" },
+            { in: "headers", key: "Idempotency-Key" },
+            { in: "headers", key: "X-Request-Id" },
             { in: "path", key: "sessionID" },
             { in: "query", key: "directory" },
             { in: "body", key: "auto" },
             { in: "body", key: "focus" },
             { in: "body", key: "modelID" },
             { in: "body", key: "providerID" },
+            { in: "body", key: "requestID" },
           ],
         },
       ],

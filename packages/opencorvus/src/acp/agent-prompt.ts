@@ -367,11 +367,12 @@ export abstract class AcpPromptAgent extends AcpEvents {
       try {
         receipt = await this.sdk.session.abort({
           sessionID, directory,
-          ...(!compactionRequest && { expectedInputMessageID: occurrence.inputMessageID }),
+          ...(compactionRequest
+            ? { expectedCompactionRequestID: compactionRequest }
+            : { expectedInputMessageID: occurrence.inputMessageID }),
         }, {
           throwOnError: false,
           signal: this.eventAbort.signal,
-          ...(compactionRequest && { headers: { "x-opencorvus-compaction-request": compactionRequest } }),
         })
       } catch (error) {
         return {
