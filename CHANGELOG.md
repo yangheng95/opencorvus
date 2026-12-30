@@ -4,6 +4,48 @@
 
 ## 未发布
 
+## 0.3.18 - 2026-12-30
+
+### zh-CN
+
+#### 升级前请读
+
+- 桌面正式版只接收更高版本的正式版，测试版可以接收更高版本的测试版或正式版。安装 0.3.18 后会继续跟随正式通道，更新下载完成后请确认重启以安装。
+- 本版本保持第二代数据库（OCV2）v44 结构不变，从 0.3.16 或 0.3.17 升级无需执行数据库迁移；从 0.3.15 或更早版本升级仍会自动备份原库并执行非破坏性 OCV2 自动升级，原有会话、任务、模型配置与产物全部保留。
+
+#### 调整
+
+- **新建对话全链路性能大幅优化**：重构全局技能目录扫描与指纹缓存、`.git/info` 元数据与当前分支纯文件系统快路径、工作树/项目垃圾回收启动延迟、`InstanceBootstrap` 并行初始化，以及前端项目扩展非阻塞加载与新会话冗余查询跳过，将新建 Chat 首开与切换耗时从数秒级显著压缩。
+- **对话与 Mission 转录界面精简**：在 Chat、Mission、子任务、子智能体与侧聊视图中统一隐藏内部 `Delegated message`（交接消息）与 `Control context`（调度上下文），同时保留压缩交接与定时任务说明披露；将左下角消息状态与操作栏收敛为仅在任务或对话完成时于末尾显示一次，不再在每个分段或运行过程中反复出现。
+- **契约与双语接口文档同步**：补齐 `summarize` 502 `ContextOverflowError`、`POST /task` 409 `OwnedPromptControllersError`、`x-opencorvus-compaction-request` 头、历史提交只读差异视图、`LocalEnvironmentConfig` 与多处 400/409 响应契约，并同步更新 OpenAPI 3.1.1、JavaScript SDK 与中英双语 API 文档。
+
+#### 修复
+
+- **修复打开 Mission 子任务报 HTTP 500 导致看不到消息的问题**：将未结算派发成员停止时间查询从不存在的 `protocol_event.time_created` 修正为规范列 `protocol_event.emitted_at`（收敛至 `dispatchStopSettledAt` 单源实现），恢复运行中与已停止 Mission 子任务的对话与看板正常加载。
+- **修复 macOS 删除项目弹出 HTTP 409 `ProjectDeletePendingError`**：在项目删除的受管工作树与工作区子项清理中，对磁盘上已缺失且未记账的目录按已收敛处理，不再在 `runtime-settlement` 阶段阻断项目删除。
+- **核心运行时、安全边界与恢复稳定性（Rounds 23、27、28、49–52）**：统一控制面与浏览器预览 SSRF 策略并封堵 `.git` 内部边界写入；恢复 `write`/`edit`/`apply_patch` 新建文件语义同时保留只读与受管附件守卫；按模型 `capabilities.toolcall` 门控工具声明与 `toolChoice`；统一独立会话/Mission/Task 三类 `question` 工具冷重启恢复；修复 `import --new-id` 完整引用重映射、已归档会话变更 409 围栏、Rewind 检查点 SHA-256 校验、Mission 归档/恢复幂等与 RFC 5545 夏令时校验、持续目标 UTF-16 代理对安全截断、通道附件安全 MIME 与 `CSP sandbox`、UTF-8 BOM 保留以及 QuickNote/Artifact Space/记忆的 NFC 与字面子串检索。
+- **桌面工作台双语、缩放与交互修复**：优化 `@` 提及/模型选择器/`/` 斜杠菜单在标题栏与矮视口下的防遮挡定位，修复侧聊文本选择与划词引用 `Escape` 行为、版本对比横向滚动、Markdown 分栏+大纲 `Ctrl+H` 查找替换、多步任务未保存确认焦点隔离、定时任务编辑器内联校验去重、分屏终端关闭提示，以及 `100%`–`160%` 缩放下服务商、Usage、Artifact Space、CSV/XLSX/PDF/Git Review 与通知托盘的裁切和重叠问题。
+
+### en-US
+
+#### Before upgrading
+
+- Stable desktop builds receive only newer stable releases, while beta builds can receive newer beta or stable releases. Installing 0.3.18 keeps you on the stable channel; confirm the restart after the download finishes to install the update.
+- The OCV2 database schema remains at v44, so upgrading from 0.3.16 or 0.3.17 requires no database migration. Upgrading from 0.3.15 or earlier continues to back up your database automatically and run non-destructive OCV2 migrations while preserving all sessions, tasks, provider configurations, and artifacts.
+
+#### Changed
+
+- **Significantly Faster New Chat Creation**: Eliminated multi-second New Chat latency via parallel skill scanning with byte-exact fingerprint-validated caching, pure-filesystem `.git/info` metadata and `HEAD` branch fast paths, deferred startup garbage collection, parallel `InstanceBootstrap` subsystem mounting, non-blocking overlay extension reloads, and removal of redundant post-creation `GET /session/:id` fetches.
+- **Cleaner Chat & Mission Transcript Chrome**: Hidden internal `Delegated message` and `Control context` disclosures across Chat, Mission, Task, Subagent, and Side Chat views (while preserving compaction handoff and scheduled automation disclosures), and restricted the bottom-left turn status and action bar to appear only once when the task or conversation completes rather than under every intermediate segment or during execution.
+- **API Contract & Bilingual Docs Parity**: Synchronized OpenAPI 3.1.1, the JavaScript SDK, and bilingual API reference documentation for `summarize` 502 `ContextOverflowError`, `POST /task` 409 `OwnedPromptControllersError`, scoped `x-opencorvus-compaction-request`, read-only commit diff inspection, `LocalEnvironmentConfig`, and tightened 400/409 schemas.
+
+#### Fixed
+
+- **Fixed Mission Child Task HTTP 500 Preventing Message Display**: Replaced the invalid `protocol_event.time_created` reference in unsettled dispatch member resolution with the canonical `protocol_event.emitted_at` column via a shared `dispatchStopSettledAt` query, restoring conversation and board loading for both running and stop-settled Mission child tasks.
+- **Fixed macOS HTTP 409 `ProjectDeletePendingError` When Deleting Projects**: Treated already-missing unjournaled managed worktree and workspace child directories as already retired during `runtime-settlement` so project deletion completes cleanly.
+- **Core Runtime, Security & Recovery Hardening (Rounds 23, 27, 28 & 49–52)**: Unified SSRF policies across the control plane and Browser Preview and blocked `.git` internal writes; restored `allowMissing` file creation for `write`/`edit`/`apply_patch` while keeping read-only and managed-attachment guards; gated tool declarations and `toolChoice` on `capabilities.toolcall`; unified cold-restart `question` recovery across Standalone, Mission, and Task scopes; and fixed `import --new-id` reference remapping, archived-session mutation 409 guards, Rewind checkpoint SHA-256 verification, Mission archive/restore idempotency and RFC 5545 DST validation, Continuous Goal UTF-16 truncation, safe channel attachment MIME/`CSP sandbox` headers, UTF-8 BOM preservation, and NFC/literal search across QuickNote, Artifact Space, and Memory.
+- **Desktop Workbench Bilingual, Zoom & Interaction Fixes**: Fixed titlebar and short-viewport positioning for `@` mentions, model selectors, and `/` slash menus; restored Side Chat text selection and quotation `Escape` handling; added horizontal scrolling for Compare Versions and full `Ctrl+H` find/replace in split Markdown + outline view; isolated focus on unsaved Mission leave confirmations; deduplicated inline Scheduled Automation validation; and resolved `100%`–`160%` zoom clipping and overlap across Providers, Usage charts, Artifact Space, CSV/XLSX/PDF/Git Review, split terminals, and the notification tray.
+
 ## 0.3.17 - 2026-12-30
 
 ### zh-CN
