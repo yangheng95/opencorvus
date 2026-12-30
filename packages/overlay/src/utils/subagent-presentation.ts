@@ -2,6 +2,7 @@ import type { CardNode } from "../store/card-tree"
 import type { AgentActivityRecord, AgentActivityStatus } from "./agent-activity"
 import type { IconName } from "../components/ui/Icon"
 import { fileIconName } from "./file-icon"
+import { CANONICAL_DISPATCH_OBJECTIVE_HEADINGS } from "@opencorvus-ai/util/dispatch-objective"
 import { CONVERSATION_AGENT_ACTIVITY_LIMIT } from "@opencorvus-ai/transport-protocol"
 import { compareTimelineOrderKeys, requireTimelineOrderKey } from "./timeline-order"
 import { describeCurrentToolPart, type ToolDisplayStatus } from "./tool"
@@ -321,13 +322,6 @@ export interface SubagentStatusCounts {
   skipped: number
 }
 
-const CANONICAL_DISPATCH_SECTIONS: readonly RegExp[] = [
-  /^#{1,3}\s+Current(?:\s+\w+)*\s+guidance\s*$/i,
-  /^#{1,3}\s+Delegated instruction\s*$/i,
-  /^#{1,3}\s+Why this was dispatched\s*$/i,
-  /^#{1,3}\s+Request\s*$/i,
-]
-
 const DISPATCH_BOILERPLATE_LINES: readonly RegExp[] = [
   /^Complete the following delegated instruction using the capabilities exposed in this session\.?$/i,
   /^Continue the existing physical worker Session\b/i,
@@ -405,7 +399,7 @@ export function subagentTaskObjective(
   const raw = String(record.inputPreview?.text || "")
   if (!raw.trim()) return ""
   const lines = raw.split(/\r?\n/)
-  for (const headingPattern of CANONICAL_DISPATCH_SECTIONS) {
+  for (const headingPattern of CANONICAL_DISPATCH_OBJECTIVE_HEADINGS) {
     const section = extractCanonicalDispatchSection(lines, headingPattern)
     if (!section) continue
     const text = section.join("\n").trim()
@@ -421,7 +415,7 @@ export function subagentTaskHeadline(
   const raw = String(record.inputPreview?.text || "")
   if (!raw.trim()) return ""
   const lines = raw.split(/\r?\n/)
-  for (const headingPattern of CANONICAL_DISPATCH_SECTIONS) {
+  for (const headingPattern of CANONICAL_DISPATCH_OBJECTIVE_HEADINGS) {
     const section = extractCanonicalDispatchSection(lines, headingPattern)
     if (!section) continue
     const picked = firstMeaningfulLine(section)

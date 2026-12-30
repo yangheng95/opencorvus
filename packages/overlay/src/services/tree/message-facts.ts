@@ -40,9 +40,17 @@ function usageProjectionFromInfo(info: MessageFacts): MessageUsageProjection | u
   const totalTokens =
     finitePositiveNumber(tokens?.total) ||
     inputTokens + outputTokens + reasoningTokens + cacheReadTokens + cacheWriteTokens
-  const costUSD = Number.isFinite(Number(cost)) ? Number(cost) : 0
+  const rawCostUSD = Number.isFinite(Number(cost)) ? Number(cost) : 0
+  const billingStatus = info?.billing?.status
+  const billing =
+    billingStatus === "priced"
+      ? { pricedTokens: totalTokens, unpricedTokens: 0, unknownTokens: 0 }
+      : billingStatus === "unpriced"
+        ? { pricedTokens: 0, unpricedTokens: totalTokens, unknownTokens: 0 }
+        : { pricedTokens: 0, unpricedTokens: 0, unknownTokens: totalTokens }
+  const costUSD = billingStatus === "priced" ? rawCostUSD : 0
   const contextTokens = inputTokens + cacheReadTokens + cacheWriteTokens
-  if (inputTokens <= 0 && outputTokens <= 0 && totalTokens <= 0 && costUSD <= 0 && contextTokens <= 0) {
+  if (inputTokens <= 0 && outputTokens <= 0 && totalTokens <= 0 && rawCostUSD <= 0 && contextTokens <= 0) {
     return undefined
   }
   const model = modelProjectionFromInfo(info)
@@ -58,6 +66,7 @@ function usageProjectionFromInfo(info: MessageFacts): MessageUsageProjection | u
     cacheWriteTokens,
     totalTokens,
     costUSD,
+    billing,
     orderKey: requireTimelineOrderKeyDomain(info.orderKey, "assistant usage", "message"),
   }
 }

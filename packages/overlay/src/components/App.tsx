@@ -471,25 +471,29 @@ export function App(props: AppProps) {
                                     </div>
                                     <div class="chat-home-composition" id="chatHomeComposition">
                                       <div id="solidChatHomePromptMount" />
-                                      <Show
-                                        when={props.conversationItem()?.archived === undefined}
-                                        fallback={
-                                          <div
-                                            id="solidChatComposer"
-                                            class="chat-composer-stack chat-composer-stack--archived"
-                                            aria-describedby="archivedWorkNoticeMessage"
-                                          >
-                                            <FloatingStatusHud variant="composer" goalHud={renderGoalHud} />
-                                          </div>
+                                      <div
+                                        id="solidChatComposer"
+                                        class={
+                                          props.conversationItem()?.archived !== undefined
+                                            ? "chat-composer-stack chat-composer-stack--archived"
+                                            : undefined
+                                        }
+                                        aria-describedby={
+                                          props.conversationItem()?.archived !== undefined
+                                            ? "archivedWorkNoticeMessage"
+                                            : undefined
                                         }
                                       >
-                                        <div id="solidChatComposer">
+                                        <Show
+                                          when={props.conversationItem()?.archived === undefined}
+                                          fallback={<FloatingStatusHud variant="composer" goalHud={renderGoalHud} />}
+                                        >
                                           <Show when={props.primarySurface() === "conversation"}>
                                             <ProjectMemoryBanner />
                                           </Show>
                                           {props.composer(composerGoalAction, renderGoalHud)}
-                                        </div>
-                                      </Show>
+                                        </Show>
+                                      </div>
                                       <div id="solidChatHomeAfterMount" />
                                     </div>
                                   </div>

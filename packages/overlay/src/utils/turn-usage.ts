@@ -28,11 +28,13 @@ export function aggregateTurnUsage(contributions: readonly TurnUsageContribution
     cacheWriteTokens: 0,
     totalTokens: 0,
     costUSD: 0,
+    billing: { pricedTokens: 0, unpricedTokens: 0, unknownTokens: 0 },
     models: [],
   }
   const models = new Map<string, MutableModelUsage>()
 
   for (const contribution of contributions) {
+    const pricedCostUSD = contribution.billing.pricedTokens > 0 ? contribution.costUSD : 0
     total.latestPrompt = latestPromptUsage(total.latestPrompt, {
       orderKey: contribution.orderKey,
       model: contribution.display,
@@ -46,7 +48,10 @@ export function aggregateTurnUsage(contributions: readonly TurnUsageContribution
     total.cacheReadTokens += contribution.cacheReadTokens
     total.cacheWriteTokens += contribution.cacheWriteTokens
     total.totalTokens += contribution.totalTokens
-    total.costUSD = addCostUSD(total.costUSD, contribution.costUSD)
+    total.costUSD = addCostUSD(total.costUSD, pricedCostUSD)
+    total.billing.pricedTokens += contribution.billing.pricedTokens
+    total.billing.unpricedTokens += contribution.billing.unpricedTokens
+    total.billing.unknownTokens += contribution.billing.unknownTokens
 
     const key = JSON.stringify([contribution.providerID, contribution.modelID])
     const model = models.get(key)
@@ -58,7 +63,10 @@ export function aggregateTurnUsage(contributions: readonly TurnUsageContribution
       model.cacheReadTokens += contribution.cacheReadTokens
       model.cacheWriteTokens += contribution.cacheWriteTokens
       model.totalTokens += contribution.totalTokens
-      model.costUSD = addCostUSD(model.costUSD, contribution.costUSD)
+      model.costUSD = addCostUSD(model.costUSD, pricedCostUSD)
+      model.billing.pricedTokens += contribution.billing.pricedTokens
+      model.billing.unpricedTokens += contribution.billing.unpricedTokens
+      model.billing.unknownTokens += contribution.billing.unknownTokens
       if (
         contribution.observedAt < model.firstObservedAt ||
         (contribution.observedAt === model.firstObservedAt && contribution.messageID < model.firstMessageID)
@@ -80,7 +88,12 @@ export function aggregateTurnUsage(contributions: readonly TurnUsageContribution
       cacheReadTokens: contribution.cacheReadTokens,
       cacheWriteTokens: contribution.cacheWriteTokens,
       totalTokens: contribution.totalTokens,
-      costUSD: contribution.costUSD,
+      costUSD: pricedCostUSD,
+      billing: {
+        pricedTokens: contribution.billing.pricedTokens,
+        unpricedTokens: contribution.billing.unpricedTokens,
+        unknownTokens: contribution.billing.unknownTokens,
+      },
       firstObservedAt: contribution.observedAt,
       firstMessageID: contribution.messageID,
     })

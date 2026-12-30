@@ -104,6 +104,12 @@ export interface TodoActivityHit {
   todos: TodoItem[]
 }
 
+export interface CardUsageBilling {
+  pricedTokens: number
+  unpricedTokens: number
+  unknownTokens: number
+}
+
 /** Exact Large Language Model (LLM) usage contributed by one observed
  * provider/model pair inside a visible Conversation turn. Cost is normalized
  * to United States dollars (USD) by the engine before this projection. */
@@ -119,6 +125,7 @@ export interface CardModelUsage {
   cacheWriteTokens: number
   totalTokens: number
   costUSD: number
+  billing: CardUsageBilling
 }
 
 /** Complete actual usage for one visible Conversation turn. `models` preserves
@@ -133,6 +140,7 @@ export interface CardUsage {
   cacheWriteTokens: number
   totalTokens: number
   costUSD: number
+  billing: CardUsageBilling
   models: CardModelUsage[]
 }
 

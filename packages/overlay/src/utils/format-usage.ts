@@ -81,6 +81,19 @@ export function formatUsageSummaryCost(summary: UsageCostSummary, formatter: (va
   return t(status === "unknown" ? "usage.coverage_unknown" : "usage.coverage_unpriced")
 }
 
+/** Adapt a Conversation turn or per-model usage record to the shared usage cost summary contract. */
+export function turnUsageCostSummary(usage: {
+  costUSD: number
+  totalTokens: number
+  billing: { pricedTokens: number; unknownTokens: number }
+}): UsageCostSummary {
+  return {
+    costUSD: usage.costUSD,
+    tokens: { total: usage.totalTokens },
+    billing: usage.billing,
+  }
+}
+
 /** Format a usage bucket's exact endpoints in the time zone of its report. */
 export function createUsageIntervalFormatter(locale: string, timeZone: string) {
   const dateTime: Intl.DateTimeFormatOptions = {
@@ -141,6 +154,11 @@ export interface UsageCardLike {
     cacheWriteTokens?: number
     totalTokens?: number
     costUSD?: number
+    billing?: {
+      pricedTokens: number
+      unpricedTokens: number
+      unknownTokens: number
+    }
     models?: ReadonlyArray<{
       providerID: string
       modelID: string
@@ -269,7 +287,8 @@ export function aggregateUsageAcrossSessions(cards: Iterable<UsageCardLike | und
       const cardCacheRead = finiteNonNegative(usage.cacheReadTokens)
       const cardCacheWrite = finiteNonNegative(usage.cacheWriteTokens)
       const total = finiteNonNegative(usage.totalTokens) || cardInput + cardOutput + cardReasoning + cardCacheRead + cardCacheWrite
-      const cardCost = finiteNonNegative(usage.costUSD)
+      const cardCost =
+        usage.billing === undefined || usage.billing.pricedTokens > 0 ? finiteNonNegative(usage.costUSD) : 0
       if (total > 0 || cardCost > 0 || cardInput > 0 || cardCacheRead > 0 || cardCacheWrite > 0) {
         tokens += total
         costUSD += cardCost

@@ -13,7 +13,11 @@
 // native input, including IME composition, already updated the DOM first.
 
 import { createEffect, onCleanup, onMount, splitProps, type JSX } from "solid-js"
-import { autoGrowHeight, DEFAULT_MAX_VISIBLE_LINES } from "./AutoGrowTextareaMetrics"
+import {
+  autoGrowHeight,
+  composerMountAvailableHeight,
+  DEFAULT_MAX_VISIBLE_LINES,
+} from "./AutoGrowTextareaMetrics"
 import { TextField } from "./TextField"
 
 export interface AutoGrowTextareaProps extends Omit<JSX.TextareaHTMLAttributes<HTMLTextAreaElement>, "value" | "ref"> {
@@ -35,9 +39,11 @@ export function AutoGrowTextarea(props: AutoGrowTextareaProps) {
   let containerHeight: number | undefined
   let scrollShellHeight: number | undefined
   let attachmentsHeight: number | undefined
+  let mountPaddingBottom: number | undefined
   let observer: ResizeObserver | undefined
   let stackMutationObserver: MutationObserver | undefined
   let scaleMutationObserver: MutationObserver | undefined
+  let trayMutationObserver: MutationObserver | undefined
   let observedScale: string | undefined
 
   function resolveComposerMountMaxHeight(target: HTMLTextAreaElement, oneLineMinHeight: number): number | undefined {
@@ -72,8 +78,17 @@ export function AutoGrowTextarea(props: AutoGrowTextareaProps) {
     const stackMargin = (parseFloat(stackStyle.marginTop) || 0) + (parseFloat(stackStyle.marginBottom) || 0)
     const wrapHeight = wrap.getBoundingClientRect().height
     const nonTextareaChrome = Math.max(0, stack.scrollHeight - wrapHeight)
-    const available = Math.floor(mountCapPx - bannerHeight - stackMargin - nonTextareaChrome)
-    return Math.max(oneLineMinHeight, available)
+    return composerMountAvailableHeight({
+      mountCapPx,
+      mountPadTop: parseFloat(mountStyle.paddingTop) || 0,
+      mountPadBottom: parseFloat(mountStyle.paddingBottom) || 0,
+      mountBorderTop: parseFloat(mountStyle.borderTopWidth) || 0,
+      mountBorderBottom: parseFloat(mountStyle.borderBottomWidth) || 0,
+      bannerHeight,
+      stackMargin,
+      nonTextareaChrome,
+      oneLineMinHeight,
+    })
   }
 
   function resize(revealEditingEnd = false) {
@@ -198,15 +213,37 @@ export function AutoGrowTextarea(props: AutoGrowTextareaProps) {
       stackMutationObserver.observe(composerStack, { childList: true })
     }
     const root = el?.ownerDocument.documentElement
+    const trayHost = el?.ownerDocument.getElementById("providerDiscoveryBubbleHost") ?? undefined
+    const leftShell = el?.ownerDocument.getElementById("leftActivityShell") ?? undefined
+    const syncMountInset = () => {
+      if (!composerMount) return
+      const nextPadBottom = parseFloat(getComputedStyle(composerMount).paddingBottom) || 0
+      if (nextPadBottom === mountPaddingBottom) return
+      mountPaddingBottom = nextPadBottom
+      resize()
+    }
+    if (composerMount) {
+      mountPaddingBottom = parseFloat(getComputedStyle(composerMount).paddingBottom) || 0
+    }
     if (root && composerMount) {
       observedScale = root.style.getPropertyValue("--ui-scale")
       scaleMutationObserver = new MutationObserver(() => {
         const nextScale = root.style.getPropertyValue("--ui-scale")
-        if (nextScale === observedScale) return
-        observedScale = nextScale
-        resize()
+        if (nextScale !== observedScale) {
+          observedScale = nextScale
+          resize()
+          return
+        }
+        syncMountInset()
       })
       scaleMutationObserver.observe(root, { attributes: true, attributeFilter: ["style"] })
+    }
+    if (composerMount && (trayHost || leftShell)) {
+      trayMutationObserver = new MutationObserver(() => {
+        syncMountInset()
+      })
+      if (trayHost) trayMutationObserver.observe(trayHost, { childList: true, subtree: true })
+      if (leftShell) trayMutationObserver.observe(leftShell, { attributes: true, attributeFilter: ["data-collapsed"] })
     }
     queueMicrotask(resize)
   })
@@ -216,6 +253,7 @@ export function AutoGrowTextarea(props: AutoGrowTextareaProps) {
     observer?.disconnect()
     stackMutationObserver?.disconnect()
     scaleMutationObserver?.disconnect()
+    trayMutationObserver?.disconnect()
   })
 
   return (

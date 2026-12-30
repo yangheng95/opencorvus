@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-j
 import { isWorkspaceRelativeFile } from "@opencorvus-ai/util/workspace-file"
 import type { RsiEvolveResponse, RsiOverviewResponse, RsiScope, triggerRsiEvolution } from "../../services/rsi-genome"
 import { pending } from "./rsi-control"
-import { formatRsiQualificationSourceLabel } from "./rsi-presentation"
+import { formatRsiQualificationSourceOptions } from "./rsi-presentation"
 import { localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { Checkbox } from "../ui/Checkbox"
@@ -13,11 +13,6 @@ import { TextField } from "../ui/TextField"
 
 type Qualification = NonNullable<Parameters<typeof triggerRsiEvolution>[0]["qualification"]>
 type Source = RsiOverviewResponse["replaySources"][number]
-
-function sourceLabel(source: Source) {
-  const names = { session: t("rsi.qualify.session"), task: t("rsi.qualify.task"), mission: t("rsi.qualify.mission") }
-  return formatRsiQualificationSourceLabel(source, names[source.kind], localeTag())
-}
 
 export default function RsiQualification(props: {
   sources: Source[]
@@ -45,6 +40,15 @@ export default function RsiQualification(props: {
     setSubmitted()
   })
   const source = createMemo(() => props.sources.find((s) => s.occurrenceID === selected()))
+  const sourceOptions = createMemo(() =>
+    formatRsiQualificationSourceOptions(
+      props.sources,
+      { session: t("rsi.qualify.session"), task: t("rsi.qualify.task"), mission: t("rsi.qualify.mission") },
+      localeTag(),
+    ),
+  )
+  const optionForSource = (item: Source) =>
+    sourceOptions().get(item.occurrenceID) ?? { label: item.title, description: "", title: item.title }
   const [family, setFamily] = createSignal("")
   const [file, setFile] = createSignal("")
   const [format, setFormat] = createSignal("json")
@@ -121,9 +125,12 @@ export default function RsiQualification(props: {
         <p class="rsi-genome-item-summary">{t("rsi.reason.sourceHelp")}</p>
         <Show when={props.sources.length} fallback={<p class="rsi-genome-item-summary">{t("rsi.qualify.empty")}</p>}>
           <SelectField
-            options={props.sources.map((s) => ({ value: s.occurrenceID, label: sourceLabel(s) }))}
+            options={props.sources.map((s) => {
+              const copy = optionForSource(s)
+              return { value: s.occurrenceID, label: copy.label, description: copy.description }
+            })}
             value={selected()}
-            triggerTitle={source() ? sourceLabel(source()!) : undefined}
+            triggerTitle={source() ? optionForSource(source()!).title : undefined}
             ariaLabel={t("rsi.qualify.source")}
             placeholder={t("rsi.qualify.source")}
             onChange={(value) => {

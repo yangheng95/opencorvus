@@ -1,3 +1,4 @@
+import { CANONICAL_DISPATCH_OBJECTIVE_HEADINGS } from "@opencorvus-ai/util/dispatch-objective"
 import { compareTimelineOrderKeys, timelineMessageOrderKey, timelineOrderKey } from "@/timeline/order"
 import {
   conversationActivityWindow,
@@ -317,16 +318,9 @@ export function conversationMessageHasDisplay(message: TranscriptMessage): boole
   return Array.isArray(message?.parts) && message.parts.some(conversationPartHasDisplay)
 }
 
-const CANONICAL_DISPATCH_PREVIEW_HEADINGS: readonly RegExp[] = [
-  /^#{1,3}\s+Current(?:\s+\w+)*\s+guidance\s*$/i,
-  /^#{1,3}\s+Delegated instruction\s*$/i,
-  /^#{1,3}\s+Why this was dispatched\s*$/i,
-  /^#{1,3}\s+Request\s*$/i,
-]
-
 function slicePreviewForAuthoredObjective(text: string): string {
   const lines = text.split(/\r?\n/)
-  for (const headingPattern of CANONICAL_DISPATCH_PREVIEW_HEADINGS) {
+  for (const headingPattern of CANONICAL_DISPATCH_OBJECTIVE_HEADINGS) {
     const idx = lines.findIndex((line) => headingPattern.test(line.trim()))
     if (idx >= 0) {
       const sliced = lines.slice(idx).join("\n").trim()

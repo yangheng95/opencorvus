@@ -2,7 +2,13 @@ import { Show, createMemo, createSignal, onCleanup } from "solid-js"
 
 import { formatErrorDetails, reportError } from "../services/diagnostics"
 import type { CardModelUsage, CardNode, CardUsage } from "../store/card-tree"
-import { formatDetailedCostUSD, formatTokenCount } from "../utils/format-usage"
+import {
+  formatDetailedCostUSD,
+  formatTokenCount,
+  formatUsageSummaryCost,
+  turnUsageCostSummary,
+  usageCostStatus,
+} from "../utils/format-usage"
 import { formatNumber, localeTag, t } from "../utils/i18n"
 import { compactDetailStamp, fullStampWithRelative } from "../utils/time"
 import { useNowTick } from "../services/clock"
@@ -76,13 +82,21 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
   const usageTriggerValue = () => {
     const value = usage()
     if (!value) return ""
-    const cost = formatDetailedCostUSD(value.costUSD)
-    return value.costUSD > 0 ? cost : formatTokenCount(value.totalTokens, localeTag())
+    const summary = turnUsageCostSummary(value)
+    if (usageCostStatus(summary) === "amount" && value.billing.pricedTokens > 0) {
+      return formatDetailedCostUSD(value.costUSD)
+    }
+    return formatTokenCount(value.totalTokens, localeTag())
   }
   const usageTriggerAriaValue = () => {
     const value = usage()
     if (!value) return ""
-    return value.costUSD > 0 ? formatDetailedCostUSD(value.costUSD) : `${formatInteger(value.totalTokens)} ${t("usage.table_tokens")}`
+    const summary = turnUsageCostSummary(value)
+    if (usageCostStatus(summary) === "amount" && value.billing.pricedTokens > 0) {
+      return formatDetailedCostUSD(value.costUSD)
+    }
+    const costLabel = formatUsageSummaryCost(summary, formatDetailedCostUSD)
+    return `${formatInteger(value.totalTokens)} ${t("usage.table_tokens")} · ${costLabel}`
   }
   const selectedModelLabel = () => {
     const model = selectedModel()
@@ -276,7 +290,8 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
                 <div class="conversation-turn-usage-popover__heading">
                   <strong>{t("chat.turn_usage_title")}</strong>
                   <span>
-                    {formatTokenCount(usage()!.totalTokens, localeTag())} {t("usage.table_tokens")} · {formatDetailedCostUSD(usage()!.costUSD)}
+                    {formatTokenCount(usage()!.totalTokens, localeTag())} {t("usage.table_tokens")} ·{" "}
+                    {formatUsageSummaryCost(turnUsageCostSummary(usage()!), formatDetailedCostUSD)}
                   </span>
                 </div>
                 <Show when={models().length > 1}>
@@ -320,7 +335,7 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
                       </div>
                       <div>
                         <dt>{t("chat.turn_usage_cost")}</dt>
-                        <dd>{formatDetailedCostUSD(value().costUSD)}</dd>
+                        <dd>{formatUsageSummaryCost(turnUsageCostSummary(value()), formatDetailedCostUSD)}</dd>
                       </div>
                     </dl>
                   )}

@@ -4,11 +4,13 @@ import { aggregateUsageAcrossSessions, combineUsageAggregates } from "../src/uti
 import { deriveFloatingTelemetrySnapshot } from "../src/utils/floating-status-telemetry"
 
 function step(order: number, input: number, read: number, write = 0): TurnUsageContribution {
+  const totalTokens = input + read + write + 15
   return {
     messageID: `msg_${order}`, orderKey: `v1:100:0:${order}:message:msg_${order}`, observedAt: 100,
     providerID: "lab", modelID: "large", display: "lab/large",
     inputTokens: input, cacheReadTokens: read, cacheWriteTokens: write, reasoningTokens: 7, outputTokens: 8,
-    totalTokens: input + read + write + 15, costUSD: 0,
+    totalTokens, costUSD: 0,
+    billing: { pricedTokens: totalTokens, unpricedTokens: 0, unknownTokens: 0 },
   }
 }
 

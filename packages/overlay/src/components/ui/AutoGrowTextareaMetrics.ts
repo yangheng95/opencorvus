@@ -1,6 +1,30 @@
 export const DEFAULT_MAX_VISIBLE_LINES = 10
 
 /**
+ * Compute the available textarea height inside `#solidChatComposer` after
+ * subtracting the mount's own vertical padding/border (such as the collapsed
+ * bottom-left connection tray clearance), optional memory banner, stack margins,
+ * and surrounding composer chrome.
+ */
+export function composerMountAvailableHeight(opts: {
+  mountCapPx: number
+  mountPadTop: number
+  mountPadBottom: number
+  mountBorderTop: number
+  mountBorderBottom: number
+  bannerHeight: number
+  stackMargin: number
+  nonTextareaChrome: number
+  oneLineMinHeight: number
+}): number {
+  const mountInset = opts.mountPadTop + opts.mountPadBottom + opts.mountBorderTop + opts.mountBorderBottom
+  const available = Math.floor(
+    opts.mountCapPx - mountInset - opts.bannerHeight - opts.stackMargin - opts.nonTextareaChrome,
+  )
+  return Math.max(opts.oneLineMinHeight, available)
+}
+
+/**
  * Convert the measured padding-box height to a CSS height after applying the
  * caller's line cap and optional CSS `max-height` bound. Border-box height
  * includes borders; content-box excludes padding. Both use the native field's

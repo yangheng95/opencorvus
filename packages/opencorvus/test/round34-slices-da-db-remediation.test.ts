@@ -20,13 +20,14 @@ import { ensureMissionSession } from "@/mission/session"
 import { Project } from "@/project/project"
 import { Question } from "@/question"
 import { registeredCommandNames, cliOutputCapabilities } from "@/cli/command-info"
+import { projectConversationView } from "@/conversation/view"
 import { resolveTableOrJsonOutputFormat } from "@/cli/run-error"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { $ } from "bun"
 import path from "node:path"
 
-afterEach(() => {
-  resetMemoryDatabase()
+afterEach(async () => {
+  await resetMemoryDatabase()
 })
 
 describe("Round 34 Slices DA & DB backend remediation", () => {
@@ -370,4 +371,63 @@ describe("Round 34 Slices DA & DB backend remediation", () => {
     const squadHelp = await $`bun run src/index.ts squad --help`.cwd(pkgDir).env(zhEnv).text()
     expect(squadHelp).toContain("列出工作区可用的专家团")
   }, 30_000)
+
+  test("DB-06: conversation view slices explore user inputPreview at ## Question before 360-char truncation", () => {
+    const longExplorePrompt = [
+      "# Repository Investigation",
+      "",
+      'You are projected agent "base-researcher" executing through the explore adapter. Answer the focused repository question using read-only repository evidence.',
+      "Do not modify files, run write-oriented commands, create reports on disk, or delegate to another agent.",
+      "Return concrete findings in visible final narration — exact file paths, symbols, and tool evidence — and publish any durable Artifact required by the active package contract through the projected Artifact tools.",
+      "The final assistant turn closes the physical Turn but is not durable evidence transport; tool traces and canonical Task Artifacts remain visible facts.",
+      "",
+      "## Task",
+      "南站独立核算",
+      "",
+      "## Reason",
+      "核对站点",
+      "",
+      "## Question",
+      "清单有哪两个站点？只读核对。",
+      "",
+      "## Team Charter & Active Roster",
+      "- Member name: 南站记录",
+    ].join("\n")
+
+    const sesExplore = Identifier.descending("session")
+    const msgID = Identifier.ascending("message")
+    const view = projectConversationView({
+      transcript: [
+        {
+          info: {
+            id: msgID,
+            sessionID: sesExplore,
+            role: "user" as const,
+            author: "orchestrator" as const,
+            agent: "base-researcher",
+            agentID: "base-researcher",
+            channel: "subagent" as const,
+            originSource: "subagent" as const,
+            time: { created: 1798660000000 },
+            model: { providerID: "localdb", modelID: "db-pro" },
+          },
+          parts: [
+            {
+              id: Identifier.ascending("part"),
+              sessionID: sesExplore,
+              messageID: msgID,
+              type: "text" as const,
+              text: longExplorePrompt,
+            },
+          ],
+        },
+      ],
+      ledgerSessions: [{ sessionID: sesExplore, agentID: "base-researcher", stage: "explore" }],
+    })
+
+    const preview = view.sessions.find((s) => s.sessionID === sesExplore)?.inputPreview?.text ?? ""
+    expect(preview.startsWith("## Question")).toBe(true)
+    expect(preview).toContain("清单有哪两个站点？只读核对。")
+    expect(preview).not.toContain("Repository Investigation")
+  })
 })

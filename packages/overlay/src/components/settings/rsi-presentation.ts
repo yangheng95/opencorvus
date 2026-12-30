@@ -56,12 +56,111 @@ interface RsiReadinessSummary {
   primaryAction: RsiPrimaryAction
 }
 
-export function formatRsiQualificationSourceLabel(
-  source: Pick<RsiOverviewResponse["replaySources"][number], "kind" | "title" | "agent" | "time">,
+type RsiQualificationSourceLabelInput = Pick<
+  RsiOverviewResponse["replaySources"][number],
+  "kind" | "title" | "agent" | "time" | "requestExcerpt"
+>
+
+export interface RsiQualificationSourceOptionPresentation {
+  label: string
+  description: string
+  title: string
+}
+
+function qualificationSourceHeadlineAndDescription(
+  source: RsiQualificationSourceLabelInput,
   kindLabel: string,
   locale: string,
+): { headline: string; description: string } {
+  const title = source.title.trim()
+  const excerpt = source.requestExcerpt?.trim()
+  const distinctExcerpt = excerpt && excerpt.toLowerCase() !== title.toLowerCase() ? excerpt : undefined
+  const headline = distinctExcerpt ?? title
+  const metaParts = [new Date(source.time).toLocaleString(locale), kindLabel]
+  if (distinctExcerpt && title) metaParts.push(title)
+  metaParts.push(source.agent)
+  return {
+    headline,
+    description: metaParts.join(" · "),
+  }
+}
+
+export function formatRsiQualificationSourceLabel(
+  source: RsiQualificationSourceLabelInput,
+  kindLabel: string,
+  locale: string,
+  discriminator?: string,
 ): string {
-  return [new Date(source.time).toLocaleString(locale), kindLabel, source.title, source.agent].join(" · ")
+  const { headline, description } = qualificationSourceHeadlineAndDescription(source, kindLabel, locale)
+  const label = discriminator ? `#${discriminator} · ${headline}` : headline
+  return `${label} · ${description}`
+}
+
+function stableTurnDiscriminator(
+  source: Pick<RsiOverviewResponse["replaySources"][number], "delivery" | "occurrenceID">,
+  peers: ReadonlyArray<Pick<RsiOverviewResponse["replaySources"][number], "delivery" | "occurrenceID">>,
+): string {
+  const token = (item: Pick<RsiOverviewResponse["replaySources"][number], "delivery" | "occurrenceID">) =>
+    item.delivery.trim() || item.occurrenceID.trim()
+  const own = token(source)
+  for (let len = 6; len <= own.length; len += 2) {
+    const suffix = own.slice(-len)
+    if (peers.filter((peer) => token(peer).endsWith(suffix)).length === 1) return suffix
+  }
+  return own
+}
+
+export function formatRsiQualificationSourceOptions(
+  sources: ReadonlyArray<
+    Pick<
+      RsiOverviewResponse["replaySources"][number],
+      "occurrenceID" | "delivery" | "kind" | "title" | "agent" | "time" | "requestExcerpt"
+    >
+  >,
+  kindLabels: Record<RsiOverviewResponse["replaySources"][number]["kind"], string>,
+  locale: string,
+): Map<string, RsiQualificationSourceOptionPresentation> {
+  const headlineGroups = new Map<string, typeof sources[number][]>()
+  const baseByID = new Map<string, { headline: string; description: string }>()
+  for (const source of sources) {
+    const base = qualificationSourceHeadlineAndDescription(source, kindLabels[source.kind], locale)
+    baseByID.set(source.occurrenceID, base)
+    const key = base.headline.toLowerCase()
+    const bucket = headlineGroups.get(key)
+    if (bucket) bucket.push(source)
+    else headlineGroups.set(key, [source])
+  }
+  const options = new Map<string, RsiQualificationSourceOptionPresentation>()
+  for (const source of sources) {
+    const base = baseByID.get(source.occurrenceID)!
+    const peers = headlineGroups.get(base.headline.toLowerCase())!
+    const label =
+      peers.length > 1
+        ? `#${stableTurnDiscriminator(source, peers)} · ${base.headline}`
+        : base.headline
+    options.set(source.occurrenceID, {
+      label,
+      description: base.description,
+      title: `${label} · ${base.description}`,
+    })
+  }
+  return options
+}
+
+export function formatRsiQualificationSourceLabels(
+  sources: ReadonlyArray<
+    Pick<
+      RsiOverviewResponse["replaySources"][number],
+      "occurrenceID" | "delivery" | "kind" | "title" | "agent" | "time" | "requestExcerpt"
+    >
+  >,
+  kindLabels: Record<RsiOverviewResponse["replaySources"][number]["kind"], string>,
+  locale: string,
+): Map<string, string> {
+  const options = formatRsiQualificationSourceOptions(sources, kindLabels, locale)
+  const labels = new Map<string, string>()
+  for (const [id, option] of options) labels.set(id, option.title)
+  return labels
 }
 
 interface RsiChangedAssetDescriptor {

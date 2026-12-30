@@ -2,7 +2,7 @@ import type { MessageFacts } from "./event-identity"
 import type { EventMessagePartDelta, HabitGuardReview, SessionConversationResponse, TaskConversationResponse, VisibleMessageWithParts } from "@opencorvus-ai/sdk"
 import { type ResolvedStepThroughput } from "@opencorvus-ai/util/token-throughput"
 import { type ContextKind } from "../../utils/message-origin"
-import { type CardRetryState, type CardStatus, type CardTerminalReason } from "../../store/card-tree"
+import { type CardRetryState, type CardStatus, type CardTerminalReason, type CardUsageBilling } from "../../store/card-tree"
 
 /** A part's exact display target: which card owns it and at which index in
  *  that card's `parts` array. Carrying the cardID (not just the index) is
@@ -146,6 +146,7 @@ export interface MessageUsageProjection {
   cacheWriteTokens: number
   totalTokens: number
   costUSD: number
+  billing: CardUsageBilling
   orderKey: string
 }
 
