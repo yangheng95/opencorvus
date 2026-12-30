@@ -204,7 +204,7 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
     const sort = settingsStore.workLedgerSort
     const active = refs.projectsScrollRef?.ownerDocument.activeElement
     const focusedControl = active instanceof HTMLElement && refs.projectsScrollRef.contains(active) &&
-      active.matches('[data-ui="ledger-row-main"], [data-ui="work-row-actions-menu-trigger"]')
+      active.matches('[data-ui="ledger-row-main"], [data-ui="work-row-actions-menu-trigger"], [data-ui="project-group-select"]')
       ? { element: active, authority: untrack(captureApiAuthority) }
       : undefined
     const { nextGroups, oneListGroups } = groupLedgerRows(loadedRows, sort)

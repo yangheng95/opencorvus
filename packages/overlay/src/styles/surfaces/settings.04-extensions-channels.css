@@ -280,6 +280,18 @@
 .skill-installed-item[data-size="sm"] > .oc-disclosure__trigger:hover {
   background: var(--surface-hover);
 }
+.skill-installed-item[data-size="sm"] > .oc-disclosure__trigger:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 calc(2px * var(--ui-scale)) color-mix(in srgb, var(--accent) 65%, transparent);
+}
+.skill-installed-item:first-child > .oc-disclosure__trigger:focus-visible {
+  border-top-left-radius: var(--oc-radius-large);
+  border-top-right-radius: var(--oc-radius-large);
+}
+.skill-installed-item:last-child:not([open]) > .oc-disclosure__trigger:focus-visible {
+  border-bottom-left-radius: var(--oc-radius-large);
+  border-bottom-right-radius: var(--oc-radius-large);
+}
 .skill-installed-item .oc-badge[data-tone="muted"] {
   border-color: var(--border);
   background: var(--surface-inset);

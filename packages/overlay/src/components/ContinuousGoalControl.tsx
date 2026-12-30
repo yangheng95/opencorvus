@@ -389,7 +389,15 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
                       aria-label={mode() === "about" && guideReturn() ? t("continuous_goal.back_to_form") : t("continuous_goal.learn")}
                       title={mode() === "about" && guideReturn() ? t("continuous_goal.back_to_form") : t("continuous_goal.learn")}
                       onClick={() => {
-                        if (!busy()) open(mode() === "about" && guideReturn() ? guideReturn()! : "about")
+                        if (busy()) return
+                        const nextMode = mode() === "about" && guideReturn() ? guideReturn()! : "about"
+                        open(nextMode)
+                        if (nextMode === "about") {
+                          queueMicrotask(() => {
+                            const body = refs.closeControl?.closest(".oc-goal-popover")?.querySelector<HTMLElement>(".oc-goal-popover__body")
+                            if (body) body.scrollTop = 0
+                          })
+                        }
                       }}
                     >
                       <Icon name="info-circle" size="compact" />

@@ -57,9 +57,9 @@ export default function ReleaseNotesPanel() {
     if (entry) panel?.closest(".config-content")?.scrollTo({ top: 0 })
     queueMicrotask(() => {
       if (generation !== focusGeneration || selected() !== entry || !panel?.isConnected) return
+      let hit: HTMLElement | undefined
       if (entry && activeBodyTerms.length > 0) {
         const blocks = Array.from(panel.querySelectorAll<HTMLElement>(".release-notes-markdown li, .release-notes-markdown p"))
-        let hit: HTMLElement | undefined
         let bestScore = 0
         for (const block of blocks) {
           const text = block.textContent ?? ""
@@ -73,8 +73,16 @@ export default function ReleaseNotesPanel() {
       }
       if (document.activeElement !== origin && document.activeElement !== document.body) return
       let target: HTMLElement | undefined
-      if (entry) target = versionHeading
-      else target = (previous && releaseRow(previous.version)) ?? historySearchInput
+      if (entry) {
+        if (hit) {
+          if (!hit.hasAttribute("tabindex")) hit.setAttribute("tabindex", "-1")
+          target = hit
+        } else {
+          target = versionHeading
+        }
+      } else {
+        target = (previous && releaseRow(previous.version)) ?? historySearchInput
+      }
       if (target?.isConnected) target.focus({ preventScroll: Boolean(entry) })
     })
   }

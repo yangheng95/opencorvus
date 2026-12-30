@@ -21,6 +21,7 @@ import { captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, 
 import { splitPathQuery } from "./api-state"
 import { settleArchiveState, requestDeletion, type ArchiveDeletionOptions } from "./archive-state"
 import { captureArchiveSelection } from "./conversation-session"
+import { refreshConversationTurnArtifacts } from "./conversation"
 import { isSelectedTaskSSEConnected, startSSE, stopSSE } from "./sse"
 import { retireChatRequestProjection, setChatAttachments, messageStore } from "../store/messages"
 import { clearConversationUiState, loadConversationUiStateForSource } from "../store/conversation-ui"
@@ -534,6 +535,7 @@ export async function renameTask(target: TaskRecordTarget, title: string): Promi
     await loadTasks({ requireFresh: true, authority })
     if (isApiAuthorityCurrent(authority) && activeTaskID() === taskID) {
       await loadBoard({ authority })
+      await refreshConversationTurnArtifacts()
     }
   } catch (error) {
     if (isApiAuthorityCurrent(authority)) {

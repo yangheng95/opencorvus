@@ -236,6 +236,8 @@ export function isMcpFormDirty(form: Readonly<McpForm>): boolean {
       return !base || row.key !== base.key || row.value !== base.value || row.storedKey !== base.storedKey
     })
   }
+  const inactiveType = form.type === "remote" ? "local" : "remote"
+  const retainedInactive = form.retainedProperties?.[inactiveType] ?? []
   return Boolean(
     form.name.trim() ||
     form.url.trim() ||
@@ -244,7 +246,8 @@ export function isMcpFormDirty(form: Readonly<McpForm>): boolean {
     form.credentialName.trim() ||
     form.credentialSecret ||
     form.credentialType !== "none" ||
-    form.properties.some((row) => row.key.trim() || row.value.trim()),
+    form.properties.some((row) => row.key.trim() || row.value.trim()) ||
+    retainedInactive.some((row) => row.key.trim() || row.value.trim()),
   )
 }
 

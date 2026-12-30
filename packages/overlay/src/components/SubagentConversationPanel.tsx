@@ -107,8 +107,10 @@ export function SubagentConversationPanel(props: {
     const target = showingList()
       ? panelElement.querySelector<HTMLButtonElement>(".subagent-conversation-panel__agent-row[data-active='true']")
       : backButton
-    if (target && !target.disabled && !target.closest("[hidden], [inert]") && target.getClientRects().length)
+    if (target && !target.disabled && !target.closest("[hidden], [inert]") && target.getClientRects().length) {
       target.focus({ preventScroll: true })
+      if (showingList()) target.scrollIntoView({ block: "nearest" })
+    }
   })
   const focusAfterNavigation = (origin: HTMLButtonElement) => {
     navigationFocusOrigin = origin

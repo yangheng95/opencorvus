@@ -4,7 +4,7 @@
   align-content: start;
   gap: var(--ui-gap-3xs);
   max-block-size: min(
-    calc(var(--kb-popper-content-available-height, 100vh) - var(--ui-titlebar-height) - var(--ui-gap-lg)),
+    calc(var(--kb-popper-content-available-height, 100vh) - var(--ui-gap-xs)),
     calc(100dvh - var(--ui-titlebar-height) - var(--ui-gap-xl))
   );
   overflow-x: hidden;
