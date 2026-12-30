@@ -1140,6 +1140,7 @@
   "provider.stats.catalog": "目录收录",
   "provider.catalog.hint": "配置服务商，连接账户或添加 API 密钥。",
   "provider.search.label": "搜索模型服务商",
+  "provider.search.keyboard_hint": "↑ ↓ 浏览 · PgUp/PgDn 翻页 · 回车执行当前操作，可能切换模型 · Esc 返回搜索",
   "provider.search.placeholder": "输入服务商名称或标识筛选…",
   "provider.search.count": "显示 {{shown}} / {{total}}",
   "provider.search.no_results": "没有匹配“{{query}}”的模型服务商。",

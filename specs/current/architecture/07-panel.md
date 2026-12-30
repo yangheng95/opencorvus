@@ -9142,10 +9142,10 @@ model-only declarations and runtime templates. Discovery validates its current
 input without the edit exemption. This does not prove connectivity or alter
 the backend provider schema or its single template-expansion owner.
 
-Provider search derives its numerator and denominator from the same custom and
-catalog row collections. The unsearched collections retain editable custom
-declarations and exclude their IDs from catalog rows; the query filters those
-collections without counting declarations twice. The separate Configured
+Provider search counts providers across custom declarations, catalog rows and
+local discovery. The full and filtered collections each count a discovered
+provider only when its ID is absent from both other collections. Catalog
+rows exclude IDs owned by editable custom declarations. The separate Configured
 summary remains the union of configuration and connected IDs, while Catalog
 remains the complete current catalog projection. The same configured-ID union
 owns the count, directory-row configuration labels and configuration-status
@@ -9153,9 +9153,11 @@ search terms in both row collections. Catalog rows retain active connections
 first, then configured declarations, then other entries, with name ordering
 within each group. A configuration-only catalog label uses the neutral badge;
 it does not claim authentication, runnable models or successful inference.
-The provider search field offers Down and Up to enter the first or last available
-Edit or Configure button in the full or filtered directory. Those controls name
-their provider for keyboard users. Arrows and page keys move through the displayed
+Down and Up from provider search focus the first or last enabled result action
+in display order, including discovery actions, Edit and Configure. Enter runs
+the focused action. The search hint explains that this may switch models.
+Matching a model ID filters the provider list. The discovery action keeps
+the model identified on its button. Arrows and page keys move through the displayed
 providers in order, keeping the named provider and its action in the settings
 viewport. The provider identity anchors the page position while expanded
 connection controls retain their regular Tab order. Escape from a provider

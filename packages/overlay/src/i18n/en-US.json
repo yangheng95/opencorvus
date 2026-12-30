@@ -1140,6 +1140,7 @@
   "provider.stats.catalog": "Catalog",
   "provider.catalog.hint": "Configure a provider to connect your account or add an API key.",
   "provider.search.label": "Search providers",
+  "provider.search.keyboard_hint": "↑ ↓ Browse · PgUp/PgDn Page · Enter runs the focused action and may switch models · Esc Back to search",
   "provider.search.placeholder": "Filter provider details with keywords...",
   "provider.search.count": "{{shown}} / {{total}} shown",
   "provider.search.no_results": "No providers match \"{{query}}\".",

@@ -176,7 +176,7 @@ export function ProviderCommand(props: { controller: ProvidersController; view: 
         <div class="provider-command-meta">
           <Show when={canBrowseProviders()}>
             <p id={searchKeyboardHintID} class="settings-search-keyboard-hint">
-              {t("settings.search_paged_keyboard_hint")}
+              {t("provider.search.keyboard_hint")}
             </p>
           </Show>
           <div class="provider-refresh-status" aria-live="polite">

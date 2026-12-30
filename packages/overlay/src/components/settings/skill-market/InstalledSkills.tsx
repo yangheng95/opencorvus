@@ -1,6 +1,6 @@
 import { PanelFeedback } from "./PanelFeedback"
 import { Feedback } from "../../ui/Feedback"
-import { Show } from "solid-js"
+import { createUniqueId, Show } from "solid-js"
 import { t } from "../../../utils/i18n"
 import { guardNativeFormEnter } from "../../../utils/keyboard"
 import { Badge } from "../../ui/Badge"
@@ -19,6 +19,7 @@ import { runPanelAction } from "./presentation"
 import { InstalledSkillList } from "./InstalledSkillList"
 
 export function InstalledSkills(input: { model: SkillModel }) {
+  const sourceInputId = createUniqueId()
   const {
     refs,
     selectedDirectory,
@@ -186,9 +187,12 @@ export function InstalledSkills(input: { model: SkillModel }) {
                 />
               </TextField.Root>
               <TextField.Root invalid={skillForm.type === "url" && skillUrlError()}>
-                <TextField.Label>{t(`skill.source_field.${skillForm.type}.label`)}</TextField.Label>
+                <label for={sourceInputId}>
+                  <TextField.Label>{t(`skill.source_field.${skillForm.type}.label`)}</TextField.Label>
+                </label>
                 <div class="oc-text-field__group">
                   <TextField.Input
+                    id={sourceInputId}
                     ref={(element) => (refs.skillInstallValueInput = element)}
                     class="mcp-mono-input"
                     data-ui="skill-install-value"
