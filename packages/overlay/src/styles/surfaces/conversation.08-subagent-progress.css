@@ -102,7 +102,7 @@
   align-items: baseline;
   gap: var(--ui-gap-xs);
   min-width: 0;
-  max-width: calc(280px * var(--ui-scale));
+  max-width: min(100%, calc(280px * var(--ui-scale)));
 }
 
 .subagent-session-identity__name {

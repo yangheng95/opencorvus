@@ -655,7 +655,7 @@ body {
   white-space: normal;
 }
 
-.mission-board[data-layout="board"] .mission-board-card__task.oc-button {
+.mission-board[data-layout="board"] .mission-board-card__task.oc-button[data-has-meta="true"] {
   flex-direction: column;
   align-items: stretch;
   gap: var(--ui-gap-xs);
@@ -915,6 +915,7 @@ body {
 .mission-board[data-layout="list"] .mission-board-card__attention {
   order: 9;
   grid-column: 1 / -1;
+  justify-self: start;
 }
 
 .mission-board[data-layout="list"] .mission-board-card__actions {

@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [Round 2 / 10 · Astra 实机深度审计（多子任务 Mission、Operator Steer、看板/子智能体与简体中文 150% 缩放）与根因修复方案](records/2026-12/2026-12-30-round02-astra-mission-tasks-zh-fixes.md)
 - [Round 1 / 10 · Astra 实机深度审计（Chat 生命周期、Composer 弹层、Live Ask 权限与 150% 缩放）与根因修复方案](records/2026-12/2026-12-30-round01-astra-chat-lifecycle-composer-fixes.md)
 - [四路并行 Astra 真实大模型端到端 GUI 验收与实测缺陷根因修复方案](records/2026-12/2026-12-30-four-astra-gui-e2e-audit-and-fixes.md)
 - [对齐 Codex 的右侧栏浏览器（Side Browser）联动、默认无头隔离启动与对话会话复用方案](records/2026-12/2026-12-30-codex-aligned-side-browser-and-headless-default.md)

@@ -436,7 +436,7 @@ export async function handleQueries(
     }
 
     case "query_task": {
-      if (params.taskIDs && (params.cursor || params.limit))
+      if (params.taskIDs && params.cursor)
         throw new Error("Mission pagination applies only when listing Tasks.")
       if (!params.taskIDs) {
         const mission = actor === "mission" ? await requireMissionSession(ctx.sessionID) : undefined

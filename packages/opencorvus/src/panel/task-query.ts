@@ -38,12 +38,20 @@ export const PanelQueryTaskListRow = z
     cancellationStatus: PanelTaskCancellationStatus.optional(),
   })
   .strict()
+export const PanelTaskOperatorFollowUp = z.object({
+  messageID: z.string().min(1),
+  sessionID: z.string().min(1),
+  timeCreated: z.number(),
+  text: z.string().min(1),
+})
+
 export const PanelQueryTaskSummaryRow = PanelQueryTaskListRow.extend({
   created: z.number().optional(),
   started: z.number(),
   error: z.string().optional(),
   result: PanelTaskResult,
   pendingInteractions: z.number().int().nonnegative().optional(),
+  operatorFollowUps: z.array(PanelTaskOperatorFollowUp).optional(),
   task_observation: TaskObservationAnchorSchema.optional(),
   acceptance_ledger: PanelTaskAcceptanceLedger.optional(),
   board: z.object({ headline: z.string().optional(), summary: z.string().optional() }).optional(),

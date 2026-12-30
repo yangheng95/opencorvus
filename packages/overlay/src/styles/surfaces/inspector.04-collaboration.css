@@ -79,6 +79,7 @@
 .subagent-conversation-panel__single-header {
   flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
   display: flex;
   align-items: center;
   gap: var(--ui-gap-sm);
@@ -95,7 +96,10 @@
 }
 
 .subagent-conversation-panel__single-name {
+  flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
+  display: flex;
   color: var(--text-strong);
   font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-medium);
@@ -163,6 +167,8 @@
 
 .subagent-conversation-panel__selector-meta {
   display: inline-flex;
+  flex: 0 0 auto;
+  white-space: nowrap;
   align-items: center;
   flex: none;
   gap: var(--ui-gap-sm);

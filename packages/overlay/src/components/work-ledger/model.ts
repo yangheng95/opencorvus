@@ -251,10 +251,6 @@ export function taskCancellationPending(row: WorkLedgerTaskRow): boolean {
   return row.cancellationStatus === "cancelling"
 }
 
-export function missionHasVisibleStoppableTask(row: WorkLedgerMissionRow): boolean {
-  return row.tasks.some(workLedgerTaskCanStop)
-}
-
 export const isPinnedProjectGroup = (group: WorkLedgerGroup) => !!group.project?.pinned
 
 export function groupLedgerRows(loadedRows: WorkLedgerRow[], sort: WorkLedgerSort) {

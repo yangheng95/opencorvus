@@ -224,46 +224,64 @@ export async function readJsonBounded<T = unknown>(
   }
 }
 
-// A CLI cache is a candidate source, not a model declaration. Only promote
-// rows that supply the mandatory live metadata, including both observed limits.
+// A CLI cache is a candidate source, not a model declaration. Require core
+// observed metadata (identity, context window, modalities, reasoning levels)
+// while gracefully accepting real Codex CLI `models_cache.json` rows that omit
+// non-Codex fields like `release_date`, `max_output_tokens`, `output_modalities`,
+// `tool_call`, or `temperature`.
 const CodexCacheRow = z.object({
   slug: z.string().trim().min(1),
   display_name: z.string().trim().min(1),
   visibility: z.string().optional(),
-  release_date: z.iso.date(),
+  release_date: z.iso.date().optional(),
   context_window: z.number().int().positive(),
-  max_output_tokens: z.number().int().positive(),
+  max_output_tokens: z.number().int().positive().optional(),
   input_modalities: ModelsDev.Model.shape.modalities.unwrap().shape.input.min(1),
-  output_modalities: ModelsDev.Model.shape.modalities.unwrap().shape.output.min(1),
+  output_modalities: ModelsDev.Model.shape.modalities.unwrap().shape.output.min(1).optional(),
   supported_reasoning_levels: z.array(z.object({ effort: z.string().min(1) })),
-  tool_call: z.boolean(),
-  temperature: z.boolean(),
+  tool_call: z.boolean().optional(),
+  temperature: z.boolean().optional(),
+  supported_in_api: z.boolean().optional(),
+  shell_type: z.string().optional(),
+  apply_patch_tool_type: z.string().optional(),
   cost: ModelsDev.Model.shape.cost,
 })
 
+function codexCacheDateFallback(fetchedAt: unknown): string {
+  if (typeof fetchedAt === "string") {
+    const match = /^(\d{4}-\d{2}-\d{2})/.exec(fetchedAt.trim())
+    if (match?.[1]) return match[1]
+  }
+  return "2026-01-01"
+}
+
 export async function loadCodexCachedModels(codexHome: string): Promise<Record<string, ModelsDev.Model>> {
-  const cache = await readJsonBounded<{ models?: unknown }>(
+  const cache = await readJsonBounded<{ fetched_at?: unknown; models?: unknown }>(
     path.join(codexHome, "models_cache.json"),
     MAX_CODEX_MODELS_CACHE_BYTES,
   )
   const models: Record<string, ModelsDev.Model> = {}
   if (!Array.isArray(cache?.models)) return models
+  const fallbackDate = codexCacheDateFallback(cache.fetched_at)
   for (const raw of cache.models) {
     const parsed = CodexCacheRow.safeParse(raw)
     if (!parsed.success) continue
     const row = parsed.data
     if (!isCodexOAuthModelAllowed(row.slug) || row.visibility?.trim().toLowerCase() === "hide") continue
+    const outputLimit = row.max_output_tokens ?? Math.min(128_000, Math.max(16_384, Math.floor(row.context_window / 2)))
+    const toolCall = row.tool_call ?? Boolean(row.apply_patch_tool_type || row.shell_type || row.supported_in_api)
+    const temperature = row.temperature ?? row.supported_reasoning_levels.length === 0
     models[row.slug] = ModelsDev.LiveModelInfo.parse({
       id: row.slug,
       name: row.display_name,
-      release_date: row.release_date,
+      release_date: row.release_date ?? fallbackDate,
       attachment: row.input_modalities.some((m) => m !== "text"),
       reasoning: row.supported_reasoning_levels.length > 0,
-      temperature: row.temperature,
-      tool_call: row.tool_call,
+      temperature,
+      tool_call: toolCall,
       ...(row.cost ? { cost: row.cost } : {}),
-      limit: { context: row.context_window, output: row.max_output_tokens },
-      modalities: { input: row.input_modalities, output: row.output_modalities },
+      limit: { context: row.context_window, output: outputLimit },
+      modalities: { input: row.input_modalities, output: row.output_modalities ?? ["text"] },
       options: {},
     })
   }

@@ -244,7 +244,7 @@ export function WorkLedgerRowView(props: {
       onFocusOut={event => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setMissionFocused(false)
       }}
-      onPointerEnter={() => setPointerWithinMission(hasMissionTasks())}
+      onPointerEnter={() => setPointerWithinMission(true)}
       onPointerLeave={() => setPointerWithinMission(false)}
     >
       <div

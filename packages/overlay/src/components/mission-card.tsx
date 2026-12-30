@@ -232,6 +232,13 @@ export function MissionBoardCard(props: {
               {(task) => {
                 const parts = () => taskTitleParts(task)
                 const displayTitle = () => parts().full
+                const hasMeta = () =>
+                  Boolean(
+                    parts().suffix ||
+                      task.latestTurnFailed ||
+                      task.latestTurnStopped ||
+                      task.activityStatus === "running",
+                  )
                 return (
                 <Button
                   type="button"
@@ -239,6 +246,7 @@ export function MissionBoardCard(props: {
                   size="sm"
                   tone="neutral"
                   class="mission-board-card__task"
+                  data-has-meta={hasMeta() ? "true" : undefined}
                   title={displayTitle()}
                   aria-label={t("mission_board.open_task", {
                     title: displayTitle(),

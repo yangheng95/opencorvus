@@ -16,7 +16,11 @@ import {
 } from "@opencorvus-ai/plugin/artifact-catalog"
 import { EngineService } from "@/task-api"
 import { type TaskArtifactObservation } from "@/engine/task-observation-schema"
-import { assertCurrentTaskArtifactObservation, currentTaskObservationAnchor } from "@/engine/task-observation"
+import {
+  assertCurrentTaskArtifactObservation,
+  currentTaskObservationAnchor,
+  listTaskDirectOperatorFollowUps,
+} from "@/engine/task-observation"
 import { boundedArtifactPage } from "../artifact-batch"
 import { readLatestTaskAcceptanceLedger } from "@/mission/acceptance-ledger"
 
@@ -100,6 +104,7 @@ export async function panelTaskArtifactPage(
 async function panelTaskSummaryRow(board: PanelTaskBoard): Promise<z.infer<typeof PanelQueryTaskSummaryRow>> {
   const taskObservation = currentTaskObservationAnchor(board.task.id)
   const acceptanceLedger = readLatestTaskAcceptanceLedger(board.task.id)
+  const operatorFollowUps = listTaskDirectOperatorFollowUps(board.task.id)
   return PanelQueryTaskSummaryRow.parse({
     taskID: board.task.id,
     title: board.task.title,
@@ -108,6 +113,7 @@ async function panelTaskSummaryRow(board: PanelTaskBoard): Promise<z.infer<typeo
     created: board.task.time?.created,
     started: board.task.time.started,
     result: panelTaskResult(board),
+    ...(operatorFollowUps.length > 0 ? { operatorFollowUps } : {}),
     task_observation: taskObservation,
     ...(acceptanceLedger
       ? {

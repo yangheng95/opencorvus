@@ -77,7 +77,7 @@ const PanelCapabilityRegistry = list(
     action: "query_task",
     description:
       "List or inspect Tasks as structured JSON. Omit taskIDs to list recent Project Tasks, or page through current Mission Tasks using nextCursor as cursor. " +
-      "Pass up to 50 taskIDs for canonical activity status (running/inactive), results, and immutable Task observation anchors used in reconciliation. " +
+      "Pass up to 50 taskIDs (without cursor) for canonical activity status (running/inactive), results, direct operatorFollowUps sent by the user to that Task (which extend or refine its authorized scope), and immutable Task observation anchors used in reconciliation. " +
       "Use include to add board summaries, Delivery Slice goals or planning-artifact locators. Listings return identity, title and status. " +
       "Inspect explicit IDs before Artifact catalog reads or acceptance. Artifact bodies are read through the Artifact tools.",
     kind: "query",

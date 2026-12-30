@@ -181,6 +181,63 @@ export function currentTaskObservationAnchor(taskID: string): TaskObservationAnc
   return Database.readSnapshot((db) => currentTaskObservationAnchorInTransaction(db, taskID))
 }
 
+export interface TaskDirectOperatorFollowUp {
+  messageID: string
+  sessionID: string
+  timeCreated: number
+  text: string
+}
+
+const MAX_OPERATOR_FOLLOW_UP_ITEMS = 8
+const MAX_OPERATOR_FOLLOW_UP_CHARS = 500
+
+export function listTaskDirectOperatorFollowUps(taskID: string): TaskDirectOperatorFollowUp[] {
+  return Database.readSnapshot((db) => {
+    const rows = db.all<{
+      messageID: string
+      sessionID: string
+      timeCreated: number
+      text: string | null
+    }>(sql`
+      SELECT
+        m.id AS messageID,
+        m.session_id AS sessionID,
+        m.time_created AS timeCreated,
+        (
+          SELECT group_concat(trim(json_extract(p.data, '$.text')), char(10))
+          FROM part AS p
+          WHERE p.message_id = m.id
+            AND json_extract(p.data, '$.type') = 'text'
+            AND coalesce(json_extract(p.data, '$.synthetic'), 0) <> 1
+            AND trim(coalesce(json_extract(p.data, '$.text'), '')) <> ''
+        ) AS text
+      FROM engine_task_root_ingress AS ingress
+      JOIN message AS m ON m.id = ingress.source_id
+      WHERE ingress.task_id = ${taskID}
+        AND ingress.source = 'message'
+        AND json_extract(m.data, '$.role') = 'user'
+        AND json_extract(m.data, '$.extra.task_root_message.kind') = 'operator'
+      ORDER BY ingress.execution_epoch DESC, ingress.sequence DESC, m.time_created DESC, m.id DESC
+      LIMIT ${MAX_OPERATOR_FOLLOW_UP_ITEMS}
+    `)
+    return rows
+      .reverse()
+      .map((row) => {
+        const raw = typeof row.text === "string" ? row.text.trim() : ""
+        if (!raw) return undefined
+        const text =
+          raw.length > MAX_OPERATOR_FOLLOW_UP_CHARS ? `${raw.slice(0, MAX_OPERATOR_FOLLOW_UP_CHARS - 1)}…` : raw
+        return {
+          messageID: row.messageID,
+          sessionID: row.sessionID,
+          timeCreated: row.timeCreated,
+          text,
+        }
+      })
+      .filter((entry): entry is TaskDirectOperatorFollowUp => entry !== undefined)
+  })
+}
+
 function observationAnchorStillValidInTransaction(
   db: Database.TxOrDb,
   taskID: string,

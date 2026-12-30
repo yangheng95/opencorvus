@@ -10,7 +10,7 @@ import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent } 
 import { t } from "../../utils/i18n"
 import {
   type WorkLedgerProps, type WorkLedgerRenamePresentation, type WorkLedgerController, rowTitle,
-  projectDisplayName, kindLabel, missionHasVisibleStoppableTask,
+  projectDisplayName, kindLabel,
 } from "./model"
 
 export interface PendingArchiveFocus {
@@ -39,7 +39,7 @@ export function ledgerActions(
 
     const canStop = () => {
       const current = row()
-      if (current.kind === "mission") return current.interruptible && !missionHasVisibleStoppableTask(current)
+      if (current.kind === "mission") return current.interruptible || current.taskStats.running > 0
       if (current.kind === "task") return workLedgerTaskCanStop(current)
       return !!conversationStopTarget(current)
     }

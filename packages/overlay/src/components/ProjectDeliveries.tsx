@@ -1,5 +1,5 @@
 import type { CardPart } from "../utils/message-part"
-import { createMemo, createResource, createSignal, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, createResource, createSignal, onCleanup, Show } from "solid-js"
 import { parseConversationInteractiveArtifactMessagePart } from "@opencorvus-ai/transport-protocol"
 import { boardStore } from "../store/board"
 import { cardTreeStore } from "../store/card-tree"
@@ -112,10 +112,25 @@ function inventory() {
   return { receipts, rows }
 }
 
-/** A receipt proves a settlement, not the number of downloadable files. */
+function receiptInventoryKey(receipts: readonly TurnReceipt[]): string {
+  return receipts.map((r) => `${r.task.id}:${r.settlementEventID}:${r.messageID}`).join("|")
+}
+
+const [loadedReceiptDeliveries, setLoadedReceiptDeliveries] = createSignal<{
+  key: string
+  authority: ApiAuthority
+  count: number
+}>()
+
+/** A receipt proves a settlement; report exact total once the current receipt batch has loaded. */
 export function currentConversationDeliveryCount(): number | undefined {
   const { rows, receipts } = inventory()
-  return receipts.length ? undefined : rows.size
+  if (receipts.length === 0) return rows.size
+  const cached = loadedReceiptDeliveries()
+  if (cached && isApiAuthorityCurrent(cached.authority) && cached.key === receiptInventoryKey(receipts)) {
+    return rows.size + cached.count
+  }
+  return undefined
 }
 
 async function readDeliveries(source: { receipts: TurnReceipt[]; authority: ApiAuthority }) {
@@ -176,6 +191,18 @@ export function ProjectDeliveriesPanel() {
   const batches = createRowPages(receipts)
   const filesSource = createMemo(() => ({ receipts: batches.visible(), authority: captureApiAuthority() }))
   const [files, { refetch }] = createResource(filesSource, readDeliveries)
+  createEffect(() => {
+    if (files.loading || files.error) return
+    const loaded = files()
+    const current = filesSource()
+    if (!loaded || loaded.source !== current || !isApiAuthorityCurrent(loaded.source.authority)) return
+    if (loaded.source.receipts.length !== receipts().length) return
+    setLoadedReceiptDeliveries({
+      key: receiptInventoryKey(loaded.source.receipts),
+      authority: loaded.source.authority,
+      count: loaded.rows.length,
+    })
+  })
   const interactiveLookupSource = createMemo(
     () => {
       const directory = activeProjectDirectory().trim()
