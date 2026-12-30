@@ -29,7 +29,7 @@ export function AppSidebar(props: AppSidebarProps) {
     return mailboxToggleAccessibleLabel(
       t("mailbox.title"),
       unread,
-      t("mailbox.unread_count", { count: unread.toLocaleString(localeTag()) }),
+      t("mailbox.inbox_unread_count", { count: unread.toLocaleString(localeTag()) }),
     )
   }
 

@@ -222,7 +222,7 @@ export function createProvidersController(): ProvidersController {
   const unfilteredProviderMap = createMemo(() => new Map(unfilteredProviderEntries().map((row) => [row.id, row])))
   const providerEntries = createMemo(() => {
     const visible = unfilteredProviderEntries().filter((row) => {
-      const displayStatus = customProviderDisplayStatus(row.status, testResults().get(row.id))
+      const displayStatus = customProviderDisplayStatus(row.status, testResults().get(row.id), row.policyExclusion)
       return providerMatchesSearch([
         row.id,
         row.name,
@@ -262,7 +262,7 @@ export function createProvidersController(): ProvidersController {
     return items.filter((item) => {
       const customRow = item.status === "ready" ? customMap.get(item.providerID) : undefined
       const customStatusLabel = customRow
-        ? customProviderDisplayStatus(customRow.status, testResults().get(item.providerID))?.label
+        ? customProviderDisplayStatus(customRow.status, testResults().get(item.providerID), customRow.policyExclusion)?.label
         : undefined
       const authLabel = item.providerID === GOOGLE_AI_PLAN
         ? t(providerConnected(item.providerID) ? "provider.google_ai_plan.reconnect" : "provider.google_ai_plan.connect")

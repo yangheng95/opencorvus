@@ -42,6 +42,13 @@ function findWorkspaceTabbableElements(container: HTMLElement): HTMLElement[] {
   )
 }
 
+function activeWorkspaceSubmodal(container: HTMLElement): HTMLElement | undefined {
+  const candidates = Array.from(container.querySelectorAll<HTMLElement>('[data-workspace-submodal="true"]')).filter(
+    (el) => !el.closest('[hidden], [inert], [aria-hidden="true"]') && el.getClientRects().length > 0,
+  )
+  return candidates.at(-1)
+}
+
 // Tab inside a frame never reaches the parent keydown listener, and an
 // expanded artifact can mount an iframe lazily (e.g. switching Code -> Preview).
 // Always guard both edges of the expanded workspace so native Tab/Shift+Tab
@@ -57,9 +64,10 @@ function installWorkspaceFocusGuards(element: HTMLElement) {
   end.dataset.topLayerFocusGuard = "end"
   const wrapFocus = (event: FocusEvent) => {
     if (hasBlockingModalLayer(doc, element) || !element.matches(":popover-open")) return
-    const tabbable = findWorkspaceTabbableElements(element)
+    const focusScope = activeWorkspaceSubmodal(element) ?? element
+    const tabbable = findWorkspaceTabbableElements(focusScope)
     const target = event.currentTarget === start ? tabbable.at(-1) : tabbable[0]
-    ;(target ?? element).focus({ preventScroll: true })
+    ;(target ?? focusScope).focus({ preventScroll: true })
   }
   start.addEventListener("focus", wrapFocus)
   end.addEventListener("focus", wrapFocus)
@@ -196,7 +204,7 @@ export function openArtifactWorkspace(element: HTMLElement): void {
   doc.dispatchEvent(new CustomEvent<ViewportCoverageTransition>(VIEWPORT_COVERAGE_TRANSITION_EVENT, { detail: { beforeRequest: true } }))
   try {
     const previousActive = doc.activeElement instanceof HTMLElement ? doc.activeElement : undefined
-    const opener = previousActive && previousActive !== doc.body && !element.contains(previousActive)
+    const opener = previousActive && previousActive !== doc.body && previousActive !== doc.documentElement
       ? previousActive
       : undefined
     const slot = element.parentElement
@@ -214,10 +222,11 @@ export function openArtifactWorkspace(element: HTMLElement): void {
     const onKeyDownCapture = (event: KeyboardEvent) => {
       if (hasBlockingModalLayer(doc, element) || !element.matches(":popover-open")) return
       if (event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey) {
-        const tabbable = findWorkspaceTabbableElements(element)
+        const focusScope = activeWorkspaceSubmodal(element) ?? element
+        const tabbable = findWorkspaceTabbableElements(focusScope)
         if (tabbable.length === 0) {
           event.preventDefault()
-          element.focus({ preventScroll: true })
+          focusScope.focus({ preventScroll: true })
           return
         }
         const active = doc.activeElement
@@ -227,7 +236,7 @@ export function openArtifactWorkspace(element: HTMLElement): void {
           target.focus({ preventScroll: true })
           target.scrollIntoView({ block: "nearest", inline: "nearest" })
         }
-        if (!active || !element.contains(active) || active === element) {
+        if (!active || !focusScope.contains(active) || active === focusScope) {
           event.preventDefault()
           focusAndReveal(event.shiftKey ? last : first)
           return
@@ -244,6 +253,15 @@ export function openArtifactWorkspace(element: HTMLElement): void {
     const onEscapeBubble = (event: KeyboardEvent) => {
       if (event.defaultPrevented || !isPlainEscapeKey(event)) return
       if (hasBlockingModalLayer(doc, element) || !element.matches(":popover-open")) return
+      const submodal = activeWorkspaceSubmodal(element)
+      if (submodal) {
+        event.preventDefault()
+        event.stopPropagation()
+        event.stopImmediatePropagation()
+        const dismiss = submodal.querySelector<HTMLElement>('[data-workspace-submodal-close="true"]')
+        dismiss?.click()
+        return
+      }
       event.preventDefault()
       event.stopPropagation()
       event.stopImmediatePropagation()
@@ -275,11 +293,11 @@ export function openArtifactWorkspace(element: HTMLElement): void {
       releaseBackground()
       if (opener?.isConnected) {
         const currentActive = doc.activeElement
-        if (!currentActive || currentActive === doc.body || element.contains(currentActive)) {
+        if (!currentActive || currentActive === doc.body || currentActive === doc.documentElement || element.contains(currentActive)) {
           queueMicrotask(() => {
             if (!opener.isConnected) return
             const settled = doc.activeElement
-            if (!settled || settled === doc.body || element.contains(settled)) {
+            if (!settled || settled === doc.body || settled === doc.documentElement || element.contains(settled)) {
               opener.focus({ preventScroll: true })
             }
           })

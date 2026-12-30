@@ -26,11 +26,15 @@ export function AppDialogHost() {
     return app.inputError
   }
   const submitError = () => dialogStore.app.submitErrorKey ? t(dialogStore.app.submitErrorKey) : dialogStore.app.submitError
+  const fieldSubmitError = () => (dialogStore.app.input === true ? submitError() : "")
+  const bodySubmitError = () => (dialogStore.app.input === true ? "" : submitError())
   const [detailsOpen, setDetailsOpen] = createSignal(false)
+  const [fieldErrorDetailsOpen, setFieldErrorDetailsOpen] = createSignal(false)
   createEffect(() => {
     dialogStore.app.epoch
     setLinkError(undefined)
     setDetailsOpen(false)
+    setFieldErrorDetailsOpen(false)
   })
 
   let inputRef: HTMLInputElement | undefined
@@ -69,7 +73,7 @@ export function AppDialogHost() {
     setDialogStore("app", "selectValue", option.value)
     setDialogStore("app", { submitErrorKey: undefined, submitError: "", submitErrorDetails: "" })
   }
-  const hasBody = () => Boolean(dialogStore.app.message || dialogStore.app.details || submitError())
+  const hasBody = () => Boolean(dialogStore.app.message || dialogStore.app.details || bodySubmitError())
   const confirm = async () => {
     if (dialogStore.app.submitting) return
     const epoch = dialogStore.app.epoch
@@ -183,9 +187,9 @@ export function AppDialogHost() {
               <Disclosure.Content class="oc-feedback__diagnostic">{dialogStore.app.details}</Disclosure.Content>
             </Disclosure.Root>
           </Show>
-          <Show when={submitError()}>
+          <Show when={bodySubmitError()}>
             <Feedback tone="error" details={dialogStore.app.submitErrorDetails}>
-              {submitError()}
+              {bodySubmitError()}
             </Feedback>
           </Show>
         </div>
@@ -229,10 +233,16 @@ export function AppDialogHost() {
             if (!dialogStore.app.submitting) void confirm()
           }}
         />
-        <Show when={inputError() || (dialogStore.app.input === true && submitError())}>
+        <Show when={inputError() || fieldSubmitError()}>
           <TextField.ErrorMessage role="alert">
-            {inputError() || submitError()}
+            {inputError() || fieldSubmitError()}
           </TextField.ErrorMessage>
+        </Show>
+        <Show when={!inputError() && fieldSubmitError() && dialogStore.app.submitErrorDetails}>
+          <Disclosure.Root open={fieldErrorDetailsOpen()} onOpenChange={setFieldErrorDetailsOpen}>
+            <Disclosure.Trigger indicatorPosition="end">{t("common.details")}</Disclosure.Trigger>
+            <Disclosure.Content class="oc-feedback__diagnostic">{dialogStore.app.submitErrorDetails}</Disclosure.Content>
+          </Disclosure.Root>
         </Show>
       </TextField.Root>
       <TextField.Root classList={{ hidden: dialogStore.app.select !== true }} id="appDialogSelectField">

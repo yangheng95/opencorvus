@@ -154,11 +154,13 @@ export function PresentationArtifact(props: {
       child.inert = helpOpen
     }
     if (helpOverlay) {
+      helpOverlay.dataset.workspaceSubmodal = "true"
       const scroller =
         helpOverlay.querySelector<HTMLElement>(".r-overlay-content") ??
         helpOverlay.querySelector<HTMLElement>(".viewport") ??
         helpOverlay.querySelector<HTMLElement>(".r-overlay-viewport")
       const closeBtn = helpOverlay.querySelector<HTMLElement>(".r-overlay-close")
+      if (closeBtn) closeBtn.dataset.workspaceSubmodalClose = "true"
       const heading = helpOverlay.querySelector<HTMLElement>("h1, h2, h3, .r-overlay-header")
       if (scroller) {
         scroller.setAttribute("tabindex", "0")

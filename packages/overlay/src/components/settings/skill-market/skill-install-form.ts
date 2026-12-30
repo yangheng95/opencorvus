@@ -161,7 +161,11 @@ export function createSkillInstallForm(
     setSkillInstallRequest(undefined)
   })
 
-  function reportSkillImportFailure(error: unknown, directory: string, origin: "panel" | "skill-install" = "panel") {
+  function reportSkillImportFailure(
+    error: unknown,
+    directory: string,
+    origin: "panel" | "skill-install" | "skill-drop" = "panel",
+  ) {
     const resolved = skillSourceErrorNotice(error)
     if (!resolved) return setPanelError(error, skillImportErrorKey(error), { origin, directory })
     setPanelNotice(resolved.key, {

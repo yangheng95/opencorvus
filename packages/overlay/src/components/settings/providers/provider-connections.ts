@@ -25,8 +25,9 @@ import {
   type ProviderFeedback,
   configProviders,
   providerDefaultProtocol,
+  providerPolicyExclusion,
 } from "./model"
-import { removeProjectApiKeyOverride, removeDisabledProvider } from "./config-edits"
+import { allowProviderInConfig, removeProjectApiKeyOverride, removeDisabledProvider } from "./config-edits"
 import { createProviderFields, modelLimitMessageKey } from "./fields"
 import { createProviderScope } from "./provider-scope"
 import { createProviderConnectionActions } from "./provider-connection-actions"
@@ -503,10 +504,65 @@ export function createProviderConnections() {
     }
   }
 
+  const [allowingProviders, setAllowingProviders] = createSignal<Set<string>>(new Set())
+
+  async function handleAllowProvider(providerId: string) {
+    const exclusion = providerPolicyExclusion(providerId)
+    if (!exclusion || allowingProviders().has(providerId) || providerMutationBusy(providerId)) return
+    const directory = activeDirectory().trim()
+    const options = providerLoadOptions(directory)
+    const owns = () => options.isCurrentDirectory(directory)
+    setFormError(null)
+    setAllowingProviders((prev) => new Set(prev).add(providerId))
+    try {
+      const effectiveAllowed = exclusion.kind === "allowlist" ? exclusion.allowedProviders : undefined
+      const issues: ProviderSaveIssue[] = []
+      try {
+        await updateActiveProviderConfig(
+          providerId,
+          directory,
+          (cfg) => {
+            allowProviderInConfig(cfg, providerId, effectiveAllowed)
+          },
+          options,
+        )
+      } catch (error) {
+        if (!committedConfigFromError(error)) throw error
+        issues.push({ stage: "config.reconcile", message: formatErrorDetails(error) })
+      }
+      retireProviderTest(providerId)
+      const followupIssues = await settleProviderSaveFollowups(
+        [{ phase: "provider.reload", run: () => refreshProviderDetails(options) }],
+        () => isApiAuthorityCurrent(options.authority),
+      )
+      if (!owns()) return
+      const diagnostics = [...issues, ...followupIssues].map(describeProviderIssue)
+      if (diagnostics.length > 0) {
+        setFormError(feedback("provider.form.error.save_failed", diagnostics.join("\n")))
+      }
+    } catch (error) {
+      if (owns()) setFormError(feedback("provider.form.error.save_failed", formatErrorDetails(error)))
+    } finally {
+      if (owns()) {
+        setAllowingProviders((prev) => {
+          const next = new Set(prev)
+          next.delete(providerId)
+          return next
+        })
+      }
+    }
+  }
+
   function apiKeyPlaceholder(id?: string): string {
     if (!id) return t("provider.api_key.placeholder_empty")
     const configured = savingKey().has(id) ? undefined : providerApiKeyConfigured(id)
-    if (configured === undefined) return t("provider.api_key.placeholder_unknown")
+    if (configured === undefined) {
+      return t(
+        providerPolicyExclusion(id)
+          ? "provider.api_key.placeholder_policy_excluded"
+          : "provider.api_key.placeholder_unknown",
+      )
+    }
     return t(configured ? "provider.api_key.placeholder_configured" : "provider.api_key.placeholder_empty")
   }
 
@@ -563,11 +619,12 @@ export function createProviderConnections() {
   return {
     connectionState: {
       refs, saving, editing, showAdd, testing, testResults, authing, disconnecting, savingKey, deletingProviders,
+      allowingProviders,
       formError, refreshingProviders, refreshingModels, lastProvidersRefreshedAt, lastModelsRefreshedAt,
       providerRefreshError, modelRefreshError, providerSearch, setProviderSearch, expandedCatalogProviderID,
       setExpandedCatalogProviderID, discoveringModels, discoveredModelCount, discoveryError, loadingProviderInfo, providerInfoRetry,
       providerInfoBusy, providerInfoIssues, providerInfoFeedbackVisible, providerScope, handleRefreshCatalog,
-      retryProviderInfo, handleRefreshModels, handleTest, handleAuth, handleDisconnect, startAdd, startEdit,
+      retryProviderInfo, handleRefreshModels, handleTest, handleAuth, handleDisconnect, handleAllowProvider, startAdd, startEdit,
       formProviderId, handleDiscoverModels, handleSave, apiKeyPlaceholder, apiKeyInput, setApiKeyInput,
       closeProviderForm: (restoreFocus = false) => void draftGuard.request(() => closeProviderForm(restoreFocus)),
     },

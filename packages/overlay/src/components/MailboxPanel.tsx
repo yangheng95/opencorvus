@@ -5,7 +5,7 @@ import { appStore } from "../store/app"
 import { detailStamp, relativeTime } from "../utils/time"
 import { localeTag, t } from "../utils/i18n"
 import { isPlainEscapeKey, resolveClearableSearchEscape } from "../utils/keyboard"
-import { mailboxPresentation } from "../utils/mailbox-presentation"
+import { formatMailboxToolbarSummary, mailboxPresentation } from "../utils/mailbox-presentation"
 import { renderMarkdown } from "../utils/markdown"
 import { Avatar } from "./Avatar"
 import { Icon } from "./ui/Icon"
@@ -150,11 +150,14 @@ export function MailboxPanel(props: MailboxPanelProps) {
                 onChange={setVisibleMessagesSelected}
               />
               <span class="mailbox-panel__subtitle" data-ui="mailbox-summary">
-                {selectedCount() > 0
-                  ? t("mailbox.selected_count", { count: selectedCount().toLocaleString(localeTag()) })
-                  : counts().unread > 0
-                    ? t("mailbox.unread_count", { count: counts().unread.toLocaleString(localeTag()) })
-                    : t("mailbox.caught_up")}
+                {formatMailboxToolbarSummary({
+                  view: view(),
+                  selectedCount: selectedCount(),
+                  unreadCount: counts().unread,
+                  archivedCount: counts().archived,
+                  formatCount: (count) => count.toLocaleString(localeTag()),
+                  translate: t,
+                })}
               </span>
             </div>
             <div class="mailbox-panel__actions">

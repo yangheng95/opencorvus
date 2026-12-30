@@ -400,7 +400,7 @@ export function createSkillController(scope: ResourceScope) {
     const policy = form.skillForm.policy
     const owns = () => skillScope() === owner
     if (!directory) {
-      setPanelNotice("workspace.no_directory", { tone: "warning" })
+      setPanelNotice("workspace.no_directory", { tone: "warning", origin: "skill-drop" })
       return
     }
     let startedLoading = false
@@ -439,11 +439,16 @@ export function createSkillController(scope: ResourceScope) {
       if (imported) retireSkillInventory(owner)
       if (!imported || !owns()) return
       const installedNames = imported.names?.length ? imported.names.join(", ") : imported.name
-      setPanelNotice("skill.drop_success", { vars: () => ({ name: installedNames }), tone: "success" })
+      setPanelNotice("skill.drop_success", {
+        vars: () => ({ name: installedNames }),
+        tone: "success",
+        origin: "skill-drop",
+        directory,
+      })
       await refreshSkillLibrary(directory)
       if (owns()) notifyResourceChange()
     } catch (e) {
-      if (owns()) reportSkillImportFailure(e, directory)
+      if (owns()) reportSkillImportFailure(e, directory, "skill-drop")
     } finally {
       if (owns()) {
         setSkillDragActive(false)

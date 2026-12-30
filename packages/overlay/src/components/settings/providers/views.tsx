@@ -32,10 +32,11 @@ export function ProvidersView(props: { controller: ProvidersController }) {
   const view = createProviderViewModel(controller)
   const { elements, ApiKeyEditor, providerNavigation } = view
   const {
-    saving, showAdd, testing, testResults, authing, disconnecting, deletingProviders, formError,
+    saving, showAdd, testing, testResults, authing, disconnecting, deletingProviders, allowingProviders, formError,
     providerRefreshError, modelRefreshError, providerSearch, expandedCatalogProviderID,
     setExpandedCatalogProviderID, loadingProviderInfo, providerInfoRetry, providerInfoBusy, providerInfoIssues,
     providerInfoFeedbackVisible, providerScope, retryProviderInfo, handleTest, handleAuth, handleDisconnect,
+    handleAllowProvider,
     startEdit, handleDelete, providerEntries, catalogEntries, filteredDiscoveryItems, totalDiscoveryCount,
     hasProviderSearch,
   } = controller
@@ -361,9 +362,11 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                 {(providerID) => (
                   <Show when={providerEntries().get(providerID)}>
                     {(row) => {
-                      const displayStatus = () => customProviderDisplayStatus(row().status, testResults().get(providerID))
+                      const displayStatus = () =>
+                        customProviderDisplayStatus(row().status, testResults().get(providerID), row().policyExclusion)
                       const effectiveTone = () => displayStatus()?.tone ?? "neutral"
                       const effectiveStatusText = () => displayStatus()?.label ?? ""
+                      const policyExclusion = () => row().policyExclusion
                       return (
                       <SettingsRow
                         class="provider-settings-row provider-custom-row"
@@ -462,9 +465,17 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                             size="md"
                             tone="neutral"
                             onClick={() => void handleTest(providerID)}
-                            disabled={testing().has(providerID)}
+                            disabled={testing().has(providerID) || Boolean(policyExclusion())}
                             aria-busy={testing().has(providerID) || undefined}
-                            title={`${t("provider.test.button_title")} (${providerID})`}
+                            title={
+                              policyExclusion()
+                                ? t(
+                                    policyExclusion()!.kind === "allowlist"
+                                      ? "provider.policy.allowlist_test_blocked"
+                                      : "provider.test.provider_disabled",
+                                  )
+                                : `${t("provider.test.button_title")} (${providerID})`
+                            }
                             aria-label={`${t("provider.test.button")} (${providerID})`}
                             data-testid={`provider-test-${providerID}`}
                           >
@@ -528,7 +539,46 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                         >
                           <ApiKeyEditor providerId={providerID} />
                         </div>
-                        <Show when={!testResults().get(providerID)?.targetModelID && testResults().get(providerID)}>
+                        <Show when={policyExclusion()}>
+                          {(exclusion) => {
+                            const current = exclusion()
+                            return (
+                              <Feedback
+                                tone="warning"
+                                class="provider-policy-feedback"
+                                data-ui="provider-policy-exclusion"
+                                actions={
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    tone="neutral"
+                                    disabled={allowingProviders().has(providerID) || saving()}
+                                    aria-busy={allowingProviders().has(providerID) || undefined}
+                                    data-testid={`provider-allow-${providerID}`}
+                                    onClick={() => void handleAllowProvider(providerID)}
+                                  >
+                                    {allowingProviders().has(providerID)
+                                      ? t("common.saving")
+                                      : t(
+                                          current.kind === "allowlist"
+                                            ? "provider.policy.allow_action"
+                                            : "provider.policy.enable_action",
+                                        )}
+                                  </Button>
+                                }
+                              >
+                                {current.kind === "allowlist"
+                                  ? t("provider.policy.excluded_by_allowlist", {
+                                      id: providerID,
+                                      allowed: current.allowedProviders.join(", ") || "—",
+                                    })
+                                  : t("provider.policy.excluded_by_disabled_list", { id: providerID })}
+                              </Feedback>
+                            )
+                          }}
+                        </Show>
+                        <Show when={!policyExclusion() && !testResults().get(providerID)?.targetModelID && testResults().get(providerID)}>
                           {(result) => <ConnectionFeedback observation={result()} />}
                         </Show>
                         <Show when={row().modelSummaryText}>

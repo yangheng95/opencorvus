@@ -13,7 +13,7 @@ export interface ResourceNotice {
   vars?: () => Record<string, string>
   tone: "success" | "error" | "warning"
   details?: string
-  origin: "panel" | "skill-install" | "mcp-add"
+  origin: "panel" | "skill-install" | "skill-drop" | "mcp-add"
   refreshIssues?: string[]
   directory?: string
 }

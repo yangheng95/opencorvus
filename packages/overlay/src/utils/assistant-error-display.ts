@@ -1,6 +1,18 @@
 import { localeTag, t } from "./i18n"
 
-const PROVIDER_HTTP_ERROR_PATTERN = /^Provider\s+([^\s:]+)\s+returned\s+HTTP\s+(\d{3})(?::\s*([\s\S]*))?$/
+const PROVIDER_HTTP_ERROR_PATTERN = /^(?:APIError:\s*)?Provider\s+([^\s:]+)\s+returned\s+HTTP\s+(\d{3})(?::\s*([\s\S]*))?$/
+
+export function parseProviderHttpErrorMessage(
+  message: string,
+): { provider: string; status: string; detail: string } | undefined {
+  const match = PROVIDER_HTTP_ERROR_PATTERN.exec(message.trim())
+  if (!match) return undefined
+  return {
+    provider: match[1]!,
+    status: match[2]!,
+    detail: (match[3] ?? "").trim(),
+  }
+}
 
 /** Read the canonical error diagnostic; original text remains available for copy and details. */
 export function assistantFailureDisplay(reason: string, details?: string): { titleKey?: string; reason: string } {
@@ -16,15 +28,16 @@ export function assistantFailureDisplay(reason: string, details?: string): { tit
   const data = error.data
   if (!("message" in data) || typeof data.message !== "string") return { reason }
   if (error.name === "APIError") {
-    const match = PROVIDER_HTTP_ERROR_PATTERN.exec(data.message.trim())
-    if (match) {
-      const provider = match[1]!
-      const status = match[2]!
-      const detail = (match[3] ?? "").trim()
+    const parsed = parseProviderHttpErrorMessage(data.message)
+    if (parsed) {
       return {
-        reason: detail
-          ? t("card.provider_http_error_with_detail", { provider, status, detail })
-          : t("card.provider_http_error", { provider, status }),
+        reason: parsed.detail
+          ? t("card.provider_http_error_with_detail", {
+              provider: parsed.provider,
+              status: parsed.status,
+              detail: parsed.detail,
+            })
+          : t("card.provider_http_error", { provider: parsed.provider, status: parsed.status }),
       }
     }
     return { reason }

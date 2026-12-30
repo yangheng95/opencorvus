@@ -74,7 +74,7 @@ export function createResourceScope(props: ResourceProps, mode: ExtensionPanelMo
   const [showAddMcp, setShowAddMcp] = createSignal(false)
   function noticeLocation(): ResourceNotice["origin"] {
     const origin = notice()?.origin
-    if (origin === "skill-install") return origin
+    if (origin === "skill-install" || origin === "skill-drop") return origin
     if (origin === "mcp-add" && showAddMcp()) return origin
     return "panel"
   }

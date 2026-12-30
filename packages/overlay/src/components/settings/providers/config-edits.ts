@@ -26,3 +26,19 @@ export function removeDisabledProvider(cfg: EditableConfig, providerId: string):
   cfg.disabled_providers = cfg.disabled_providers.filter((id: unknown) => id !== providerId)
   if (cfg.disabled_providers.length === 0) delete cfg.disabled_providers
 }
+
+export function allowProviderInConfig(
+  cfg: EditableConfig,
+  providerId: string,
+  effectiveAllowedProviders?: readonly string[],
+): void {
+  removeDisabledProvider(cfg, providerId)
+  if (Array.isArray(cfg.enabled_providers)) {
+    const existing = cfg.enabled_providers.filter((id: unknown): id is string => typeof id === "string")
+    if (!existing.includes(providerId)) cfg.enabled_providers = [...existing, providerId]
+    return
+  }
+  if (effectiveAllowedProviders && effectiveAllowedProviders.length > 0 && !effectiveAllowedProviders.includes(providerId)) {
+    cfg.enabled_providers = [...new Set([...effectiveAllowedProviders, providerId])]
+  }
+}

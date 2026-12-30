@@ -148,6 +148,8 @@ export function createFileEditorPaneController(props: FileEditorPaneProps) {
       get activeTargetIdentity() { return preview.refs.activeTargetIdentity },
       get markdownOutlineTrigger() { return preview.refs.markdownOutlineTrigger },
       set markdownOutlineTrigger(value: typeof preview.refs.markdownOutlineTrigger) { preview.refs.markdownOutlineTrigger = value },
+      get expandTrigger() { return preview.refs.expandTrigger },
+      set expandTrigger(value: typeof preview.refs.expandTrigger) { preview.refs.expandTrigger = value },
       get moreActionsTrigger() { return preview.refs.moreActionsTrigger },
       set moreActionsTrigger(value: typeof preview.refs.moreActionsTrigger) { preview.refs.moreActionsTrigger = value },
       get loadRetryButton() { return preview.refs.loadRetryButton },

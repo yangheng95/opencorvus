@@ -446,7 +446,7 @@
 
 .automation-metadata-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(170px * var(--ui-scale))), 1fr));
   gap: 0;
   overflow: hidden;
   border: var(--oc-border-width) solid var(--border);
@@ -466,23 +466,19 @@
     0 calc(-1 * var(--oc-border-width)) 0 0 var(--border);
 }
 
-.automation-metadata-grid > div:last-child:nth-child(3n + 1) {
-  grid-column: 1 / -1;
-}
-
 .automation-metadata-grid span {
   color: var(--text-muted);
   font-size: var(--ui-font-caption);
 }
 
 .automation-metadata-grid strong {
-  overflow: hidden;
   color: var(--text-strong);
   font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-medium);
   font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: var(--ui-line-height-normal);
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .automation-metadata-grid .automation-detail-next-run,

@@ -216,9 +216,18 @@ export function renderFileEditorHeader(controller: FileEditorPaneController) {
             </Button>
           </Show>
           <Show when={officeSource() || pdfSource()}>
-            <Button type="button" variant="ghost" size="icon" tone="neutral"
-              title={expandLabel()} aria-label={expandLabel()} aria-expanded={expanded()}
-              onClick={() => expanded() ? closeArtifactWorkspace(refs.readerFrame) : openArtifactWorkspace(refs.readerFrame)}>
+            <Button
+              ref={(element) => { refs.expandTrigger = element }}
+              type="button"
+              variant="ghost"
+              size="icon"
+              tone="neutral"
+              data-ui="file-editor-expand"
+              title={expandLabel()}
+              aria-label={expandLabel()}
+              aria-expanded={expanded()}
+              onClick={() => expanded() ? closeArtifactWorkspace(refs.readerFrame) : openArtifactWorkspace(refs.readerFrame)}
+            >
               <Icon name={expanded() ? "restore" : "maximize"} size="compact" />
             </Button>
           </Show>

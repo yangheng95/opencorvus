@@ -23,9 +23,15 @@ export interface SessionRewindFileOperation {
   operation: "delete" | "restore" | "recreate"
 }
 
+export interface SessionRewindSkippedFile {
+  path: string
+  reason: "external_change" | "backup_incomplete"
+}
+
 export interface SessionRewindResult {
   previewToken: string
   completeness?: "complete" | "partial"
+  coverageIncomplete?: boolean
   evictedCount?: number
   sessionID: string
   targetMessageID: string
@@ -35,6 +41,7 @@ export interface SessionRewindResult {
   affectedFiles: string[]
   affectedFileOperations?: SessionRewindFileOperation[]
   skippedFiles?: string[]
+  skippedFileDetails?: SessionRewindSkippedFile[]
   uncheckpointedFiles?: string[]
   filesReverted: boolean
   forkedSession?: {
@@ -219,14 +226,36 @@ export function resolveSessionTurnRewindTarget(
 export function formatSessionRewindPreviewMessage(
   preview: Pick<
     SessionRewindResult,
-    "messagesAfterTarget" | "patchCount" | "checkpointCount" | "affectedFiles" | "affectedFileOperations" | "skippedFiles" | "completeness" | "evictedCount" | "uncheckpointedFiles"
+    | "messagesAfterTarget"
+    | "patchCount"
+    | "checkpointCount"
+    | "affectedFiles"
+    | "affectedFileOperations"
+    | "skippedFiles"
+    | "skippedFileDetails"
+    | "completeness"
+    | "coverageIncomplete"
+    | "evictedCount"
+    | "uncheckpointedFiles"
   >,
   translate: typeof t = t,
 ): string {
   const checkpoints = preview.checkpointCount ?? preview.patchCount
   const skippedSet = new Set(preview.skippedFiles ?? [])
   const skippedList = preview.skippedFiles ?? []
+  const skipReasonByPath = new Map(
+    (preview.skippedFileDetails ?? []).map((entry) => [entry.path, entry.reason] as const),
+  )
   const restorableFiles = preview.affectedFiles.filter((file) => !skippedSet.has(file))
+  const hasExternalChangeSkip = skippedList.some((file) => skipReasonByPath.get(file) === "external_change")
+  const hasBackupIncompleteSkip = skippedList.some((file) => skipReasonByPath.get(file) === "backup_incomplete")
+  const hasEvicted = (preview.evictedCount ?? 0) > 0
+  const uncheckpointed = preview.uncheckpointedFiles ?? []
+  const hasCoverageGap =
+    preview.coverageIncomplete !== undefined
+      ? preview.coverageIncomplete || hasEvicted || uncheckpointed.length > 0 || hasBackupIncompleteSkip
+      : preview.completeness === "partial" &&
+        (!hasExternalChangeSkip || hasEvicted || uncheckpointed.length > 0 || hasBackupIncompleteSkip)
   const fixEnglishCountGrammar = (text: string) => {
     let result = text
     if (preview.messagesAfterTarget === 1) result = result.replace(/\b1 later messages\b/g, "1 later message")
@@ -235,29 +264,46 @@ export function formatSessionRewindPreviewMessage(
     result = result.replace(/(\d[\d,]*) workspace file\(s\)/g, "$1 workspace files")
     return result
   }
-  const skippedLabel = translate("tool.skipped")
+  const skippedLabelFor = (file: string) => {
+    const reason = skipReasonByPath.get(file)
+    if (reason === "external_change") return translate("rewind.turn.skipped_external_change")
+    if (reason === "backup_incomplete") return translate("rewind.turn.skipped_backup_incomplete")
+    return translate("tool.skipped")
+  }
   const partialWarningLines: string[] = []
   if (skippedList.length > 0) {
     const visibleSkipped = skippedList.slice(0, 10)
     const extraSkipped = skippedList.length - visibleSkipped.length
-    partialWarningLines.push(...visibleSkipped.map((file) => `• ${file} (${skippedLabel})`))
+    partialWarningLines.push(...visibleSkipped.map((file) => `• ${file} (${skippedLabelFor(file)})`))
     if (extraSkipped > 0) {
       partialWarningLines.push(
         translate("rewind.turn.summary_more_files", { count: formatNumber(extraSkipped) }),
       )
     }
   }
-  if (preview.completeness === "partial") {
+  if (hasExternalChangeSkip) {
     partialWarningLines.push(
-      (preview.evictedCount ?? 0) > 0
+      translate(
+        restorableFiles.length > 0
+          ? "rewind.turn.external_change_warning_restore"
+          : "rewind.turn.external_change_warning_fork_only",
+      ),
+    )
+  }
+  if (hasCoverageGap) {
+    partialWarningLines.push(
+      hasEvicted
         ? translate("rewind.turn.partial_warning_evicted", {
             count: formatNumber(preview.evictedCount ?? 0),
           })
         : restorableFiles.length === 0 && skippedList.length === 0
           ? translate("rewind.turn.partial_warning_untracked")
-          : translate("rewind.turn.partial_warning"),
+          : translate(
+              restorableFiles.length > 0
+                ? "rewind.turn.partial_warning"
+                : "rewind.turn.partial_warning_fork_only",
+            ),
     )
-    const uncheckpointed = preview.uncheckpointedFiles ?? []
     if (uncheckpointed.length > 0) {
       const visibleUncheckpointed = uncheckpointed.slice(0, 10)
       const extraUncheckpointed = uncheckpointed.length - visibleUncheckpointed.length
@@ -306,9 +352,11 @@ export function formatSessionRewindPreviewMessage(
     return appendWarning(
       fixEnglishCountGrammar(
         translate(
-          preview.completeness === "partial"
-            ? "rewind.turn.summary_no_checkpointed_files"
-            : "rewind.turn.summary_no_files",
+          hasExternalChangeSkip && !hasCoverageGap
+            ? "rewind.turn.summary_no_restorable_external_change"
+            : preview.completeness === "partial"
+              ? "rewind.turn.summary_no_checkpointed_files"
+              : "rewind.turn.summary_no_files",
           {
             messages: formatNumber(preview.messagesAfterTarget),
           },

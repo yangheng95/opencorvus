@@ -150,6 +150,7 @@ export function InstalledSkills(input: { model: SkillModel }) {
               <span>{t("skill.drop_hint")}</span>
             </span>
           </div>
+          <PanelFeedback model={input.model} location="skill-drop" />
 
           {/* Add Skill inline form */}
           <Show when={showAddSkill()}>

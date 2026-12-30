@@ -121,6 +121,7 @@ export interface ProvidersController extends ProviderFields {
   disconnecting: Accessor<ReadonlySet<string>>
   savingKey: Accessor<ReadonlySet<string>>
   deletingProviders: Accessor<ReadonlySet<string>>
+  allowingProviders: Accessor<ReadonlySet<string>>
   formError: Accessor<ProviderFeedback[] | null>
   refreshingProviders: Accessor<boolean>
   refreshingModels: Accessor<boolean>
@@ -157,6 +158,7 @@ export interface ProvidersController extends ProviderFields {
   apiKeyInput: (id: string) => string
   setApiKeyInput: (id: string, value: string) => void
   handleSaveApiKey: (providerId: string) => Promise<void>
+  handleAllowProvider: (providerId: string) => Promise<void>
   handleDelete: (id: string) => Promise<void>
   closeProviderForm: (restoreFocus?: boolean) => void
 
@@ -188,6 +190,27 @@ function isCustomProviderConfig(value: ProviderConfig): value is CustomProvider 
     (typeof value.api === "string" ||
       (value.models && typeof value.models === "object" && !Array.isArray(value.models)))
   )
+}
+
+export type ProviderPolicyExclusion =
+  | { kind: "disabled_list" }
+  | { kind: "allowlist"; allowedProviders: string[] }
+
+export function providerPolicyExclusion(
+  providerID: string,
+  config: { disabled_providers?: unknown; enabled_providers?: unknown } | null | undefined = appStore.config,
+): ProviderPolicyExclusion | null {
+  if (!config || typeof config !== "object") return null
+  if (Array.isArray(config.disabled_providers) && config.disabled_providers.includes(providerID)) {
+    return { kind: "disabled_list" }
+  }
+  if (Array.isArray(config.enabled_providers)) {
+    const allowed = config.enabled_providers.filter((id): id is string => typeof id === "string")
+    if (!allowed.includes(providerID)) {
+      return { kind: "allowlist", allowedProviders: allowed }
+    }
+  }
+  return null
 }
 
 function disabledProviderIds(): Set<string> {
@@ -248,8 +271,13 @@ export function customProviderEntries(configuredProviderIDs: ReadonlySet<string>
   return Object.entries(configProviders()).map(([id, provider]) => {
     const entry = providerEntry(id)
     const modelIssue = modelListIssue(id)
+    const policyExclusion = providerPolicyExclusion(id)
+    const configuredModelIds =
+      provider.models && typeof provider.models === "object" && !Array.isArray(provider.models)
+        ? Object.keys(provider.models)
+        : []
     const modelsKnown = hasKnownCustomProviderModels(entry, id, appStore.providerLoadIssues)
-    const modelIds = modelsKnown ? modelsForProvider(id) : []
+    const modelIds = modelsKnown ? modelsForProvider(id) : policyExclusion ? configuredModelIds : []
     const canAuthenticate = providerAuthMethods(id).length > 0
     const canDisconnect =
       providerApiKeyConfigured(id) === true ||
@@ -271,16 +299,23 @@ export function customProviderEntries(configuredProviderIDs: ReadonlySet<string>
       protocolLabel,
       envText: provider.env?.join(", ") || "",
       modelIds,
-      modelSearchTerms: modelsKnown ? providerModelSearchTerms(id) : [],
-      modelCountText: modelsKnown ? tc("provider.models.count", modelIds.length) : "—",
-      modelSummaryText: modelsKnown
-        ? modelIds.slice(0, VISIBLE_MODEL_SUMMARY_LIMIT).join(", ")
-        : t(modelIssue ? "provider.models.unavailable"
-          : appStore.providerCatalog ? "provider.models.catalog_entry_missing" : "common.loading"),
+      modelSearchTerms: modelsKnown ? providerModelSearchTerms(id) : policyExclusion ? configuredModelIds : [],
+      modelCountText: modelsKnown || policyExclusion ? tc("provider.models.count", modelIds.length) : "—",
+      modelSummaryText:
+        modelsKnown || policyExclusion
+          ? modelIds.slice(0, VISIBLE_MODEL_SUMMARY_LIMIT).join(", ")
+          : t(
+              modelIssue
+                ? "provider.models.unavailable"
+                : appStore.providerCatalog
+                  ? "provider.models.catalog_entry_missing"
+                  : "common.loading",
+            ),
       modelOverflowText,
       configurationText: configuredProviderIDs.has(id) ? t("llm.status.configured") : "",
       canAuthenticate,
       canDisconnect,
+      policyExclusion,
       status,
       statusText,
     }
@@ -328,22 +363,27 @@ export function catalogProviderEntries(configuredProviderIDs: ReadonlySet<string
 export function customProviderDisplayStatus(
   rawStatus: ProviderStatusInfo | null | undefined,
   observation?: ProviderTestObservation,
+  policyExclusion?: ProviderPolicyExclusion | null,
+  translate: typeof t = t,
 ): { tone: BadgeTone; label: string } | null {
+  if (policyExclusion) {
+    return { tone: "neutral", label: translate("channel.status.disabled") }
+  }
   if (observation && !observation.targetModelID) {
     const result = connectionResult(observation)
     if (result?.code === "provider_disabled") {
-      return { tone: "neutral", label: t("channel.status.disabled") }
+      return { tone: "neutral", label: translate("channel.status.disabled") }
     }
     if (observation.kind === "error" || result?.ok === false) {
-      return { tone: "bad", label: t("provider.test.failed") }
+      return { tone: "bad", label: translate("provider.test.failed") }
     }
     if (result?.ok === true) {
-      return { tone: "ok", label: t("llm.status.verified") }
+      return { tone: "ok", label: translate("llm.status.verified") }
     }
   }
   if (!rawStatus) return null
   if (rawStatus.tone === "active" || rawStatus.tone === "ready") {
-    return { tone: "neutral", label: t("llm.status.configured_untested") }
+    return { tone: "neutral", label: translate("llm.status.configured_untested") }
   }
   return {
     tone: providerStatusTone(rawStatus.tone),

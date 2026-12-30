@@ -35,6 +35,7 @@ export function createPreviewNavigation(props: FileEditorPaneProps, state: Retur
   let activeTargetIdentity = ""
   let downloadController: AbortController | undefined
   let markdownOutlineTrigger: HTMLButtonElement | undefined
+  let expandTrigger: HTMLButtonElement | undefined
   let moreActionsTrigger: HTMLButtonElement | undefined
   let loadRetryButton: HTMLButtonElement | undefined
   let binaryDownloadButton: HTMLButtonElement | undefined
@@ -53,10 +54,16 @@ export function createPreviewNavigation(props: FileEditorPaneProps, state: Retur
       closeArtifactWorkspace(readerFrame)
       requestAnimationFrame(() => {
         if (!readerFrame.isConnected) return
-        const active = readerFrame.ownerDocument.activeElement
-        if (active && readerFrame.contains(active)) {
-          const trigger = readerFrame.querySelector<HTMLElement>('[data-ui="file-editor-expand"]')
-          if (trigger?.isConnected) trigger.focus({ preventScroll: true })
+        const doc = readerFrame.ownerDocument
+        const active = doc.activeElement
+        const lostOrInside = !active || active === doc.body || active === doc.documentElement || readerFrame.contains(active)
+        if (lostOrInside) {
+          const trigger = expandTrigger?.isConnected
+            ? expandTrigger
+            : readerFrame.querySelector<HTMLElement>('[data-ui="file-editor-expand"]')
+          if (trigger?.isConnected && !trigger.matches(':disabled, [aria-disabled="true"]')) {
+            trigger.focus({ preventScroll: true })
+          }
         }
       })
     }
@@ -349,6 +356,8 @@ export function createPreviewNavigation(props: FileEditorPaneProps, state: Retur
     get activeTargetIdentity() { return activeTargetIdentity },
     get markdownOutlineTrigger() { return markdownOutlineTrigger },
     set markdownOutlineTrigger(value: typeof markdownOutlineTrigger) { markdownOutlineTrigger = value },
+    get expandTrigger() { return expandTrigger },
+    set expandTrigger(value: typeof expandTrigger) { expandTrigger = value },
     get moreActionsTrigger() { return moreActionsTrigger },
     set moreActionsTrigger(value: typeof moreActionsTrigger) { moreActionsTrigger = value },
     get loadRetryButton() { return loadRetryButton },

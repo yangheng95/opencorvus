@@ -1,6 +1,7 @@
 import { markdownPreviewText } from "@opencorvus-ai/util/markdown-preview"
-import type { MailboxItem } from "../services/mailbox"
+import type { MailboxItem, MailboxView } from "../services/mailbox"
 import { matchesSearchTerms } from "../services/text-search"
+import { parseProviderHttpErrorMessage } from "./assistant-error-display"
 import type { LocalizedFeedback } from "./i18n"
 
 const sourceKeys = new Map([
@@ -37,6 +38,13 @@ function systemSummary(item: MailboxContent): LocalizedFeedback | undefined {
       return { key: "mailbox.task_settled_summary", vars: { title: item.taskTitle } }
     case "task.infrastructure.failed":
       return { key: "common.error" }
+    case "session.error": {
+      const parsed = parseProviderHttpErrorMessage(item.body)
+      if (parsed) {
+        return { key: "card.provider_http_error", vars: { provider: parsed.provider, status: parsed.status } }
+      }
+      return { key: "common.error" }
+    }
     case "interaction.requested":
       switch (item.sourceAgentID) {
         case "interaction.permission":
@@ -109,11 +117,32 @@ const MAILBOX_CATEGORY_KEYS = [
 const MAILBOX_SYSTEM_SUMMARY_KEYS = [
   "mailbox.task_settled_summary",
   "common.error",
+  "card.provider_http_error",
   "mailbox.permission_requested_summary",
   "interaction.icon.permission",
   "interaction.icon.question",
   "mailbox.activity_reconciliation_summary",
 ] as const
+
+export function formatMailboxToolbarSummary(input: {
+  view: MailboxView
+  selectedCount: number
+  unreadCount: number
+  archivedCount: number
+  formatCount: (count: number) => string
+  translate: (key: string, vars?: Record<string, string | number>) => string
+}): string {
+  if (input.selectedCount > 0) {
+    return input.translate("mailbox.selected_count", { count: input.formatCount(input.selectedCount) })
+  }
+  if (input.view === "archived") {
+    return input.translate("mailbox.archived_count", { count: input.formatCount(input.archivedCount) })
+  }
+  if (input.unreadCount > 0) {
+    return input.translate("mailbox.inbox_unread_count", { count: input.formatCount(input.unreadCount) })
+  }
+  return input.translate("mailbox.inbox_caught_up")
+}
 
 function isAsciiTerm(term: string): boolean {
   return /^[\x20-\x7e]+$/.test(term)
