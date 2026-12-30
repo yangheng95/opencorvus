@@ -219,7 +219,20 @@ export function renderDockOverflow(controller: DockController, props: RightDockP
                           aria-label={t("right_dock.close_tab", { tab: label() })}
                           onClick={(event: MouseEvent) => {
                             event.stopPropagation()
-                            void closeTab(tab.id)
+                            void Promise.resolve(closeTab(tab.id)).then(() => {
+                              requestAnimationFrame(() => {
+                                if (!bindings.tabSwitcherInputEl?.isConnected) return
+                                const active = document.activeElement
+                                if (active && active !== document.body && active !== document.documentElement) return
+                                const menu = bindings.tabSwitcherInputEl.closest<HTMLElement>('[data-ui="right-dock-overflow-menu"]')
+                                const firstItem = menu?.querySelector<HTMLElement>('.right-dock-overflow-close:enabled')
+                                if (firstItem?.isConnected) {
+                                  firstItem.focus({ preventScroll: true })
+                                } else {
+                                  focusTabSwitcherFilter()
+                                }
+                              })
+                            })
                           }}
                         >
                           <Icon name="close" size="compact" />

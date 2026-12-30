@@ -413,8 +413,6 @@ export function createMcpOperations(
           kind: "warning", openingGuard: current,
         })
         if (!result.confirmed || !current() || currentDraft() !== previous) return
-      } else if (previous) {
-        draft.discard(previous)
       }
       setLoading(true)
       setNotice(undefined)

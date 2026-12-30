@@ -27,7 +27,7 @@ export default function ReleaseNotesPanel() {
   const date = (entry: ChangelogEntry) => dateFormatter().format(new Date(`${entry.date}T00:00:00Z`))
   const [selected, setSelected] = createSignal<ChangelogEntry | null>(installed)
   const [query, setQuery] = createSignal("")
-  const queryTerms = createMemo(() => splitSearchTerms(query()))
+  const queryTerms = createMemo(() => splitSearchTerms(query().trim().replace(/^v(?=\d)/i, "")))
   const metadata = (entry: ChangelogEntry) => [entry.displayVersion, entry.version, entry.date, date(entry)]
   const filteredHistory = createMemo(() => filterAndRankReleaseNotes(history, query(), metadata, markdown))
   let panel: HTMLDivElement | undefined

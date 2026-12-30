@@ -59,13 +59,21 @@ export function openArtifactSpace(intent?: ArtifactSpaceNavigationIntent): void 
     if (rsiDockExpanded()) setRsiDockExpanded(false)
     setPrimaryWorkspaceSurface("space")
   })
-  queueMicrotask(() => {
-    const title = document.getElementById("artifactSpaceTitle")
-    if (title && title.getClientRects().length > 0) {
-      title.focus()
-    } else {
-      const expandButton = document.querySelector<HTMLElement>('[data-ui="space-inspector-expand"]')
-      expandButton?.focus({ preventScroll: true })
+  requestAnimationFrame(() => {
+    const candidates = [
+      document.getElementById("artifactSpaceTitle"),
+      document.querySelector<HTMLElement>('[data-ui="space-inspector-expand"]'),
+      document.querySelector<HTMLElement>('[data-ui="space-inspector-close"]'),
+    ]
+    for (const candidate of candidates) {
+      if (
+        candidate?.isConnected &&
+        !("disabled" in candidate && (candidate as HTMLButtonElement).disabled) &&
+        candidate.getClientRects().length > 0
+      ) {
+        candidate.focus({ preventScroll: true })
+        return
+      }
     }
   })
 }

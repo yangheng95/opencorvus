@@ -208,9 +208,22 @@ export function createSideChatTranscript(
       },
     ),
   )
+  let lastRevealedPermissionID: string | undefined
   createEffect(() => {
     transcript()
-    interactions()
+    const currentInteractions = interactions()
+    const pendingPermission = currentInteractions.find((item) => item.type === "permission")
+    if (pendingPermission && pendingPermission.id !== lastRevealedPermissionID) {
+      lastRevealedPermissionID = pendingPermission.id
+      setTracking(false)
+      overflowObserver?.measure()
+      requestAnimationFrame(() => {
+        const card = scroll?.querySelector<HTMLElement>('[data-ui="interaction-card"][data-kind="permission"], .interaction-card')
+        card?.scrollIntoView({ block: "start", inline: "nearest" })
+      })
+      return
+    }
+    if (!pendingPermission) lastRevealedPermissionID = undefined
     follow?.contentChanged()
     overflowObserver?.measure()
   })

@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createResource, createSignal, on, onCleanup } from "solid-js"
+import { createEffect, createMemo, createResource, createSignal, on, onCleanup, untrack } from "solid-js"
 import { feedbackText, type LocalizedFeedback, localeTag, t, tc } from "../../utils/i18n"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
 import { onAuthChange } from "../../services/api-state"
@@ -214,8 +214,19 @@ export function createMarketModel() {
     }
   })
 
+  let lastMarketFilterKey = ""
+  let preservedMarketLimit = 12
+
   createEffect(() => {
-    marketSource()
+    const source = marketSource()
+    const filterKey = source ? `${source.directory}\0${source.query}\0${source.productPillar ?? ""}` : ""
+    const sameFilterRefresh = Boolean(filterKey && filterKey === lastMarketFilterKey)
+    if (sameFilterRefresh) {
+      preservedMarketLimit = Math.max(preservedMarketLimit, 12 + untrack(appendedEntries).length)
+    } else {
+      preservedMarketLimit = 12
+    }
+    lastMarketFilterKey = filterKey
     const active = document.activeElement
     if (
       active instanceof HTMLButtonElement &&
@@ -265,7 +276,7 @@ export function createMarketModel() {
         authority: source.authority,
         query: source.query,
         productPillar: source.productPillar,
-        limit: 12,
+        limit: preservedMarketLimit,
       })
       if (
         !disposed &&
@@ -349,6 +360,7 @@ export function createMarketModel() {
     const source = marketSource()
     const cursor = marketNextCursor()
     if (!source || !cursor || loadingMore()) return
+    const triggerEl = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setLoadingMore(true)
     try {
       const page = await loadExpertSquadMarket(source.directory, {
@@ -359,8 +371,23 @@ export function createMarketModel() {
         limit: 12,
       })
       if (disposed || marketSource() !== source || !isApiAuthorityCurrent(source.authority)) return
+      const firstAdded = page.entries[0]
       setAppendedEntries((prev) => [...prev, ...page.entries])
       setAppendedCursor(page.next_cursor ?? null)
+      if (firstAdded) {
+        requestAnimationFrame(() => {
+          if (disposed || marketSource() !== source) return
+          const active = document.activeElement
+          const stillOnTrigger =
+            !active || active === document.body || active === document.documentElement || active === triggerEl
+          if (!stillOnTrigger) return
+          const target = galleryTarget(firstAdded)
+          if (target?.isConnected) {
+            target.scrollIntoView({ block: "nearest", inline: "nearest" })
+            target.focus({ preventScroll: true })
+          }
+        })
+      }
     } catch (caught) {
       if (!disposed && marketSource() === source && isApiAuthorityCurrent(source.authority)) {
         setError({ feedback: { cause: caught } })

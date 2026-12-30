@@ -1,7 +1,4 @@
 .archive-feedback-sticky {
-  position: sticky;
-  top: 0;
-  z-index: var(--ui-z-raised);
   background: var(--surface);
   padding-block: var(--ui-gap-xs);
 }

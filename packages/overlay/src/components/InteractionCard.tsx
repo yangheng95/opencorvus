@@ -220,6 +220,7 @@ export function InteractionCard(props: InteractionCardProps) {
       }
       if (shouldRestoreComposer && stillSameSelection) {
         const submittedCard = cardElement
+        const owningSideChat = submittedCard?.closest<HTMLElement>(".side-chat-panel") ?? null
         requestAnimationFrame(() => {
           if (
             !isApiAuthorityCurrent(authority) ||
@@ -238,7 +239,9 @@ export function InteractionCard(props: InteractionCardProps) {
           ) {
             return
           }
-          const composer = document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")
+          const composer = owningSideChat
+            ? owningSideChat.querySelector<HTMLTextAreaElement>("textarea")
+            : document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")
           if (
             composer?.isConnected &&
             !composer.disabled &&

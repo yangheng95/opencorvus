@@ -370,10 +370,23 @@ export function createMcpAddDraft(scope: Pick<ResourceScope, "selectedDirectory"
       )
       if (rowEdit?.isConnected) {
         rowEdit.focus({ preventScroll: true })
+        requestAnimationFrame(() => {
+          if (rowEdit.isConnected && document.activeElement === rowEdit) {
+            rowEdit.scrollIntoView({ block: "nearest", inline: "nearest" })
+          }
+        })
         return
       }
     }
-    if (refs.mcpAddTrigger?.isConnected) refs.mcpAddTrigger.focus({ preventScroll: true })
+    if (refs.mcpAddTrigger?.isConnected) {
+      const trigger = refs.mcpAddTrigger
+      trigger.focus({ preventScroll: true })
+      requestAnimationFrame(() => {
+        if (trigger.isConnected && document.activeElement === trigger) {
+          trigger.scrollIntoView({ block: "nearest", inline: "nearest" })
+        }
+      })
+    }
   }
 
   function collapseMcpAddForm() {
