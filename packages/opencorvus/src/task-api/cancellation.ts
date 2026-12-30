@@ -677,6 +677,20 @@ export function createTaskCancellationService(claimLifecycleLease: ClaimLifecycl
       })
       logConvergenceStage("session_cancellation_requested")
       convergenceOwner.assertActive()
+      // Unblock prompts waiting on pending questions or permissions before
+      // awaiting prompt-owner exit, especially when project deletion has
+      // closed ordinary re-entry and only projectDeletionAdmission can enter.
+      await Question.cancelPendingForSessions({
+        projectID: task.project_id,
+        sessionIDs: lifecycle.sessionIDs,
+        reason: cancellationOrigin.reason,
+        projectDeletionAdmission: options.projectDeletionAdmission,
+      })
+      convergenceOwner.assertActive()
+      await PermissionAuthority.cancelPendingForSessions(lifecycle.sessionIDs, cancellationOrigin.reason, "system", {
+        projectDeletionAdmission: options.projectDeletionAdmission,
+      })
+      convergenceOwner.assertActive()
       await assertSessionPromptSubtreeFinished({
         sessions: lifecycle.cancelledSessions,
         failures: lifecycle.cancellationFailures,

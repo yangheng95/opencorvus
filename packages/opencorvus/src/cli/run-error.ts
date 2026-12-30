@@ -1,17 +1,17 @@
 import { NamedError } from "@opencorvus-ai/util/error"
 import { executionFlags, executionValues } from "./run-options"
-import { commandNames, commands, jsonFlagSubcommands, sessionDeleteCommand } from "./command-info"
+import { cliOutputCapabilities, commandNames, commands, sessionDeleteCommand } from "./command-info"
 
 const explicit = new Set(["sandbox", "completion", ...Object.values(commands).map((c) => c.command.split(" ")[0])])
-const FORMAT_JSON_COMMANDS = new Set(["task", "mission", "ledger", "permission", "question", "export"])
-const DEFAULT_JSON_COMMANDS = new Set(["export"])
-const JSON_FLAG_COMMANDS = new Set(["fork", "resume", "config", "status", "doctor"])
+const FORMAT_JSON_COMMANDS = new Set<string>(cliOutputCapabilities.formatJsonCommands)
+const DEFAULT_JSON_COMMANDS = new Set<string>(cliOutputCapabilities.defaultJsonCommands)
+const JSON_FLAG_COMMANDS = new Set<string>(cliOutputCapabilities.jsonFlagCommands)
 const DB_NAMED_SUBCOMMANDS = new Set(["path", "doctor", "repair", "reset", "converge-project-identities"])
-const FORMAT_JSON_SUBCOMMANDS: Record<string, ReadonlySet<string>> = {
-  session: new Set(["list"]),
-}
+const FORMAT_JSON_SUBCOMMANDS: Record<string, ReadonlySet<string>> = Object.fromEntries(
+  Object.entries(cliOutputCapabilities.formatJsonSubcommands).map(([command, specs]) => [command, commandNames(specs)]),
+)
 const JSON_FLAG_SUBCOMMANDS: Record<string, ReadonlySet<string>> = Object.fromEntries(
-  Object.entries(jsonFlagSubcommands).map(([command, specs]) => [command, commandNames(specs)]),
+  Object.entries(cliOutputCapabilities.jsonFlagSubcommands).map(([command, specs]) => [command, commandNames(specs)]),
 )
 const SUBCOMMAND_VALUE_FLAGS = new Set([
   "--dir",
@@ -398,6 +398,19 @@ export function resolveDbOutputFormat(input: { format?: string; json?: boolean }
   return "tsv"
 }
 
+export function resolveTextOrJsonOutputFormat(input: { format?: string; json?: boolean }): "text" | "json" {
+  if (input.format !== undefined && input.json !== undefined) {
+    const expected = input.json ? "json" : "text"
+    if (input.format !== expected) {
+      throw new TypeError(
+        `Conflicting output format flags: --format ${input.format} cannot be combined with ${input.json ? "--json" : "--no-json"}`,
+      )
+    }
+  }
+  if (input.format === "json" || input.json === true) return "json"
+  return "text"
+}
+
 function stripSpans(args: string[], spans: readonly PrintFlagSpan[]): string[] {
   if (spans.length === 0) return args
   const out: string[] = []
@@ -429,6 +442,22 @@ export function executionInvocation(args: string[]) {
     try {
       effectiveJson =
         resolveDbOutputFormat({
+          format: formatCount === 1 ? format : undefined,
+          json: jsonCount === 1 ? json : undefined,
+        }) === "json"
+    } catch {
+      effectiveJson = sawFormatJson || sawJsonFlag
+    }
+  } else if (
+    command !== undefined &&
+    supportsFormatJson(command, subcommand) &&
+    supportsJsonFlag(command, subcommand) &&
+    formatCount <= 1 &&
+    jsonCount <= 1
+  ) {
+    try {
+      effectiveJson =
+        resolveTextOrJsonOutputFormat({
           format: formatCount === 1 ? format : undefined,
           json: jsonCount === 1 ? json : undefined,
         }) === "json"

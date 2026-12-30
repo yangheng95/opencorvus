@@ -72,6 +72,20 @@ export const jsonFlagSubcommands: Record<string, readonly MountedCommand[]> = {
   db: [{ command: "doctor" }, { command: "repair" }],
 }
 
+export const formatJsonSubcommands: Record<string, readonly MountedCommand[]> = {
+  session: [{ command: "list" }],
+  skill: [{ command: "list", aliases: ["ls"] }],
+}
+
+/** Single-source machine-output capability descriptor consumed by argument scanning and structured error reporting. */
+export const cliOutputCapabilities = {
+  formatJsonCommands: ["task", "mission", "ledger", "permission", "question", "export", "models", "stats"] as const,
+  defaultJsonCommands: ["export"] as const,
+  jsonFlagCommands: ["fork", "resume", "config", "status", "doctor", "models", "stats"] as const,
+  formatJsonSubcommands,
+  jsonFlagSubcommands,
+} as const
+
 type MountedCommand = { command?: string | readonly string[]; aliases?: string | readonly string[] }
 
 export function commandName(spec: string) {

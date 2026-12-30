@@ -18,6 +18,8 @@ export type ActiveInstanceInput<R> = {
   admission?: "identity" | "runtime"
   /** A periodic probe may treat process drain as an unavailable owner. */
   ifProcessClosing?: "decline"
+  /** A background timer or detached abort callback may treat project-deletion admission closure as unavailable. */
+  ifProjectClosing?: "decline"
   fn: () => R
   projectDeletionAdmission?: ProjectDeletionAdmission
 }

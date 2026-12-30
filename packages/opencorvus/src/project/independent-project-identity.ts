@@ -16,12 +16,18 @@ export async function runWithIndependentProjectIdentity<R>(input: {
   return await Database.runOutsideContext(() => runOutsideInstanceContext(() => Instance.provideProjectIdentity(input)))
 }
 
-/** Timers can outlive their original request and the start of process drain.
+/** Timers can outlive their original request and the start of process or project drain.
  * Only an active, independently leased identity may run a control scan. */
 export function projectControlReentry(directory: string) {
   return (fn: () => Promise<void>) =>
     Database.runOutsideContext(() =>
-      reenterActiveInstance({ directory, admission: "identity", ifProcessClosing: "decline", fn }),
+      reenterActiveInstance({
+        directory,
+        admission: "identity",
+        ifProcessClosing: "decline",
+        ifProjectClosing: "decline",
+        fn,
+      }),
     )
 }
 

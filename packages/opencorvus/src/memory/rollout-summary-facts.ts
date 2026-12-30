@@ -11,9 +11,10 @@ import {
 } from "./memory.sql"
 import { sanitizeConversationSearchText } from "./sanitize-text"
 import {
+  classifyMemorySearchQuery,
   memoryExcerptMarkers,
-  memoryFtsPhrases,
   memoryIndexTextV1,
+  memoryLiteralExcerpt,
   memorySourceExcerpt,
 } from "./search-text"
 
@@ -300,10 +301,59 @@ export function search(
 ): { query: string; results: RolloutSearchHit[] } {
   const sanitizedQuery = sanitizeConversationSearchText(input.query).trim()
   const limit = Math.max(1, Math.min(50, input.limit ?? 10))
-  if (!sanitizedQuery) return { query: "", results: [] }
-  const phrases = memoryFtsPhrases(sanitizedQuery, 32)
-  if (!phrases.length) return { query: sanitizedQuery, results: [] }
+  const plan = classifyMemorySearchQuery(sanitizedQuery, 32)
+  if (plan.kind === "empty") return { query: "", results: [] }
 
+  if (plan.kind === "literal") {
+    const candidates = Database.readSnapshot((db) => {
+      const summary = MemoryRolloutSummaryTable
+      return db
+        .select({
+          row: evidenceColumns,
+          score: sql<number>`round(
+            CASE WHEN fts.title GLOB ${plan.globPattern} THEN 0.75 ELSE 0.6 END
+            + min(0.15, ln(1.0 + ${summary.usage_count}) * 0.04), 4
+          )`.as("hit_score"),
+        })
+        .from(summary)
+        .innerJoin(
+          sql`memory_rollout_fts AS fts`,
+          sql`fts.session_id = ${summary.session_id} AND fts.project_id = ${summary.project_id}`,
+        )
+        .where(
+          and(
+            sql`(fts.content GLOB ${plan.globPattern} OR fts.title GLOB ${plan.globPattern})`,
+            visibleInProject(projectID),
+          ),
+        )
+        .orderBy(({ score }) => [desc(score), desc(summary.time_updated), asc(summary.session_id)])
+        .limit(limit)
+        .all()
+    })
+
+    const results: RolloutSearchHit[] = []
+    for (const { row, score } of candidates) {
+      const record = toListItem(row)
+      const body = buildRolloutFtsBody({ ...record, rolloutSummary: row.rollout_summary })
+      const bodyMatch = memoryLiteralExcerpt(body, plan.query)
+      if (bodyMatch) {
+        results.push({ ...record, score, matchField: "body", excerpt: bodyMatch.text, matchOffset: bodyMatch.matchOffset })
+        continue
+      }
+      const titleMatch = memoryLiteralExcerpt(record.title, plan.query)
+      if (titleMatch) {
+        results.push({ ...record, score, matchField: "title", excerpt: record.title, matchOffset: titleMatch.matchOffset })
+        continue
+      }
+      const slugMatch = memoryLiteralExcerpt(record.slug, plan.query)
+      if (slugMatch) {
+        results.push({ ...record, score, matchField: "slug", excerpt: record.slug, matchOffset: slugMatch.matchOffset })
+      }
+    }
+    return { query: plan.query, results }
+  }
+
+  const phrases = plan.phrases
   const markers = memoryExcerptMarkers()
   const candidates = Database.readSnapshot((db) => {
     const summary = MemoryRolloutSummaryTable

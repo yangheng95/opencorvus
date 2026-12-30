@@ -91,7 +91,11 @@ const convergence = createInstanceConvergence({
     )),
 })
 
-function assertNotDisposing(directory?: string, ifProcessClosing?: "decline"): boolean {
+function assertNotDisposing(
+  directory?: string,
+  ifProcessClosing?: "decline",
+  ifProjectClosing?: "decline",
+): boolean {
   if (disposal.all || (convergence.isSettling() && !leaseContext.tryUse())) {
     if (ifProcessClosing === "decline") return false
     if (disposal.all) throw new Error("Cannot enter an instance while global instance disposal is in progress")
@@ -100,6 +104,7 @@ function assertNotDisposing(directory?: string, ifProcessClosing?: "decline"): b
   if (directory) {
     for (const [projectID, admission] of closedProjectAdmissions) {
       if (admission.directories.some((registered) => Filesystem.overlaps(registered, directory))) {
+        if (ifProjectClosing === "decline") return false
         throw new Error(`Project ${projectID} instance admission is closed during deletion`)
       }
     }

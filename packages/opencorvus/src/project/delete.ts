@@ -11,7 +11,9 @@ import { assertSessionDeletionPromptOwnersSettledInTransaction } from "@/session
 import { ProtocolStore } from "@/protocol/store"
 import { ChannelDeliveryRejectionTable, ChannelDeliveryTable } from "@/channel/channel.sql"
 import { EngineTaskTable } from "@/engine/engine.sql"
+import { PermissionAuthority } from "@/permission/authority"
 import { expireProjectPermissionGrantsInTransaction } from "@/permission/project-authority"
+import { Question } from "@/question"
 import { deleteProjectNotes } from "@/quicknote/service"
 import { SessionTable } from "@/session/session.sql"
 import { WorkspaceTable } from "@/workspace/workspace.sql"
@@ -378,12 +380,44 @@ async function cancelRemainingProjectSessionPrompts(
     }
   }
 
+  const allSessionIDs = sessions.map((session) => session.id)
+  const settlePendingDecisions = async () => {
+    if (allSessionIDs.length === 0) return
+    try {
+      await Question.cancelPendingForSessions({
+        projectID,
+        sessionIDs: allSessionIDs,
+        reason: executionOrigin.reason,
+        projectDeletionAdmission,
+      })
+    } catch (error) {
+      failures.push(error)
+    }
+    try {
+      await PermissionAuthority.cancelPendingForSessions(allSessionIDs, executionOrigin.reason, "system", {
+        projectDeletionAdmission,
+      })
+    } catch (error) {
+      failures.push(error)
+    }
+  }
+
+  // Unblock prompts awaiting user decisions under this project's deletion
+  // admission before waiting for prompt owners to settle, then run a final
+  // closed-producer pass after prompts exit.
+  await settlePendingDecisions()
+
   await assertSessionPromptSubtreeFinished({
     sessions: cancelledSessions,
     failures,
     handle: "ProjectDelete.SessionPrompt.cancel",
     projectDeletionAdmission,
   })
+
+  await settlePendingDecisions()
+  if (failures.length > 0) {
+    throw new Error(failures.map((error) => (error instanceof Error ? error.message : String(error))).join("; "))
+  }
 }
 
 function deleteProjectRows(

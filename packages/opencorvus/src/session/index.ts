@@ -52,6 +52,7 @@ import {
   SessionSnapshotArtifactPin,
   SessionSnapshotAttachment,
   SessionSnapshotAttachmentError,
+  SessionSnapshotIncompleteToolError,
   SessionSnapshotVersionError,
   assertSupportedSnapshotSchemaVersion,
   materializeSnapshotAttachments,
@@ -551,6 +552,7 @@ export namespace Session {
   export const SNAPSHOT_SCHEMA_VERSION = SESSION_SNAPSHOT_SCHEMA_VERSION
   export const SnapshotVersionError = SessionSnapshotVersionError
   export const SnapshotAttachmentError = SessionSnapshotAttachmentError
+  export const SnapshotIncompleteToolError = SessionSnapshotIncompleteToolError
 
   export const importSnapshot = fn(
     z.object({

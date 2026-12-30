@@ -6,6 +6,7 @@ import { NotFoundError } from "../../storage/db"
 import {
   SESSION_SNAPSHOT_SCHEMA_VERSION,
   SessionSnapshotAttachmentError,
+  assertTransferableSnapshotMessages,
   collectSnapshotAttachmentReferences,
   assertSnapshotReference,
   type SessionSnapshotArtifactPin,
@@ -193,6 +194,7 @@ export async function exportSession(
   const jsonPayload =
     format === "json"
       ? await (async () => {
+          assertTransferableSnapshotMessages(snapshot)
           const [attachments, artifactPins] = await Promise.all([
             exportSnapshotAttachments(target, snapshot, info.projectID, artifacts, signal),
             exportSnapshotArtifactPins(target, info.projectID, sessionID, signal),

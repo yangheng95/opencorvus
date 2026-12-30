@@ -1,7 +1,10 @@
+import { EOL } from "node:os"
 import { local, language, number, percent } from "../interactive/i18n"
 import { displayWidth, padCells, truncateCells } from "../terminal/width"
 import { commands } from "../command-info"
+import { resolveTextOrJsonOutputFormat } from "../run-error"
 import type { Argv } from "yargs"
+import { coerceOptionalSingleChoice } from "./attach-options"
 import { cmd } from "./cmd"
 import { CliInputError } from "../error"
 import type { UsageStats } from "../../usage"
@@ -84,12 +87,48 @@ export const StatsCommand = cmd({
           return raw
         },
       })
+      .option("format", {
+        describe: local("output format (text or json)", "输出格式（text 或 json）"),
+        type: "string",
+        choices: ["text", "json"] as const,
+        requiresArg: true,
+        coerce: coerceOptionalSingleChoice(["text", "json"] as const, "--format"),
+      })
+      .option("json", {
+        describe: local("output usage statistics as JSON", "以 JSON 格式输出用量统计"),
+        type: "boolean",
+      })
   },
   handler: async (args) => {
+    const outputFormat = resolveTextOrJsonOutputFormat({ format: args.format, json: args.json })
+    const asJson = outputFormat === "json"
     const days = args.days
     const toolLimit = args.tools
     const modelLimit = args.models
     const { readSessionStats } = await import("../../usage/session-stats")
+    const emit = (stats: ReturnType<typeof readSessionStats>, projectID?: string) => {
+      if (asJson) {
+        process.stdout.write(
+          JSON.stringify(
+            {
+              days: stats.days,
+              ...(projectID ? { projectID } : {}),
+              totalSessions: stats.totalSessions,
+              totalMessages: stats.totalMessages,
+              tokensPerSession: stats.tokensPerSession,
+              medianTokensPerSession: stats.medianTokensPerSession,
+              summary: stats.summary,
+              models: rankedModelUsage(stats.models, modelLimit === undefined ? Infinity : modelLimit),
+              tools: rankedToolUsage(stats.tools, toolLimit),
+            },
+            null,
+            2,
+          ) + EOL,
+        )
+        return
+      }
+      displayStats(stats, toolLimit, modelLimit)
+    }
     if (args.project === "") {
       const { bootstrap } = await import("../bootstrap")
       const { Instance } = await import("../../project/instance")
@@ -101,7 +140,7 @@ export const StatsCommand = cmd({
             projectID: Instance.project.id,
           })
 
-          displayStats(stats, toolLimit, modelLimit)
+          emit(stats, Instance.project.id)
         },
         "identity",
         { persistRegistration: false },
@@ -116,7 +155,7 @@ export const StatsCommand = cmd({
       projectID,
     })
 
-    displayStats(stats, toolLimit, modelLimit)
+    emit(stats, projectID)
   },
 })
 

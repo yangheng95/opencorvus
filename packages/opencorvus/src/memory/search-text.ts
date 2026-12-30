@@ -1,3 +1,4 @@
+import { unicodeCaseInsensitiveGlob, unicodeSimpleCaseFold } from "@opencorvus-ai/util/unicode-search"
 import { sliceUtf16, splitsSurrogatePair } from "@/util/utf8"
 
 const HAN_BOUNDARY = /\p{Script=Han}/gu
@@ -30,6 +31,89 @@ export function memoryQueryTerms(raw: string, grouping: "words" | "hyphenated" =
 
 export function memoryFtsPhrases(raw: string, maxTerms?: number) {
   return memoryQueryTerms(raw).slice(0, maxTerms).map((token) => `"${memoryIndexTextV1(token)}"`)
+}
+
+export type MemorySearchQueryPlan =
+  | { kind: "empty"; query: "" }
+  | { kind: "fts"; query: string; phrases: string[] }
+  | { kind: "literal"; query: string; globPattern: string }
+
+/**
+ * Shared query classification across searchable memory records (semantic project
+ * notes and rollout summaries): FTS5 word queries when letter/mark/number tokens
+ * exist, or NFC-normalized Unicode case-insensitive literal matching for
+ * non-blank symbol/emoji/punctuation queries.
+ */
+export function classifyMemorySearchQuery(raw: string, maxTerms?: number): MemorySearchQueryPlan {
+  const normalized = normalizeMemoryText(raw).trim()
+  if (!normalized) return { kind: "empty", query: "" }
+  const phrases = memoryFtsPhrases(normalized, maxTerms)
+  if (phrases.length > 0) return { kind: "fts", query: normalized, phrases }
+  return {
+    kind: "literal",
+    query: normalized,
+    globPattern: unicodeCaseInsensitiveGlob(normalized),
+  }
+}
+
+/**
+ * Find the first NFC-normalized, Unicode case-insensitive literal match in
+ * `source` and return a bounded verbatim excerpt with its UTF-16 `matchOffset`.
+ */
+export function memoryLiteralExcerpt(
+  source: string,
+  query: string,
+): { text: string; matchOffset: number } | undefined {
+  const normalizedQuery = normalizeMemoryText(query).trim()
+  if (!normalizedQuery) return undefined
+  const foldedQuery = unicodeSimpleCaseFold(normalizedQuery)
+  if (!foldedQuery) return undefined
+
+  const units = Array.from(source)
+  const clusters: Array<{ sourceStart: number; sourceEnd: number; foldedStart: number; foldedEnd: number }> = []
+  let sourceOffset = 0
+  let folded = ""
+  for (let i = 0; i < units.length; ) {
+    let cluster = units[i]!
+    i++
+    while (i < units.length && isNfcContinuation(units[i]!)) {
+      cluster += units[i]!
+      i++
+    }
+    const foldedCluster = unicodeSimpleCaseFold(normalizeMemoryText(cluster))
+    const foldedStart = folded.length
+    folded += foldedCluster
+    clusters.push({
+      sourceStart: sourceOffset,
+      sourceEnd: sourceOffset + cluster.length,
+      foldedStart,
+      foldedEnd: folded.length,
+    })
+    sourceOffset += cluster.length
+  }
+
+  const hitStart = folded.indexOf(foldedQuery)
+  if (hitStart < 0) return undefined
+  const hitEnd = hitStart + foldedQuery.length
+  let left: number | undefined
+  let right: number | undefined
+  for (const cluster of clusters) {
+    if (cluster.foldedEnd > hitStart && cluster.foldedStart < hitEnd) {
+      left ??= cluster.sourceStart
+      right = cluster.sourceEnd
+    }
+    if (cluster.foldedStart >= hitEnd) break
+  }
+  if (left === undefined || right === undefined) return undefined
+  const matchOffset = left
+  left = Math.max(0, left - EXCERPT_CONTEXT_CODE_UNITS)
+  right = Math.min(source.length, right + EXCERPT_CONTEXT_CODE_UNITS)
+  if (splitsSurrogatePair(source, left)) left--
+  if (splitsSurrogatePair(source, right)) right++
+  return {
+    text: `${left ? "…" : ""}${source.slice(left, right)}${right < source.length ? "…" : ""}`,
+    matchOffset,
+  }
 }
 
 /** A verbatim window in the committed Markdown, separate from ranked note hits.

@@ -317,18 +317,28 @@ export function armPending(pending: Record<string, PendingQuestion>, entry: Pend
       reenterActiveInstance({
         directory,
         admission: "identity",
+        ifProjectClosing: "decline",
         fn: async () => {
-          if (pending[id] !== entry) return
-          if (!expiring) return abandonPending(pending, entry, signal?.reason)
+          if (pending[id] !== entry) return true as const
+          if (!expiring) {
+            await abandonPending(pending, entry, signal?.reason)
+            return true as const
+          }
           const result = Database.immediateTransaction(() => {
             const terminal = publication.terminalAt(Instance.project.id, terminalOccurrenceID(id))
             if (terminal) return { terminal }
             const expired = deadlinePublication(entry.info, Date.now())
             if (expired) return { expired }
           })
-          if (!result) return scheduleExpiry()
+          if (!result) {
+            scheduleExpiry()
+            return true as const
+          }
           takePending(pending, id)
-          if (result.terminal) return settlePublishedTerminal(entry, result.terminal)
+          if (result.terminal) {
+            settlePublishedTerminal(entry, result.terminal)
+            return true as const
+          }
           const { expired } = result
           if (automatic) for (const waiter of entry.waiters) waiter.resolve(automatic.answers)
           else rejectWaiters(entry, new ExpiredError(expired.terminal))
@@ -342,17 +352,30 @@ export function armPending(pending: Record<string, PendingQuestion>, entry: Pend
               await sessionExecution.get().resumeQuestion(entry.info, committed, { backgroundLoop: true })
             }
           }
+          return true as const
         },
       }),
-    ).catch(() => {
-      // Delivery can fail after the slot commits. Only an unresolved slot
-      // still owns a timer, the original deadline and its physical waiters.
-      if (pending[id] === entry) {
-        entry.cancelTimer?.()
-        entry.cancelTimer = armDeadlineTimer(Date.now() + 250, () => finish(expiring))
-      }
-      log.error("question terminal publication failed", { requestID: id, outcome: "failed" })
-    })
+    ).then(
+      (entered) => {
+        // Project-deletion admission closure declines detached callbacks while
+        // the deletion owner settles pending questions with its own authority.
+        // Re-arm quietly in case preflight rolls back; takePending clears this
+        // timer immediately once deletion settles the question.
+        if (entered === undefined && pending[id] === entry) {
+          entry.cancelTimer?.()
+          entry.cancelTimer = armDeadlineTimer(Date.now() + 250, () => finish(expiring))
+        }
+      },
+      () => {
+        // Delivery can fail after the slot commits. Only an unresolved slot
+        // still owns a timer, the original deadline and its physical waiters.
+        if (pending[id] === entry) {
+          entry.cancelTimer?.()
+          entry.cancelTimer = armDeadlineTimer(Date.now() + 250, () => finish(expiring))
+        }
+        log.error("question terminal publication failed", { requestID: id, outcome: "failed" })
+      },
+    )
   }
 
   function scheduleExpiry() {

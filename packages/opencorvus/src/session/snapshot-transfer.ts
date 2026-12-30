@@ -60,6 +60,52 @@ export const SessionSnapshotAttachmentError = NamedError.create(
   }),
 )
 
+export const SessionSnapshotIncompleteToolError = NamedError.create(
+  "SessionSnapshotIncompleteToolError",
+  z.object({
+    sessionID: z.string(),
+    messageID: z.string(),
+    partID: z.string(),
+    tool: z.string(),
+    status: z.enum(["pending", "running"]),
+    message: z.string(),
+  }),
+)
+
+/**
+ * Single transferable-history rule shared by JSON snapshot export and import:
+ * local tool requests must settle before an importable snapshot is emitted or
+ * committed, while explicitly copied historical states (`info.copySources !== undefined`)
+ * retain their fork provenance contract.
+ */
+export function assertTransferableSnapshotMessages(messages: readonly Message.WithParts[]): void {
+  for (const { info, parts } of messages) {
+    for (const part of parts) {
+      if (part.type !== "tool") continue
+      if (part.state.status === "pending") {
+        throw new SessionSnapshotIncompleteToolError({
+          sessionID: info.sessionID,
+          messageID: info.id,
+          partID: part.id,
+          tool: part.tool,
+          status: "pending",
+          message: `Message ${info.id} contains an unsettled tool draft (${part.tool}, part ${part.id}, status pending). Wait for completion or abort the turn before exporting or importing a snapshot.`,
+        })
+      }
+      if (part.state.status === "running" && info.copySources === undefined) {
+        throw new SessionSnapshotIncompleteToolError({
+          sessionID: info.sessionID,
+          messageID: info.id,
+          partID: part.id,
+          tool: part.tool,
+          status: "running",
+          message: `Message ${info.id} contains an unsettled local tool invocation (${part.tool}, part ${part.id}, status running). Wait for completion, resolve any pending request, or abort the turn before exporting or importing a snapshot.`,
+        })
+      }
+    }
+  }
+}
+
 export function assertSupportedSnapshotSchemaVersion(schemaVersion: unknown): void {
   if (schemaVersion === undefined || schemaVersion === SESSION_SNAPSHOT_SCHEMA_VERSION) return
   throw new SessionSnapshotVersionError({
@@ -150,10 +196,11 @@ function decodeSnapshotBase64(encoded: string): Buffer | undefined {
 }
 
 function prepareSnapshotMessages(messages: Message.WithParts[]) {
+  assertTransferableSnapshotMessages(messages)
   const byID = new Map(messages.map(message => [message.info.id, message]))
   const ordered = new Set<Message.WithParts>()
   for (const message of messages) {
-    const { info, parts } = message
+    const { info } = message
     if (info.role === "assistant") {
       if (info.time.completed !== undefined && info.time.completed < info.time.created) {
         invalid(info.id, "Assistant time.completed precedes time.created")
@@ -168,11 +215,6 @@ function prepareSnapshotMessages(messages: Message.WithParts[]) {
         }
         // Acceptance freezes the user's parts, so a forward input must be written first.
         ordered.add(input)
-      }
-    }
-    for (const part of parts) {
-      if (part.type === "tool" && part.state.status === "pending") {
-        invalid(part.id, `Message ${info.id} contains a pending tool draft`)
       }
     }
     ordered.add(message)

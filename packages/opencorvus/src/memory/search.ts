@@ -4,7 +4,14 @@ import { Log } from "@/util/log"
 import { sliceUtf16 } from "@/util/utf8"
 import { MemoryFileTable } from "./memory.sql"
 import type { HostOwnedMemoryKind, MemoryKind, MemorySearchResult, MemorySource } from "./types"
-import { memoryExcerptMarkers, memoryFtsPhrases, memoryQueryTerms, memorySourceExcerpt, normalizeMemoryText } from "./search-text"
+import {
+  classifyMemorySearchQuery,
+  memoryExcerptMarkers,
+  memoryLiteralExcerpt,
+  memoryQueryTerms,
+  memorySourceExcerpt,
+  normalizeMemoryText,
+} from "./search-text"
 
 export namespace MemorySearch {
   const log = Log.create({ service: "memory.search" })
@@ -83,8 +90,8 @@ export namespace MemorySearch {
     }
     const searchedKinds = requestedKinds ?? SEARCHABLE_KINDS
 
-    const normalizedQuery = normalizeMemoryText(input.query).trim()
-    if (!normalizedQuery) {
+    const plan = classifyMemorySearchQuery(input.query)
+    if (plan.kind === "empty") {
       log.info("empty search query after trimming")
       return []
     }
@@ -112,12 +119,11 @@ export namespace MemorySearch {
           )})`
         : sql``
 
-    const query = memoryFtsPhrases(input.query).join(" ")
-    if (!query) {
+    if (plan.kind === "literal") {
       // Non-blank symbol/emoji/punctuation queries (e.g. "🙂", "::") carry no
-      // FTS5 word tokens; fall back cleanly to NFC-folded substring matching
-      // for parity with global user memory and QuickNote search.
-      const foldedPattern = unicodeCaseInsensitiveGlob(normalizedQuery)
+      // FTS5 word tokens; use the shared NFC-folded literal query plan for
+      // parity with global user memory, QuickNote, and rollout summary search.
+      const foldedPattern = plan.globPattern
       const fileResults = input.resultUnit === "file"
       const coverageColumn = input.passageExcerpts
         ? sql`, NOT EXISTS (
@@ -178,21 +184,12 @@ export namespace MemorySearch {
           ORDER BY candidate.score DESC, candidate.time_created DESC, candidate.chunk_id
         `),
       )
-      const needle = normalizedQuery.toLowerCase()
       const final = rows.map(({ key, only_chunk, ...hit }): MemorySearchResult => {
         const content = hit.content.replace(/(?:\r?\n)+$/, "")
         const result: MemorySearchResult = { ...hit, content, scope: "project", key: key ?? undefined }
         if (only_chunk !== undefined) result.onlyChunk = Boolean(only_chunk) && content === hit.content
         if (fileResults || input.passageExcerpts) {
-          const normalizedContent = normalizeMemoryText(content)
-          const idx = normalizedContent.toLowerCase().indexOf(needle)
-          if (idx >= 0) {
-            const start = Math.max(0, idx - 80)
-            const end = Math.min(normalizedContent.length, idx + needle.length + 120)
-            result.excerpt = sliceUtf16(normalizedContent, start, end)
-          } else {
-            result.excerpt = hit.fileTitle
-          }
+          result.excerpt = memoryLiteralExcerpt(content, plan.query)?.text ?? hit.fileTitle
         }
         return result
       })
@@ -205,6 +202,7 @@ export namespace MemorySearch {
       })
       return final
     }
+    const query = plan.phrases.join(" ")
     const technicalTerms = [
       ...new Set(
         (normalizeMemoryText(input.query).match(/[^\s]*[^\p{L}\p{M}\p{N}\s][^\s]*/gu) ?? [])

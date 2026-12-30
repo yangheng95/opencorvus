@@ -51,7 +51,11 @@ import type { createInstancePreparation } from "./instance-preparation"
 export function createInstanceAdmission(
   prep: ReturnType<typeof createInstancePreparation>,
   projectDeletionAdmissionTokens: WeakMap<ProjectDeletionAdmission, symbol>,
-  assertNotDisposing: (directory?: string, ifProcessClosing?: "decline") => boolean,
+  assertNotDisposing: (
+    directory?: string,
+    ifProcessClosing?: "decline",
+    ifProjectClosing?: "decline",
+  ) => boolean,
   runInstanceBackgroundWork: (
     label: string,
     work: (signal: AbortSignal) => Promise<void>,
@@ -633,7 +637,9 @@ export function createInstanceAdmission(
       // Project deletion authority bypasses only this Project's directory gate.
       // Process-wide settlement and global disposal remain authoritative.
       const admittedByProcess = () =>
-        deletionAdmission ? assertNotDisposing() : assertNotDisposing(directory, input.ifProcessClosing)
+        deletionAdmission
+          ? assertNotDisposing()
+          : assertNotDisposing(directory, input.ifProcessClosing, input.ifProjectClosing)
       if (!admittedByProcess()) return undefined
       const key = instanceCacheKey(directory)
       const entry = cache.get(key)
@@ -658,7 +664,13 @@ export function createInstanceAdmission(
         assertDeletionAdmission()
         return await input.fn()
       }
-      if (!deletionAdmission) assertEntryProjectAdmissionOpen(entry)
+      if (!deletionAdmission) {
+        const entryProjectID = entry.occurrence?.projectID
+        if (input.ifProjectClosing === "decline" && entryProjectID && closedProjectAdmissions.has(entryProjectID)) {
+          return undefined
+        }
+        assertEntryProjectAdmissionOpen(entry)
+      }
       const admitted = await waitForIdentityAdmission(entry, input.signal)
       if (cache.get(key) !== entry) return undefined
       if (entry.rollback) throw rollbackError(entry.rollback)
@@ -670,7 +682,10 @@ export function createInstanceAdmission(
       if (cache.get(key) !== entry) return undefined
       if (!admitted()) return undefined
       if (!admittedByProcess()) return undefined
-      if (!deletionAdmission) assertProjectAdmissionOpen(ctx)
+      if (!deletionAdmission) {
+        if (input.ifProjectClosing === "decline" && closedProjectAdmissions.has(ctx.project.id)) return undefined
+        assertProjectAdmissionOpen(ctx)
+      }
       if (entry.initialized && input.admission !== "identity") assertContextHealthy(entry)
       input.signal?.throwIfAborted()
       assertDeletionAdmission()
